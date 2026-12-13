@@ -1,6 +1,6 @@
 /**
  * activityExport.ts — Multi-format export utilities for Activity page.
- * Follows scheduleExport.ts pattern (Wave 66). Dynamic imports only.
+ * Follows scheduleExport.ts pattern. Dynamic imports only.
  */
 import { logError } from "@/app/logger"
 import i18n from "@/i18n/config"

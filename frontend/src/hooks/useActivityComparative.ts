@@ -30,7 +30,7 @@ export function useActivityComparative(
   grades: GradeStats | null | undefined,
   participation: ParticipationStats | null | undefined
 ): ComparativeStats {
-  // RC-78-01: extract to primitives for React Compiler
+  // Extract to primitives for React Compiler
   const attPercent = attendance?.percent ?? 0
   const attTrend = attendance?.trend ?? 0
   const attTotal = attendance?.total ?? 0

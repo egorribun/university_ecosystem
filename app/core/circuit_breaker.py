@@ -153,7 +153,7 @@ class CircuitBreaker:
         ] = []
         self._metrics = CircuitBreakerMetrics()
         self._on_state_change = on_state_change
-        # MED-W19: _in_half_open_probe removed — probe ownership is tracked
+        # _in_half_open_probe removed — probe ownership is tracked
         # exclusively via _internal_state.active_probe_count (incremented/
         # decremented while self._lock is held), eliminating the shared boolean
         # that could be clobbered by a concurrent caller between lock acquisitions.
@@ -245,7 +245,7 @@ class CircuitBreaker:
         if self._on_state_change:
             try:
                 self._on_state_change(self._service_name, old_state, new_state)
-            except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — callback failure must not crash circuit breaker (reviewed TD-27-04)
+            except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — callback failure must not crash circuit breaker
                 logger.warning(
                     "Circuit breaker state change callback failed",
                     exc_info=True,
@@ -337,7 +337,7 @@ class CircuitBreaker:
                     remaining_seconds=self._get_remaining_open_time(),
                     failure_count=self._internal_state.failure_count,
                 )
-            # MED-W19: Claim the single HALF_OPEN probe slot atomically while the
+            # Claim the single HALF_OPEN probe slot atomically while the
             # lock is held. Track the owning task so a CLOSED request that exits
             # after a state transition cannot release another request's permit.
             if self._internal_state.state == CircuitBreakerState.HALF_OPEN:

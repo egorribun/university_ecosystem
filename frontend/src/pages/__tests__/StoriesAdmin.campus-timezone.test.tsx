@@ -7,7 +7,7 @@ import type { StoryItem } from "@/types/Story"
 import StoriesAdmin from "../StoriesAdmin"
 
 /**
- * AUD-006: story publish and expiry times are campus wall times. An administrator
+ * Story publish and expiry times are campus wall times. An administrator
  * whose browser is on UTC+2 and who types 23:30 on 1 December means 23:30 on the
  * campus clock, so the API receives the campus instant, the instant comes back
  * into the field as the same wall value, and the card shows the same campus date

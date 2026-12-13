@@ -311,7 +311,6 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "admin-notifications-rbac.live.spec.ts": [27],
   "admin-stories-smoke.live.spec.ts": [8],
   "admin-users-rbac.live.spec.ts": [55],
-  "aud178-reset-referer-csp.live.spec.ts": [124],
   "auth-login-lockout.live.spec.ts": [40],
   "auth-login-rate-limit.live.spec.ts": [38],
   "auth-logout.live.spec.ts": [10],
@@ -357,6 +356,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "pwa-offline-shell.live.spec.ts": [239, 323],
   "register-double-submit.live.spec.ts": [42],
   "register-standard.live.spec.ts": [237, 241, 245, 249, 253, 257],
+  "reset-referer-csp.live.spec.ts": [124],
   "schedule-200-equivalent-reflow.live.spec.ts": [5],
   "schedule-conflict.live.spec.ts": [208, 265],
   "schedule-grid-keyboard.live.spec.ts": [5],
@@ -371,7 +371,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "story-viewer-memory.live.spec.ts": [465],
   "story-viewer-reduced-motion.live.spec.ts": [14],
   "totp-recovery.live.spec.ts": [325],
-  "zzz-aud174-prehydration-caddy-log.live.spec.ts": [8],
+  "zzz-prehydration-caddy-log.live.spec.ts": [8],
 }
 
 export type LiveOperationPhase = "setup" | "body" | "cleanup"

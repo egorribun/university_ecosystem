@@ -139,7 +139,7 @@ function getSheetSnapPoints(viewportHeight: number): SheetSnapPoints {
 /**
  * MapSidebar — building/room info panel with integrated floor selector.
  * Desktop: inline panel (no overlay). Mobile: bottom sheet.
- * Wave 101: FloorSelector integrated (was separate component for SVG mode).
+ * FloorSelector integrated (was separate component for SVG mode).
  */
 export function MapSidebar({
   building,
@@ -225,7 +225,7 @@ export function MapSidebar({
   const sheetRef = useFocusTrap<HTMLDivElement>({
     active: isMobile && isOpen,
     onDeactivate: onClose,
-    // FIX-110-sidebar: `false` prevents auto-focus on the first tabbable element,
+    // Sidebar: `false` prevents auto-focus on the first tabbable element,
     // which would cause the browser to scroll the overflow container to bring a
     // deep floor/room button into view — hiding the top content (photo, header).
     initialFocus: false,
@@ -238,7 +238,7 @@ export function MapSidebar({
     setSheetHeight(closest)
   }, [sheetHeight, snapPoints])
 
-  /** setPointerCapture ensures reliable tracking even when pointer escapes the handle (CQ-110-02) */
+  /** setPointerCapture ensures reliable tracking even when pointer escapes the handle */
   const handleDragStart = useCallback(
     (e: React.PointerEvent) => {
       isDragging.current = true
@@ -303,7 +303,7 @@ export function MapSidebar({
   )
 
   /**
-   * FIX-109-10: Fresh scroll key forces React to remount the scroll container
+   * Fresh scroll key forces React to remount the scroll container
    * when building changes. This guarantees scrollTop=0 on the new DOM element,
    * regardless of focus trap, browser scroll restoration, or content layout.
    * A `key` change is the only approach that reliably beats all timing issues.
@@ -333,7 +333,7 @@ export function MapSidebar({
 
   const selectedRoomData: CampusRoom | undefined = floor?.rooms.find((r) => r.id === selectedRoom)
 
-  /** Memoized room list items — avoids re-rendering all buttons on unrelated state changes (PERF-109-03). */
+  /** Memoized room list items — avoids re-rendering all buttons on unrelated state changes. */
   const roomListItems = useMemo(() => {
     if (!floor || !building) return null
     return floor.rooms.map((room) => {
@@ -433,7 +433,7 @@ export function MapSidebar({
             {building.letter}
           </div>
           <div>
-            {/* Wave 121 polish: h3 → h2 — sidebar is a page sub-region under the
+            {/* h3 → h2 — sidebar is a page sub-region under the
                 /map h1, no intermediate h2 exists. Lighthouse 13 heading-order
                 audit catches the h1 → h3 skip; chrome-devtools live-axe didn't.
                 Page heading sequence is now h1 (MapHeader) → h2 (this) →
@@ -510,7 +510,7 @@ export function MapSidebar({
         </div>
       )}
 
-      {/* Floor selector — replaces deleted FloorSelector.tsx (Wave 101) */}
+      {/* Floor selector — replaces deleted FloorSelector.tsx */}
       {building.floors.length > 1 && (
         <div>
           <p className="mb-2 text-xs font-medium text-text-secondary">{t("sidebar.floor")}</p>
@@ -594,7 +594,7 @@ export function MapSidebar({
         </div>
       )}
 
-      {/* Room list — memoized via roomListItems (PERF-109-03) */}
+      {/* Room list — memoized via roomListItems */}
       {roomListItems ? (
         <div>
           <p className="mb-2 text-xs font-medium text-text-secondary">

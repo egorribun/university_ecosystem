@@ -15,7 +15,7 @@ vi.mock("../EventCardSkeleton", () => ({ EventCardSkeleton: () => <div /> }))
 
 import EventCard from "../EventCard"
 
-describe("AUD-260 event-card memo inputs", () => {
+describe("event-card memo inputs", () => {
   it("forwards a changed token, refresh callback and My storage mode to the logic", async () => {
     const firstChange = vi.fn()
     const secondChange = vi.fn()

@@ -478,7 +478,7 @@ def test_gateway_api_template_preserves_tls_redirect_and_route_dispatch() -> Non
         'type: {{ if eq $path.pathType "Exact" }}Exact{{ else }}PathPrefix{{ end }}'
         in template
     )
-    # AUD-373: the effective service comes from the public-route helper, which
+    # The effective service comes from the public-route helper, which
     # keeps /static and /.well-known on the gateway only when mTLS is enabled.
     assert (
         'name: {{ include "university-ecosystem.componentName" '

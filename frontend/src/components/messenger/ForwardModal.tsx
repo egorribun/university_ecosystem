@@ -25,7 +25,7 @@ interface ForwardModalProps {
 }
 
 /**
- * Wave 211 — forward destination picker. Mirrors NewChatModal's a11y + flat
+ * Forward destination picker. Mirrors NewChatModal's a11y + flat
  * shell (focus trap, Escape, role=dialog, reduced-motion guards) but lists CHATS
  * (the user's conversations) as forward destinations instead of users to start a
  * DM with. A row tap dispatches the single-message snapshot-copy forward to that
@@ -42,13 +42,13 @@ export function ForwardModal({
 }: ForwardModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
-  // Wave 181 SW5 pattern — explicit reduced-motion guard on the dialog
+  // Pattern — explicit reduced-motion guard on the dialog
   // entrance scale+y and the per-row whileHover x; subtle scale-on-tap is
   // handled globally by AppProviders MotionConfig reducedMotion="user".
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  // Wave 175 SW3 — focus trap + Escape. initialFocus: false (no search field to
-  // win the focus, and avoids auto-scrolling into a long chat list — W110 finding).
+  // Focus trap + Escape. initialFocus: false (no search field to
+  // win the focus, and avoids auto-scrolling into a long chat list — finding).
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,

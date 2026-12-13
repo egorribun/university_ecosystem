@@ -6,16 +6,16 @@ import type { Message, MessagesListResponse } from "@/api/chat"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
 /**
- * Wave 183 SW8 — useMessengerController unit tests.
+ * UseMessengerController unit tests.
  *
- * Covers W183 SW3 + SW7 regression guards + baseline hook API:
- *  - W183 SW3 Blob URL memory leak (createObjectURL tracking + revokeObjectURL
+ * Covers regression guards + baseline hook API:
+ *  Blob URL memory leak (createObjectURL tracking + revokeObjectURL
  *    on success / error / unmount).
  *  - getOtherParticipant correctly excludes current user.
  *  - chat selection from URL params.
  *  - contacts derivation from chats + presenceMap.
  *  - confirmDialog state machine for clearChat + deleteChat.
- *  - W183 SW3 defaultValue antipattern removal (mock t() passes keys
+ *  defaultValue antipattern removal (mock t passes keys
  *    through verbatim; assertions check key name without fallback string).
  *
  * Mocking strategy uses vi.hoisted() to share mock fns between the
@@ -35,10 +35,10 @@ const mocks = vi.hoisted(() => ({
     createChat: vi.fn(),
     clearChat: vi.fn(),
     deleteChat: vi.fn(),
-    // Wave 205 SW6 — author-only edit / soft-delete
+    // Author-only edit / soft-delete
     editMessage: vi.fn(),
     deleteMessage: vi.fn(),
-    // Wave 206 — emoji reactions
+    // Emoji reactions
     addReaction: vi.fn(),
     removeReaction: vi.fn(),
   },
@@ -77,7 +77,7 @@ vi.mock("@/contexts/MessengerContext", () => ({
     presenceMap: {},
     isConnected: true,
     sendTyping: vi.fn(),
-    // Wave 204 SW6 — the controller's room-lifecycle effect calls sendJoin/
+    // The controller's room-lifecycle effect calls sendJoin/
     // sendLeave on chat-select; the mock must provide them or the effect throws.
     sendJoin: vi.fn(),
     sendLeave: vi.fn(),
@@ -89,7 +89,7 @@ vi.mock("@/contexts/MessengerContext", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
-    // Wave 208 SW5 — the transform reads i18n.language for the absolute
+    // The transform reads i18n.language for the absolute
     // date-divider label (formatDate locale). Provide a stable language so the
     // memo doesn't throw on `i18n.language`.
     i18n: { language: "en" },
@@ -662,7 +662,7 @@ describe("useMessengerController", () => {
     )
   })
 
-  describe("Blob URL lifecycle (W183 SW3 regression)", () => {
+  describe("Blob URL lifecycle (regression)", () => {
     it("writes a deferred send result to the originating chat after a route switch", async () => {
       mocks.paramsRef.current = { chatId: "chat-1" }
       mocks.chatApi.getChats.mockResolvedValue({
@@ -1094,13 +1094,13 @@ describe("useMessengerController", () => {
 
       const { result } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.contacts).toHaveLength(1))
-      // Wave 211 G4 — the DM no-name fallback moved from a hardcoded "Unknown
+      // the DM no-name fallback moved from a hardcoded "Unknown
       // User" literal to t("messenger:unknownUser") (chatDisplayInfo). The mock
       // t(key) => key returns the key (file convention; see :433).
       expect(result.current.contacts[0]!.name).toBe("messenger:unknownUser")
     })
 
-    it("renders a group chat with its name + member count, no presence (W211 G4)", async () => {
+    it("renders a group chat with its name + member count, no presence", async () => {
       mocks.paramsRef.current = {}
       mocks.chatApi.getChats.mockResolvedValue({
         items: [
@@ -1167,7 +1167,7 @@ describe("useMessengerController", () => {
   })
 
   describe("confirmDialog state machine", () => {
-    it("handleClearChat opens dialog with warning variant + clean i18n keys (W183 SW3)", async () => {
+    it("handleClearChat opens dialog with warning variant + clean i18n keys", async () => {
       mocks.paramsRef.current = { chatId: "chat-1" }
       mocks.chatApi.getChats.mockResolvedValue({
         items: [
@@ -1190,7 +1190,7 @@ describe("useMessengerController", () => {
         result.current.handleClearChat()
       })
 
-      // W183 SW3 removed defaultValue antipattern — title/message use ONLY
+      // Removed defaultValue antipattern — title/message use ONLY
       // t(key) without positional fallback string. Mock t() passes keys
       // through verbatim, so assertions check key NAME without fallback.
       expect(result.current.confirmDialog).toEqual(
@@ -1247,13 +1247,13 @@ describe("useMessengerController", () => {
     })
   })
 
-  // Wave 205 SW6 — inline edit + soft-delete (optimistic mutations). The
+  // Inline edit + soft-delete (optimistic mutations). The
   // optimistic onMutate writes to the ["messages", chatId] cache which the
   // controller's messages query observes, so result.current.messages reflects
   // the optimistic value (and the rollback) without any refetch — exactly the
   // behaviour these tests assert. retry: 2 on the cache-assert describe blocks
-  // matches the W183 Blob-lifecycle pattern (Windows parallel-IPC flake).
-  describe("Wave 205 SW6 — inline edit state machine", () => {
+  // matches the Blob-lifecycle pattern (Windows parallel-IPC flake).
+  describe("inline edit state machine", () => {
     const seedSelectedChat = () => {
       mocks.paramsRef.current = { chatId: "chat-1" }
       mocks.chatApi.getChats.mockResolvedValue({
@@ -1298,7 +1298,7 @@ describe("useMessengerController", () => {
     })
   })
 
-  describe("Wave 205 SW6 — optimistic edit/delete mutations", () => {
+  describe("optimistic edit/delete mutations", () => {
     const seedChatWithMessage = () => {
       mocks.paramsRef.current = { chatId: "chat-1" }
       mocks.chatApi.getChats.mockResolvedValue({
@@ -1370,7 +1370,7 @@ describe("useMessengerController", () => {
       })
     })
 
-    it("handleDeleteMessage opens a danger confirm dialog with the W205 i18n keys", async () => {
+    it("handleDeleteMessage opens a danger confirm dialog with the i18n keys", async () => {
       seedChatWithMessage()
       const { result } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.selectedChatId).toBe("chat-1"))
@@ -1468,12 +1468,12 @@ describe("useMessengerController", () => {
     })
   })
 
-  // Wave 206 — emoji reaction toggle (optimistic). handleToggleReaction reads
+  // Emoji reaction toggle (optimistic). handleToggleReaction reads
   // currentlyReacted from the live ["messages", chatId] cache, then optimistically
   // flips the aggregate (count ±1 + reactedByMe) before the add/remove request.
   // The transform maps the cached API shape (reacted_by_me) to the UI shape
   // (reactedByMe), so result.current.messages reflects it without a refetch.
-  describe("Wave 206 — optimistic reaction toggle", () => {
+  describe("optimistic reaction toggle", () => {
     const seedChatWithReactions = (
       reactions?: Array<{ emoji: string; count: number; reacted_by_me: boolean }>
     ) => {
@@ -1645,9 +1645,9 @@ describe("useMessengerController", () => {
     })
   })
 
-  // Wave 208 SW5 — date dividers + sender grouping. Freeze `Date` to midday so
+  // Date dividers + sender grouping. Freeze `Date` to midday so
   // calendar-day comparisons are deterministic with zero midnight straddle.
-  describe("Wave 208 SW5 — date dividers + sender grouping", () => {
+  describe("date dividers + sender grouping", () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] })
       vi.setSystemTime(new Date("2026-08-25T15:00:00Z"))

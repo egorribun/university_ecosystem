@@ -4,7 +4,7 @@
  * Returns null for clear/cloudy conditions and when prefers-reduced-motion is enabled.
  *
  * @module WeatherParticles
- * @since Wave 108
+ * @
  */
 import { useEffect, useRef } from "react"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -40,7 +40,7 @@ export interface ParticleConfig {
 }
 
 /**
- * Particle color configs. Canvas 2D fillStyle requires inline hex values —
+ * Particle color configs. Canvas 2D fillStyle requires inline hex values
  * CSS custom properties cannot be read at canvas paint time.
  * Token equivalents documented for design system traceability.
  */

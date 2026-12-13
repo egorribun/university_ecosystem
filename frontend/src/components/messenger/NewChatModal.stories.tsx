@@ -6,7 +6,7 @@ import type { User } from "@/types/User"
 import { DocumentTheme } from "../../../.storybook/DocumentTheme"
 import { NewChatModal } from "./NewChatModal"
 
-// Wave 198 SW1 — NewChatModal Storybook fixture (CONTEXT-tier; ex-"A" card).
+// NewChatModal Storybook fixture (CONTEXT-tier; ex-"A" card).
 //
 // No module mocking needed: the /users search useQuery is `enabled: open &&
 // debouncedSearch.length > 1`, i.e. idle until the user types. So the base story

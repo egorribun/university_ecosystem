@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { EventCreateDialog } from "./EventCreateDialog"
 
-// Wave 199 SW1 — EventCreateDialog Storybook fixture (CONTEXT-tier, no infra).
+// EventCreateDialog Storybook fixture (CONTEXT-tier, no infra).
 //
 // The Dialog from @/components/settings renders via ReactDOM.createPortal to
 // document.body, so the dialog content escapes any `.dark`/`.events-theme`

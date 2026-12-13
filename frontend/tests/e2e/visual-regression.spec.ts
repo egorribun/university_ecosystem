@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import path from "node:path"
 
 /**
- * Visual regression tests — W24 pixel-perfect snapshots.
+ * Visual regression tests — pixel-perfect snapshots.
  *
  * Covers 5 key authenticated pages at two viewports:
  *   - Desktop 1280×720

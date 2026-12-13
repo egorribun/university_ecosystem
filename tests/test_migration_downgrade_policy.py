@@ -470,9 +470,7 @@ def test_reusable_postgres_gate_checks_refusal_without_masking_failures() -> Non
         step for step in steps if step.get("id") == "integration-migration-policy"
     ]
     gates = [
-        step
-        for step in steps
-        if step.get("name") == "Test migration downgrade safety (MOD-03)"
+        step for step in steps if step.get("name") == "Test migration downgrade safety"
     ]
     assert len(planners) == len(gates) == 1
     planner, gate = planners[0], gates[0]
@@ -549,7 +547,7 @@ def test_alembic_job_migrates_an_empty_database_and_keeps_drift_check() -> None:
     steps = workflow["jobs"]["alembic-migrations"]["steps"]
     run_text = "\n".join(str(step.get("run", "")) for step in steps)
 
-    # AUD-208: the MVP baseline rejects a populated public schema, and it creates
+    # The MVP baseline rejects a populated public schema, and it creates
     # the pgvector extension itself. Nothing may create tables or the extension
     # before the first `alembic upgrade head`.
     assert "create_all" not in run_text
@@ -568,11 +566,11 @@ def test_alembic_job_migrates_an_empty_database_and_keeps_drift_check() -> None:
     ), "the supported-range upgrade must be the first migration step"
 
     # Metadata-vs-migration drift, which create_all previously seeded, is still
-    # enforced by MOD-14-03 after the migrated schema exists.
+    # enforced by after the migrated schema exists.
     drift = [
         index
         for index, step in enumerate(steps)
-        if step.get("name") == "Check Alembic schema drift (MOD-14-03)"
+        if step.get("name") == "Check Alembic schema drift"
     ]
     assert len(drift) == 1
     assert drift[0] > upgrade_index
@@ -632,29 +630,29 @@ def test_adr_rollback_scope_maps_eight_unsupported_historical_findings() -> None
     rows = [
         tuple(cell.strip() for cell in line.strip().strip("|").split("|"))
         for line in section.splitlines()
-        if line.startswith("| AUD-")
+        if line.startswith("| ") and not line.startswith(("| Finding |", "| --- |"))
     ]
     expected_operations = [
-        ("AUD-268", "202607020001"),
-        ("AUD-273", "202607230001"),
-        ("AUD-276", "202503150001"),
-        ("AUD-324", "202607280001"),
-        ("AUD-325", "202605070001"),
-        ("AUD-326", "Downgrade to base"),
-        ("AUD-349", "148642dd1207"),
-        ("AUD-435", "Relative downgrade at 7ad848733a4b"),
+        ("partition-drop", "202607020001"),
+        ("message-rls-disable", "202607230001"),
+        ("token-decrypt-null", "202503150001"),
+        ("grades-vector-drop", "202607280001"),
+        ("failed-login-delete", "202605070001"),
+        ("downgrade-to-base", "Downgrade to base"),
+        ("revision-148-data-drop", "148642dd1207"),
+        ("relative-merge-walk", "Relative downgrade at 7ad848733a4b"),
     ]
     assert all(len(row) == 3 for row in rows)
     assert [row[:2] for row in rows] == expected_operations
     expected_limits = {
-        "AUD-268": "drops monthly and default partitions, including their rows",
-        "AUD-273": "older message RLS migration remains applied",
-        "AUD-276": "invalid token can become NULL",
-        "AUD-324": "still drops grades and vector_chunks",
-        "AUD-325": "deletes failed_login_attempts rows whose user_id is NULL",
-        "AUD-326": "reaching base is not a supported recovery path",
-        "AUD-349": "without retaining their data",
-        "AUD-435": "no repair of historical relative-target resolution is claimed",
+        "partition-drop": "drops monthly and default partitions, including their rows",
+        "message-rls-disable": "older message RLS migration remains applied",
+        "token-decrypt-null": "invalid token can become NULL",
+        "grades-vector-drop": "still drops grades and vector_chunks",
+        "failed-login-delete": "deletes failed_login_attempts rows whose user_id is NULL",
+        "downgrade-to-base": "reaching base is not a supported recovery path",
+        "revision-148-data-drop": "without retaining their data",
+        "relative-merge-walk": "no repair of historical relative-target resolution is claimed",
     }
     for finding, _operation, limitation in rows:
         assert expected_limits[finding] in limitation, finding

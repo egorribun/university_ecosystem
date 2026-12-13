@@ -240,7 +240,7 @@ export function tabStripScrollLeft(
 }
 
 // Navigation Components
-// Wave 175 SW6 — full ARIA APG tabs pattern:
+// Full ARIA APG tabs pattern:
 // - role="tablist" with aria-orientation="horizontal"
 // - role="tab" + aria-selected + aria-controls (each tab points at the
 //   panel) + roving tabindex (active=0, inactive=-1) so Tab key skips
@@ -328,7 +328,7 @@ export function Tabs({
     // ARIA APG tabs pattern: role="tablist" is a CONTAINER role; the
     // tablist itself should NOT be in tab order (only the active tab via
     // roving tabindex). ESLint jsx-a11y treats tablist as interactive
-    // requiring tabIndex, but ARIA spec disagrees — disabling per W175 SW6.
+    // requiring tabIndex, but ARIA spec disagrees — disabling.
     // eslint-disable-next-line jsx-a11y/interactive-supports-focus
     <div
       ref={containerRef}
@@ -378,7 +378,7 @@ export function Tab({
   label: string
   selected?: boolean
   onClick?: () => void
-  // Wave 175 SW6 — supplied by parent Tabs via cloneElement.
+  // Supplied by parent Tabs via cloneElement.
   index?: number
   tabId?: string
   panelId?: string

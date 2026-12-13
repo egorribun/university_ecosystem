@@ -6,11 +6,11 @@ import { AppShellProvider } from "@/contexts/AppShellContext"
 import type { User } from "@/types/User"
 import { MobileMenu } from "./MobileMenu"
 
-// Wave 198 SW4 — MobileMenu Storybook fixture (navbar family, mobile drawer).
+// MobileMenu Storybook fixture (navbar family, mobile drawer).
 //
 // Right-side drawer with profile card + quick actions + nav links. Calls
 // useAppShell() (overlay/scroll-lock state) → decorator supplies the real,
-// side-effect-free <AppShellProvider> (W197 MapSidebar pattern). Uses m.*/
+// side-effect-free <AppShellProvider> (MapSidebar pattern). Uses m.*/
 // AnimatePresence (LazyMotion) + createPortal to document.body — the portal
 // escapes the .dark scope, so this is a default-theme-only story (EventQrDialog
 // pattern). drawerTrapRef supplied via a useRef harness.

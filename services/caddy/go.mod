@@ -2,7 +2,7 @@ module github.com/university-ecosystem/caddy
 
 go 1.26.10
 
-// Locked edge-proxy build graph (AUD-482). The Dockerfile builds this module with
+// Locked edge-proxy build graph. The Dockerfile builds this module with
 // `go build -mod=readonly`, so go.sum must cover the full graph and any drift
 // fails the build instead of resolving new versions inside the image.
 require (

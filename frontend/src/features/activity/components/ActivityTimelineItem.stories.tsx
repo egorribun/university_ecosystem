@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { ActivityTimelineItem } from "./ActivityTimelineItem"
 import type { TimelineEntry } from "../types"
 
-// Wave 196 SW3 — ActivityTimelineItem Storybook fixture (LEAF tier batch 2).
+// ActivityTimelineItem Storybook fixture (LEAF tier batch 2).
 //
 // A single entry in the merged activity feed (attendance / grade / participation
 // discriminated union). Renders from `entry` + `formatDate` + `attendanceStatusLabel`

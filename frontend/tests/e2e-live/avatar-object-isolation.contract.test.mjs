@@ -27,7 +27,7 @@ const repoUrl = new URL("../../../", import.meta.url)
 const repoFile = (path) => readFile(new URL(path, repoUrl), "utf8")
 const ORIGIN = "https://localhost:30001"
 
-// R72: avatars are public by design. This acceptance proves the protections around them:
+// Avatars are public by design. This acceptance proves the protections around them:
 // unguessable keys, owner-only writes, and no private object behind the public paths.
 
 const randomHex = () => randomBytes(16).toString("hex")

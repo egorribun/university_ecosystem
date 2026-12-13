@@ -129,8 +129,6 @@ jobs:
         run: uv sync --frozen
 
       - name: Install wasm-pack
-        # Use the rustwasm installer; the alternate installer can resolve to a
-        # retired download URL.
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: wasm-pack@0.15.0
@@ -222,7 +220,7 @@ jobs:
         env:
           JWT_ISSUER: university-ecosystem
           CSRF_HMAC_SECRET: ${{ steps.csrf_signing_key.outputs.value }}
-        # Mirrors visual-audit.yml:285-287.
+        # Mirrors the visual-audit.yml "Start backend" step.
         run: |
           uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --log-level debug > /tmp/backend.log 2>&1 &
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"

@@ -44,7 +44,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 def get_redis_session_service() -> RedisSessionService:
     """FastAPI Depends factory for RedisSessionService.
 
-    RZ-04 (audit 2026-03-04): Constructing RedisSessionService() inline inside
+    Constructing RedisSessionService inline inside
     get_current_user() bypasses the application DI container — it cannot be
     overridden in tests, and its URL implicitly re-reads settings on every
     request.  A Depends factory makes the dependency explicit and overridable.
@@ -72,7 +72,7 @@ async def _resolve_current_user(
     if x_user_id and x_session_id:
         if ":" in x_session_id:
             raise_unauthorized(locale, "errors.auth.credentials_invalid")
-        # RZ-14-05: Verify gateway HMAC-SHA256 signature before trusting these headers.
+        # Verify gateway HMAC-SHA256 signature before trusting these headers.
         # The gateway signs "{user_id}:{session_id}" (or "{user_id}:{session_id}:{tenant_id}")
         # with INTERNAL_HMAC_SECRET and sets X-Internal-Signature.
         _hmac_secret = settings.internal_hmac_secret
@@ -97,7 +97,7 @@ async def _resolve_current_user(
                 )
                 raise_unauthorized(locale, "errors.auth.credentials_invalid")
         else:
-            # RZ-W19-08: fail-closed in non-development environments when HMAC secret is missing
+            # Fail-closed in non-development environments when HMAC secret is missing
             env = str(getattr(settings, "environment", "production")).strip().lower()
             if env not in _DEVELOPMENT_ENVIRONMENTS:
                 _logger.critical(
@@ -212,7 +212,7 @@ async def get_current_user(
     request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme)],
     db: Annotated[AsyncDatabaseSession, Depends(get_db)],
-    # RZ-04: Default None keeps direct callers (unit tests) working.
+    # Default None keeps direct callers (unit tests) working.
     # FastAPI's Depends() always resolves this via get_redis_session_service()
     # in production; tests that call the function directly fall back to a
     # fresh instance, which is equivalent to the old inline construction.
@@ -308,7 +308,7 @@ async def get_current_user_full(
     return user
 
 
-# TD-14-05 (audit 2026-03-18): Bridge FastAPI Depends() → Dishka-managed PermissionChecker.
+# Bridge FastAPI Depends → Dishka-managed PermissionChecker.
 #
 # The SpiceDB gRPC channel lives at Scope.APP (singleton — opened once per process, shared
 # across all requests via HTTP/2 multiplexing). The PermissionChecker wrapping it lives at
@@ -428,7 +428,7 @@ async def require_fresh_mfa(
 ) -> None:
     """Fresh-MFA guard sharing the canonical Dishka auth session.
 
-    BE-04 folded ``require_fresh_mfa_from_dishka`` back in here: that name
+    Folded ``require_fresh_mfa_from_dishka`` back in here: that name
     existed only while this guard still opened a FastAPI-owned session, and
     once both resolved the session from the container the two bodies were
     identical.

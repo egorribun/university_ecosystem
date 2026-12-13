@@ -23,10 +23,10 @@ class LockoutService:
     def __init__(self, db: AsyncDatabaseSession) -> None:
         self.db = db
         self.repo = AuthRepository(db)
-        # TD-5: Parse lockout rules once at construction — settings don't change at runtime.
+        # Parse lockout rules once at construction — settings don't change at runtime.
         # Avoids repeated string parsing on every failed login attempt.
         self._rules: list[tuple[int, int]] = self._parse_lockout_rules()
-        # RZ-1: Detect PostgreSQL dialect from the database URL at construction time.
+        # Detect PostgreSQL dialect from the database URL at construction time.
         # AsyncSession.bind was removed in SQLAlchemy 2.0; we must not access it.
         database_url = str(app.core.config.settings.database_url or "")
         try:
@@ -117,7 +117,7 @@ class LockoutService:
         lock_until: datetime | None = None
         for threshold, seconds in rules:
             if total >= threshold:
-                # SEC-002: Anchor lockout expiry on the most recent failure
+                # Anchor lockout expiry on the most recent failure
                 # (`attempts[-1]`) after `_fetch_recent_attempts` orders the
                 # slice oldest-to-newest. Anchoring on `attempts[0]` allowed a
                 # single stale failure within the 24h retention window to keep
@@ -142,7 +142,7 @@ class LockoutService:
         limit = max(self._max_lockout_threshold(), 1)
         attempts = await self._fetch_recent_attempts(email, limit)
         lock_until = self._calculate_lock_until(attempts, datetime.now(UTC))
-        # HIGH-W19: read operation must not commit — caller manages transaction lifecycle
+        # Read operation must not commit — caller manages transaction lifecycle
         return lock_until
 
     async def register_failed_attempt(
@@ -163,7 +163,7 @@ class LockoutService:
 
         # Serialize all operations for this email within the transaction.
         # pg_advisory_xact_lock() is PostgreSQL-specific; skip on SQLite (used in tests).
-        # RZ-1: AsyncSession.bind was removed in SQLAlchemy 2.0. Dialect is detected
+        # AsyncSession.bind was removed in SQLAlchemy 2.0. Dialect is detected
         # from the database URL string at service construction time (_is_postgresql).
         await self._acquire_email_transaction_lock(email)
 

@@ -3,12 +3,12 @@ import { Trash2, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import type { DataTableColumnDef } from "@/components/ui/data-table/dataTableFeatures"
 import { useQueryClient } from "@tanstack/react-query"
-// PERF-20-05 (audit 2026-03-24): Debounce text filters.
+// Debounce text filters.
 import { useDebounced } from "@/hooks/useDebounced"
 
 import api from "@/api/client"
-// Wave 163 SW3 — TanStack Query factories for the admin users + groups
-// endpoints. Closes W150 §Honesty #3 deferral.
+// TanStack Query factories for the admin users + groups
+// endpoints. deferral.
 import {
   invalidateAllAdminUsers,
   useAdminGroupsQuery,
@@ -47,23 +47,23 @@ function deleteMutationScope(userId: string): MutationScope {
 }
 
 /**
- * AdminUsersFeature — Wave 164 SW2 orchestrator.
+ * AdminUsersFeature — orchestrator.
  *
  * Migrated from `pages/AdminUsers.tsx` (322 lines) to match the
- * features/activity/ pattern (W112 SW2). The page is now a thin
+ * features/activity/ pattern. The page is now a thin
  * <Layout><FeatureErrorBoundary> wrapper; the feature owns content + state.
  *
- * Data layer: W163 SW3 TanStack Query factories at @/api/hooks/adminUsers
+ * Data layer: TanStack Query factories at @/api/hooks/adminUsers
  * (useAdminUsersQuery + useAdminGroupsQuery + invalidateAllAdminUsers).
- * Closes W150 §Honesty #1 (features/admin/ structure migration).
+ *  (features/admin/ structure migration).
  */
 export function AdminUsersFeature() {
   const queryClient = useQueryClient()
   const [filters, setFilters] = useState<UserFilters>({ full_name: "", group_id: "", role: "" })
-  // PERF-20-05: Debounce text filter to prevent API spam on every keystroke.
-  // PERF-23-04: admin filters use validation preset (350ms).
+  // Debounce text filter to prevent API spam on every keystroke.
+  // Admin filters use validation preset (350ms).
   const debouncedFilters = useDebounced(filters, "validation")
-  // Wave 163 SW3 — useAdminUsersQuery + useAdminGroupsQuery replace pre-W163
+  // UseAdminUsersQuery + useAdminGroupsQuery replace previous
   // useCallback fetchUsers/fetchGroups + useState + useEffect chain. Cache
   // identity preserved via factory queryKey ["admin", "users", filters] +
   // ["admin", "groups"]. Mutation paths invalidate via invalidateAllAdminUsers.

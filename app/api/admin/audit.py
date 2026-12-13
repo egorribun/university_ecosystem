@@ -15,7 +15,7 @@ from app.services.audit_service import SecureAuditService
 
 router = APIRouter(prefix="/audit", tags=["admin-audit"])
 
-# TD-W5-03: Whitelist for audit filter params prevents enumeration of
+# Whitelist for audit filter params prevents enumeration of
 # arbitrary DB column values and self-documents the data model.
 _ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset(
     {"event", "profile", "semester", "file", "chat", "news", "notification", "session"}

@@ -168,7 +168,7 @@ class _Stack:
 
 
 def _configured_app(monkeypatch: pytest.MonkeyPatch, trusted: list[str]) -> FastAPI:
-    # Retain canonical autouse fixtures and the actual AUD-164 memory/CSRF setup.
+    # Retain canonical autouse fixtures and the actual memory/CSRF setup.
     monkeypatch.setattr(settings, "trusted_proxies_list", trusted)
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
     monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")

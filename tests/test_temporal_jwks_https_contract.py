@@ -1,4 +1,4 @@
-"""AUD-506: Temporal verifies JWT signing keys only over TLS from the internal edge.
+"""Temporal verifies JWT signing keys only over TLS from the internal edge.
 
 Temporal's claim mapper trusts whatever keys its JWKS source returns, so the
 source must be an https URL whose certificate chains to a trust anchor that
@@ -163,7 +163,7 @@ def test_compose_temporal_gets_https_jwks_url_and_only_the_public_root(
     assert temporal["environment"]["TEMPORAL_JWKS_URL"] == JWKS_URL
     assert temporal["entrypoint"] == [
         "/bin/sh",
-        "/etc/temporal/wave144-entrypoint.sh",
+        "/etc/temporal/entrypoint.sh",
     ]
 
     trust_mounts = [

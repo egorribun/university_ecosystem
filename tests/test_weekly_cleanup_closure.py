@@ -102,7 +102,7 @@ async def test_run_weekly_cleanup_aggregates_subscription_deletions():
 
 @pytest.mark.asyncio
 async def test_run_weekly_cleanup_never_reindexes_the_whole_database():
-    """AUD-207: the weekly job must not take database-wide exclusive locks."""
+    """The weekly job must not take database-wide exclusive locks."""
     connection = MagicMock()
     connection.dialect.identifier_preparer.quote.return_value = '"university_db"'
     connection.execution_options = AsyncMock(return_value=connection)

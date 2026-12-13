@@ -198,7 +198,7 @@ export function readStoredSessionSigningKey(): string | null {
 const MAX_SIGNING_KEY_RETRIES = 3
 /**
  * Initial backoff delay after hitting MAX_SIGNING_KEY_RETRIES.
- * FE-03 (audit 2026-03-08 Wave 5): Without backoff the hook immediately
+ * Without backoff the hook immediately
  * resets signingKeyRetryCountRef to 0 and starts a fresh 3-attempt cycle on
  * the next render, creating a thundering-herd of rapid retry bursts against
  * the /auth/session/signing-key endpoint when the backend is degraded.
@@ -315,11 +315,11 @@ export const useSessionCrypto = () => {
   const signingKeyRetryCountRef = useRef(0)
   /**
    * Current backoff delay in ms. Doubles on each circuit-open event, capped at 60 s.
-   * FE-03 (audit 2026-03-08 Wave 5): exponential backoff prevents retry storms.
+   * Exponential backoff prevents retry storms.
    */
   const signingKeyBackoffMsRef = useRef(SIGNING_KEY_BACKOFF_BASE_MS)
   /**
-   * DEBT-FE-01 (audit 2026-03-15): Store backoff timer ID for cleanup on unmount.
+   * Store backoff timer ID for cleanup on unmount.
    * Without this, the setTimeout callback fires after the component unmounts in
    * React 18 Strict Mode (effects run twice), writing to a stale ref.
    */
@@ -578,7 +578,7 @@ export const useSessionCrypto = () => {
           if (import.meta.env.DEV) {
             logWarning("[SessionCrypto] Max retries reached for signing key fetch", { err })
           }
-          // FE-03 (audit 2026-03-08 Wave 5): Exponential backoff before resetting
+          // Exponential backoff before resetting
           // the retry counter.  Without this, the hook immediately restarts a fresh
           // 3-attempt cycle on the next call, creating rapid retry bursts (thundering
           // herd) against the /auth/session/signing-key endpoint during backend
@@ -619,7 +619,7 @@ export const useSessionCrypto = () => {
     return !!sessionSigningKeyRef.current && !!hash && !!nonce && matchesBrowserSession(hash, nonce)
   }, [])
 
-  // PERF-03 (audit 2026-03-15 Wave 7): redundant useEffect removed.
+  // Redundant useEffect removed.
   // sessionSigningKeyRef is updated imperatively inside updateSessionSigningKey
   // (line ~202) — a separate effect syncing it from state was a double-write
   // that also ran twice per mount in React 18 StrictMode.
@@ -718,7 +718,7 @@ export const useSessionCrypto = () => {
     }
   }, [sendSessionCacheUpdate])
 
-  // DEBT-FE-01 (audit 2026-03-15): cancel pending backoff timer on unmount.
+  // Cancel pending backoff timer on unmount.
   // React 18 Strict Mode mounts/unmounts twice in dev; without cleanup the
   // setTimeout callback fires on a stale ref after the first unmount.
   useEffect(() => {

@@ -1,7 +1,7 @@
 """
 WebSocket endpoint for real-time chat messaging.
 
-TD-9 / MOD-9 (audit 2026-03-05): This module was decomposed into a sub-package
+This module was decomposed into a sub-package
 (app/api/ws/) for SRP compliance. This file now contains ONLY route handlers.
 Backwards-compatibility re-exports are listed in __all__ below.
 
@@ -181,7 +181,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
     """
     WebSocket endpoint for real-time chat.
 
-    Authentication (RZ-W14-01 — JWT-in-protocol-header path removed):
+    Authentication (JWT-in-protocol-header path removed):
     - Preferred: one-time upgrade ticket via ?ticket=<ott>
       (obtain via POST /ws/ticket while authenticated via cookie/Bearer)
     - Fallback: HttpOnly access_token_v2 cookie (cookie-capable browsers)
@@ -210,7 +210,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
       - Participant presence updates
     - {"type": "error", "message": "..."} - Error message
     """
-    # MED-W19: Origin check removed from here — it is a duplicate of the check
+    # Origin check removed from here — it is a duplicate of the check
     # already performed inside authenticator.authenticate_upgrade() (see
     # app/api/ws/authenticator.py).  Keeping both was redundant and could cause
     # divergence if the allowlist logic was updated in only one place.
@@ -317,7 +317,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
             logger.info(
                 "WebSocket disconnected", user_ref=log_reference("ws-user", user.id)
             )
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — WebSocket loop must not crash without cleanup (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — WebSocket loop must not crash without cleanup
             logger.error(
                 "WebSocket unexpectedly closed",
                 user_ref=log_reference("ws-user", user.id),

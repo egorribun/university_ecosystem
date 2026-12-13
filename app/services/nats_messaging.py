@@ -173,15 +173,15 @@ class NatsService:
 
 # Singleton instance
 _nats_service: NatsService | None = None
-_nats_service_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+_nats_service_lock = threading.Lock()  # DCL
 
 
 def get_nats_service() -> NatsService:
     """Get the configured NATS service instance."""
     global _nats_service
-    if _nats_service is not None:  # RZ-33-29: fast path — no lock after init
+    if _nats_service is not None:  # Fast path — no lock after init
         return _nats_service
-    with _nats_service_lock:  # RZ-33-29: slow path — double-checked locking
+    with _nats_service_lock:  # Slow path — double-checked locking
         if _nats_service is None:
             from app.core.config import settings
 

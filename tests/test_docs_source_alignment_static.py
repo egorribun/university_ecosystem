@@ -1,4 +1,4 @@
-"""Source-only guards for AUD-423 factual documentation alignment.
+"""Source-only guards for factual documentation alignment.
 
 These checks read the private source snapshot and its documentation overlay.
 They do not import application packages or start services.

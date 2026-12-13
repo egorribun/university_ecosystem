@@ -1,9 +1,8 @@
 # Complete registration analytics and explicit delta units
 
-> **Status (2026-11-26): implemented** in `app/services/user/analytics_service.py`; the audit documents record the AUD-011, AUD-012 and AUD-014 outcome.
+> **Status: implemented** in `app/services/user/analytics_service.py`; the audit documents record the outcome.
 
-Date: 2026-10-19. Source inspected: bd4fd6f0f6cb6435978764f0ca4107ac4d031def.
-Scope: AUD-011, AUD-012 and AUD-014; only egorribun through GitHub plugin. Tests execute in hosted Actions.
+Scope: the three October audit findings on registration analytics. Tests execute in hosted Actions.
 
 ## Established behavior and defect boundaries
 
@@ -21,7 +20,7 @@ Frontend must use the complete aggregates rather than reconstruct denominator fr
 
 ## Owner-confirmed current streak
 
-On 2026-10-19 03:19 UTC the owner approved consecutive calendar dates of events for which the user registered, deduplicating multiple events per day, a current run ending today or yesterday, campus timezone dates, and independence from the 30/90/180-day display filter. Grades and other non-registration activity are not part of this streak. A gap ends the run; an older run not reaching yesterday yields zero. The result cannot be capped by the five-item feed or selected period. Preserve existing active/past-event eligibility; do not count future event instants as completed activity.
+The owner approved consecutive calendar dates of events for which the user registered, deduplicating multiple events per day, a current run ending today or yesterday, campus timezone dates, and independence from the 30/90/180-day display filter. Grades and other non-registration activity are not part of this streak. A gap ends the run; an older run not reaching yesterday yields zero. The result cannot be capped by the five-item feed or selected period. Preserve existing active/past-event eligibility; do not count future event instants as completed activity.
 
 Return authoritative backend streak_days computed for the response's current campus date, using the same now instant as the window calculation but without the selected-window lower bound. Preserve the existing bounded statistics cache policy; this is a cached snapshot, not a real-time counter. Map it to an optional frontend streakDays; a missing signal must not be inferred from feed row order. Keep the existing UI badge threshold of more than two days. Validate stale cached payload compatibility and ordinary cache expiry/invalidation without changing permissions or claiming instantaneous rollover freshness.
 

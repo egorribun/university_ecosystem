@@ -131,7 +131,7 @@ def create_admin(
                         "Error: Password required for new account.", fg=typer.colors.RED
                     )
                     raise typer.Exit(1)
-                # AUD-360: an operator-created account belongs to the configured MVP
+                # An operator-created account belongs to the configured MVP
                 # tenant; an unowned row would be invisible to every tenant session.
                 admin = User(
                     email=normalized_email,

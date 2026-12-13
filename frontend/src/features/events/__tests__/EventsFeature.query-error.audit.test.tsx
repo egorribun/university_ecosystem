@@ -78,7 +78,7 @@ vi.mock("@/components/error", () => ({
 
 import { EventsFeature } from "@/features/events/EventsFeature"
 
-describe("AUD-214 events list query state", () => {
+describe("events list query state", () => {
   beforeEach(() => {
     listQuery.events = []
     listQuery.isPending = false

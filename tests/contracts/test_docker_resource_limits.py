@@ -5,7 +5,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from tests.test_aud191_production_compose_env_contract import _ComposeLoader
+from tests.test_production_compose_env_contract import _ComposeLoader
 
 ROOT = Path(__file__).resolve().parents[2]
 

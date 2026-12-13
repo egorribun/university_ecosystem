@@ -34,7 +34,7 @@ export async function initializeSmokeTheme(page, { origin, routePath, theme }) {
     try {
       localStorage.setItem("ue-mode", themeName)
     } catch {
-      // ignore Safari private-browsing failures (RZ-31-03)
+      // ignore Safari private-browsing failures
     }
   }, theme)
   const systemColorScheme = systemSchemeForRoute(routePath, theme)

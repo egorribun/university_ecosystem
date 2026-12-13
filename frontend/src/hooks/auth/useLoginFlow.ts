@@ -65,7 +65,7 @@ type ChallengeWithAttempts = ChallengeMethod &
  *    population; ``applySuggestion()`` writes the suggested address
  *    back into the form and clears the suggestion banner.
  *
- * @returns Surface consumed by ``LoginCredentialForm`` —
+ * @returns Surface consumed by ``LoginCredentialForm``
  *   form instance + caps/showPassword UI flags + suggestion handles
  *   + activeEmail/submitting/error fields + ``onSubmit`` already
  *   wrapped by ``handleSubmit``.
@@ -102,11 +102,11 @@ export function useLoginForm() {
   // Every key names its namespace explicitly ("auth:…").
   const { t } = useTranslation()
   const navigate = useNavigate()
-  // W179 SW4 — read TanStack canonical `search.redirect` (matches _auth.tsx:47
+  // Read TanStack canonical `search.redirect` (matches _auth.tsx:47
   // writer) instead of legacy `location.state.from.pathname` (React Router
-  // pattern that writer never sets, so pre-W179 redirectPath was always the
-  // fallback /dashboard regardless of unauth deep-link origin). Closes W177
-  // §Honesty #3 race condition. See frontend/src/utils/redirect.ts for the
+  // pattern that writer never sets, so previous redirectPath was always the
+  // fallback /dashboard regardless of unauth deep-link origin).
+  //  race condition. See frontend/src/utils/redirect.ts for the
   // shared helper used by Login.tsx + _public.tsx + here (3-place dedup).
   const search = useRouterState({ select: (s) => s.location.search })
   const redirectPath = resolveRedirectPath((search as { redirect?: unknown }).redirect)

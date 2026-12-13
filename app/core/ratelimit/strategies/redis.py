@@ -14,11 +14,11 @@ from app.core.ratelimit.exceptions import RateLimitStorageUnavailable
 from app.core.ratelimit.models import RateLimitInfo
 from app.core.ratelimit.strategies.base import get_shared_client
 
-# PERF-14-01: Cache the Lua script SHA1 so subsequent calls use EVALSHA
+# Cache the Lua script SHA1 so subsequent calls use EVALSHA
 # instead of sending the full ~500-byte script on every request.
 # Invalidated (set to None) on NoScriptError so it's reloaded after Redis restart.
 #
-# RZ-W14-04 (audit 2026-03-23 Wave 14): protect the loop-keyed lock registry
+# Protect the loop-keyed lock registry
 # with a threading lock so concurrent callers on different loops cannot create
 # competing locks for the same loop. Values are weak references because a
 # contended asyncio.Lock holds its event loop; strong values would keep weak
@@ -42,7 +42,7 @@ def _get_sha_lock() -> asyncio.Lock:
 
 
 async def _load_script_sha(client: Any) -> str:
-    """Load the Lua script once and cache its SHA1 (PERF-14-01)."""
+    """Load the Lua script once and cache its SHA1."""
     global _RATE_LIMIT_SHA
     sha = _RATE_LIMIT_SHA
     if sha is not None:
@@ -108,7 +108,7 @@ class RedisSlidingWindowStrategy:
 
         try:
             try:
-                # PERF-14-01: Prefer EVALSHA (SHA1 lookup, no script transfer) over
+                # Prefer EVALSHA (SHA1 lookup, no script transfer) over
                 # EVAL (sends full ~500-byte Lua script on every call). Falls back to
                 # EVAL on NoScriptError (server restarted / script cache flushed).
                 sha = await _load_script_sha(client)
@@ -122,8 +122,8 @@ class RedisSlidingWindowStrategy:
                     member_nonce,
                 )
             except NoScriptError:
-                # RZ-25-04: Invalidate under lock to prevent TOCTOU race with _load_script_sha.
-                # RZ-33-05: `global` required to clear the module-level SHA cache.
+                # Invalidate under lock to prevent TOCTOU race with _load_script_sha.
+                # `global` required to clear the module-level SHA cache.
                 async with _get_sha_lock():
                     global _RATE_LIMIT_SHA
                     _RATE_LIMIT_SHA = None
@@ -150,7 +150,7 @@ class RedisSlidingWindowStrategy:
                     raise
             else:
                 raise
-            # RZ-W14-03 (audit 2026-03-23 Wave 14): the previous fallback used a
+            # The previous fallback used a
             # fixed-window counter (SET NX + INCR), which allows 2× the configured
             # limit at window boundaries — a well-known burst attack vector.
             #

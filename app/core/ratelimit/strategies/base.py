@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import threading  # MED-W19
+import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
@@ -47,7 +47,7 @@ def set_rate_limit_client_factory(factory: _RedisFactory | None) -> None:
 
 
 async def close_shared_clients() -> None:
-    """Close and clear all cached shared rate-limit Redis clients (BE-CORE-013)."""
+    """Close and clear all cached shared rate-limit Redis clients."""
     with _shared_clients_guard:
         clients = list(_shared_clients.values())
         _shared_clients.clear()

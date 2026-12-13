@@ -477,7 +477,7 @@ async def _generate_schedule_reminders(
         defaultdict(set)
     )
     if dedupe_keys and all_user_ids:
-        # BE-SVC-014: Acquire transaction-scoped advisory locks in sorted key
+        # Acquire transaction-scoped advisory locks in sorted key
         # order before querying existing rows to serialize concurrent replicas.
         for key in sorted(dedupe_keys):
             await lock_notification_dedupe(db, key)

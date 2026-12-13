@@ -455,7 +455,7 @@ async def test_run_explain_analysis_binds_calibration_and_uses_planner_only_expl
         "SET LOCAL plan_cache_mode = force_generic_plan",
     ]
     engine.begin.assert_not_called()
-    # AUD-461: $n stays a parameter. It is prepared and planned under
+    # $n stays a parameter. It is prepared and planned under
     # force_generic_plan, so a bound NULL cannot fold the filter away.
     assert query_connection.exec_driver_sql.await_args_list == [
         call("PREPARE db_perf_gate_843923b9a025 AS SELECT * FROM users WHERE id = $1"),
@@ -1077,7 +1077,7 @@ async def test_strict_analysis_still_detects_a_usable_seq_scan() -> None:
 async def test_optional_gate_never_reports_passed_after_violations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AUD-225: non-gating mode must not claim PASSED after logged violations."""
+    """Non-gating mode must not claim PASSED after logged violations."""
 
     monkeypatch.setattr(sys, "argv", ["db_explain_check.py", "--tables", "users"])
     seq_scan_plan = [

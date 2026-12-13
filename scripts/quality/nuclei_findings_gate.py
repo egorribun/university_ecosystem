@@ -1,4 +1,4 @@
-"""Fail-closed gate for Nuclei DAST exports (AUD-381).
+"""Fail-closed gate for Nuclei DAST exports.
 
 The workflow uses Nuclei's native ``-json-export``, which writes one JSON array
 (``[]`` when nothing matched). Any other shape, ambiguous JSON, an empty export,

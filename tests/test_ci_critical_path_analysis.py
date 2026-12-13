@@ -1765,9 +1765,7 @@ def test_cli_explicit_attempt_does_not_fallback_after_fetch_failure(
     assert not output.exists()
 
 
-def _aud093_independent_jobs(
-    first_seconds: int, second_seconds: int
-) -> dict[str, object]:
+def _independent_jobs(first_seconds: int, second_seconds: int) -> dict[str, object]:
     """Keep the one-hour scheduling gap distinct from dependency duration."""
     return _bound_payload(
         {
@@ -1808,13 +1806,13 @@ def _aud093_independent_jobs(
         pytest.param(10, 0, 10.0, 10.0, id="late-zero-duration"),
     ],
 )
-def test_aud093_diagnostic_bound_excludes_independent_scheduling_gap(
+def test_diagnostic_bound_excludes_independent_scheduling_gap(
     first_seconds: int,
     second_seconds: int,
     expected_wall: float,
     expected_bound: float,
 ) -> None:
-    payload = _aud093_independent_jobs(first_seconds, second_seconds)
+    payload = _independent_jobs(first_seconds, second_seconds)
     jobs = parse_jobs(payload)
     dag = _dag_payload(payload)
     strict = analyze_jobs(
@@ -1858,14 +1856,14 @@ def test_aud093_diagnostic_bound_excludes_independent_scheduling_gap(
         pytest.param(10, 0, 10.0, 10.0, id="late-zero-duration"),
     ],
 )
-def test_aud093_cli_serializes_execution_bound_separately_from_wall_span(
+def test_cli_serializes_execution_bound_separately_from_wall_span(
     tmp_path: Path,
     first_seconds: int,
     second_seconds: int,
     expected_wall: float,
     expected_bound: float,
 ) -> None:
-    payload = _aud093_independent_jobs(first_seconds, second_seconds)
+    payload = _independent_jobs(first_seconds, second_seconds)
     jobs_path = tmp_path / "jobs.json"
     jobs_path.write_text(json.dumps(payload), encoding="utf-8")
     output = tmp_path / "report.json"
@@ -2172,7 +2170,7 @@ def test_nonexecution_has_no_elapsed_time_certification(completed, labels, diagn
 
 @pytest.mark.parametrize("diagnostic", [False, True])
 def test_nonexecution_preserves_executed_measurements_and_failure_edges(diagnostic):
-    payload = _aud093_independent_jobs(10, 20)
+    payload = _independent_jobs(10, 20)
     executed = payload["jobs"]
     executed[0]["conclusion"] = "failure"
     executed[0]["core_failure"] = True

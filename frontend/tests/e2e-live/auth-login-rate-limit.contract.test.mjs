@@ -27,7 +27,7 @@ const authLocaleUrl = new URL("../../src/i18n/locales/ru/auth.json", import.meta
 const loginFlowUrl = new URL("../../src/hooks/auth/useLoginFlow.ts", import.meta.url)
 const serverErrorsUrl = new URL("../../src/features/auth/serverErrors.ts", import.meta.url)
 
-// R07: the live login limiter is checked with the same decision functions the spec
+// The live login limiter is checked with the same decision functions the spec
 // applies to real responses, and the rule is pinned to the owned live overlay.
 
 test("the decision rule is the owned live overlay's login budget", async () => {

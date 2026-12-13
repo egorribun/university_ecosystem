@@ -58,7 +58,7 @@ afterEach(() => {
   globalThis.__ssrI18nGetter__ = undefined
 })
 
-describe("AUD-137 MainLayout SSR locale landmark", () => {
+describe("MainLayout SSR locale landmark", () => {
   it.each([
     ["en", enCommon.skipToMain],
     ["ru", ruCommon.skipToMain],

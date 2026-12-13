@@ -955,7 +955,7 @@ async def test_semantic_search_etag_is_locale_specific_and_reuses_same_locale() 
 
 @pytest.mark.asyncio
 async def test_update_event_rejects_image_not_uploaded_for_this_event() -> None:
-    """AUD-180: an event may attach only an image uploaded for that event."""
+    """An event may attach only an image uploaded for that event."""
     event_id = uuid.uuid4()
     user = _user(role="teacher")
     existing = _event()
@@ -992,7 +992,7 @@ async def test_update_event_rejects_image_not_uploaded_for_this_event() -> None:
 async def test_update_event_accepts_image_uploaded_for_this_event(
     tmp_path, monkeypatch
 ) -> None:
-    """AUD-180 neighbour: the event-bound upload key is still accepted."""
+    """Neighbour: the event-bound upload key is still accepted."""
     from app.services import content_media
     from app.services.storage import StaticFSStorage
 
@@ -1036,7 +1036,7 @@ async def test_update_event_accepts_image_uploaded_for_this_event(
 
 @pytest.mark.asyncio
 async def test_create_event_rejects_image_before_the_event_exists() -> None:
-    """AUD-180: images attach after creation, through the upload bound to the event."""
+    """Images attach after creation, through the upload bound to the event."""
     user = _user(role="teacher")
     data = _event_create().model_copy(
         update={"image_url": "/static/news_images/shared.png"}

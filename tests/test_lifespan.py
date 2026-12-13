@@ -50,7 +50,7 @@ async def test_startup_database_and_di_warnings() -> None:
         mock_settings.spotify_token_secret = None
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -65,7 +65,7 @@ async def test_startup_database_and_di_warnings() -> None:
         mock_settings.spotify_token_secret = "some-key"  # pragma: allowlist secret
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -115,7 +115,7 @@ async def test_verify_database_readiness_testing() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_wait_db.side_effect = TimeoutError("DB timeout")
@@ -137,7 +137,7 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -176,7 +176,7 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -205,7 +205,7 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -259,7 +259,7 @@ async def test_verify_database_readiness_reads_revision_inside_run_sync() -> Non
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_script_dir.return_value.get_current_head.return_value = "head_rev"
@@ -424,7 +424,7 @@ async def test_handle_schema_and_extensions_auto_schema_fail() -> None:
         # In production environment: error raised
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(SQLAlchemyError):
@@ -457,7 +457,7 @@ async def test_validate_di_container() -> None:
     with patch("app.core.lifespan.settings") as mock_settings:
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(RuntimeError, match="DI container smoke-test FAILED"):
@@ -653,7 +653,7 @@ async def test_startup_background_workers_production() -> None:
         mock_settings.partition_management_enabled = True
         mock_settings.partition_management_interval_seconds = 3600
         # ``settings`` is a MagicMock, so every unset boolean reads truthy.
-        # State the outbox choice explicitly: polling on, CDC off (BE-08).
+        # State the outbox choice explicitly: polling on, CDC off.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_sched.return_value = AsyncMock()
@@ -686,7 +686,7 @@ async def test_startup_background_workers_production() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
@@ -718,7 +718,7 @@ async def test_startup_background_workers_production() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
@@ -768,11 +768,11 @@ async def test_lifespan_context_manager() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -813,11 +813,11 @@ async def test_lifespan_context_manager() -> None:
         patch("app.core.lifespan._logger") as mock_logger,
     ):
         mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -954,7 +954,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
         mock_settings.spotify_token_secret = ""
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(RuntimeError, match="SPOTIFY_TOKEN_SECRET must be set"):
@@ -967,7 +967,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(TimeoutError):
@@ -981,7 +981,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_conn = AsyncMock()
@@ -1005,7 +1005,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_conn = AsyncMock()
@@ -1049,7 +1049,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
         mock_settings.auto_create_schema = True
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_engine.begin.side_effect = RuntimeError("DB fail")
@@ -1060,7 +1060,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     with patch("app.core.lifespan.settings") as mock_settings:
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_app = MagicMock()
@@ -1115,11 +1115,11 @@ async def test_lifespan_edge_cases_coverage() -> None:
         patch("app.core.lifespan._logger") as mock_logger,
     ):
         mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         async with lifespan(app):
@@ -1242,7 +1242,7 @@ async def test_startup_background_workers_can_disable_embedded_outbox() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.embedded_outbox_worker_enabled = False
@@ -1270,7 +1270,7 @@ async def test_startup_background_workers_production_env() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
@@ -1403,11 +1403,11 @@ async def test_lifespan_warm_cache_production() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         app = FastAPI()
@@ -1536,7 +1536,7 @@ async def test_lifespan_rejects_unsupported_cdc_before_startup_resources() -> No
 
 @pytest.mark.asyncio
 async def test_cdc_outbox_worker_replaces_the_polling_worker_when_enabled() -> None:
-    """BE-08: CDC and polling deliver the same events, so only one may run.
+    """CDC and polling deliver the same events, so only one may run.
 
     ``embedded_outbox_worker_enabled`` defaults to ``True``, so enabling CDC
     without suppressing polling would publish every DomainEvent to the same
@@ -1605,7 +1605,7 @@ async def test_cdc_outbox_worker_replaces_the_polling_worker_when_enabled() -> N
 
 @pytest.mark.asyncio
 async def test_shutdown_stops_the_cdc_worker_before_cancelling_tasks() -> None:
-    """BE-08: a bare cancel would strand the logical-replication slot.
+    """A bare cancel would strand the logical-replication slot.
 
     ``CdcOutboxWorker.stop()`` closes the replication connection and the
     fallback worker it may have started, so it must run before the task that
@@ -2032,7 +2032,7 @@ async def test_di_propagates_permanent_nats_errors_before_yield(
         ),
     ],
 )
-async def test_aud091_shutdown_attempts_independent_finalizers_in_order(
+async def test_shutdown_attempts_independent_finalizers_in_order(
     monkeypatch: pytest.MonkeyPatch,
     failed_steps: tuple[str, ...],
     cancel_di: bool,

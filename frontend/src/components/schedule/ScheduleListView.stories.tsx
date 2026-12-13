@@ -3,7 +3,7 @@ import { SchedulePageProvider } from "@/contexts/SchedulePageContext"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { ScheduleListView } from "./ScheduleListView"
 
-// Wave 197 SW5 — ScheduleListView Storybook fixture (CONTEXT-tier, medium).
+// ScheduleListView Storybook fixture (CONTEXT-tier, medium).
 //
 // Chronological flat list of the week's lessons. Props are
 // Pick<ReturnType<useScheduleData>> + display helpers (same set as the desktop

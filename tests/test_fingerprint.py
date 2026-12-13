@@ -142,7 +142,6 @@ class TestGetClientIp:
 
         ProxyHeadersMiddleware rewrites request.client.host before
         _get_client_ip runs.  Reading XFF here would allow spoofing.
-        (RZ-1b: audit 2026-02-24)
         """
         request = MagicMock()
         request.headers.get.side_effect = lambda key, default="": {
@@ -159,7 +158,6 @@ class TestGetClientIp:
 
         After ProxyHeadersMiddleware runs, client.host already holds the
         correct client IP.  Trusting X-Real-IP here allows spoofing.
-        (RZ-1b: audit 2026-02-24)
         """
         request = MagicMock()
         request.headers.get.side_effect = lambda key, default="": {
@@ -397,7 +395,7 @@ class TestGlobalDetector:
 def test_get_client_ip_resolves_forwarded_client_only_through_trusted_proxy(
     monkeypatch,
 ):
-    """AUD-164: session fingerprints use the central resolver, not the raw peer."""
+    """Session fingerprints use the central resolver, not the raw peer."""
     from starlette.datastructures import Headers
 
     from app.core.config import settings

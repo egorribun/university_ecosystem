@@ -1,4 +1,4 @@
-"""TD-W8-07 — TOTP secret encryption-at-rest regression tests.
+"""TOTP secret encryption-at-rest regression tests.
 
 These tests guard against accidental removal of TOTP-specific encryption from
 MfaTotpEnrollment.secret and against recovery codes being stored as plaintext.
@@ -25,7 +25,7 @@ async def test_totp_secret_is_encrypted_in_db(db_session, user_factory):
     plaintext secret returned to the caller. TotpEncryptedString transparently
     encrypts on write and decrypts on read.
 
-    TD-W8-07: If TotpEncryptedString() is removed, the ORM column becomes a plain
+    If TotpEncryptedString is removed, the ORM column becomes a plain
     String and this assertion fails — alerting us to the regression before it
     reaches production.
     """
@@ -58,7 +58,7 @@ async def test_totp_secret_is_encrypted_in_db(db_session, user_factory):
 async def test_recovery_codes_are_hashed_in_db(db_session, user_factory):
     """Recovery codes must be stored as Argon2id hashes, never as plaintext.
 
-    TD-W8-07: RecoveryCode.code_hash stores the Argon2id hash of each code.
+    RecoveryCode.code_hash stores the Argon2id hash of each code.
     If the hashing step is accidentally removed, the raw code would appear in
     the DB and this assertion would fail.
     """

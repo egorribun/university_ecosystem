@@ -319,7 +319,7 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 	}
 }
 
-// TestIntegration_BroadcastOversizedMessageDropped verifies RZ-23-05: broadcast
+// TestIntegration_BroadcastOversizedMessageDropped verifies that broadcast
 // messages exceeding 60 KB are dropped at hub.go:340 before fan-out, preventing
 // CloseMessageTooBig on recipient connections (which use ReadLimit=64 KB).
 //
@@ -389,7 +389,7 @@ func TestIntegration_BroadcastOversizedMessageDropped(t *testing.T) {
 		"small message must not increment BroadcastDropsTotal")
 }
 
-// TestIntegration_HandleRegisterMaxClients verifies TD-31-05 layer 1 — the
+// TestIntegration_HandleRegisterMaxClients verifies layer 1 — the
 // AUTHORITATIVE enforcement at hub.go:217-234. handleRegister rejects clients
 // when len(h.Clients) >= maxClients by closing client.Send and client.Conn.
 // This is independent of the racy pre-check at handlers.go:131-139 (covered
@@ -508,7 +508,7 @@ func TestIntegration_HandleRegisterMaxClients(t *testing.T) {
 	h.mu.RUnlock()
 }
 
-// TestIntegration_HandleWebSocketPrecheckMaxClients verifies TD-31-05 layer 2
+// TestIntegration_HandleWebSocketPrecheckMaxClients verifies layer 2
 // — the racy fast-path pre-check at handlers.go:131-139. The pre-check rejects
 // a 3rd connection with HTTP 503 BEFORE WebSocket upgrade and goroutine spawn
 // when h.Clients is already at capacity. The authoritative enforcement at
@@ -534,7 +534,7 @@ func TestIntegration_HandleWebSocketPrecheckMaxClients(t *testing.T) {
 	// Pre-populate Redis with 3 valid tickets. validateUpgradeTicket at
 	// handlers.go:179-216 enforces:
 	//   - 64-character length
-	//   - lowercase hex charset (RZ-W16-06)
+	//   - lowercase hex charset
 	//   - GETDEL on ott:ws:{token} returning "userID:jti"
 	mkTicket := func(seed byte) (token, userID string) {
 		b := make([]byte, 32)
@@ -621,7 +621,7 @@ func TestIntegration_HandleWebSocketPrecheckMaxClients(t *testing.T) {
 		_ = resp.Body.Close()                 //nolint:errcheck // best-effort close
 	}()
 	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode,
-		"3rd connection must hit pre-check 503 before WebSocket upgrade (TD-31-05)")
+		"3rd connection must hit pre-check 503 before WebSocket upgrade")
 }
 
 // connStrFromEnv is a small helper kept for future tests that need to opt

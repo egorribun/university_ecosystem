@@ -34,10 +34,10 @@ const readStoredTheme = (): Theme => {
   }
 }
 
-// Wave 127 SW2 — cookie-mirror for SSR theme parity. Server (src/server.ts)
-// reads this cookie + exposes via globalThis.__ssrThemeGetter__ (W127 SW4);
-// RootShell renders <html class="dark"> server-side from the cookie value
-// (W127 SW5), eliminating FOUC on returning users.
+// Cookie-mirror for SSR theme parity. Server (src/server.ts)
+// reads this cookie + exposes via globalThis.__ssrThemeGetter__;
+// RootShell renders <html class="dark"> server-side from the cookie value,
+// eliminating FOUC on returning users.
 //
 // Cookie attrs:
 //   - Path=/ → sent on all routes (SSR may serve any page)
@@ -118,12 +118,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore quota / private-browsing failures
     }
-    // Wave 127 SW2 — cookie-mirror alongside localStorage write
+    // Cookie-mirror alongside localStorage write
     setThemeCookie(t)
   }, [])
 
-  // Wave 127 SW2 — backfill cookie for returning users who have localStorage
-  // but no cookie (post-W127 deploy migration path). Only writes when cookie
+  // Backfill cookie for returning users who have localStorage
+  // but no cookie (current deploy migration path). Only writes when cookie
   // is missing AND the in-memory theme value is non-default.
   useEffect(() => {
     if (!themeReady) return

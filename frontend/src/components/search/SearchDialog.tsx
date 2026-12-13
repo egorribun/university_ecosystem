@@ -10,7 +10,7 @@
  * - Flat floating surface (solid fill, 1px subtle border)
  * - Accessible: role="dialog", aria-modal, focus trap
  *
- * Wave 38: AI-powered search foundation
+ * AI-powered search foundation
  */
 
 import {
@@ -97,7 +97,7 @@ function saveRecentSearch(query: string) {
     recent.unshift(query)
     localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recent.slice(0, MAX_RECENT)))
   } catch {
-    // RZ-31-03: Safari private browsing
+    // Safari private browsing
   }
 }
 

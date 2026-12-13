@@ -302,7 +302,7 @@ test("the lesson edit dialog shows the localized conflict for a real 409 in RU a
     }
 
     // A fresh document resets the grid's active cell before the second edit.
-    const editedRoom = `R78 ${randomUUID().slice(0, 8)}`
+    const editedRoom = `${randomUUID().slice(0, 8)}`
     await openGroupSchedule(page, "en", group)
     const editor = await openLessonEditor(page, "en", lesson)
     await editor.getByLabel(UI_COPY.en.room, { exact: true }).fill(editedRoom)

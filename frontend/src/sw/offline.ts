@@ -73,7 +73,7 @@ async function getDatabase() {
           keyPath: "id",
           autoIncrement: true,
         })
-        // DEBT-04 (audit Wave 11): deduplication index for idempotent requests.
+        // deduplication index for idempotent requests.
         reportStore.createIndex("dedupeKey", "dedupeKey", { unique: false })
       } else {
         // Upgrade: add dedupeKey index using the active versionchange transaction.
@@ -113,7 +113,7 @@ async function getDatabase() {
 }
 
 /**
- * DEBT-04 (audit Wave 11): Compute a SHA-256 fingerprint of a pending request for
+ * Compute a SHA-256 fingerprint of a pending request for
  * deduplication.  Idempotent methods (PUT, DELETE, HEAD) with the same URL+body
  * should only appear once in the queue.  POST requests use a random idempotency
  * key generated at enqueue time instead.
@@ -161,7 +161,7 @@ export async function storePendingReport(record: {
   const idempotentMethods = ["GET", "PUT", "DELETE", "HEAD"]
 
   if (idempotentMethods.includes(method)) {
-    // DEBT-04 (audit Wave 11): deduplicate idempotent requests by a framed
+    // deduplicate idempotent requests by a framed
     // method+URL+body+session tuple so different methods, field boundaries and
     // browser sessions cannot collide. A user going offline then back online while
     // the same resource is pending should not enqueue duplicate requests that create
@@ -207,7 +207,7 @@ export function sanitizeReportPayload(payload: unknown, _depth = 0): unknown {
   const result: Record<string, unknown> = Object.create(null)
   const source = payload as Record<string, unknown>
 
-  // Object.keys only returns own enumerable properties, never prototype chain —
+  // Object.keys only returns own enumerable properties, never prototype chain
   // safer than for...in which traverses the full prototype chain even with hasOwnProperty.
   for (const key of Object.keys(source)) {
     if (BLOCKED_PAYLOAD_KEYS.has(key)) continue

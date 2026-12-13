@@ -411,7 +411,8 @@ def test_launcher_syncs_all_required_compose_variables_from_docker_env() -> None
     script = _read("start-docker.ps1")
     sync_block = script[
         script.index("$composeSyncKeys = @(") : script.index(
-            "# -- Wave 137 SW1", script.index("$composeSyncKeys = @(")
+            "# -- Generate RSA-2048 keypair for JWT RS256 signing",
+            script.index("$composeSyncKeys = @("),
         )
     ]
 
@@ -623,7 +624,7 @@ def test_temporal_token_claims_are_initialized_and_existing_token_is_validated()
 def test_temporal_service_token_grants_the_permissions_the_default_authorizer_requires() -> (
     None
 ):
-    """Temporal's default claim mapper grants roles only from a permissions claim (AUD-506)."""
+    """Temporal's default claim mapper grants roles only from a permissions claim."""
     script = _read("start-docker.ps1")
     minter = _powershell_function(
         script, "New-TemporalServiceToken", "Test-ServiceHttp"
@@ -1494,7 +1495,7 @@ def test_temporal_runs_internal_frontend_for_the_worker_system_client() -> None:
         )
         assert set(temporal["volumes"]) == {
             "./services/temporal/config.yaml:/etc/temporal/config/docker.yaml:ro",
-            "./services/temporal/entrypoint.sh:/etc/temporal/wave144-entrypoint.sh:ro",
+            "./services/temporal/entrypoint.sh:/etc/temporal/entrypoint.sh:ro",
             f"{ca_volume}:/etc/temporal/jwks-ca:ro",
         }
         published_ports = temporal.get("ports", [])
@@ -1713,7 +1714,7 @@ def test_production_temporal_entrypoint_never_enables_no_auth() -> None:
         temporal = _compose(relative_path)["services"]["temporal"]
         assert temporal["entrypoint"] == [
             "/bin/sh",
-            "/etc/temporal/wave144-entrypoint.sh",
+            "/etc/temporal/entrypoint.sh",
         ]
         assert "TEMPORAL_ALLOW_NO_AUTH" not in temporal.get("environment", {})
 
@@ -3106,7 +3107,7 @@ def test_caddy_plugin_dependency_is_version_pinned() -> None:
     dockerfile = _read("services/caddy/Dockerfile")
     go_mod = _read("services/caddy/go.mod")
 
-    # AUD-482: the plugin version is committed in go.mod; xcaddy no longer resolves
+    # The plugin version is committed in go.mod; xcaddy no longer resolves
     # the graph while the image is built.
     assert "xcaddy" not in dockerfile
     assert "go install" not in dockerfile
@@ -3132,7 +3133,7 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
     assert runtime_image in dockerfile
     runtime_stage = dockerfile.split(runtime_image, maxsplit=1)[1]
     assert "ARG CADDY_VERSION=2.11.7" in dockerfile
-    # AUD-482: the selected security floors live in the committed build go.mod.
+    # The selected security floors live in the committed build go.mod.
     go_mod = _read("services/caddy/go.mod")
     assert "golang.org/x/net => golang.org/x/net v0.64.0" in go_mod
     assert "golang.org/x/text => golang.org/x/text v0.42.0" in go_mod

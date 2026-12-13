@@ -11,7 +11,7 @@
 10017	IGNORE	CDN assets loaded via SRI-validated links
 
 # 10027: Information Disclosure - Suspicious Comments
-# Development source maps are disabled in production (MOD-P0-05)
+# Development source maps are disabled in production
 10027	IGNORE	Source maps disabled in production builds
 
 # 10054: Cookie without SameSite Attribute
@@ -41,7 +41,7 @@
 # ZAP reports those forms as informational. Unmarked forms stay medium.
 
 # 40012: Cross Site Scripting (Reflected)
-# Trusted Types enforcement (MOD-W4) prevents XSS even without header-level block
+# Trusted Types enforcement prevents XSS even without header-level block
 40012	WARN	Review XSS findings manually against Trusted Types policy
 
 # 40014: Cross Site Scripting (Persistent)

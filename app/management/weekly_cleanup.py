@@ -147,7 +147,7 @@ async def run_weekly_cleanup() -> dict[str, int | None]:
 
 def main() -> None:
     stats = asyncio.run(run_weekly_cleanup())
-    logger.info("Weekly cleanup finished: %s", stats)  # LOW-W19: lazy logging
+    logger.info("Weekly cleanup finished: %s", stats)  # Lazy logging
 
 
 if __name__ == "__main__":

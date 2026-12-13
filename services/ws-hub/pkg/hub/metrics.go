@@ -5,7 +5,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// INF-02 (audit 2026-03-08 Wave 5): Prometheus metrics for ws-hub observability.
+// Prometheus metrics for ws-hub observability.
 // Exported so that main.go and handlers.go can instrument events directly.
 // All metrics are registered with the default registry via promauto.
 var (
@@ -38,7 +38,7 @@ var (
 		Help: "Total number of successful auth-cache invalidations.",
 	})
 
-	// PERF-W16-01: BroadcastDropsTotal counts messages dropped because the
+	// BroadcastDropsTotal counts messages dropped because the
 	// broadcast worker pool or channel was full. Sustained non-zero values
 	// indicate the hub cannot keep up with incoming message volume.
 	BroadcastDropsTotal = promauto.NewCounter(prometheus.CounterOpts{
@@ -46,7 +46,7 @@ var (
 		Help: "Messages dropped due to full broadcast channel or worker pool.",
 	})
 
-	// PERF-W17-03: BroadcastQueueDepth exposes the current number of pending
+	// BroadcastQueueDepth exposes the current number of pending
 	// messages in the broadcast worker channel. Operators can alert on
 	// sustained high depth to detect approaching saturation BEFORE drops begin.
 	BroadcastQueueDepth = promauto.NewGauge(prometheus.GaugeOpts{
@@ -54,7 +54,7 @@ var (
 		Help: "Current number of pending messages in the broadcast worker channel.",
 	})
 
-	// RZ-23-07 (audit 2026-03-25 Wave 23): Track active goroutines managed by
+	// Track active goroutines managed by
 	// the hub. Sustained growth indicates goroutine leaks; operators can alert
 	// on active_goroutines > expected_workers + active_connections.
 	ActiveGoroutines = promauto.NewGauge(prometheus.GaugeOpts{
@@ -62,16 +62,16 @@ var (
 		Help: "Number of active goroutines managed by ws-hub, including listeners, pumps, replay, workers, and cleanup tasks.",
 	})
 
-	// RZ-27-02: Incoming messages dropped due to exceeding the size limit.
+	// Incoming messages dropped due to exceeding the size limit.
 	IncomingDropsTotal = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "ws_hub_incoming_drops_total",
-		Help: "Total incoming messages dropped due to size limit (RZ-27-02)",
+		Help: "Total incoming messages dropped due to size limit",
 	})
 
-	// RZ-27-05: Unknown WS message types received — protocol drift detection.
+	// Unknown WS message types received — protocol drift detection.
 	UnknownMsgTypeTotal = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "ws_hub_unknown_msg_type_total",
-		Help: "Unknown WS message types received (RZ-27-05)",
+		Help: "Unknown WS message types received",
 	})
 
 	// SessionsRevokedTotal counts user session evictions triggered by NATS control events.

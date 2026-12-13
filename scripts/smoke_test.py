@@ -40,7 +40,7 @@ def run_smoke_test():
         check_health(frontend_url, "Frontend"),
     ]
 
-    # LOW-W19: rust-optimizer is not present in the default compose stack; only
+    # Rust-optimizer is not present in the default compose stack; only
     # include its health check when RUST_OPTIMIZER_URL is explicitly set.
     rust_optimizer_url = os.environ.get("RUST_OPTIMIZER_URL")
     if rust_optimizer_url:

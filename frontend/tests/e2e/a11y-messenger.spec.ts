@@ -7,33 +7,33 @@ import path from "node:path"
 import { useMockApi } from "./utils/mockApi"
 
 /**
- * Messenger-page accessibility scan — Wave 182 SW5 / closes W181 gap item #8.
+ * Messenger-page accessibility scan — / gap item #8.
  *
- * Adapts the W147 SW2 axe-on-chromium-headless structural pattern from
+ * Adapts the axe-on-chromium-headless structural pattern from
  * `a11y-public.spec.ts` (page.addInitScript pre-injection + background
  * traffic quiescing post-goto + Promise.race timeout wrapper) to
  * authenticated /messenger.
  *
- * **Required environment**: `URL_STATE_E2E=true` (Wave 121 SW3 / Wave 122 SW3
+ * **Required environment**: `URL_STATE_E2E=true` (
  * pattern). Sets `cross-env VITE_LHCI=true npm run build` for the auto-managed
- * webServer dist, which activates the W126 SW4 auth-at-edge bypass for the
+ * webServer dist, which activates the auth-at-edge bypass for the
  * LHCI mock user. Without this flag, /messenger redirects to /login at the
- * route guard (W128 SW2 `_auth.tsx` beforeLoad) and the test fails before
+ * route guard (`_auth.tsx` beforeLoad) and the test fails before
  * axe sees the messenger DOM. Single command:
  *
  *     URL_STATE_E2E=true npx playwright test --project=chromium \
  *       tests/e2e/a11y-messenger.spec.ts
  *
  * Coverage: /messenger (list view) under light + dark theme × chromium only.
- * WebKit + Firefox + mobile-webkit skipped per W115 SW1 + W116 SW1 baseline
+ * WebKit + Firefox + mobile-webkit skipped baseline
  * (axe-core injection memory pressure on those projects).
  *
  * The mock user has 0 contacts / 0 chats / 0 messages so the empty-state +
  * flat page surface + i18n hero-text are what axe scans. ContactList +
  * ChatWindow + TypingIndicator render paths are NOT exercised here (Docker
- * chain scope per W181 NEW caveat #2 carry-forward).
+ * chain scope.
  *
- * Closes: W181 honest gap list item #8 (axe-core a11y scan on /messenger).
+ * Closes: honest gap list item #8 (axe-core a11y scan on /messenger).
  */
 
 type AxeNode = {
@@ -168,7 +168,7 @@ async function assertR32Axe(page: Page, region: string) {
         { tags: AXE_RUN_TAGS }
       ),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("R32 axe scan timed out")), AXE_RUN_TIMEOUT_MS)
+        timer = setTimeout(() => reject(new Error("axe scan timed out")), AXE_RUN_TIMEOUT_MS)
       }),
     ])
     const blocking = result.violations
@@ -228,12 +228,12 @@ const URL_STATE_E2E_ACTIVE = process.env.URL_STATE_E2E === "true"
 test.describe("@a11y messenger route axe scan", () => {
   test.skip(
     !URL_STATE_E2E_ACTIVE,
-    "Requires URL_STATE_E2E=true (W121 SW3 + W122 SW3 mode) to build with VITE_LHCI=true auth bypass — /messenger is auth-gated under default config."
+    "Requires URL_STATE_E2E=true (mode) to build with VITE_LHCI=true auth bypass — /messenger is auth-gated under default config."
   )
   // Preserve the existing Chromium-only axe boundary for every case in this suite.
   test.skip(
     ({ browserName }) => browserName !== "chromium",
-    "Messenger axe scan chromium-only — WebKit + Firefox memory pressure per W115/W116 baseline."
+    "Messenger axe scan chromium-only — WebKit + Firefox memory pressure baseline."
   )
 
   test.beforeEach(async ({ page }) => {
@@ -247,7 +247,7 @@ test.describe("@a11y messenger route axe scan", () => {
       await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: "reduce" })
       await page.goto("/messenger", { waitUntil: "domcontentloaded", timeout: 30_000 })
 
-      // W148 SW3 pattern — quiesce background API/realtime traffic so React
+      // Pattern — quiesce background API/realtime traffic so React
       // Query retries / SW workbox don't starve the event loop and prevent
       // axe.run from scheduling, without cancelling pending application
       // chunks. The DOM tree axe scans is already rendered post-goto.
@@ -255,10 +255,10 @@ test.describe("@a11y messenger route axe scan", () => {
 
       // Framer Motion entrance animations + React Query observers settle.
       // Under `reducedMotion: "reduce"` + MotionConfig `reducedMotion="user"`
-      // (W127 SW1) animations snap to end-state. Per a11y-public.spec.ts.
+      // animations snap to end-state. Per a11y-public.spec.ts.
       await page.waitForTimeout(1500)
 
-      // Promise.race timeout wrapper per W147 SW2 — `axe.run()` can hang
+      // Promise.race timeout wrapper — `axe.run` can hang
       // mid-scan on heavy DOM (different from injection hang).
       const results = await Promise.race<AxeResult>([
         page.evaluate<AxeResult, { tags: readonly string[] }>(
@@ -279,7 +279,7 @@ test.describe("@a11y messenger route axe scan", () => {
             return axe.run(document, {
               runOnly: { type: "tag", values: tags },
               // Disable color-contrast rules (Lighthouse owns those per
-              // W116 SW3 + W147 SW2 rationale).
+              // Rationale).
               rules: {
                 "color-contrast": { enabled: false },
                 "color-contrast-enhanced": { enabled: false },
@@ -304,7 +304,7 @@ test.describe("@a11y messenger route axe scan", () => {
     })
   }
 
-  test("@R32-pointer disconnected status does not block the new-chat button", async ({ page }) => {
+  test("@pointer disconnected status does not block the new-chat button", async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 })
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.addInitScript(() => {
@@ -343,11 +343,11 @@ test.describe("@a11y messenger route axe scan", () => {
 
   for (const viewport of R32_VIEWPORTS) {
     for (const theme of THEMES) {
-      test(`@R32 messenger ${viewport.width}px ${theme.name}: list and new-chat dialog`, async ({
+      test(`messenger ${viewport.width}px ${theme.name}: list and new-chat dialog`, async ({
         page,
         baseURL,
       }) => {
-        if (!baseURL) throw new Error("R32 requires a managed preview origin")
+        if (!baseURL) throw new Error("requires a managed preview origin")
         await page.setViewportSize(viewport)
         await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: "reduce" })
         await page.context().addCookies([{ name: "ue-mode", value: theme.name, url: baseURL }])
@@ -363,7 +363,7 @@ test.describe("@a11y messenger route axe scan", () => {
         const other = {
           id: "00000000-0000-4000-8000-000000000002",
           email: "r32.other@example.test",
-          full_name: "R32 Contact",
+          full_name: "Contact",
           avatar_url: null,
           is_active: true,
         }
@@ -394,7 +394,7 @@ test.describe("@a11y messenger route axe scan", () => {
         await expect(page.locator("html")).toHaveAttribute("lang", "ru")
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", theme.name)
         const list = page.getByRole("list", { name: "Диалоги", exact: true })
-        await expect(list.getByText("R32 Contact", { exact: true })).toBeVisible()
+        await expect(list.getByText("Contact", { exact: true })).toBeVisible()
         const newChat = page.getByRole("button", { name: "Новый чат", exact: true })
         await expect(newChat).toBeVisible()
         await assertR32NoOverflow(page, "list")

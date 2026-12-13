@@ -1261,7 +1261,7 @@ func TestClientDisconnect_DefaultHubContextClosesSend(t *testing.T) {
 
 // Only JetStream fetch/ack/unsubscribe and the existing session authority are
 // doubled. Replay signing, room admission, WritePump and transport teardown are real.
-func TestAUD334MidstreamFetchOutcomeAfterDeliveredCheckpoint(t *testing.T) {
+func TestMidstreamFetchOutcomeAfterDeliveredCheckpoint(t *testing.T) {
 	const room = "8ef3bb0c-a893-4f74-bdb4-01544a532626"
 	const replayUserID = "00000000-0000-4000-8000-000000000001"
 	payload := json.RawMessage(`{

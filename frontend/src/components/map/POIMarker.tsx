@@ -1,8 +1,8 @@
 /**
  * POIMarker.tsx — Premium POI marker with category-specific Lucide icons.
  * react-map-gl/maplibre Marker with hover tooltip + click popup.
- * Wave 102 — redesign from generic white-dot circles.
- * Wave 107 — replace hardcoded hex with CSS tokens.
+ * Redesign from generic white-dot circles.
+ * Replace hardcoded hex with CSS tokens.
  */
 
 import { useRef, useState } from "react"
@@ -74,7 +74,7 @@ function poiColorVar(type: string): string {
 
 interface POIMarkerProps {
   poi: CampusPOI & { osmName?: string }
-  /** Lifted popup state (FIX-109-07) */
+  /** Lifted popup state */
   isPopupOpen?: boolean
   onPopupOpen?: () => void
   onPopupClose?: () => void
@@ -91,7 +91,7 @@ export function POIMarker({
   const { t } = useTranslation("map")
   const [isHovered, setIsHovered] = useState(false)
   const markerRef = useRef<MarkerInstance | null>(null)
-  // Wave 116 polish — see BuildingMarker + utils/stripMaplibreMarkerChrome.ts.
+  // see BuildingMarker + utils/stripMaplibreMarkerChrome.ts.
   useStripMaplibreMarkerChrome(markerRef)
 
   const colorVar = poiColorVar(poi.type)

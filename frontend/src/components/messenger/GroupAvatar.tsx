@@ -8,7 +8,7 @@ interface GroupAvatarProps {
 }
 
 /**
- * Wave 211 G4 — the avatar glyph for a group chat (no per-user photo). A Users
+ * the avatar glyph for a group chat (no per-user photo). A Users
  * icon in the accent colour, centred in a flat neutral circle — the same
  * treatment as the messenger empty-state icons — so groups read as on-theme in
  * both colour schemes. `aria-hidden` — the chat row / header supplies the

@@ -23,7 +23,7 @@ import {
 } from "@/features/activity/parsers"
 
 /**
- * useActivityData — Wave 112 SW2.
+ * useActivityData.
  *
  * ActivityFeature receives normalized summaries and loading state. Registration
  * trends use complete backend daily aggregates; optional streakDays is an
@@ -66,8 +66,8 @@ export default function useActivityData() {
   const { language } = useLanguage()
   const locale = getLocaleForLanguage(language)
 
-  // URL-synced period — refresh and share now preserve the selected window
-  // (Wave 112 SW3). Falls back to "90d" when absent or unrecognised.
+  // URL-synced period — refresh and share now preserve the selected window.
+  // Falls back to "90d" when absent or unrecognised.
   const { params, setParam } = useURLState<{ p?: PeriodKey }>()
   const period: PeriodKey = params.p && isPeriodKey(params.p) ? params.p : "90d"
   const setPeriod = useCallback(
@@ -211,7 +211,7 @@ export default function useActivityData() {
   const gradesBySubject = useMemo(() => {
     const recent = grades?.recent
     if (!grades || !recent?.length) return []
-    // One grade scale per sample (AUDIT-2026-10 §5): items without their own max use its maximum.
+    // One grade scale per sample (AUDIT-2026-10): items without their own max use its maximum.
     const scaleMax = gradeScaleMax(grades.scale)
     const bySubject = new Map<string, { sum: number; count: number; max: number }>()
     for (const item of recent) {

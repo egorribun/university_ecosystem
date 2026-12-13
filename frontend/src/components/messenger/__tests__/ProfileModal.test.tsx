@@ -6,12 +6,12 @@ import { Dialog } from "@/components/ui/Dialog"
 import type { User } from "@/types/User"
 
 /**
- * Wave 183 SW10 — ProfileModal unit tests.
+ * ProfileModal unit tests.
  *
- * Covers W183 SW4 a11y batch regression guards + ProfileModal contract:
+ * Covers a11y batch regression guards + ProfileModal contract:
  *  - Renders nothing when all 3 inputs (user, loading, error) are falsy.
  *  - Renders dialog with role=dialog + aria-modal + aria-labelledby.
- *  - Close button has aria-label + min 44x44 touch (W183 SW4 WCAG 2.5.8).
+ *  Close button has aria-label + min 44x44 touch (WCAG 2.5.8).
  *  - Escape key triggers onClose.
  *  - Backdrop click triggers onClose.
  *  - Loading state renders spinner.
@@ -95,7 +95,7 @@ describe("ProfileModal", () => {
     expect(markup).not.toContain("/media/covers/")
   })
 
-  it("close button has proper aria-label + 44x44 touch target (W183 SW4)", () => {
+  it("close button has proper aria-label + 44x44 touch target", () => {
     render(<ProfileModal user={testUser} loading={false} error={null} onClose={() => {}} />)
 
     const closeButton = screen.getByRole("button", { name: "common:buttons.close" })

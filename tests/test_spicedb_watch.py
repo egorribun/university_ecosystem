@@ -300,7 +300,7 @@ def test_get_watch_task_age():
 
 @pytest.mark.anyio
 async def test_permission_grant_touch_evicts_caches_without_disconnecting_user():
-    """BE-CORE-005: OPERATION_TOUCH/CREATE grants must NOT disconnect user WebSockets."""
+    """OPERATION_TOUCH/CREATE grants must NOT disconnect user WebSockets."""
     from authzed.api.v1 import RelationshipUpdate
 
     cache = {
@@ -340,7 +340,7 @@ async def test_permission_grant_touch_evicts_caches_without_disconnecting_user()
 
 @pytest.mark.anyio
 async def test_non_user_subject_delete_evicts_resource_caches_without_disconnect():
-    """BE-CORE-005: deleting a non-user subject (e.g. group) must not emit WS disconnect."""
+    """Deleting a non-user subject (e.g. group) must not emit WS disconnect."""
     from authzed.api.v1 import RelationshipUpdate
 
     cache = {

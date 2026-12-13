@@ -268,7 +268,7 @@ async def test_cached_source_recovers_after_real_redis_transport_failure():
 
 @pytest.mark.asyncio
 async def test_multilayer_get_drops_corrupted_json_without_crashing():
-    """BE-CORE-021: Corrupted L2 JSON returns None while plain ValueError propagates."""
+    """Corrupted L2 JSON returns None while plain ValueError propagates."""
     redis = AsyncMock()
     redis.get.return_value = b"{not-valid-json"
     cache = MultiLayerCache(redis_client=redis)

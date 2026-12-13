@@ -1,7 +1,7 @@
-// Wave 122 SW4: this script delegates LHR parsing to `@lhci/cli` (via
+// This script delegates LHR parsing to `@lhci/cli` (via
 // `npx lhci collect` + `npx lhci assert`). It does NOT read LHR JSON
 // properties directly. The wrapper variant `lhci-windows-fallback.mjs`
-// (Wave 120 SW1, default since Wave 121 SW2) is what reads LHR fields —
+// (default) is what reads LHR fields
 // see that file's `parseLhr()` JSDoc for the property-path dependencies
 // that have been verified compatible with Lighthouse 13.1.0.
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -157,31 +157,31 @@ async function createConfig() {
   const chromePath = await ensureChromiumExecutable()
   process.env.CHROME_PATH = chromePath
 
-  // Wave 112 — coverage expanded from 2 URLs (/ + /login) to 7 (home + login +
+  // Coverage expanded from 2 URLs (/ + /login) to 7 (home + login +
   // 6 target pages). Auth-gated pages measure redirect-to-login CWV baseline;
-  // Wave 116 SW3 switches LHCI to authenticated mode via VITE_LHCI=true bypass
+  // Switches LHCI to authenticated mode via VITE_LHCI=true bypass
   // in _auth.tsx + useProfileSync.ts. Optional LHCI_URLS env var narrows the
-  // set for focused iteration (Windows EPERM mitigation — Wave 113 note).
-  // Wave 119 SW2 — added "/" and "/404" so all scorable URLs measure.
-  // /activity + /map remain Lighthouse LanternError-blocked (Wave 116 honest
+  // set for focused iteration (Windows EPERM mitigation — note).
+  // Added "/" and "/404" so all scorable URLs measure.
+  // /activity + /map remain Lighthouse LanternError-blocked (honest
   // deferral); included in defaults so CI surface is the same as auth-bypass
   // sweep but expect those audits to fail under Lighthouse — investigate or
-  // skip per Wave 120+ scope.
+  // skip + scope.
   const defaultPaths = [...routePolicyConfig.defaultLhciPaths]
-  // Wave 119 SW2 — empty segments normalize to "/" so callers can measure
+  // Empty segments normalize to "/" so callers can measure
   // root via LHCI_URLS=,schedule,404 (Windows MSYS_NO_PATHCONV bypass: leading
   // slashes in /-paths are mangled to git-bash absolute paths). The shared
   // normalizer also adds a slash to route-name inputs such as `404` before
   // Lighthouse and the route-policy inventory see them.
-  // Wave 160 SW1 — distinguish truly-empty LHCI_URLS (the workflow_dispatch
+  // Distinguish truly-empty LHCI_URLS (the workflow_dispatch
   // default "" when no override is intended → use defaults) from a non-empty
   // override with leading comma (`,schedule,404` → measure / + 2 paths).
-  // Pre-W160 `process.env.LHCI_URLS?.split(",")` on `""` returned `[""]` → map
+  // `process.env.LHCI_URLS?.split(",")` on `""` returns `[""]` → map
   // produced `["/"]` (truthy) → overrode the 9-URL default with single root.
   // `.github/workflows/lhci-linux.yml` sets `LHCI_URLS: ${{ inputs.urls }}`
   // unconditionally, so an unset workflow input arrived as literal "" — silently
   // shrinking the sweep. Truthiness gate now distinguishes "" (falsy → defaults)
-  // from any non-empty string (process via the W119 SW2 leading-comma flow).
+  // from any non-empty string (process via the leading-comma flow).
   const lhciUrlsEnv = process.env.LHCI_URLS
   const overridePaths = lhciUrlsEnv
     ? lhciUrlsEnv.split(",").map(normalizeLhciPath).filter(Boolean)
@@ -224,7 +224,7 @@ async function createConfig() {
   }
 
   if (!useRemotePreview && !useSsrPreview) {
-    // W139 SW5 fix — post-W125 SSR migration, dist/ is split into dist/client/
+    // With SSR, dist/ is split into dist/client/
     // (browser bundle + index.html) + dist/server/ (SSR handler). Lighthouse
     // staticDistDir MUST point at dist/client/ for index.html-driven routes.
     //
@@ -233,9 +233,8 @@ async function createConfig() {
     // so existsSync(dist/client/index.html) returned false on clean runs →
     // fell back to dist/ → 404 on Lighthouse navigation.
     //
-    // Post-W125 is the canonical state. Hardcoding dist/client/ avoids the
-    // ordering bug. Pre-W125 SPA layout is no longer supported by this
-    // codebase; if reverted, this path would clearly fail at lhci collect
+    // Hardcoding dist/client/ avoids the ordering bug. The pre-SSR SPA
+    // layout is no longer supported by this codebase; if reverted, this path would clearly fail at lhci collect
     // rather than silently fall through to wrong dir.
     collect.staticDistDir = path.resolve(frontendRoot, "dist", "client")
     collect.isSinglePageApplication = true
@@ -336,12 +335,12 @@ async function run() {
     })
     await writeFile(tempConfigPath, JSON.stringify(config), "utf8")
 
-    // Wave 116 SW3 — invoke @lhci/cli through the package manager so the script
+    // Invoke @lhci/cli through the package manager so the script
     // works without a global `lhci` install. POSIX uses npx's local resolution;
     // Windows uses the shell-free npm exec form selected above. `--yes`
     // auto-accepts the download prompt on the Windows path.
     //
-    // Wave 121 polish — switched from `npx -y @lhci/cli@^0.15.1` to plain `npx
+    // switched from `npx -y @lhci/cli@^0.15.1` to plain `npx
     // lhci` so the local node_modules install (with the package.json
     // `lighthouse: ^13.1.0` override) is used. The `-y` form bypasses local
     // node_modules and downloads a fresh @lhci/cli + bundled lighthouse@12.6.1
@@ -367,11 +366,11 @@ async function run() {
           "lhci collect exited with code 1. This is often caused by an EPERM error when chrome-launcher attempts to clean up its temp profile on Windows. Proceeding to assert phase..."
         )
       } else if (error.message.includes("code 1")) {
-        // Wave 146 SW2 — chronic PAGE_HUNG family on certain URLs (often `/`
+        // Chronic PAGE_HUNG family on certain URLs (often `/`
         // which is a redirect-only route in `src/routes/index.tsx` — Lighthouse
         // sometimes can't reliably detect FCP through the redirect chain to
         // /dashboard, especially under headless Chrome + Linux CI runner
-        // resource pressure). Documented chronic since W128/W139 NO_FCP
+        // resource pressure). Documented chronic NO_FCP
         // family. When `lhci collect` exits non-zero, it means at least one
         // URL hit a hard error — but partial LHRs for OTHER URLs typically
         // still get written to `.lighthouseci/` before the failing run
@@ -392,7 +391,7 @@ async function run() {
             "Most commonly LighthouseError: PAGE_HUNG on a slow-to-paint URL " +
             "(redirect chain, infinite loop, or CI runner resource pressure). " +
             "Proceeding to assert phase against whatever LHRs were collected " +
-            "— see W146 SW2 closure note in scripts/run-lhci.mjs."
+            "— see closure note in scripts/run-lhci.mjs."
         )
       } else {
         throw error

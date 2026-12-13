@@ -32,7 +32,7 @@ import (
 
 var errRevocationStoreUnavailable = errors.New("session revocation store unavailable")
 
-// GW-P1-02 (audit Wave 10): temporal guards for JWT iat claim.
+// temporal guards for JWT iat claim.
 // WithIssuedAt() in golang-jwt/v5 only rejects tokens issued in the future
 // (up to clock-skew tolerance). It does NOT reject tokens that are unreasonably
 // old — a token issued before the service existed, for example, would still
@@ -108,8 +108,8 @@ func DefaultL1CacheConfig() L1CacheConfig {
 // recompute cost for XFetch probabilistic early refresh.
 type cacheEntry struct {
 	exists   bool
-	storedAt time.Time     // PERF-31-02: timestamp for probabilistic early refresh
-	delta    time.Duration // PERF-002: measured Redis compute duration for XFetch
+	storedAt time.Time     // timestamp for probabilistic early refresh
+	delta    time.Duration // measured Redis compute duration for XFetch
 }
 
 // rsaKeySet is an immutable map of public keys published by the backend JWKS
@@ -139,7 +139,7 @@ type JWTMiddleware struct {
 	// jwksFreshnessLimit bounds last-known-good key trust during endpoint outages.
 	jwksFreshnessLimit atomic.Int64
 	// jwksTLSConfig carries the SPIFFE client identity for same-origin internal
-	// JWKS fetches (AUD-373). It is installed before the refresher goroutine starts.
+	// JWKS fetches. It is installed before the refresher goroutine starts.
 	jwksTLSConfig *tls.Config
 	// jwksSnapshot is the authoritative, coherent keys-plus-freshness publication.
 	jwksSnapshot atomic.Pointer[rsaKeySnapshot]
@@ -147,10 +147,10 @@ type JWTMiddleware struct {
 	rsaKeys atomic.Pointer[rsaKeySet]
 	// rsaPublicKey is a compatibility fallback for callers/tests that configure
 	// a single PEM key directly. JWKS authentication reads only jwksSnapshot.
-	rsaPublicKey atomic.Pointer[rsa.PublicKey] // RZ-33-19: atomic for JWKS hot-reload safety
+	rsaPublicKey atomic.Pointer[rsa.PublicKey] // atomic for JWKS hot-reload safety
 	redis        *redis.Client
 	l1cache      *lru.Cache[string, cacheEntry]
-	l1TTL        time.Duration // PERF-31-02: TTL for XFetch jitter calculation
+	l1TTL        time.Duration // TTL for XFetch jitter calculation
 	// listenOnceFunc is an internal seam for deterministic goroutine-failure
 	// testing. Production instances leave it nil and call listenOnce directly.
 	listenOnceFunc func(context.Context)
@@ -203,12 +203,12 @@ var (
 		Name: "gateway_redis_errors_total",
 		Help: "Total number of Redis errors during session verification",
 	})
-	// RZ-W17-02: Track revocation listener disconnects for alerting.
+	// Track revocation listener disconnects for alerting.
 	revocationListenerDisconnects = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "gateway_revocation_listener_disconnects_total",
 		Help: "Total number of Redis pubsub disconnects in revocation listener",
 	})
-	// PERF-31-02: Track XFetch probabilistic cache refreshes.
+	// Track XFetch probabilistic cache refreshes.
 	l1ProbRefreshes = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "gateway_l1_cache_probabilistic_refreshes_total",
 		Help: "Total number of L1 cache entries refreshed early via XFetch algorithm",
@@ -263,7 +263,7 @@ var verifySessionFunc = func(
 }
 
 // Claims represents JWT claims
-// RZ-10 (audit 2026-03-05): Email removed from claims. Including email in the
+// Email removed from claims. Including email in the
 // JWT body means it is base64-decoded by every proxy, CDN edge, and log aggregator
 // that handles the token — a GDPR Article 25 (Privacy by Design) violation.
 // The gateway only needs UserID, Role and IsActive for routing; if email is
@@ -390,7 +390,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 		issuer:   issuer,
 		redis:    redisClient,
 		l1cache:  cache,
-		l1TTL:    config.TTL, // PERF-31-02: store TTL for XFetch calculation
+		l1TTL:    config.TTL, // store TTL for XFetch calculation
 	}
 
 	// Parse the optional RS256 public key at startup so we fail fast on bad config.
@@ -412,7 +412,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 }
 
 // ---------------------------------------------------------------------------
-// MOD-W17-03: JWKS hot-reload — periodic background refresh of RSA public key
+// JWKS hot-reload — periodic background refresh of RSA public key
 // ---------------------------------------------------------------------------
 
 var (
@@ -742,7 +742,7 @@ func parseRSAPublicKeyFromPEM(data []byte) (*rsa.PublicKey, error) {
 // revoked JTIs. This avoids the cold-start penalty after a deploy where every
 // request would require a Redis round-trip until the L1 TTL fills naturally.
 //
-// PERF-W17-02 (Wave 17): Bounded to 10,000 keys and 5s timeout to prevent
+// Bounded to 10,000 keys and 5s timeout to prevent
 // startup stalls. If Redis is unavailable, warmup is silently skipped.
 func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 	if m.redis == nil {
@@ -824,7 +824,7 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 
 			// Channel closed — Redis disconnected.
 			revocationListenerDisconnects.Inc()
-			// RZ-W17-02: Purge L1 cache so every check hits Redis directly.
+			// Purge L1 cache so every check hits Redis directly.
 			// This is fail-safe: if Redis is down, checkSessionInRedis returns
 			// an error and failSecure logic kicks in (503 for Validate, unauth
 			// for Optional).
@@ -893,7 +893,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 // shouldRefreshProbabilistic implements the XFetch algorithm to prevent cache
 // stampede. Some fraction of requests will trigger a refresh before the
 // entry's TTL expires, scaled by the measured recompute duration delta.
-// Ported from Python: app/deps/cache.py:56-92 (PERF-31-02, PERF-002).
+// Ported from Python: app/deps/cache.py:56-92.
 func shouldRefreshProbabilistic(storedAt time.Time, ttl, delta time.Duration, beta float64) bool {
 	remaining := ttl - time.Since(storedAt)
 	if remaining <= 0 {
@@ -912,7 +912,7 @@ func shouldRefreshProbabilistic(storedAt time.Time, ttl, delta time.Duration, be
 
 // checkL1Cache checks if a session exists in the L1 cache.
 // Returns: (exists, found) where found indicates if the key was in cache.
-// PERF-31-02: Uses XFetch algorithm — probabilistically returns a "miss" for
+// Uses XFetch algorithm — probabilistically returns a "miss" for
 // entries nearing expiry, spreading Redis revalidation across requests.
 func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 	if entry, ok := m.l1cache.Get(key); ok {
@@ -939,7 +939,7 @@ func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 
 // checkSessionInRedis checks session status in Redis and updates L1 cache
 // Returns: (exists, error)
-// GW-P1-03 (audit Wave 10): previously swallowed Redis errors and returned
+// previously swallowed Redis errors and returned
 // (false, nil) — meaning "not revoked" — which made failSecure a no-op for
 // BOTH Validate() and Optional(). Now errors are propagated so that:
 //   - Validate() (failSecure=true)  → 503 Service Unavailable
@@ -1045,8 +1045,8 @@ func validateSubject(claims *Claims) error {
 // jwt.ParseWithClaims provides a defense-in-depth check against algorithm-
 // confusion attacks where the token header is crafted to select a weaker alg.
 //
-// RZ-W15-01 (audit 2026-03-23 Wave 15): Added to achieve parity with ws-hub's
-// extractAlgFromHeader (handlers.go, RZ-W14-02).  The golang-jwt WithValidMethods
+// Added to achieve parity with ws-hub's
+// extractAlgFromHeader (handlers.go). The golang-jwt WithValidMethods
 // guard fires inside ParseWithClaims — this check fires before parsing so that
 // the downgrade attempt is rejected and logged before any cryptographic work.
 func extractAlgFromHeader(tokenString string) (string, error) {
@@ -1074,7 +1074,7 @@ func extractAlgFromHeader(tokenString string) (string, error) {
 // It is the single point of algorithm selection — any alg not explicitly listed
 // is rejected to prevent algorithm-confusion attacks.
 //
-// RZ-W15-01: When rsaPublicKey is configured, HS256 is explicitly rejected here
+// When rsaPublicKey is configured, HS256 is explicitly rejected here
 // as a second line of defence (the first is extractAlgFromHeader called before
 // ParseWithClaims). An attacker cannot downgrade to HS256 to forge tokens using
 // the RSA public key as an HMAC secret.
@@ -1189,7 +1189,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			return
 		}
 
-		// RZ-W15-01: Pre-parse algorithm check — mirrors ws-hub's extractAlgFromHeader.
+		// Pre-parse algorithm check — mirrors ws-hub's extractAlgFromHeader.
 		// Reads the alg claim from the JOSE header before any signature work, so that
 		// an algorithm downgrade attempt is caught and logged early.
 		if m.rsaConfigured() {
@@ -1199,7 +1199,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 				return
 			}
 			if alg != "RS256" {
-				// TD-W17-01: Structured logging for SOC/SIEM algorithm downgrade detection.
+				// Structured logging for SOC/SIEM algorithm downgrade detection.
 				slog.WarnContext(ctx, "algorithm downgrade attempt rejected",
 					"event", "jwt_alg_downgrade")
 				AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", "invalid token algorithm", "https://api.university.edu/probs/invalid-token")
@@ -1207,9 +1207,9 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			}
 		}
 
-		// P1-W5-11: Parse with explicit algorithm allowlist — rejects alg=none and
+		// Parse with explicit algorithm allowlist — rejects alg=none and
 		// any other algorithm not in the list before signature verification occurs.
-		// RZ-W16-07: Restrict allowlist to RS256-only when RSA key is configured.
+		// Restrict allowlist to RS256-only when RSA key is configured.
 		validMethods := []string{"RS256", "HS256"}
 		if m.rsaConfigured() {
 			validMethods = []string{"RS256"}
@@ -1241,7 +1241,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			return
 		}
 
-		// GW-P1-02: enforce iat temporal bounds (issued-at must not be in the future
+		// enforce iat temporal bounds (issued-at must not be in the future
 		// or older than jwtMaxTokenAge).
 		if err := validateIAT(claims); err != nil {
 			AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", err.Error(), "https://api.university.edu/probs/invalid-token")
@@ -1251,7 +1251,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 		// Edge-level Session Revocation Check with L1 Cache (fail-secure)
 		isValid, shouldDeny, err := m.verifySession(ctx, claims.ID, true)
 		if err != nil {
-			// FP-P2-03: Log error rather than swallowing.
+			// Log error rather than swallowing.
 			// Handled by shouldDeny logic below if failSecure=true.
 			_ = err
 		}
@@ -1313,7 +1313,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			return
 		}
 
-		// RZ-W15-01: Same pre-parse algorithm check as Validate() for optional auth.
+		// Same pre-parse algorithm check as Validate() for optional auth.
 		if m.rsaConfigured() {
 			alg, algErr := extractAlgFromHeader(tokenString)
 			if algErr != nil || alg != "RS256" {
@@ -1327,7 +1327,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			}
 		}
 
-		// RZ-W16-07: Restrict allowlist to RS256-only when RSA key is configured.
+		// Restrict allowlist to RS256-only when RSA key is configured.
 		optValidMethods := []string{"RS256", "HS256"}
 		if m.rsaConfigured() {
 			optValidMethods = []string{"RS256"}
@@ -1359,13 +1359,13 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			return
 		}
 
-		// GW-P1-02: enforce iat temporal bounds for optional auth too.
+		// enforce iat temporal bounds for optional auth too.
 		if err := validateIAT(claims); err != nil {
 			c.Next()
 			return
 		}
 
-		// GW-P1-03: Edge-level Session Revocation Check (fail-safe for optional auth).
+		// Edge-level Session Revocation Check (fail-safe for optional auth).
 		// failSecure=false means: on Redis error, verifySession returns (false, false, nil)
 		// → isValid=false → c.Next() without user context (unauthenticated, not authenticated).
 		// This is correct: a Redis outage should NOT treat revoked tokens as valid.

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite"
 import type { Event } from "@/types/Event"
 import { EventDetailEditDialog } from "./EventDetailEditDialog"
 
-// Wave 197 SW2 — EventDetailEditDialog Storybook fixture (CONTEXT-tier).
+// EventDetailEditDialog Storybook fixture (CONTEXT-tier).
 //
 // Detail-page edit dialog: derives an EventEditDraft from the `event` prop and
 // renders EventEditDialog. useQueryClient / api / uploadEventImage are

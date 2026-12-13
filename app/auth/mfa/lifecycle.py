@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, inspect, select, update  # MED-W19
+from sqlalchemy import delete, func, inspect, select, update
 from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.orm import InstanceState
 from sqlalchemy.orm.base import NEVER_SET
@@ -215,7 +215,7 @@ def _assert_totp_enrollments_loaded(user: object) -> None:
         )
     if loaded_value:
         return
-    # BE-CORE-003: SQLAlchemy 2.0 lazy="noload" materializes an empty list []
+    # SQLAlchemy 2.0 lazy="noload" materializes an empty list []
     # during row hydration without leaving loaded_value as NEVER_SET. Fail
     # closed unless the empty collection came from an explicit load or write.
     loaded_rels = insp.info.get("_mfa_loaded_relationships", ())

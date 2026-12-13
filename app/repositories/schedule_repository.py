@@ -143,7 +143,7 @@ class ScheduleRepository(
         data = obj_in.model_dump() if hasattr(obj_in, "model_dump") else obj_in.copy()
         data["start_time"] = self._ensure_utc(data["start_time"])
         data["end_time"] = self._ensure_utc(data["end_time"])
-        # SEC-BE-01: record creator for IDOR ownership enforcement
+        # Record creator for IDOR ownership enforcement
         if creator_id is not None:
             data["creator_id"] = creator_id
 

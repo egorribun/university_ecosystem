@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-# MED-W19: converted from BaseHTTPMiddleware to a raw ASGI middleware so that
+# Converted from BaseHTTPMiddleware to a raw ASGI middleware so that
 # `send` is a proper parameter rather than the non-standard
 # request.scope["asgi"]["send"] accessor.  This also avoids BaseHTTPMiddleware's
 # full-body buffering which breaks streaming responses.
@@ -34,7 +34,7 @@ class ContentSizeLimitMiddleware:
     buffers the chunks, enforces the limit, and then replaces the ASGI `receive`
     callable with a replay that returns the buffered body.  Without this, the
     downstream handler would receive an already-exhausted stream (empty body),
-    which is a silent, hard-to-debug data-loss bug. (TD-2: audit 2026-02-24)
+    which is a silent, hard-to-debug data-loss bug. (audit 2026-02-24)
     """
 
     def __init__(self, app: ASGIApp, *, max_bytes: int = 50 * 1024 * 1024) -> None:
@@ -47,7 +47,7 @@ class ContentSizeLimitMiddleware:
             nginx Ingress ``proxy-body-size: "50m"`` annotation
             (k8s/ingress.yaml).  Both values MUST remain in sync — if you
             change one, update the other.
-            RZ-08 (audit 2026-03-04): mismatched limits (5 MB here, 50 MB at
+            Mismatched limits (5 MB here, 50 MB at
             Ingress) allowed requests between those sizes to bypass the fast
             Nginx gate and be rejected deep inside ASGI after fully streaming
             the body, wasting bandwidth and backend memory.
@@ -100,7 +100,7 @@ class ContentSizeLimitMiddleware:
 
         await self.app(request.scope, request.receive, send)
 
-    # PERF-1: Threshold below which body is kept in RAM; beyond this it spills to
+    # Threshold below which body is kept in RAM; beyond this it spills to
     # a temporary disk file.  100 concurrent 4.9 MB uploads without this threshold
     # would allocate ~490 MB of heap at once.  SpooledTemporaryFile transparently
     # handles the in-memory → disk transition so replay semantics are unchanged.
@@ -121,7 +121,7 @@ class ContentSizeLimitMiddleware:
 
         import anyio
 
-        # PERF-006 (audit 2026-03-10): SpooledTemporaryFile() may create a real
+        # SpooledTemporaryFile may create a real
         # temp file on disk when data exceeds max_size — a blocking open() syscall.
         # Run construction in a thread pool to keep the event loop responsive.
         _threshold = self._MEM_BUFFER_THRESHOLD
@@ -184,7 +184,7 @@ class ContentSizeLimitMiddleware:
     async def _send_invalid_content_length(self, request: Request, send: Send) -> None:
         """Send a 400 error response via the ASGI send callable."""
         locale = resolve_locale(request=request)
-        # MED-W19: send is passed as a proper parameter, not via scope
+        # Send is passed as a proper parameter, not via scope
         await asgi_json_problem(
             send,
             status_code=HTTP_400_BAD_REQUEST,
@@ -197,7 +197,7 @@ class ContentSizeLimitMiddleware:
     async def _send_payload_error(self, request: Request, send: Send) -> None:
         """Send a 413 error response via the ASGI send callable."""
         locale = resolve_locale(request=request)
-        # MED-W19: send is passed as a proper parameter, not via scope
+        # Send is passed as a proper parameter, not via scope
         await asgi_json_problem(
             send,
             status_code=HTTP_413_CONTENT_TOO_LARGE,

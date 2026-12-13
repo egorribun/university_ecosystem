@@ -399,7 +399,7 @@ test("profile API rejects email changes outside the verified change flow", async
   }
 })
 
-// R33 (§7 «оптимизировать перерисовку… при обновлении данных»). The traceability gap asks
+// («оптимизировать перерисовку… при обновлении данных»). The traceability gap asks
 // to "confirm the absence of a full-page refetch in a live run" (1440, RU, light). The
 // save must reuse the PUT response: no document request, no profile GET, and the same
 // shell, page and tab panel nodes before and after it.
@@ -542,7 +542,7 @@ test("profile save updates Settings in place without a page reload or profile re
     const savedProfile = await readOwnerProfile(page)
     expect(savedProfile.full_name).toBe(updatedName)
 
-    await test.step("R62 Settings Account 720x450 reflow and 44x44 touch targets in RU and EN", () =>
+    await test.step("Settings Account 720x450 reflow and 44x44 touch targets in RU and EN", () =>
       verifySettingsAccountReflowAt720x450(page, liveBaseUrl))
   } finally {
     try {
@@ -612,11 +612,11 @@ async function verifySettingsAccountReflowAt720x450(
 
       expect(
         metrics.overflowPx,
-        `R62 /settings?tab=account (${locale}) must not overflow horizontally at 720x450`
+        `/settings?tab=account (${locale}) must not overflow horizontally at 720x450`
       ).toBeLessThanOrEqual(1)
       expect(
         metrics.smallTargets,
-        `R62 /settings?tab=account (${locale}) interactive targets must meet 44x44px at 720x450`
+        `/settings?tab=account (${locale}) interactive targets must meet 44x44px at 720x450`
       ).toEqual([])
     }
   } finally {

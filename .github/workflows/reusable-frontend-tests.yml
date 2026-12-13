@@ -53,7 +53,7 @@ jobs:
   # Validate or (for compatibility callers) compile the immutable WASM
   # packages once per workflow attempt. The CI caller supplies the shared E2E
   # producer artifact so frontend and browser jobs never rebuild Rust in the
-  # same workflow run. Standalone callers retain the old producer fallback.
+  # same workflow run. Standalone callers use the local producer fallback.
   wasm-build:
     name: Build WASM modules
     runs-on: ubuntu-24.04
@@ -329,7 +329,7 @@ jobs:
           CI: "true"
 
       - name: Run seeded WASM binary fuzz campaign
-        # AUD-416: fixed-seed campaign over the WASM binary harness; the
+        # Fixed-seed campaign over the WASM binary harness; the
         # fuzzer exits non-zero on any failing case, failing this job.
         run: node scripts/wasm-fuzzer.mjs
         env:
@@ -793,7 +793,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # MOD-43-01 (audit 2026-03-29 Wave 43): Token sync drift gate.
+      # Token sync drift gate.
       # Ensures CSS → TS token mirror stays in sync. Fails if sync produces a diff.
       - name: Verify token sync (CSS ↔ TS)
         run: |

@@ -260,7 +260,7 @@ export const ScheduleCard = memo(function ScheduleCard({
             <p className="text-sm text-(--text-secondary)">{t("dashboard:noClasses")}</p>
           )}
 
-        {/* Wave 49: always list view on dashboard — timeline removed (too cramped for card width) */}
+        {/* Always list view on dashboard — timeline removed (too cramped for card width) */}
         {shouldRenderLessonList(loadingSched, todayLessons.length) ? (
           <ul className="space-y-2.5">
             {todayLessons.map((l, idx) => {

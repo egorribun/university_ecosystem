@@ -4,11 +4,11 @@
 
 Accepted on 2026-12-03 from the owner decisions of 2026-12-02 and 2026-12-03
 for the redesign before `v1.0.0`. It supersedes the glass and "matte"
-surface language that earlier waves introduced.
+surface language that earlier iterations introduced.
 
 ## Context
 
-Earlier waves gave each page its own decorative layer: glass surfaces with
+Earlier iterations gave each page its own decorative layer: glass surfaces with
 backdrop blur and a noise texture, aurora and mesh gradients, animated orbs,
 glows, per-page accent palettes and page backdrops. The look was inconsistent
 across pages, the decoration had to be special-cased for print and Lighthouse

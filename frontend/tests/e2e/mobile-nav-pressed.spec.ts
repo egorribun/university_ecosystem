@@ -1,7 +1,7 @@
 import { expect, test } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
-// R58: selected route and the transient pressed surface are independent states.
+// Selected route and the transient pressed surface are independent states.
 // The API is mocked; live acceptance remains a separate requirement.
 for (const theme of ["light", "dark"] as const) {
   for (const motion of ["reduce", "no-preference"] as const) {

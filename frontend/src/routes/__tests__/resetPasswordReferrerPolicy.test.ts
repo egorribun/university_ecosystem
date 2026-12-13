@@ -12,7 +12,7 @@ const headMetadataOf = (route: unknown): HeadMetadata => {
 }
 
 /**
- * AUD-178: reset links carry a single-use token in the URL. The page must
+ * Reset links carry a single-use token in the URL. The page must
  * declare no-referrer so the token is never forwarded in a Referer header.
  */
 describe("password reset pages referrer policy", () => {

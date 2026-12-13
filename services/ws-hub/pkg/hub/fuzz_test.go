@@ -1,6 +1,6 @@
 //go:build go1.18
 
-// MOD-W15-06 (audit 2026-03-23 Wave 15): Fuzz testing for ws-hub message parsing.
+// Fuzz testing for ws-hub message parsing.
 //
 // Fuzz testing feeds random byte sequences into the message parsing path to find
 // panics, OOM, and unexpected error states without explicit test case enumeration.

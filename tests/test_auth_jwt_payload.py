@@ -1,12 +1,12 @@
-"""W136 SW1 — JWT payload contract tests for is_active claim.
+"""JWT payload contract tests for is_active claim.
 
-Closes W135 §Honesty #2 (gateway+backend JWT mismatch). Asserts that the
+Closes §Honesty #2 (gateway+backend JWT mismatch). Asserts that the
 access_token_v2 JWT issued by SessionService.create_access_token carries the
 ``is_active`` claim that ``services/gateway/middleware/auth.go:720`` reads.
 
-Pre-W136 the gateway returned 403 "user account is not active" for ALL authed
+ the gateway returned 403 "user account is not active" for ALL authed
 requests because the claim was missing from backend JWTs (only sub/aud/iat/
-nbf/exp/jti were embedded). W136 SW1 threads ``is_active`` from
+nbf/exp/jti were embedded). threads ``is_active`` from
 ``LoginSessionManager.finalize_login`` through ``SessionService.create_access_token``
 ``extra_claims`` parameter into ``_mint_jwt``'s payload.
 """

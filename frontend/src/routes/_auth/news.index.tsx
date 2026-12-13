@@ -13,12 +13,12 @@ import News from "@/pages/News"
 
 export const Route = createFileRoute("/_auth/news/")({
   ssr: true,
-  // Wave 129 SW4 — per-route SSR enabled. Inherits `_auth.tsx` ssr:true
-  // (W128 SW2). Loader prefetches first page of cursor-paginated news
-  // articles into per-request QueryClient (SsrRoot W128 SW3) so SSR
+  // Per-route SSR enabled. Inherits `_auth.tsx` ssr:true.
+  // Loader prefetches first page of cursor-paginated news
+  // articles into per-request QueryClient (SsrRoot) so SSR
   // HTML ships with real article cards rather than skeletons. News is
   // content-heavy + prime SSR candidate (high traffic, SEO-relevant).
-  // `prefetchNewsListQuery` factory added in SW3 mirrors events.ts:
+  // `prefetchNewsListQuery` factory added mirrors events.ts:
   // 261-272 pattern — same cursor pagination shape so SSR + client
   // paths share queryKey identity.
   loader: async ({ context }) => {
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_auth/news/")({
     // cannot hydrate on first render (matches events.index.tsx).
     if (import.meta.env.SSR) return
 
-    // Promise.allSettled — best-effort prefetch (W128 SW3-followup
+    // Promise.allSettled — best-effort prefetch
     // NO_FCP guard). If backend is unreachable the route still renders
     // skeletons; client useInfiniteQuery refetches on mount.
     await Promise.allSettled([

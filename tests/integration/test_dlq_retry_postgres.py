@@ -212,7 +212,7 @@ async def test_retry_completed_job_waits_for_worker_and_preserves_state(db_sessi
 
 
 @pytest.mark.asyncio
-async def test_aud447_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller(
+async def test_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller(
     db_session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import hashlib

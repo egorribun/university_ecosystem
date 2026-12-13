@@ -9,7 +9,7 @@ import { extractFloorFromRoomId, BUILDING_IDS, type BuildingId } from "@/data/ca
  * Wraps useScheduleData() to extract the next lesson's building,
  * floor, and room for map highlighting/navigation.
  *
- * Wave 95
+ *
  */
 
 interface NextLessonMapInfo {

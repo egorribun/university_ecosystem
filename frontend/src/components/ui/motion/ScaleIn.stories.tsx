@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { ScaleIn } from "./ScaleIn"
 
-// Wave 198 SW3 — ScaleIn Storybook fixture (ui/motion, m.div wrapper).
+// ScaleIn Storybook fixture (ui/motion, m.div wrapper).
 //
 // Scale + fade entrance wrapper (variants hidden→visible on mount). Uses `m.div`,
 // so the decorator supplies <LazyMotion features={domAnimation}>.

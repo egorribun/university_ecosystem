@@ -1,4 +1,4 @@
-"""AUD-422: inventory supported backend and service environment reads.
+"""Inventory supported backend and service environment reads.
 
 The variable set is derived from the code: the ``app`` package is parsed and each
 ``os.environ.get``, ``os.getenv`` or ``os.environ[...]`` read with a literal or
@@ -202,7 +202,7 @@ def test_frontend_ssr_scan_detects_a_new_direct_read() -> None:
     assert _frontend_ssr_env_reads(snippet) == {"NEW_RUNTIME_KNOB", "OTHER_KNOB"}
 
 
-# AUD-422: the Go services read their own environment. Names come from the literal first
+# The Go services read their own environment. Names come from the literal first
 # argument of the environment helpers, from the file-processor secret table, and from
 # SecretFile items, so a new Go knob without a CONFIGURATION.md row fails here.
 _GO_SERVICE_ROOTS = ("gateway", "ws-hub", "file-processor")

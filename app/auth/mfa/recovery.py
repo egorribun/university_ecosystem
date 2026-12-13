@@ -42,8 +42,8 @@ async def generate_recovery_codes(
     """Generate a new set of recovery codes for the user.
 
     Existing codes are invalidated.  All 10 Argon2id hashes are computed
-    sequentially to avoid starving the Argon2 semaphore (PERF-W8-01).
-    Each code uses 8 bytes of entropy (64 bits, MOD-W8-02).
+    sequentially to avoid starving the Argon2 semaphore.
+    Each code uses 8 bytes of entropy (64 bits).
     """
     # Freshness is session-bound.  The denormalized user timestamp may have
     # been written by a different browser and must never authorize regeneration.
@@ -61,7 +61,7 @@ async def generate_recovery_codes(
 
     plain_codes: list[str] = []
     for _ in range(_MAX_RECOVERY_CODES):
-        # MOD-W8-02: 8 bytes = 16 hex chars = 64-bit entropy (up from 40-bit / 5 bytes).
+        # 8 bytes = 16 hex chars = 64-bit entropy (up from 40-bit / 5 bytes).
         # NIST SP 800-63B recommends ≥ 64 bits for backup authentication codes.
         # Format as 4 groups of 4 for readability: "A3F8-B9C2-1E47-D06A".
         raw_code = secrets.token_hex(8)
@@ -69,13 +69,13 @@ async def generate_recovery_codes(
         formatted = "-".join(parts)
         plain_codes.append(formatted)
 
-    # PERF-W8-01: Hash sequentially instead of with asyncio.gather.
+    # Hash sequentially instead of with asyncio.gather.
     # On a 2-CPU container the Argon2 semaphore has concurrency=1, so all 10
     # gather tasks would stall on the semaphore anyway — same wall-clock time,
     # but 9 blocked tasks starve concurrent login requests for ~3 seconds.
     # Sequential hashing releases the event loop between each hash operation.
     #
-    # RZ-33-01: Hash the NORMALIZED (dash-free, uppercase) form so that
+    # Hash the NORMALIZED (dash-free, uppercase) form so that
     # verify_recovery_code() can strip dashes before comparing.  The user
     # sees the formatted "A3F8-B9C2-1E47-D06A" form, but the DB stores
     # hash(A3F8B9C21E47D06A).  Both inputs — with or without dashes — are
@@ -85,7 +85,7 @@ async def generate_recovery_codes(
         canonical = code.replace("-", "")
         hashed_codes.append(await get_password_hash(canonical, validate_policy=False))
 
-    # LOW-W19: strict=True catches any length mismatch between plain_codes and
+    # Strict=True catches any length mismatch between plain_codes and
     # hashed_codes early rather than silently producing fewer DB rows.
     for code, hashed in zip(plain_codes, hashed_codes, strict=True):
         db.add(
@@ -119,7 +119,7 @@ async def verify_recovery_code(db: AsyncSession, *, user: User, code: str) -> bo
     result = await db.execute(stmt)
     available_codes = result.scalars().all()
 
-    # LOW-W19: remove dashes so users can paste formatted codes (e.g.
+    # Remove dashes so users can paste formatted codes (e.g.
     # "A3F8-B9C2-1E47-D06A") or unformatted codes interchangeably.
     normalized_code = code.strip().upper().replace("-", "")
 

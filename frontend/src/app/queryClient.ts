@@ -72,13 +72,13 @@ export const createQueryClient = () => {
 
 export const queryClient = createQueryClient()
 
-// FE-02 (audit 2026-03-08 Wave 5): Limit IDB persist size.
+// Limit IDB persist size.
 // Without a guard, a large query cache (many chats + long event lists) triggers
 // a QuotaExceededError that propagates as an unhandled rejection and crashes the
 // app silently. Graceful degradation: skip persist when too large, clear when
 // the quota is already exhausted.
 //
-// PERF-21-01 (audit 2026-03-25 Wave 21): Reduced default from 50 MB to 20 MB.
+// Reduced default from 50 MB to 20 MB.
 // 50 MB is aggressive for mobile devices with limited storage. The responsive
 // helper uses navigator.storage.estimate() to pick a device-appropriate limit.
 const DEFAULT_IDB_QUOTA_BYTES = 20 * 1024 * 1024 // 20 MB

@@ -94,12 +94,12 @@ class NotificationSettings(BaseAppSettings):
         default_factory=lambda: list(CANONICAL_NOTIFICATION_TOPICS)
     )
 
-    # Outbox worker tuning (PERF-04)
+    # Outbox worker tuning
     outbox_poll_interval_seconds: float = 5.0
     outbox_batch_size: int = 20
     outbox_max_retries: int = 5
     embedded_outbox_worker_enabled: bool = True
-    # BE-08: the CDC worker consumes PostgreSQL logical replication instead of
+    # The CDC worker consumes PostgreSQL logical replication instead of
     # polling stored_events. It is an alternative to the polling worker above,
     # never an addition -- both publish the same DomainEvents to the same
     # JetStream stream, so running them together would double-deliver. It stays
@@ -109,7 +109,7 @@ class NotificationSettings(BaseAppSettings):
     # not sufficient to enable it safely.
     embedded_cdc_outbox_worker_enabled: bool = False
 
-    # RZ-20-02 (audit 2026-03-24): Docker Secrets / K8s Secrets support.
+    # Docker Secrets / K8s Secrets support.
     @field_validator("vapid_private_key", mode="before")
     @classmethod
     def _load_vapid_key(cls, v: str | None) -> str | None:

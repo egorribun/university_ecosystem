@@ -53,7 +53,7 @@ def main() -> int:
         validate_report(args.report)
     except ValueError as error:
         parser.exit(1, f"AUD-347 proof failed: {error}\n")
-    print("AUD-347: both named S3 chaos cases passed without skips")
+    print("Both named S3 chaos cases passed without skips")
     return 0
 
 

@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { NewsCardView, type NewsCardViewProps } from "./NewsCardView"
 
-// Wave 197 SW4 — NewsCardView Storybook fixture (CONTEXT-tier, complex).
+// NewsCardView Storybook fixture (CONTEXT-tier, complex).
 //
 // Full presentation card: hero + content + hover preview + admin menu +
 // edit/delete dialogs (lazy via Suspense). Pure presentation — every

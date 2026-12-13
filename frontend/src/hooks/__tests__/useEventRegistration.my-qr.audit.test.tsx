@@ -24,7 +24,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe("AUD-260 My-card QR storage", () => {
+describe("My-card QR storage", () => {
   it("uses the fresh server token in memory and removes only the current user's legacy value", () => {
     localStorage.setItem(key("account-a"), "legacy-a")
     localStorage.setItem(key("account-b"), "legacy-b")

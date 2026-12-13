@@ -37,8 +37,8 @@ export const Route = createFileRoute("/_admin")({
   // mounted state for hydration parity.
   // SSR auth comes from the verified request-scoped RouterContext. Client
   // navigation uses Zustand because client RouterContext is static.
-  // Wave 179 SW8 — beforeLoad extracted to pure `evaluateAdminGuard`
-  // (closes W174 §Honesty #4-routeGuards). Behavior preserved exactly:
+  // BeforeLoad extracted to pure `evaluateAdminGuard`
+  // (-routeGuards). Behavior preserved exactly:
   // unauth → /login, non-admin → /dashboard, admin → proceed.
   beforeLoad: ({ context }) =>
     evaluateAdminGuard(

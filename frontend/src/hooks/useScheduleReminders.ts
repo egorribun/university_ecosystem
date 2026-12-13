@@ -1,6 +1,6 @@
 /**
  * useScheduleReminders — Notification reminders for schedule lessons.
- * Wave 66 (Idea #11). Uses Notification API + Service Worker.
+ * (Idea #11). Uses Notification API + Service Worker.
  * Reminder preferences stored in IndexedDB via idb-keyval.
  * Lesson times and the reminder day follow the campus zone, as the schedule grid does.
  */
@@ -160,7 +160,7 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
   // Timer lifecycle: when deps change (prefs, lessons, permission), the cleanup
   // function clears ALL pending timers before the effect re-runs and schedules
   // new ones. This prevents the race condition where old timers fire after a
-  // preference change (FIX-68-04).
+  // preference change.
   useEffect(() => {
     // Lesson times are campus wall-clock times: measure "now" on the campus
     // clock, like the schedule grid, never in the browser's own zone. Remind

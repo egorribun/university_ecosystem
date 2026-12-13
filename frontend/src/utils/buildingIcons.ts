@@ -1,8 +1,8 @@
 /**
  * buildingIcons.ts — Parse room strings into building + room components.
  * Colors imported from campusBuildings.ts (single source of truth).
- * Wave 66 (Idea #4); Wave 107 — BuildingId multi-char abbreviations.
- * Wave 109 — consolidated BUILDING_COLORS (DRY).
+ * (Idea #4); — BuildingId multi-char abbreviations.
+ * Consolidated BUILDING_COLORS (DRY).
  */
 
 import { BUILDING_COLORS } from "@/data/campusBuildings"

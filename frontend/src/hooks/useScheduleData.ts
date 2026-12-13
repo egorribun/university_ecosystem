@@ -1,6 +1,6 @@
 /**
  * useScheduleData — Orchestrator hook for the Schedule page.
- * Wave 65: Split into useScheduleConfig (i18n config) + useScheduleTime (ticker).
+ * Split into useScheduleConfig (i18n config) + useScheduleTime (ticker).
  *
  * Public API is UNCHANGED — all consumers still import `useScheduleData`
  * and destructure the same fields.
@@ -139,7 +139,7 @@ export function useScheduleData() {
   const { weekdayBackend, normalizeLessons } = config
 
   // ── TanStack Query: Groups ─────────────────────────
-  // Wave 130 SW1 — factory shared with the /schedule SSR loader
+  // Factory shared with the /schedule SSR loader
   // (frontend/src/api/hooks/schedule.ts). queryKey shape preserved
   // so cache entries hydrate cleanly across SSR → client.
   const groupsOptions = scheduleGroupsQueryOptions(anonymous, translation.language)

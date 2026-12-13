@@ -6,7 +6,7 @@ and quality. Temporary execution notes and handoffs are not part of this index.
 ## Current audit status — 2026-11-29
 
 The formal total is **512/512 (100.0%) accepted or resolved, 0 open**: **0S / 0P / 0U / 0N**.
-[Scoped AUD-154 evidence](audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
+[Scoped live E2E evidence](audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 This scoped decision does not imply full scan coverage, general CI or release acceptance.
 
 ## Current secret-scanning inventory
@@ -20,8 +20,8 @@ This scoped decision does not imply full scan coverage, general CI or release ac
   ([ADR-047](adr/ADR-047-risk-based-quality-policy.md#frozen-rc-commit-identity-and-the-525-record-cap-owner-approved-2026-12-03)).
 - The Gitleaks approval covers 27 historical fingerprints, and Semgrep has 15 disposition rows.
 - How the records grew:
-  - At the N5 integration snapshot on 2026-11-06, the working tree held 495 records. They were 363 previously active records, 106 previously owner-approved identities now materialized, 21 previously approved exact identities, and five newly approved exact identities.
-  - The later owner-approved additions are recorded in [ADR-047](adr/ADR-047-risk-based-quality-policy.md) and in the [audit index](audits/INDEX.md). The most recent were twelve AUD-189 backup/restore test identities on 2026-11-16.
+  - At the integration snapshot on 2026-11-06, the working tree held 495 records. They were 363 previously active records, 106 previously owner-approved identities now materialized, 21 previously approved exact identities, and five newly approved exact identities.
+  - The later owner-approved additions are recorded in [ADR-047](adr/ADR-047-risk-based-quality-policy.md) and in the [audit index](audits/INDEX.md).
   - Every addition expires 2027-01-10.
 - The inventory is not evidence of a passing scan or required checks; each source SHA requires its own validation.
 - All 78 required context/app pairs, blocking CodeQL, hooks and quality floors remain in force.

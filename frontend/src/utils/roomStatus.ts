@@ -2,7 +2,7 @@
  * roomStatus.ts — Determines whether a campus room is currently free or busy
  * based on today's lesson schedule.
  *
- * Wave 108 — room occupancy status for map page.
+ * Room occupancy status for map page.
  */
 
 export type RoomStatus = {

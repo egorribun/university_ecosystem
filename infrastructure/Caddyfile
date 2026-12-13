@@ -53,7 +53,7 @@
 		}
 	}
 
-	# AUD-381: TRACE and TRACK echo request headers back through the proxy
+	# TRACE and TRACK echo request headers back through the proxy
 	# chain, and the Fetch API behind Node SSR cannot represent them or CONNECT.
 	# Reject them at the edge, before any route, so every path answers the same.
 	@unsupported_method method TRACE TRACK CONNECT
@@ -67,7 +67,7 @@
 		respond "OK" 200
 	}
 
-	# AUD-178: a legacy reset link carries the bearer token in the query string
+	# a legacy reset link carries the bearer token in the query string
 	# or the path. Move it to a legacy-only fragment at the edge, before a document
 	# that still contains the token can reach access logs, CSP reports or a
 	# Referer header. Browsers never send URL fragments to the server.
@@ -113,10 +113,9 @@
 		-Via
 	}
 
-	# Wave 137 SW4: backend's RFC 8615 well-known endpoints (JWKS, OpenID
+	# backend's RFC 8615 well-known endpoints (JWKS, OpenID
 	# configuration, etc.) must be publicly reachable for ssrAuth.ts +
-	# external clients. Pre-W137 these fell through to the default handle
-	# (frontend SSR shell). Backend mounts the JWKS endpoint at
+	# external clients. Backend mounts the JWKS endpoint at
 	# /.well-known/jwks.json (app/api/well_known.py).
 	handle /.well-known/* {
 		reverse_proxy backend:8000
@@ -132,32 +131,26 @@
 		}
 	}
 
-	# Wave 173 SW1 — /ws/ticket is an HTTP POST endpoint on backend (via gateway)
+	# /ws/ticket is an HTTP POST endpoint on backend (via gateway)
 	# that issues short-lived OTT (one-time-tickets) for WS upgrade authentication
-	# (RZ-W14-01, see app/api/ws/ticket.py). It MUST precede the general /ws/*
+	# It MUST precede the general /ws/*
 	# rule because Caddy `handle` blocks are mutually exclusive and matched in
 	# declaration order — without this exception POST /ws/ticket gets routed to
 	# ws-hub:8081 (a Go WS service with no HTTP /ticket endpoint) and returns
-	# 404, breaking ALL chat/messenger functionality. Closes W131 SW4 routing
-	# omission that lay dormant ≥17 waves because /messenger was Phase 5 punted.
+	# 404, breaking all chat/messenger functionality.
 	handle /ws/ticket {
 		reverse_proxy gateway:8080 {
 			header_up X-Real-IP {http.request.remote.host}
 		}
 	}
 
-	# Wave 173 polish-v1 — frontend `useChatWebSocket.ts:202` constructs WS URL
+	# frontend `useChatWebSocket.ts` constructs the WS URL
 	# as `/ws/chat?ticket=<hex>` but ws-hub Go service serves WS upgrade at
-	# plain `/ws` (`services/ws-hub/main.go:133 http.Handle("/ws", ...)`). Go's
+	# plain `/ws` (`services/ws-hub/main.go` http.Handle("/ws", ...)). Go's
 	# net/http `Handle("/ws", ...)` matches ONLY the exact path `/ws`, NOT
 	# `/ws/chat` (which would require `Handle("/ws/", ...)` trailing slash).
 	# Rewrite `/ws/chat` → `/ws` before proxying so frontend code + ws-hub Go
-	# both stay unchanged. Pre-W173 polish-v1: WS upgrade requests for
-	# `/ws/chat?ticket=<hex>` returned 404 from ws-hub (path mismatch). This
-	# was the W173 SW1 «безупречно?» finding — surface-level /ws/ticket fix
-	# closed HTTP ticket issuance but didn't restore full chat flow because
-	# the downstream WS upgrade was ALSO broken by W131 SW4 endpoint-class
-	# omission (same root cause class as /ws/ticket fix).
+	# both stay unchanged.
 	handle /ws/chat* {
 		rewrite * /ws
 		reverse_proxy ws-hub:8081 {
@@ -208,7 +201,7 @@
 		}
 	}
 
-	# Wave 131 SW4 — Service worker MUST come from same origin and MUST NOT
+	# Service worker MUST come from same origin and MUST NOT
 	# be cached (browsers re-check on every navigation). The Node SSR runtime
 	# serves /sw.js from dist/client/sw.js; Caddy adds the Service-Worker-Allowed
 	# header so the SW can claim a wider scope than its file location.
@@ -218,10 +211,8 @@
 		header >Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
 	}
 
-	# Wave 131 SW4 — Phase 4 deploy infrastructure: default handle now points
-	# at the Node SSR runtime (frontend:3000) instead of the prior nginx
-	# static-serve (frontend:8080). `health_uri /healthz` probes the W131 SW2
-	# fast path so Caddy stops proxying to a dead upstream automatically.
+	# Default handle points at the Node SSR runtime (frontend:3000).
+	# `health_uri /healthz` probes the fast path so Caddy stops proxying
 	handle {
 		reverse_proxy frontend:3000 {
 			health_uri /healthz
@@ -260,7 +251,7 @@
 	}
 }
 
-# AUD-506: Temporal verifies its JWT signing keys only over TLS. This listener is
+# Temporal verifies its JWT signing keys only over TLS. This listener is
 # not published to the host, uses a certificate from Caddy's local CA, and serves
 # nothing except the JWKS document. The explicit tls directive keeps certificate
 # management on for this listener, as the global block above describes.

@@ -61,7 +61,7 @@ afterEach(() => {
   globalThis.__ssrI18nGetter__ = undefined
 })
 
-describe("AUD-137 News SSR locale landmark", () => {
+describe("News SSR locale landmark", () => {
   it.each([
     ["en", enNews.search.placeholder],
     ["ru", ruNews.search.placeholder],

@@ -308,7 +308,7 @@ def test_no_pickle_gate_runs_fail_closed_ast_scan_of_backend_source() -> None:
     step = next(
         step
         for step in workflow["jobs"]["compose-validate"]["steps"]
-        if step.get("name") == "Enforce no-pickle gate (RED-01 RZ-W13)"
+        if step.get("name") == "Enforce no-pickle gate"
     )
     assert "if" not in step
     assert not step.get("continue-on-error", False)
@@ -1532,7 +1532,7 @@ def test_trivy_fixture_preflight_is_ordered_pinned_and_nonprinting() -> None:
     assert "python3 scripts/quality/validate_trivy_kyverno_fixture.py" in script
     path_scope_proof = (
         "python3 -m unittest tests.test_validate_trivy_kyverno_fixture "
-        "scripts.quality.prove_aud245_trivy_path_scope"
+        "scripts.quality.prove_trivy_path_scope"
     )
     assert script.splitlines().count(path_scope_proof) == 1
     assert "set -euo pipefail" in script
@@ -4146,7 +4146,7 @@ def test_quality_promotion_workflow_uses_fail_closed_stabilization_checker() -> 
     assert workflow["jobs"]["stabilization-window"]["needs"] == "verify-canonical-ref"
 
     checkout = workflow["jobs"]["stabilization-window"]["steps"][0]
-    # AUD-244: the read-only checkout must not persist its token for later steps.
+    # The read-only checkout must not persist its token for later steps.
     assert checkout["with"] == {
         "ref": "main",
         "fetch-depth": 1,
@@ -5871,7 +5871,7 @@ def test_sqlmap_openapi_scan_is_pinned_local_and_bounded() -> None:
             "sqlmap",
             f"--openapi={output_dir}/scoped-openapi.json",
             f"--openapi-base={SQLMAP_OPENAPI_BASE_URL}",
-            "--headers=Accept-Encoding: identity\\nX-Request-ID: sqlmap-aud-381",
+            "--headers=Accept-Encoding: identity\\nX-Request-ID: sqlmap-probe",
             "--ignore-redirects",
             *(
                 ("--ignore-code=401,403,404,405,422",)
@@ -7236,8 +7236,8 @@ _FOCUSED_BASELINE_SELECTORS = (
     "tests/test_mvp_baseline_migration.py::test_upgrade_creates_the_restored_and_delivery_once_objects",
     "tests/test_mvp_baseline_migration.py::test_upgrade_omits_the_redundant_attempt_keyed_delivery_constraint",
     "tests/test_mvp_baseline_migration.py::test_upgrade_schedules_pg_cron_jobs_only_when_the_extension_is_available",
-    "tests/test_aud274_user_quiet_hours_retained.py",
-    "tests/test_aud278_events_search_index_kept.py",
+    "tests/test_user_quiet_hours_retained.py",
+    "tests/test_events_search_index_kept.py",
     "tests/test_seed_demo_ownership.py::test_seed_key_baseline_is_nullable_unique_and_does_not_adopt_rows",
     "tests/test_seed_demo_ownership.py::test_seed_key_baseline_downgrade_refuses_before_changing_ownership",
     "tests/test_seed_demo_ownership.py::test_seed_key_baseline_contract_rejects_ownership_drift",
@@ -7498,30 +7498,30 @@ def _assert_backend_integration_helper(
     expected = ast.literal_eval(expected_node)
     assert {name: len(cases) for name, cases in expected.items()} == {
         "tests.integration.test_mvp_baseline_schema_equivalence": 10,
-        "tests.integration.test_aud277_360_450_tenant_rls_postgres": 49,
-        "tests.integration.test_aud262_receipt_schema_postgres": 15,
+        "tests.integration.test_tenant_rls_postgres": 49,
+        "tests.integration.test_receipt_schema_postgres": 15,
         "tests.integration.test_group_list_tenant_http_postgres": 10,
         "tests.integration.test_dlq_retry_postgres": 2,
     }
     assert sum(map(len, expected.values())) == 86
     assert (
         "test_room_membership_callback_obeys_parent_tenant_rls"
-        in expected["tests.integration.test_aud277_360_450_tenant_rls_postgres"]
+        in expected["tests.integration.test_tenant_rls_postgres"]
     )
     assert (
         "test_schedule_query_ignores_shared_cache_across_tenant_rls"
-        in expected["tests.integration.test_aud277_360_450_tenant_rls_postgres"]
+        in expected["tests.integration.test_tenant_rls_postgres"]
     )
     assert (
         "test_notification_cleanup_preserves_claims_under_active_rls"
-        in expected["tests.integration.test_aud277_360_450_tenant_rls_postgres"]
+        in expected["tests.integration.test_tenant_rls_postgres"]
     )
     assert (
         "test_event_image_cleanup_retains_rls_hidden_legacy_reference"
-        in expected["tests.integration.test_aud277_360_450_tenant_rls_postgres"]
+        in expected["tests.integration.test_tenant_rls_postgres"]
     )
     assert (
-        "test_aud447_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller"
+        "test_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller"
         in expected["tests.integration.test_dlq_retry_postgres"]
     )
     assert "case.find(status)" in validator_source
@@ -7530,8 +7530,8 @@ def _assert_backend_integration_helper(
     assert "len(cases) != len(names)" in validator_source
 
 
-def test_aud257_postgres_regression_has_explicit_pg_routing() -> None:
-    relative = "tests/integration/test_aud257_vector_service_postgres.py"
+def test_postgres_regression_has_explicit_pg_routing() -> None:
+    relative = "tests/integration/test_vector_service_postgres.py"
     source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")
     module = ast.parse(source)
     skip_conditions = [
@@ -7662,22 +7662,22 @@ def test_frozen_rc_preflight_uses_bounded_parallel_merged_coverage() -> None:
     assert "coverage run" not in script
 
 
-# AUD-481 private candidate: PR scans cover every release image besides the
+# Private candidate: PR scans cover every release image besides the
 # backend image already covered by the stable required Trivy job.
-def _aud481_gh(expression: str) -> str:
+def _gh(expression: str) -> str:
     return "$" + "{{ " + expression + " }}"
 
 
-def _aud481_assert_matrix_contract(
+def _assert_matrix_contract(
     ci_workflow: dict[str, object],
     release_workflow: dict[str, object],
     catalog: dict[str, object],
 ) -> None:
     jobs = ci_workflow["jobs"]
     job_id = "docker-security-scan-additional"
-    assert job_id in jobs, "AUD-481 additional image scan matrix is missing"
+    assert job_id in jobs, "Additional image scan matrix is missing"
     job = jobs[job_id]
-    assert job["name"] == f"Trivy Image Scan - {_aud481_gh('matrix.image_name')}"
+    assert job["name"] == f"Trivy Image Scan - {_gh('matrix.image_name')}"
     assert job["runs-on"] == "ubuntu-24.04"
     assert job["timeout-minutes"] == 15
     assert job["needs"] == "pre-commit-check"
@@ -7724,45 +7724,41 @@ def _aud481_assert_matrix_contract(
         build["uses"]
         == "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc"
     )
-    assert build["with"]["context"] == _aud481_gh("matrix.context")
-    assert build["with"]["file"] == _aud481_gh("matrix.file")
+    assert build["with"]["context"] == _gh("matrix.context")
+    assert build["with"]["file"] == _gh("matrix.file")
     assert build["with"]["push"] is False
     assert build["with"]["load"] is True
     assert build["with"]["platforms"] == "linux/amd64"
-    image_ref = f"university-ecosystem/{_aud481_gh('matrix.image_name')}:{_aud481_gh('github.sha')}"
+    image_ref = f"university-ecosystem/{_gh('matrix.image_name')}:{_gh('github.sha')}"
     assert build["with"]["tags"] == image_ref
     assert build["with"]["labels"] == (
-        f"org.opencontainers.image.source=https://github.com/{_aud481_gh('github.repository')}\n"
-        f"org.opencontainers.image.revision={_aud481_gh('github.sha')}\n"
+        f"org.opencontainers.image.source=https://github.com/{_gh('github.repository')}\n"
+        f"org.opencontainers.image.revision={_gh('github.sha')}\n"
     )
     build_args = build["with"]["build-args"]
     assert (
-        _aud481_gh(
+        _gh(
             "matrix.image_name == 'frontend' && format('VITE_APP_RELEASE={0}', github.sha) || ''"
         )
         in build_args
     )
     assert (
-        _aud481_gh(
-            "matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || ''"
-        )
+        _gh("matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || ''")
         in build_args
     )
     assert (
-        _aud481_gh(
-            "matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || ''"
-        )
+        _gh("matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || ''")
         in build_args
     )
     assert (
-        _aud481_gh(
+        _gh(
             "matrix.image_name == 'frontend' && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || ''"
         )
         in build_args
     )
-    assert ci_workflow.get("cache-mode") == "none", "AUD-481 shared-cache policy"
-    assert "cache-from" not in build["with"], "AUD-481 shared-cache policy"
-    assert "cache-to" not in build["with"], "AUD-481 shared-cache policy"
+    assert ci_workflow.get("cache-mode") == "none", "Shared-cache policy"
+    assert "cache-from" not in build["with"], "Shared-cache policy"
+    assert "cache-to" not in build["with"], "Shared-cache policy"
     assert build["with"]["provenance"] is False
     assert build["with"]["sbom"] is False
 
@@ -7782,7 +7778,7 @@ def _aud481_assert_matrix_contract(
     assert scanner["with"]["version"] == "v0.75.0"
     assert scanner["with"]["image-ref"] == image_ref
     assert scanner["with"]["format"] == "sarif"
-    sarif = f"trivy-{_aud481_gh('matrix.image_name')}.sarif"
+    sarif = f"trivy-{_gh('matrix.image_name')}.sarif"
     assert scanner["with"]["output"] == sarif
     assert scanner["with"]["severity"] == "CRITICAL,HIGH"
     assert scanner["with"]["limit-severities-for-sarif"] is True
@@ -7803,7 +7799,7 @@ def _aud481_assert_matrix_contract(
         == "always() && hashFiles(format('trivy-{0}.sarif', matrix.image_name)) != ''"
     )
     assert upload["with"]["sarif_file"] == sarif
-    assert upload["with"]["category"] == _aud481_gh("matrix.category")
+    assert upload["with"]["category"] == _gh("matrix.category")
     assert upload["continue-on-error"] is True
 
     backend_job = jobs["docker-security-scan"]
@@ -7815,7 +7811,7 @@ def _aud481_assert_matrix_contract(
         for step in jobs["ci-success"]["steps"]
         if step.get("name") == "Check all jobs passed"
     )
-    assert f"'{job_id}|{_aud481_gh(f'needs.{job_id}.result')}'" in gate["run"]
+    assert f"'{job_id}|{_gh(f'needs.{job_id}.result')}'" in gate["run"]
 
     ci_entry = next(
         item
@@ -7833,7 +7829,7 @@ def _aud481_assert_matrix_contract(
     assert ci_entry["jobs"]["docker-security-scan"]["profile"] == "required-pr-main"
 
 
-def test_aud481_pr_image_scan_coverage_matches_release_image_inventory() -> None:
+def test_pr_image_scan_coverage_matches_release_image_inventory() -> None:
     candidate_root = Path(__file__).resolve().parents[1]
     ci_workflow = yaml.safe_load(
         (candidate_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -7846,10 +7842,10 @@ def test_aud481_pr_image_scan_coverage_matches_release_image_inventory() -> None
     catalog = json.loads(
         (candidate_root / "quality/ci-check-catalog.json").read_text(encoding="utf-8")
     )
-    _aud481_assert_matrix_contract(ci_workflow, release_workflow, catalog)
+    _assert_matrix_contract(ci_workflow, release_workflow, catalog)
 
 
-def test_aud481_counterfactuals_reject_missing_image_and_nonblocking_scan() -> None:
+def test_counterfactuals_reject_missing_image_and_nonblocking_scan() -> None:
     candidate_root = Path(__file__).resolve().parents[1]
     ci_workflow = yaml.safe_load(
         (candidate_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -7865,10 +7861,10 @@ def test_aud481_counterfactuals_reject_missing_image_and_nonblocking_scan() -> N
 
     if "docker-security-scan-additional" not in ci_workflow["jobs"]:
         with pytest.raises(AssertionError):
-            _aud481_assert_matrix_contract(ci_workflow, release_workflow, catalog)
+            _assert_matrix_contract(ci_workflow, release_workflow, catalog)
         return
 
-    _aud481_assert_matrix_contract(ci_workflow, release_workflow, catalog)
+    _assert_matrix_contract(ci_workflow, release_workflow, catalog)
 
     missing_image = deepcopy(ci_workflow)
     include = missing_image["jobs"]["docker-security-scan-additional"]["strategy"][
@@ -7876,7 +7872,7 @@ def test_aud481_counterfactuals_reject_missing_image_and_nonblocking_scan() -> N
     ]["include"]
     include[:] = [entry for entry in include if entry["image_name"] != "caddy"]
     with pytest.raises(AssertionError):
-        _aud481_assert_matrix_contract(missing_image, release_workflow, catalog)
+        _assert_matrix_contract(missing_image, release_workflow, catalog)
 
     nonblocking_scan = deepcopy(ci_workflow)
     scanner = next(
@@ -7886,7 +7882,7 @@ def test_aud481_counterfactuals_reject_missing_image_and_nonblocking_scan() -> N
     )
     scanner["with"]["exit-code"] = "0"
     with pytest.raises(AssertionError):
-        _aud481_assert_matrix_contract(nonblocking_scan, release_workflow, catalog)
+        _assert_matrix_contract(nonblocking_scan, release_workflow, catalog)
 
     for mutation in (
         "missing-cache-mode",
@@ -7908,11 +7904,11 @@ def test_aud481_counterfactuals_reject_missing_image_and_nonblocking_scan() -> N
                 if step.get("name") == "Build local runtime image for scanning"
             )
             build["with"][mutation] = "type=gha"
-        with pytest.raises(AssertionError, match="AUD-481 shared-cache policy"):
-            _aud481_assert_matrix_contract(shared_cache, release_workflow, catalog)
+        with pytest.raises(AssertionError, match="Shared-cache policy"):
+            _assert_matrix_contract(shared_cache, release_workflow, catalog)
 
 
-def test_retired_aud350_producer_does_not_replace_current_baseline_coverage() -> None:
+def test_retired_producer_does_not_replace_current_baseline_coverage() -> None:
     # The timestamp upgrade was removed by the owner-approved fresh-only squash.
     # Its schema-equivalence proof is separate from this raw coverage producer.
     workflow = yaml.safe_load(CI_WORKFLOW_PATH.read_text(encoding="utf-8"))
@@ -7921,8 +7917,7 @@ def test_retired_aud350_producer_does_not_replace_current_baseline_coverage() ->
     names = {step.get("name") for step in job["steps"]}
     assert "Append focused migration tests to coverage" not in names
     assert (
-        "Append AUD-350 PostgreSQL timestamp counterfactual to migration coverage"
-        not in names
+        "Append PostgreSQL timestamp counterfactual to migration coverage" not in names
     )
     assert job["timeout-minutes"] == 20
     assert job["services"]["postgres"]["image"].startswith(
@@ -7936,7 +7931,7 @@ def test_retired_aud350_producer_does_not_replace_current_baseline_coverage() ->
         assert retired not in str(job)
 
 
-def test_aud350_integration_caller_passes_its_owned_postgres_target() -> None:
+def test_integration_caller_passes_its_owned_postgres_target() -> None:
     workflow = yaml.safe_load(BACKEND_WORKFLOW_PATH.read_text(encoding="utf-8"))
     job = workflow["jobs"]["integration-tests"]
     step = _provenance_step(job, "Run integration tests")
@@ -7954,9 +7949,7 @@ def test_aud350_integration_caller_passes_its_owned_postgres_target() -> None:
     assert "continue-on-error" not in step
 
 
-def _assert_aud447_owned_postgres_allocation(
-    workflow: dict, helper_source: str
-) -> None:
+def _assert_owned_postgres_allocation(workflow: dict, helper_source: str) -> None:
     job = workflow["jobs"]["integration-tests"]
     step = _provenance_step(job, "Run integration tests")
     _assert_backend_integration_helper(step, helper_source, workflow)
@@ -7990,12 +7983,10 @@ def _assert_aud447_owned_postgres_allocation(
     )
 
 
-def test_aud447_postgres_regressions_use_the_explicit_owned_service() -> None:
+def test_postgres_regressions_use_the_explicit_owned_service() -> None:
     workflow = yaml.safe_load(BACKEND_WORKFLOW_PATH.read_text(encoding="utf-8"))
 
-    _assert_aud447_owned_postgres_allocation(
-        workflow, _backend_integration_helper_source()
-    )
+    _assert_owned_postgres_allocation(workflow, _backend_integration_helper_source())
 
 
 @pytest.mark.parametrize(
@@ -8020,12 +8011,12 @@ def test_aud447_postgres_regressions_use_the_explicit_owned_service() -> None:
         "early-return",
     ],
 )
-def test_aud447_postgres_allocation_rejects_unsafe_workflow_mutations(
+def test_postgres_allocation_rejects_unsafe_workflow_mutations(
     case: str,
 ) -> None:
     workflow = yaml.safe_load(BACKEND_WORKFLOW_PATH.read_text(encoding="utf-8"))
     helper_source = _backend_integration_helper_source()
-    _assert_aud447_owned_postgres_allocation(workflow, helper_source)
+    _assert_owned_postgres_allocation(workflow, helper_source)
     candidate = deepcopy(workflow)
     job = candidate["jobs"]["integration-tests"]
     step = _provenance_step(job, "Run integration tests")
@@ -8073,7 +8064,7 @@ def test_aud447_postgres_allocation_rejects_unsafe_workflow_mutations(
         helper_source = "return\n" + helper_source
 
     with pytest.raises((AssertionError, KeyError)):
-        _assert_aud447_owned_postgres_allocation(candidate, helper_source)
+        _assert_owned_postgres_allocation(candidate, helper_source)
 
 
 def _assert_pr_postgres_receipt_route(

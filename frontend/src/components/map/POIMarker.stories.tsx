@@ -5,11 +5,11 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import { POIMarker } from "./POIMarker"
 import { CAMPUS_POIS } from "@/data/campusPOI"
 
-// Wave 194 SW4 — POIMarker Storybook fixture (MapLibre-in-Storybook proven by the
+// POIMarker Storybook fixture (MapLibre-in-Storybook proven by the
 // BuildingMarker spike). Same minimal <Map> + empty offline style decorator.
 // POIMarker is a <Marker anchor="center"> with a category Lucide icon + hover
 // tooltip + click popup (a plain <a> to Yandex Maps — no TanStack Link). Uses
-// real POI data from CAMPUS_POIS. Coord gotcha FIX-100-01: poi.coords [lat,lng]
+// real POI data from CAMPUS_POIS. Coord gotcha: poi.coords [lat,lng]
 // → longitude={[1]} latitude={[0]} (never swap).
 //
 // Variants: Default (transport), Food (food-category icon/color), PopupOpen, DarkMode.

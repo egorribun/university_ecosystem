@@ -1,7 +1,7 @@
-# CI Pipeline - Refactored to use Reusable Workflows
+# CI pipeline built from reusable workflows
 name: "CI - Matrix Expansion"
 
-# MOD-20-03 (audit 2026-03-24): Keep push-triggered CI limited to protected
+# Keep push-triggered CI limited to protected
 # delivery branches (main, develop, and release/*); pull requests retain their
 # required matrix regardless of source branch. Path-level filtering is done
 # within individual jobs below.
@@ -44,7 +44,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # RZ-14-06 (audit 2026-03-18): keep the workflow-wide environment free of
+  # Keep the workflow-wide environment free of
   # credentials. Jobs that need a signing key generate an ephemeral value in
   # their own process; no PR-controlled checkout can inherit a repository
   # secret through this global scope.
@@ -55,7 +55,7 @@ jobs:
   ci-diagnostic:
     name: CI Diagnostic
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # CI-03 (audit Wave 10)
+    timeout-minutes: 5
     steps:
       - name: System Check
         run: |
@@ -64,7 +64,7 @@ jobs:
           echo "Head Ref: ${GITHUB_HEAD_REF}"
           echo "Event: ${GITHUB_EVENT_NAME}"
 
-  # The ordinary pre-commit sequence used to serialize its two slowest hooks
+  # A single pre-commit sequence would serialize its two slowest hooks
   # (detect-secrets and mypy) ahead of every test and release qualification job.
   # Keep every hook blocking, but let a quick, read-only subset open the CI
   # fan-out while the slow security/type subset remains an independently
@@ -73,7 +73,7 @@ jobs:
   pre-commit-check:
     name: Pre-commit & Linting (Read-only)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # CI-03 (audit Wave 10)
+    timeout-minutes: 15
     permissions:
       contents: read
     # Hook config and local hook entrypoints are supplied by the PR checkout.
@@ -140,8 +140,8 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      - name: Verify uv.lock is up to date (MOD-W5-03)
-        # MOD-03 (audit Wave 12): explicit error annotation in GitHub Actions UI panel.
+      - name: Verify uv.lock is up to date
+        # Explicit error annotation in GitHub Actions UI panel.
         # `uv lock --check` already exits non-zero on mismatch; the `|| (... && exit 1)`
         # addition surfaces the error in the Checks summary, not just the raw log.
         # Note: uv.lock is generated for the project's Python version (3.14).
@@ -203,8 +203,8 @@ jobs:
   pre-commit-security-and-types:
     name: Pre-commit Security & Types (Read-only)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # CI-03 (audit Wave 10)
-    # This sibling has the same read-only trust boundary as the former single
+    timeout-minutes: 15
+    # This sibling has the same read-only trust boundary as the fast
     # pre-commit job. Starting it independently overlaps its slow scans with
     # the fast gate; ci-success still requires both results and accepts only
     # success. It has no dependencies, so use the default condition: GitHub
@@ -282,14 +282,14 @@ jobs:
   compose-validate:
     name: Validate docker-compose.yml
     runs-on: ubuntu-24.04
-    timeout-minutes: 10 # CI-03 (audit Wave 10)
+    timeout-minutes: 10
     needs: pre-commit-check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Generate CI secret key if not configured (RZ-14-06)
-        # RZ-14-06: the workflow-wide key is intentionally empty for every
+      - name: Generate CI secret key if not configured
+        # The workflow-wide key is intentionally empty for every
         # event; generate an ephemeral 32-byte value only in this job.
         if: env.SECRET_KEY == ''
         run: |
@@ -297,7 +297,7 @@ jobs:
           secret="$(openssl rand -hex 32)"
           printf '::add-mask::%s\n' "$secret"
           printf 'SECRET_KEY=%s\n' "$secret" >> "$GITHUB_ENV"
-      - name: Enforce Rate Limit Shim Deadline (TD-003)
+      - name: Enforce Rate Limit Shim Deadline
         run: |
           count=$(git grep "from app.core import rate_limit" app/ | wc -l || echo "0")
           if [ "$count" -gt 15 ]; then
@@ -305,10 +305,10 @@ jobs:
             exit 1
           fi
           echo "Found $count legacy imports."
-      - name: Enforce Dishka Migration Deadline (TD-004)
-        # TD-4 (audit 2026-03-05): Fail if new files appear in app/deps/ to prevent
-        # regression. The baseline at audit time is 12 files. New features MUST use
-        # Dishka (FromDishka[]) instead of the legacy Depends() container.
+      - name: Enforce Dishka Migration Deadline
+        # Fail if new files appear in app/deps/; the baseline is 12 files.
+        # New features MUST use Dishka (FromDishka[]) instead of the legacy
+        # Depends() container.
         run: |
           BASELINE=12
           COUNT=$(find app/deps -name "*.py" ! -name "__init__.py" | wc -l)
@@ -317,30 +317,29 @@ jobs:
             exit 1
           fi
           echo "OK: $COUNT legacy deps files (baseline: $BASELINE)"
-      - name: Enforce no-pickle gate (RED-01 RZ-W13)
-        # RED-01 (audit Wave 13): pickle.loads/dumps enables RCE if the data
+      - name: Enforce no-pickle gate
+        # pickle.loads/dumps enables RCE if the data
         # source (Redis, DB) is ever compromised.  Pydantic JSON serialization
         # is the safe replacement.  This gate prevents future re-introduction.
         shell: bash
         run: |
           python scripts/quality/check_no_pickle.py app/
 
-      - name: "Enforce Python 3 except tuple syntax (RZ-25-01 / MOD-27-01)"
-        # MOD-27-01: Fixed regex — previous `grep -v 'except ('` accidentally
-        # filtered valid matches, allowing 44 violations to pass the gate.
-        # Now anchored to line start, requires trailing colon, no filter pipes.
+      - name: "Enforce Python 3 except tuple syntax"
+        # Anchored to line start and requiring a trailing colon, with no filter
+        # pipes: a filter such as `grep -v 'except ('` would hide valid matches.
         shell: bash
         run: |
           result=$(grep -rn --include='*.py' -P '^\s*except\s+[A-Za-z_][\w.]*\s*,\s*[A-Za-z_][\w.]*\s*[,:]' app/ tests/ || true)
           if [ -n "$result" ]; then
-            echo "::error::Python 2 except syntax detected (MOD-27-01). Use tuple form: except (A, B):"
+            echo "::error::Python 2 except syntax detected. Use tuple form: except (A, B):"
             echo "$result"
             echo "Found $(echo "$result" | wc -l) violations"
             exit 1
           fi
           echo "OK: no Python 2 except syntax found"
 
-      - name: "MOD-30-01: Enforce lazy=noload on SQLAlchemy relationships"
+      - name: "Enforce lazy=noload on SQLAlchemy relationships"
         run: |
           python3 - <<'PY'
           import ast
@@ -426,7 +425,7 @@ jobs:
 
           models = pathlib.Path('app/models')
           if not models.is_dir():
-              print('::error::app/models directory is missing (MOD-30-01)')
+              print('::error::app/models directory is missing')
               sys.exit(2)
           violations = []
           for path in sorted(models.rglob('*.py')):
@@ -492,7 +491,7 @@ jobs:
                   violations.append(f'{path}:{item.lineno}: {reason}')
 
           if violations:
-              print('::error::Invalid SQLAlchemy relationship lazy policy (MOD-30-01):')
+              print('::error::Invalid SQLAlchemy relationship lazy policy:')
               print('\n'.join(violations))
               print('All relationships MUST use lazy="noload".')
               print('Exceptions require explicit lazy= and a unique inline exemption reason.')
@@ -801,17 +800,17 @@ jobs:
       # files with the DB migration coverage artifact and enforces exact 100%.
       coverage-threshold: 0
       run-integration-tests: ${{ matrix.run-integration }}
-      parallel-workers: 0 # LOW-W19: 0 = auto-detect workers via pytest-xdist (-n auto)
+      parallel-workers: 0 # 0 = auto-detect workers via pytest-xdist (-n auto)
       shard-id: ${{ matrix.shard }}
       num-shards: 4
-      python-gil: ${{ matrix.free-threading && '0' || '1' }}  # MOD-24-03
+      python-gil: ${{ matrix.free-threading && '0' || '1' }}
   backend-type-check:
     name: Backend Type Check
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # CI-03 (audit Wave 10)
+    timeout-minutes: 15
     needs: pre-commit-check
     steps:
-      # P0-02 (audit 2026-03-06): SHA-pinned — tag-only refs are mutable and vulnerable
+      # SHA-pinned: tag-only refs are mutable and vulnerable
       # to supply chain attacks via tag mutation (OWASP CI/CD C-PPE-1).
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -823,7 +822,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Generate CI secret key if not configured (RZ-14-06)
+      - name: Generate CI secret key if not configured
         if: env.SECRET_KEY == ''
         run: |
           set -euo pipefail
@@ -906,7 +905,7 @@ jobs:
       coverage-component: ${{ matrix.coverage-component }}
       coverage-canonical-path: ${{ matrix.coverage-canonical-path }}
 
-  # MOD-W15-06 (audit 2026-03-23 Wave 15): Go fuzz testing for ws-hub message parsing.
+  # Go fuzz testing for ws-hub message parsing.
   # Bounded fuzz smoke — finds quick panics and crashes without an unbounded
   # worker lifetime.
   # Crashes are stored in testdata/fuzz/ and replayed on subsequent runs automatically.
@@ -1043,7 +1042,7 @@ jobs:
       python-version: "3.14"
       node-version: "24.21.0"
 
-  # AUD-380 (owner decision 2026-11-04): blocking Semgrep SAST. Rules come from a
+  # Blocking Semgrep SAST. Rules come from a
   # pinned semgrep/semgrep-rules commit (2026-10-21 develop HEAD), not the
   # registry, so the findings are deterministic. The scan image is read from the
   # pinned pre-commit semgrep-sast hook and its exact, index-validated
@@ -1133,7 +1132,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/reusable-live-realtime-visual.yml
 
-  # MOD-21-04 (audit 2026-03-25 Wave 21): Generate Software Bill of Materials
+  # Generate Software Bill of Materials
   # for supply chain security compliance (CycloneDX/SPDX).  Uploads as a build
   # artifact so downstream tools (Dependabot, Grype, etc.) can consume it.
   sbom-generate:
@@ -1162,7 +1161,7 @@ jobs:
           path: sbom.spdx.json
           retention-days: 90
 
-  # MOD-22-04 (audit 2026-03-25 Wave 22): verify pinned-tool provenance and
+  # Verify pinned-tool provenance and
   # the application artifact attestation. The isolated frontend-dist-attestation
   # job publishes only the frontend archive claim; release image attestations
   # remain owned by the release workflow.
@@ -1202,7 +1201,7 @@ jobs:
           echo "SLSA verifier is available and functional."
 
       - name: Verify SLSA provenance attestation of slsa-verifier
-        # AUD-378: verify the Sigstore-backed SLSA provenance published with the
+        # Verify the Sigstore-backed SLSA provenance published with the
         # exact pinned slsa-verifier release (digest b567f5ed... pins the file).
         run: |
           set -euo pipefail
@@ -1253,7 +1252,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: echo "Application artifact attestations are limited to push runs; fork pull-request tokens remain read-only."
 
-  # AUD-449: the emitted-log redaction proof runs against the real Caddy edge
+  # The emitted-log redaction proof runs against the real Caddy edge
   # image built from this commit. It is local-only in the ordinary suite and is
   # wired here so the CI Success aggregate executes it on every pull request.
   caddy-emitted-log-proof:
@@ -1314,23 +1313,23 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          proof_root="$(mktemp -d -- "${RUNNER_TEMP:?}/aud178-449.XXXXXXXX")"
+          proof_root="$(mktemp -d -- "${RUNNER_TEMP:?}/gunicorn-proof.XXXXXXXX")"
           trap 'rm -rf -- "$proof_root"' EXIT
           if ! uv run --frozen --no-sync pytest --noconftest \
-            tests/aud178_449_gunicorn_proof.py::test_real_gunicorn_worker_emitted_logs_exclude_reset_and_oauth_targets \
+            tests/gunicorn_proof.py::test_real_gunicorn_worker_emitted_logs_exclude_reset_and_oauth_targets \
             -n 0 -q --tb=no --show-capture=no -p no:cacheprovider \
             --basetemp="$proof_root/pytest" --junitxml="$proof_root/receipt.xml" \
             >/dev/null 2>&1; then
             echo "::error::Gunicorn emitted-log proof failed" >&2
             exit 1
           fi
-          if ! uv run --frozen --no-sync python -I .github/scripts/ci/verify_aud178_449_gunicorn_receipt.py "$proof_root/receipt.xml" >/dev/null 2>&1; then
+          if ! uv run --frozen --no-sync python -I .github/scripts/ci/verify_gunicorn_receipt.py "$proof_root/receipt.xml" >/dev/null 2>&1; then
             echo "::error::Gunicorn emitted-log proof receipt rejected" >&2
             exit 1
           fi
           echo "Gunicorn emitted-log proof passed with no skips."
 
-  # AUD-332, AUD-436 and the L4 Windows-native proofs. These run on a native Windows
+  # Windows-native proofs. These run on a native Windows
   # runner so the symlink-privilege and System32 ACL-tool paths execute for
   # real rather than being skipped on the Linux lanes. Every collected test must
   # execute: a skipped or empty selection fails the job.
@@ -1404,7 +1403,7 @@ jobs:
   alembic-migrations:
     name: Alembic Migrations
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # CI-03 (audit Wave 10)
+    timeout-minutes: 15
     needs: pre-commit-check
     services:
       postgres:
@@ -1428,9 +1427,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # MOD-NEW-008 (audit 2026-03-19): Integrate Squawk to automatically lint
-      # Alembic migrations. Blocks destructive statements (DROP COLUMN, ALTER TYPE)
-      # ensuring Zero-Downtime Deployment (ZDD) compatibility.
+      # Squawk lints Alembic migrations and blocks destructive statements
+      # (DROP COLUMN, ALTER TYPE) to keep Zero-Downtime Deployment (ZDD)
+      # compatibility.
       - name: Download and verify Squawk Linter
         shell: /bin/bash --noprofile --norc -e -o pipefail {0}
         run: |
@@ -1486,7 +1485,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Generate CI secret key if not configured (RZ-14-06)
+      - name: Generate CI secret key if not configured
         if: env.SECRET_KEY == ''
         run: |
           set -euo pipefail
@@ -1550,7 +1549,7 @@ jobs:
             echo "No changed migrations; nothing to lint."
             exit 0
           fi
-          # AUD-208: lint the DDL each changed revision executes against a live
+          # Lint the DDL each changed revision executes against a live
           # PostgreSQL scratch database. Offline --sql has no inspector, so drop
           # guards render nothing. Only the exact empty-schema baseline receives
           # its five owner-approved rules; timeout rules remain enabled.
@@ -1602,17 +1601,17 @@ jobs:
           test_log="$probe_root/pytest.log"
           pytest_status=0
           uv run pytest -v --tb=short --show-capture=no --no-cov --maxfail=0 \
-            tests/integration/test_aud197_198_notification_outbox_postgres.py::test_content_outbox_restores_tenant_scope \
-            tests/integration/test_aud197_198_notification_outbox_postgres.py::test_legacy_null_tenant_content_ignores_worker_ambient_scope \
+            tests/integration/test_notification_outbox_postgres.py::test_content_outbox_restores_tenant_scope \
+            tests/integration/test_notification_outbox_postgres.py::test_legacy_null_tenant_content_ignores_worker_ambient_scope \
             tests/test_outbox_tenant_context.py \
-            tests/integration/test_aud197_198_notification_outbox_postgres.py::test_unscoped_missing_content_retains_retry_and_dlq_evidence \
+            tests/integration/test_notification_outbox_postgres.py::test_unscoped_missing_content_retains_retry_and_dlq_evidence \
             tests/test_event_handlers_behavior_closure.py::test_created_notification_handler_skips_deleted_source_record \
             tests/test_event_handlers_behavior_closure.py::test_comment_notification_fails_closed_when_news_or_author_disappears \
             tests/test_event_handlers_behavior_closure.py::test_comment_notification_skips_deleted_comment_before_loading_sources \
             tests/test_event_handlers_behavior_closure.py::test_created_notification_handler_retries_unscoped_missing_source \
             tests/test_event_handlers_behavior_closure.py::test_comment_notification_retries_unscoped_missing_protected_parent \
-            tests/integration/test_aud197_198_notification_outbox_postgres.py::test_grade_committed_assignment_delivery_replay_sends_once \
-            tests/integration/test_aud197_198_notification_outbox_postgres.py::test_grade_rollback_then_fresh_retry_sends_only_after_commit \
+            tests/integration/test_notification_outbox_postgres.py::test_grade_committed_assignment_delivery_replay_sends_once \
+            tests/integration/test_notification_outbox_postgres.py::test_grade_rollback_then_fresh_retry_sends_only_after_commit \
             --basetemp="$probe_root/basetemp" > "$test_log" 2>&1 || pytest_status=$?
           echo "OWNED_TENANT_CONTEXT_TESTS_BEGIN"
           bytes="$(wc -c < "$test_log")"
@@ -1629,7 +1628,7 @@ jobs:
         run: |
           pwsh -NoProfile -File .github/scripts/ci/wait_for_postgres.ps1
       # The database stays empty until `alembic upgrade head`. The MVP baseline
-      # (AUD-208) rejects any populated public schema, so no ORM create_all and no
+      # rejects any populated public schema, so no ORM create_all and no
       # pre-created pgvector extension may run first; the baseline creates vector
       # itself. Metadata-vs-migration drift is checked by `alembic check` below.
 
@@ -1650,10 +1649,10 @@ jobs:
           uv run python scripts/quality/migration_downgrade_policy.py assert-boundary
           uv run alembic -c alembic.ini upgrade head
 
-      # MOD-22-05 (audit 2026-03-25 Wave 22): Assert exactly 1 migration head.
+      # Assert exactly 1 migration head.
       # Multiple heads indicate an un-merged migration branch — alembic upgrade
       # will fail in production.  This gate catches the issue before merge.
-      - name: Check single migration head (MOD-22-05)
+      - name: Check single migration head
         env:
           SECRET_KEY: ${{ env.SECRET_KEY }}
           ENVIRONMENT: testing
@@ -1669,11 +1668,15 @@ jobs:
             exit 1
           fi
 
-      - name: Check Alembic schema drift (MOD-14-03)
-        # RZ-14-05 (audit 2026-03-23): alembic check exits 1 if the ORM models
-        # diverge from the live schema — catches missing length constraints,
-        # new columns not backed by migrations, and type mismatches.
-        # Runs after upgrade head so the schema is at the latest revision.
+      - name: Check Alembic schema drift
+        # alembic check exits 1 if the ORM models diverge from the live schema:
+        # it catches new columns not backed by migrations and type mismatches.
+        # It does not catch a missing length constraint when only one side
+        # declares a length, and it never compares CHECK constraints; the
+        # separate schema-agreement gate
+        # (tests/integration/test_schema_agreement_postgres.py) covers lengths
+        # and CHECKs. Runs after upgrade head so the schema is at the latest
+        # revision.
         env:
           SECRET_KEY: ${{ env.SECRET_KEY }}
           ENVIRONMENT: testing
@@ -1747,7 +1750,7 @@ jobs:
   openapi-verify:
     name: Verify OpenAPI Types
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # CI-03 (audit Wave 10)
+    timeout-minutes: 15
     needs: pre-commit-check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1766,7 +1769,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Generate CI secret key if not configured (RZ-14-06)
+      - name: Generate CI secret key if not configured
         if: env.SECRET_KEY == ''
         run: |
           set -euo pipefail
@@ -1840,7 +1843,7 @@ jobs:
   verify-runtime-reqs:
     name: Verify Runtime Requirements
     runs-on: ubuntu-24.04
-    timeout-minutes: 10 # CI-03 (audit Wave 10)
+    timeout-minutes: 10
     needs: pre-commit-check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1852,7 +1855,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Generate CI secret key if not configured (RZ-14-06)
+      - name: Generate CI secret key if not configured
         if: env.SECRET_KEY == ''
         run: |
           set -euo pipefail
@@ -1921,7 +1924,7 @@ jobs:
           persist-credentials: false
 
       - name: Build backend image for scanning
-        # LOW-W19: root Dockerfile does not exist; backend image uses backend.Dockerfile
+        # Root Dockerfile does not exist; backend image uses backend.Dockerfile
         env:
           IMAGE_TAG: ${{ github.sha }}
         run: docker build -t "university-ecosystem/backend:${IMAGE_TAG}" -f backend.Dockerfile .
@@ -2070,7 +2073,7 @@ jobs:
           if-no-files-found: error
 
 
-  # MOD-W15-03 (audit 2026-03-23 Wave 15): Helm lint + kubeconform validation.
+  # Helm lint + kubeconform validation.
   # Catches broken Helm templates and K8s manifest schema violations before deploy.
   helm-validate:
     name: Helm Lint & Validate
@@ -2166,7 +2169,7 @@ jobs:
                 validate -config /dev/stdin
 
 
-  # MOD-W15-04 (audit 2026-03-23 Wave 15): Postgres migration gate.
+  # Postgres migration gate.
   # Validates alembic upgrade + the supported downgrade range + upgrade on a
   # real Postgres instance. The same execution supplies raw Alembic coverage
   # for the canonical Tier-0 aggregate. Declared data-loss boundaries are
@@ -2252,8 +2255,8 @@ jobs:
             tests/test_mvp_baseline_migration.py::test_upgrade_creates_the_restored_and_delivery_once_objects \
             tests/test_mvp_baseline_migration.py::test_upgrade_omits_the_redundant_attempt_keyed_delivery_constraint \
             tests/test_mvp_baseline_migration.py::test_upgrade_schedules_pg_cron_jobs_only_when_the_extension_is_available \
-            tests/test_aud274_user_quiet_hours_retained.py \
-            tests/test_aud278_events_search_index_kept.py \
+            tests/test_user_quiet_hours_retained.py \
+            tests/test_events_search_index_kept.py \
             tests/test_seed_demo_ownership.py::test_seed_key_baseline_is_nullable_unique_and_does_not_adopt_rows \
             tests/test_seed_demo_ownership.py::test_seed_key_baseline_downgrade_refuses_before_changing_ownership \
             tests/test_seed_demo_ownership.py::test_seed_key_baseline_contract_rejects_ownership_drift
@@ -2377,8 +2380,8 @@ jobs:
   # Its 5-minute job covers setup plus the unchanged 2-minute execution step.
   # Contract Tests retains default success() dependency gating; CI Success
   # already rejects a skipped/cancelled/failed Contract Tests result.
-  aud346-diagnostic-coverage:
-    name: AUD-346 Diagnostic Coverage
+  chaos-diagnostic-coverage:
+    name: Chaos Diagnostic Coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -2403,29 +2406,28 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      - name: Verify AUD-346 diagnostic helper coverage
+      - name: Verify chaos diagnostic helper coverage
         shell: bash
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          coverage_root="$(mktemp -d "$RUNNER_TEMP/aud346-coverage.XXXXXX")"
+          coverage_root="$(mktemp -d "$RUNNER_TEMP/chaos-diagnostic-coverage.XXXXXX")"
           export COVERAGE_FILE="$coverage_root/.coverage"
           export PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
           uv run --frozen --no-sync python -m coverage run --branch \
-            --source=scripts.chaos.aud346_failure_diagnostics,scripts.quality.verify_aud346_diagnostic_coverage \
+            --source=scripts.chaos.failure_diagnostics,scripts.quality.verify_diagnostic_coverage \
             -m pytest --noconftest -o addopts='' -p no:cacheprovider -p pytest_asyncio.plugin \
             --basetemp="$coverage_root/pytest" \
-            tests/test_aud346_failure_diagnostics.py tests/test_aud346_diagnostic_coverage_gate.py \
+            tests/test_failure_diagnostics.py tests/test_diagnostic_coverage_gate.py \
             -k 'not configured_gate' -q
           uv run --frozen --no-sync python -m coverage json --fail-under=100 -o "$coverage_root/coverage.json"
-          uv run --frozen --no-sync python scripts/quality/verify_aud346_diagnostic_coverage.py "$coverage_root/coverage.json"
+          uv run --frozen --no-sync python scripts/quality/verify_diagnostic_coverage.py "$coverage_root/coverage.json"
           # Exercise the configured gate against isolated negative controls.
           uv run --frozen --no-sync python -m pytest --noconftest -o addopts='' \
             -p no:cacheprovider -p pytest_asyncio.plugin \
             --basetemp="$coverage_root/negative-pytest" \
-            tests/test_aud346_diagnostic_coverage_gate.py::test_configured_gate_negatives -q
+            tests/test_diagnostic_coverage_gate.py::test_configured_gate_negatives -q
 
-  # MOD-W15-01 / Wave 18.1: Contract tests as a required CI gate.
   # Runs lightweight Python consumer contract tests (no Go/FFI needed).
   # The full Go provider verification continues in contract-tests.yml.
   contract-tests:
@@ -2433,7 +2435,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
-    needs: [aud346-diagnostic-coverage]
+    needs: [chaos-diagnostic-coverage]
 
     steps:
       - name: Checkout
@@ -2638,15 +2640,15 @@ jobs:
             tests/test_health_endpoint.py::test_healthcheck_tiered_cache_reports_shared_layer_failure \
             tests/test_health_endpoint.py::test_healthcheck_storage_probe_recovers_errors_and_caps_success_cache \
             tests/test_geolocation.py::test_geolocation_service_init_success \
-            tests/test_aud469_partition_scheduler_resilience.py \
+            tests/test_partition_scheduler_resilience.py \
             tests/test_chat_query_projection_regressions.py::test_message_history_projects_page_senders_in_one_public_profile_query \
             tests/test_chat_query_projection_regressions.py::test_message_sender_profiles_empty_batch_skips_database \
             tests/test_chat_query_service.py::TestGetMessages::test_not_participant \
             tests/test_chat_query_service.py::TestGetMessages::test_empty_messages \
             tests/test_chat_query_service.py::test_message_sender_output_filters_legacy_producer_fields \
-            tests/test_aud252_compose_file_secrets.py::test_production_profile_renders_only_file_backed_secret_sources \
-            tests/test_aud252_compose_file_secrets.py::test_production_render_fails_when_required_secret_path_or_key_id_is_missing \
-            tests/test_quality_workflow_contract.py::test_aud257_postgres_regression_has_explicit_pg_routing \
+            tests/test_compose_file_secrets.py::test_production_profile_renders_only_file_backed_secret_sources \
+            tests/test_compose_file_secrets.py::test_production_render_fails_when_required_secret_path_or_key_id_is_missing \
+            tests/test_quality_workflow_contract.py::test_postgres_regression_has_explicit_pg_routing \
             tests/test_quality_workflow_contract.py::test_frozen_rc_preflight_uses_bounded_parallel_merged_coverage \
             tests/test_image_proxy_closure.py::test_process_image_avif_real_codec_round_trip \
             tests/test_images_v2.py::test_pillow_thumbnail_real_codec_preserves_transparency \
@@ -2679,17 +2681,17 @@ jobs:
             tests/test_email_utils.py \
             tests/test_email_utils_full.py \
             tests/test_utils_email.py \
-            tests/test_quality_inventory.py::test_aud508_dynamic_skip_syntax_is_detected \
-            tests/test_quality_inventory.py::test_aud508_skip_exemptions_require_real_comment_evidence \
-            tests/test_quality_inventory.py::test_aud509_source_matching_requires_exact_module_relationships \
-            tests/test_quality_inventory.py::test_aud509_go_test_matches_its_same_package_without_a_sibling_name \
-            tests/test_quality_inventory.py::test_aud509_go_external_test_requires_exact_package_ownership \
-            tests/test_quality_inventory.py::test_aud509_imports_match_only_the_exact_inventoried_module \
-            tests/test_quality_inventory.py::test_aud509_typescript_import_must_resolve_to_an_inventoried_module \
-            tests/test_quality_inventory.py::test_aud509_relative_python_import_resolves_inside_its_package \
-            tests/test_quality_inventory.py::test_aud509_python_name_match_prefers_exact_and_rejects_ambiguity \
-            tests/test_quality_inventory.py::test_aud508_non_python_skip_scanner_ignores_comments_and_strings \
-            tests/test_quality_inventory.py::test_aud508_non_python_skip_accepts_tracking_comments \
+            tests/test_quality_inventory.py::test_dynamic_skip_syntax_is_detected \
+            tests/test_quality_inventory.py::test_skip_exemptions_require_real_comment_evidence \
+            tests/test_quality_inventory.py::test_source_matching_requires_exact_module_relationships \
+            tests/test_quality_inventory.py::test_go_test_matches_its_same_package_without_a_sibling_name \
+            tests/test_quality_inventory.py::test_go_external_test_requires_exact_package_ownership \
+            tests/test_quality_inventory.py::test_imports_match_only_the_exact_inventoried_module \
+            tests/test_quality_inventory.py::test_typescript_import_must_resolve_to_an_inventoried_module \
+            tests/test_quality_inventory.py::test_relative_python_import_resolves_inside_its_package \
+            tests/test_quality_inventory.py::test_python_name_match_prefers_exact_and_rejects_ambiguity \
+            tests/test_quality_inventory.py::test_non_python_skip_scanner_ignores_comments_and_strings \
+            tests/test_quality_inventory.py::test_non_python_skip_accepts_tracking_comments \
             tests/test_quality_inventory.py \
             tests/test_dead_letter_queue.py::test_mark_job_completed \
             tests/test_owned_client_ip_acceptance.py \
@@ -2730,36 +2732,36 @@ jobs:
             tests/test_chat_attachment_copy_contracts.py::test_durable_cleanup_accepts_both_exact_static_aliases_and_replays \
             tests/test_chat_attachment_copy_contracts.py::test_forward_copy_of_canonical_static_identity_owns_independent_bytes \
             tests/test_security_hardening_workflow_contract.py::test_squawk_integrity_contract_rejects_weakening_controls \
-            tests/test_aud345_444_registration.py \
+            tests/test_registration.py \
             tests/test_owned_client_ip_probe_layer_contract.py \
             tests/test_notifications_delivery_coverage.py \
             tests/test_owned_client_ip_probe.py \
             tests/test_owned_client_ip_probe_transport.py \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_legacy_delivery_failure_protects_dlq_payload_and_replay \
+            tests/test_auth_email_delivery.py::test_legacy_delivery_failure_protects_dlq_payload_and_replay \
             tests/test_notifications_service.py::test_generate_schedule_reminders_handles_duplicate_titles \
             tests/test_notifications_service.py::test_generate_schedule_reminders_skips_inactive_users \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_plaintext_entrypoints_protect_links_without_changing_delivery \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_legacy_parking_keeps_logical_dedup_and_protects_reopened_rows \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_sealed_round_trip_preserves_bytes_and_native_expiry \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_marked_round_trip_never_falls_back_to_legacy_delivery \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_unsafe_marked_parking_uses_existing_nak_without_plaintext \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_protected_replay_reopens_original_legacy_job_without_hash_drift \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_real_worker_legacy_failure_keeps_sentry_event_secret_free \
-            tests/test_aud445_chat_remove_cache_failure.py \
-            tests/test_aud445_cache_outbox.py \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_sentry_events_do_not_capture_plaintext_frames \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_worker_event_processor_copies_only_target_stack_paths \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_worker_event_processor_tolerates_optional_sdk_fields \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_missing_sentry_sdk_keeps_failure_reporting_secret_free \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_worker_scope_keeps_batch_private_and_other_diagnostics \
-            tests/test_aud454_websocket_membership_race.py \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_invalid_worker_payload_keeps_telemetry_secret_free \
+            tests/test_auth_email_delivery.py::test_plaintext_entrypoints_protect_links_without_changing_delivery \
+            tests/test_auth_email_delivery.py::test_legacy_parking_keeps_logical_dedup_and_protects_reopened_rows \
+            tests/test_auth_email_delivery.py::test_sealed_round_trip_preserves_bytes_and_native_expiry \
+            tests/test_auth_email_delivery.py::test_marked_round_trip_never_falls_back_to_legacy_delivery \
+            tests/test_auth_email_delivery.py::test_unsafe_marked_parking_uses_existing_nak_without_plaintext \
+            tests/test_auth_email_delivery.py::test_protected_replay_reopens_original_legacy_job_without_hash_drift \
+            tests/test_auth_email_delivery.py::test_real_worker_legacy_failure_keeps_sentry_event_secret_free \
+            tests/test_chat_remove_cache_failure.py \
+            tests/test_cache_outbox.py \
+            tests/test_auth_email_delivery.py::test_sentry_events_do_not_capture_plaintext_frames \
+            tests/test_auth_email_delivery.py::test_worker_event_processor_copies_only_target_stack_paths \
+            tests/test_auth_email_delivery.py::test_worker_event_processor_tolerates_optional_sdk_fields \
+            tests/test_auth_email_delivery.py::test_missing_sentry_sdk_keeps_failure_reporting_secret_free \
+            tests/test_auth_email_delivery.py::test_worker_scope_keeps_batch_private_and_other_diagnostics \
+            tests/test_websocket_membership_race.py \
+            tests/test_auth_email_delivery.py::test_invalid_worker_payload_keeps_telemetry_secret_free \
             tests/test_alembic_graph_metadata.py \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_active_historical_duplicates_protect_payload_without_reset \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_historical_auto_replay_protects_the_retained_row \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_retained_row_compatibility_and_caller_owned_uow \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_invalid_retained_rows_fail_without_partial_payload_or_publish \
-            tests/test_aud447_auth_email_delivery.py::test_aud447_corrupt_retained_job_type_fails_closed_in_auth_dedup -v \
+            tests/test_auth_email_delivery.py::test_active_historical_duplicates_protect_payload_without_reset \
+            tests/test_auth_email_delivery.py::test_historical_auto_replay_protects_the_retained_row \
+            tests/test_auth_email_delivery.py::test_retained_row_compatibility_and_caller_owned_uow \
+            tests/test_auth_email_delivery.py::test_invalid_retained_rows_fail_without_partial_payload_or_publish \
+            tests/test_auth_email_delivery.py::test_corrupt_retained_job_type_fails_closed_in_auth_dedup -v \
             --tb=short --durations=20 -n 3 --dist loadfile \
             -p no:cacheprovider \
             -k "not integration" \
@@ -2860,7 +2862,7 @@ jobs:
               "app/api/news.py",
               "app/api/events.py",
               "app/api/users.py",
-              "tests/test_aud339_semantic_search_etag.py",
+              "tests/test_semantic_search_etag.py",
               "tests/test_users_me_replica_routing.py",
               "app/core/ssrf.py",
               "app/auth/security.py",
@@ -2870,13 +2872,13 @@ jobs:
               "app/core/security_headers.py",
               "SECURITY.md",
               "quality/frontend-csp-defaults.json",
-              "tests/test_aud362_ssrf_ipv6_unspecified.py",
-              "tests/test_aud354_jwt_issuer.py",
+              "tests/test_ssrf_ipv6_unspecified.py",
+              "tests/test_jwt_issuer.py",
               "tests/test_security_headers.py",
               "tests/test_csp_settings_closure.py",
               "app/services/session_service.py",
               "app/models/auth.py",
-              "tests/test_session_service_user_agent_aud356.py",
+              "tests/test_session_service_user_agent.py",
               "app/api/ws/dispatcher.py",
               "app/api/websocket.py",
               "app/auth/rbac.py",
@@ -2894,11 +2896,11 @@ jobs:
           )
           EXPECTED = {
               (
-                  "tests.test_aud339_semantic_search_etag",
+                  "tests.test_semantic_search_etag",
                   "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]",
               ),
               (
-                  "tests.test_aud339_semantic_search_etag",
+                  "tests.test_semantic_search_etag",
                   "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]",
               ),
               (
@@ -2906,55 +2908,55 @@ jobs:
                   "test_users_me_audit_write_uses_primary_with_distinct_read_component",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_public_https_validator_rejects_unspecified_ipv6_literal",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_sync_validator_rejects_unspecified_ipv6_literal_without_dns",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_async_validator_rejects_unspecified_ipv6_literal_without_dns",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_resolver_rejects_unspecified_ipv6_literal_without_dns",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_sync_and_resolver_reject_unspecified_ipv6_dns_answers",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_async_validator_rejects_unspecified_ipv6_dns_answer",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_global_ipv6_remains_allowed",
               ),
               (
-                  "tests.test_aud362_ssrf_ipv6_unspecified",
+                  "tests.test_ssrf_ipv6_unspecified",
                   "test_async_validator_allows_global_ipv6_literal",
               ),
               (
-                  "tests.test_aud354_jwt_issuer",
+                  "tests.test_jwt_issuer",
                   "test_decode_token_requires_issuer_claim",
               ),
               (
-                  "tests.test_aud354_jwt_issuer",
+                  "tests.test_jwt_issuer",
                   "test_decode_token_rejects_foreign_issuer",
               ),
               (
-                  "tests.test_aud354_jwt_issuer",
+                  "tests.test_jwt_issuer",
                   "test_decode_token_rejects_missing_issuer_for_previous_key",
               ),
               (
-                  "tests.test_aud354_jwt_issuer",
+                  "tests.test_jwt_issuer",
                   "test_decode_token_accepts_expected_issuer_for_active_and_previous_keys",
               ),
               (
-                  "tests.test_aud354_jwt_issuer",
+                  "tests.test_jwt_issuer",
                   "test_minted_token_uses_configured_issuer_and_active_key",
               ),
               (
@@ -2974,31 +2976,31 @@ jobs:
                   "test_production_csp_defaults_match_shared_frontend_contract",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[ordinary-ascii]",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[ascii-boundary]",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[ascii-overflow]",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[multibyte-boundary]",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[multibyte-overflow]",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[none]",
               ),
               (
-                  "tests.test_session_service_user_agent_aud356",
+                  "tests.test_session_service_user_agent",
                   "test_create_access_token_persists_user_agent_within_database_bound[empty]",
               ),
               (
@@ -3129,33 +3131,33 @@ jobs:
           pytest_status=0
           timeout --signal=TERM --kill-after=5s 90s \
             uv run --frozen --no-sync pytest \
-            'tests/test_aud339_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \
-            'tests/test_aud339_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \
+            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \
+            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \
             tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_public_https_validator_rejects_unspecified_ipv6_literal \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_sync_validator_rejects_unspecified_ipv6_literal_without_dns \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_async_validator_rejects_unspecified_ipv6_literal_without_dns \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_resolver_rejects_unspecified_ipv6_literal_without_dns \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_sync_and_resolver_reject_unspecified_ipv6_dns_answers \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_async_validator_rejects_unspecified_ipv6_dns_answer \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_global_ipv6_remains_allowed \
-            tests/test_aud362_ssrf_ipv6_unspecified.py::test_async_validator_allows_global_ipv6_literal \
-            tests/test_aud354_jwt_issuer.py::test_decode_token_requires_issuer_claim \
-            tests/test_aud354_jwt_issuer.py::test_decode_token_rejects_foreign_issuer \
-            tests/test_aud354_jwt_issuer.py::test_decode_token_rejects_missing_issuer_for_previous_key \
-            tests/test_aud354_jwt_issuer.py::test_decode_token_accepts_expected_issuer_for_active_and_previous_keys \
-            tests/test_aud354_jwt_issuer.py::test_minted_token_uses_configured_issuer_and_active_key \
+            tests/test_ssrf_ipv6_unspecified.py::test_public_https_validator_rejects_unspecified_ipv6_literal \
+            tests/test_ssrf_ipv6_unspecified.py::test_sync_validator_rejects_unspecified_ipv6_literal_without_dns \
+            tests/test_ssrf_ipv6_unspecified.py::test_async_validator_rejects_unspecified_ipv6_literal_without_dns \
+            tests/test_ssrf_ipv6_unspecified.py::test_resolver_rejects_unspecified_ipv6_literal_without_dns \
+            tests/test_ssrf_ipv6_unspecified.py::test_sync_and_resolver_reject_unspecified_ipv6_dns_answers \
+            tests/test_ssrf_ipv6_unspecified.py::test_async_validator_rejects_unspecified_ipv6_dns_answer \
+            tests/test_ssrf_ipv6_unspecified.py::test_global_ipv6_remains_allowed \
+            tests/test_ssrf_ipv6_unspecified.py::test_async_validator_allows_global_ipv6_literal \
+            tests/test_jwt_issuer.py::test_decode_token_requires_issuer_claim \
+            tests/test_jwt_issuer.py::test_decode_token_rejects_foreign_issuer \
+            tests/test_jwt_issuer.py::test_decode_token_rejects_missing_issuer_for_previous_key \
+            tests/test_jwt_issuer.py::test_decode_token_accepts_expected_issuer_for_active_and_previous_keys \
+            tests/test_jwt_issuer.py::test_minted_token_uses_configured_issuer_and_active_key \
             tests/test_security_headers.py::test_security_headers_production_mode \
             tests/test_security_headers.py::test_security_headers_development_report_only \
             tests/test_security_headers.py::test_security_headers_credentialless_coep \
             tests/test_csp_settings_closure.py::test_production_csp_defaults_match_shared_frontend_contract \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[ordinary-ascii]' \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[ascii-boundary]' \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[ascii-overflow]' \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[multibyte-boundary]' \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[multibyte-overflow]' \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[none]' \
-            'tests/test_session_service_user_agent_aud356.py::test_create_access_token_persists_user_agent_within_database_bound[empty]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[ordinary-ascii]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[ascii-boundary]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[ascii-overflow]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[multibyte-boundary]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[multibyte-overflow]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[none]' \
+            'tests/test_session_service_user_agent.py::test_create_access_token_persists_user_agent_within_database_bound[empty]' \
             'tests/test_ws_dispatcher_full.py::TestDispatchGetOnline::test_admin_gets_online_list' \
             'tests/test_ws_dispatcher_full.py::TestDispatchGetOnline::test_non_admin_denied' \
             'tests/test_ws_dispatcher_full.py::TestDispatchGetOnline::test_stale_admin_role_is_denied_by_spicedb' \
@@ -3211,7 +3213,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Generate CI secret key if not configured (RZ-14-06)
+      - name: Generate CI secret key if not configured
         if: env.SECRET_KEY == ''
         run: |
           set -euo pipefail
@@ -3286,7 +3288,7 @@ jobs:
           echo "✅ MSW mock handlers are in sync with the OpenAPI spec."
 
   rust-ffi-asan:
-    # Phase 3 QA — ADR-023: Run PyO3 FFI tests under AddressSanitizer + LeakSanitizer.
+    # ADR-023: run PyO3 FFI tests under AddressSanitizer + LeakSanitizer.
     # Memory errors that cross the Rust/Python boundary are invisible to Python's GC;
     # ASan instruments every allocation so these classes of bugs fail loudly at CI time.
     name: "Rust FFI - ASan / LSan"
@@ -3353,7 +3355,7 @@ jobs:
           if-no-files-found: ignore
 
   rust-ffi-tsan:
-    # Phase V: Run PyO3 FFI tests under ThreadSanitizer.
+    # Run PyO3 FFI tests under ThreadSanitizer.
     # Data races that cross the Rust/Python FFI boundary are extremely hard to debug;
     # TSan instruments every memory access and synchronization primitive to fail loudly.
     name: "Rust FFI - TSan"
@@ -3412,8 +3414,6 @@ jobs:
         run: bash scripts/run_tsan_tests.sh
 
   rust-tests:
-    # Testing session 9, Stream D — the first `cargo test` job in CI (the prior
-    # Rust coverage came only from the ASan job + the weekly fuzz run).
     # Runs the native unit/KAT suites for all three Rust crates plus the
     # browser-parity wasm-bindgen tests for rust-crypto. Deterministic, so it is
     # BLOCKING (in the ci-success results array), unlike the advisory
@@ -3619,8 +3619,6 @@ jobs:
           if-no-files-found: error
 
       - name: Install wasm-pack
-        # rustwasm canonical curl installer (W141 polish-v2 / W142 polish-v3:
-        # taiki-e/install-action hardcodes the old drager/wasm-pack repo → 404).
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: wasm-pack@0.15.0
@@ -4794,7 +4792,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-24.04
-    timeout-minutes: 5 # CI-03 (audit Wave 10)
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read

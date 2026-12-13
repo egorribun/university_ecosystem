@@ -100,7 +100,7 @@ def _configure_rate_limiting(app: FastAPI, settings: Settings) -> None:
     if not settings.rate_limit_enabled:
         return
 
-    # TD-14-04 (audit Wave 14): Extracted to named constant — was hardcoded
+    # Extracted to named constant — was hardcoded
     # as (60, 60) in two places.
     _DEFAULT_RATE_LIMIT_FALLBACK = (60, 60)
 

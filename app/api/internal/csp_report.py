@@ -158,7 +158,7 @@ async def receive_csp_report(request: Request) -> Response:
                 "Invalid CSP report format",
                 extra={"event": "csp_report", "status": "invalid_json"},
             )
-            # TD-W5-07: Return 400 so the browser knows the report was malformed
+            # Return 400 so the browser knows the report was malformed
             # (204 would silently succeed, hiding client-side formatting bugs).
             return Response(status_code=status.HTTP_400_BAD_REQUEST)
 
@@ -190,7 +190,7 @@ async def receive_csp_report(request: Request) -> Response:
             },
         )
 
-    # LOW-W19: narrowed from bare `except Exception` to the concrete error types
+    # Narrowed from bare `except Exception` to the concrete error types
     # that can realistically arise outside the inner json.loads try/except block:
     # UnicodeDecodeError from body decode, TypeError/AttributeError from unexpected
     # dict shapes, and OSError from the underlying stream.  Retains the intent of

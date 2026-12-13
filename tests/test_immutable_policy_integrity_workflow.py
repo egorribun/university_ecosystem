@@ -166,7 +166,7 @@ def test_policy_integrity_protects_workflows_and_scanner_adapters() -> None:
         "frontend/package-lock.json",
         "uv.lock",
         "native/rust_ext/deny.toml",
-        # AUD-187: inputs that required gates execute or read from the PR must be
+        # Inputs that required gates execute or read from the PR must be
         # owner-reviewed against the immutable base like the other verifiers.
         ".secrets.baseline",
         ".agents/hooks/*",
@@ -222,7 +222,7 @@ def test_policy_integrity_protects_npm_lifecycle_inputs() -> None:
         assert protected_path in source
 
 
-def test_aud381_gate_scripts_are_owner_protected() -> None:
+def test_gate_scripts_are_owner_protected() -> None:
     owners = (ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
     source = WORKFLOW_PATH.read_text(encoding="utf-8")
     protected_case = source.split('case "$path" in', 1)[1].split(

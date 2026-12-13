@@ -38,7 +38,7 @@ T = typing.TypeVar("T")
 class _NamespaceView[T]:
     """Lightweight proxy that delegates attribute access to the parent Settings.
 
-    TD-21-01 (audit 2026-03-25 Wave 21): Phase 2 of the config composition
+    Phase 2 of the config composition
     refactor.  Each namespace property (``settings.db``, ``settings.security``,
     etc.) returns a ``_NamespaceView`` that:
 
@@ -111,7 +111,6 @@ class Settings(
     monitoring_heavy_probe_enabled, and api_v2_prefix are inherited from parent
     mixin classes (AppGeneralSettings / SecuritySettings / StorageSettings).
     Do not re-declare them here — shadowing breaks MRO field resolution.
-    (TD-33-04, Wave 33)
     """
 
     @field_validator("auto_create_schema")
@@ -135,7 +134,7 @@ class Settings(
     def _reject_insecure_production_config(self) -> Settings:
         """Fail fast on insecure defaults that are only acceptable locally.
 
-        RZ-12 (audit 2026-03-04): Operators frequently copy .env.example → .env
+        Operators frequently copy.env.example →.env
         without updating MINIO_SECURE and ELASTICSEARCH_URL, resulting in plaintext
         object storage and search traffic in production (OWASP A02).
 
@@ -169,20 +168,20 @@ class Settings(
 
     @model_validator(mode="after")
     def _validate_security_invariants(self) -> Settings:
-        # MOD-003 (audit 2026-03-04): pydantic-settings Startup Validation Hook
+        # Pydantic-settings Startup Validation Hook
         if self.environment == "production":
             if not getattr(self, "spotify_token_secret", None):
                 raise ValueError("SPOTIFY_TOKEN_SECRET required in production")
             if not getattr(self, "nats_auth_token", None):
                 raise ValueError("NATS_AUTH_TOKEN required in production")
-            # RZ-33-07: RS256 signing legitimately requires a private key.
+            # RS256 signing legitimately requires a private key.
             # Only reject if the *public* JWKS endpoint accidentally contains a private key.
             # The signing secret is expected to be private for RS256.
         return self
 
     @model_validator(mode="after")
     def _validate_dependent_settings(self) -> Settings:
-        """TD-29-02: Cross-validate dependent configuration pairs.
+        """Cross-validate dependent configuration pairs.
 
         Catches configuration mistakes that compile individually but break
         at runtime due to missing counterparts.
@@ -378,12 +377,12 @@ class Settings(
             raise ValueError("CWV exporter GitHub OIDC policy is incomplete")
         return self
 
-    # AUD-164 peer guard. Keep it after the pre-existing Settings validators:
+    # Peer guard. Keep it after the pre-existing Settings validators:
     # after-validators run in definition order and the first error wins, so the
     # specific messages from the older guards must not be hidden by this one.
     @model_validator(mode="after")
     def _require_explicit_trusted_proxies(self) -> Settings:
-        """AUD-164: the staging/production HTTP API must name its gateway and edge peers.
+        """The staging/production HTTP API must name its gateway and edge peers.
 
         With no trusted peer the API keys every request on the gateway socket
         address, so all anonymous clients share one login, register, MFA and
@@ -412,9 +411,9 @@ class Settings(
         origins = self.frontend_origins_list
         return (origins[0] if origins else "http://localhost:5173").rstrip("/")
 
-    # ── TD-21-01 Phase 2: Namespace Properties with Delegation ──────────
+    # ── Namespace Properties with Delegation ──────────
     #
-    # TD-20-01 Phase 1 returned ``self`` — a stepping stone.  Phase 2
+    # Phase 1 returned ``self`` — a stepping stone.  Phase 2
     # returns ``_NamespaceView`` wrappers that delegate attribute access
     # to the parent Settings object but are typed as the narrow mixin class.
     # This enables future Phase 3 (full separation) without breaking callers.

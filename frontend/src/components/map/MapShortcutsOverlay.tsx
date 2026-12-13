@@ -5,7 +5,7 @@
  * AnimatePresence + motion backdrop/dialog, useFocusTrap, useReducedMotion,
  * semantic <dl> with <kbd> elements.
  *
- * Wave 108 — map keyboard shortcuts overlay.
+ * Map keyboard shortcuts overlay.
  */
 
 import { useCallback, useId } from "react"
@@ -21,7 +21,7 @@ interface MapShortcutsOverlayProps {
   onClose: () => void
 }
 
-// Wave 120 SW4 \u2014 added arrow / zoom / rotate / pitch shortcuts (verified
+// \u2014 added arrow / zoom / rotate / pitch shortcuts (verified
 // working via chrome-devtools-mcp keyboard synthesis on /map). MapLibre's
 // built-in KeyboardHandler handles these natively when canvas is focused.
 const SHORTCUTS = [
@@ -44,8 +44,8 @@ const SHORTCUTS = [
  */
 export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps) {
   const { t } = useTranslation("map")
-  // Wave 189 SW3 — migrated from framer-motion's `useReducedMotion()` (jsdom-
-  // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
+  // Migrated from framer-motion's `useReducedMotion()` (jsdom-
+  // incompat Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`; null was
   // already falsy in the downstream conditional render).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")

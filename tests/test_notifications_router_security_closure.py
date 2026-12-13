@@ -202,7 +202,7 @@ async def test_integrity_failure_logs_fingerprint_without_raw_endpoint_or_keys(
 async def test_push_subscribe_ip_limit_keys_on_trusted_gateway_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AUD-164: the per-IP push limit must not collapse onto the gateway peer."""
+    """The per-IP push limit must not collapse onto the gateway peer."""
     from starlette.datastructures import Headers
 
     from app.core.config import settings

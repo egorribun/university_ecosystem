@@ -17,7 +17,7 @@ from app.api.deps.auth import (
 from app.api.deps.localization import get_locale, resolve_locale
 from app.core.database import get_db, get_read_db
 
-# BE-04: app/api/deps/services.py and app/core/container.py are gone. Between
+# App/api/deps/services.py and app/core/container.py are gone. Between
 # them they held the 39 legacy ``Depends(get_*_service)`` factories and the
 # four private constructors behind them; every route now resolves its services
 # from the Dishka container, and the two remaining non-route callers construct

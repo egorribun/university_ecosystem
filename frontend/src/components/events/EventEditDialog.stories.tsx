@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite"
 import type { EventEditDraft } from "@/types/Event"
 import { EventEditDialog } from "./EventEditDialog"
 
-// Wave 197 SW2 — EventEditDialog Storybook fixture (CONTEXT-tier, cheap/ambient).
+// EventEditDialog Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // Admin edit dialog for an event (title / location / dates / speaker / image).
 // Fully prop-driven (draft + setters + flags). The Dialog portals to

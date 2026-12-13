@@ -27,10 +27,8 @@ Four properties of that chain no longer serve the MVP:
 - The platform has never been deployed. No environment is bound to the
   historical chain, and the chain has no production rollback path to protect.
 
-Migration-history audit findings AUD-208, AUD-226, AUD-269, AUD-270, AUD-272,
-AUD-274, AUD-275, AUD-277, AUD-278, AUD-327, AUD-348, AUD-350, AUD-351,
-AUD-393 and AUD-433 describe defects in specific historical revisions. The
-audit register remains the record of those findings.
+Fifteen migration-history audit findings describe defects in specific
+historical revisions. The audit register remains the record of those findings.
 
 ## Decision
 
@@ -40,8 +38,9 @@ On 2026-11-02 the repository owner decided the following.
    (`alembic/versions/202611020000_mvp_baseline.py`, `down_revision = None`),
    and delete the historical revision files.
 2. The baseline reproduces the PostgreSQL schema of the pre-squash chain. It
-   adds two owner-approved objects: the eight hot-path indexes that AUD-269
-   restores, and the `notification_delivery_once` claim ledger for AUD-272.
+   adds two owner-approved objects: the eight restored hot-path indexes
+   (missing-index finding), and the `notification_delivery_once` claim ledger
+   (delivery-once finding).
 3. The baseline declares `downgrade_policy = "irreversible"`. Its
    `downgrade()` raises before it changes any schema. Recovering an earlier
    state uses a consistent backup and restore set, not Alembic.
@@ -80,12 +79,11 @@ Retired controls and their replacements
 
 Audit findings
 
-- AUD-208, AUD-226, AUD-270, AUD-274, AUD-275, AUD-277, AUD-278, AUD-327,
-  AUD-348, AUD-350, AUD-351, AUD-393 and AUD-433 are resolved by removing the
-  defective historical code. The schema-equivalence proof and its catalog
+- The other thirteen findings are resolved by removing the defective
+  historical code. The schema-equivalence proof and its catalog
   comparison (including RLS policies) evidence that the baseline carries no
   such defect.
-- AUD-269 and AUD-272 are resolved by the two explicit additions in the
+- The missing-index and delivery-once findings are resolved by the two explicit additions in the
   baseline. The equivalence test accepts no other difference from the
   pre-squash schema.
 - None of these findings is accepted as a residual risk. This ADR does not
@@ -119,7 +117,7 @@ Audit findings
 
 ## Delivery claim lifetime
 
-The AUD-272 ledger identifies a notification/subscription/channel pair without
+The delivery-once ledger identifies a notification/subscription/channel pair without
 an attempt timestamp. Successful results commit before subscription side effects.
 The provider call and database commit cannot be atomic, so a crash between them
 still permits at-least-once delivery; this is not an exactly-once transport claim.
@@ -160,7 +158,7 @@ on the baseline. Changing those types would change the approved schema. This
 permission preserves the schema and applies only to the same baseline path; it
 does not authorize any further rule exclusion, global exception or schema drift.
 
-## Addendum: AUD-272 constraint replacement and retired populated-database criteria (2026-11-04)
+## Addendum: delivery-once constraint replacement and retired populated-database criteria (2026-11-04)
 
 Two owner decisions were given in chat on 2026-11-04. This addendum records them. It
 does not change the Status section above, and it is not a passing check.
@@ -175,7 +173,7 @@ does not change the Status section above, and it is not a passing check.
    the parent constraint, the constraint and index-attachment statements of each of the
    26 partitions, and the 26 inherited partition-index catalog rows. No other statement
    or catalog row is allowed to differ.
-   The AUD-272 delivery-once guarantee is the claim ledger `notification_delivery_once`,
+   The delivery-once guarantee is the claim ledger `notification_delivery_once`,
    keyed on `(notification_id, subscription_id, channel)` with `NULLS NOT DISTINCT`.
    The 2026-11-03 bullet above, which describes the replacement as the only approved
    statement and catalog removal, is superseded by this item. The baseline still adds
@@ -186,20 +184,20 @@ does not change the Status section above, and it is not a passing check.
    2026-11-04 that no populated pre-squash database exists anywhere: not in production,
    staging or with testers. The platform has never been deployed, and the baseline
    has no upgrade path from a pre-squash database (see Consequences above). The
-   upgrade-of-populated-database criteria of AUD-275, AUD-327, AUD-348, AUD-350,
-   AUD-393 and AUD-433 are therefore retired for the MVP baseline. Closure for those
-   IDs is the removal of the defective historical code together with the
+   upgrade-of-populated-database criteria of the six affected migration-history
+   findings are therefore retired for the MVP baseline. Closure for those
+   findings is the removal of the defective historical code together with the
    schema-equivalence receipt described in the Evidence section. No populated-data
    migration test or runbook is required for them. This addendum does not change
    their status in `docs/audits/`.
 
 
-## Addendum: AUD-269 exact lower-email index replacement (approved 2026-11-05 UTC; recorded 2026-11-06 Europe/Istanbul)
+## Addendum: exact lower-email index replacement (approved 2026-11-05 UTC; recorded 2026-11-06 Europe/Istanbul)
 
 On 2026-11-05 UTC (2026-11-06 Europe/Istanbul), the repository owner approved
 this exact additional schema-equivalence delta. Approval is limited to the DDL
-statements and catalog rows listed below; it does not change AUD-269's audit
-status or establish the owned-PostgreSQL schema-equivalence receipt.
+statements and catalog rows listed below; it does not change the missing-index finding's
+audit status or establish the owned-PostgreSQL schema-equivalence receipt.
 
 The approved additional schema-equivalence difference is limited to the
 pre-squash index statement and catalog row for
@@ -219,12 +217,12 @@ app revisions. The service pinned to the pre-squash commit
 ix_users_email_lower and ux_users_lower_email, while current
 app/services/user/compliance_service.py recognizes
 ux_users_lower_email but not ix_users_email_lower. The current
-registration regression at tests/test_aud345_444_registration.py:263-264
+registration regression at tests/test_registration.py:263-264
 expects ix_users_email_lower to map to 400 and ux_users_lower_email to map to
 200. The baseline is fresh-schema-only and has no pre-squash upgrade path.
 The catalog projection includes `indislive`; in the sequential fresh-schema
 comparison each captured index must be live, valid, and ready. The
-2026-11-01 AUD269 source review records ux_users_lower_email and
+2026-11-01 source review records ux_users_lower_email and
 ix_users_email_lower as source-equivalent unique lower(email) indexes. The
 pinned chain creates ux in 202507310004, later creates ix in
 f2d2414a6b67, then drops ux in 202603280001. The current ORM and

@@ -1,4 +1,4 @@
-# docker-compose.sandbox.yml — local test-sandbox infrastructure (Wave 1.4).
+# docker-compose.sandbox.yml — local test-sandbox infrastructure.
 #
 # Purpose-built for HOST-based test runs (NOT in-container): brings up the four
 # backing services on DISTINCT host ports so it coexists with a running

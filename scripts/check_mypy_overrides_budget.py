@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-# TD-NEW-005: Budget for mypy overrides.
+# Budget for mypy overrides.
 # We currently have 9 [[tool.mypy.overrides]] blocks that weaken strict typing
 # or error checks. This budget should be decreased over time as the codebase
 # becomes fully strictly typed.

@@ -80,7 +80,7 @@ function verifiedSession() {
   return getBrowserSessionGeneration()
 }
 
-describe("AUD-375: window answers replay credentials only for the live session", () => {
+describe(": window answers replay credentials only for the live session", () => {
   let controller: object
 
   beforeEach(() => {

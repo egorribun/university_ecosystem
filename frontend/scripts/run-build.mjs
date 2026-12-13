@@ -58,7 +58,7 @@ async function main() {
     await run("node", [path.resolve(process.cwd(), "scripts/check-bundle-budget.mjs")])
   }
 
-  // Wave 125 Phase 2 — post-build HTML processing (font preload, CSP
+  // Phase 2 — post-build HTML processing (font preload, CSP
   // nonce placeholder, VITE_LHCI placeholder replacement, mirror
   // `_shell.html` → `index.html` for static-serve compat) is delegated
   // to a sibling script spawned as a fresh node child process. Two

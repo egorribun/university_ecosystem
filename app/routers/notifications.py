@@ -1033,7 +1033,7 @@ async def broadcast(
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> SendTestResponse:
     locale = resolve_locale(request=request, user=user)
-    # RZ-33-18: Auth check BEFORE rate limit — prevents unauthenticated users
+    # Auth check BEFORE rate limit — prevents unauthenticated users
     # from exhausting the admin's rate-limit budget.
     vapid_ready = bool(settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY)
     allow_missing_credentials = settings.is_testing_environment
@@ -1043,7 +1043,7 @@ async def broadcast(
             detail=translate("errors.push.not_configured", locale=locale),
         )
 
-    # RZ-W19-18: rate limit broadcast — max 5 per hour to prevent DB/WebPush saturation
+    # Rate limit broadcast — max 5 per hour to prevent DB/WebPush saturation
     try:
         await enforce_rate_limit(
             strategy=get_default_strategy(),

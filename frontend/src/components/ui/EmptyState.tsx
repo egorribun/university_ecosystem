@@ -10,7 +10,7 @@ interface EmptyStateProps {
   /**
    * Heading level for the title. Defaults to "h2" so empty states under a page
    * `<h1>` (News, Events, Schedule) keep a valid sequential heading order for
-   * WCAG 2.4.6 + Lighthouse heading-order audit. Wave 116 SW3.
+   * WCAG 2.4.6 + Lighthouse heading-order audit..
    */
   titleAs?: "h2" | "h3" | "h4"
 }

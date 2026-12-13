@@ -222,7 +222,7 @@ async def create_event(
     try:
         record = await events.create_event(data, user_id=user.id, locale=locale)
     except ValueError as exc:
-        # TD-W19-01 (audit 2026-03-24 Wave 19): use localized error key instead of
+        # Use localized error key instead of
         # raw exception message. Previously str(exc) leaked internal error details.
         logger.warning("Event creation failed: %s", exc)
         raise_http_error(
@@ -296,7 +296,7 @@ async def all_events(
     except InvalidEventsCursor as exc:
         raise HTTPException(status_code=400, detail="Invalid events cursor") from exc
 
-    # TD-01 & PERF-02 (audit 2026-03): Delegated all ETag formatting, 304 Not Modified
+    # Delegated all ETag formatting, 304 Not Modified
     # logic, Redis version checking, and serialization to `deps.etag.cached_endpoint`.
     # This keeps the router focused strictly on business logic and routing.
     return payload
@@ -536,13 +536,15 @@ async def upload_event_file(
     db.add(ef)
     try:
         await db.commit()
-    except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
         await db.rollback()
         await delete_static_file(str(url))
         raise
     try:
         await db.refresh(ef)
-    except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — cleanup file then re-raise (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — cleanup file then re-raise
         await delete_static_file(str(url))
         raise
     return ef
@@ -709,7 +711,7 @@ async def upload_event_image(
     _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
 
-    # RZ-003 Fix: Deny unlinked anonymous file uploads to prevent Storage DoS
+    # Deny unlinked anonymous file uploads to prevent Storage DoS
     event = await db.get(models.Event, event_id)
     ensure_exists(event, "events", locale)
     assert event is not None  # noqa: S101
@@ -725,7 +727,7 @@ async def upload_event_image(
 
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
 
-    # RZ-003: Upload to 'tmp/' prefix. A MinIO lifecycle policy will reap
+    # Upload to 'tmp/' prefix. A MinIO lifecycle policy will reap
     # objects in this prefix that are older than 24h, mitigating storage DoS
     # from abandoned uploads. A separate worker or client action must copy
     # the file to permanent storage when the event is actually saved.
@@ -823,7 +825,7 @@ async def delete_event(
     _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
 
-    # RZ-003 (audit 2026-03-04): Replaced require_owner_or_admin() with
+    # Replaced require_owner_or_admin with
     # SpiceDB ReBAC check to stay consistent with update_event. Users whose
     # editor permission was revoked via SpiceDB could previously still delete
     # events via the legacy RBAC path because they remained the DB owner.
@@ -916,7 +918,7 @@ async def delete_event_file(
         raise_not_found("events", locale, exact_key="errors.events.file_not_found")
     assert ef is not None  # noqa: S101  # narrowing for type checkers
     event = await db.get(models.Event, ef.event_id)
-    # RZ-004 (audit 2026-03-04): explicitly guard against a concurrently deleted
+    # Explicitly guard against a concurrently deleted
     # parent event. Without this check `event.created_by` raises AttributeError
     # which propagated as an unhandled 500, while the file deletion still
     # proceeded — an authorization bypass.
@@ -930,7 +932,7 @@ async def delete_event_file(
         locale=locale,
     )
     file_url = ef.file_url
-    # RZ-003 Fix: Delete from storage BEFORE committing the DB transaction.
+    # Delete from storage BEFORE committing the DB transaction.
     # This prevents orphaned files in storage if the DB commit fails or is
     # interrupted. While this may leave a "broken link" in the DB if the
     # storage deletion succeeds but commit fails, it prevents the more

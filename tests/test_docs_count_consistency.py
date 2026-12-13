@@ -1,4 +1,4 @@
-"""AUD-423: documented secret-scanning counts match the workspace inventories.
+"""Documented secret-scanning counts match the workspace inventories.
 
 The counts are read from the files they describe, so documentation stays aligned
 with the current checkout, including approved policy updates that are not yet

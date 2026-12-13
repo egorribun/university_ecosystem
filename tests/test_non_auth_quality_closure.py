@@ -604,7 +604,7 @@ def _settings_values() -> dict[str, object]:
         "rate_limit_storage_uri": "redis://localhost",
         # Keep unrelated production guards valid so these cases reach the CWV
         # validation paths under test. All credentials are ephemeral test keys.
-        "smtp_host": "relay.aud471.invalid",
+        "smtp_host": "relay.invalid",
         "smtp_port": 587,
         "smtp_security": "starttls",
         "smtp_user": "",
@@ -612,7 +612,7 @@ def _settings_values() -> dict[str, object]:
         "elasticsearch_password": secrets.token_urlsafe(32),
         "spicedb_preshared_key": secrets.token_urlsafe(32),
         "ws_hub_internal_secret": secrets.token_urlsafe(32),
-        # AUD-164 explicit API peers and AUD-490 idempotency HMAC key.
+        # Explicit API peers and idempotency HMAC key.
         "trusted_proxies": "10.0.0.0/8",
         "idempotency_hmac_secret": secrets.token_urlsafe(32),
         "spotify_token_secret": spotify_key,
@@ -808,14 +808,14 @@ def _scalar_rows(rows: list[object]) -> MagicMock:
 
 
 def _claimed(*pairs: tuple[object, object]) -> MagicMock:
-    """Result of the AUD-272 claim insert: the (notification, subscription) pairs it won."""
+    """Result of the claim insert: the (notification, subscription) pairs it won."""
     result = MagicMock()
     result.all.return_value = list(pairs)
     return result
 
 
 def _session(side_effect: object) -> MagicMock:
-    """Session double on PostgreSQL, so the AUD-272 claim takes its production branch."""
+    """Session double on PostgreSQL, so the claim takes its production branch."""
     bind = MagicMock()
     bind.dialect.name = "postgresql"
     return MagicMock(

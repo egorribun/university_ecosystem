@@ -1,7 +1,7 @@
 /**
- * @fileoverview Wave 129 polish — direct unit tests for `resolveLoaderLang()`.
+ * @fileoverview polish — direct unit tests for `resolveLoaderLang`.
  *
- * Closes part of the W129 vitest-delta-zero honesty caveat. The helper's
+ * Closes part of the vitest-delta-zero honesty caveat. The helper's
  * dual-path (SSR via globalThis getter / client via localStorage) needs
  * explicit coverage because the loader path differs from existing usage
  * patterns in the codebase.

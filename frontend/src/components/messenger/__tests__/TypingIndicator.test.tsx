@@ -3,10 +3,10 @@ import { beforeEach, describe, it, expect, vi } from "vitest"
 
 import { TypingIndicator } from "@/components/messenger/TypingIndicator"
 
-// Wave 182 SW6 — TypingIndicator unit tests. Closes W181 honest gap-list
+// TypingIndicator unit tests. honest gap-list
 // item #14 (TypingIndicator + ProfileModal + NewChatModal zero unit test
 // coverage — TypingIndicator is the highest-value of the three since it's
-// a NEW W181 SW4 component with non-trivial branching on prefersReducedMotion
+// a NEW component with non-trivial branching on prefersReducedMotion
 // + single-vs-multi-user labels + interpolation args).
 //
 // Mocking strategy: `react-i18next` `useTranslation()` returns a `t(key, opts)`
@@ -67,7 +67,7 @@ describe("TypingIndicator", () => {
       <TypingIndicator users={[{ userId: "u1", userName: "Alice" }]} prefersReducedMotion={true} />
     )
 
-    // Under reduced motion, the animated dot spans should NOT render —
+    // Under reduced motion, the animated dot spans should NOT render
     // instead a static text span with i18n key `messenger:isTyping` swaps in.
     const dots = container.querySelectorAll(".animate-msg-typing")
     expect(dots).toHaveLength(0)
@@ -91,7 +91,7 @@ describe("TypingIndicator", () => {
       <TypingIndicator users={[{ userId: "u1", userName: "Alice" }]} prefersReducedMotion={false} />
     )
 
-    // Wave 202 SW4 — the localized label now lives ONLY on the sr-only span
+    // The localized label now lives ONLY on the sr-only span
     // (the redundant aria-label on the visual `.messenger-typing` chip was
     // removed — see the "single SR source" test below). The mock `t()`
     // serializes interpolation args as JSON so we verify BOTH the key selection
@@ -115,7 +115,7 @@ describe("TypingIndicator", () => {
     // Multi-user path switches to messenger:typingMultiple with `count: N`
     // interpolation. Pluralization rules (1 vs 2 vs many) live in the
     // locale JSON's `_one` / `_few` / `_many` Russian plural suffixes,
-    // not in component logic. Wave 202 SW4 — asserted via the sr-only span
+    // not in component logic. — asserted via the sr-only span
     // (single SR source) now that the visual chip's aria-label was removed.
     const srOnly = container.querySelector(".sr-only")
     expect(srOnly?.textContent).toBe('messenger:typingMultiple|{"count":3}')
@@ -126,7 +126,7 @@ describe("TypingIndicator", () => {
       <TypingIndicator users={[{ userId: "u1", userName: "Alice" }]} prefersReducedMotion={false} />
     )
 
-    // Wave 202 SW4 — pre-W202 the label was announced TWICE (an aria-label on
+    // Previously the label was announced TWICE (an aria-label on
     // the visual `.messenger-typing` chip AND the sr-only span), both inside
     // the role=status live region → screen readers heard it doubled. The chip
     // is now aria-hidden so the sr-only span is the SINGLE SR source.

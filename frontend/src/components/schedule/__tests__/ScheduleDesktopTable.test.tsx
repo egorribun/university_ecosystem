@@ -2,7 +2,7 @@ import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 /**
  * Session 11 coverage: src/components/schedule/ScheduleDesktopTable.tsx
  *
- * The W120 SW3 ARIA-grid component. All schedule data arrives as PROPS (the
+ * The ARIA-grid component. All schedule data arrives as PROPS (the
  * `useScheduleData` import is type-only — never mock it). The only hooks the
  * component CALLS are useTranslation (real i18n), useSchedulePage (real
  * <SchedulePageProvider>), and the zustand scheduleUIStore (reset per-test).
@@ -466,7 +466,7 @@ describe("ScheduleDesktopTable", () => {
     // Row 0 free-day cells expose their visible "No lessons" text directly as
     // their accessible name (WCAG 2.5.3 label-content-name-mismatch).
     expect(within(grid).getAllByRole("gridcell", { name: "No lessons" })).toHaveLength(5)
-    // The filled Monday cell carries the stable keyboard-nav id (W120 SW3).
+    // The filled Monday cell carries the stable keyboard-nav id.
     expect(grid.querySelector("#sched-cell-0-0")).not.toBeNull()
   })
 
@@ -560,7 +560,7 @@ describe("ScheduleDesktopTable", () => {
     expect(() => queuedCallback?.([], {} as ResizeObserver)).not.toThrow()
   })
 
-  it("computes tableRows and empty state strictly from visibleDays and uses readable row-number contrast (FE-UI-009, FE-UI-025)", async () => {
+  it("computes tableRows and empty state strictly from visibleDays and uses readable row-number contrast", async () => {
     // Hide Monday (index 0, which has 2 lessons); only Wednesday (1 lesson) remains visible.
     useScheduleUIStore.setState({ hiddenWeekdays: [0], compactMode: false })
     const { unmount } = await renderTable(baseProps())

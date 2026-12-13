@@ -114,7 +114,7 @@ class GraphQLTokenValidator:
             )
             return result.scalar_one_or_none()
         except (SQLAlchemyError, OSError, ConnectionError) as exc:  # RZ-22-01
-            # RZ-20-04 / BE-SVC-021: Narrowed — fail-closed on DB/infra fault.
+            # Narrowed — fail-closed on DB/infra fault.
             logger.warning(
                 "GraphQL: DB session load failed; denying request",
                 exception_type=type(exc).__name__,
@@ -158,8 +158,8 @@ class GraphQLTokenValidator:
             redis_svc = RedisSessionService()
             await fp_svc.validate_fingerprint(user, session, self._session, redis_svc)
             return True
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — fingerprint mismatch denies session (reviewed TD-27-04)
-            # RZ-20-04: KEEP broad — raise_forbidden() raises HTTPException which
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — fingerprint mismatch denies session
+            # KEEP broad — raise_forbidden raises HTTPException which
             # is the EXPECTED signal for fingerprint mismatch. We must catch all
             # exceptions here because the fingerprint service may raise HTTP 403
             # or any infra error — both result in session denial (fail-closed).

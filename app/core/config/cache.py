@@ -68,7 +68,7 @@ class CacheSettings(BaseAppSettings):
     @field_validator("nats_auth_token", mode="before")
     @classmethod
     def _load_nats_token_from_file(cls, v: str | None) -> str | None:
-        # RZ-05 (audit Wave 12): support NATS_AUTH_TOKEN_FILE=/run/secrets/nats_auth_token.
+        # Support NATS_AUTH_TOKEN_FILE=/run/secrets/nats_auth_token.
         return _load_file_secret("NATS_AUTH_TOKEN_FILE", v)
 
     @field_validator("stats_cache_ttl_seconds")

@@ -59,7 +59,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe("AUD-260 My Events page controls", () => {
+describe("My Events page controls", () => {
   it("uses explicit accessible controls instead of an infinite-scroll observer", () => {
     const props = makeProps()
     render(<EventsList {...props} />)

@@ -11,7 +11,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { TextField } from "@/components/ui/TextField"
 import { useAppShell } from "@/contexts/AppShellContext"
-// PERF-20-05 (audit 2026-03-24): Debounce search to prevent API spam.
+// Debounce search to prevent API spam.
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
 
@@ -20,9 +20,9 @@ interface NewChatModalProps {
   onClose: () => void
   onSelect: (userId: string) => void
   /**
-   * Wave 211 G4 — create a group (name + ≥2 selected members). When provided, a
+   * create a group (name + ≥2 selected members). When provided, a
    * DM/Group mode toggle appears; when absent, the modal stays DM-only (the
-   * pre-W211 behavior — keeps existing consumers + tests/stories unchanged).
+   * previous behavior — keeps existing consumers + tests/stories unchanged).
    */
   onCreateGroup?: (name: string, participantIds: string[]) => void
   /** Group-create mutation in-flight — disables the Create button + rows. */
@@ -31,7 +31,7 @@ interface NewChatModalProps {
 
 const USERS_PAGE_LIMIT = 10
 const MIN_SEARCH_LENGTH = 2
-// Wave 211 G4 — backend requires ≥3 total participants (creator + members); the
+// backend requires ≥3 total participants (creator + members); the
 // creator is auto-included, so the user must select at least 2 others.
 const MIN_GROUP_MEMBERS = 2
 const MAX_GROUP_NAME_LENGTH = 128
@@ -45,8 +45,8 @@ export function NewChatModal({
 }: NewChatModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const [search, setSearch] = useState("")
-  // Wave 211 G4 — group-create mode. The toggle only appears when onCreateGroup
-  // is provided (else DM-only, the pre-W211 behavior). selectedUsers holds full
+  // group-create mode. The toggle only appears when onCreateGroup
+  // is provided (else DM-only, the previous behavior). selectedUsers holds full
   // User objects so the chips can show name/avatar without a re-lookup.
   const canCreateGroup = !!onCreateGroup
   const [mode, setMode] = useState<"dm" | "group">("dm")
@@ -55,15 +55,15 @@ export function NewChatModal({
   const isGroupMode = canCreateGroup && mode === "group"
   const titleId = useId()
   const descriptionId = useId()
-  // PERF-20-05: Debounce to prevent API call on every keystroke.
-  const debouncedSearch = useDebounced(search, "search") // PERF-23-04: search preset (200ms)
-  // Wave 181 SW5 — explicit useReducedMotion guards on DRAMATIC animations
+  // Debounce to prevent API call on every keystroke.
+  const debouncedSearch = useDebounced(search, "search") //: search preset (200ms)
+  // Explicit useReducedMotion guards on DRAMATIC animations
   // (dialog entrance scale:0.95+y:20 and per-row whileHover x:4). Subtle
   // scale-on-hover/tap motions are handled globally by AppProviders
-  // MotionConfig reducedMotion="user" (W124 SW1 + W127 SW1).
+  // MotionConfig reducedMotion="user".
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  // Wave 175 SW3 — focus trap + Escape handler.
+  // Focus trap + Escape handler.
   // initialFocus: false lets the TextField's auto-focus (line ~95) win without
   // focus-trap competing for the same target on mount.
   const containerRef = useFocusTrap<HTMLDivElement>({
@@ -74,8 +74,8 @@ export function NewChatModal({
     returnFocus: true,
   })
 
-  // Wave 183 SW4 — replaced ref-callback setTimeout antipattern with proper
-  // useEffect-driven autofocus. Pre-W183 the TextField ref callback ran on
+  // Replaced ref-callback setTimeout antipattern with proper
+  // useEffect-driven autofocus. Previously the TextField ref callback ran on
   // EVERY render with `setTimeout(() => input.focus(), 0)` which (a)
   // re-triggered focus on rerender (bad UX if user typed + caused re-render),
   // (b) competed with focus-trap initialization, (c) was SSR-unsafe (no
@@ -142,7 +142,7 @@ export function NewChatModal({
     return () => document.removeEventListener("keydown", handler)
   }, [open, onClose])
 
-  // Wave 211 G4 — reset group-create state when the modal closes so the next
+  // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).
   useEffect(() => {
     if (open) return
@@ -152,7 +152,7 @@ export function NewChatModal({
     setSearch("")
   }, [open])
 
-  // Wave 211 G4 — group-create derived state + helpers.
+  // group-create derived state + helpers.
   const trimmedGroupName = groupName.trim()
   const selectedIds = new Set(selectedUsers.map((u) => String(u.id)))
   const canSubmitGroup =
@@ -185,9 +185,9 @@ export function NewChatModal({
     )
   }
 
-  // Wave 184 SW3 (Path B) — additionally destructure `isError` + `refetch`
+  // additionally destructure `isError` + `refetch`
   // so the search dropdown can render a fetch-failure state with Retry
-  // CTA. Pre-W184 a /users search failure rendered the W183 SW4
+  // CTA. Previously a /users search failure rendered the
   // "noUsersFound" branch wrongly — user couldn't distinguish "no matches"
   // from "network error".
   const {
@@ -269,7 +269,7 @@ export function NewChatModal({
             </div>
 
             <div className="min-h-0 overflow-y-auto p-6">
-              {/* Wave 211 G4 — DM/Group mode toggle (only when group-create is
+              {/* DM/Group mode toggle (only when group-create is
                   wired via onCreateGroup; else the modal stays DM-only). */}
               {canCreateGroup && (
                 <div
@@ -332,7 +332,7 @@ export function NewChatModal({
                 </div>
               )}
 
-              {/* Wave 211 G4 — group name field + the selected-member chip row
+              {/* group name field + the selected-member chip row
                   (a chip tap removes that member). */}
               {isGroupMode && (
                 <div className="mb-4 space-y-3">
@@ -383,12 +383,12 @@ export function NewChatModal({
               />
 
               <div className="max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1">
-                {/* Wave 184 SW2 (Path B) — replaced spinner with skeleton
+                {/* replaced spinner with skeleton
                     rows matching real user-row dimensions (h-[60px], size-11 avatar,
-                    2-line text stack). Pre-W184 the centered spinner was a generic
+                    2-line text stack). Previously the centered spinner was a generic
                     loading visual that didn't telegraph the row count or layout
                     of the eventual results — skeleton rows give users a visual
-                    preview of what's coming. W183 SW4 a11y semantics preserved
+                    preview of what's coming. a11y semantics preserved
                     (role=status + aria-live=polite + aria-label). */}
                 {isSearchLoading && (
                   <div
@@ -419,7 +419,7 @@ export function NewChatModal({
                   </div>
                 )}
 
-                {/* Wave 184 SW3 (Path B) — fetch-failure branch. Renders
+                {/* fetch-failure branch. Renders
                     when the /users search query errored AND not currently
                     loading (so refetch-in-flight shows the spinner, not
                     the stale error). TriangleAlert + icon container +
@@ -472,7 +472,7 @@ export function NewChatModal({
                   </div>
                 )}
 
-                {/* Wave 183 SW4 — added role=listbox on container + role=option on
+                {/* Added role=listbox on container + role=option on
                     each user row so screen readers announce "list of N options"
                     and let users navigate with arrow keys (WCAG 4.1.2 Name, Role,
                     Value + ARIA APG combobox/listbox pattern). aria-label on
@@ -488,7 +488,7 @@ export function NewChatModal({
                   aria-multiselectable={isGroupMode}
                 >
                   {(showCurrentSearch ? users : []).map((user) => {
-                    // Wave 211 G4 — group mode: a row tap toggles selection (the
+                    // group mode: a row tap toggles selection (the
                     // Check indicator + accent tint reflect it); DM mode keeps the
                     // single-select onSelect.
                     const isSelected = selectedIds.has(String(user.id))
@@ -545,7 +545,7 @@ export function NewChatModal({
                 </div>
               </div>
 
-              {/* Wave 211 G4 — group-create CTA + the min-members hint. Disabled
+              {/* group-create CTA + the min-members hint. Disabled
                   until a non-empty name + ≥2 selected (backend ≥3 total). */}
               {isGroupMode && (
                 <div className="mt-4 border-t border-border-subtle pt-4">

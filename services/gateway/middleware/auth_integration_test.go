@@ -45,7 +45,7 @@ func startRedisContainerForAuth(t *testing.T) *redis.Client {
 }
 
 // TestIntegration_L1CacheXFetchProbabilisticRefresh verifies the wiring of
-// the XFetch probabilistic refresh path (PERF-31-02) end-to-end:
+// the XFetch probabilistic refresh path end-to-end:
 //
 //	verifySession (auth.go:512) → checkL1Cache (auth.go:467) →
 //	  shouldRefreshProbabilistic (auth.go:450) → l1ProbRefreshes.Inc → forced miss

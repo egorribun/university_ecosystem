@@ -98,7 +98,7 @@ def test_upgrade_requires_postgresql_and_executes_nothing_elsewhere(
 def test_upgrade_omits_the_redundant_attempt_keyed_delivery_constraint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AUD-272: the attempt-timestamp UNIQUE is absent; the claim ledger is the guard."""
+    """The attempt-timestamp UNIQUE is absent; the claim ledger is the guard."""
     module = _load_baseline()
     op = _Op(_Bind("postgresql", pg_cron_available=False))
     monkeypatch.setattr(module, "op", op)
@@ -417,7 +417,7 @@ _PROOF_PARTITION_SUFFIXES = (
     "default",
 )
 
-# Owner decision, 2026-11-04 (AUD-272), recorded independently of the equivalence module:
+# Owner decision, 2026-11-04, recorded independently of the equivalence module:
 # the redundant attempt-keyed UNIQUE on notification_deliveries and its 26 partition
 # constraints and attachments disappear from the pre-squash side of the proof.
 _PROOF_DELIVERY_ONCE_REMOVED_PARTITIONS = (

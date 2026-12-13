@@ -29,7 +29,7 @@ const RETRY_BUTTON_CLASS =
   "min-h-[44px] rounded-lg border border-border-subtle bg-surface px-5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 
 /**
- * ActivityFeature — Wave 112 SW2 orchestrator.
+ * ActivityFeature — orchestrator.
  *
  * Migrated from `pages/Activity.tsx` (267 lines) into `features/activity/` to
  * match the News/Events pattern. Behaviour is byte-equivalent — the only
@@ -80,7 +80,7 @@ export function ActivityFeature() {
 
   const contentRef = useRef<HTMLDivElement>(null)
 
-  // Wave 124 SW1 — replaces framer-motion layoutId="activity-period-indicator"
+  // Replaces framer-motion layoutId="activity-period-indicator"
   // (requires domMax). Single absolutely-positioned indicator slides between
   // active period buttons via CSS transform transition. ResizeObserver-driven
   // re-measurement handles i18n length changes.
@@ -129,7 +129,7 @@ export function ActivityFeature() {
         )}
 
         {/* ── Period Selector ────────────────────────
-            Wave 124 SW1 — refactored from framer-motion layoutId to CSS
+             refactored from framer-motion layoutId to CSS
             sliding indicator. Same UX, no domMax features. */}
         <FadeSection delay="100ms">
           <div

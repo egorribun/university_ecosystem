@@ -117,9 +117,9 @@ export default function SmartImage({
   return (
     <img
       ref={releaseSourceOnDetach}
-      // Wave 112 SW5 — defaults FIRST, `{...rest}` AFTER so callers can
+      // Defaults FIRST, `{...rest}` AFTER so callers can
       // override `loading="eager"` + `fetchpriority="high"` for LCP-critical
-      // above-the-fold images (Core Web Vitals optimisation). Pre-Wave 112
+      // above-the-fold images (Core Web Vitals optimisation). Previously
       // these were forced AFTER spread, silently swallowing caller intent.
       loading="lazy"
       decoding="async"

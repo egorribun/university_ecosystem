@@ -100,7 +100,7 @@ jobs:
           cd "$SERVICE_DIRECTORY"
           go test -v -race -coverprofile=coverage.out ./...
 
-      # MOD-26-01: Enforce minimum Go test coverage on all non-generated/non-mock code.
+      # Enforce minimum Go test coverage on all non-generated/non-mock code.
       - name: Check coverage threshold
         shell: bash
         env:

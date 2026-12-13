@@ -1,18 +1,18 @@
 /**
- * Wave 175 SW9 — regression tests for W174 SW2 ensureCsrfCookie helper.
+ * Regression tests for ensureCsrfCookie helper.
  *
- * W174 SW2 added `ensureCsrfCookie()` in frontend/src/api/client.ts to
+ * Added `ensureCsrfCookie()` in frontend/src/api/client.ts to
  * proactively fetch /api/v1/auth/csrf-cookie before unsafe-method
  * requests (POST/PUT/PATCH/DELETE) if the csrf_token cookie is missing
  * or expired. This closes a real user-facing 403 bug where users
  * arriving with no/expired cookie hit "Несоответствие CSRF-токена"
  * with no automatic recovery.
  *
- * Critical invariants tested here (closes W174 §Honesty #4):
+ * Critical invariants tested here:
  *
  * 1. SSR guard — `typeof document === "undefined"` returns Promise.resolve()
  *    without attempting fetch. Critical because server.ts SSR runtime
- *    forwards cookies via W133 SW1 globalThis.__ssrCookieGetter__;
+ *    forwards cookies via globalThis.__ssrCookieGetter__;
  *    duplicate client-side bootstrap would be wasteful + would fail
  *    (no document.cookie API in Node).
  *
@@ -45,7 +45,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ensureCsrfCookie } from "../client"
 
-describe("W174 SW2 — ensureCsrfCookie SSR + test-env guards", () => {
+describe("ensureCsrfCookie SSR + test-env guards", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
@@ -86,7 +86,7 @@ describe("W174 SW2 — ensureCsrfCookie SSR + test-env guards", () => {
   })
 })
 
-describe("W174 SW2 — ensureCsrfCookie production behavior", () => {
+describe("ensureCsrfCookie production behavior", () => {
   beforeEach(() => {
     // Bypass test-env guard so we can verify production behavior
     vi.stubEnv("MODE", "production")
@@ -164,7 +164,7 @@ describe("W174 SW2 — ensureCsrfCookie production behavior", () => {
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(new Error("Network unreachable"))
 
-    // Should NOT throw — helper has .catch(() => undefined) per W174 SW2
+    // Should NOT throw — helper has.catch(=> undefined)
     await expect(ensureCsrfCookie()).resolves.toBeUndefined()
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })

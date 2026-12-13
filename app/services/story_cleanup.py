@@ -48,7 +48,7 @@ async def cleanup_expired_stories(
     else:
         now = now.astimezone(UTC)
     if owns_session:
-        # BE-API-016: public.stories uses FORCE ROW LEVEL SECURITY. Bind the
+        # Public.stories uses FORCE ROW LEVEL SECURITY. Bind the
         # configured MVP tenant (or explicit RLS bypass when multi-tenant
         # management runs under ue_rls_bypass) before opening the session so
         # expired stories are visible and deleted instead of silently 0-row no-ops.

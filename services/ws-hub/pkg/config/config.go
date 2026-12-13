@@ -17,7 +17,7 @@ const DefaultWSUpgradeRatePerMinute = 120
 type Config struct {
 	Port string
 	// MetricsAddr is the bind address of the scrape-only Prometheus listener.
-	// It is separate from the public WebSocket port (AUD-438). The loopback
+	// It is separate from the public WebSocket port. The loopback
 	// default keeps metrics private unless a deployment opts in explicitly; an
 	// empty value disables the listener.
 	MetricsAddr string
@@ -26,14 +26,13 @@ type Config struct {
 	// client options rather than embedding them in NatsURL. Token auth is
 	// mutually exclusive with user/password auth, and NatsURL must remain
 	// credential-free whenever either explicit authentication mode is used.
-	// MOD-W10-04 (audit 2026-03-16)
 	NatsUser      string
 	NatsPassword  string
 	NatsAuthToken string
 	// JWTSecrets holds one or more HMAC signing secrets in priority order.
 	// Multiple secrets allow zero-downtime key rotation: new tokens are signed
 	// with the first secret; old tokens signed with any remaining secret are
-	// still accepted until they expire. (RZ-3: audit 2026-02-24)
+	// still accepted until they expire.
 	JWTSecrets     []string
 	AllowedOrigins []string
 	SentryDSN      string
@@ -42,33 +41,32 @@ type Config struct {
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
 	BackendURL string
 	// JWKSURL points to the Python backend's /.well-known/jwks.json endpoint.
-	// If provided, the hub prefers RS256 token verification via JWKS. (MOD-1)
+	// If provided, the hub prefers RS256 token verification via JWKS.
 	JWKSURL string
 	// TrustedProxies is a list of IP addresses or CIDR ranges that are allowed
-	// to provide the real client IP via X-Forwarded-For. (RZ-5)
+	// to provide the real client IP via X-Forwarded-For.
 	TrustedProxies []string
 	// TrustedProxiesSet is the O(1)-lookup equivalent for exact IP matches.
-	// P-03 (audit 2026-03-08): built once at load time so RealIP() does a
+	// built once at load time so RealIP() does a
 	// map lookup per request instead of an O(N) linear scan of the slice.
 	TrustedProxiesSet map[string]struct{}
 	// TrustedCIDRs holds parsed CIDR blocks from TrustedProxies entries that
 	// contain a "/" (i.e. are CIDR notation).
-	// PERF-04 (audit Wave 11): enables proper multi-hop XFF chain traversal
+	// enables proper multi-hop XFF chain traversal
 	// for CDN → Cloudflare → ingress → pod deployments.
 	TrustedCIDRs []*net.IPNet
 	// SendBufferSize is the size of the per-client outgoing message channel.
-	// 256 slots * ~10 KB/msg ≈ 2.5 MB per concurrent connection. (TD-5)
+	// 256 slots * ~10 KB/msg ≈ 2.5 MB per concurrent connection.
 	SendBufferSize int
 	// BroadcastBufferSize is the size of the global message channel.
-	// sized for NATS burst peaks (default 4096). (TD-5)
+	// sized for NATS burst peaks (default 4096).
 	BroadcastBufferSize int
 	// BroadcastWorkers is the number of goroutines in the broadcast worker pool.
-	// PERF-W14-02 (audit 2026-03-23 Wave 14): previously hard-coded to 4.
+	// previously hard-coded to 4.
 	// Default: 2 × GOMAXPROCS, capped to a reasonable max via WS_BROADCAST_WORKERS.
 	BroadcastWorkers int
 	// InternalSecret is the shared secret used to authenticate internal API calls
 	// from the Python backend (e.g. cache invalidation). Must be set in production.
-	// TD-NEW-07 (audit 2026-03-07)
 	InternalSecret string
 	// InternalAuthToken authenticates ws-hub's room-participant callback to the
 	// backend's exact internal route. It is deliberately separate from the
@@ -81,16 +79,16 @@ type Config struct {
 
 	// MaxClients is the maximum number of concurrently connected WebSocket clients.
 	// 0 means unlimited (not recommended in production).
-	// RZ-F-07 (audit 2026-03-07): without a cap, Hub.Clients grows without bound
+	// Without a cap, Hub.Clients grows without bound
 	// allowing a single source to exhaust file descriptors and goroutine stacks.
 	MaxClients int
-	// TD-W16-03: Configurable per-client message rate limit (previously hardcoded 10/s, burst 20).
+	// Configurable per-client message rate limit (previously hardcoded 10/s, burst 20).
 	ClientMsgRateLimit float64
 	ClientMsgRateBurst int
-	// MOD-W17-06: Configurable WS upgrade ticket TTL (default 15s).
+	// Configurable WS upgrade ticket TTL (default 15s).
 	// Must match the Python backend's WS_TICKET_TTL_SECONDS.
 	TicketTTLSeconds int
-	// Redis connection parameters for L2 caching (PERF-006).
+	// Redis connection parameters for L2 caching.
 	RedisURL      string
 	RedisPassword string
 	RedisDB       int
@@ -108,7 +106,7 @@ type Config struct {
 	TLSCertFile      string
 	TLSKeyFile       string
 
-	// JetStream configuration options (R1 JetStream delivery & deduplication)
+	// JetStream configuration options (delivery and deduplication)
 	NatsStreamChat          string
 	NatsStreamNotifications string
 	EnableJetStream         bool
@@ -124,7 +122,7 @@ type Config struct {
 	NATSConsumer NATSConsumerSettings
 }
 
-// NATS cache-invalidation consumer contract (AUD-478). The consumers are
+// NATS cache-invalidation consumer contract. The consumers are
 // ephemeral push consumers with explicit acknowledgement, so the settings below
 // are the whole durable contract: nothing is left to server defaults.
 const (
@@ -191,7 +189,7 @@ func (s NATSConsumerSettings) Validate() error {
 }
 
 // buildTrustedProxies splits configured trusted proxies into exact canonical peers and
-// CIDR blocks. P-03 and PERF-04 (audit 2026-03-08 and Wave 11): the map gives O(1)
+// CIDR blocks. The map gives O(1)
 // lookup in RealIP(), and the CIDR blocks support multi-hop chain traversal.
 func buildTrustedProxies(trustedProxies []string) (map[string]struct{}, []*net.IPNet) {
 	trustedProxiesSet := make(map[string]struct{}, len(trustedProxies))
@@ -293,8 +291,8 @@ func LoadConfig() (*Config, error) {
 	}
 
 	trustedProxies := getEnvSlice("TRUSTED_PROXIES", []string{"127.0.0.1", "::1"})
-	// P-03 (audit 2026-03-08): Pre-build map for O(1) lookup in RealIP().
-	// PERF-04 (audit Wave 11): also parse CIDR blocks for multi-hop chain traversal.
+	// Pre-build map for O(1) lookup in RealIP().
+	// also parse CIDR blocks for multi-hop chain traversal.
 	trustedProxiesSet, trustedCIDRs := buildTrustedProxies(trustedProxies)
 	natsConsumer, err := natsConsumerSettingsFromEnv()
 	if err != nil {
@@ -411,7 +409,7 @@ func getEnv(key, defaultValue string) string {
 }
 
 func getEnvFloat(key string, defaultValue float64) float64 {
-	// LOW-W19: use strconv.ParseFloat instead of fmt.Sscan — ParseFloat is
+	// use strconv.ParseFloat instead of fmt.Sscan — ParseFloat is
 	// purpose-built for this use-case and rejects trailing garbage (e.g. "1.5x")
 	// that Sscan would silently accept by stopping at the first non-numeric char.
 	valStr := os.Getenv(key)

@@ -22,17 +22,17 @@ export interface Message {
   content: string
   created_at: string
   read_status: boolean
-  read_at?: string | null // Wave 203 — ISO read-receipt timestamp (null until read)
-  edited_at?: string | null // Wave 205 — ISO edit timestamp (null until edited)
-  deleted_at?: string | null // Wave 205 — ISO soft-delete timestamp (null = not deleted)
+  read_at?: string | null // — ISO read-receipt timestamp (null until read)
+  edited_at?: string | null // — ISO edit timestamp (null until edited)
+  deleted_at?: string | null // — ISO soft-delete timestamp (null = not deleted)
   sender?: User
   sender_presence?: PresenceStatus
   attachments?: Attachment[]
-  // Wave 206 — per-emoji reaction aggregates. reacted_by_me is server-computed for
+  // Per-emoji reaction aggregates. reacted_by_me is server-computed for
   // the requesting user on GET /messages; on the WS delta frame the hook patches
   // count only (reacted_by_me is per-viewer, never broadcast).
   reactions?: { emoji: string; count: number; reacted_by_me: boolean }[]
-  // Wave 207 — reply/quote preview (the lean ReplyPreview: the quoted message's
+  // Reply/quote preview (the lean ReplyPreview: the quoted message's
   // id + sender + a content snippet + a deleted flag). null when this message
   // isn't a reply, or when the reply target was hard-deleted (the SET NULL
   // self-FK nulled the ref). Both GET /messages + the live new_message frame
@@ -44,7 +44,7 @@ export interface Message {
     content: string
     deleted_at: string | null
   } | null
-  // Wave 211 — denormalized "Forwarded from X" label (null/absent = not a forward).
+  // Denormalized "Forwarded from X" label (null/absent = not a forward).
   // Snapshot-copy forwarding: the source content + attachments are copied into this
   // message; this scalar is the only forwarded-from datum (the source is never
   // linked/dereferenced cross-chat — privacy). Both GET /messages + the live
@@ -52,7 +52,7 @@ export interface Message {
   forwarded_from_name?: string | null
 }
 
-// Wave 207 — one user in the reactor-list ("who reacted") popover. Matches the
+// One user in the reactor-list ("who reacted") popover. Matches the
 // backend ReactorOut {user_id, name, avatar_url}. Loaded on-demand via getReactors,
 // NOT bundled into GET /messages (only the count aggregate is).
 export interface Reactor {
@@ -63,8 +63,8 @@ export interface Reactor {
 
 export interface Chat {
   id: string
-  // Wave 209 G1 — group-chat identity. Optional so existing DM consumers compile
-  // unchanged (absent/"dm" for a DM); the group-rendering UI that reads these is G4.
+  // group-chat identity. Optional so existing DM consumers compile
+  // unchanged (absent/"dm" for a DM); the group-rendering UI that reads these lives in the messenger components.
   chat_type?: "dm" | "group"
   name?: string | null
   created_by?: string | null
@@ -74,10 +74,10 @@ export interface Chat {
   created_at: string
   updated_at: string
   presence?: Record<string, PresenceStatus> | null
-  // Wave 210 G2 — per-member read high-water-marks (group-only; absent/[] for a
+  // per-member read high-water-marks (group-only; absent/[] for a
   // DM, which keeps using Message.read_status). Populated by GET /chats/{id}
   // (get_chat_details); the FE folds these + live `read` frames into a "seen by
-  // N" map. API-surface only this wave — the group marker UI is G4.
+  // N" map. API surface only; the group marker UI lives in the messenger components.
   read_receipts?: { user_id: string; last_read_at: string }[]
 }
 
@@ -132,7 +132,7 @@ export const chatApi = {
     return response.data
   },
 
-  // Wave 209 G1 — group-chat surface. participantIds are the *other* members
+  // group-chat surface. participantIds are the *other* members
   // (the creator is added server-side); the backend enforces the 3..100 bound.
   createGroup: async (name: string, participantIds: string[]) => {
     const response = await client.post<Chat>("/chats/groups", {
@@ -188,7 +188,7 @@ export const chatApi = {
     for (const file of files ?? []) {
       formData.append("files", file)
     }
-    // Wave 207 — reply/quote. The backend send_message validates the target
+    // Reply/quote. The backend send_message validates the target
     // exists AND is in this chat (404 otherwise); the new Message row carries
     // reply_to_message_id, and the response/broadcast embed the quote preview.
     if (replyToMessageId) {
@@ -205,7 +205,7 @@ export const chatApi = {
     return response.data
   },
 
-  // Wave 211 — forward 1..N messages from a source chat into a destination chat
+  // Forward 1..N messages from a source chat into a destination chat
   // (snapshot-copy: the backend copies content + attachments + a "Forwarded from X"
   // label; the source is never dereferenced cross-chat — privacy). JSON body, no
   // file upload (the snapshot comes from the source). The actor must be a
@@ -231,18 +231,18 @@ export const chatApi = {
     return response.data
   },
 
-  // Wave 207 — fire-and-forget typing indicator. The frontend WS connects to
+  // Fire-and-forget typing indicator. The frontend WS connects to
   // ws-hub, whose allowedMessageTypes drops "typing" frames — so the client posts
-  // here instead; the backend broadcasts to the other participants via the W204
+  // here instead; the backend broadcasts to the other participants via the
   // bridge. The hook throttles the call to 500ms; the caller swallows errors
   // (typing is ephemeral).
   sendTyping: async (chatId: string): Promise<void> => {
     await client.post(`/chats/${encodePathIdentifier(chatId)}/typing`)
   },
 
-  // Wave 205 — author-only edit / soft-delete. Edit sends FormData (the backend
+  // Author-only edit / soft-delete. Edit sends FormData (the backend
   // PATCH parses `content` as a Form field, matching sendMessage). Both flip live
-  // for the other participant via the W204 bridge; the author sees the optimistic
+  // for the other participant via the bridge; the author sees the optimistic
   // mutation. 404 if not the author / message missing / already deleted.
   editMessage: async (chatId: string, messageId: string, content: string) => {
     const formData = new FormData()
@@ -261,11 +261,11 @@ export const chatApi = {
     return response.data
   },
 
-  // Wave 206 — emoji reactions (any participant, any message). add posts `emoji`
+  // Emoji reactions (any participant, any message). add posts `emoji`
   // as a Form field (matching the backend POST); remove passes `emoji` as a query
-  // param (SW7 — query params decode unambiguously, the robust shape for arbitrary
+  // param (— query params decode unambiguously, the robust shape for arbitrary
   // multi-codepoint content; verified live two-browser cross-user). Both flip live
-  // for other participants via the W204 bridge; the actor sees the optimistic
+  // for other participants via the bridge; the actor sees the optimistic
   // toggleReactionMutation. Idempotent server-side.
   addReaction: async (chatId: string, messageId: string, emoji: string) => {
     const formData = new FormData()
@@ -278,7 +278,7 @@ export const chatApi = {
   },
 
   removeReaction: async (chatId: string, messageId: string, emoji: string) => {
-    // W206 SW7 — emoji as a query param (not a URL-path segment): query params
+    // Emoji as a query param (not a URL-path segment): query params
     // decode unambiguously, the robust shape for an arbitrary multi-codepoint emoji
     // sub-resource selector. Verified live (real 👍 cross-user remove, no refetch).
     const response = await client.delete(
@@ -287,9 +287,9 @@ export const chatApi = {
     return response.data
   },
 
-  // Wave 207 — list the users who reacted to a message with one emoji (the
+  // List the users who reacted to a message with one emoji (the
   // reactor-list "who reacted" popover). On-demand; emoji as a query param,
-  // matching the DELETE route shape (W206 SW7). GET coexists with POST + DELETE
+  // matching the DELETE route shape. GET coexists with POST + DELETE
   // at this path (backend routes by method).
   getReactors: async (
     chatId: string,

@@ -541,7 +541,7 @@ export default function LivePushToasts() {
     error: XCircle,
   }[severity]
 
-  /** Wave 46: severity → left accent border color */
+  /** Severity → left accent border color */
   const severityAccent = {
     success: "border-l-success-text",
     info: "border-l-brand",

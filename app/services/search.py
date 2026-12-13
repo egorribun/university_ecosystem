@@ -16,11 +16,11 @@ from typing import Any
 
 from app.core.logging import get_logger
 
-# RZ-W8-02: Hard caps to prevent deep-pagination DoS (O(from+size) in Elasticsearch).
+# Hard caps to prevent deep-pagination DoS (O(from+size) in Elasticsearch).
 _MAX_SEARCH_SIZE = 100
 _MAX_SEARCH_OFFSET = 10_000
 
-# RZ-W8-03: Non-HTML sentinel delimiters for search highlights.
+# Non-HTML sentinel delimiters for search highlights.
 # The frontend MUST escape the surrounding text before replacing these sentinels
 # with <mark> tags.  Using raw HTML tags ("pre_tags": ["<mark>"]) lets stored XSS
 # pass through if Elasticsearch doesn't escape document content.
@@ -212,13 +212,13 @@ class SearchService:
         Returns:
             Search results with hits and metadata
         """
-        # RZ-W8-02: Clamp size/offset to prevent deep-pagination DoS.
+        # Clamp size/offset to prevent deep-pagination DoS.
         # Also truncate query string to prevent excessively long fuzzy expansions.
         size = min(max(1, size), _MAX_SEARCH_SIZE)
         offset = min(max(0, offset), _MAX_SEARCH_OFFSET)
         query = query[:256]
 
-        # TD-W8-05: Require explicit field list — wildcard ["*"] accidentally
+        # Require explicit field list — wildcard ["*"] accidentally
         # exposes all indexed fields including internal metadata to user queries.
         if not fields:
             raise ValueError(
@@ -241,7 +241,7 @@ class SearchService:
         }
 
         if highlight:
-            # RZ-W8-03: Use non-HTML sentinel delimiters — Elasticsearch does not
+            # Use non-HTML sentinel delimiters — Elasticsearch does not
             # HTML-escape surrounding content, so raw <mark> tags create a stored
             # XSS vector if the frontend renders highlights via innerHTML.
             # The frontend must HTML-escape text first, then replace sentinels.
@@ -286,7 +286,7 @@ class SearchService:
         Returns:
             List of suggested terms
         """
-        # LOW-W19: cap suggestion count to prevent callers from requesting
+        # Cap suggestion count to prevent callers from requesting
         # arbitrarily large completion payloads, which can exhaust heap memory
         # in Elasticsearch for high-cardinality completion fields.
         size = min(size, 20)

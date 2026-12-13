@@ -3,19 +3,19 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 /**
- * Wave 183 SW11 — MessageInput unit tests.
+ * MessageInput unit tests.
  *
- * Covers W183 SW7 Blob URL lifecycle (critical regression guard) +
- * W183 SW4 a11y batch + baseline send/file behaviour.
+ * Covers Blob URL lifecycle (critical regression guard) +
+ * A11y batch + baseline send/file behaviour.
  *
- * W183 SW7 Blob URL pattern under test:
+ * Blob URL pattern under test:
  *  - URL.createObjectURL fires ONCE per file at add time (not per render)
  *  - URL.revokeObjectURL fires on removeFile
  *  - URL.revokeObjectURL fires on handleSend (files handed off to parent)
  *  - URL.revokeObjectURL fires on component unmount
  *
  * Also covers:
- *  - W183 SW4 textarea aria-label + 44x44 send/attach/remove buttons.
+ *  textarea aria-label + 44x44 send/attach/remove buttons.
  *  - SVG rejection (security: only ext-typed image/svg+xml + xml-content
  *    sniff).
  *  - Enter sends, Shift+Enter does not.
@@ -208,7 +208,7 @@ describe("MessageInput", () => {
     }
   })
 
-  describe("a11y (W183 SW4)", () => {
+  describe("a11y", () => {
     it("textarea has aria-label", () => {
       render(<MessageInput onSend={() => {}} />)
       const textarea = screen.getByRole("textbox", { name: "messenger:typeMessage" })
@@ -558,7 +558,7 @@ describe("MessageInput", () => {
     })
   })
 
-  describe("Blob URL lifecycle (W183 SW7 regression)", () => {
+  describe("Blob URL lifecycle (regression)", () => {
     it("createObjectURL fires ONCE per file at handleFileSelect time", async () => {
       const { container } = render(<MessageInput onSend={() => {}} />)
       const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
@@ -599,8 +599,8 @@ describe("MessageInput", () => {
       rerender(<MessageInput onSend={() => {}} />)
       rerender(<MessageInput onSend={() => {}} />)
 
-      // Pre-W183 SW7 the inline URL.createObjectURL(file) in SmartImage
-      // srcRaw would fire on EVERY re-render. W183 SW7 moved it to
+      // Previously the inline URL.createObjectURL(file) in SmartImage
+      // srcRaw would fire on EVERY re-render. moved it to
       // handleFileSelect ONCE. Verify the count stays stable.
       expect(createObjectURLSpy.mock.calls.length).toBe(callsAfterAdd)
       expect(revokeObjectURLSpy).not.toHaveBeenCalled()

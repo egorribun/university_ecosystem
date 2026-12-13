@@ -62,12 +62,9 @@ func publicImagePath(key string) string {
 
 // File returns a resolver for a specific file.
 //
-// W140 (z) #1: args.ID must be gql.ID (not string) because schema.graphql
+// args.ID must be gql.ID (not string) because schema.graphql
 // declares `file(id: ID!): File` and graph-gophers/graphql-go v1.9.0+ enforces
-// strict ID type via MustParseSchema. Pre-W140 this was masked because
-// schema.graphql was missing from the runtime image (W139 §Honesty #7) — the
-// schema parse failed at step 9 before MustParseSchema reached the resolver
-// type check.
+// strict ID type via MustParseSchema.
 func (r *Resolver) File(args struct{ ID gql.ID }) *FileResolver {
 	safeID, err := sanitizeKey(string(args.ID))
 	if err != nil {
@@ -237,7 +234,7 @@ type FileResolver struct {
 
 // ID returns the file ID.
 //
-// W140 (z) #1: return type is gql.ID (not string) per GraphQL ID! spec.
+// return type is gql.ID (not string) per GraphQL ID! spec.
 func (r *FileResolver) ID() gql.ID { return gql.ID(r.id) }
 
 // URL returns the file URL.
@@ -258,7 +255,7 @@ type FileJobResolver struct {
 
 // JobID returns the job ID.
 //
-// W140 (z) #1: return type is gql.ID (not string) per schema FileJob.jobId ID!.
+// return type is gql.ID (not string) per schema FileJob.jobId ID!.
 func (r *FileJobResolver) JobID() gql.ID { return gql.ID(r.jobID) }
 
 // Status returns the job status.
@@ -282,8 +279,8 @@ type ProcessFileInput struct {
 	Height     *int32
 }
 
-// RZ-W19-17: use UUID instead of nanosecond timestamp to avoid collisions.
-// GO-021 / ARCH-021: return raw UUID because StartWorkflowOptions adds the single
+// use UUID instead of nanosecond timestamp to avoid collisions.
+// return raw UUID because StartWorkflowOptions adds the single
 // "file-process-" prefix consistently across GraphQL, gRPC, and NATS ingresses.
 func generateID() string {
 	return uuid.New().String()

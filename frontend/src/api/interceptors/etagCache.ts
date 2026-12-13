@@ -5,21 +5,21 @@ import { logWarning } from "@/app/logger"
 
 // ETag strings may survive reloads, but automatic conditional requests require
 // a live response body and signing key. Response payloads stay in memory only
-// (RZ-NEW-04: no sensitive data in localStorage).
+// (: no sensitive data in localStorage).
 //
-// DEBT-02 (audit Wave 11): versioned key so stale localStorage entries from
+// versioned key so stale localStorage entries from
 // previous schema versions are ignored automatically after deployment.
 // Increment VITE_API_SCHEMA_VERSION in .env when making breaking API schema changes.
 const _API_SCHEMA_VERSION = (import.meta.env.VITE_API_SCHEMA_VERSION as string | undefined) ?? "1"
 const ETAG_CACHE_KEY = `ue:etag-cache:v${_API_SCHEMA_VERSION}`
-// PERF-14-01 (audit 2026-03-23): Increased from 50 → 200.
+// Increased from 50 → 200.
 // A power-user with 10 open chats + feed + schedule + profile needs 17+ URLs.
 // At 50 entries, frequently-accessed ETags were evicted by low-frequency ones,
 // causing unnecessary full-payload responses instead of 304 Not Modified.
 // 200 entries × ~200 bytes ≈ 40 KB in memory — negligible on any modern device.
 const MAX_CACHE_ENTRIES = 200
 
-// RED-02 (audit Wave 11): session epoch prevents cross-session data leakage.
+// session epoch prevents cross-session data leakage.
 // Monotonically incremented on each login; captured before async HMAC computation
 // and re-checked after — if the epoch changed (logout→login during the await),
 // the result is discarded so user A's response is never stored under user B's session.
@@ -107,7 +107,7 @@ const timingSafeEqual = (a: string, b: string): boolean => {
 
 // ── ETag cache — in-memory primary, debounced localStorage flush ─────────────
 //
-// TD-NEW-01 + TD-NEW-02 (audit 2026-03):
+// :
 //   Old impl called loadCache() (full JSON.parse of localStorage) on every
 //   get/set/delete — O(N) per call with FIFO eviction.
 //   New impl hydrates once on first access, keeps an in-memory Map as the
@@ -147,7 +147,7 @@ function getEtagMap(): Map<string, EtagEntry> {
 function scheduleFlush(): void {
   if (typeof window === "undefined") return
   if (_flushTimer !== null) clearTimeout(_flushTimer)
-  // PERF-01 (audit Wave 11): Increased from 500ms to 30s to reduce GC pressure on
+  // Increased from 500ms to 30s to reduce GC pressure on
   // mobile devices — 500ms caused O(entries) JSON serialization every half-second
   // during active API usage (≈20KB/s write throughput on localStorage).
   // A guaranteed flush on visibilitychange (tab hide) prevents data loss.
@@ -157,7 +157,7 @@ function scheduleFlush(): void {
   }, 30_000)
 }
 
-// PERF-01: Flush immediately when the page is hidden (tab switch, app background).
+// Flush immediately when the page is hidden (tab switch, app background).
 // Registered once at module load — covers browser close and navigation away.
 if (typeof document !== "undefined") {
   document.addEventListener(
@@ -169,7 +169,7 @@ if (typeof document !== "undefined") {
   )
 }
 
-// DEBT-02: Evict stale cache entries from previous schema versions on startup.
+// Evict stale cache entries from previous schema versions on startup.
 // Old keys matching "ue:etag-cache" (without version) or prior versions are orphaned
 // and would grow unboundedly; this cleans them up once per page load.
 if (typeof window !== "undefined") {
@@ -193,7 +193,7 @@ function flushEtagCache(): void {
   try {
     localStorage.setItem(ETAG_CACHE_KEY, JSON.stringify(Array.from(_etagMap.entries())))
   } catch (err) {
-    // P-04 (audit 2026-03-08): On QuotaExceededError, evict the oldest 50% of
+    // P-04: On QuotaExceededError, evict the oldest 50% of
     // entries and retry once.  If it still fails, in-memory cache stays intact
     // (acceptable graceful degradation — cache is rebuilt on next page load).
     if (err instanceof DOMException && err.name === "QuotaExceededError") {
@@ -260,10 +260,10 @@ export const etagCache = {
 
 // ── Response cache — purely in-memory ───────────────────────────────────────
 //
-// RZ-NEW-04 (audit 2026-03): Sensitive API response payloads were previously
+// Sensitive API response payloads were previously
 // stored in localStorage under RESPONSE_CACHE_KEY. An attacker with filesystem
 // or extension access could read that key. The HMAC provided integrity, not
-// confidentiality. Moving to a pure in-memory Map eliminates the exposure —
+// confidentiality. Moving to a pure in-memory Map eliminates the exposure
 // data lives only in the JS heap and is naturally cleared on page unload.
 // LRU eviction by entry.ts prevents unbounded memory growth.
 
@@ -372,7 +372,7 @@ export const handleEtagResponse = async (
     if (response.status === 200 && response.data && isJson) {
       const signingKey = getSigningKey()
       if (signingKey) {
-        // RED-02 (audit Wave 11): capture epoch BEFORE the async HMAC computation.
+        // capture epoch BEFORE the async HMAC computation.
         // If a logout→login occurs during the await, _sessionEpoch changes and we
         // discard the result — preventing user A's data from being stored under
         // user B's session (account confusion on shared devices).

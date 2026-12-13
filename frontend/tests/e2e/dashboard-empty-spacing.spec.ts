@@ -2,7 +2,7 @@ import type { Page, Route } from "@playwright/test"
 import { expect, test } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
-// R49 (ТЗ §10): empty dashboard blocks must not reserve extra vertical space.
+// (ТЗ): empty dashboard blocks must not reserve extra vertical space.
 // The schedule, news and events cards are mocked with empty payloads. The
 // gap between consecutive cards must not exceed the grid gap (plus 1 px):
 // stacked cards are measured on the vertical axis, side-by-side cards on the

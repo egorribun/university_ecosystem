@@ -298,7 +298,7 @@ class TestForwardMessages:
         uow.chats.add = MagicMock()
         uow.chats.update_timestamp_by_id = AsyncMock()
         # The "Forwarded from X" name is resolved via a profile-loaded batch lookup
-        # (NOT MessageDTO.sender.full_name, which is None for a bare User — W207 SW5).
+        # (NOT MessageDTO.sender.full_name, which is None for a bare User —).
         uow.chats.get_user_display_names = AsyncMock(
             return_value={src.sender_id: "Alice"}
         )

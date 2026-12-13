@@ -5,12 +5,12 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import { EventMarker } from "./EventMarker"
 import type { MapEvent } from "@/hooks/useMapEvents"
 
-// Wave 194 SW4 — EventMarker Storybook fixture (MapLibre-in-Storybook proven by the
+// EventMarker Storybook fixture (MapLibre-in-Storybook proven by the
 // BuildingMarker spike). Same minimal <Map> + empty offline style decorator.
 // EventMarker is an amber <Marker anchor="bottom"> with a CalendarDays pin; its
 // popup contains a TanStack <Link to="/events/$id"> which resolves against the
 // global preview memory-router. Hand-crafted MapEvent mock. Coord gotcha
-// FIX-100-01: event.geoCoords [lat,lng] → longitude={[1]} latitude={[0]}.
+// Event.geoCoords [lat,lng] → longitude={[1]} latitude={[0]}.
 //
 // Variants: Default (pin), PopupOpen (card + view-details Link), DarkMode.
 

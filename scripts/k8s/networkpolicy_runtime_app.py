@@ -1,4 +1,4 @@
-"""Application-level checks for AUD-169 (revocation Redis) and AUD-188 (JWKS).
+"""Application-level checks for the revocation Redis and the JWKS rotation.
 
 The revocation Redis is the real store chart StatefulSet with a generated password
 Secret. The file-processor image cannot reach its serving state in kind (startup
@@ -129,7 +129,7 @@ def redis_checks(
     password: str,
     live_control: Callable[[], dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """AUD-169 against the real revocation Redis, with file-processor labels.
+    """Against the real revocation Redis, with file-processor labels.
 
     The unrelated-labels attempt carries the correct password, so a timeout is a
     network denial, not an authentication failure. It is bracketed by a live
@@ -210,7 +210,7 @@ def verify_token(consumer: Pod, jwks_url: str, token: str) -> dict[str, Any]:
 def jwks_rotation_checks(
     consumer: Pod, publisher: Pod, jwks_url: str
 ) -> list[dict[str, Any]]:
-    """AUD-188: RS256 acceptance across publication, dual-key rotation and retirement.
+    """RS256 acceptance across publication, dual-key rotation and retirement.
 
     Each verification fetches the JWKS from the publisher through the consumer's
     own network namespace, so the enforced policy applies to every step. The

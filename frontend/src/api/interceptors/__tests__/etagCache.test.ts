@@ -688,7 +688,7 @@ describe("etagCache — handleEtagResponse", () => {
   it("discards the result when the session epoch changes DURING the async HMAC", async () => {
     // Bump the epoch from inside crypto.subtle.sign — this fires after the
     // epochSnapshot is captured but before the post-HMAC re-check, so the
-    // computed entry must be thrown away (RED-02 stale-result guard).
+    // computed entry must be thrown away (stale-result guard).
     const realSign = crypto.subtle.sign.bind(crypto.subtle)
     const signSpy = vi
       .spyOn(crypto.subtle, "sign")

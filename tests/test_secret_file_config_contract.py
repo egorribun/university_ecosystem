@@ -464,7 +464,7 @@ def test_unconfigured_file_returns_plain_value(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.skipif(
     not (DIRECTORY_SYMLINKS_SUPPORTED and FILE_SYMLINKS_SUPPORTED),
-    reason="native directory and file symlink privileges are unavailable (AUD-332 probe)",
+    reason="native directory and file symlink privileges are unavailable",
 )
 def test_file_loader_follows_projected_secret_symlink_when_supported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

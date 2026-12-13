@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed gate for Semgrep findings against exact reviewed dispositions (AUD-380).
+"""Fail-closed gate for Semgrep findings against exact reviewed dispositions.
 
 A finding must match its rule id, repository path and complete start-line
 digest. Multi-line matches also bind every line in the reported span; single-line

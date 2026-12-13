@@ -42,7 +42,7 @@ on:
         required: true
         default: false
         type: boolean
-      # TD-W10-09: skip_tests input removed. Pre-deployment tests are mandatory.
+      # Pre-deployment tests are mandatory; there is no input to skip them.
       # If the test suite is too slow, parallelise via matrix strategy.
       # Fast deploy ≠ safe deploy — a broken migration that reaches production
       # can require manual DB rollback and extended downtime.
@@ -51,7 +51,7 @@ concurrency:
   group: deploy-${{ github.event.inputs.environment }}
   cancel-in-progress: false
 
-# AUD-244: least privilege. Jobs inherit read-only repository contents; only
+# Least privilege. Jobs inherit read-only repository contents; only
 # the validation job reads run metadata and artifacts, and deploy declares its
 # own write scopes below.
 permissions:
@@ -186,7 +186,7 @@ jobs:
         run: uv run pytest -x -q --tb=short tests/
 
       - name: Generate migration secret key
-        # AUD-168: migrations refuse to run on development fallbacks, so this
+        # Migrations refuse to run on development fallbacks, so this
         # ephemeral PostgreSQL job supplies its own per-run signing key.
         run: |
           set -euo pipefail
@@ -196,9 +196,9 @@ jobs:
 
       - name: Verify MVP migration boundary
         timeout-minutes: 10
-         # RZ-W8-07: Use PostgreSQL (not SQLite) — pgvector, JSONB, partial indexes
-         # and FOR UPDATE locking don't exist in SQLite; a passing SQLite migration
-         # can silently fail in production.
+        # Use PostgreSQL (not SQLite) — pgvector, JSONB, partial indexes
+        # and FOR UPDATE locking don't exist in SQLite; a passing SQLite migration
+        # can silently fail in production.
         env:
           DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/test_deploy  # pragma: allowlist secret
           ENVIRONMENT: testing
@@ -230,10 +230,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      # MOD-W17-04 (Wave 17): Use commit SHA as the image tag for idempotent,
-      # content-addressable builds. Previously used SHA+timestamp which produced
-      # different tags on retry, making rollbacks ambiguous and breaking SLSA
-      # Level 2 provenance requirements.
+      # Use the commit SHA as the image tag for idempotent, content-addressable
+      # builds: a timestamped tag would differ on retry, making rollbacks
+      # ambiguous and breaking SLSA Level 2 provenance requirements.
       - name: Generate version tag
         id: version
         env:
@@ -1644,7 +1643,7 @@ jobs:
             "$MFA_OVERLAP_SMOKE_SCRIPT")"
           bash "$smoke_script" verify-new
 
-      - name: Verify Kyverno policy compliance (MOD-14-02)
+      - name: Verify Kyverno policy compliance
         shell: bash
         env:
           K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE }}
@@ -1895,7 +1894,7 @@ jobs:
           uv sync --frozen
 
       - name: Generate migration secret key
-        # AUD-168: migrations refuse to run on development fallbacks, so this
+        # Migrations refuse to run on development fallbacks, so this
         # ephemeral PostgreSQL job supplies its own per-run signing key.
         run: |
           set -euo pipefail

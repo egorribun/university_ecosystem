@@ -59,7 +59,7 @@ spec:
               {{ $k }}: {{ $v | quote }}
               {{- end }}
   egress:
-    # DNS egress is restricted to the configured cluster DNS pods (AUD-189 / RZ-09).
+    # DNS egress is restricted to the configured cluster DNS pods.
     - to:
         - namespaceSelector:
             matchLabels:

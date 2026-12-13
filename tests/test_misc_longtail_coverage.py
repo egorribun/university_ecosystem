@@ -1,4 +1,4 @@
-"""Wave 10 — Long Tail coverage tests.
+"""Long Tail coverage tests.
 
 Targets remaining from_dict() on domain events, schema validators,
 model edge cases, CQRS commands, notification templates, localization,

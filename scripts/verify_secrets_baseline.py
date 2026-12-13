@@ -1385,10 +1385,10 @@ _AUTH_VALIDATION_UI_COPY_IDENTITIES = frozenset(
     }
 )
 
-_AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES = frozenset(
+_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES = frozenset(
     {
         (
-            "tests/test_aud253_private_env_files.py",
+            "tests/test_private_env_files.py",
             "Base64 High Entropy String",
             (
                 249,
@@ -1414,7 +1414,7 @@ _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES = frozenset(
             ),
         ),
         (
-            "tests/test_aud253_private_env_files.py",
+            "tests/test_private_env_files.py",
             "Base64 High Entropy String",
             (
                 209,
@@ -1440,7 +1440,7 @@ _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES = frozenset(
             ),
         ),
         (
-            "tests/test_aud253_private_env_files.py",
+            "tests/test_private_env_files.py",
             "Base64 High Entropy String",
             (
                 237,
@@ -1466,7 +1466,7 @@ _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES = frozenset(
             ),
         ),
         (
-            "tests/test_aud253_private_env_files.py",
+            "tests/test_private_env_files.py",
             "Base64 High Entropy String",
             (
                 39,
@@ -1492,7 +1492,7 @@ _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES = frozenset(
             ),
         ),
         (
-            "tests/test_aud253_private_env_files.py",
+            "tests/test_private_env_files.py",
             "Base64 High Entropy String",
             (
                 34,
@@ -1580,13 +1580,13 @@ _TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES = frozenset(
 _TRIVY_KYVERNO_PUBLIC_CHECKSUM_DIGESTS = frozenset(
     identity[2] for identity in _TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES
 )
-_AUD253_PRIVATE_ENV_MODE_TEST_DIGESTS = frozenset(
-    identity[2] for identity in _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
+_PRIVATE_ENV_MODE_TEST_DIGESTS = frozenset(
+    identity[2] for identity in _PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
 )
-_AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES = frozenset(
+_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES = frozenset(
     {
         (
-            "tests/test_cache_object_keys_aud495.py",
+            "tests/test_cache_object_keys.py",
             "Secret Keyword",
             (
                 158,
@@ -1612,7 +1612,7 @@ _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES = frozenset(
             ),
         ),
         (
-            "tests/test_cache_object_keys_aud495.py",
+            "tests/test_cache_object_keys.py",
             "Secret Keyword",
             (
                 206,
@@ -1639,13 +1639,11 @@ _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES = frozenset(
         ),
     }
 )
-_AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_DIGESTS = frozenset(
-    identity[2] for identity in _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
+_CACHE_KEY_REDACTION_TEST_FIXTURE_DIGESTS = frozenset(
+    identity[2] for identity in _CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
 )
-_AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH = "tests/test_cache_object_keys_aud495.py"
-_AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY = (
-    "aud495_cache_key_redaction_test_fixture"
-)
+_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH = "tests/test_cache_object_keys.py"
+_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY = "aud495_cache_key_redaction_test_fixture"
 _TRIVY_KYVERNO_VALIDATOR_PATH = "scripts/quality/validate_trivy_kyverno_fixture.py"
 
 _PUBLIC_IMMUTABLE_315_POLICY_PREFIX_PATH = "tests/test_verify_secrets_baseline.py"
@@ -1689,7 +1687,7 @@ _PUBLIC_IMMUTABLE_315_POLICY_PREFIX_EVIDENCE_MARKERS = {
     ),
 }
 
-_AUD350_PUBLIC_MIGRATION_DIGEST_IDENTITY = (
+_PUBLIC_MIGRATION_DIGEST_IDENTITY = (
     "tests/integration/test_aud350_stored_event_timestamp_migration.py",
     _FALSE_POSITIVE_ALLOWED_TYPE,
     (
@@ -1715,7 +1713,7 @@ _AUD350_PUBLIC_MIGRATION_DIGEST_IDENTITY = (
         58,
     ),
 )
-_AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY = (
+_SQUAWK_PUBLIC_CHECKSUM_IDENTITY = (
     "tests/test_security_hardening_workflow_contract.py",
     _FALSE_POSITIVE_ALLOWED_TYPE,
     (
@@ -1741,7 +1739,7 @@ _AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY = (
         173,
     ),
 )
-_AUD247_SQUAWK_PUBLIC_CHECKSUM_EVIDENCE_MARKERS = (
+_SQUAWK_PUBLIC_CHECKSUM_EVIDENCE_MARKERS = (
     "Public Squawk v2.67.0 SHA-256 checksum literal",
     "literal in tests/test_security_hardening_workflow_contract.py as SQUAWK_SHA256",
     "GitHub release asset API digest and local checksum agree",
@@ -1750,7 +1748,7 @@ _AUD247_SQUAWK_PUBLIC_CHECKSUM_EVIDENCE_MARKERS = (
     "not credential material",
 )
 
-_AUD495_PUBLIC_FIRST_FINGERPRINT_IDENTITY = (
+_PUBLIC_FIRST_FINGERPRINT_IDENTITY = (
     "tests/test_verify_secrets_baseline.py",
     _FALSE_POSITIVE_ALLOWED_TYPE,
     (
@@ -1776,7 +1774,7 @@ _AUD495_PUBLIC_FIRST_FINGERPRINT_IDENTITY = (
         137,
     ),
 )
-_AUD495_PUBLIC_SECOND_FINGERPRINT_IDENTITY = (
+_PUBLIC_SECOND_FINGERPRINT_IDENTITY = (
     "tests/test_verify_secrets_baseline.py",
     _FALSE_POSITIVE_ALLOWED_TYPE,
     (
@@ -1802,16 +1800,16 @@ _AUD495_PUBLIC_SECOND_FINGERPRINT_IDENTITY = (
         151,
     ),
 )
-_AUD495_PUBLIC_HISTORICAL_FINGERPRINT_IDENTITIES = frozenset(
+_PUBLIC_HISTORICAL_FINGERPRINT_IDENTITIES = frozenset(
     {
-        _AUD495_PUBLIC_FIRST_FINGERPRINT_IDENTITY,
-        _AUD495_PUBLIC_SECOND_FINGERPRINT_IDENTITY,
+        _PUBLIC_FIRST_FINGERPRINT_IDENTITY,
+        _PUBLIC_SECOND_FINGERPRINT_IDENTITY,
     }
 )
 _OCT24_PUBLIC_DIGEST_CATEGORY_BY_IDENTITY = {
-    _AUD350_PUBLIC_MIGRATION_DIGEST_IDENTITY: "public_integrity_digest",
-    _AUD495_PUBLIC_FIRST_FINGERPRINT_IDENTITY: "independent_contract_fingerprint",
-    _AUD495_PUBLIC_SECOND_FINGERPRINT_IDENTITY: "independent_contract_fingerprint",
+    _PUBLIC_MIGRATION_DIGEST_IDENTITY: "public_integrity_digest",
+    _PUBLIC_FIRST_FINGERPRINT_IDENTITY: "independent_contract_fingerprint",
+    _PUBLIC_SECOND_FINGERPRINT_IDENTITY: "independent_contract_fingerprint",
 }
 _OCT24_PUBLIC_DIGEST_BYTES = frozenset(
     identity[2] for identity in _OCT24_PUBLIC_DIGEST_CATEGORY_BY_IDENTITY
@@ -1820,13 +1818,13 @@ _OCT24_PUBLIC_DIGEST_RESERVED_PATH_TYPES = frozenset(
     (identity[0], identity[1]) for identity in _OCT24_PUBLIC_DIGEST_CATEGORY_BY_IDENTITY
 )
 _OCT24_PUBLIC_DIGEST_EVIDENCE_MARKERS = {
-    _AUD350_PUBLIC_MIGRATION_DIGEST_IDENTITY: (
+    _PUBLIC_MIGRATION_DIGEST_IDENTITY: (
         "Public SHA-256 integrity digest of the frozen AUD-350 migration fixture",
         "independent source-contract guard in "
         "tests/integration/test_aud350_stored_event_timestamp_migration.py",
         "not credential material",
     ),
-    _AUD495_PUBLIC_FIRST_FINGERPRINT_IDENTITY: (
+    _PUBLIC_FIRST_FINGERPRINT_IDENTITY: (
         "Public detect-secrets SHA-1 identity of the first historical "
         "AUD-495 cache-key canary",
         "independent source-contract guard in tests/test_verify_secrets_baseline.py",
@@ -1834,7 +1832,7 @@ _OCT24_PUBLIC_DIGEST_EVIDENCE_MARKERS = {
         "aud495_cache_key_redaction_test_fixture category",
         "not credential material",
     ),
-    _AUD495_PUBLIC_SECOND_FINGERPRINT_IDENTITY: (
+    _PUBLIC_SECOND_FINGERPRINT_IDENTITY: (
         "Public detect-secrets SHA-1 identity of the second historical "
         "AUD-495 cache-key canary",
         "independent source-contract guard in tests/test_verify_secrets_baseline.py",
@@ -2513,7 +2511,7 @@ _NOV2_CHART_REFERENCE_EVIDENCE = {
     ): "Kubernetes external Secret object name or key reference; not credential material. Public internal HTTP mTLS privateKeyKey reference at charts/university-ecosystem/values.yaml:139; source reviewed at 476f42e58fe780254c0a3bc92f104bf064cb4472.",
 }
 
-_AUD380_HELM_EXTERNAL_SECRET_REFERENCE_IDENTITIES = frozenset(
+_HELM_EXTERNAL_SECRET_REFERENCE_IDENTITIES = frozenset(
     {
         (
             "scripts/quality/helm_rendered_target_overlay.py",
@@ -2570,10 +2568,10 @@ _AUD380_HELM_EXTERNAL_SECRET_REFERENCE_IDENTITIES = frozenset(
     }
 )
 
-_AUD380_FINAL_KIND_SECRET_REFERENCE_IDENTITIES = frozenset(
+_FINAL_KIND_SECRET_REFERENCE_IDENTITIES = frozenset(
     {
         (
-            "scripts/kind/aud373_internal_mtls_proof.sh",
+            "scripts/kind/internal_mtls_proof.sh",
             "Secret Keyword",
             (
                 72,
@@ -2599,7 +2597,7 @@ _AUD380_FINAL_KIND_SECRET_REFERENCE_IDENTITIES = frozenset(
             ),
         ),
         (
-            "scripts/kind/aud373_internal_mtls_proof.sh",
+            "scripts/kind/internal_mtls_proof.sh",
             "Secret Keyword",
             (
                 190,
@@ -2679,8 +2677,8 @@ _AUD380_FINAL_KIND_SECRET_REFERENCE_IDENTITIES = frozenset(
     }
 )
 
-# Owner-approved 2026-11-16: exact AUD-189 backup/restore Secret name and key references.
-_AUD189_BACKUP_SECRET_REFERENCE_IDENTITIES = frozenset(
+# Owner-approved 2026-11-16: exact backup/restore Secret name and key references.
+_BACKUP_SECRET_REFERENCE_IDENTITIES = frozenset(
     {
         (
             "tests/test_networkpolicy_runtime_backup_postgres.py",
@@ -2919,8 +2917,8 @@ _AUD189_BACKUP_SECRET_REFERENCE_IDENTITIES = frozenset(
     }
 )
 
-# Owner-approved 2026-11-16: exact AUD-189 backup/restore test-only sentinels.
-_AUD189_BACKUP_CI_TEST_SENTINEL_IDENTITIES = frozenset(
+# Owner-approved 2026-11-16: exact backup/restore test-only sentinels.
+_BACKUP_CI_TEST_SENTINEL_IDENTITIES = frozenset(
     {
         (
             "tests/test_networkpolicy_runtime_backup_phase.py",
@@ -3003,7 +3001,7 @@ _AUD189_BACKUP_CI_TEST_SENTINEL_IDENTITIES = frozenset(
     }
 )
 
-_AUD380_N3_CI_TEST_SENTINEL_IDENTITIES = frozenset(
+_N3_CI_TEST_SENTINEL_IDENTITIES = frozenset(
     {
         (
             "tests/test_seed_demo_data.py",
@@ -3096,9 +3094,9 @@ _FALSE_POSITIVE_EXACT_CATEGORY_IDENTITIES = {
     ),
     "external_kubernetes_secret_reference": (
         _EXTERNAL_KUBERNETES_SECRET_REFERENCE_IDENTITIES
-        | _AUD380_HELM_EXTERNAL_SECRET_REFERENCE_IDENTITIES
-        | _AUD380_FINAL_KIND_SECRET_REFERENCE_IDENTITIES
-        | _AUD189_BACKUP_SECRET_REFERENCE_IDENTITIES
+        | _HELM_EXTERNAL_SECRET_REFERENCE_IDENTITIES
+        | _FINAL_KIND_SECRET_REFERENCE_IDENTITIES
+        | _BACKUP_SECRET_REFERENCE_IDENTITIES
         | frozenset(_NOV2_CHART_REFERENCE_EVIDENCE)
     ),
     "source_contract_identifier": (
@@ -3106,11 +3104,9 @@ _FALSE_POSITIVE_EXACT_CATEGORY_IDENTITIES = {
         | {_LOGGING_PUBLIC_METADATA_LABEL_IDENTITY}
     ),
     "auth_validation_ui_copy": _AUTH_VALIDATION_UI_COPY_IDENTITIES,
-    "aud253_private_env_mode_test_fixture": (
-        _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
-    ),
+    "aud253_private_env_mode_test_fixture": (_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES),
     "aud495_cache_key_redaction_test_fixture": (
-        _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
+        _CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
     ),
 }
 
@@ -4958,7 +4954,7 @@ _HISTORICAL148_PUBLIC_INTEGRITY_DIGESTS = frozenset(
 _HISTORICAL148_PREEXISTING_COLLISION_IDENTITIES = frozenset(
     {
         _PUBLIC_GIT_BLOB_SOURCEBINDING_REBIND_IDENTITY,
-        _AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY,
+        _SQUAWK_PUBLIC_CHECKSUM_IDENTITY,
     }
 )
 
@@ -5672,13 +5668,13 @@ _OCT30_PUBLIC_INTEGRITY_REFERENCES = {
         ),
     ): "tests/fixtures/historical148-squawk-capture-3d83fb27.json:158",
     (
-        "tests/test_aud427_428_contract_quality.py",
+        "tests/test_contract_quality.py",
         _FALSE_POSITIVE_ALLOWED_TYPE,
         (
             *(46, 189, 77, 185, 156, 96, 198, 127, 63, 202),
             *(57, 237, 177, 194, 107, 90, 65, 152, 51, 157),
         ),
-    ): "tests/test_aud427_428_contract_quality.py:611",
+    ): "tests/test_contract_quality.py:611",
 }
 _OCT30_PUBLIC_INTEGRITY_IDENTITIES = frozenset(_OCT30_PUBLIC_INTEGRITY_REFERENCES)
 _OCT30_PUBLIC_INTEGRITY_PATHS = frozenset(
@@ -5689,20 +5685,20 @@ _OCT30_PUBLIC_INTEGRITY_DIGESTS = frozenset(
 )
 
 
-_AUD447_CI_ALLOCATION_CATEGORY = "ci_test_contract_sentinel"
-_AUD447_CI_ALLOCATION_TEST_DIGEST = (
+_CI_ALLOCATION_CATEGORY = "ci_test_contract_sentinel"
+_CI_ALLOCATION_TEST_DIGEST = (
     *(169, 74, 143, 229, 204, 177, 155, 166, 28, 76),
     *(8, 115, 211, 145, 233, 135, 152, 47, 187, 211),
 )
-_AUD447_CI_ALLOCATION_OTHER_DIGEST = (
+_CI_ALLOCATION_OTHER_DIGEST = (
     *(208, 148, 30, 104, 218, 143, 56, 21, 31, 248),
     *(106, 97, 252, 89, 247, 197, 207, 159, 202, 162),
 )
-_AUD447_CI_ALLOCATION_SPEC = (
+_CI_ALLOCATION_SPEC = (
     (
         "tests/integration/test_aud447_dlq_auth_scrub_postgres.py",
         "Secret Keyword",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         98,
         "sentinel",
         "exact loopback-only test password equality checked before connection",
@@ -5710,7 +5706,7 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_aud447_dlq_auth_scrub_migration.py",
         "Basic Auth Credentials",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         290,
         "sentinel",
         "owned loopback PostgreSQL URL used only by allocation acceptance "
@@ -5719,7 +5715,7 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_aud447_dlq_auth_scrub_migration.py",
         "Basic Auth Credentials",
-        _AUD447_CI_ALLOCATION_OTHER_DIGEST,
+        _CI_ALLOCATION_OTHER_DIGEST,
         350,
         "negative sentinel",
         "wrong-password URL must be rejected before engine creation",
@@ -5727,7 +5723,7 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_quality_workflow_contract.py",
         "Basic Auth Credentials",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         7465,
         "sentinel",
         "source-only assertion for the exact step-local owned-service URL",
@@ -5735,13 +5731,13 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_quality_workflow_contract.py",
         "Secret Keyword",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         7479,
         "sentinel",
         "source-only assertion for disposable PostgreSQL service credentials",
     ),
 )
-_AUD447_CI_ALLOCATION_EVIDENCE = {
+_CI_ALLOCATION_EVIDENCE = {
     (path, finding_type, digest): (
         f"Public AUD-447 owned PostgreSQL CI allocation {label}; "
         f"{path}:{line}; {purpose}; "
@@ -5749,15 +5745,11 @@ _AUD447_CI_ALLOCATION_EVIDENCE = {
         "not production credential material; "
         "no database, release or Squawk authorization."
     )
-    for path, finding_type, digest, line, label, purpose in _AUD447_CI_ALLOCATION_SPEC
+    for path, finding_type, digest, line, label, purpose in _CI_ALLOCATION_SPEC
 }
-_AUD447_CI_ALLOCATION_PATHS = frozenset(
-    identity[0] for identity in _AUD447_CI_ALLOCATION_EVIDENCE
-)
-_AUD447_CI_ALLOCATION_DIGESTS = frozenset(
-    identity[2] for identity in _AUD447_CI_ALLOCATION_EVIDENCE
-)
-_AUD447_PRIOR_QUALITY_IDENTITIES = frozenset(
+_CI_ALLOCATION_PATHS = frozenset(identity[0] for identity in _CI_ALLOCATION_EVIDENCE)
+_CI_ALLOCATION_DIGESTS = frozenset(identity[2] for identity in _CI_ALLOCATION_EVIDENCE)
+_PRIOR_QUALITY_IDENTITIES = frozenset(
     {
         (
             "tests/test_quality_workflow_contract.py",
@@ -5827,7 +5819,7 @@ _NOV2_PUBLIC_INTEGRITY_EVIDENCE = {
         "material."
     ),
     (
-        "tests/test_aud378_slsa_provenance_attestation.py",
+        "tests/test_slsa_provenance_attestation.py",
         "Hex High Entropy String",
         (
             *(165, 69, 159, 227, 95, 134, 249, 202, 88, 75),
@@ -5836,7 +5828,7 @@ _NOV2_PUBLIC_INTEGRITY_EVIDENCE = {
     ): (
         "Public official slsa-verifier v2.7.1 linux-amd64 attestation SHA-256; "
         "exact source reference "
-        "tests/test_aud378_slsa_provenance_attestation.py:11 field "
+        "tests/test_slsa_provenance_attestation.py:11 field "
         "PROVENANCE_SHA256; GitHub release asset 267893648. Identity derived "
         "using pinned detect-secrets 1.5.0 SHA-1; not scanner-exported and not "
         "credential material."
@@ -6334,7 +6326,16 @@ _FROZEN_RC_CATEGORY = "public_integrity_digest"
 _FALSE_POSITIVE_EVIDENCE_LIMIT = 1000
 _FALSE_POSITIVE_OWNER_LIMIT = 120
 _FALSE_POSITIVE_PLACEHOLDER_OWNERS = frozenset(
-    {"", "owner", "pending", "pending_owner_review", "tbd", "unknown", "n/a", "todo"}
+    {
+        "",
+        "owner",
+        "pending",
+        "pending_owner_review",
+        "tbd",
+        "unknown",
+        "n/a",
+        "todo",
+    }
 )
 _DISPOSITION_WILDCARDS = frozenset("*?[]")
 
@@ -6928,14 +6929,14 @@ def validate_false_positive_dispositions(
                 f"{artifact}: v4 fixture identity changed scope"
             )
         nov1_v4_details = _NOV1_V4_BINDING_DETAILS.get(exact_source_identity)
-        aud447_evidence = _AUD447_CI_ALLOCATION_EVIDENCE.get(exact_source_identity)
+        ci_allocation_evidence = _CI_ALLOCATION_EVIDENCE.get(exact_source_identity)
         if (
-            path in _AUD447_CI_ALLOCATION_PATHS
-            or tuple(raw_digest_bytes) in _AUD447_CI_ALLOCATION_DIGESTS
+            path in _CI_ALLOCATION_PATHS
+            or tuple(raw_digest_bytes) in _CI_ALLOCATION_DIGESTS
         ) and not (
-            (aud447_evidence is not None and category == _AUD447_CI_ALLOCATION_CATEGORY)
+            (ci_allocation_evidence is not None and category == _CI_ALLOCATION_CATEGORY)
             or (
-                exact_source_identity in _AUD447_PRIOR_QUALITY_IDENTITIES
+                exact_source_identity in _PRIOR_QUALITY_IDENTITIES
                 and category == "public_integrity_digest"
             )
         ):
@@ -6976,9 +6977,9 @@ def validate_false_positive_dispositions(
             raise BaselineArtifactError(
                 f"{artifact}: historical-148 integrity identity changed scope"
             )
-        if tuple(raw_digest_bytes) == _AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY[2] and (
+        if tuple(raw_digest_bytes) == _SQUAWK_PUBLIC_CHECKSUM_IDENTITY[2] and (
             (
-                exact_source_identity != _AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY
+                exact_source_identity != _SQUAWK_PUBLIC_CHECKSUM_IDENTITY
                 and not historical148_identity
                 and not oct30_approved
             )
@@ -6987,32 +6988,28 @@ def validate_false_positive_dispositions(
             raise BaselineArtifactError(
                 f"{artifact}: AUD-247 Squawk checksum identity changed scope"
             )
-        if tuple(raw_digest_bytes) in _AUD253_PRIVATE_ENV_MODE_TEST_DIGESTS and (
-            exact_source_identity
-            not in _AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
+        if tuple(raw_digest_bytes) in _PRIVATE_ENV_MODE_TEST_DIGESTS and (
+            exact_source_identity not in _PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
             or category != "aud253_private_env_mode_test_fixture"
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-253 private env fixture identity changed scope"
             )
         if (
-            path == _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH
+            path == _CACHE_KEY_REDACTION_TEST_FIXTURE_PATH
             and finding_type == "Secret Keyword"
             and (
                 exact_source_identity
-                not in _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
-                or category != _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
+                not in _CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
+                or category != _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
             )
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-495 cache-key fixture identity changed scope"
             )
-        if tuple(
-            raw_digest_bytes
-        ) in _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_DIGESTS and (
-            exact_source_identity
-            not in _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
-            or category != _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
+        if tuple(raw_digest_bytes) in _CACHE_KEY_REDACTION_TEST_FIXTURE_DIGESTS and (
+            exact_source_identity not in _CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES
+            or category != _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-495 cache-key fixture identity changed scope"
@@ -7103,7 +7100,7 @@ def validate_false_positive_dispositions(
                 path == _PUBLIC_IMMUTABLE_315_POLICY_PREFIX_PATH
                 and finding_type == _FALSE_POSITIVE_ALLOWED_TYPE
                 and exact_source_identity
-                not in _AUD495_PUBLIC_HISTORICAL_FINGERPRINT_IDENTITIES
+                not in _PUBLIC_HISTORICAL_FINGERPRINT_IDENTITIES
                 and not nov2_workflow_binding
             )
             or tuple(raw_digest_bytes) in _PUBLIC_IMMUTABLE_315_POLICY_PREFIX_DIGESTS
@@ -7150,8 +7147,8 @@ def validate_false_positive_dispositions(
                 f"{artifact}: auth validation UI copy identity changed category"
             )
         if category == "ci_test_contract_sentinel" and (
-            exact_source_identity in _AUD380_N3_CI_TEST_SENTINEL_IDENTITIES
-            or exact_source_identity in _AUD189_BACKUP_CI_TEST_SENTINEL_IDENTITIES
+            exact_source_identity in _N3_CI_TEST_SENTINEL_IDENTITIES
+            or exact_source_identity in _BACKUP_CI_TEST_SENTINEL_IDENTITIES
         ):
             category_matches = True
         elif category in _FALSE_POSITIVE_HEX_CATEGORIES:
@@ -7184,7 +7181,7 @@ def validate_false_positive_dispositions(
                     path == _INDEPENDENT_CONTRACT_FINGERPRINT_PATH
                     or exact_v4_identity
                     or exact_source_identity
-                    in _AUD495_PUBLIC_HISTORICAL_FINGERPRINT_IDENTITIES
+                    in _PUBLIC_HISTORICAL_FINGERPRINT_IDENTITIES
                 )
         elif category in _FALSE_POSITIVE_EXACT_IDENTITY_CATEGORIES:
             exact_identities = _FALSE_POSITIVE_EXACT_CATEGORY_IDENTITIES.get(
@@ -7200,8 +7197,8 @@ def validate_false_positive_dispositions(
                 category, frozenset()
             )
             category_matches = (path, finding_type) in allowed_pairs or (
-                category == _AUD447_CI_ALLOCATION_CATEGORY
-                and aud447_evidence is not None
+                category == _CI_ALLOCATION_CATEGORY
+                and ci_allocation_evidence is not None
             )
         if not category_matches:
             raise BaselineArtifactError(
@@ -7222,7 +7219,7 @@ def validate_false_positive_dispositions(
             raise BaselineArtifactError(
                 f"{artifact}: November-1 v4 binding evidence changed"
             )
-        if aud447_evidence is not None and evidence != aud447_evidence:
+        if ci_allocation_evidence is not None and evidence != ci_allocation_evidence:
             raise BaselineArtifactError(
                 f"{artifact}: AUD-447 CI allocation evidence changed"
             )
@@ -7251,8 +7248,8 @@ def validate_false_positive_dispositions(
             exact_source_identity, ()
         )
         required_evidence += (
-            _AUD247_SQUAWK_PUBLIC_CHECKSUM_EVIDENCE_MARKERS
-            if exact_source_identity == _AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY
+            _SQUAWK_PUBLIC_CHECKSUM_EVIDENCE_MARKERS
+            if exact_source_identity == _SQUAWK_PUBLIC_CHECKSUM_IDENTITY
             else ()
         )
         if exact_source_identity in _PUBLIC_GIT_BLOB_IDENTITIES:
@@ -7323,7 +7320,7 @@ def validate_false_positive_dispositions(
                 f"{artifact}: November-1 v4 binding approval metadata changed"
             )
 
-        if aud447_evidence is not None and (
+        if ci_allocation_evidence is not None and (
             owner != "egorribun"
             or raw_reviewed != "2026-10-31"
             or raw_expires != "2027-01-10"
@@ -7377,7 +7374,7 @@ def validate_false_positive_dispositions(
                 f"{artifact}: October 24 public digest approval metadata changed"
             )
 
-        if exact_source_identity == _AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY and (
+        if exact_source_identity == _SQUAWK_PUBLIC_CHECKSUM_IDENTITY and (
             owner != "egorribun"
             or raw_reviewed != "2026-10-26"
             or expires_on > date(2027, 1, 10)
@@ -7425,9 +7422,8 @@ def validate_false_positive_dispositions(
                 f"{artifact}: AUD-253 private env fixture exceeds approved expiry"
             )
 
-        if (
-            category == _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
-            and expires_on > date(2027, 1, 10)
+        if category == _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY and expires_on > date(
+            2027, 1, 10
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-495 cache-key fixture exceeds proposed expiry cap"

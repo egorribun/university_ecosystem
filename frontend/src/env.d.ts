@@ -31,7 +31,7 @@ interface ImportMeta {
 }
 
 /**
- * Wave 148 SW2 — Hydration sentinel for Playwright e2e tests.
+ * Hydration sentinel for Playwright e2e tests.
  *
  * Set to `true` by a useEffect in `AppProviders.tsx` AFTER React commits the
  * full provider tree (LanguageProvider → LazyMotion → MotionConfig →
@@ -42,8 +42,8 @@ interface ImportMeta {
  * clicks/fills on controls that depend on onClick bindings from
  * useURLState — these bindings attach during React commit, AFTER main.tsx's
  * synchronous `#root.ready` class. Without the sentinel, Playwright clicks
- * the SSR'd button before React commits → URL doesn't update (W125 createRoot
- * SSR migration consequence per W147 §Honesty probe).
+ * the SSR'd button before React commits → URL doesn't update (createRoot
+ * SSR migration consequence).
  *
  * NOT gated by VITE_LHCI or VITE_E2E_MODE — the sentinel ships in production
  * builds too (1-byte boolean, useful for prod debugging; test-only flags

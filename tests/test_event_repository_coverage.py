@@ -380,5 +380,5 @@ async def test_count_search_events_without_filters_counts_visible_rows(
     )
     await db_session.commit()
 
-    # Event.is_active is the manual-hide flag (AUD-016): the hidden row is not counted.
+    # Event.is_active is the manual-hide flag: the hidden row is not counted.
     assert await repo.count_search_events(is_active=None, now=frozen_now) == 1

@@ -39,12 +39,12 @@ export default function SafeHtml({ html, className, fallback }: SafeHtmlProps) {
 
   if (!sanitized) {
     if (fallback != null) return <>{fallback}</>
-    // RZ-24-04: text-only fallback rather than rendering nothing.
+    // Text-only fallback rather than rendering nothing.
     const textOnly = htmlToPlainText(html)
     return <span className={className}>{textOnly}</span>
   }
 
-  // RZ-43-01: Defense-in-depth — reject if sanitizer output still contains
+  // Defense-in-depth — reject if sanitizer output still contains
   // script injection patterns (should never happen with ammonia, but protects
   // against hypothetical sanitizer bypass vulnerabilities).
   if (/<script[\s>]/i.test(sanitized) || /\bon\w+\s*=/i.test(sanitized)) {

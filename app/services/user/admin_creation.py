@@ -1,4 +1,4 @@
-"""Admin user creation service helper (BE-SVC-001).
+"""Admin user creation service helper.
 
 Isolated from the Semgrep-pinned ``compliance_service.py`` companion so live
 ``POST /api/v1/users`` enforces tenant propagation, email normalization,

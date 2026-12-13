@@ -2,7 +2,7 @@ import * as v from "valibot"
 import { describe, expect, it } from "vitest"
 import { scheduleSearchSchema } from "../schema"
 
-describe("scheduleSearchSchema (FE-CORE-006)", () => {
+describe("scheduleSearchSchema", () => {
   it("accepts integer numbers and numeric integer strings", () => {
     expect(v.parse(scheduleSearchSchema, { w: 2 })).toEqual({ w: 2 })
     expect(v.parse(scheduleSearchSchema, { w: -1 })).toEqual({ w: -1 })

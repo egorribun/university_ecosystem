@@ -76,10 +76,10 @@ and are outside the MVP blocking release gate.
   - Run the canonical commands in the [testing guide](../TESTING.md) before
     opening a PR.
 - **Exception Handling Conventions**:
-  - Narrow exceptions to specific types with `# RZ-20-04` audit tags (e.g. `(OSError, ConnectionError)`).
+  - Narrow exceptions to specific types with `# RZ-20-04` tags (e.g. `(OSError, ConnectionError)`).
   - Python 2 `except A, B:` syntax is strictly forbidden — always use `except (A, B):` tuple form.
   - Broad `except Exception:` catches must be tagged: `# RZ-22-01-JUSTIFIED: <reason>`.
-- **ORM Models**: All SQLAlchemy relationships must have explicit `lazy="noload"` (enforced by MOD-30-01 gate).
+- **ORM Models**: All SQLAlchemy relationships must have explicit `lazy="noload"` (enforced by the relationship-loading CI gate).
 
 ---
 

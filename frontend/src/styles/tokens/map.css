@@ -54,7 +54,7 @@
   }
 }
 
-/* ── Map viewport sizing (FIX-111-01) ──────── */
+/* ── Map viewport sizing ──────── */
 /* Mobile: fill available viewport; desktop: fixed minimum. */
 .map-viewport {
   min-height: calc(100dvh - 220px); /* header + search + padding */
@@ -71,7 +71,7 @@
   }
 }
 
-/* ── Expanded weather panel (Wave 108) ────── */
+/* ── Expanded weather panel ────── */
 /* Edge comes from the panel's 1px border utility; the panel floats over the
    map, so it keeps only the small shared shadow. */
 .map-weather-panel {
@@ -117,7 +117,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   PREMIUM BUILDING PIN MARKERS (Wave 102)
+   PREMIUM BUILDING PIN MARKERS
    ═══════════════════════════════════════════════════════ */
 
 /* MapLibre places a pin's bottom edge on its coordinate by transforming the
@@ -163,7 +163,7 @@
   pointer-events: none;
 }
 
-/* Event indicator badge — small amber dot on building pin (FIX-109-11). The
+/* Event indicator badge — small amber dot on building pin. The
    count uses the shared badge type size; the dot grows 2px about the same
    centre, outside the pin's layout, so the marker's anchoring is unchanged. */
 .map-event-badge {
@@ -228,7 +228,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   PREMIUM POI MARKERS (Wave 102)
+   PREMIUM POI MARKERS
    ═══════════════════════════════════════════════════════ */
 
 /* POI entrance */
@@ -273,7 +273,7 @@
   outline-offset: 2px;
 }
 
-/* ── Event pin markers (Wave 108) ───────── */
+/* ── Event pin markers ───────── */
 .map-event-pin {
   display: flex;
   align-items: center;
@@ -308,7 +308,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   PREMIUM POPUP CARDS (Wave 102)
+   PREMIUM POPUP CARDS
    ═══════════════════════════════════════════════════════ */
 
 /* Popup entrance animation */
@@ -509,7 +509,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   PREMIUM MAP CONTROLS (Wave 103)
+   PREMIUM MAP CONTROLS
    ═══════════════════════════════════════════════════════ */
 
 /* Controls panel entrance */
@@ -662,7 +662,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   REDUCED MOTION (Wave 102-103)
+   REDUCED MOTION
    ═══════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
@@ -711,7 +711,7 @@
     animation: none;
   }
 
-  /* Merged from second reduced-motion block (Wave 109) */
+  /* Merged from second reduced-motion block */
   .map-event-pin {
     animation: none;
   }
@@ -724,7 +724,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   BUILDING ACCENT TINTS (Wave 109 — color-mix dedup)
+   BUILDING ACCENT TINTS (— color-mix dedup)
    Scoped via --_bldg-color on parent container.
    Three tint levels for floor buttons, room buttons, photo gradient.
    ═══════════════════════════════════════════════════════ */
@@ -745,7 +745,7 @@
   container-name: map-sidebar;
 }
 
-/* Hide scrollbar but keep scroll functionality (FIX-109-10) */
+/* Hide scrollbar but keep scroll functionality */
 .scrollbar-hide {
   scrollbar-width: none; /* Firefox */
 }
@@ -753,7 +753,7 @@
   display: none; /* Chrome, Safari, Edge */
 }
 
-/* ── Mobile sheet slide-up entrance (FIX-109-10) ──
+/* ── Mobile sheet slide-up entrance ──
    CSS @keyframes avoids the "first paint" problem of CSS transitions:
    transitions can flash from default position before animating,
    @keyframes always start from the defined `from` state. */
@@ -787,7 +787,7 @@
   animation: map-sidebar-fade-in 0.3s ease-out both;
 }
 
-/* Second reduced-motion block merged into main block above (Wave 109) */
+/* Second reduced-motion block merged into main block above */
 
 /* ═══════════════════════════════════════════════════════
    PRINT

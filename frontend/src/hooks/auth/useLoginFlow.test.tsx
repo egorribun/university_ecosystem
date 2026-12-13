@@ -179,7 +179,7 @@ describe("useMfaFlow post-login redirect", () => {
   )
 
   it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "preserves query and hash in search.redirect via href after %s verification (FE-CORE-001)",
+    "preserves query and hash in search.redirect via href after %s verification",
     async (method) => {
       mocks.pendingMfa = mfaLogin()
       mocks.routerSearch = { redirect: "/settings?tab=security#mfa" }
@@ -199,7 +199,7 @@ describe("useMfaFlow post-login redirect", () => {
   )
 
   it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "does not navigate when %s submitMfaChallenge returns false (aborted) (FE-CORE-003)",
+    "does not navigate when %s submitMfaChallenge returns false (aborted)",
     async (method) => {
       mocks.pendingMfa = mfaLogin()
       mocks.routerSearch = { redirect: "/events" }
@@ -255,7 +255,7 @@ describe("useLoginForm.onSubmit", () => {
     expect(mocks.navigate).toHaveBeenCalledWith({ href: "/events?tab=archive#list", replace: true })
   })
 
-  it("does not navigate or persist email when login aborts with null and no authenticated user (FE-CORE-003)", async () => {
+  it("does not navigate or persist email when login aborts with null and no authenticated user", async () => {
     mocks.login.mockResolvedValueOnce(null)
     mocks.routerSearch = { redirect: "/events" }
     const { result } = renderHook(() => useLoginForm())

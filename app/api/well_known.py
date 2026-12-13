@@ -11,7 +11,7 @@ from app.core.config import Settings, settings
 from app.core.logging import get_logger
 
 
-# LOW-W19: proper named dependency replaces the `Depends(lambda: settings)` antipattern.
+# Proper named dependency replaces the `Depends(lambda: settings)` antipattern.
 # A named function is introspectable by FastAPI's dependency graph, mockable in tests,
 # and correctly handled by dependency-injection analysis tools.
 def get_settings() -> Settings:
@@ -75,7 +75,7 @@ def _get_jwk_from_pem(kid: str, pem_content: str, alg: str) -> JWK | None:
             n=_to_base64url(n_bytes),
             e=_to_base64url(e_bytes),
         )
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWK generation failure returns None (skips key) (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWK generation failure returns None (skips key)
         _logger.warning("Failed to generate JWK for kid %s: %s", kid, exc)
         return None
 
@@ -84,7 +84,7 @@ def _get_jwk_from_pem(kid: str, pem_content: str, alg: str) -> JWK | None:
 async def get_jwks(s: Settings = Depends(get_settings)) -> JWKS:
     """Expose public keys in JWKS format for RS256 token verification.
 
-    (MOD-1: audit 2026-02-24)
+    (audit 2026-02-24)
     """
     keys: list[JWK] = []
 

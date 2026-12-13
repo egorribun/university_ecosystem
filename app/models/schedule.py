@@ -27,17 +27,15 @@ class Group(Base, UUID7PrimaryKeyMixin):
     demo_seed_key: Mapped[str | None] = mapped_column(
         String(96), nullable=True, default=None
     )
-    name: Mapped[str | None] = mapped_column(
-        String(512), index=True
-    )  # LOW-W19: bounded String
+    name: Mapped[str | None] = mapped_column(String(512), index=True)  # Bounded String
     course: Mapped[int | None] = mapped_column(Integer)
-    faculty: Mapped[str | None] = mapped_column(String(256))  # LOW-W19: bounded String
+    faculty: Mapped[str | None] = mapped_column(String(256))  # Bounded String
 
     __table_args__ = (
         UniqueConstraint("demo_seed_key", name="uq_groups_demo_seed_key"),
     )
 
-    # PERF-W19-OOM: changed from lazy="selectin" to lazy="noload" — eagerly
+    # Changed from lazy="selectin" to lazy="noload" — eagerly
     # loading all users per group on list endpoints risks OOM for large groups.
     users = relationship(
         "User", back_populates="group", passive_deletes=True, lazy="noload"
@@ -55,7 +53,7 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         ForeignKey("groups.id", ondelete="CASCADE"),
         index=True,
     )
-    # SEC-BE-01 (audit Wave 10): creator_id tracks ownership for IDOR protection.
+    # creator_id tracks ownership for IDOR protection.
     # Nullable so pre-existing rows without an owner can still be managed by admins.
     creator_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -63,14 +61,12 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         nullable=True,
         index=True,
     )
-    subject: Mapped[str] = mapped_column(
-        String(512), nullable=False
-    )  # LOW-W19: bounded String
-    teacher: Mapped[str | None] = mapped_column(String(512))  # LOW-W19: bounded String
-    room: Mapped[str | None] = mapped_column(String(128))  # LOW-W19: bounded String
+    subject: Mapped[str] = mapped_column(String(512), nullable=False)  # Bounded String
+    teacher: Mapped[str | None] = mapped_column(String(512))  # Bounded String
+    room: Mapped[str | None] = mapped_column(String(128))  # Bounded String
     weekday: Mapped[str] = mapped_column(
         String(50), index=True, nullable=False
-    )  # LOW-W19: bounded String
+    )  # Bounded String
     start_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True, nullable=False
     )
@@ -79,19 +75,19 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
     )
     parity: Mapped[str] = mapped_column(
         String(50), default="both", server_default="both", index=True
-    )  # LOW-W19: bounded String
+    )  # Bounded String
     lesson_type: Mapped[str | None] = mapped_column(
         String(50), default=None
-    )  # LOW-W19: bounded String
+    )  # Bounded String
 
     __table_args__ = (
         CheckConstraint("end_time > start_time", name="ck_schedule_time_order"),
-        # LOW-W19: added CheckConstraint — weekday must be one of the standard English weekday names
+        # Added CheckConstraint — weekday must be one of the standard English weekday names
         CheckConstraint(
             "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')",
             name="ck_schedule_weekday_valid",
         ),
-        # LOW-W19: added CheckConstraint — parity must be one of the three accepted values
+        # Added CheckConstraint — parity must be one of the three accepted values
         CheckConstraint(
             "parity IN ('odd','even','both')",
             name="ck_schedule_parity_valid",

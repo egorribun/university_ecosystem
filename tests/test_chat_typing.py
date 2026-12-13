@@ -1,15 +1,15 @@
 """Live typing indicator tests for ChatMaintenanceService.broadcast_typing.
 
-SW7 adds REST POST /chats/{id}/typing because the frontend WS connects to ws-hub, whose
+Adds REST POST /chats/{id}/typing because the frontend WS connects to ws-hub, whose
 allowedMessageTypes drops "typing" at its parse boundary — so typing can't relay
 peer-to-peer over the socket. The endpoint does participant authz + broadcast_to_chat
-(the W204 bridge → ws-hub fan-out). Covers:
+(the bridge → ws-hub fan-out). Covers:
   - a participant broadcasts the typing frame (exclude_user_id = self; correct shape);
   - user_name resolution: profile.full_name when usable, else a neutral label;
   - a non-participant → forbidden, NO broadcast.
 
-Mirrors the W206/W207 mock pattern (mock the uow/repo + patch ws_manager, no DB).
-The full live cross-user flip is exercised at SW9.
+Mirrors the/ mock pattern (mock the uow/repo + patch ws_manager, no DB).
+The full live cross-user flip is exercised at.
 """
 
 from __future__ import annotations

@@ -157,7 +157,7 @@ jobs:
           def record_news_query(connection, cursor, statement, parameters, context, executemany):
               normalized = statement.upper()
               if normalized.lstrip().startswith("SELECT") and "FROM NEWS" in normalized:
-                  marker = "SQLMAP SELECT news" if request_id_ctx.get() == "sqlmap-aud-381" else "SELECT news"
+                  marker = "SQLMAP SELECT news" if request_id_ctx.get() == "sqlmap-probe" else "SELECT news"
                   with open(os.environ["SQLMAP_QUERY_EVIDENCE"], "a", encoding="utf-8") as evidence:
                       evidence.write(marker + "\n")
 
@@ -220,7 +220,7 @@ jobs:
           # --scope admits only the seeded news-list operation for this proof.
           uv run sqlmap --openapi="sqlmap-output/scoped-openapi.json" \
             --openapi-base="http://127.0.0.1:8000" \
-            --headers="Accept-Encoding: identity\nX-Request-ID: sqlmap-aud-381" \
+            --headers="Accept-Encoding: identity\nX-Request-ID: sqlmap-probe" \
             --ignore-redirects \
             --answers='refresh=N' \
             --scope='^http://127[.]0[.]0[.]1:8000/api/v1/news([?]|$)' \
@@ -273,7 +273,7 @@ jobs:
           mkdir -p sqlmap-openapi-output
           # The scope builder retains every HTTP operation and pins its origin
           # to the disposable local backend. No Authorization header is sent.
-          # Keep the original complete-surface BEU scan settings from c3693dbed.
+          # Keep the complete-surface BEU scan settings.
           # 401/403 are the anonymous answer for protected operations, 404 and
           # 405 the answer for absent or method-restricted ones, and 422 the
           # answer to probe values that fail request validation. sqlmap would
@@ -281,7 +281,7 @@ jobs:
           # target has a negative result.
           uv run sqlmap --openapi="sqlmap-openapi-output/scoped-openapi.json" \
             --openapi-base="http://127.0.0.1:8000" \
-            --headers="Accept-Encoding: identity\nX-Request-ID: sqlmap-aud-381" \
+            --headers="Accept-Encoding: identity\nX-Request-ID: sqlmap-probe" \
             --ignore-redirects \
             --ignore-code=401,403,404,405,422 \
             --answers='refresh=N' \

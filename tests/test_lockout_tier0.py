@@ -95,7 +95,7 @@ def test_calculate_lock_until_skips_unmet_and_expired_rules(monkeypatch) -> None
 def test_calculate_lock_until_anchors_on_newest_attempt_closing_oldest_bypass(
     monkeypatch,
 ) -> None:
-    """SEC-002: an old failure in the 24h window must not disable lockouts for fresh bursts."""
+    """An old failure in the 24h window must not disable lockouts for fresh bursts."""
     from app.core.config import settings
     from app.services.auth.lockout import LockoutService
 

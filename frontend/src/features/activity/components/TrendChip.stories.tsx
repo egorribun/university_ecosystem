@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import TrendChip from "./TrendChip"
 
-// Wave 196 SW3 — TrendChip Storybook fixture (LEAF tier batch 2).
+// TrendChip Storybook fixture (LEAF tier batch 2).
 //
 // Trend badge with up/down icon + signed percentage. Renders from a single
 // numeric `value` prop (returns null when value is not a number). `.activity-theme`

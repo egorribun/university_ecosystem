@@ -235,7 +235,7 @@ test.afterEach(async ({ browserName }, info) => {
   await reportMapZoomAfterEach(info, liveTestSlotDeadlineAtMs)
 })
 
-// R20 (§5 «Устранить лаги и микрофризы… при… анимациях зума»). The traceability gap asks
+// («Устранить лаги и микрофризы… при… анимациях зума»). The traceability gap asks
 // to "add a pinch and a wheel zoom sequence to the longtask measurement" at 390 and 1440,
 // RU, light, under the same 50 ms budget. Three gestures keep the three-step phase-mark
 // layout that stopLongTaskMeasurement and the diagnostics attribute tasks to.

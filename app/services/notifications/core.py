@@ -131,7 +131,7 @@ def _build_delivery_row(
 ) -> dict[str, Any]:
     """Build a notification delivery row for database insertion.
 
-    DEBT-03: ``subscription_id`` is now a first-class column rather than
+    ``subscription_id`` is now a first-class column rather than
     being embedded in the free-text ``detail`` field.  Callers should pass the
     ``PushSubscription.id`` for webpush rows so the deduplication index
     ``ix_notification_deliveries_dedup`` can be used for duplicate detection.
@@ -163,7 +163,7 @@ async def _fetch_active_user_ids(
 ) -> list[uuid.UUID]:
     """Fetch IDs of all active users, optionally excluding some.
 
-    PERF-20-01 (audit 2026-03-24): Added safety limit of 50 000 to prevent
+    Added safety limit of 50 000 to prevent
     multi-hundred-MB result sets on large universities.  If the limit is hit,
     a warning is logged — callers should implement chunked processing.
     """

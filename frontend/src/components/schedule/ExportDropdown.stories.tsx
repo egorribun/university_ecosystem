@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { ExportDropdown } from "./ExportDropdown"
 
-// Wave 196 SW1 — ExportDropdown Storybook fixture (LEAF tier batch 2).
+// ExportDropdown Storybook fixture (LEAF tier batch 2).
 //
 // Schedule multi-format export menu (PDF / PNG / Google Calendar). The menu
 // opens on click via internal state, so the static story shows the trigger

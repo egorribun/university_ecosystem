@@ -10,15 +10,6 @@
  * so the entire `collect` phase aborts at the first URL — sub-batches via
  * `LHCI_URLS=p1,p2` don't help (failure is per-URL, not per-batch).
  *
- * ## Origin
- *
- * Wave 119 SW2 (commit `da3f99199`) created `wave119-lhci-single.mjs` as
- * scratch. Wave 119 polish + SW7 used it for full sweep verification.
- * Per Wave 118 + Wave 119 plan pattern, the scratch script was deleted at
- * end-of-wave. Wave 120 SW1 (Item #10) permanentizes it as this file —
- * because every future wave on Windows hits the same EPERM, the wrapper
- * needs to live in version control instead of being recreated each time.
- *
  * ## How it differs from `lhci collect`
  *
  * - **Embedded vite preview API** (NOT spawned subprocess): on Windows,
@@ -91,7 +82,7 @@ import { normalizeLhciPath } from "./lhci-route-policy.mjs"
 
 export { buildSafeCommandInvocation, resolveNpmCliPath }
 
-// Wave 121 SW2 — friendly OS guard. The Windows EPERM bug this wrapper works
+// Friendly OS guard. The Windows EPERM bug this wrapper works
 // around (chrome-launcher destroyTmp rmSync firing before LHR write) is
 // platform-specific. On Linux/macOS, `npm run lhci` is the canonical command:
 // it's faster (no embedded vite preview API), runs `collect` + `assert`
@@ -102,7 +93,7 @@ export { buildSafeCommandInvocation, resolveNpmCliPath }
 // with their Windows-using teammates.
 if (process.platform !== "win32") {
   console.warn(
-    `[wave-121-sw2] Non-Windows platform detected (${process.platform}). ` +
+    `[lhci-windows-fallback] Non-Windows platform detected (${process.platform}). ` +
       "`npm run lhci` is faster on Linux/macOS and includes the assertion phase " +
       "(CI parity). Continuing with the wrapper anyway."
   )
@@ -111,9 +102,9 @@ if (process.platform !== "win32") {
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const frontendRoot = path.resolve(__dirname, "..")
-// W139 SW5 fix — post-W125 SSR migration, dist/ split into dist/client/ +
+// With SSR, dist/ is split into dist/client/ +
 // dist/server/. Lighthouse must serve from dist/client/ where index.html
-// lives. Pre-W125 it was dist/index.html. Defensive detection (matches
+// lives (the pre-SSR layout used dist/index.html). Defensive detection (matches
 // prepare-lhci-routes.mjs + run-lhci.mjs).
 const distClientDir = path.join(frontendRoot, "dist", "client")
 const distLegacyDir = path.join(frontendRoot, "dist")
@@ -123,7 +114,7 @@ const lhrDir = path.join(frontendRoot, ".lighthouseci")
 // CRITICAL: set VITE_LHCI BEFORE any build invocation so Rolldown DCE
 // substitutes %VITE_LHCI% → "true" in dist/index.html (per run-build.mjs:74).
 // This enables auth bypass in _auth.tsx + InstallPrompt push-panel skip
-// (CLS-119-01) + InstallPrompt install-panel min-h reservation (CLS-119-02).
+// + InstallPrompt install-panel min-h reservation.
 process.env.VITE_LHCI = "true"
 
 const HOST = process.env.LHCI_PREVIEW_HOST ?? "127.0.0.1"
@@ -398,7 +389,7 @@ export async function runLighthouse(url, runIndex, commandRunner = runCommand, d
 /**
  * LHR (Lighthouse Result) JSON property dependencies.
  *
- * Verified compatible with Lighthouse 13.1.0 schema (Wave 122 SW4 audit
+ * Verified compatible with Lighthouse 13.1.0 schema (audit
  * against `.lighthouseci/lhr_news_run1.json` produced by `npm run lhci:windows`):
  *
  *   lhr.categories.{performance,accessibility,best-practices,seo}.score
@@ -414,7 +405,7 @@ export async function runLighthouse(url, runIndex, commandRunner = runCommand, d
  * For OTHER LHR fields (network-requests, audits["unused-javascript"],
  * audits["image-delivery-insight"], etc.) the wrapper does NOT read them
  * directly — those are inspected via ad-hoc `node -e` scripts during audit
- * waves (see Wave 121 polish A4 + Wave 122 SW1/SW2 commits for examples).
+ * waves.
  */
 export async function parseLhr(lhrPath) {
   const raw = await readFile(lhrPath, "utf8")
@@ -540,7 +531,7 @@ function formatRow(label, perf, cls, lcp, tbt, a11y) {
 async function main() {
   const startTime = Date.now()
 
-  console.log(`[wave-120-sw1] lhci-windows-fallback.mjs`)
+  console.log(`[lhci-windows-fallback] lhci-windows-fallback.mjs`)
   console.log(`  URLs:        ${URL_PATHS.join(", ")}`)
   console.log(`  Runs:        ${RUNS}`)
   console.log(`  Throttling:  ${THROTTLING}`)
@@ -571,7 +562,7 @@ async function main() {
         } catch (err) {
           // Full error message including stderr — shortened first-line
           // version was hiding root cause (e.g. shell-quoting bugs in
-          // Wave 120 SW1 dev).
+          // Dev).
           console.warn(`  run ${i}: FAILED`)
           console.warn(`    ${err.message.replace(/\n/g, "\n    ")}`)
           runs.push(null)
@@ -581,16 +572,16 @@ async function main() {
     }
   } finally {
     console.log(`\n[preview] stopping vite preview…`)
-    // W162 SW2 (Tier 2 Path C refined) — Promise.race timeout closes W159
-    // §Honesty NEW #1 (vite preview server.close() hangs on Windows due to
-    // Worker thread active handles per W136 SW5 trace identifying
-    // `MessagePort + Pipe + Socket × 2`; same family as W126 polish #3
-    // vite-plugin-pwa Windows hang). The W148 SW3 Promise.race fast-fail
+    // Promise.race timeout
+    // (vite preview server.close() hangs on Windows due to
+    // Worker thread active handles trace identifying
+    // `MessagePort + Pipe + Socket × 2`; same family as polish #3
+    // vite-plugin-pwa Windows hang). The Promise.race fast-fail
     // pattern bounds the cleanup wait to a hard 5s ceiling; if close()
     // doesn't return within that window, the explicit process.exit(0)
     // call after summary table printing terminates the event loop
-    // regardless of lingering handles. W126 polish #3 deeper Worker thread
-    // root cause stays open as W163+ candidate.
+    // regardless of lingering handles. polish #3 deeper Worker thread
+    // root cause stays open as candidate.
     const SERVER_CLOSE_TIMEOUT_MS = 5000
     await Promise.race([
       server.close(),
@@ -645,13 +636,13 @@ if (
 ) {
   main()
     .then(() => {
-      // W162 SW2 — explicit process.exit(0) ensures the wrapper terminates
+      // Explicit process.exit(0) ensures the wrapper terminates
       // cleanly even when vite preview's underlying Worker thread doesn't
       // fully release the event loop after server.close() (or after the
-      // Promise.race timeout fires). Same hang family as W126 polish #3 /
-      // W135 SW3 / W136 SW5 trace agent finding. Without this, the script
+      // Promise.race timeout fires). Same hang family as polish #3 /
+      // Trace agent finding. Without this, the script
       // hangs indefinitely after printing the summary table, requiring
-      // manual Ctrl+C to terminate — recorded as W159 §Honesty NEW #1.
+      // manual Ctrl+C to terminate — recorded as a known limitation.
       process.exit(0)
     })
     .catch((err) => {

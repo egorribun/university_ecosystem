@@ -172,5 +172,5 @@ async def warm_cache() -> None:
             TimeoutError,
             OSError,
         ):  # RZ-22-01 + RZ-28-01 + PERF-25-02
-            # RZ-20-04: Narrowed — cache warmup is best-effort.
+            # Narrowed — cache warmup is best-effort.
             logger.exception("Cache warmup failed")

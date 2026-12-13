@@ -41,7 +41,7 @@ export const newsFormSchema = v.object({
 export type NewsFormValues = v.InferInput<typeof newsFormSchema>
 
 /**
- * News route search-param schema — Wave 112 SW3 URL-sync.
+ * News route search-param schema — URL-sync.
  *
  * Mirrors Events' convention (`q/cat/sort/...`) so cross-page UX is
  * consistent: refresh preserves filters, share links preserve filters,

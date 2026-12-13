@@ -1692,7 +1692,7 @@ def test_deployment_workflows_cannot_report_mock_success() -> None:
         "BACKEND_URL": "${{ vars.BACKEND_HEALTH_URL }}",
         "FRONTEND_URL": "${{ vars.FRONTEND_HEALTH_URL }}",
     }
-    kyverno = _step(deploy, "Verify Kyverno policy compliance (MOD-14-02)")
+    kyverno = _step(deploy, "Verify Kyverno policy compliance")
     kyverno_script = kyverno["run"]
     assert "validatingpolicies.policies.kyverno.io" in kyverno_script
     assert "clusterpolicies.kyverno.io" not in kyverno_script

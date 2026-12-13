@@ -18,7 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// TestIntegration_OTELCompositePropagator verifies MOD-31-02: the gateway
+// TestIntegration_OTELCompositePropagator verifies that the gateway
 // registers a composite TextMapPropagator that combines W3C TraceContext +
 // W3C Baggage. otelgin middleware uses the global propagator to extract
 // inbound `traceparent` + `baggage` headers and stash them in the request

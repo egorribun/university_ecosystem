@@ -4,7 +4,7 @@
  * Shows high/medium/low relevance dots next to notification items.
  * Foundation for future ML-based notification ranking.
  *
- * Wave 38: Smart notifications UI foundation
+ * Smart notifications UI foundation
  */
 
 import { cn } from "@/utils/cn"

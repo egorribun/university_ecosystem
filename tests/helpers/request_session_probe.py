@@ -1,4 +1,4 @@
-"""Real ``AsyncSession`` ownership probe used by BE-04 regression tests.
+"""Real ``AsyncSession`` ownership probe used by regression tests.
 
 The probe deliberately keeps all engines and factories local to the test.  It
 does not replace application dependencies with mocks: each observation runs a

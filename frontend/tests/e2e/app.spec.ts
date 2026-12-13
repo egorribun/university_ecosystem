@@ -124,7 +124,7 @@ test.describe("University ecosystem app", () => {
     await page.reload({ waitUntil: "domcontentloaded" })
     await expect(page.getByRole("link", { name: /Новость дня|News of the day/i })).toBeVisible()
 
-    // Response bodies live only in memory (RZ-NEW-04), so a new document has no
+    // Response bodies live only in memory, so a new document has no
     // signed copy to revalidate. It must fetch the feed in full rather than send
     // If-None-Match and then be unable to render a 304.
     expect(mock.state.newsLog.length).toBeGreaterThan(1)

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 def _ensure_vary_on_headers(headers: MutableHeaders, header_name: str) -> None:
-    # PERF-14-02 (audit Wave 14): Use a set for O(1) membership check instead
+    # Use a set for O(1) membership check instead
     # of the previous list + linear scan.  Called 1-3 times per response with
     # CORS, so the micro-optimisation accumulates across all HTTP traffic.
     existing = headers.get("Vary")
@@ -42,7 +42,7 @@ def _apply_response_hardening_headers(
     if path.startswith("/static/") and status_code == 200:
         # Encourage browsers to keep avatars locally without marking them immutable.
         headers.setdefault("Cache-Control", "public, max-age=86400")
-    # TD-21-07 (audit 2026-03-25 Wave 21): Signal API v1 sunset to consumers.
+    # Signal API v1 sunset to consumers.
     # The Deprecation/Sunset headers follow RFC 8594 and RFC 8288.
     # Clients that parse these headers can warn operators and start migration.
     if path.startswith("/api/v1"):
@@ -60,7 +60,7 @@ def _apply_response_hardening_headers(
 
 
 class ResponseHardeningMiddleware:
-    """Pure ASGI response hardening middleware (PERF-012: zero body buffering)."""
+    """Pure ASGI response hardening middleware (zero body buffering)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app

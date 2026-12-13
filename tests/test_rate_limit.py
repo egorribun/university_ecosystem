@@ -287,7 +287,7 @@ async def test_sensitive_login_rate_limit(
     monkeypatch.setattr("app.tasks.email.send_lockout_alert.kick", AsyncMock())
 
     # Lockout is raised above the attempts sent here, so only the login limiter
-    # (5/minute, captured at import) can answer the sixth request (AUD-229).
+    # (5/minute, captured at import) can answer the sixth request.
     monkeypatch.setattr(settings, "auth_lockout_thresholds", "20:30")
     for _ in range(5):
         response = await async_client.post("/auth/login", data=data, headers=headers)
@@ -488,7 +488,7 @@ async def test_middleware_double_failure_503():
 
     The else-branch at line 119 handles non-redis backends: if _check_limit raises
     any exception AND the backend is not 'redis', there's no Redis fallback,
-    so the middleware fails-closed with 503 (RZ-27-03).
+    so the middleware fails-closed with 503.
     """
     import unittest.mock
 
@@ -886,7 +886,7 @@ async def test_rate_limit_middleware_allows_when_redis_fails(monkeypatch):
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
     ) as client:
-        # HIGH-05 (audit 2026-03-11): Test that we now FAIL-CLOSED (429) instead of
+        # Test that we now FAIL-CLOSED (429) instead of
         # failing open (200) when Redis is down.
         # The middleware falls back to MemorySlidingWindowStrategy.
         # Since limit is 1, and this is the first request in memory, it might pass,
@@ -1323,7 +1323,7 @@ def test_extract_user_id_for_ratelimit_none_sub():
 async def test_sensitive_login_lockout_alone_answers_423_within_limiter_budget(
     async_client, user_factory, db_session, monkeypatch
 ):
-    """AUD-229 negative control: with the default lockout, the fifth failure is 423."""
+    """Negative control: with the default lockout, the fifth failure is 423."""
     import uuid
     from unittest.mock import AsyncMock
 

@@ -49,7 +49,7 @@ _DISHKA_CONTAINER_CLOSED_STATE: dict[str, bool] = {
     "_dishka_container_closed": True,
 }
 
-# TD-3 (audit 2026-03-05): Module-level stop event so _shutdown_subsystems can
+# Module-level stop event so _shutdown_subsystems can
 # interrupt the scheduler sleep instantly instead of waiting 3600 s to expire.
 _SCHEDULER_STOP: asyncio.Event = asyncio.Event()
 
@@ -58,7 +58,7 @@ _SCHEDULER_STOP: asyncio.Event = asyncio.Event()
 class RuntimeFeatureOverrides:
     """Typed container for post-startup feature flag overrides.
 
-    TD-1 (audit 2026-03-05): Replaces the raw dict[str, bool] pattern which
+    Replaces the raw dict[str, bool] pattern which
     allowed arbitrary keys and provided no IDE auto-complete or type safety.
     Callers use resolve() to merge the override with the pydantic Settings default.
 
@@ -90,13 +90,13 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     """Stage 1: Core infrastructure bootstrapping."""
     from app.core import nats_broker
 
-    # RZ-5 (audit 2026-03-05): Initialize database engines and proxies
+    # Initialize database engines and proxies
     init_database()
     app.state._lifespan_db_initialized = True
-    # BE-CORE-014: Bind FastAPI app so NATS task workers can resolve Dishka DI.
+    # Bind FastAPI app so NATS task workers can resolve Dishka DI.
     nats_broker.set_app(app)
 
-    # RZ-5 (audit 2026-03-05): Fail fast in production when SPOTIFY_TOKEN_SECRET
+    # Fail fast in production when SPOTIFY_TOKEN_SECRET
     # is not independently configured. Using SECRET_KEY as fallback couples Spotify
     # token encryption to JWT signing — a routine SECRET_KEY rotation silently
     # invalidates all stored Spotify OAuth tokens with no error surfaced to users.
@@ -132,7 +132,7 @@ async def _startup_websocket_and_flags(app: FastAPI) -> None:
 async def _verify_database_readiness() -> None:
     """Stage 3: Connectivity and migration alignment checks."""
     try:
-        # LOW-W19: wait_db(max_attempts=10, base_delay=0.5) can take up to
+        # wait_db(max_attempts=10, base_delay=0.5) can take up to
         # ~30 s (exponential backoff: 0.5+1+2+4+8+... seconds across 10
         # attempts).  The previous 5 s outer timeout caused wait_db to be
         # cancelled long before it exhausted its own retry budget, making the
@@ -164,7 +164,7 @@ async def _verify_database_readiness() -> None:
                         raise RuntimeError(
                             f"DB schema mismatch — current={_current!r}, head={_head!r}."
                         )
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs, degrades in dev (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs, degrades in dev
             if not _is_development_environment():
                 raise
             _logger.warning("Migration head check skipped/failed: %s", exc)
@@ -231,14 +231,16 @@ async def _handle_schema_and_extensions() -> None:
                 for column, computed, nullable in sqlite_metadata_snapshot:
                     column.computed = computed
                     column.nullable = nullable
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs (reviewed TD-27-04)
+    except (
+        Exception
+    ) as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in non-dev envs
         if not _is_development_environment():
             raise
         _logger.warning("Auto-schema failed: %s", exc)
 
 
 async def _validate_di_container(app: FastAPI) -> None:
-    """TD-W10-03: Smoke-test the DI container by resolving APP-scoped singletons.
+    """Smoke-test the DI container by resolving APP-scoped singletons.
 
     Catches mis-registered or mis-wired providers at startup rather than on
     the first production request.  Only APP-scoped services are resolved here
@@ -254,7 +256,9 @@ async def _validate_di_container(app: FastAPI) -> None:
     for svc_type in critical_app_services:
         try:
             await container.get(svc_type)
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: health probe — DI smoke-test collects failures (reviewed TD-27-04)
+        except (
+            Exception
+        ) as exc:  # RZ-22-01-JUSTIFIED: health probe — DI smoke-test collects failures
             failures.append(f"{svc_type.__name__}: {exc}")
 
     if failures:
@@ -336,7 +340,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
 
     # Boot components from DI container
     if not _is_testing_environment():
-        # BE-08: CDC and polling are two implementations of the same outbox
+        # CDC and polling are two implementations of the same outbox
         # delivery, so exactly one may run. CDC wins when enabled because it is
         # the explicit opt-in; the polling default would otherwise silently
         # double-publish every DomainEvent.
@@ -400,7 +404,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
             # runtime then starts no scheduler; the migrator maintenance step owns
             # partition creation, retention and audit-leaf isolation.
             if await ensure_partitions_exist():
-                # RZ-W19-05: Avoid starting the background scheduler in testing.
+                # Avoid starting the background scheduler in testing.
                 # Running it concurrently with tests executes DDL queries that interfere with
                 # the query budget checks of HTTP requests.
                 if not _is_testing_environment():
@@ -409,14 +413,14 @@ async def _startup_background_workers(app: FastAPI) -> None:
                             settings.partition_management_interval_seconds
                         )
                     )
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — partition init failure is non-fatal (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — partition init failure is non-fatal
             _logger.warning("Partition init failed: %s", exc)
 
 
 async def _periodic_scheduler_loop() -> None:
     """Internal loop for fanned-out periodic cleanup tasks.
 
-    Design notes (TD-3, audit 2026-03-05):
+    Design notes (audit 2026-03-05):
     - Jitter: sleeps a random 0–60 s before the first run to spread load
       across instances on rolling deploys (thundering herd mitigation).
     - Deduplication: tracks the last UTC hour in which tasks actually ran;
@@ -441,10 +445,10 @@ async def _periodic_scheduler_loop() -> None:
         try:
             async with asyncio.timeout(300):
                 await task.kick()
-        except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler
             task_name = type(task).__name__
             _logger.exception("Cleanup failed for %s", task_name)
-            # MOD-W10-08: Increment Prometheus counter for Grafana alerting.
+            # Increment Prometheus counter for Grafana alerting.
             from app.core.metrics import record_background_task_error
 
             record_background_task_error(task_name)
@@ -463,7 +467,7 @@ async def _periodic_scheduler_loop() -> None:
     if await _sleep_or_stop(jitter):
         return
 
-    # PERF-NEW-005 (audit 2026-03-19): Track both Day of Year and Hour to
+    # Track both Day of Year and Hour to
     # prevent duplicate execution or missed hours during Daylight Saving Time (DST)
     # transitions when the same hour can occur twice or be skipped.
     _last_ran: tuple[int, int] = (-1, -1)
@@ -494,7 +498,7 @@ async def _periodic_scheduler_loop() -> None:
                     ]
                 )
 
-            # PERF-06 (audit 2026-03-11): asyncio.TaskGroup provides structured
+            # Asyncio.TaskGroup provides structured
             # concurrency with proper error isolation — each task failure is
             # collected independently and does not cancel sibling tasks before
             # they start (unlike asyncio.gather which short-circuits on the
@@ -515,7 +519,7 @@ async def _periodic_scheduler_loop() -> None:
 async def _prewarm_jwt_public_key_cache() -> None:
     """Pre-derive RSA public keys at startup so the first real requests don't block.
 
-    TD-W8-02: Without pre-warming, the first batch of JWT decode calls all miss
+    Without pre-warming, the first batch of JWT decode calls all miss
     the _public_key_cache and block on threading.Lock while deriving the public key
     from the RSA private PEM (1-50ms). This runs once at startup in a thread executor
     to avoid blocking the event loop.
@@ -535,7 +539,9 @@ async def _prewarm_jwt_public_key_cache() -> None:
                     kid,
                     secret,
                 )
-            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — pre-warm failure is non-fatal (reviewed TD-27-04)
+            except (
+                Exception
+            ) as exc:  # RZ-22-01-JUSTIFIED: handler-nak — pre-warm failure is non-fatal
                 # Pre-warm failure is non-fatal — cache fills on first real request
                 _logger.warning("JWT key pre-warm failed for kid=%r: %s", kid, exc)
 
@@ -570,7 +576,7 @@ def _reset_closed_dishka_container(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Granular startup and shutdown orchestration (TD-004 decomposition)."""
+    """Granular startup and shutdown orchestration (decomposition)."""
     # Reject unsupported transport selection before opening resources or
     # displacing polling. This applies in testing as well as production.
     if settings.embedded_cdc_outbox_worker_enabled:
@@ -584,13 +590,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         smtp_port=settings.smtp_port,
     )
 
-    # BE-CORE-013: Reset readiness shutdown flag on startup/hot-reload so
+    # Reset readiness shutdown flag on startup/hot-reload so
     # /health/ready recovers cleanly across in-process restarts.
     from app.api.health import reset_shutdown_flag
 
     reset_shutdown_flag()
 
-    # RZ-33-14: Clear the stop event so the scheduler works after hot-reload.
+    # Clear the stop event so the scheduler works after hot-reload.
     _SCHEDULER_STOP.clear()
     _reset_closed_dishka_container(app)
     # Remember whether lifespan started under testing so a test that temporarily
@@ -609,11 +615,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await _handle_schema_and_extensions()
 
         # 3. Business Logic Registration
-        # TD-NEW-003 (audit 2026-03-19): Guard against duplicate listener registration.
+        # Guard against duplicate listener registration.
         # During hot-reload (uvicorn --reload) or test suites where lifespan is exercised
         # multiple times in the same process, calling register_event_listeners() more than
         # once accumulates duplicate handlers — events fire N times for N restarts.
-        # LOW-W19: Use `global` statement instead of globals()[...] assignment, which
+        # Use `global` statement instead of globals[...] assignment, which
         # is an anti-pattern that bypasses the module's normal name-binding and makes
         # the mutation invisible to static analysers and type checkers.
         global _LISTENERS_REGISTERED
@@ -638,12 +644,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         if not _is_testing_environment():
             try:
                 await warm_cache()
-            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal (reviewed TD-27-04)
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal
                 _logger.warning("Warm cache failed: %s", exc)
 
         try:
             await _prewarm_jwt_public_key_cache()
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal (reviewed TD-27-04)
+        except (
+            Exception
+        ) as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWT pre-warm failure is non-fatal
             _logger.warning("JWT public key pre-warm failed: %s", exc)
 
         yield
@@ -664,16 +672,16 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.core.spicedb import close_global_spicedb_channel
     from app.services.geolocation import shutdown_geolocation_service
 
-    # MOD-06 (audit 2026-03-15 Wave 7): Signal K8s readiness probe to return
+    # Signal K8s readiness probe to return
     # 503 so the LB drains in-flight connections before we start tearing down.
     # Must be first so the probe flips before any pool is closed.
     set_shutdown_flag()
 
-    # TD-3: Signal the periodic scheduler to stop before cancelling tasks,
+    # Signal the periodic scheduler to stop before cancelling tasks,
     # so it exits its current sleep immediately via asyncio.Event.
     _SCHEDULER_STOP.set()
 
-    # BE-08: ask the CDC worker to stop before cancelling, so it closes its
+    # Ask the CDC worker to stop before cancelling, so it closes its
     # logical-replication connection and fallback worker itself. A bare cancel
     # would leave the replication slot held open by a detached connection.
     cdc_outbox_worker = getattr(app.state, "cdc_outbox_worker", None)

@@ -96,7 +96,7 @@ class RequestIDMiddleware:
 
         scope.setdefault("state", {})["request_id"] = request_id
         ctx_token = request_id_ctx.set(request_id)
-        # BE-CORE-011: Keep observability request_id / trace_id ContextVars in
+        # Keep observability request_id / trace_id ContextVars in
         # sync with the active HTTP request (and OTel span when present) so
         # RFC 7807 error payloads and audit logs never emit null correlation IDs.
         from app.core import observability
@@ -122,7 +122,7 @@ class RequestIDMiddleware:
             observability._trace_id_ctx.reset(obs_trace_token)
             observability._request_id_ctx.reset(obs_req_token)
             request_id_ctx.reset(ctx_token)
-            # LOW-W19: Clear structlog contextvars so that request-scoped
+            # Clear structlog contextvars so that request-scoped
             # bindings (request_id, user_id, etc.) do not leak into the next
             # request that reuses this asyncio task/thread from the pool.
             if clear_contextvars is not None:

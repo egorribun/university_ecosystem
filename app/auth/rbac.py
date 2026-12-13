@@ -1,7 +1,7 @@
 """Role-Based Access Control via SpiceDB (ReBAC).
 
 All permission checks use the async-native grpclib channel so that gRPC I/O
-never blocks the asyncio event loop. (RZ-1: audit 2026-02-26)
+never blocks the asyncio event loop. (audit 2026-02-26)
 
 The PermissionChecker is injected via Dishka (REQUEST scope) and receives
 a pre-opened async grpclib.Channel. This decouples the checker from the
@@ -26,7 +26,7 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# MOD-14-04 (audit 2026-03-18): Circuit breaker for SpiceDB gRPC calls.
+# Circuit breaker for SpiceDB gRPC calls.
 # After failure_threshold=3 consecutive failures, the circuit opens and
 # subsequent calls immediately fall through to the grace-period cache
 # (O(1) dict lookup instead of waiting for gRPC timeouts).
@@ -41,7 +41,7 @@ _spicedb_breaker = CircuitBreaker(
     ),
 )
 
-# PERF-14-02: Permission cache observability — track call/stale ratios
+# Permission cache observability — track call/stale ratios
 # to understand cache effectiveness and tune _GRACE_TTL_SECONDS / _PERMISSION_CACHE_MAX_SIZE.
 _PERM_CACHE_CALLS = Counter(
     "spicedb_permission_calls_total",
@@ -54,16 +54,16 @@ _PERM_CACHE_STALE = Counter(
 
 # Hard per-call deadline for SpiceDB gRPC calls.
 # Without this, a slow (not dead) SpiceDB blocks the event loop indefinitely
-# and bypasses the grace-period cache entirely. (RZ-W13-02)
+# and bypasses the grace-period cache entirely.
 _SPICEDB_CALL_TIMEOUT_SECONDS: float = 2.0
 
 # ---------------------------------------------------------------------------
-# TD-W5-08: Grace-period permission cache.
+# Grace-period permission cache.
 #
 # When SpiceDB becomes temporarily unreachable, returning HTTP 503 for every
 # permission-guarded request causes cascading failures across the application.
 # Two-tier grace-period cache for SpiceDB outages.
-# RZ-W15-05 (audit 2026-03-23 Wave 15): Corrected misleading docstring.
+# Corrected misleading docstring.
 #
 # The cache stores the last-known result for each (user, resource, permission)
 # tuple.  Results are served stale while SpiceDB is unavailable, but for
@@ -90,20 +90,20 @@ _SPICEDB_CALL_TIMEOUT_SECONDS: float = 2.0
 #   3. The alternative (fail-closed on any outage) causes full service
 #      degradation on transient SpiceDB network hiccups.
 #
-# TD-14-04 (audit 2026-03-23): Two-tier TTL policy implemented in check_permission().
+# Two-tier TTL policy implemented in check_permission.
 # ---------------------------------------------------------------------------
 _GRACE_TTL_SECONDS: float = 60.0  # DENY results — safe to serve stale longer
-# PERF-23-01 (audit 2026-03-25 Wave 23): Raised from 30 s to 45 s.
+# Raised from 30 s to 45 s.
 # ALLOW results (the common case) were expiring 2× faster than DENY, causing
 # unnecessary gRPC calls under normal operation. 45 s still provides a tighter
 # window than DENY (security-sensitive direction) while reducing gRPC volume ~33%.
 _PERMISSION_POSITIVE_TTL_SECONDS: float = 45.0  # ALLOW results — fail-closed after 45 s
 
-# RZ-22-05 (Wave 22): Export for operational runbook tooling.
+# Export for operational runbook tooling.
 # Runbooks MUST reference this value, NOT a hardcoded "60 seconds".
 SPICEDB_MAX_TOLERABLE_DOWNTIME_SECONDS: float = _PERMISSION_POSITIVE_TTL_SECONDS
 
-# RZ-W13-02: LRU-bounded to prevent unbounded memory growth.
+# LRU-bounded to prevent unbounded memory growth.
 # At ~200 bytes per entry, 10 000 entries ≈ 2 MB — acceptable overhead.
 _PERMISSION_CACHE_MAX_SIZE: int = 10_000
 
@@ -113,7 +113,7 @@ _PERMISSION_CACHE_MAX_SIZE: int = 10_000
 def _make_fresh_cache() -> OrderedDict[
     tuple[str, str, str, str, str, str], tuple[bool, float]
 ]:
-    """Return a new empty cache. Called once per process after fork (RZ-14-02)."""
+    """Return a new empty cache. Called once per process after fork."""
     return OrderedDict()
 
 
@@ -128,7 +128,7 @@ def _reset_cache_after_fork() -> None:
     Ensures each Gunicorn worker process starts with an empty cache rather than
     inheriting stale parent state from --preload-app. Without this, gevent workers
     that share the parent's address space before COW can mutate the same dict
-    concurrently.  (RZ-14-02: audit 2026-03-18)
+    concurrently. (audit 2026-03-18)
     """
     global _permission_cache
     _permission_cache = _make_fresh_cache()
@@ -261,12 +261,12 @@ class PermissionChecker:
             # Build the async stub from the injected channel.
             client = PermissionsServiceStub(self._channel)
 
-            # MOD-14-04: Circuit breaker guards the gRPC call — after 3 consecutive
+            # Circuit breaker guards the gRPC call — after 3 consecutive
             # failures the circuit opens and subsequent calls bypass the network and
             # fall through to the grace-period cache immediately (O(1) lookup).
             # CircuitBreakerOpenError is caught in the `except Exception` block below.
             async with _spicedb_breaker:
-                # RZ-W13-02: Hard per-call deadline — a *slow* (not dead) SpiceDB
+                # Hard per-call deadline — a *slow* (not dead) SpiceDB
                 # would otherwise block the event loop indefinitely, bypassing the
                 # grace-period cache. asyncio.TimeoutError is caught below and
                 # treated the same as a connectivity failure.
@@ -296,31 +296,31 @@ class PermissionChecker:
                 == CheckPermissionResponse.PERMISSIONSHIP_HAS_PERMISSION
             )
             # Populate grace-period cache on every successful check.
-            # RZ-W13-02: LRU eviction keeps the dict bounded.
+            # LRU eviction keeps the dict bounded.
             _permission_cache[cache_key] = (result, time.monotonic())
             _permission_cache.move_to_end(cache_key)
             if len(_permission_cache) > _PERMISSION_CACHE_MAX_SIZE:
                 _permission_cache.popitem(last=False)
-            _PERM_CACHE_CALLS.inc()  # PERF-14-02: live gRPC call succeeded
+            _PERM_CACHE_CALLS.inc()  # Live gRPC call succeeded
             return result
         except ImportError as exc:
             # grpc/authzed not installed — treat as unavailable rather than silently
             # denying. Callers with SpiceDB enabled should always have grpc.
             raise SpiceDBUnavailableError("grpc is not installed") from exc
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — SpiceDB fallback to grace-period cache (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — SpiceDB fallback to grace-period cache
             logger.error(
                 "SpiceDB async permission check failed",
                 resource_type=resource_type,
                 permission=permission,
                 error_type=type(exc).__name__,
             )
-            # TD-W5-08: Grace-period fallback — serve stale cached result when
+            # Grace-period fallback — serve stale cached result when
             # SpiceDB is temporarily unreachable instead of failing the request.
             cached = _permission_cache.get(cache_key)
             if cached is not None:
                 cached_result, cached_at = cached
                 age = time.monotonic() - cached_at
-                # TD-14-04 (audit 2026-03-23): Two-tier TTL.
+                # Two-tier TTL.
                 # Positive (allow) results must not be served indefinitely —
                 # if the role was revoked and SpiceDB is down, fail-closed.
                 max_ttl = (
@@ -341,7 +341,7 @@ class PermissionChecker:
                         cache_age_seconds=age,
                         allowed=cached_result,
                     )
-                    _PERM_CACHE_STALE.inc()  # PERF-14-02: grace-period stale hit
+                    _PERM_CACHE_STALE.inc()  # Grace-period stale hit
                     return cached_result
             # The error can reach the ASGI server and telemetry outside this logger.
             # Preserve the failure type without exporting resource or RPC details.

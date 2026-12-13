@@ -47,7 +47,7 @@ function ready(selection: Selection) {
   return selection
 }
 
-describe("schedule calendar export selection and serialization — AUD-066", () => {
+describe("schedule calendar export selection and serialization — ", () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })

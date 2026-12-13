@@ -2914,7 +2914,7 @@ describe("useMessengerController — branch top-up", () => {
     })
   })
 
-  describe("AUD-156 — failed edit draft recovery", () => {
+  describe("failed edit draft recovery", () => {
     beforeEach(() => {
       mocks.chatApi.editMessage.mockReset().mockResolvedValue({ status: "ok" })
     })
@@ -3065,7 +3065,7 @@ describe("useMessengerController — branch top-up", () => {
       getMessagePage(queryClient).items.find((message) => message.id === "msg-1")?.content
 
     it.each(["older first", "newer first"])(
-      "AUD-155: preserves independent updates when overlapping edits fail (%s)",
+      ": preserves independent updates when overlapping edits fail (%s)",
       async (failureOrder) => {
         const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
         const second = startNextEdit("second optimistic edit")
@@ -3137,7 +3137,7 @@ describe("useMessengerController — branch top-up", () => {
     )
 
     it.each(["distinct", "ABA"])(
-      "AUD-155: preserves the latest %s edit through same-tick overlap",
+      ": preserves the latest %s edit through same-tick overlap",
       async (variant) => {
         vi.useFakeTimers({ toFake: ["Date"] })
         vi.setSystemTime(new Date("2026-10-27T12:10:00Z"))
@@ -3176,7 +3176,7 @@ describe("useMessengerController — branch top-up", () => {
           }
           expect(persisted.clientState.mutations).toHaveLength(3)
           expect(() => JSON.stringify(persisted)).not.toThrow()
-          const persister = createIDBPersister(`aud155-edit-receipts-${variant}`)
+          const persister = createIDBPersister(`edit-receipts-${variant}`)
           try {
             await persister.persistClient(persisted)
             const restored = await persister.restoreClient()
@@ -3209,7 +3209,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: keeps an identical newer edit visible while an older failure is delayed", async () => {
+    it(": keeps an identical newer edit visible while an older failure is delayed", async () => {
       vi.useFakeTimers({ toFake: ["Date"] })
       vi.setSystemTime(new Date("2026-10-27T12:10:00Z"))
       try {
@@ -3271,7 +3271,7 @@ describe("useMessengerController — branch top-up", () => {
     })
 
     it.each(["edit", "tombstone"])(
-      "AUD-155: does not roll back an authoritative target %s",
+      ": does not roll back an authoritative target %s",
       async (kind) => {
         const { queryClient, failEdit } = await startPendingEdit()
         const page = getMessagePage(queryClient)
@@ -3303,7 +3303,7 @@ describe("useMessengerController — branch top-up", () => {
     )
 
     it.each(["query", "target"])(
-      "AUD-155: does not recreate an absent %s after edit failure",
+      ": does not recreate an absent %s after edit failure",
       async (removed) => {
         const { queryClient, unmount, failEdit } = await startPendingEdit()
         const page = getMessagePage(queryClient)
@@ -3330,7 +3330,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: does not modify a recreated same-key query with identical edit fields", async () => {
+    it(": does not modify a recreated same-key query with identical edit fields", async () => {
       const { queryClient, result, draft, rerender, failEdit } = await startPendingEdit()
       const retiredQuery = queryClient
         .getQueryCache()
@@ -3368,7 +3368,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(queryClient.getQueryData(messageQueryKey)).toEqual(replacement)
     })
 
-    it("AUD-155: keeps a newer successful edit after its mutation cache entry is removed", async () => {
+    it(": keeps a newer successful edit after its mutation cache entry is removed", async () => {
       const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
       const second = startNextEdit("successful later edit")
 
@@ -3406,7 +3406,7 @@ describe("useMessengerController — branch top-up", () => {
     })
 
     it.each(["content", "timestamp"])(
-      "AUD-155: starts a new rollback lineage after an authoritative %s change",
+      ": starts a new rollback lineage after an authoritative %s change",
       async (changedField) => {
         const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
         const pendingPage = getMessagePage(queryClient)
@@ -3446,7 +3446,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: preserves a completed edit as the baseline for a later failed edit", async () => {
+    it(": preserves a completed edit as the baseline for a later failed edit", async () => {
       const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
       const second = startNextEdit("completed second edit")
       await waitFor(() => {
@@ -3484,7 +3484,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(queryClient.getQueryData(messageQueryKey)).toEqual(completedPage)
     })
 
-    it("AUD-155: keeps overlapping edits to different messages independent", async () => {
+    it(": keeps overlapping edits to different messages independent", async () => {
       const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
       const second = startNextEdit("optimistic edit of the other message", "msg-2")
       await waitFor(() => {
@@ -3511,7 +3511,7 @@ describe("useMessengerController — branch top-up", () => {
     })
 
     it.each(["missing", "deleted"])(
-      "AUD-155: does not optimistically edit an initially %s target",
+      ": does not optimistically edit an initially %s target",
       async (state) => {
         const { queryClient, failEdit, startNextEdit } = await startPendingEdit()
         const pendingPage = getMessagePage(queryClient)
@@ -3540,7 +3540,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: does not recreate a query removed while a new edit awaits cancellation", async () => {
+    it(": does not recreate a query removed while a new edit awaits cancellation", async () => {
       const { queryClient, unmount, failEdit, startNextEdit } = await startPendingEdit()
       let release!: () => void
       const cancellationGate = new Promise<void>((resolve) => {
@@ -3574,7 +3574,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     })
 
-    it("AUD-155: does not refill a reset query owned by the same Query object", async () => {
+    it(": does not refill a reset query owned by the same Query object", async () => {
       const { queryClient, unmount, failEdit } = await startPendingEdit()
       const owner = queryClient.getQueryCache().find({ queryKey: messageQueryKey, exact: true })
       act(() => unmount())
@@ -3592,7 +3592,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(queryClient.getQueryData(messageQueryKey)).toBeUndefined()
     })
 
-    it("AUD-155: starts a fresh edit lineage in a replacement Query incarnation", async () => {
+    it(": starts a fresh edit lineage in a replacement Query incarnation", async () => {
       const { queryClient, result, rerender, failEdit, startNextEdit } = await startPendingEdit()
       const oldOwner = queryClient.getQueryCache().find({ queryKey: messageQueryKey, exact: true })
       const pendingPage = getMessagePage(queryClient)

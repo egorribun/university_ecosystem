@@ -27,7 +27,7 @@ export function getPendingCryptoRequestCountForTesting(): number {
 let worker: Worker | null = null
 
 function attachWorkerHandlers(instance: Worker): Worker {
-  // FE-01 (audit 2026-03-08 Wave 5): Drain all pending promises when the worker
+  // Drain all pending promises when the worker
   // crashes (OOM, uncaught exception) so callers receive a rejection rather than
   // hanging forever. Reset `worker = null` so the next call transparently spawns
   // a fresh worker instance instead of failing permanently.
@@ -95,7 +95,7 @@ function getOrCreateWorker(): Worker | null {
 // Eagerly instantiate when running in a Worker-capable browser environment.
 worker = createWorkerInstance()
 
-// FE-01 (audit 2026-03-08 Wave 5): 30-second timeout on every worker message.
+// 30-second timeout on every worker message.
 // Scrypt with N=16384 takes ~5-20 s depending on hardware; 30 s provides
 // headroom while still bounding worst-case hangs. Timeout clears on resolution.
 const CRYPTO_WORKER_TIMEOUT_MS = 30_000

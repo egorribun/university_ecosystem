@@ -56,7 +56,7 @@ import {
 } from "@/stores/authIdentity"
 
 const PROFILE_CACHE_BASE_KEY = "ecosystem.profile.cache"
-// TD-14-07 (2026-03-18): Bumped from v7 → v8 to force-evict any previously
+// (2026-03-18): Bumped from v7 → v8 to force-evict any previously
 // cached entries that contained PII fields (email, role, profile_detail,
 // education_path). On first load after upgrade, migrateProfileCache() will
 // remove the v7 entry so no sensitive data remains in localStorage.
@@ -67,7 +67,7 @@ const getLegacyProfileCacheKeys = (): readonly string[] => [
   "ecosystem.profile.cache.v1",
   "ecosystem.profile.cache.v4",
   "ecosystem.profile.cache.v5",
-  "ecosystem.profile.cache.v7", // TD-14-07: v7 may contain PII (email, role) — evict on upgrade
+  "ecosystem.profile.cache.v7", //: v7 may contain PII (email, role) — evict on upgrade
 ]
 const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000
 const PROFILE_BROADCAST_CHANNEL = "ecosystem.profile.sync"
@@ -143,9 +143,9 @@ export const shouldSkipAutoFetch = ({
 export const resolveAuthLoading = (initializing: boolean, authOperation: boolean): boolean =>
   initializing || authOperation
 
-// TD-14-07: Only non-PII fields may be stored here.
+// Only non-PII fields may be stored here.
 // NEVER add: email, phone, role, permissions, address, pending_email.
-// Fields email and role were removed in TD-14-07 (2026-03-18).
+// Fields email and role were removed (2026-03-18).
 // profile_detail and education_path omitted — they contain contact/academic PII
 // (telegram, department, institute, program, track).
 // See: OWASP WSTG-SESS-09 — sensitive data in localStorage.
@@ -304,7 +304,7 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
 
   return {
     id: snapshot.id,
-    // TD-14-07: email and role are not cached; provide safe defaults for optimistic render.
+    // Email and role are not cached; provide safe defaults for optimistic render.
     // The authoritative values arrive from the /users/me API response shortly after mount.
     email: "",
     full_name: snapshot.full_name ?? null,
@@ -313,7 +313,7 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
     avatar_url: snapshot.avatar_url ?? null,
     cover_url: snapshot.cover_url ?? null,
     spotify_connected: snapshot.spotify_connected ?? false,
-    // TD-14-07: profile_detail and education_path are not cached (contain PII).
+    // Profile_detail and education_path are not cached (contain PII).
     profile_detail: undefined,
     education_path: undefined,
     preferences: snapshot.preferences ?? null,
@@ -710,7 +710,7 @@ export const persistUserToCacheAsync = async (
   if (!storage) return
   try {
     if (value != null && signingKey) {
-      // TD-14-07: Allowlist filter — only non-PII fields are persisted to localStorage.
+      // Allowlist filter — only non-PII fields are persisted to localStorage.
       // NEVER add: email, role, phone, address, permissions, profile_detail, education_path.
       // See: OWASP WSTG-SESS-09 — sensitive data in localStorage.
       const snapshot: CachedUserSnapshot = {
@@ -830,7 +830,7 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
  * authoritative ``handleUnauthorized`` + ``setUser`` actions.
  *
  * Lifecycle on mount:
- *  1. Synchronous bootstrap from ``localStorage`` —
+ *  1. Synchronous bootstrap from ``localStorage``
  *     ``verifySignatureSync`` (HMAC-SHA256 via @noble/hashes,
  *     constant-time compare) on the ``CachedProfileEnvelope``. If
  *     the v3 plaintext shape is present, it short-circuits to a
@@ -882,7 +882,7 @@ export type SsrAuthHint = {
   user: { role: string } | null
 }
 
-// Wave 128 SW1 — runtime UserRole validation for ssrAuthHint.user.role
+// Runtime UserRole validation for ssrAuthHint.user.role
 // (typed as `string` per SsrAuthState shape). Invalid roles fall back to
 // "student" — same defensive pattern as ssrAuth.ts validateJwt.
 const coerceUserRole = (role: string): UserRole => {
@@ -897,9 +897,9 @@ const coerceUserRole = (role: string): UserRole => {
 }
 
 export const buildSsrStubUser = (role: string): User => ({
-  // Wave 128 SW1 — role-only stub for server-side render. Full user
+  // Role-only stub for server-side render. Full user
   // (name/avatar/email) hydrates from /users/me query cache after
-  // SW3 loader.ensureQueryData populates it. Empty fields are safe
+  // Loader.ensureQueryData populates it. Empty fields are safe
   // defaults: Navbar renders with placeholder, Profile menu shows
   // role-based options. No PII surfaces in SSR HTML.
   id: SSR_STUB_USER_ID,
@@ -952,7 +952,7 @@ export const buildLhciMockUser = (): User => ({
 })
 
 /**
- * Wave 128 SW1 — pure helper for SSR initial userState resolution.
+ * Pure helper for SSR initial userState resolution.
  * Returns the SSR stub User if the hint indicates an authenticated
  * server-side render; otherwise null. Extracted from useProfileSync's
  * useState initFn to enable direct unit testing without window-mocking
@@ -966,7 +966,7 @@ export const resolveSsrInitialUserState = (hint: SsrAuthHint | undefined): UserS
 }
 
 /**
- * Wave 128 SW1 — pure helper for SSR initial `initializing` flag.
+ * Pure helper for SSR initial `initializing` flag.
  * Returns false when SSR hint resolved an authenticated user (init
  * complete); true otherwise (client-side init useEffect will resolve).
  */
@@ -1154,12 +1154,12 @@ export const useProfileSync = (
     })
   })
   const [authOperation, setAuthOperation] = useState(false)
-  // Wave 135 SW1 — `activeRequestRef` (AbortController for the /users/me
+  // `activeRequestRef` (AbortController for the /users/me
   // fetch) was removed alongside the controller pattern in the auto-fetch
   // effect. Cancellation is now handled exclusively via
-  // `queryClient.cancelQueries({ queryKey: currentUserQueryKey })` —
-  // introduced in W134 SW1 alongside the controller, now the sole path.
-  // Closes W134 §Honesty #3.
+  // `queryClient.cancelQueries({ queryKey: currentUserQueryKey })`
+  // introduced alongside the controller, now the sole path.
+  // .
   // Keep a synchronous attempted marker as the first duplicate guard. React
   // effects may be re-entered before their loading-state ref is committed
   // (for example when a callback dependency changes during cache restore), so
@@ -1302,7 +1302,7 @@ export const useProfileSync = (
       // cross-tab listeners can enqueue their non-persisting logout updates.
       if (persist) clearProfileCacheStorage("unauthorized")
       profileRequestRevisionRef.current += 1
-      // Wave 135 SW1 — replace AbortController.abort() with
+      // Replace AbortController.abort() with
       // queryClient.cancelQueries. Was: `controller?.abort()` cancelling
       // the activeRequestRef-tracked controller. Now: the bridged
       // fetchQuery's internal signal receives the cancellation via
@@ -1333,7 +1333,7 @@ export const useProfileSync = (
       unconfirmed = false,
       signedOut = false,
     }: HandleUnauthorizedOptions = {}) => {
-      // RED-02 (audit Wave 11): clearCachesOnLogout atomically increments the
+      // clearCachesOnLogout atomically increments the
       // session epoch AND clears both response/etag caches.  The epoch increment
       // races any in-flight async HMAC computations from the outgoing session,
       // ensuring they discard their results and cannot pollute the next session.
@@ -1404,7 +1404,7 @@ export const useProfileSync = (
   useEffect(() => {
     // The LHCI identity is synthetic and must not be cleared by the normal
     // cross-tab cache synchronizer.  No browser cache is created for this
-    // audit user, so running syncFromCache here would race the auth bootstrap
+    // User, so running syncFromCache here would race the auth bootstrap
     // and replace the immediately-renderable user with null.
     if (import.meta.env.VITE_LHCI === "true") return
     if (!isProfileSyncBrowserRuntime()) return
@@ -1664,7 +1664,7 @@ export const useProfileSync = (
   }, [bootstrapQueryScope, committedUserState, profileSyncState, queryClient, sessionSigningKeyRef])
 
   useEffect(() => {
-    // Wave 116 SW3 — LHCI auth mock. scripts/run-lhci.mjs builds with
+    // LHCI auth mock. scripts/run-lhci.mjs builds with
     // VITE_LHCI=true and needs authenticated routes (/dashboard, /news,
     // /events, /schedule, /activity, /map) to render their real content
     // for Lighthouse a11y/perf scoring. Skip the /users/me API call and
@@ -1677,7 +1677,7 @@ export const useProfileSync = (
       return
     }
 
-    // RZ-31-03: Safari private browsing throws SecurityError on localStorage access.
+    // Safari private browsing throws SecurityError on localStorage access.
     // Every other localStorage call in this file is wrapped — this was a missed spot.
     const hasCache = readProfileCachePresence()
     // The attempted marker is deliberately checked before the cold-start
@@ -1710,13 +1710,13 @@ export const useProfileSync = (
     autoFetchAttemptedRef.current = true
     const activity = startProfileBootstrap(queryClient)
     profileBootstrapActivityRef.current = activity
-    // Wave 135 SW1 — queryClient.cancelQueries is the sole cancellation
+    // QueryClient.cancelQueries is the sole cancellation
     // mechanism: it fires the internal AbortSignal attached to the queryFn,
     // which the factory's queryFn → fetchCurrentUser → axios respects via the
     // standard `signal` config. Keep it after the duplicate guard so an
     // effect re-entry cannot cancel the request it is intentionally skipping;
-    // explicit logout still cancels through clearProfile(). Closes W134
-    // §Honesty #3.
+    // explicit logout still cancels through clearProfile.
+    // .
     queryClient.cancelQueries({ queryKey: currentUserQueryKey, exact: true }).catch(() => undefined)
     queryClient
       .cancelQueries({
@@ -1811,7 +1811,7 @@ export const useProfileSync = (
         try {
           acquiredKey = await ensureSessionSigningKey()
         } catch (_error) {
-          // Wave 135 SW1 — drop `!controller.signal.aborted` guard (the
+          // Drop `!controller.signal.aborted` guard (the
           // controller was retired). ensureSessionSigningKey is its own
           // request not bound to the bridged fetchQuery's signal, so a
           // cancellation upstream doesn't propagate here anyway.
@@ -1840,10 +1840,10 @@ export const useProfileSync = (
           setUser(profile as User)
         }
       } catch (error) {
-        // Wave 135 SW1 — replace `controller.signal.aborted` check with
+        // Replace `controller.signal.aborted` check with
         // axios's `isCancel`. queryClient.cancelQueries triggers the
         // internal signal → axios CanceledError (code "ERR_CANCELED") →
-        // isCancel returns true. Silent skip preserves the pre-W135
+        // isCancel returns true. Silent skip preserves the previous
         // behaviour where a cancelled fetch did not log "Failed to fetch
         // current user" noise on logout / auto-fetch effect re-runs.
         if (isCancel(error) || isCancelledError(error) || !ownsProfile()) return null
@@ -1859,7 +1859,7 @@ export const useProfileSync = (
           traceId: apiError.traceId,
         })
       } finally {
-        // Wave 135 SW1 — controller-tracked finally collapsed to
+        // Controller-tracked finally collapsed to
         // unconditional setInitializing(false). React's batching makes
         // back-to-back calls idempotent; if a cancellation fired upstream
         // the loading flag was already going to be reset by the next
@@ -1878,7 +1878,7 @@ export const useProfileSync = (
     })()
     // Drop this provider's lease on unmount, including a paused offline fetch.
     return () => activity.suspend()
-    // Wave 134 SW1 — `queryClient` added to deps because the bridged
+    // `queryClient` added to deps because the bridged
     // auto-fetch now calls queryClient.cancelQueries + queryClient.fetchQuery.
     // The reference is stable via useQueryClient (Provider-level memoised),
     // so adding it does not re-fire the effect on every render.

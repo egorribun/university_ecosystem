@@ -155,7 +155,7 @@ export const NewsList = ({
         />
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-        {/* Wave 117 SW4 — mirrors Events PERF-77-01 pattern: plain <div>
+        {/* Mirrors Events pattern: plain <div>
             wrappers with css-stagger-item + --stagger-index CSS custom
             property (@starting-style-driven entrance) instead of
             AnimatePresence + motion.div per card. Phase 0 chrome-devtools
@@ -166,7 +166,7 @@ export const NewsList = ({
             lost (minor UX regression — Events already shipped this with
             zero complaints). Bookmark toggle lives in NewsCardContent,
             unaffected by list-level wrapper change. `priority` prop
-            threading to first-card SmartImage (Wave 113 PERF-113-01) is
+            threading to first-card SmartImage is
             preserved — plain <div> doesn't interfere with child props. */}
         {newsList.map((news, index) => (
           <div

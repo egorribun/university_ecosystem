@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// W156 SW4 Tier 2 — set git's core.hooksPath to repo-root .husky directory.
+// set git's core.hooksPath to repo-root .husky directory.
 //
 // Replaces the broken `husky ../.husky` invocation in package.json's `prepare`
 // script (husky v9+ safety check rejects parent-directory paths, returning
 // `.. not allowed` and exiting nonzero — silently disabled all pre-commit
-// hooks pre-W156, contributing to anti-pattern #15 prettier-drift recurrence
-// across W149+W150+W153+W154+W155).
+// hooks.
 //
 // This script computes the absolute path to `<repo>/.husky/` (from this
 // file's location at `frontend/scripts/setup-husky.cjs`) and runs

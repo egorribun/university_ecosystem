@@ -104,7 +104,7 @@ async def backfill_own_uuids(session: AsyncSession) -> None:
     for model, ts_field in TABLES_OWN_ID:
         logger.info(
             "Backfilling own UUIDs for %s...", model.__tablename__
-        )  # LOW-W19: lazy logging
+        )  # Lazy logging
 
         count = 0
         total_processed = 0
@@ -139,7 +139,7 @@ async def backfill_own_uuids(session: AsyncSession) -> None:
 
         logger.info(
             "  Processed %s records for %s", total_processed, model.__tablename__
-        )  # LOW-W19: lazy logging
+        )  # Lazy logging
 
 
 async def backfill_foreign_uuids(
@@ -149,7 +149,7 @@ async def backfill_foreign_uuids(
     for model, legacy_col, shadow_col in TABLES_USER_FK:
         logger.info(
             "Backfilling FKs for %s.%s...", model.__tablename__, shadow_col
-        )  # LOW-W19: lazy logging
+        )  # Lazy logging
 
         total_processed = 0
         skipped = 0
@@ -186,7 +186,7 @@ async def backfill_foreign_uuids(
 
             await session.commit()
         await session.commit()
-        logger.info(  # LOW-W19: lazy logging
+        logger.info(  # Lazy logging
             "  Linked %s records (%s skipped) for %s",
             total_processed,
             skipped,
@@ -210,8 +210,10 @@ async def main() -> int:
             await backfill_foreign_uuids(session, user_map)
 
             logger.info("Backfill complete!")
-        except Exception as e:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback then log (reviewed TD-27-04)
-            logger.error("Backfill failed: %s", e)  # LOW-W19: lazy logging
+        except (
+            Exception
+        ) as e:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback then log
+            logger.error("Backfill failed: %s", e)  # Lazy logging
             await session.rollback()
             return 1
     return 0

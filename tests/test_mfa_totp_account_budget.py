@@ -332,7 +332,7 @@ async def test_purge_expired_challenges_uses_current_time_when_omitted(
 async def test_totp_budget_hourly_cap_stops_guessing_across_refilled_windows(
     monkeypatch,
 ):
-    """AUD-176: a short window that refills each cycle must not allow endless guessing."""
+    """A short window that refills each cycle must not allow endless guessing."""
     from types import SimpleNamespace
 
     from fastapi import HTTPException
@@ -374,7 +374,7 @@ async def test_totp_budget_hourly_cap_stops_guessing_across_refilled_windows(
 
 @pytest.mark.asyncio
 async def test_totp_hourly_budget_zero_leaves_only_the_short_window(monkeypatch):
-    """AUD-176 neighbour: a zero hourly limit disables only the hourly cap."""
+    """Neighbour: a zero hourly limit disables only the hourly cap."""
     from fastapi import HTTPException
 
     from app.auth.mfa.challenge import _enforce_totp_attempt_budget

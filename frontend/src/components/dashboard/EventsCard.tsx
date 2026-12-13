@@ -67,8 +67,8 @@ const EventsCardContent = memo(function EventsCardContent({
   const timeZone = useCampusTimezone()
   const clock = useMinuteClock()
   const campusToday = getCampusDateKey(new Date(clock), timeZone)
-  // Wave 189 SW3 — migrated from framer-motion's `useReducedMotion()` (jsdom-
-  // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
+  // Migrated from framer-motion's `useReducedMotion()` (jsdom-
+  // incompat Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [eventsScope, setEventsScope] = useState<"today" | "week">("today")

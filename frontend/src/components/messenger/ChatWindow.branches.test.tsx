@@ -26,11 +26,11 @@ vi.mock("@/hooks/useMediaQuery", () => ({
  * branches of the normal-bubble render path:
  *  - reply affordance (onStartReply) on ALL bubbles
  *  - forward affordance (onForward) on ALL bubbles
- *  - "Forwarded from X" chip (W211)
- *  - reply/quote chip — "You" vs sender name + deleted-original placeholder (W207)
- *  - attachments — image (with/without sanitizable url) + file types (W205)
- *  - jump-to-bottom FAB + scroll handler (W208 SW4)
- *  - reactions picker outside-click / Escape close (W206)
+ *  - "Forwarded from X" chip
+ *  - reply/quote chip — "You" vs sender name + deleted-original placeholder
+ *  - attachments — image (with/without sanitizable url) + file types
+ *  - jump-to-bottom FAB + scroll handler
+ *  - reactions picker outside-click / Escape close
  *
  * Mocks mirror ChatWindow.test.tsx exactly so the i18n key echoes line up.
  */
@@ -185,7 +185,7 @@ describe("ChatWindow — reply / forward affordances (all bubbles)", () => {
   })
 })
 
-describe("ChatWindow — forwarded-from chip (W211)", () => {
+describe("ChatWindow — forwarded-from chip", () => {
   it("renders the 'Forwarded from {name}' chip when forwardedFromName is set", () => {
     render(
       <ChatWindow
@@ -202,7 +202,7 @@ describe("ChatWindow — forwarded-from chip (W211)", () => {
   })
 })
 
-describe("ChatWindow — reply/quote chip (W207)", () => {
+describe("ChatWindow — reply/quote chip", () => {
   it("renders the quoted preview with sender name + snippet for a non-mine quote", () => {
     render(
       <ChatWindow
@@ -282,7 +282,7 @@ describe("ChatWindow — reply/quote chip (W207)", () => {
   })
 })
 
-describe("ChatWindow — attachments (W205)", () => {
+describe("ChatWindow — attachments", () => {
   it("renders an image attachment (sanitizable url) as an <img>", () => {
     render(
       <ChatWindow
@@ -420,7 +420,7 @@ describe("ChatWindow — attachments (W205)", () => {
   })
 })
 
-describe("ChatWindow — jump-to-bottom FAB (W208 SW4)", () => {
+describe("ChatWindow — jump-to-bottom FAB", () => {
   it("shows the FAB after scrolling up past the threshold, hides it after scrolling back", () => {
     const { container } = render(
       <ChatWindow messages={[makeMessage({ id: "j1", text: "msg" })]} />,
@@ -518,7 +518,7 @@ describe("ChatWindow — jump-to-bottom FAB (W208 SW4)", () => {
   })
 })
 
-describe("ChatWindow — reactions picker outside-click / Escape close (W206)", () => {
+describe("ChatWindow — reactions picker outside-click / Escape close", () => {
   it("attaches listeners only while open and removes the exact handlers", () => {
     const addSpy = vi.spyOn(document, "addEventListener")
     const removeSpy = vi.spyOn(document, "removeEventListener")

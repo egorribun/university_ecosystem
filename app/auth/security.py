@@ -23,7 +23,7 @@ from app.core.config.database import _cgroup_aware_cpu_count
 from app.core.localization import translate
 from app.core.logging import get_logger
 
-# PERF-02 (audit 2026-03-04): Reduced from 65536 KiB (64 MiB) to 32768 KiB (32 MiB).
+# Reduced from 65536 KiB (64 MiB) to 32768 KiB (32 MiB).
 # 4 workers × 32 MiB = 128 MB peak at login burst (was 256 MB).
 # OWASP ASVS §2.4.4 requires ≥ 19 MiB — 32 MiB is a comfortable safe margin.
 ARGON2_MEMORY_COST_KIB = 32768
@@ -36,10 +36,9 @@ _logger = get_logger(__name__)
 # Executor for CPU-bound auth operations (Argon2 hashing).
 # Argon2 at ARGON2_MEMORY_COST_KIB=32768 uses 32 MB per concurrent hash call;
 # peak memory at login burst: _AUTH_EXECUTOR_WORKERS × 32 MB.
-# (TD-W8-03: corrected from 65536/64 MB — reduced in PERF-02, audit 2026-03-04.)
 # Bounding pool size to cpu_count prevents memory exhaustion under login bursts.
 # Python's default (cpu_count + 4) is designed for I/O-bound work — not suitable here.
-# PERF-2: os.cpu_count() returns HOST core count inside containers.  The shared
+# Os.cpu_count returns HOST core count inside containers.  The shared
 # cgroup-aware helper honours cgroups v2/v1 quotas before affinity so a 2-CPU
 # container on a 32-core host cannot spin up 32 Argon2 workers.
 def _container_cpu_count() -> int:
@@ -67,7 +66,7 @@ _auth_executor = _new_auth_executor()
 _ARGON2_CONCURRENCY_LIMIT: int = max(1, _AUTH_EXECUTOR_WORKERS - 1)
 
 
-# RZ-NEW-002 (audit 2026-03-19): Replace threading.Lock double-checked locking with
+# Replace threading.Lock double-checked locking with
 # a per-event-loop lru_cache pattern that is safe for Python 3.13 free-threading.
 # threading.Lock was relying on CPython GIL-atomicity of None assignment — an implicit
 # assumption that BREAKS with free-threaded Python (PEP 703, --disable-gil builds).
@@ -182,11 +181,11 @@ def _calculate_lookup_hash(input_data: str) -> str:
     )
 
 
-# RZ-002 (audit 2026-03-10): asyncio.Lock is NOT fork-safe.
+# Asyncio.Lock is NOT fork-safe.
 # Same issue as _argon2_semaphore above: the Lock must be created AFTER the
 # worker process forks and its event loop is running. Lazy init on first use
 # is the correct pattern — each worker creates its own Lock independently.
-# LOW-W19: _hibp_client_lock (dead module-level variable) removed; the lock
+# _hibp_client_lock (dead module-level variable) removed; the lock
 # is now created lazily via _get_hibp_client_lock() / _get_hibp_lock_for_loop().
 _hibp_client: httpx.AsyncClient | None = None
 
@@ -194,7 +193,7 @@ _hibp_client: httpx.AsyncClient | None = None
 def _get_hibp_client_lock() -> asyncio.Lock:
     """Return (or lazily create) a per-worker asyncio.Lock for HIBP client init.
 
-    RZ-NEW-002 (audit 2026-03-19): Uses lru_cache keyed on event loop id
+    Uses lru_cache keyed on event loop id
     to avoid threading.Lock dependency (free-threading Python 3.13 safe).
     A forked child can reuse a parent loop's id, so the at-fork reset clears
     this cache.
@@ -257,7 +256,7 @@ async def validate_password_hibp(password: str, *, locale: str | None = None) ->
     suffix = sha1[5:]
     url = f"{settings.password_hibp_api_url.rstrip('/')}/{prefix}"
 
-    # RZ-2: fail_open mode allows password operations to succeed when HIBP is
+    # fail_open mode allows password operations to succeed when HIBP is
     # unreachable. Default is fail-closed (False) for maximum security; set
     # PASSWORD_HIBP_FAIL_OPEN=true in environments with strict availability SLAs.
     fail_open: bool = getattr(settings, "password_hibp_fail_open", False)
@@ -319,7 +318,7 @@ async def validate_password_hibp(password: str, *, locale: str | None = None) ->
 def _validate_password_policy(password: str, *, locale: str | None = None) -> None:
     """Synchronous password policy checker (CPU-bound).
 
-    PERF-W5-02 (audit 2026-03-14): This function uses zxcvbn (O(n²) complexity).
+    This function uses zxcvbn (O(n²) complexity).
     It MUST remain synchronous. In async contexts, call it via get_password_hash()
     which offloads execution to a thread pool executor. Calling it directly
     from the main event loop will block processing.
@@ -383,7 +382,7 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
 
     min_score = settings.password_zxcvbn_min_score
     if min_score > 0:
-        # PERF-W8-02: Truncate to 72 chars before calling zxcvbn (library limit).
+        # Truncate to 72 chars before calling zxcvbn (library limit).
         # Do NOT shortcut to score=4 for long passwords — "a"*73 would be scored as
         # maximum strength despite being trivially weak. Truncating is safe: zxcvbn
         # is pattern-sensitive on the prefix, so a 73-char repeated string still
@@ -411,8 +410,8 @@ def verify_password_sync(plain_password: str, hashed_password: str) -> bool:
             return True
         except VerifyMismatchError:
             return False
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — unknown argon2 error returns False (reviewed TD-27-04)
-            # TD-W8-01: Hash format is invalid or argon2 raised an unexpected error.
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — unknown argon2 error returns False
+            # Hash format is invalid or argon2 raised an unexpected error.
             # Do NOT fall back to bcrypt — a malformed $argon2id$ hash is not a
             # bcrypt
             # hash, and bcrypt silently ignores unrecognised prefixes, meaning a
@@ -570,13 +569,13 @@ def _mint_pure_jwt(
 
 
 _public_key_cache: dict[str, str] = {}
-_public_key_cache_lock = threading.Lock()  # RZ-22-05 (Wave 22): reviewed — safe under CPython 3.13+ free-threading; CoW pattern (lines 547-580) ensures readers never see partial state
+_public_key_cache_lock = threading.Lock()  # Reviewed — safe under CPython 3.13+ free-threading; CoW pattern (lines 547-580) ensures readers never see partial state
 
 
 def _get_cached_public_key_pem(kid: str, private_key_pem: str) -> str:
     """Derive and cache the RSA public key PEM from a private key PEM.
 
-    MOD-004: Adopts Copy-on-Write (CoW) to ensure GIL-free thread safety
+    Adopts Copy-on-Write (CoW) to ensure GIL-free thread safety
     for fast-path reads in Python 3.13. Dictionary instances are never mutated
     in-place; instead, the global reference is swapped.
     """
@@ -613,7 +612,7 @@ def _get_cached_public_key_pem(kid: str, private_key_pem: str) -> str:
             .decode()
         )
         _public_key_cache = new_cache
-        # LOW-W19: return from new_cache (still in scope) instead of
+        # Return from new_cache (still in scope) instead of
         # _public_key_cache to avoid a TOCTOU race where another thread
         # could swap _public_key_cache between the assignment above and
         # the return statement outside the lock.
@@ -657,7 +656,7 @@ def decode_token(token: str) -> dict[str, Any] | None:
             return None
         candidates = [kid_secret]
     else:
-        # RZ-10 (audit 2026-03-04) fix:
+        # Fix:
         # Tokens without `kid` are immediately rejected.
         # This closes the O(N) timing side-channel attack vector.
         _logger.warning("JWT rejected", reason="missing kid header")
@@ -665,7 +664,7 @@ def decode_token(token: str) -> dict[str, Any] | None:
 
     for secret in candidates:
         try:
-            # RZ-3: Strict algorithm check (audit 2026-02-24)
+            # Strict algorithm check (audit 2026-02-24)
             # If RS256 is used, the secret should be the public key (PEM).
             # If the secret is a private key, jwt.decode usually handles it by extraction.
             # But we can be explicit if we find it's a PEM block.
@@ -673,14 +672,14 @@ def decode_token(token: str) -> dict[str, Any] | None:
             if settings.algorithm == "RS256" and secret.startswith("-----BEGIN"):
                 if "PRIVATE KEY" in secret:
                     try:
-                        # RZ-5: Cache RSA public key extraction with lru_cache.
+                        # Cache RSA public key extraction with lru_cache.
                         # load_pem_private_key + public_bytes is a full RSA operation:
                         # O(key_size). Without caching this runs on EVERY JWT request,
                         # Creating a significant CPU spike at scale. lru_cache keyed on
                         # the kid/PEM string auto-invalidates on key rotation.
-                        # PERF-NEW-003: Now cached via tied kid+secret.
+                        # Now cached via tied kid+secret.
                         verification_key = _get_cached_public_key_pem(kid, secret)
-                    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — PEM parse error skips key candidate (reviewed TD-27-04)
+                    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — PEM parse error skips key candidate
                         _logger.error(
                             "Failed to extract public key from PEM for RS256 verification: %s",
                             exc,
@@ -694,15 +693,15 @@ def decode_token(token: str) -> dict[str, Any] | None:
                 verification_key,
                 algorithms=[settings.algorithm],
                 options={
-                    # RZ-NEW-003 (audit 2026-03-19): Added "aud" to required claims.
+                    # Added "aud" to required claims.
                     # Previously only exp/iat/sub/jti were required; a token without
                     # an aud claim would be accepted even when audience validation is
                     # configured. Now any token missing aud is explicitly rejected.
-                    # AUD-354: Require the configured issuer claim as well.
+                    # Require the configured issuer claim as well.
                     "require": ["exp", "iat", "sub", "jti", "aud", "iss"],
                 },
                 # Direct access to settings field — never use getattr fallback.
-                # (RZ-NEW-003: getattr fallback hides misconfiguration at startup.)
+                #  (getattr fallback hides misconfiguration at startup.)
                 audience=settings.jwt_audience,
                 issuer=settings.jwt_issuer,
             )

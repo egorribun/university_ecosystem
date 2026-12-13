@@ -1,10 +1,10 @@
 import type { SsrAuthState } from "@/ssrAuth"
 
 /**
- * @fileoverview Wave 128 SW1 — Strategy A bridge for AuthProvider.
+ * @fileoverview — Strategy A bridge for AuthProvider.
  *
  * Reads the per-request SSR auth state injected by `src/server.ts` via
- * `globalThis.__ssrAuthGetter__` (W126 SW4 pattern). The server also emits a
+ * `globalThis.__ssrAuthGetter__` (pattern). The server also emits a
  * role-only marker on `#root`; reading that marker on the browser keeps the
  * first client render aligned with the authenticated SSR tree until the
  * authoritative `/users/me` request resolves. No token or PII is serialized.

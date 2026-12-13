@@ -6,12 +6,12 @@ Tests target the canonical production
 ``security_cookie_samesite_override`` field and the migrated
 ``cookie_samesite`` property.
 
-Pre-W131 behavior: dev returned ``"lax"``, prod returned ``"strict"``.
+ behavior: dev returned ``"lax"``, prod returned ``"strict"``.
 Strict blocked the access_token_v2 / csrf_token cookies on cross-site GET
 (direct link clicks from search engines, email, social media) — defeating
 SSR auth-at-edge for the very flow that benefits most from it.
 
-Post-W131: both default to ``"lax"``. ``SECURITY_COOKIE_SAMESITE_OVERRIDE``
+: both default to ``"lax"``. ``SECURITY_COOKIE_SAMESITE_OVERRIDE``
 env var provides an emergency rollback knob ("strict" / "lax" / "none";
 "" or unset = use default).
 
@@ -31,13 +31,13 @@ from app.core.config.security import SecuritySettings
 
 class TestCookieSameSiteMigration:
     def test_default_is_lax(self):
-        """Default cookie_samesite resolves to 'lax' (was 'strict' for prod pre-W131)."""
+        """Default cookie_samesite resolves to 'lax' (was 'strict' for prod)."""
         settings = SecuritySettings()
         assert settings.cookie_samesite == "lax"
         assert settings.security_cookie_samesite_override == ""
 
     def test_override_strict_restores_pre_w131_prod(self, monkeypatch):
-        """SECURITY_COOKIE_SAMESITE_OVERRIDE=strict restores pre-W131 prod behavior."""
+        """SECURITY_COOKIE_SAMESITE_OVERRIDE=strict restores prod behavior."""
         monkeypatch.setenv("SECURITY_COOKIE_SAMESITE_OVERRIDE", "strict")
         settings = SecuritySettings()
         assert settings.security_cookie_samesite_override == "strict"
@@ -69,7 +69,7 @@ class TestCookieSameSiteMigration:
         assert settings.cookie_samesite == "strict"
 
     def test_override_invalid_value_raises(self, monkeypatch):
-        """Invalid override raises ValidationError at config-load time (RZ-131-01)."""
+        """Invalid override raises ValidationError at config-load time."""
         monkeypatch.setenv("SECURITY_COOKIE_SAMESITE_OVERRIDE", "looose")
         with pytest.raises(ValidationError) as exc:
             SecuritySettings()

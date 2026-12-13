@@ -30,7 +30,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	// MOD-02 (audit Wave 10): semconv v1.27.0 adds messaging.* attributes for
+	// semconv v1.27.0 adds messaging.* attributes for
 	// NATS subjects, enabling correlation in Jaeger/Grafana Tempo.
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
 )
@@ -56,7 +56,7 @@ type Message struct {
 	audienceUserIDs map[string]struct{}
 	audiencePresent bool
 	// marshaledData caches the wire JSON produced by sequencedChatUndeliverableReason
-	// so broadcastMessage does not marshal the same sequenced frame twice (PERF-004).
+	// so broadcastMessage does not marshal the same sequenced frame twice.
 	marshaledData []byte
 	*MessageReplayMetadata
 }
@@ -223,7 +223,7 @@ func (m *Message) replayStream() string {
 	return m.Stream
 }
 
-// LOCK HIERARCHY — RZ-22-04 (Wave 22 audit)
+// LOCK HIERARCHY
 //
 // Acquire locks in this exact order to prevent deadlock:
 //   1. Hub.mu    (sync.RWMutex) — guards Clients and Rooms maps
@@ -261,7 +261,7 @@ type Hub struct {
 	jwksRefreshCancels map[uint64]context.CancelFunc
 	// maxClients caps the number of concurrently connected WebSocket clients.
 	maxClients int
-	// broadcastWorkers is the size of the broadcast goroutine pool (PERF-W14-02).
+	// broadcastWorkers is the size of the broadcast goroutine pool.
 	broadcastWorkers int
 	// roomMembershipLocks guard authorization epochs and room-write admission.
 	// Their mutexes are released before backend calls and socket I/O; retained
@@ -283,12 +283,12 @@ type Hub struct {
 	internalSecret string
 	// msgLimiters is a per-client token-bucket map that limits NATS publish rate.
 	msgLimiters sync.Map // map[clientID string]*rate.Limiter
-	// RZ-W18-01 (audit 2026-03-23 Wave 18): per-client message rate limit fields.
+	// per-client message rate limit fields.
 	// Previously accessed via c.Hub.Config which did not exist on the Hub struct.
 	clientMsgRateLimit float64
 	clientMsgRateBurst int
 	// ctx is the lifecycle context for the Hub, cancelled when Run() exits.
-	// Used by ReadPump/WritePump goroutines to detect hub shutdown (RZ-24-02).
+	// Used by ReadPump/WritePump goroutines to detect hub shutdown.
 	ctx              context.Context
 	ctxCancel        context.CancelFunc
 	runStarted       bool
@@ -309,9 +309,9 @@ type Hub struct {
 	// still route a revocation event.
 	sessionRevocationWG         sync.WaitGroup
 	sessionRevocationGeneration uint64
-	// admissionWatchCancel and admissionWatchWG track AUD-478 watcher goroutines
+	// admissionWatchCancel and admissionWatchWG track watcher goroutines
 	// (revocation catch-up and auth-cache admission) so Hub.Stop joins them
-	// before draining NATS subscriptions or closing Redis/NATS clients (GO-005).
+	// before draining NATS subscriptions or closing Redis/NATS clients.
 	admissionWatchCancel context.CancelFunc
 	admissionWatchWG     sync.WaitGroup
 	// sessionRevocationSubscribeTimeout bounds security-listener bootstrap.
@@ -326,7 +326,7 @@ type Hub struct {
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
 	// redisClient owns ephemeral upgrade tickets and L2 authorization cache data.
-	// RZ-W14-01 (audit 2026-03-23 Wave 14): tickets replace JWT-in-Sec-WebSocket-Protocol.
+	// tickets replace JWT-in-Sec-WebSocket-Protocol.
 	redisClient *goredis.Client
 	// revocationRedisClient is a distinct durable/noeviction security store.
 	// Keeping it separate prevents cache pressure or restart from erasing live
@@ -337,7 +337,7 @@ type Hub struct {
 	sessionRevocationCheck func(context.Context, string) error
 	limiterCleanupInterval time.Duration
 
-	// JetStream R1 fields
+	// JetStream fields
 	js              nats.JetStreamContext
 	dedupCache      *lru.Cache[string, time.Time]
 	streamChat      string
@@ -351,7 +351,7 @@ type Hub struct {
 	chatReplayAvailable   atomic.Bool
 	chatStreamIncarnation string
 	// revocationCatchingUp is set while the cache.revoke replay window is still
-	// draining. Admission and readiness fail closed until it clears (AUD-478).
+	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
 	// revocationDrainedReconnects is the NATS session whose revocation consumer last reported a drained replay.
 	revocationDrainedReconnects atomic.Uint64
@@ -360,12 +360,12 @@ type Hub struct {
 	// nil means the connection's own state.
 	revocationWatchdogInterval time.Duration
 	revocationConnected        func(*nats.Conn) bool
-	// AUD-478 authorization-cache admission barrier. authCacheAdmissionClosed is
+	// Authorization-cache admission barrier. authCacheAdmissionClosed is
 	// true from startup until the local and shared authorization cache has been
 	// reset after each NATS (re)connect. authCacheTracked turns on once the NATS
 	// session is observed; observedNATSReconnects is the reconnect count that the
 	// current reset cycle covers. natsReconnectCount overrides the live count in
-	// tests. See aud478_cache_admission.go.
+	// tests. See cache_admission.go.
 	authCacheAdmissionClosed atomic.Bool
 	authCacheTracked         atomic.Bool
 	observedNATSReconnects   atomic.Uint64
@@ -1052,12 +1052,12 @@ func (h *Hub) endRun(runCancel context.CancelFunc) {
 
 // Run starts the hub's main select loop.
 //
-// PERF-14-04 (audit Wave 14): Broadcast messages are dispatched to a worker
+// Broadcast messages are dispatched to a worker
 // pool so that JSON marshalling and per-recipient writes do not block the
 // Register/Unregister channels.  broadcastMessage already acquires h.mu.RLock
 // so concurrent broadcasts are safe.
 //
-// PERF-W14-02 (audit 2026-03-23 Wave 14): worker count is now read from
+// worker count is now read from
 // h.broadcastWorkers (set from cfg.BroadcastWorkers / WS_BROADCAST_WORKERS
 // env var, default 2×GOMAXPROCS) instead of the hard-coded constant 4.
 func (h *Hub) Run(ctx context.Context) {
@@ -1073,7 +1073,7 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 	broadcastCh := make(chan *Message, cap(h.Broadcast))
 	sequencedChs := make([]chan *Message, workers)
-	// RZ-23-07 (audit 2026-03-25 Wave 23): Track broadcast worker goroutines
+	// Track broadcast worker goroutines
 	// with WaitGroup so shutdown can verify all workers drained.
 	var broadcastWg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -1085,7 +1085,7 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 		})
 	}
-	// PERF-004: Shard sequenced delivery across per-room single-consumer lanes so
+	// Shard sequenced delivery across per-room single-consumer lanes so
 	// JetStream sequence order stays strict within each room while distinct rooms
 	// fan out concurrently without head-of-line blocking.
 	for i := 0; i < workers; i++ {
@@ -1100,7 +1100,7 @@ func (h *Hub) Run(ctx context.Context) {
 		})
 	}
 
-	// PERF-W17-03: Sample broadcast queue depth every 5s for Prometheus.
+	// Sample broadcast queue depth every 5s for Prometheus.
 	queueDepthTicker := time.NewTicker(queueDepthInterval)
 	defer queueDepthTicker.Stop()
 
@@ -1112,7 +1112,7 @@ func (h *Hub) Run(ctx context.Context) {
 			for _, shardCh := range sequencedChs {
 				close(shardCh)
 			}
-			broadcastWg.Wait() // RZ-23-07: ensure all broadcast workers drained before return
+			broadcastWg.Wait() // ensure all broadcast workers drained before return
 			return
 
 		case client := <-h.Register:
@@ -1307,7 +1307,7 @@ type recipient struct {
 }
 
 // collectRecipients gathers target clients under a read-lock.
-// MOD-23-03 (audit 2026-03-25 Wave 23): Collect recipients under read-lock,
+// Collect recipients under read-lock,
 // then fan-out writes lock-free. Go 1.24 range-over-map is stable for sets.
 func (h *Hub) collectRecipients(msg *Message, span trace.Span) []recipient {
 	h.mu.RLock()
@@ -1533,7 +1533,7 @@ func (h *Hub) scheduleClientEviction(client *Client) {
 
 // SubscribeToNATS registers NATS subscriptions and stores them for graceful shutdown.
 //
-// TD-W14-08 (audit 2026-03-23 Wave 14): replaced over-broad "chat.>" wildcard
+// replaced over-broad "chat.>" wildcard
 // with the specific single-level wildcard "chat.*".  The ">" token matches ALL
 // subjects at any depth under "chat." (e.g. chat.admin, chat.audit.*.raw),
 // which could deliver internal or future subjects to client WebSockets
@@ -1542,10 +1542,10 @@ func (h *Hub) scheduleClientEviction(client *Client) {
 // "notifications.*".  Both are intentional breaking changes if any internal
 // service currently publishes multi-level subjects under these prefixes.
 func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
-	// AUD-478: the admission barrier starts closed. Only the cache.revoke replay
+	// the admission barrier starts closed. Only the cache.revoke replay
 	// watcher opens it, so every failure path below leaves admission refused.
 	h.revocationCatchingUp.Store(true)
-	// AUD-478: the authorization-cache barrier also starts closed. It opens only
+	// the authorization-cache barrier also starts closed. It opens only
 	// after the first reset below, which runs after the live invalidation consumer
 	// exists, so no event published in between is missed.
 	h.authCacheAdmissionClosed.Store(true)
@@ -1693,7 +1693,7 @@ func (h *Hub) subscribeCoreChatAndNotifications(appCtx context.Context) (*nats.S
 //
 // Pure invalidations are live-only. ws-hub replicas are stateless, so a fresh
 // replica holds no invalidation-derived state and must not replay the
-// seven-day CACHE_INVALIDATIONS retention on every start (AUD-478). Both consumers
+// seven-day CACHE_INVALIDATIONS retention on every start. Both consumers
 // remain JetStream consumers, so acknowledgements still apply even when Core NATS
 // is selected for chat delivery.
 //
@@ -1784,8 +1784,8 @@ func (h *Hub) subscribeCacheRevocation(appCtx context.Context) (*nats.Subscripti
 // the cache.revoke consumer position while the replay is still draining.
 const revocationCatchUpPollInterval = 50 * time.Millisecond
 
-// startAdmissionWatcher runs an AUD-478 watcher under a Hub-owned cancellable
-// child context tracked by admissionWatchWG so Hub.Stop joins it cleanly (GO-005).
+// startAdmissionWatcher runs a watcher under a Hub-owned cancellable
+// child context tracked by admissionWatchWG so Hub.Stop joins it cleanly.
 func (h *Hub) startAdmissionWatcher(appCtx context.Context, fn func(context.Context)) {
 	h.lifecycleMu.Lock()
 	if h.stopped.Load() {
@@ -1822,7 +1822,7 @@ func (h *Hub) watchRevocationCatchUp(appCtx context.Context, sub *nats.Subscript
 }
 
 // awaitRevocationCatchUp ties the admission barrier to the cache.revoke consumer for
-// the life of the subscription (AUD-478). The barrier closes when the NATS connection
+// the life of the subscription. The barrier closes when the NATS connection
 // is down, when the consumer position cannot be read, or when the subscription is
 // gone. It opens only when the consumer reports no undelivered and no unacknowledged
 // messages, so a replica that lost its replay stays closed until the consumer has
@@ -1905,7 +1905,7 @@ func (h *Hub) natsConnectionUp() bool {
 
 // RevocationCatchingUp reports whether the cache.revoke replay is still draining.
 // While it reports true, WebSocket and WebTransport admission and readiness fail
-// closed (AUD-478).
+// closed.
 func (h *Hub) RevocationCatchingUp() bool {
 	return h.revocationCatchingUp.Load()
 }
@@ -1922,7 +1922,7 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 	return nil
 }
 
-// subscribeKeyRotation pre-warms the JWKS cache on key rotation (RZ-21-05). Failure
+// subscribeKeyRotation pre-warms the JWKS cache on key rotation. Failure
 // is not fatal: the hub falls back to on-demand JWKS refresh.
 func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 	jwksSub, err := coreNATSSubscribeFunc(h.Nats, "keys.rotated", func(msg *nats.Msg) {
@@ -2087,7 +2087,7 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 
 // sequencedChatUndeliverableReason reports why a sequenced chat message cannot
 // be fanned out. Broadcast drops such messages after the JetStream ACK, which
-// would leave a silent gap in the client's replay sequence (AUD-477).
+// would leave a silent gap in the client's replay sequence.
 func sequencedChatUndeliverableReason(wsMsg *Message) string {
 	data, err := hubJSONMarshalFunc(wsMsg)
 	if err != nil {
@@ -2914,7 +2914,7 @@ func fenceClientsForDisconnect(targets []*Client, closeCode int, reason string) 
 
 // DisconnectUser finds active client(s) for the given userID under a read lock (Hub.mu.RLock),
 // then writes a WebSocket close control frame (code 4401, reason) and triggers unregistration.
-// Adheres strictly to RZ-22-04: Hub.mu is released BEFORE transport teardown begins.
+// Adheres strictly to the lock hierarchy: Hub.mu is released BEFORE transport teardown begins.
 func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	if userID == "" {
 		return
@@ -3189,7 +3189,7 @@ func closeClientTransportsInParallelCore(
 }
 
 // HasJWKSCache reports whether the JWKS cache has been initialised.
-// MOD-W17-05: Used by the readiness health endpoint to detect degraded state.
+// Used by the readiness health endpoint to detect degraded state.
 func (h *Hub) HasJWKSCache() bool {
 	h.jwksMu.Lock()
 	defer h.jwksMu.Unlock()

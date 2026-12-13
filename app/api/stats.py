@@ -191,7 +191,7 @@ async def stats_summary(
 ) -> Response | dict[str, Any]:
     """Return attendance, grades and participation stats in a single request.
 
-    PERF-1 (audit 2026-03): replaces three separate client-side round-trips.
+    Replaces three separate client-side round-trips.
     Missing sections share one request-scoped AsyncSession and one data read.
     They reuse the same Redis cache entries as the individual endpoints.
     """

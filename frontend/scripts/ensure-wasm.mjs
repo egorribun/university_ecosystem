@@ -1,5 +1,5 @@
 /**
- * TD-24-04: Pre-install check for wasm-sanitizer built artifacts.
+ * Pre-install check for wasm-sanitizer built artifacts.
  *
  * package.json declares "wasm-sanitizer": "file:./wasm-sanitizer/pkg", which
  * means npm must reject installation when a real generated package is absent.

@@ -124,7 +124,7 @@ class MockWebSocket {
   }
 }
 
-// Wave 113 -> Session 15: un-skipped. The hook fetches the upgrade ticket via
+// > Session 15: un-skipped. The hook fetches the upgrade ticket via
 // axios (api.post("/ws/ticket", null, { baseURL: "" })), NOT global fetch — the
 // old vi.stubGlobal("fetch") stub never intercepted it, so the presence test
 // timed out. A bare /ws/ticket MSW handler (src/tests/mocks/handlers.ts) now

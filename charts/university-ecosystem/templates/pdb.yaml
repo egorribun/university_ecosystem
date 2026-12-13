@@ -1,4 +1,4 @@
-# MOD-06 (audit Wave 13): PodDisruptionBudget — guarantee minimum availability
+# PodDisruptionBudget — guarantee minimum availability
 # during voluntary disruptions (node drains, cluster upgrades, Helm rollouts).
 #
 # maxUnavailable: 1  means at most 1 pod can be down at a time.  This is the

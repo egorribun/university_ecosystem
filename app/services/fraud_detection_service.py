@@ -15,7 +15,7 @@ Key properties:
 
 This module is intentionally NOT wired as a global singleton — it receives a
 redis client via __init__ and is registered in the dishka DI container.
-(MOD-4 / TD-4: audit 2026-02-24)
+ (audit 2026-02-24)
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ class FraudDetectionService:
         Uses ``MAXLEN ~`` (approximate trimming) for O(1) amortised memory
         bounding without blocking the append.
 
-        PERF-4 fix (audit 2026-02-26): When severity == "high", stores a
+        Fix (audit 2026-02-26): When severity == "high", stores a
         timestamp in a per-user Redis Sorted Set so count_recent_high_severity
         can answer arbitrary time-window queries in O(log N) without over-counting.
         The previous approach used a fixed 1-hour TTL counter but answered
@@ -87,7 +87,7 @@ class FraudDetectionService:
                 now_ms = int(_time.time() * 1000)
                 zset_key = f"security:high_events:{user_id}"
                 pipe = self._redis.pipeline(transaction=False)
-                # HIGH-W19: use a unique member to avoid two events at the same
+                # Use a unique member to avoid two events at the same
                 # millisecond overwriting each other in the sorted set.
                 # Score = unix-millisecond timestamp (used for range queries).
                 member = f"{now_ms}:{uuid4().hex[:8]}"
@@ -97,7 +97,7 @@ class FraudDetectionService:
                 await cast("Awaitable[Any]", pipe.execute())
 
         except (RedisError, ConnectionError, TimeoutError, OSError):  # RZ-22-01
-            # RZ-20-04 (audit 2026-03-24): Narrowed from bare Exception to
+            # Narrowed from bare Exception to
             # connection-failure family (including RedisError). Security events
             # must never crash the request pipeline, while logic bugs propagate.
             logger.exception("FraudDetectionService: failed to record event to Redis")
@@ -136,7 +136,7 @@ class FraudDetectionService:
                 ),
             )
         except (RedisError, ConnectionError, TimeoutError, OSError):  # RZ-22-01
-            # RZ-20-04: Narrowed — Redis stream read failure.
+            # Narrowed — Redis stream read failure.
             logger.exception("FraudDetectionService: failed to read events from Redis")
             return []
 
@@ -163,7 +163,7 @@ class FraudDetectionService:
     ) -> int:
         """Count HIGH-severity events for *user_id* in the last N seconds.
 
-        PERF-4 fix (audit 2026-02-26): Uses a Redis Sorted Set (ZCOUNT by score
+        Fix (audit 2026-02-26): Uses a Redis Sorted Set (ZCOUNT by score
         range) instead of a fixed-TTL counter to support arbitrary time windows.
         The previous counter had a 1-hour TTL but was queried with
         within_seconds=300, returning values up to 12x too large.
@@ -182,7 +182,7 @@ class FraudDetectionService:
             )
             return int(count)
         except (RedisError, ConnectionError, TimeoutError, OSError):  # RZ-22-01
-            # RZ-20-04: Narrowed — Redis sorted set query failure.
+            # Narrowed — Redis sorted set query failure.
             logger.exception("FraudDetectionService: failed to read high_count (zset)")
             # Graceful degradation: fall back to stream scan so we don't
             # silently allow fraudulent accounts on Redis errors.

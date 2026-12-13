@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { AttendanceStats, GradeStats, ParticipationStats } from "../types"
 import { ActivityMotivation } from "./ActivityMotivation"
 
-// Wave 198 SW5 — ActivityMotivation Storybook fixture (pure-props).
+// ActivityMotivation Storybook fixture (pure-props).
 //
 // A streak chip (flame) + a context-dependent encouragement message derived from
 // attendance %, grade trend, and participation count. Renders nothing until

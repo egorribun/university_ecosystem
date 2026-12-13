@@ -260,7 +260,7 @@ def _workflow_migration_violations() -> list[str]:
 
 
 def test_every_workflow_migration_step_supplies_settings_explicitly() -> None:
-    """AUD-168: CI migration steps must not depend on a silently skipped fallback."""
+    """CI migration steps must not depend on a silently skipped fallback."""
 
     assert _workflow_migration_violations() == []
 
@@ -340,7 +340,7 @@ def _assert_news_media_asset_ddl(statements: list[str]) -> None:
     )
 
 
-def test_baseline_preserves_aud180_news_media_asset_ddl(
+def test_baseline_preserves_news_media_asset_ddl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, operations = capture_baseline(monkeypatch)
@@ -462,7 +462,7 @@ def _assert_squawk_live_scope(step: str) -> None:
 
 
 def test_squawk_lints_live_sql_with_only_the_approved_baseline_exception() -> None:
-    """AUD-208: exact baseline exception; other changed revisions keep all rules."""
+    """Exact baseline exception; other changed revisions keep all rules."""
     step = _squawk_step(Path(".github/workflows/ci.yml").read_text(encoding="utf-8"))
     _assert_squawk_live_scope(step)
 

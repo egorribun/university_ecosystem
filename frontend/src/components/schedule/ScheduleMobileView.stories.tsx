@@ -3,7 +3,7 @@ import { SchedulePageProvider } from "@/contexts/SchedulePageContext"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { ScheduleMobileView } from "./ScheduleMobileView"
 
-// Wave 197 SW5 — ScheduleMobileView Storybook fixture (CONTEXT-tier, medium).
+// ScheduleMobileView Storybook fixture (CONTEXT-tier, medium).
 //
 // Mobile single-day view with swipe between days. Props are
 // Pick<ReturnType<useScheduleData>> + display helpers, plus weekdayShort /

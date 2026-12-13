@@ -31,14 +31,14 @@ func TestValidateUpgradeTicketIdentity_ConsumesFromRevocationRedisOnly(t *testin
 	h.redisClient = cacheRDB
 	h.revocationRedisClient = revRDB
 
-	// SEC-001: A forged ticket written only to volatile cache Redis MUST be rejected.
+	// A forged ticket written only to volatile cache Redis MUST be rejected.
 	forgedTicket := strings.Repeat("f1", 32)
 	require.NoError(t, cacheMR.Set(wsTicketKeyPrefix+forgedTicket, "victim:"+validSessionJTI+":9999999999"))
 	_, err := h.validateUpgradeTicketIdentity(context.Background(), forgedTicket)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ticket not found or already used")
 
-	// SEC-001: A valid ticket stored in revocation Redis MUST be consumed even when
+	// A valid ticket stored in revocation Redis MUST be consumed even when
 	// volatile cache Redis is completely unavailable (nil).
 	h.redisClient = nil
 	realTicket := strings.Repeat("a2", 32)

@@ -5,12 +5,12 @@ import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageCo
 import type { LessonTypeConfig } from "@/components/schedule/scheduleUtils"
 import { ScheduleDialogs } from "./ScheduleDialogs"
 
-// Wave 199 SW1 — ScheduleDialogs composite (CONTEXT-tier, no infra).
+// ScheduleDialogs composite (CONTEXT-tier, no infra).
 //
 // Thin orchestrator that renders LessonDetailsDialog + AddLessonDialog +
 // EditLessonDialog, each gated on SchedulePageContext.activeDialog. The harness
 // opens the "add" dialog via the real <SchedulePageProvider> + openDialog("add")
-// mount-effect (W197 AddLessonDialog pattern). The settings Dialog portals to
+// mount-effect (AddLessonDialog pattern). The settings Dialog portals to
 // document.body and animates with `m.div` → default-theme only, layout
 // "fullscreen", LazyMotion required. api submit-path won't fire without Save.
 //

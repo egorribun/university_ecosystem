@@ -7,10 +7,10 @@ import { MessengerSidebar } from "@/components/messenger/MessengerSidebar"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 /**
- * Wave 202 SW7 — MessengerSidebar unit tests (one of the 3 previously untested
+ * MessengerSidebar unit tests (one of the 3 previously untested
  * messenger wrappers). Focus: the sidebar's own rendering + wiring — title,
- * new-chat button → setIsNewChatModalOpen, and the W183 SW1 client-side search
- * → filteredContacts forwarded to ContactList, plus the W184 isLoading/isError
+ * new-chat button → setIsNewChatModalOpen, and the client-side search
+ * → filteredContacts forwarded to ContactList, plus the isLoading/isError
  * pass-through. ContactList's internal behavior is covered by ContactList.test.tsx;
  * it's stubbed here (mirroring the ChatArea.test.tsx vi.importActual recipe) and
  * surfaces the props the sidebar forwards as data-attributes.

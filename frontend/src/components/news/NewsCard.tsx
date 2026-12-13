@@ -40,7 +40,7 @@ export type NewsCardProps = {
   comments_count?: number
   is_liked?: boolean
   onChange?: () => void
-  /** First card in grid — forwards LCP priority to SmartImage (Wave 113 PERF-113-01) */
+  /** First card in grid — forwards LCP priority to SmartImage */
   priority?: boolean
 }
 
@@ -265,5 +265,5 @@ const areNewsCardPropsEqual = (prev: NewsCardProps, next: NewsCardProps) =>
   prev.onChange === next.onChange &&
   prev.priority === next.priority
 
-// PERF-27-02-KEPT: custom areEqual comparator
+// KEPT: custom areEqual comparator
 export default memo(NewsCardComponent, areNewsCardPropsEqual)

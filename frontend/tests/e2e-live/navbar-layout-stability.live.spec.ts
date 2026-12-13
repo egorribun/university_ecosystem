@@ -431,7 +431,7 @@ test("mobile drawer traps keyboard focus, closes with Escape, and releases scrol
     await expect
       .poll(() => page.evaluate(() => document.body.style.overflow))
       .toBe(previousBodyOverflow)
-    await test.step(`R56 drawer transform motion settles at ${width}px`, () =>
+    await test.step(`drawer transform motion settles at ${width}px`, () =>
       assertLiveDrawerTransformMotion(page, width))
   }
 })
@@ -537,7 +537,7 @@ test("tablet overflow navigation is keyboard operable and restores focus on Esca
   await expect(overflowTrigger).toBeFocused()
 })
 
-// R10 (§3 «Устранить просадки FPS»). The traceability gap asks to "sample
+// («Устранить просадки FPS»). The traceability gap asks to "sample
 // requestAnimationFrame deltas during a scripted scroll, and assert a bound on dropped
 // frames (for example no frame gap above 100 ms)" at 1440 and 390, RU, light.
 const NAVBAR_SCROLL_FRAME_GAP_LIMIT_MS = 100

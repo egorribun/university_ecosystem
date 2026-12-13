@@ -21,7 +21,7 @@ class SemanticSearchUnavailableError(RuntimeError):
 SEMANTIC_SEARCH_UNAVAILABLE_DETAIL = "Semantic search is currently unavailable"
 
 
-# LOW-W19: metric counter for embedding provider failures. Uses a simple
+# Metric counter for embedding provider failures. Uses a simple
 # in-process counter as a lightweight default; replace with a Prometheus
 # Counter or OTLP metric where a metrics exporter is configured.
 _embedding_failure_count: int = 0
@@ -94,7 +94,7 @@ class VectorService:
             httpx.HTTPStatusError,
             httpx.TransportError,
         ) as err:
-            # RZ-20-04 + RZ-33-04: httpx.HTTPStatusError added for raise_for_status().
+            # Httpx.HTTPStatusError added for raise_for_status.
             logger.warning(
                 "Embedding provider request failed",
                 error_type=type(err).__name__,
@@ -155,7 +155,7 @@ class VectorService:
     async def close(self) -> None:
         await self._client.aclose()
 
-    # MED-W19: expose as async context manager so callers can guarantee the
+    # Expose as async context manager so callers can guarantee the
     # underlying httpx.AsyncClient is closed even on exception paths.
     async def __aenter__(self) -> VectorService:
         return self

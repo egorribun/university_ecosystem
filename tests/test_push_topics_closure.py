@@ -150,7 +150,7 @@ async def test_synchronize_user_topics_mirrors_preferences_to_subscriptions():
 async def test_user_push_topic_updated_at_readable_after_update_and_flush(
     db_session, user_factory
 ):
-    """BE-CORE-015: updating UserPushTopic + flush must not expire updated_at (MissingGreenlet)."""
+    """Updating UserPushTopic + flush must not expire updated_at (MissingGreenlet)."""
     from datetime import datetime
 
     from app.models.notifications import UserPushTopic

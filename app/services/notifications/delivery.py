@@ -194,7 +194,7 @@ async def _claim_web_push_deliveries(
 ) -> set[tuple[uuid.UUID, uuid.UUID]]:
     """Insert one claim per (notification, subscription) and return the new claims.
 
-    AUD-272: the claim ledger has no ``attempted_at`` in its key, so a second claim
+    The claim ledger has no ``attempted_at`` in its key, so a second claim
     for the same pair conflicts. ``ON CONFLICT DO NOTHING`` turns that conflict into
     a silent skip, and the caller sends only the pairs returned here.
     """
@@ -366,7 +366,7 @@ async def redeliver_notifications(
             )
             candidates.append((notification, subscription, prepared))
 
-    # AUD-272: claim every pair before sending. A pair another attempt already
+    # Claim every pair before sending. A pair another attempt already
     # claimed is skipped, and it counts as already delivered.
     claimed = await _claim_web_push_deliveries(
         db,
@@ -464,7 +464,7 @@ async def redeliver_notifications(
                     reason="exception",
                 )
 
-    # AUD-272: a claim outlives only a successful send. Any other outcome releases
+    # A claim outlives only a successful send. Any other outcome releases
     # its claim, so the outbox retry can send the pair again.
     await _release_web_push_claims(
         db,
@@ -513,7 +513,7 @@ async def create_notifications_for_users(
     push_via_outbox_only: bool = False,
 ) -> int:
     """Create notifications, optionally leaving push delivery to the outbox."""
-    # DEBT-06 (audit 2026-03-15): Fail-fast before any DB operations when push is
+    # Fail-fast before any DB operations when push is
     # not configured.  Notification rows are still created for in-app display only;
     # the early-exit here prevents creating delivery rows with status "skipped".
     # NOTE: This guard is intentionally for "push" channel only — the function
@@ -620,7 +620,7 @@ async def create_notifications_for_users(
     delivery_rows: list[dict[str, Any]] = []
 
     if not _push_enabled:
-        # DEBT-06: VAPID check was evaluated at function entry; log here where
+        # VAPID check was evaluated at function entry; log here where
         # the push path would have started so the debug context is informative.
         logger.debug(
             "Push delivery skipped: VAPID credentials not configured "
@@ -628,7 +628,7 @@ async def create_notifications_for_users(
         )
         return len(notification_ids_by_user)
 
-    # PERF-02 (audit 2026-03-15): Single batch IN() query scoped to the users
+    # Single batch IN query scoped to the users
     # that actually received notification rows (notification_ids_by_user.keys()),
     # not the full uids list which may include users blocked by user_filter.
     # Results are grouped into a defaultdict so multiple push subscriptions per
@@ -685,7 +685,7 @@ async def create_notifications_for_users(
         send_jobs: list[tuple[Any, Any]] = []
         tasks: list[Awaitable[WebPushResult]] = []
 
-        # MOD-01 Fix: Use a high-level semaphore to control fan-out concurrency.
+        # Use a high-level semaphore to control fan-out concurrency.
         # While the underlying service has its own lock, managing 5000+
         # in-flight coroutines can cause memory spikes and event-loop lag.
         _fanout_semaphore = asyncio.Semaphore(50)

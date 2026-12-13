@@ -1,4 +1,4 @@
-"""Wave 3 coverage: core infrastructure modules.
+"""Coverage: core infrastructure modules.
 
 Covers:
 - app/core/event_dlq.py

@@ -135,7 +135,7 @@ function hasMarkdownSyntax(text: string): boolean {
 }
 
 /**
- * Legacy plain-text renderer — preserves Wave 57 behavior for
+ * Legacy plain-text renderer — preserves behavior for
  * existing articles that don't use Markdown syntax.
  */
 function renderPlainText(content: string): ReactNode[] {

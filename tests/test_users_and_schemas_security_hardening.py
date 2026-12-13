@@ -1,12 +1,12 @@
-"""TDD regression tests for Wave 1b Batch 3: user/schema/auth security fixes.
+"""TDD regression tests for user, schema and auth security fixes.
 
 Covers:
-- BE-API-001: allowlist defense-in-depth blocking created_at/sensitive mass assignment
-- BE-API-002: SecureBaseModel preserves password whitespace asymmetrically
-- BE-API-010: _enforce_profile_cache_integrity handles OverflowError, bool, non-finite floats
-- BE-SVC-002 / SEC-006: admin_update_user email change clears verification & email MFA, handles IntegrityError
-- BE-SVC-001: admin create_user propagates tenant_id, validates & consumes invite codes, normalizes email
-- BE-SVC-007: confirm_email_change flushes DB before Redis revocation and aligns User -> Token lock order
+- allowlist defense-in-depth blocking created_at/sensitive mass assignment
+- SecureBaseModel preserves password whitespace asymmetrically
+- _enforce_profile_cache_integrity handles OverflowError, bool, non-finite floats
+- admin_update_user email change clears verification & email MFA, handles IntegrityError
+- admin create_user propagates tenant_id, validates & consumes invite codes, normalizes email
+- confirm_email_change flushes DB before Redis revocation and aligns User -> Token lock order
 """
 
 from __future__ import annotations

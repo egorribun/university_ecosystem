@@ -64,7 +64,7 @@ const SERVER_SNAPSHOT = false
 /**
  * MapFeature — central orchestrator for the campus map page.
  * Single view mode: MapLibre GL 3D map.
- * Wave 101: removed isometric SVG + floor plan modes.
+ * Removed isometric SVG + floor plan modes.
  */
 export function MapFeature() {
   const { t, i18n } = useTranslation("map")
@@ -103,17 +103,17 @@ export function MapFeature() {
   const mapLibreRef = useRef<MapRef | null>(null)
   const mapViewportRef = useRef<HTMLDivElement | null>(null)
 
-  /* ── URL-state sync (Wave 120 SW5 — Item #2) ──
+  /* ── URL-state sync (— Item #2) ──
      Reads ?z/lat/lng/p/b on mount → if all five present + valid, MapLibreMap
      uses URL viewport instead of the campus intro. On every map.moveend,
      debounced ~500ms, URL is updated. Pattern matches Events / Activity /
-     News URL-state from Wave 112 SW3 (FIX-77-03 viewTransition: false +
+     News URL-state (viewTransition: false +
      replace: true via useURLState).
   */
   const { params: urlParams, setParams: setUrlParams } = useURLState<MapSearch>()
-  // useState with init function latches the FIRST URL viewport on mount —
+  // useState with init function latches the FIRST URL viewport on mount
   // subsequent URL writes from our own onMoveEnd don't trigger MapLibreMap
-  // re-init. React Compiler forbids ref access during render (RC-78-01
+  // re-init. React Compiler forbids ref access during render (
   // pattern), so useState is the right tool here, not useRef.
   const [latchedInitialViewport] = useState<MapViewport | null>(() => parseMapViewport(urlParams))
 

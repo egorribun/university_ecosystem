@@ -11,7 +11,7 @@
     --fs-events-subtitle: clamp(0.9375rem, 1vw, 1.125rem);
     --fs-events-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
 
-    /* Category badge colors live in semantics.css (:root and .dark, Wave 121 SW4) */
+    /* Category badge colors live in semantics.css (:root and .dark) */
 
     /* ── Detail page ───────────────────────────────────── */
     --events-body-max-width: 65ch;

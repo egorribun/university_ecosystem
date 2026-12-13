@@ -20,7 +20,7 @@ test-results*.json
 vitest-report.xml
 reports/
 
-# Wave 113 SW6 polish — local Playwright screenshots + LHCI reports (per-URL retries)
+# Local Playwright screenshots + LHCI reports (per-URL retries)
 .screenshots/
 .lighthouseci/
 bundle-report.json

@@ -13,22 +13,23 @@ from tests import test_verify_secrets_baseline as verifier_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 PROOF = "tests/integration/test_mvp_baseline_schema_equivalence.py"
-AUDIT = "tests/integration/test_aud433_notifications_baseline_partition.py"
+# The proof and audit sources are judged at the generation the older layers pin.
+AUDIT = verifier_tests._BASELINE_AUDIT_PATH
 
 
 def test_baseline_source_and_policy_rebind_preserve_exact_predecessors() -> None:
-    proof = (ROOT / PROOF).read_bytes()
-    audit = (ROOT / AUDIT).read_bytes()
+    proof = verifier_tests._cleanup1212_restored(PROOF)
+    audit = verifier_tests._cleanup1212_restored(AUDIT)
     for path, source in ((PROOF, proof), (AUDIT, audit)):
         previous = verifier_tests._baseline_source_predecessor(path, source)
         assert (
             hashlib.sha256(previous).digest()
-            == verifier_tests._AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+            == verifier_tests._CURRENT_DELTA_SOURCE_SHA256[path]
         )
         assert verifier_tests._baseline_source_predecessor(path, previous) == previous
     assert audit.count(hashlib.sha256(proof).hexdigest().encode("ascii")) == 1
 
-    policy = json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
+    policy = json.loads(verifier_tests._cleanup1212_read_policy(ROOT))
     assert len(policy["records"]) == 524
     assert policy["records"][483]["identity"]["hashed_secret_bytes"] == list(
         hashlib.sha1(
@@ -45,7 +46,7 @@ def test_baseline_source_and_policy_rebind_preserve_exact_predecessors() -> None
         ).digest()
     )
     previous_policy = verifier_tests._baseline_policy_predecessor(policy)
-    previous_row = copy.deepcopy(verifier_tests._AUD380_PENDING_OWNER_RECORDS[14])
+    previous_row = copy.deepcopy(verifier_tests._PENDING_OWNER_RECORDS[14])
     previous_row["approval_status"] = "approved"
     assert previous_policy["records"][483] == previous_row
     expected = copy.deepcopy(policy)
@@ -58,13 +59,13 @@ def test_baseline_source_and_policy_rebind_preserve_exact_predecessors() -> None
 
 @pytest.mark.parametrize("path", [PROOF, AUDIT])
 def test_baseline_source_projection_rejects_unrelated_mutation(path: str) -> None:
-    source = (ROOT / path).read_bytes() + b"\n# unrelated mutation\n"
+    source = verifier_tests._cleanup1212_restored(path) + b"\n# unrelated mutation\n"
     with pytest.raises(AssertionError, match="conditional disposition source"):
         verifier_tests._baseline_source_predecessor(path, source)
 
 
 def test_baseline_source_projection_rejects_modified_extractor() -> None:
-    source = (ROOT / PROOF).read_bytes()
+    source = verifier_tests._cleanup1212_restored(PROOF)
     assert source.count(b'"--first-parent"') == 1
     changed = source.replace(b'"--first-parent"', b'"--all"', 1)
     with pytest.raises(AssertionError, match="conditional disposition source"):
@@ -76,7 +77,7 @@ def test_baseline_policy_projection_rejects_approval_metadata_changes(
     field: str,
 ) -> None:
     policy = verifier_tests._schema_clock_policy_predecessor(
-        json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
+        json.loads(verifier_tests._cleanup1212_read_policy(ROOT))
     )
     policy["records"][483][field] += " changed"
     with pytest.raises(AssertionError, match="baseline proof disposition"):
@@ -86,7 +87,7 @@ def test_baseline_policy_projection_rejects_approval_metadata_changes(
 @pytest.mark.parametrize("field", ["path", "type", "hashed_secret_bytes"])
 def test_baseline_policy_projection_rejects_identity_changes(field: str) -> None:
     policy = verifier_tests._schema_clock_policy_predecessor(
-        json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
+        json.loads(verifier_tests._cleanup1212_read_policy(ROOT))
     )
     identity = policy["records"][483]["identity"]
     if field == "hashed_secret_bytes":
@@ -100,7 +101,7 @@ def test_baseline_policy_projection_rejects_identity_changes(field: str) -> None
 def test_baseline_then_visual_policy_projection_preserves_both_predecessors() -> None:
     # Newer rebinds are projected first; this test covers the two layers below them.
     policy = verifier_tests._nov21_policy_predecessor(
-        json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
+        json.loads(verifier_tests._cleanup1212_read_policy(ROOT))
     )
     baseline_previous = verifier_tests._baseline_policy_predecessor(policy)
     assert baseline_previous["records"][471] == policy["records"][471]
@@ -129,7 +130,7 @@ def test_baseline_then_visual_policy_projection_preserves_both_predecessors() ->
 
 @pytest.mark.parametrize("row", [471, 483])
 def test_combined_policy_history_rejects_either_identity_mutation(row: int) -> None:
-    policy = json.loads(verifier_tests._frozen_rc_read_policy(ROOT))
+    policy = json.loads(verifier_tests._cleanup1212_read_policy(ROOT))
     policy["records"][row]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        verifier_tests._aud154_historical_policy(policy)
+        verifier_tests._historical_policy(policy)

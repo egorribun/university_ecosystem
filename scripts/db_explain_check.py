@@ -462,7 +462,7 @@ async def explain_plan(
 
     Bind markers are normalized to $n and planned under force_generic_plan.
     Generic plans do not use the synthetic NULL arguments to fold predicates,
-    so the planner can still expose scans that the gate must catch (AUD-461).
+    so the planner can still expose scans that the gate must catch.
     """
     parameter_count = _sql_parameter_count(
         query, standard_conforming_strings=standard_conforming_strings
@@ -794,7 +794,7 @@ async def run_explain_analysis(
                     await conn.execute(text("SET LOCAL enable_seqscan = off"))
                     # Query logs omit bind values; planner-only EXPLAIN keeps
                     # synthetic placeholders from executing DML or DML CTEs.
-                    # AUD-504: calibration and EXPLAIN share this rollback-only
+                    # Calibration and EXPLAIN share this rollback-only
                     # transaction. A savepoint restores both catalog updates if
                     # calibration fails, so optional analysis can use defaults.
                     logger.info(
@@ -963,7 +963,7 @@ async def main():
             )
         sys.exit(1)
 
-    # AUD-225: optional (non-gating) mode may log violations, but it must not
+    # Optional (non-gating) mode may log violations, but it must not
     # claim a pass after them.
     if has_violations:
         logger.warning(

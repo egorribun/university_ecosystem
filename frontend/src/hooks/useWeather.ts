@@ -45,7 +45,7 @@ export interface UseWeatherResult {
 }
 
 /**
- * Wave 130 SW3 — migrated from bespoke fetch + sessionStorage +
+ * Migrated from bespoke fetch + sessionStorage +
  * AbortController + 4 useState/useEffect calls to standard
  * TanStack Query (matches project convention per useDashboardSchedule,
  * useNewsListQuery, useEventsListQuery).
@@ -64,8 +64,8 @@ export interface UseWeatherResult {
  * `WeatherFetchError` thrown by queryFn surfaces via `query.error`
  * preserving the prior fallback semantics.
  *
- * Wave 130 polish — `refresh()` honours forceRefresh semantics
- * (closes W130 §Honesty probe #6). User-initiated refresh sets
+ * `refresh()` honours forceRefresh semantics
+ * User-initiated refresh sets
  * `forceRefreshRef.current = true`; the local queryFn override
  * reads + clears the ref + propagates `forceRefresh: true` to
  * `fetchWeatherSnapshot`, which then bypasses the sessionStorage

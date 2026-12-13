@@ -6,10 +6,10 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
  *
  * Reads parsed search params (validated upstream by route's `validateSearch`)
  * and exposes setters that follow the project conventions established by
- * EventsFeature in Wave 76+ and FIX-77-03:
+ * EventsFeature and others:
  *
  *   - `viewTransition: false` on every change — filter/sort/tab updates must
- *     not trigger CSS view transitions (which cause page-bounce in Wave 77).
+ *     not trigger CSS view transitions (which cause page-bounce).
  *   - `replace: true` — filter changes don't pollute browser history.
  *   - Empty / undefined / null values are *removed* from the URL — keeps it
  *     clean and aligns with the "absent param = default" convention.
@@ -23,8 +23,8 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
  *   setParam("tab", "active")            // ?tab=active (or pass "" to remove)
  *   setParams({ q: "math", cat: "all" }) // batch update
  *
- * Wave 112 (foundation): extracted from EventsFeature so News/Schedule/
- * Activity (SW3) can adopt the same pattern without copy-pasting handlers.
+ * (foundation): extracted from EventsFeature so News/Schedule/
+ * Activity can adopt the same pattern without copy-pasting handlers.
  */
 export function useURLState<T extends Record<string, unknown>>(): {
   params: T

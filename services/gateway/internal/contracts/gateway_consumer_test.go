@@ -1,7 +1,7 @@
 // Package contracts_test defines and verifies the HTTP API contract between
 // frontend consumers and the gateway service.
 //
-// W20 (audit 2026-07-07): Real contract tests replacing the GW-CONTRACT-01 placeholder.
+// Real contract tests replacing the GW-CONTRACT-01 placeholder.
 //
 // These are schema-level contract tests implemented via net/http/httptest.
 // They encode the exact response shapes that consumers depend on, so any

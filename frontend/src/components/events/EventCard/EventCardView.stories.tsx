@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { EventCardView, type EventCardViewProps } from "./EventCardView"
 
-// Wave 197 SW4 — EventCardView Storybook fixture (CONTEXT-tier, complex).
+// EventCardView Storybook fixture (CONTEXT-tier, complex).
 //
 // Pattern mirror of NewsCardView: hero + content + hover preview + admin menu +
 // edit/delete dialogs (lazy via Suspense). Pure presentation, wrapped in

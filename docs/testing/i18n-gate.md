@@ -1,4 +1,4 @@
-# I18N-GATE-01
+# i18n contract gate
 
 `frontend/scripts/i18n-scanner.mjs` is the repository i18n contract gate. It
 runs from `frontend` and checks the RU/EN product catalogues plus backend

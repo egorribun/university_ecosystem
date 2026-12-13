@@ -357,7 +357,7 @@ Keep first-party Service names within 63 characters without losing the component
 Already-valid short names and the root fullname remain unchanged.
 */}}
 {{/*
-AUD-373: with internalHttpMTLS enabled the backend listener requires a SPIFFE client
+with internalHttpMTLS enabled the backend listener requires a SPIFFE client
 certificate, so the two public backend routes that remain (/static and /.well-known)
 are served through the gateway, which reaches the backend over mTLS. Every other path
 keeps its configured service. With the flag off this returns the configured service
@@ -406,7 +406,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-AUD-189: TCP 443 egress for backup, backend, file-processor and outbox-worker.
+TCP 443 egress for backup, backend, file-processor and outbox-worker.
 Public destinations are reachable; cluster, private and link-local ranges are
 excepted, including cloud metadata. Owner-verified private HTTPS endpoints are
 added explicitly through networkPolicy.httpsEgress.privateCIDRs.
@@ -440,7 +440,7 @@ added explicitly through networkPolicy.httpsEgress.privateCIDRs.
 {{- end -}}
 
 {{/*
-Owner-declared egress CIDR validation (AUD-188/AUD-189). Entries must be IPv4
+Owner-declared egress CIDR validation. Entries must be IPv4
 CIDRs with prefix /8 to /32 or IPv6 CIDRs with prefix /16 to /128; broader
 ranges would open a large part of the address space by a single typo. Address
 semantics are left to Kubernetes.
@@ -460,7 +460,7 @@ semantics are left to Kubernetes.
 {{- end -}}
 
 {{/*
-Endpoint classification for NetworkPolicy egress checks (AUD-189). Input dict:
+Endpoint classification for NetworkPolicy egress checks. Input dict:
 endpoint (URL or host[:port]) and namespace. Returns "" when the endpoint is
 empty, "in-cluster" for a single-label service name or a name under the release
 namespace (svc or svc.cluster.local), and "external" for everything else.

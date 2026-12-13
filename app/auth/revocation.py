@@ -91,7 +91,7 @@ async def revoke_with_tombstone(
             try:
                 await redis_client.delete(session_key)
             except (RedisConnectionError, RedisTimeoutError, OSError) as exc:
-                # RZ-20-04: narrowed cache transport errors only.  Request
+                # Narrowed cache transport errors only.  Request
                 # authentication checks the durable tombstone before the cache,
                 # so a stale cached key remains a hint, never an authorization.
                 logger.warning(

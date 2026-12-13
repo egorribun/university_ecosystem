@@ -5,12 +5,12 @@ import { PageErrorBoundary } from "@/components/error/PageErrorBoundary"
 const Messenger = lazy(() => import("@/pages/Messenger"))
 
 export const Route = createFileRoute("/_auth/messenger/$chatId")({
-  // Wave 180 SW3 — /messenger detail SSR enabled via `ssr: 'data-only'`
-  // matching parent `messenger.tsx` (list) route. Closes W134 §Honesty #10
-  // for both routes together. Full rationale + W161 SW2 history retained
+  // /messenger detail SSR enabled via `ssr: 'data-only'`
+  // matching parent `messenger.tsx` (list) route.
+  // for both routes together. Full rationale + history retained
   // in parent route's comment block.
   //
-  // Same 3-concern closure as parent (W180 SW3):
+  // Same 3-concern closure as parent:
   //   (a) Query gate inconsistency → CLOSED via messagesQueryOptions
   //       factory + `enabled: !!selectedChatId` gate preserved.
   //   (b) Privacy/cache scoping → CLOSED via 'data-only' (no SSR data

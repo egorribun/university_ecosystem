@@ -1,6 +1,6 @@
 """Client for the ws-hub internal HTTP API.
 
-TD-NEW-07 (audit 2026-03-07): The ws-hub caches auth checks for 60 seconds.
+The ws-hub caches auth checks for 60 seconds.
 When a participant is removed from a chat the backend must explicitly invalidate
 that entry so the user cannot continue sending WebSocket messages during the
 remaining TTL window.
@@ -27,7 +27,7 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# RZ-14-04 (audit Wave 14): Prometheus counter for failed NATS invalidation
+# Prometheus counter for failed NATS invalidation
 # publishes.  Enables alerting when cache-invalidation failures spike — the
 # ws-hub would otherwise silently serve stale auth data for up to 60s.
 _INVALIDATION_FAILURES = Counter(
@@ -79,7 +79,7 @@ class WsHubClient:
         request room eviction and propagate a final publish failure back to the
         transactional outbox.
 
-        RZ-14-04 (audit Wave 14): One retry with 100ms backoff covers transient
+        One retry with 100ms backoff covers transient
         NATS hiccups.  On final failure a Prometheus counter is incremented and
         the error is logged at ERROR level (not WARNING) so it surfaces in
         error-rate dashboards.
@@ -87,7 +87,7 @@ class WsHubClient:
         payload_content = {
             "user_id": str(user_id),
             "room_id": str(room_id),
-            # RZ-14-02 (audit Wave 14): Replaced uuid.uuid1().time with
+            # Replaced uuid.uuid1.time with
             # time.time_ns().  uuid1 leaks the host MAC address in its node
             # field; time_ns() provides equivalent nanosecond ordering without
             # the privacy risk or the overhead of MAC resolution.
@@ -97,7 +97,7 @@ class WsHubClient:
             payload_content["evict_room"] = True
         subject = _REVOCATION_SUBJECT if evict_room else _INVALIDATION_SUBJECT
 
-        # TD-NEW-07: Sign the payload to prevent unauthorized cache flushes.
+        # Sign the payload to prevent unauthorized cache flushes.
         # Use deterministic JSON serialization for consistent signing.
         json_payload = json.dumps(
             payload_content, sort_keys=True, separators=(",", ":")
@@ -122,10 +122,10 @@ class WsHubClient:
                     await self._broker.publish(subject, full_payload)
                 return
             except (NatsError, ConnectionError, TimeoutError, OSError) as exc:
-                # RZ-20-04: Narrowed — NATS publish retry catches infra errors.
+                # Narrowed — NATS publish retry catches infra errors.
                 last_exc = exc
                 if attempt < _MAX_PUBLISH_ATTEMPTS - 1:
-                    # TD-30-06: Exponential backoff with jitter prevents
+                    # Exponential backoff with jitter prevents
                     # thundering herd when NATS recovers after outage.
                     backoff = _RETRY_BACKOFF_SECONDS * (2**attempt)
                     jitter = random.uniform(0, backoff * 0.5)  # noqa: S311 — not security-sensitive  # nosec B311
@@ -202,12 +202,12 @@ class WsHubClient:
         )
 
 
-# RZ-14-01 (audit Wave 14): Lazy singleton.  The previous code instantiated
+# Lazy singleton.  The previous code instantiated
 # WsHubClient() at module import time, which triggered `settings` and `broker`
 # resolution before the application lifespan had completed.  This caused
 # AttributeError or stale config in test fixtures and CLI startup paths.
 #
-# RZ-30-01 (audit Wave 30): Double-checked locking with threading.Lock.
+# Double-checked locking with threading.Lock.
 # Under Python 3.13+ free-threading (PYTHON_GIL=0) the original check-then-set
 # was racy — two threads could both see _client is None and construct two
 # WsHubClient instances, leaking one NATS connection.  The fast path (no lock)

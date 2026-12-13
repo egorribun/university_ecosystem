@@ -12,20 +12,20 @@ interface MessageInputProps {
   // A returned promise settles with the send outcome: false keeps the draft and
   // attachments for a retry. Synchronous senders keep the draft cleared at once.
   onSend: (text: string, files: File[]) => void | Promise<boolean>
-  // Wave 207 — reply/quote compose chip. When set, a "Replying to {name}" chip
+  // Reply/quote compose chip. When set, a "Replying to {name}" chip
   // + snippet + cancel-X renders above the input row. senderName + isMe resolve
   // the author label ("You" vs name); onCancelReply clears the reply context.
   // Optional so MessageInput renders standalone in tests/storybook.
   replyingTo?: { senderName: string | null; isMe: boolean; text: string } | null
   onCancelReply?: () => void
-  // Wave 207 — fire-and-forget typing signal, called on each keystroke. The hook
+  // Fire-and-forget typing signal, called on each keystroke. The hook
   // throttles it to 500ms before POSTing /chats/{id}/typing. Optional so MessageInput
   // renders standalone in tests/storybook.
   onTyping?: () => void
 }
 
-// Wave 183 SW7 — extended selectedFiles tuple from {id, file} to
-// {id, file, previewUrl}. Pre-W183 the JSX called `URL.createObjectURL(file)`
+// Extended selectedFiles tuple from {id, file} to
+// {id, file, previewUrl}. Previously the JSX called `URL.createObjectURL(file)`
 // INLINE in the SmartImage `srcRaw` prop, which created a NEW Blob URL on
 // every parent re-render (user typing in textarea triggers parent setState
 // → re-render → new URL per attachment). Each created URL persisted in the
@@ -41,7 +41,7 @@ interface SelectedFile {
   previewUrl: string
 }
 
-// Wave 202 SW1 — hoisted from an inline render-time literal to a module-level
+// Hoisted from an inline render-time literal to a module-level
 // const so the array isn't reallocated each render (React Compiler memoizes the
 // component, but a stable module const is the codebase convention + removes the
 // per-render allocation). Labels stay i18n-driven via t(item.labelKey) at the
@@ -88,11 +88,11 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   const { t } = useTranslation(["messenger", "common"])
   const [text, setText] = useState("")
   const [showAttachMenu, setShowAttachMenu] = useState(false)
-  // Wave 182 SW2 — selectedFiles tracks each File with a stable UUID
+  // SelectedFiles tracks each File with a stable UUID
   // (was File[]; composite key `${name}-${size}-${index}` collided when
   // the user added two copies of the same file). UUIDs make removal +
   // React reconciliation deterministic regardless of duplicates.
-  // Wave 183 SW7 — extended with `previewUrl` for Blob URL lifetime mgmt.
+  // Extended with `previewUrl` for Blob URL lifetime mgmt.
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([])
   const [svgRejected, setSvgRejected] = useState(false)
   // A refused or failed send keeps the draft; this says why it is still there.
@@ -153,7 +153,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     }
   }, [showAttachMenu])
 
-  // Wave 181 SW3 — useReducedMotion guard for attach + send button micro-interactions.
+  // UseReducedMotion guard for attach + send button micro-interactions.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const attachHoverAnim = prefersReducedMotion ? undefined : { scale: 1.1 }
   const attachTapAnim = prefersReducedMotion ? undefined : { scale: 0.9 }
@@ -169,7 +169,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     const sentFiles = selectedFiles
     // Clear only what is still the sent draft: the user may keep typing while a send is pending.
     const clearDraft = () => {
-      // Wave 183 SW7 — revoke Blob URLs once the files are delivered; the
+      // Revoke Blob URLs once the files are delivered; the
       // controller owns its own optimistic-message URLs.
       sentFiles.forEach((entry) => releasePreview(entry.previewUrl))
       setText((current) => (current === sentText ? "" : current))
@@ -311,7 +311,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             return (
               <div key={id} className="relative shrink-0 group">
                 {file.type.startsWith("image/") ? (
-                  // Wave 183 SW7 — use pre-computed previewUrl from state
+                  // Use pre-computed previewUrl from state
                   // (created ONCE per file in handleFileSelect) instead of
                   // calling URL.createObjectURL inline per render. Prevents
                   // memory leak from re-renders triggered by user typing in
@@ -341,7 +341,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           })}
         </div>
       )}
-      {/* Wave 207 — reply/quote compose chip. Renders above the input row when
+      {/* Reply/quote compose chip. Renders above the input row when
           the user is replying. Author label is "You" (replyingTo.isMe) or the
           quoted sender name; the snippet is truncated. The X cancels (clears
           the controller's replyingTo state). */}
@@ -433,10 +433,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
 
           <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileSelect} />
         </div>
-        {/* Wave 183 SW4 — added explicit aria-label. Placeholder alone is
+        {/* Added explicit aria-label. Placeholder alone is
             insufficient for screen-reader announcement (A11Y-114-04 pattern;
             placeholder text disappears on focus + many SR engines treat it
-            as supplementary not primary label). Matches W116 SW3 pattern
+            as supplementary not primary label). Matches pattern
             for all textareas in messenger. */}
         {/* HTML maxLength counts UTF-16 code units, while the product contract
             counts Unicode code points. Use the maximum possible code-unit

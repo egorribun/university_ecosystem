@@ -1,4 +1,4 @@
-"""Chaos tests: memory pressure and resource exhaustion scenarios (Wave 14.1).
+"""Chaos tests: memory pressure and resource exhaustion scenarios.
 
 These tests verify that the application degrades *gracefully* under resource
 constraints.  They are lightweight (no Docker) and run against the in-process

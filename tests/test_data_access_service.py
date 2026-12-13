@@ -372,7 +372,7 @@ async def test_export_access_logs_stream_applies_all_filters(db_session, user_fa
 async def test_log_data_access_records_forwarded_client_behind_trusted_gateway(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AUD-164: audit rows record the client, not the gateway peer."""
+    """Audit rows record the client, not the gateway peer."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "trusted_proxies_list", ["10.0.0.0/8"])

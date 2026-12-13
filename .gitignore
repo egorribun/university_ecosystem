@@ -288,11 +288,11 @@ root/frontend/blob-report/
 **/vitest-report.xml
 pytest-report.xml
 
-# W179 polish-v1 — root-level .screenshots/ (chrome-devtools-mcp + Playwright
+# Root-level .screenshots/ (chrome-devtools-mcp + Playwright
 # visual smoke artifacts). frontend/.gitignore covers frontend/.screenshots/
-# (W113 SW6) but root-level captures from `take_screenshot` / wave-specific
+# but root-level captures from `take_screenshot` / ad-hoc
 # scripts that write to CWD-relative paths landed in repo-root .screenshots/
-# (W176 visual smoke surfaced the gap; W179 polish closes it).
+#.
 .screenshots/
 
 # Go coverage and temp files
@@ -335,7 +335,7 @@ partial_test_output.txt
 test_output2.txt
 
 # Databases
-# RZ-009 (audit 2026-03-04): broad catch-all prevents accidental commit of any
+# broad catch-all prevents accidental commit of any
 # SQLite or other DB files that may carry sensitive data or credentials.
 *.db
 test.db-shm
@@ -420,7 +420,6 @@ native/rust_ext/fuzz/artifacts/
 *.Trashes
 ._*
 .build-hang-trace/
-.wave160-lhci/
 
 # Personal scratch notes are not repository documentation. Keep project decisions,
 # operating status, and durable procedures in the tracked documentation indexes.

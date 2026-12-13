@@ -1,8 +1,8 @@
 import { useRouterState } from "@tanstack/react-router"
 
-// Wave 176 SW1 — `hideFooter` now also matches `/messenger` (chat fills the
+// `hideFooter` now also matches `/messenger` (chat fills the
 // viewport with its own scroll context; footer would push the message list
-// below the fold). Pre-W176, Footer.tsx maintained its own `isAuthPage` array
+// below the fold). Previously, Footer.tsx maintained its own `isAuthPage` array
 // that included /messenger; the duplicate list drifted from `useRouteType`'s
 // `isCompactPage` (which separately covers /reset-password). Consolidating into
 // a single source of truth eliminates the divergence + makes future

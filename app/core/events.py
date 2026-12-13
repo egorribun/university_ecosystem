@@ -106,7 +106,7 @@ def get_registered_events() -> dict[str, type[DomainEvent]]:
 def register_domain_event[E: type[DomainEvent]](cls: E) -> E:
     """Register a DomainEvent subclass for safe Outbox/CDC deserialization.
 
-    HIGH-04 (audit 2026-03-11): Replaces the insecure blind ``setattr`` pattern
+    Replaces the insecure blind ``setattr`` pattern
     used during event reconstruction. By registering allowed event types, we
     ensure only intended classes are instantiated and only known fields are
     populated using standard dataclass constructors.
@@ -195,7 +195,7 @@ class MfaEmailDeliveryRequested(DomainEvent):
     EVENT_TYPE: ClassVar[str] = "auth.mfa_email.requested"
 
 
-# Schedule & Grade Domain Events (M4 / R4)
+# Schedule & Grade Domain Events
 @register_domain_event
 @dataclass
 class ScheduleCreated(DomainEvent):
@@ -539,7 +539,7 @@ class ChatDeleted(DomainEvent):
 class AttachmentCleanupRequested(DomainEvent):
     """Scheduled deletion of S3/static attachment files.
 
-    PERF-W10-05: Replaces inline ``cleanup_files()`` calls in clear_history()
+    Replaces inline ``cleanup_files`` calls in clear_history
     and delete_chat().  By recording this event INSIDE the same DB transaction
     as the message/chat DELETE, we get atomicity: either the row is deleted AND
     the cleanup is scheduled, or neither happens.  OutboxWorker retries with
@@ -603,13 +603,13 @@ class EventEmitterMixin:
         event.metadata = dataclasses.replace(
             event.metadata, tenant_id=capture_tenant_id()
         )
-        # SEC-004: Atomic-like initialization of the list to prevent race conditions
+        # Atomic-like initialization of the list to prevent race conditions
         # in the common hasattr -> setattr pattern during concurrent flushes.
         if "_pending_domain_events" not in self.__dict__:
             # Use object.__setattr__ for bypass to avoid any potential proxy interference
             object.__setattr__(self, "_pending_domain_events", [])
         self._pending_domain_events.append(event)
-        # W205 SW-A: capture_domain_events scans only session.new|dirty|deleted, so
+        # capture_domain_events scans only session.new|dirty|deleted, so
         # an aggregate that was already flushed before record_event is called (e.g.
         # a repository create_*() that flushes, THEN the command records the event)
         # is persistent — in none of those sets — and its StoredEvent (outbox row)
@@ -646,7 +646,7 @@ def capture_domain_events(
 ) -> None:
     """SQLAlchemy listener to capture domain events; stores them after flush completes.
 
-    HIGH-W19: This function only COLLECTS events and clears pending lists.
+    This function only COLLECTS events and clears pending lists.
     The actual session.add_all() is deferred to the after_flush_postexec listener
     (_persist_captured_events) to avoid triggering a recursive flush.
     """
@@ -656,7 +656,7 @@ def capture_domain_events(
 
     # Pre-filter using generator/comprehension for C-level speed, checking only for the attribute
     changed_objects = session.new | session.dirty | session.deleted
-    # W205 SW-A: also scan emitters that recorded an event AFTER being flushed
+    # Also scan emitters that recorded an event AFTER being flushed
     # (persistent → absent from new|dirty|deleted). record_event tracks them on
     # session.info["_event_emitters"]. Double-listing (an object in both new and
     # tracked) is harmless: clear_events() empties its list on the first pass, so
@@ -677,7 +677,7 @@ def capture_domain_events(
             payload = {
                 "_schema_version": getattr(
                     event_data, "EVENT_VERSION", 1
-                ),  # DEBT-02: schema version
+                ),  # Schema version
                 **{
                     k: _normalize_json_value(v)
                     for k, v in event_data.__dict__.items()
@@ -685,7 +685,7 @@ def capture_domain_events(
                 },
             }
 
-            # SEC-007 (Wave 6 audit): Safe ID extraction with typed validation.
+            # Safe ID extraction with typed validation.
             # Prevents storing junk stringified complex objects as IDs.
             raw_id = getattr(obj, "id", "unknown")
             if not isinstance(raw_id, (str, UUID, int)):
@@ -713,7 +713,7 @@ def capture_domain_events(
                 event_type=event_data.event_type,
                 aggregate_type=obj.__class__.__name__,
                 aggregate_id=str(raw_id),
-                # DEBT-01: Populate aggregate_id_uuid when the ID is a UUID so the
+                # Populate aggregate_id_uuid when the ID is a UUID so the
                 # outbox worker can use DISTINCT ON (aggregate_id_uuid) for
                 # per-aggregate causal ordering across multiple workers.
                 aggregate_id_uuid=raw_id if isinstance(raw_id, UUID) else None,
@@ -725,12 +725,12 @@ def capture_domain_events(
         # Clear pending events after capturing
         obj.clear_events()
 
-    # W205 SW-A: drop the tracked emitters now their events are captured (or were
+    # Drop the tracked emitters now their events are captured (or were
     # already empty), so the set does not accumulate across flushes in one session.
     if tracked:
         tracked.clear()
 
-    # HIGH-W19: Store collected events on the session info dict so that
+    # Store collected events on the session info dict so that
     # _persist_captured_events (after_flush_postexec) can add them without
     # triggering a recursive flush.
     if events_to_store:
@@ -741,7 +741,7 @@ def capture_domain_events(
 def _persist_captured_events(session: Session, flush_context: Any) -> None:
     """SQLAlchemy after_flush_postexec listener that writes StoredEvents to the session.
 
-    HIGH-W19: Adding objects to the session here (after the flush has fully
+    Adding objects to the session here (after the flush has fully
     completed and the unit-of-work machinery has exited) is safe and will NOT
     cause a recursive flush, unlike doing so inside after_flush.
     """
@@ -751,7 +751,7 @@ def _persist_captured_events(session: Session, flush_context: Any) -> None:
 
 
 def capture_on_commit(session: Session) -> None:
-    """W205 SW-A: before_commit catch-all that closes the systemic outbox gap.
+    """before_commit catch-all that closes the systemic outbox gap.
 
     capture_domain_events (after_flush) only runs when a flush actually emits SQL.
     An aggregate flushed BEFORE its record_event call (e.g. a content-only message
@@ -773,7 +773,7 @@ def capture_on_commit(session: Session) -> None:
 async def register_event_listeners() -> None:
     """Register domain event capturing listeners for all sessions.
 
-    HIGH-W19 / W205 SW-A: three listeners:
+    HIGH- /: three listeners:
       1. after_flush          — collect events from objects in this flush (no DB writes).
       2. after_flush_postexec — add StoredEvent rows after flush machinery exits,
                                 preventing recursive flush.
@@ -785,10 +785,10 @@ async def register_event_listeners() -> None:
 
     if not sa_event.contains(Session, "after_flush", capture_domain_events):
         sa_event.listen(Session, "after_flush", capture_domain_events)
-    # HIGH-W19: persist collected events only after the flush is fully complete.
+    # Persist collected events only after the flush is fully complete.
     if not sa_event.contains(Session, "after_flush_postexec", _persist_captured_events):
         sa_event.listen(Session, "after_flush_postexec", _persist_captured_events)
-    # W205 SW-A: before_commit catch-all for events recorded after their last flush
+    # before_commit catch-all for events recorded after their last flush
     # (no subsequent flush fires → after_flush never sees them). See capture_on_commit.
     if not sa_event.contains(Session, "before_commit", capture_on_commit):
         sa_event.listen(Session, "before_commit", capture_on_commit)
@@ -926,10 +926,10 @@ class EventBus:
 
             handler_chain = wrapped
 
-        # Execute the chain with a global failsafe timeout (PERF-002).
+        # Execute the chain with a global failsafe timeout.
         # Ensures a slow or stuck middleware/handler doesn't hang the request thread.
         #
-        # HIGH-W19: asyncio.wait_for() wraps the coroutine in an internal Task but
+        # Asyncio.wait_for wraps the coroutine in an internal Task but
         # does NOT cancel child tasks spawned inside handler_chain (e.g. those
         # created by execute_handlers). Those tasks become orphaned when the
         # wait_for timeout fires. Instead: create an explicit Task, wait on it with
@@ -986,7 +986,7 @@ class EventBus:
         """Execute handler with error protection and optional DLQ."""
         try:
             await handler(event)
-        except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — catches handler errors, routes to DLQ (reviewed TD-27-04)
+        except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — catches handler errors, routes to DLQ
             logger.error(
                 "Domain event handler failed",
                 event_type=event.event_type,
@@ -997,8 +997,8 @@ class EventBus:
             if self._dlq is not None:
                 try:
                     await self._dlq.add(event, e, handler.__name__)
-                except Exception as dlq_err:  # RZ-22-01-JUSTIFIED: handler-nak — critical fallback when DLQ itself fails (reviewed TD-27-04)
-                    # NEW-SEC-003: Critical fallback. If DLQ fails, we MUST ensure
+                except Exception as dlq_err:  # RZ-22-01-JUSTIFIED: handler-nak — critical fallback when DLQ itself fails
+                    # Critical fallback. If DLQ fails, we MUST ensure
                     # the error is catastrophic and visible.
                     logger.critical(
                         "DOMAIN EVENT LOST: Both handler and DLQ failed",

@@ -322,7 +322,7 @@ function Assert-InPlaceTemporalBootstrapModel {
     $expectedHealth = "CMD-SHELL`nwget -q --spider --timeout=3 http://127.0.0.1:8000/metrics || exit 1"
     $serverKeys = @($server.environment.PSObject.Properties.Name | Sort-Object -CaseSensitive)
     if ($null -eq $server -or [string]$server.image -cne $expectedServerImage -or
-        ($server.entrypoint -join "`n") -cne "/bin/sh`n/etc/temporal/wave144-entrypoint.sh" -or
+        ($server.entrypoint -join "`n") -cne "/bin/sh`n/etc/temporal/entrypoint.sh" -or
         @($server.command | Where-Object { $null -ne $_ }).Count -ne 0 -or
         ($server.healthcheck.test -join "`n") -cne $expectedHealth -or
         ($serverKeys -join "`n") -cne "BIND_ON_IP`nPOSTGRES_PWD`nPOSTGRES_USER`nTEMPORAL_JWKS_URL`nTEMPORAL_SERVICES" -or
@@ -396,7 +396,7 @@ function Assert-InPlaceTemporalBootstrapModel {
     }
     $serverSources = @{
         '/etc/temporal/config/docker.yaml' = [System.IO.Path]::GetFullPath((Join-Path $ProjectRoot 'services/temporal/config.yaml'))
-        '/etc/temporal/wave144-entrypoint.sh' = [System.IO.Path]::GetFullPath((Join-Path $ProjectRoot 'services/temporal/entrypoint.sh'))
+        '/etc/temporal/entrypoint.sh' = [System.IO.Path]::GetFullPath((Join-Path $ProjectRoot 'services/temporal/entrypoint.sh'))
     }
     $serverSeen = @{}
     if (@($server.volumes).Count -ne 3 -or
@@ -922,7 +922,7 @@ function Assert-InPlaceTemporalBootstrapRuntime {
         [string]$server.HostConfig.NetworkMode -cnotin @("${project}_internal", "${project}_published_ports") -or
         [string]$server.HostConfig.PidMode -cnotin @('', 'private') -or
         [string]$server.HostConfig.UsernsMode -cnotin @('', 'private') -or
-        ($server.Config.Entrypoint -join "`n") -cne "/bin/sh`n/etc/temporal/wave144-entrypoint.sh" -or
+        ($server.Config.Entrypoint -join "`n") -cne "/bin/sh`n/etc/temporal/entrypoint.sh" -or
         @($server.Config.Cmd | Where-Object { $null -ne $_ }).Count -ne 0 -or
         ($server.Config.Healthcheck.Test -join "`n") -cne "CMD-SHELL`nwget -q --spider --timeout=3 http://127.0.0.1:8000/metrics || exit 1") {
         throw 'Temporal runtime server is not the reviewed healthy listener.'
@@ -954,7 +954,7 @@ function Assert-InPlaceTemporalBootstrapRuntime {
     Assert-TemporalBootstrapRuntimeEnvironment -Image $initImage -Container $init -Overrides $null
     Assert-TemporalBootstrapRuntimeMounts -Container $server -Expected @{
         '/etc/temporal/config/docker.yaml' = @{ Type='bind'; Source=[System.IO.Path]::GetFullPath((Join-Path $ProjectRoot 'services/temporal/config.yaml')) }
-        '/etc/temporal/wave144-entrypoint.sh' = @{ Type='bind'; Source=[System.IO.Path]::GetFullPath((Join-Path $ProjectRoot 'services/temporal/entrypoint.sh')) }
+        '/etc/temporal/entrypoint.sh' = @{ Type='bind'; Source=[System.IO.Path]::GetFullPath((Join-Path $ProjectRoot 'services/temporal/entrypoint.sh')) }
         '/etc/temporal/jwks-ca' = @{ Type='volume'; Source="${project}_temporal-jwks-ca" }
     }
     Assert-TemporalBootstrapRuntimeMounts -Container $init -Expected @{

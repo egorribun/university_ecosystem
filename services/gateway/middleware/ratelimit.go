@@ -39,7 +39,7 @@ type RateLimiter struct {
 	rps     int
 	burst   int
 
-	// P0-W5-04: In-memory fallback for Redis outages.
+	// In-memory fallback for Redis outages.
 	// Conservative limits prevent brute-force even when Redis is unavailable.
 	fallbackMu       sync.Mutex
 	fallbackCounters map[string]*fallbackEntry
@@ -55,7 +55,7 @@ type RateLimiter struct {
 	cleanupCancel      context.CancelFunc
 	cleanupDone        chan struct{}
 
-	// PERF-028: Atomic circuit breaker skipping Redis during sustained outages
+	// Atomic circuit breaker skipping Redis during sustained outages
 	// so callers fail fast to the bounded in-memory fallback instead of paying
 	// a 50ms Redis timeout on every request.
 	redisFailureCount atomic.Int32
@@ -192,7 +192,7 @@ func (rl *RateLimiter) applyInMemoryFallback(c *gin.Context, key string) bool {
 // startFallbackCleanup launches a background goroutine that periodically
 // removes expired entries from fallbackCounters, preventing unbounded map growth
 // during sustained Redis outages with rotating client IPs.
-// RZ-W18-03 (audit 2026-03-23 Wave 18): without this, the map grows without bound
+// without this, the map grows without bound
 // because inMemoryAllow() only resets entries on access — entries for clients that
 // stop sending requests are never removed.
 func (rl *RateLimiter) startFallbackCleanup(ctx context.Context) {
@@ -264,13 +264,13 @@ func (rl *RateLimiter) Close() error {
 
 // Middleware returns a Gin middleware for rate limiting.
 func (rl *RateLimiter) Middleware(ctx context.Context) gin.HandlerFunc {
-	// RZ-W18-03: start the fallback map cleanup goroutine.
+	// start the fallback map cleanup goroutine.
 	rl.startFallbackCleanup(ctx)
 	return rl.handleMiddleware
 }
 
 func (rl *RateLimiter) handleMiddleware(c *gin.Context) {
-	// PERF-23-02 (audit 2026-03-25 Wave 23): Exempt health/readiness probes
+	// Exempt health/readiness probes
 	// from rate limiting. During Redis outage the 3 req/60s fallback would
 	// block Kubernetes liveness probes → pod restarts → cascading failure.
 	if isHealthProbe(c.Request.Method, c.Request.URL.Path) || isPublicStaticRead(c.Request) {
@@ -342,7 +342,7 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 		return
 	}
 
-	// PERF-06 (audit 2026-03-04): Apply a tight deadline on the Redis call.
+	// Apply a tight deadline on the Redis call.
 	// Without a timeout a slow/overloaded Redis server blocks the Gin goroutine
 	// indefinitely, cascading into a connection exhaustion outage.
 	// The deadline is detached from client cancellation: a client that aborts
@@ -361,7 +361,7 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 	})
 	if err != nil {
 		rl.recordRedisFailure(time.Now())
-		// P0-W5-04: Redis failure — apply in-memory fallback instead of fail-open.
+		// Redis failure — apply in-memory fallback instead of fail-open.
 		// Without this, any Redis outage completely disables rate limiting and
 		// enables unlimited brute-force on auth endpoints.
 		if rl.applyInMemoryFallback(c, key) {
@@ -371,7 +371,7 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 	}
 	rl.recordRedisSuccess()
 
-	// Set standard IETF draft RateLimit headers (MOD-8)
+	// Set standard IETF draft RateLimit headers
 	c.Header("RateLimit-Limit", strconv.Itoa(rl.rps))
 	c.Header("RateLimit-Remaining", strconv.Itoa(res.Remaining))
 	// ResetAfter is a time.Duration, we need to add it to current time for Reset header
@@ -411,7 +411,7 @@ func HasUnsafePathSegments(p string) bool {
 // isPublicStaticRead reports whether a request is an anonymous GET or HEAD for the
 // backend's public static tree. The backend exempts the same reads from its own
 // limiter (app/core/ratelimit: _is_static_like_path), and the gateway now relays
-// them for AUD-373. Without this exemption a campus NAT sharing one client IP
+// them. Without this exemption a campus NAT sharing one client IP
 // would throttle image loads that the backend itself never limits.
 func isPublicStaticRead(r *http.Request) bool {
 	if r == nil || r.URL == nil {

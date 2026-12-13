@@ -1,4 +1,4 @@
-"""Wave 209 G1 — ChatRepository group-chat methods against a real DB session.
+"""ChatRepository group-chat methods against a real DB session.
 
 Exercises create_group / add_participant / remove_participant / rename_chat via
 the db_session fixture (the test suite runs on SQLite; the schema is built from

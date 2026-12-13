@@ -3,18 +3,18 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { MapRef } from "react-map-gl/maplibre"
 import { MapLibreMapComponent } from "./MapLibreMap"
 
-// Wave 199 SW1 — MapLibreMap story (CONTEXT-tier, attempt-or-defer).
+// MapLibreMap story (CONTEXT-tier, attempt-or-defer).
 //
-// The full MapLibre GL campus map. Unlike the W194 marker stories (which
+// The full MapLibre GL campus map. Unlike the marker stories (which
 // rendered their own <Map> with an empty offline style), MapLibreMap computes
 // its mapStyle internally (remote OpenFreeMap tiles) and inits WebGL + the
 // cinematic intro — so this story carries a remote-tile fetch + a real WebGL
-// canvas. W194 proved maplibre WebGL inits in the real-Chrome Storybook iframe.
+// canvas. proved maplibre WebGL inits in the real-Chrome Storybook iframe.
 // Props are trivial (null selection + no-op handlers + a MapRef). Wrapped in
 // `.map-theme` for the marker/popup tokens; sized container so the map fills it.
 //
-// If the wave-close runtime smoke shows a WebGL/remote-tile failure, this story
-// is deferred to W200 per the plan (substitute-or-defer discipline).
+// If a runtime smoke shows a WebGL/remote-tile failure, this story
+// is deferred to per the plan (substitute-or-defer discipline).
 //
 // Variants: Default / DarkMode.
 
@@ -50,7 +50,7 @@ const themed = (dark: boolean): Decorator => {
 const meta: Meta<typeof MapLibreMapComponent> = {
   title: "Map/MapLibreMap",
   component: MapLibreMapComponent,
-  // W201: WebGL + remote OpenFreeMap tiles (network + GPU) → skip Chromatic snapshot.
+  // WebGL + remote OpenFreeMap tiles (network + GPU) → skip Chromatic snapshot.
   parameters: { layout: "centered", chromatic: { disableSnapshot: true } },
   tags: ["autodocs"],
 }

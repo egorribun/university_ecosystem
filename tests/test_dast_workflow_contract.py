@@ -795,7 +795,7 @@ def test_zap_real_shell_preserves_cli_arguments_and_failure(
 
 
 def test_zap_runner_telemetry_observes_without_changing_scan_outcome() -> None:
-    """AUD-381 telemetry records runner memory but cannot alter pass/fail."""
+    """Telemetry records runner memory but cannot alter pass/fail."""
 
     workflow = yaml.safe_load(DAST_WORKFLOW_PATH.read_text(encoding="utf-8"))
     steps = _steps(workflow, "zap")

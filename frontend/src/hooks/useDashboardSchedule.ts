@@ -7,7 +7,7 @@ import { useAnonymousReadMode } from "@/api/hooks/news"
 import type { User } from "@/types/User"
 
 export type DashboardLesson = {
-  id: string /* FIX-72-05: was `number` — API ScheduleOut returns string */
+  id: string /*: was `number` — API ScheduleOut returns string */
   subject: string
   teacher: string
   room: string
@@ -54,10 +54,10 @@ type DashboardSchedulePlaceholder = (previous: DashboardLesson[] | undefined) =>
 const emptyDashboardSchedulePlaceholder: DashboardSchedulePlaceholder = () => []
 const keepDashboardSchedulePlaceholder: DashboardSchedulePlaceholder = (previous) => previous ?? []
 
-// Wave 128 SW3 — exported for forward-compat with /dashboard SSR loader.
-// W128 SW3 doesn't yet prefetch schedule server-side (loader has only role
+// Exported for forward-compat with /dashboard SSR loader.
+// Doesn't yet prefetch schedule server-side (loader has only role
 // from JWT, not groupId — needs /users/me prefetch first to derive groupId).
-// W129+ may add /users/me to loader for full schedule SSR.
+//  may add /users/me to loader for full schedule SSR.
 export const createScheduleQueryOptions = (
   queryClient: QueryClient,
   role: User["role"] | null | undefined,
