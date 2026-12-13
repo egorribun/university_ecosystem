@@ -876,10 +876,11 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.RevocationStoreAvailable()
 		}},
 	}
+	public.Use(handlers.ReadinessGate("/health/ready", readinessChecks...))
 	if grpcConn == nil {
-		public.GET("/health/ready", handlers.ReadinessHandler(nil, 2*time.Second, readinessChecks...))
+		public.GET("/health/ready", handlers.ReadinessHandler(nil, 2*time.Second))
 	} else {
-		public.GET("/health/ready", handlers.ReadinessHandler(grpc_health_v1.NewHealthClient(grpcConn), 2*time.Second, readinessChecks...))
+		public.GET("/health/ready", handlers.ReadinessHandler(grpc_health_v1.NewHealthClient(grpcConn), 2*time.Second))
 	}
 
 	// JWT. Revocation always gets its own client, even when an operator points
