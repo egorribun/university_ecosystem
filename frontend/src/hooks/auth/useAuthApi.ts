@@ -10,7 +10,6 @@ import { isAxiosError } from "axios"
 import type { TFunction } from "i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import api, { API_UNAUTHORIZED_EVENT, type ApiRequestConfig } from "@/api/client"
-import { EVENTS_PAGE_SIZE, prefetchEventsListQuery } from "@/api/hooks/events"
 import { SPOTIFY_REAUTH_EVENT } from "@/constants/spotify"
 import { prefetchDashboardEvents } from "@/hooks/useDashboardEvents"
 import { prefetchDashboardStories } from "@/hooks/useDashboardStories"
@@ -218,6 +217,9 @@ export const useAuthApi = (
         void prefetchDashboardEvents(queryClient)
 
         if (profileUser.group_id) {
+          // Loaded on demand like the news warm-up: the events hooks are not
+          // needed to render the shell or the sign-in screen.
+          const { EVENTS_PAGE_SIZE, prefetchEventsListQuery } = await import("@/api/hooks/events")
           void prefetchEventsListQuery(queryClient, {
             language,
             is_active: true,

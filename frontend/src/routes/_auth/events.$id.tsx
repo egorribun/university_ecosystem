@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Suspense } from "react"
 
-import { eventDetailQueryOptions } from "@/api/hooks/events"
 import { FeatureErrorBoundary } from "@/components/error"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 
@@ -37,6 +36,8 @@ export const Route = createFileRoute("/_auth/events/$id")({
     // first render had no data, so React hit a hydration mismatch (#418) and
     // re-rendered the page. Keep SSR pending, as the events list does.
     if (import.meta.env.SSR) return
+    // The events hooks load with this route, not with the application shell.
+    const { eventDetailQueryOptions } = await import("@/api/hooks/events")
     // Best-effort browser warmup for client navigation; backend-down doesn't
     // crash the loader. EventDetail's own useQuery refetches on mount with
     // normal error handling (cached or error UI). The warmup does not retry,
