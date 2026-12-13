@@ -68,6 +68,28 @@ async def test_schedule_handler_reads_repository_on_every_request():
 
 
 @pytest.mark.asyncio
+async def test_schedule_handler_reveals_creator_only_when_requested():
+    owner = uuid4()
+    row = _schedule().model_copy(update={"creator_id": owner})
+    handler = GetScheduleHandler(AsyncMock())
+    query = GetScheduleQuery(group_id=row.group_id, locale="en", if_none_match=None)
+
+    with patch("app.cqrs.queries.ScheduleRepository") as repository_type:
+        repository_type.return_value.get_by_group = AsyncMock(return_value=[row])
+        hidden = await handler.handle(query)
+        query.include_creator_id = True
+        revealed = await handler.handle(query)
+        # The validator belongs to the representation served to this viewer.
+        query.if_none_match = hidden.etag
+        other_viewer = await handler.handle(query)
+
+    assert hidden.payload[0]["creator_id"] is None
+    assert revealed.payload[0]["creator_id"] == str(owner)
+    assert revealed.etag != hidden.etag
+    assert other_viewer.not_modified is False
+
+
+@pytest.mark.asyncio
 async def test_schedule_handler_localizes_repository_result():
     db = AsyncMock()
     handler = GetScheduleHandler(db)

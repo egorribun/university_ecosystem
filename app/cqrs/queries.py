@@ -30,6 +30,8 @@ class GetScheduleQuery(Query):
     group_id: uuid.UUID | str
     locale: str | None
     if_none_match: str | None
+    # Lesson owners are shown only to the staff who may edit lessons.
+    include_creator_id: bool = False
 
 
 @dataclass
@@ -44,11 +46,17 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
         self.db = db
 
     def _localize_schedule_payload(
-        self, payload: Sequence[Any], locale: str | None
+        self,
+        payload: Sequence[Any],
+        locale: str | None,
+        *,
+        include_creator_id: bool,
     ) -> list[dict[str, Any]]:
         localized: list[dict[str, Any]] = []
         for item in payload:
             data = dict(item)
+            if not include_creator_id:
+                data["creator_id"] = None
             raw_type = data.get("lesson_type")
             display = translate_lesson_type(raw_type, locale=locale)
             data["lesson_type_display"] = display
@@ -69,7 +77,9 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
         models_out = [schemas.ScheduleOut.model_validate(item) for item in rows]
         payload = jsonable_encoder(models_out)
         localized_payload = self._localize_schedule_payload(
-            payload, locale=query.locale
+            payload,
+            locale=query.locale,
+            include_creator_id=query.include_creator_id,
         )
 
         # The ETag is the digest of exactly the localized representation served.

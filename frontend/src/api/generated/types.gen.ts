@@ -2372,6 +2372,10 @@ export type ScheduleOut = {
    */
   created_at?: string | null
   /**
+   * Creator Id
+   */
+  creator_id?: string | null
+  /**
    * End Time
    */
   end_time: string

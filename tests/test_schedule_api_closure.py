@@ -76,8 +76,9 @@ def test_vary_helper_and_cache_headers(monkeypatch):
     assert response.headers["Vary"] == "Accept-Language"
 
     schedule._set_schedule_cache_headers(response)
-    assert response.headers["Cache-Control"] == "private, max-age=300"
-    assert "Expires" in response.headers
+    # A teacher's edit must show on the next read, so the browser revalidates.
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    assert "Expires" not in response.headers
 
 
 @pytest.mark.asyncio
@@ -138,6 +139,39 @@ async def test_add_schedule_resolves_admin_authority_before_writing(monkeypatch,
 
     result = await _endpoint("add_schedule")(data, request, bus, user)
     assert result.subject == "Math"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("viewer_role", "expected"),
+    [
+        (None, False),
+        (UserRole.STUDENT, False),
+        (UserRole.TEACHER, True),
+        (UserRole.ADMIN, True),
+    ],
+)
+async def test_get_schedule_reveals_lesson_creators_only_to_staff(
+    monkeypatch, viewer_role, expected
+):
+    monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
+    monkeypatch.setattr(
+        schedule,
+        "_get_vary_helper",
+        lambda: lambda response, value: response.headers.__setitem__("Vary", value),
+    )
+    bus = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(not_modified=False, etag=None, payload=[])
+        )
+    )
+    viewer = None if viewer_role is None else _user(viewer_role)
+
+    await _endpoint("get_schedule")(
+        uuid.uuid4(), _Request(), Response(), bus, viewer, None
+    )
+
+    assert bus.execute.await_args.args[0].include_creator_id is expected
 
 
 @pytest.mark.asyncio
