@@ -598,8 +598,8 @@ def test_every_chat_route_has_a_reviewed_rate_limit_tier():
             _CHAT_READ_ROUTES + _CHAT_WRITE_ROUTES + _CHAT_SENSITIVE_ROUTES
         )
     }
-    # GET /chats (RATE_LIMIT_CHAT), typing (180/60) and attachment downloads
-    # (RATE_LIMIT_STATIC) keep their own dedicated budgets.
+    # GET /chats (RATE_LIMIT_CHAT), typing (RATE_LIMIT_CHAT_TYPING) and attachment
+    # downloads (RATE_LIMIT_STATIC) keep their own dedicated budgets.
     reviewed |= {
         ("/chats", "GET"),
         ("/chats/{chat_id}/typing", "POST"),

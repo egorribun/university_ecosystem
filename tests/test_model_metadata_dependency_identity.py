@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 
+from sqlalchemy import CheckConstraint
+
 from app import models
 from app.core import database
 from app.core.chat_constants import (
@@ -65,4 +67,10 @@ def test_chat_constants_retain_the_existing_config_import_contract() -> None:
         == CHAT_MAX_WEBSOCKET_FRAME_BYTES
         == 60 * 1024
     )
-    assert models.Message.__table__.c.content.type.length == CHAT_MAX_MESSAGE_LENGTH
+    assert {
+        constraint.name: constraint.sqltext.text
+        for constraint in models.Message.__table__.constraints
+        if isinstance(constraint, CheckConstraint)
+    }["ck_messages_content_max_length"] == (
+        f"length(content) <= {CHAT_MAX_MESSAGE_LENGTH}"
+    )

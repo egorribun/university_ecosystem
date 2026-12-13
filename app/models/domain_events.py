@@ -16,6 +16,7 @@ from sqlalchemy import UUID as SAUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base
+from app.models.constraints import max_length_check
 from app.models.mixins import UUID7PrimaryKeyMixin
 
 
@@ -67,9 +68,7 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
     error_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False, index=True
     )
-    last_error: Mapped[str | None] = mapped_column(
-        String(4096), nullable=True
-    )  # MED-W19: unbounded String → String(4096)
+    last_error: Mapped[str | None] = mapped_column(String(), nullable=True)
 
     # DEBT-01: Per-aggregate causal ordering fields (migration 202603140003).
     # aggregate_id_uuid stores the UUID form of aggregate_id (when the ID is a
@@ -83,11 +82,12 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
     sequence_number: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     __table_args__ = (
-        # LOW-W19: added CheckConstraint — status must be one of the three outbox lifecycle values
         CheckConstraint(
             "status IN ('pending','processed','failed')",
             name="ck_stored_events_status_valid",
         ),
+        # The outbox worker stores at most 500 characters of an error.
+        max_length_check("stored_events", "last_error", 4096),
         # AUD-269: outbox poll index restored by the MVP baseline.
         Index("ix_stored_events_pending", "status", "created_at"),
     )

@@ -16,20 +16,18 @@ class SpotifyIntegration(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
     )
+    # The text columns below store values returned by the Spotify API, which
+    # documents no length limits, so the database does not bound them.
     spotify_user_id: Mapped[str | None] = mapped_column(
-        String(256), unique=True, index=True
-    )  # LOW-W19: bounded String
+        String(), unique=True, index=True
+    )
     access_token: Mapped[str | None] = mapped_column(EncryptedString(), nullable=True)
     refresh_token: Mapped[str | None] = mapped_column(EncryptedString(), nullable=True)
     token_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True
     )
-    scope: Mapped[str | None] = mapped_column(
-        String(1024)
-    )  # LOW-W19: bounded String (OAuth scope list)
-    display_name: Mapped[str | None] = mapped_column(
-        String(256)
-    )  # LOW-W19: bounded String
+    scope: Mapped[str | None] = mapped_column(String())
+    display_name: Mapped[str | None] = mapped_column(String())
     is_connected: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", index=True
     )
@@ -39,24 +37,12 @@ class SpotifyIntegration(Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True
     )
-    last_track_id: Mapped[str | None] = mapped_column(
-        String(256), index=True
-    )  # LOW-W19: bounded String
-    last_track_name: Mapped[str | None] = mapped_column(
-        String(512)
-    )  # LOW-W19: bounded String
-    last_artist_name: Mapped[str | None] = mapped_column(
-        String(512)
-    )  # LOW-W19: bounded String
-    last_album_name: Mapped[str | None] = mapped_column(
-        String(512)
-    )  # LOW-W19: bounded String
-    last_track_url: Mapped[str | None] = mapped_column(
-        String(2048)
-    )  # LOW-W19: bounded String
-    last_album_image_url: Mapped[str | None] = mapped_column(
-        String(2048)
-    )  # LOW-W19: bounded String
+    last_track_id: Mapped[str | None] = mapped_column(String(), index=True)
+    last_track_name: Mapped[str | None] = mapped_column(String())
+    last_artist_name: Mapped[str | None] = mapped_column(String())
+    last_album_name: Mapped[str | None] = mapped_column(String())
+    last_track_url: Mapped[str | None] = mapped_column(String())
+    last_album_image_url: Mapped[str | None] = mapped_column(String())
 
     user = relationship("User", back_populates="spotify", lazy="noload")  # RZ-33-06
 

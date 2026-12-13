@@ -429,6 +429,8 @@ class MessageSent(DomainEvent):
     message_id: UUID | None = None
     chat_id: UUID | None = None
     sender_id: UUID | None = None
+    # Kept in the payload for the ws-hub contract, but never filled: the outbox row
+    # is permanent and survives deleting the message, the chat or the account.
     content_preview: str = ""
 
     EVENT_TYPE: ClassVar[str] = "chat.message_sent"

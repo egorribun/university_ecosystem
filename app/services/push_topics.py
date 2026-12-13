@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import uuid
 from datetime import UTC, datetime
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -20,6 +21,10 @@ from app.core.notification_contract import (
     canonicalize_notification_topic,
 )
 from app.models import PushSubscription, UserPushTopic
+
+# Every element of an ``IN (...)`` list is one bind parameter, and asyncpg rejects a
+# statement with more than 32767 of them.
+IN_LIST_CHUNK = 10_000
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Sequence
@@ -323,21 +328,26 @@ async def filter_user_ids_by_topic(
     ordered_ids = list(dict.fromkeys(user_ids))
     if normalized_topic is None or not ordered_ids:
         return ordered_ids
-    rows = (
-        await db.execute(
-            select(UserPushTopic.user_id, UserPushTopic.topics).where(
-                UserPushTopic.user_id.in_(ordered_ids)
+    preferences: dict[uuid.UUID, list[str]] = {}
+    # One bind parameter per id: stay under the driver's per-statement cap.
+    for id_chunk in batched(ordered_ids, IN_LIST_CHUNK, strict=False):
+        rows = (
+            await db.execute(
+                select(UserPushTopic.user_id, UserPushTopic.topics).where(
+                    UserPushTopic.user_id.in_(id_chunk)
+                )
             )
+        ).all()
+        preferences.update(
+            {
+                uuid.UUID(str(user_id)): normalize_topics(
+                    topics,
+                    allowed_topics=allowed_topics,
+                    settings_obj=settings_obj,
+                )
+                for user_id, topics in rows
+            }
         )
-    ).all()
-    preferences = {
-        uuid.UUID(str(user_id)): normalize_topics(
-            topics,
-            allowed_topics=allowed_topics,
-            settings_obj=settings_obj,
-        )
-        for user_id, topics in rows
-    }
     return [
         user_id
         for user_id in ordered_ids

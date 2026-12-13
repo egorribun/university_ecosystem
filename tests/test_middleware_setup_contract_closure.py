@@ -33,7 +33,7 @@ def _rate_settings(**overrides: object) -> SimpleNamespace:
         "rate_limit_graphql": "",
         "rate_limit_websocket": "",
     }
-    values.update(overrides)
+    values.update({"rate_limit_chat_typing": "", **overrides})
     return SimpleNamespace(**values)
 
 
@@ -170,6 +170,20 @@ def test_rate_limiting_contract_uses_fallbacks_and_endpoint_limits():
     assert kwargs["window_seconds"] == 60
     assert kwargs["endpoint_limits"] == (
         EndpointRateLimit("/api/v1/news", 60, 60),
+        EndpointRateLimit("/api/v1/chat", 5, 1),
+    )
+
+
+def test_typing_pings_get_their_own_bucket_ahead_of_the_chat_prefix():
+    app = MagicMock()
+
+    setup._configure_rate_limiting(
+        app, _rate_settings(rate_limit_chat_typing="9/minute")
+    )
+
+    assert app.add_middleware.call_args.kwargs["endpoint_limits"] == (
+        EndpointRateLimit("/api/v1/news", 10, 60),
+        EndpointRateLimit("/api/v1/chats/", 9, 60, "/typing"),
         EndpointRateLimit("/api/v1/chat", 5, 1),
     )
 

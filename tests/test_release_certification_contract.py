@@ -82,6 +82,7 @@ def _run(
     event: str = "push",
     head_branch: str = "main",
     app_slug: str = "github-actions",
+    repository: str = "egorribun/university_ecosystem",
 ) -> dict[str, Any]:
     return {
         "id": check_id,
@@ -100,7 +101,7 @@ def _run(
             "status": "completed",
             "conclusion": "success",
             "run_attempt": 1,
-            "repository": "egorribun/university_ecosystem",
+            "repository": repository,
             "job_id": 2000 + check_id,
         },
     }
@@ -1286,6 +1287,189 @@ def test_validator_rejects_wrong_or_missing_workflow_provenance(
         module.validate_required_checks(
             evidence, _policy(), event="push_main", commit_sha=sha
         )
+
+
+RELEASE_SHA = "a" * 40
+RELEASE_REPOSITORY = "egorribun/university_ecosystem"
+
+
+def _codeql_policy() -> dict[str, Any]:
+    return {
+        "schema_version": 2,
+        "events": {
+            "push_main": {
+                "github_event": "push",
+                "github_ref": "refs/heads/main",
+                "github_repository": RELEASE_REPOSITORY,
+                "required_checks": [
+                    {
+                        "name": "Analyze (actions)",
+                        "workflow_path": ".github/workflows/codeql.yml",
+                        "category": "security",
+                        "allowed_conclusions": ["success"],
+                        "rationale": "Blocking CodeQL analysis of the release commit.",
+                    }
+                ],
+            }
+        },
+    }
+
+
+def _analyze_run(check_id: int, *, run_id: int, **overrides: Any) -> dict[str, Any]:
+    """A CodeQL check run shaped like GitHub's, with its resolved run provenance."""
+    run = _run(
+        "Analyze (actions)",
+        RELEASE_SHA,
+        check_id,
+        workflow_path=".github/workflows/codeql.yml",
+        **overrides,
+    )
+    run["details_url"] = (
+        f"https://github.com/{RELEASE_REPOSITORY}/actions/runs/{run_id}/job/{check_id}"
+    )
+    run["workflow_run"]["id"] = run_id
+    run["workflow_run"]["job_id"] = check_id
+    return run
+
+
+def _validate_codeql(*runs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    module = _load_certification_module()
+    return module.validate_required_checks(
+        {"commit_sha": RELEASE_SHA, "check_runs": list(runs)},
+        _codeql_policy(),
+        event="push_main",
+        commit_sha=RELEASE_SHA,
+    )
+
+
+PUSH_ANALYSIS = (150358029299, 48891237233)
+SCHEDULED_ANALYSIS = (150964130673, 49077297489)
+
+
+@pytest.mark.parametrize("scheduled_first", [False, True])
+def test_validator_uses_the_push_run_when_a_scheduled_run_shares_the_check_name(
+    scheduled_first: bool,
+) -> None:
+    push = _analyze_run(PUSH_ANALYSIS[0], run_id=PUSH_ANALYSIS[1])
+    scheduled = _analyze_run(
+        SCHEDULED_ANALYSIS[0], run_id=SCHEDULED_ANALYSIS[1], event="schedule"
+    )
+    runs = (scheduled, push) if scheduled_first else (push, scheduled)
+
+    validated = _validate_codeql(*runs)
+
+    assert validated["Analyze (actions)"]["id"] == PUSH_ANALYSIS[0]
+    assert validated["Analyze (actions)"]["workflow_run"]["id"] == PUSH_ANALYSIS[1]
+    assert validated["Analyze (actions)"]["workflow_run"]["event"] == "push"
+
+
+def test_validator_still_rejects_two_runs_with_the_trusted_provenance() -> None:
+    push = _analyze_run(PUSH_ANALYSIS[0], run_id=PUSH_ANALYSIS[1])
+    rerun = _analyze_run(PUSH_ANALYSIS[0] + 1, run_id=PUSH_ANALYSIS[1] + 1)
+    scheduled = _analyze_run(
+        SCHEDULED_ANALYSIS[0], run_id=SCHEDULED_ANALYSIS[1], event="schedule"
+    )
+
+    with pytest.raises(ValueError, match="duplicate ambiguous"):
+        _validate_codeql(push, rerun)
+    with pytest.raises(ValueError, match="duplicate ambiguous"):
+        _validate_codeql(scheduled, push, rerun)
+
+
+def test_validator_does_not_let_a_scheduled_success_replace_a_failed_push_run() -> None:
+    push = _analyze_run(PUSH_ANALYSIS[0], run_id=PUSH_ANALYSIS[1], conclusion="failure")
+    scheduled = _analyze_run(
+        SCHEDULED_ANALYSIS[0], run_id=SCHEDULED_ANALYSIS[1], event="schedule"
+    )
+
+    with pytest.raises(ValueError, match="concluded 'failure'"):
+        _validate_codeql(push, scheduled)
+
+
+def test_validator_rejects_a_lone_scheduled_run() -> None:
+    scheduled = _analyze_run(
+        SCHEDULED_ANALYSIS[0], run_id=SCHEDULED_ANALYSIS[1], event="schedule"
+    )
+
+    with pytest.raises(ValueError, match="wrong workflow event"):
+        _validate_codeql(scheduled)
+
+
+@pytest.mark.parametrize(
+    "foreign",
+    [
+        {"repository": "attacker/university_ecosystem"},
+        {"head_branch": "feature/codeql"},
+        {"event": "pull_request"},
+        {"app_slug": "third-party"},
+    ],
+    ids=["forked-repository", "other-branch", "pull-request", "other-app"],
+)
+def test_validator_ignores_same_named_runs_outside_the_policy_provenance(
+    foreign: dict[str, str],
+) -> None:
+    push = _analyze_run(PUSH_ANALYSIS[0], run_id=PUSH_ANALYSIS[1])
+    other = _analyze_run(SCHEDULED_ANALYSIS[0], run_id=SCHEDULED_ANALYSIS[1], **foreign)
+
+    validated = _validate_codeql(other, push)
+
+    assert validated["Analyze (actions)"]["id"] == PUSH_ANALYSIS[0]
+    with pytest.raises(ValueError, match="no check run from the required workflow"):
+        _validate_codeql(
+            other,
+            _analyze_run(
+                PUSH_ANALYSIS[0],
+                run_id=PUSH_ANALYSIS[1],
+                event="schedule",
+            ),
+        )
+
+
+def test_collected_scheduled_and_push_runs_validate_end_to_end() -> None:
+    """GitHub lists the scheduled run next to the push run on the branch head."""
+    collector = _load_collection_module()
+    runs = [
+        _analyze_run(SCHEDULED_ANALYSIS[0], run_id=SCHEDULED_ANALYSIS[1]),
+        _analyze_run(PUSH_ANALYSIS[0], run_id=PUSH_ANALYSIS[1]),
+    ]
+    events = {SCHEDULED_ANALYSIS[1]: "schedule", PUSH_ANALYSIS[1]: "push"}
+    responses: dict[str, dict[str, Any]] = {}
+    for run in runs:
+        run.pop("workflow_run")
+        match = run["details_url"].rsplit("/actions/runs/", 1)[1].split("/job/")
+        run_id, job_id = int(match[0]), int(match[1])
+        responses[f"repos/{RELEASE_REPOSITORY}/actions/runs/{run_id}"] = {
+            "id": run_id,
+            "path": ".github/workflows/codeql.yml",
+            "event": events[run_id],
+            "head_branch": "main",
+            "head_sha": RELEASE_SHA,
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 1,
+            "repository": {"full_name": RELEASE_REPOSITORY},
+        }
+        responses[f"repos/{RELEASE_REPOSITORY}/actions/jobs/{job_id}"] = {
+            "id": job_id,
+            "run_id": run_id,
+            "run_attempt": 1,
+            "head_sha": RELEASE_SHA,
+            "check_run_url": (
+                f"https://api.github.com/repos/{RELEASE_REPOSITORY}/check-runs/{job_id}"
+            ),
+        }
+
+    evidence = collector.collect_evidence(
+        [{"total_count": 2, "check_runs": runs}],
+        _codeql_policy(),
+        event="push_main",
+        repository=RELEASE_REPOSITORY,
+        commit_sha=RELEASE_SHA,
+        fetch_json=responses.__getitem__,
+    )
+    validated = _validate_codeql(*evidence["check_runs"])
+
+    assert validated["Analyze (actions)"]["workflow_run"]["id"] == PUSH_ANALYSIS[1]
 
 
 def test_hmac_verifier_rejects_tampered_certification() -> None:

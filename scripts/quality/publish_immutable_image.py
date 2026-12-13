@@ -56,6 +56,19 @@ def _required(
     return result.stdout.strip()
 
 
+def _tag_not_found(final_ref: str) -> re.Pattern[str]:
+    """Match the line buildx prints when the registry answers 404 for the tag.
+
+    ``docker buildx imagetools inspect`` reports an absent tag as
+    ``ERROR: <ref>: not found`` rather than the registry's own error code. Only
+    that exact line for the requested reference means "absent"; any other
+    diagnostic (authorization, transport, a different reference) stays an error.
+    """
+    return re.compile(
+        rf"^ERROR: {re.escape(final_ref)}: not found[ \t\r]*$", re.MULTILINE
+    )
+
+
 def _resolve_remote_digest(
     final_ref: str,
     runner: CommandRunner,
@@ -83,7 +96,11 @@ def _resolve_remote_digest(
     diagnostic = f"{result.stdout}\n{result.stderr}"
     if _FAIL_CLOSED_LOOKUP.search(diagnostic):
         raise PublicationError("remote tag lookup failed closed")
-    if _MANIFEST_UNKNOWN.search(diagnostic) or _MANIFEST_404.search(diagnostic):
+    if (
+        _tag_not_found(final_ref).search(diagnostic)
+        or _MANIFEST_UNKNOWN.search(diagnostic)
+        or _MANIFEST_404.search(diagnostic)
+    ):
         return None
     raise PublicationError("remote tag lookup failed closed")
 

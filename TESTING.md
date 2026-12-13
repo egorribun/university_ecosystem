@@ -65,6 +65,9 @@ does not execute the PostgreSQL migration round-trip and is not the release
 aggregate. For the MVP baseline upgrade and schema drift check against the test
 database, run `make db-validate` (`make alembic-check` is an alias); the baseline
 requires PostgreSQL and is irreversible, so there is no SQLite round-trip.
+`alembic check` does not see a column length that only the models declare or any
+CHECK constraint; `tests/integration/test_schema_agreement_postgres.py` compares
+both catalogs of a model-built and a migrated database for exactly those.
 
 The canonical release result is the required `Coverage & Quality Policy Gate`.
 It combines all four backend shard coverage artifacts with the `DB Migration
