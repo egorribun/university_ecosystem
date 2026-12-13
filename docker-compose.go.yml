@@ -2,12 +2,6 @@
 # Run with: docker compose -f docker-compose.yml -f docker-compose.go.yml up -d
 
 services:
-  # The backend protects the exact room-participant callback with the same
-  # secret that ws-hub uses for its internal control channel.
-  backend:
-    environment:
-      INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
-
   # API Gateway - Rate limiting, JWT validation, reverse proxy
   gateway:
     build:

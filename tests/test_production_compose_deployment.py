@@ -1,0 +1,505 @@
+"""The documented production Compose command renders, starts and serves users.
+
+These contracts render the exact command that ``docs/DEPLOY.md`` documents, in the
+documented file order and in the reverse overlay order, then check that every
+Python service accepts its rendered environment as production settings. The YAML
+parsing contracts elsewhere cannot see Compose's merge bugs or a service that
+crashes while it builds ``Settings``.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from cryptography.fernet import Fernet
+
+from tests.test_s3_cutover_compose_contract import (
+    _compose_config_result,
+    _production_secret_source_overrides,
+    _rendered,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+_PYTHON_SERVICES = ("backend", "notifications-worker", "outbox-worker", "migrations")
+_PLAINTEXT_SECRET_ENVIRONMENT = (
+    "SECRET_KEY",
+    "DATABASE_URL",
+    "NATS_AUTH_TOKEN",
+    "CACHE_REDIS_URL",
+    "REVOCATION_REDIS_URL",
+    "RATE_LIMIT_STORAGE_URI",
+    "INTERNAL_AUTH_TOKEN",
+    "INTERNAL_HMAC_SECRET",
+    "WS_HUB_INTERNAL_SECRET",
+    "SPICEDB_PRESHARED_KEY",
+    "TOKEN_HMAC_SECRET",
+    "AUDIT_LOG_SECRET",
+    "ELASTICSEARCH_PASSWORD",
+    "VAPID_PRIVATE_KEY",
+    "SPOTIFY_CLIENT_SECRET",
+    "STORAGE_S3_ACCESS_KEY_ID",
+    "STORAGE_S3_SECRET_ACCESS_KEY",
+)
+_COMMAND = re.compile(
+    r"docker compose --profile prod((?: -f docker-compose[\w.-]*\.yml)+) up -d"
+)
+
+
+def _documented_files(document: str) -> tuple[str, ...]:
+    text = (ROOT / "docs" / document).read_text(encoding="utf-8")
+    match = _COMMAND.search(text)
+    assert match is not None, f"{document} no longer documents the production command"
+    return tuple(re.findall(r"-f (\S+)", match.group(1)))
+
+
+DOCUMENTED_FILES = _documented_files("DEPLOY.md")
+
+
+def _overlay_orders() -> list[tuple[str, ...]]:
+    """The documented order and every order that moves the production file earlier."""
+    orders = [DOCUMENTED_FILES]
+    base, *middle, production = DOCUMENTED_FILES
+    assert production == "docker-compose.prod.yml"
+    orders.append((base, production, *middle))
+    return orders
+
+
+def _model(
+    tmp_path: Path, files: tuple[str, ...], **extra: str
+) -> tuple[dict[str, Any], dict[str, str]]:
+    overrides = _production_secret_source_overrides(tmp_path)
+    overrides.update(extra)
+    model = _rendered(
+        tmp_path,
+        "prod-deployment-contract",
+        *files,
+        profiles=("prod",),
+        environment_overrides=overrides,
+    )
+    return model, overrides
+
+
+def test_both_deploy_guides_document_the_same_command() -> None:
+    assert _documented_files("DEPLOY.en.md") == DOCUMENTED_FILES
+    assert DOCUMENTED_FILES[0] == "docker-compose.yml"
+    assert DOCUMENTED_FILES[-1] == "docker-compose.prod.yml"
+
+
+@pytest.mark.parametrize("files", _overlay_orders(), ids=" ".join)
+def test_rendered_production_stack_keeps_no_plaintext_secret_or_insecure_spicedb(
+    tmp_path: Path, files: tuple[str, ...]
+) -> None:
+    """Compose v5 drops the last file's `!reset` when a middle overlay shares the map."""
+    model, _ = _model(tmp_path, files)
+
+    for service_name in _PYTHON_SERVICES:
+        environment = model["services"][service_name]["environment"]
+        leaked = sorted(set(_PLAINTEXT_SECRET_ENVIRONMENT) & set(environment))
+        assert leaked == [], f"{service_name} renders plaintext {leaked}"
+        assert "SPICEDB_INSECURE" not in environment, service_name
+
+
+def test_no_overlay_before_the_production_file_edits_the_backend_environment() -> None:
+    """The Compose merge bug needs two files that both change `backend.environment`."""
+    for relative in DOCUMENTED_FILES[1:-1]:
+        services = yaml.safe_load(
+            (ROOT / relative)
+            .read_text(encoding="utf-8")
+            .replace("!override", "")
+            .replace("!reset", "")
+        )["services"]
+        for service_name in _PYTHON_SERVICES:
+            service = services.get(service_name) or {}
+            assert "environment" not in service, f"{relative}:{service_name}"
+
+
+def test_every_long_running_production_service_restarts_after_a_host_reboot(
+    tmp_path: Path,
+) -> None:
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
+
+    without_policy = sorted(
+        name
+        for name, service in model["services"].items()
+        if "restart" not in service
+        # One-shot initializers either carry `restart: "no"` or are never started
+        # by the prod profile; nothing else may be left without a policy.
+        and name not in {"temporal-jwks-ca"}
+    )
+    assert without_policy == [], without_policy
+    for name in (
+        "backend",
+        "frontend",
+        "postgres",
+        "valkey",
+        "minio",
+        "spicedb",
+        "temporal",
+        "temporal-ui",
+        "caddy",
+        "gateway",
+        "ws-hub",
+        "notifications-worker",
+        "outbox-worker",
+        "pgbouncer",
+    ):
+        assert model["services"][name]["restart"] == "unless-stopped", name
+
+
+def test_single_organization_tenant_reaches_every_process_that_needs_it(
+    tmp_path: Path,
+) -> None:
+    model, overrides = _model(tmp_path, DOCUMENTED_FILES)
+    services = model["services"]
+
+    for name in _PYTHON_SERVICES:
+        assert (
+            services[name]["environment"]["MVP_TENANT_ID"]
+            == (overrides["MVP_TENANT_ID"])
+        )
+    migrations = services["migrations"]
+    assert migrations["environment"]["MVP_TENANT_NAME"] == overrides["MVP_TENANT_NAME"]
+    assert migrations["environment"]["MVP_TENANT_SLUG"] == overrides["MVP_TENANT_SLUG"]
+    for name in ("backend", "notifications-worker", "outbox-worker"):
+        environment = services[name]["environment"]
+        assert "MVP_TENANT_NAME" not in environment
+        assert "MVP_TENANT_SLUG" not in environment
+    # The schema owner provisions the row after Alembic and partition maintenance.
+    command = " ".join(migrations["command"])
+    assert command.index("alembic upgrade head") < command.index(
+        "app.services.partition_manager"
+    )
+    assert command.index("app.services.partition_manager") < command.index(
+        "app.services.tenant_bootstrap"
+    )
+
+
+def test_links_cors_and_storage_follow_the_public_host_name(tmp_path: Path) -> None:
+    model, overrides = _model(tmp_path, DOCUMENTED_FILES)
+    backend = model["services"]["backend"]["environment"]
+    outbox = model["services"]["outbox-worker"]["environment"]
+    host = overrides["PUBLIC_HOSTNAME"]
+
+    assert backend["APP_BASE_URL"] == f"https://{host}"
+    for environment in (backend, outbox):
+        assert environment["STORAGE_BACKEND"] == "minio"
+        assert environment["STORAGE_S3_BUCKET"] == "uploads"
+        assert environment["STORAGE_S3_ENDPOINT_URL"] == "http://minio:9000"
+        assert environment["STORAGE_S3_BASE_URL"] == f"https://{host}/api/v1/img"
+        assert environment["STORAGE_S3_ACCESS_KEY_ID_FILE"] == (
+            "/run/secrets/storage_s3_access_key_id"
+        )
+        assert environment["STORAGE_S3_SECRET_ACCESS_KEY_FILE"] == (
+            "/run/secrets/storage_s3_secret_access_key"
+        )
+    assert (
+        "STORAGE_BACKEND"
+        not in model["services"]["notifications-worker"]["environment"]
+    )
+    assert model["services"]["caddy"]["environment"] == {
+        "ACME_EMAIL": overrides["ACME_EMAIL"],
+        "PUBLIC_HOSTNAME": host,
+    }
+
+
+def test_app_base_url_and_storage_base_url_can_be_overridden(tmp_path: Path) -> None:
+    model, _ = _model(
+        tmp_path,
+        DOCUMENTED_FILES,
+        APP_BASE_URL="https://app.synthetic.invalid",
+        STORAGE_S3_BASE_URL="https://cdn.synthetic.invalid/img",
+    )
+
+    backend = model["services"]["backend"]["environment"]
+    assert backend["APP_BASE_URL"] == "https://app.synthetic.invalid"
+    assert backend["STORAGE_S3_BASE_URL"] == "https://cdn.synthetic.invalid/img"
+
+
+def test_outbox_worker_can_deliver_push_and_mfa_mail(tmp_path: Path) -> None:
+    """Every Web Push and MFA email is delivered by this worker."""
+    model, overrides = _model(
+        tmp_path,
+        DOCUMENTED_FILES,
+        VAPID_PUBLIC_KEY="synthetic-public-key",
+        VAPID_SUBJECT="mailto:ops@synthetic.invalid",
+    )
+    outbox = model["services"]["outbox-worker"]
+    environment = outbox["environment"]
+
+    assert environment["RATE_LIMIT_STORAGE_BACKEND"] == "redis"
+    assert environment["RATE_LIMIT_STORAGE_URI_FILE"] == (
+        "/run/secrets/rate_limit_storage_uri"
+    )
+    assert environment["VAPID_PRIVATE_KEY_FILE"] == "/run/secrets/vapid_private_key"
+    assert environment["VAPID_PUBLIC_KEY"] == "synthetic-public-key"
+    assert environment["VAPID_SUBJECT"] == "mailto:ops@synthetic.invalid"
+    assert environment["SMTP_HOST"] == overrides["SMTP_HOST"]
+    assert environment["MFA_EMAIL_DELIVERY_KEKS_FILE"] == (
+        "/run/secrets/mfa_email_delivery_keks"
+    )
+
+
+def test_migrations_service_carries_the_settings_its_maintenance_step_builds(
+    tmp_path: Path,
+) -> None:
+    model, overrides = _model(tmp_path, DOCUMENTED_FILES)
+    environment = model["services"]["migrations"]["environment"]
+
+    assert environment["RATE_LIMIT_STORAGE_BACKEND"] == "redis"
+    assert environment["RATE_LIMIT_STORAGE_URI_FILE"] == (
+        "/run/secrets/rate_limit_storage_uri"
+    )
+    assert environment["TRUSTED_PROXIES"] == overrides["TRUSTED_PROXIES"]
+
+
+def _b64url(length: int, seed: int) -> str:
+    return (
+        base64.urlsafe_b64encode(bytes((seed + index) % 256 for index in range(length)))
+        .decode("ascii")
+        .rstrip("=")
+    )
+
+
+def _database_url(role: str, password: str, address: str) -> str:
+    credentials = ":".join((role, password))
+    return f"postgresql+asyncpg://{credentials}@{address}/university"
+
+
+def _synthetic_secret_files(directory: Path) -> dict[str, Path]:
+    """Create syntactically valid secret files; every value is a throwaway literal."""
+    fernet = Fernet.generate_key().decode("ascii")
+    other_fernet = Fernet.generate_key().decode("ascii")
+    values = {
+        "secret_key": _b64url(48, 1),
+        "audit_log_secret": _b64url(48, 2),
+        "token_hmac_secret": _b64url(48, 3),
+        "internal_hmac_secret": _b64url(48, 4),
+        "idempotency_hmac_secret": _b64url(48, 5),
+        "csrf_hmac_secret": _b64url(48, 6),
+        "internal_auth_token": _b64url(32, 7),
+        "ws_hub_internal_secret": _b64url(32, 7),
+        "spicedb_preshared_key": _b64url(32, 8),
+        "nats_auth_token": _b64url(32, 9),
+        "elasticsearch_password": _b64url(32, 10),
+        "smtp_password": _b64url(24, 11),
+        "database_url": _database_url("ue_app", "pw1", "pgbouncer:5432"),
+        "notifications_database_url": _database_url(
+            "ue_worker", "pw2", "pgbouncer:5432"
+        ),
+        "migration_database_url": _database_url("ue_migrator", "pw3", "postgres:5432"),
+        "cache_redis_url": "redis://:cachepw@valkey:6379/0",
+        "rate_limit_storage_uri": "redis://:ratepw@valkey:6379/1",
+        "revocation_redis_url": "redis://:revocationpw@revocation-valkey:6379/0",
+        "mfa_totp_encryption_keys": f"totp1:{fernet}",
+        "spotify_token_secret": other_fernet,
+        "spotify_client_secret": "",
+        "spotify_oauth_state_secret": "",
+        "vapid_private_key": "",
+        "mfa_email_otp_hmac_keys": f"otp1:{_b64url(32, 12)}",
+        "mfa_email_delivery_keks": f"kek1:{_b64url(32, 13)}",
+        "mfa_trusted_device_hmac_keys": f"trusted1:{_b64url(32, 14)}",
+        "storage_s3_access_key_id": "synthetic-s3-key",
+        "storage_s3_secret_access_key": _b64url(32, 15),
+    }
+    files: dict[str, Path] = {}
+    for name, value in values.items():
+        path = directory / name
+        path.write_text(value, encoding="utf-8")
+        files[name] = path
+    return files
+
+
+_BOOT_PROBES = {
+    "backend": ("app.core.config",),
+    "notifications-worker": ("app.core.config", "app.workers.notifications"),
+    "outbox-worker": ("app.core.config", "app.workers.outbox"),
+    "migrations": (
+        "app.core.config",
+        "app.services.partition_manager",
+        "app.services.tenant_bootstrap",
+    ),
+}
+
+
+def _boot_environment(tmp_path: Path, service_name: str) -> dict[str, str]:
+    """The environment Compose renders for a service, with secret files made local."""
+    secret_files = _synthetic_secret_files(tmp_path)
+    model, _ = _model(
+        tmp_path,
+        DOCUMENTED_FILES,
+        MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID="totp1",
+        MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID="otp1",
+        MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID="kek1",
+        MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID="trusted1",
+        FRONTEND_ORIGIN="https://campus.synthetic.invalid",
+        FRONTEND_ORIGINS="https://campus.synthetic.invalid",
+        PUBLIC_HOSTNAME="campus.synthetic.invalid",
+    )
+    environment = {
+        key: os.environ[key]
+        for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE")
+        if key in os.environ
+    }
+    for key, value in model["services"][service_name]["environment"].items():
+        if key.endswith("_FILE") and str(value).startswith("/run/secrets/"):
+            value = secret_files[Path(str(value)).name]
+        environment[key] = str(value)
+    # The probe must not pick up a developer's dotenv file or a CI exemption.
+    environment["ENV_FILE_PATH"] = ""
+    return environment
+
+
+def _run_boot_probe(
+    tmp_path: Path, environment: dict[str, str], modules: tuple[str, ...]
+) -> subprocess.CompletedProcess[str]:
+    probe = "\n".join(
+        [
+            "import sys",
+            f"sys.path.insert(0, {str(ROOT)!r})",
+            *(f"import {module}" for module in modules),
+            "from app.core.config import Settings",
+            "settings = Settings(_env_file=None)",
+            'assert settings.environment == "production"',
+            'print("settings-ok")',
+        ]
+    )
+    return subprocess.run(  # noqa: S603 - fixed interpreter and generated probe
+        [sys.executable, "-I", "-c", probe],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=180,
+    )
+
+
+@pytest.mark.parametrize("service_name", _PYTHON_SERVICES)
+def test_each_python_service_accepts_its_rendered_production_environment(
+    tmp_path: Path, service_name: str
+) -> None:
+    """The service builds production `Settings` from exactly what Compose renders."""
+    environment = _boot_environment(tmp_path, service_name)
+
+    result = _run_boot_probe(tmp_path, environment, _BOOT_PROBES[service_name])
+
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert "settings-ok" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("service_name", "dropped", "message"),
+    [
+        (
+            "outbox-worker",
+            ("RATE_LIMIT_STORAGE_BACKEND", "RATE_LIMIT_STORAGE_URI_FILE"),
+            "RATE_LIMIT_STORAGE_BACKEND must be 'redis'",
+        ),
+        (
+            "migrations",
+            ("RATE_LIMIT_STORAGE_BACKEND", "RATE_LIMIT_STORAGE_URI_FILE"),
+            "RATE_LIMIT_STORAGE_BACKEND must be 'redis'",
+        ),
+        ("migrations", ("TRUSTED_PROXIES",), "TRUSTED_PROXIES must list"),
+    ],
+)
+def test_boot_probe_rejects_the_settings_the_old_overlay_omitted(
+    tmp_path: Path, service_name: str, dropped: tuple[str, ...], message: str
+) -> None:
+    """Negative control: without these settings the process exits at import time."""
+    environment = _boot_environment(tmp_path, service_name)
+    for name in dropped:
+        del environment[name]
+
+    result = _run_boot_probe(tmp_path, environment, _BOOT_PROBES[service_name])
+
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+def _required_compose_variables(relative_path: str) -> set[str]:
+    source = (ROOT / relative_path).read_text(encoding="utf-8")
+    return set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", source))
+
+
+def _bind_sources_that_must_exist(relative_path: str) -> set[str]:
+    services = yaml.safe_load(
+        (ROOT / relative_path)
+        .read_text(encoding="utf-8")
+        .replace("!override", "")
+        .replace("!reset", "")
+    )["services"]
+    sources: set[str] = set()
+    for service in services.values():
+        for volume in service.get("volumes", []):
+            if (
+                isinstance(volume, dict)
+                and volume.get("type") == "bind"
+                and volume.get("bind", {}).get("create_host_path") is False
+            ):
+                sources.add(str(volume["source"]).removeprefix("./"))
+    return sources
+
+
+@pytest.mark.parametrize("document", ["DEPLOY.md", "DEPLOY.en.md"])
+def test_deploy_guide_names_every_required_input(document: str) -> None:
+    """A required Compose variable or host file missing here fails the first deploy."""
+    text = (ROOT / "docs" / document).read_text(encoding="utf-8")
+    required = set().union(
+        *(_required_compose_variables(path) for path in DOCUMENTED_FILES)
+    )
+    # Only the production file is documented as a block of *_SOURCE_FILE paths.
+    missing_variables = sorted(name for name in required if name not in text)
+    assert missing_variables == []
+
+    host_files = set().union(
+        *(_bind_sources_that_must_exist(path) for path in DOCUMENTED_FILES)
+    )
+    assert {
+        ".secrets/jwt_rs256.pem",
+        ".secrets/jwt_rs256.pub.pem",
+        ".secrets/temporal_api_key",
+        ".temporal-bootstrap/profile.toml",
+    } <= host_files
+    missing_files = sorted(
+        path
+        for path in host_files
+        if path.startswith((".secrets/", ".temporal-bootstrap/")) and path not in text
+    )
+    assert missing_files == []
+
+
+def test_env_example_matches_the_key_names_compose_mounts() -> None:
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+
+    assert "jwt_rs256.pub.pem" in example
+    assert "jwt_rs256_pub.pem" not in example
+    for name in ("WS_HUB_INTERNAL_SECRET", "MVP_TENANT_ID", "MVP_TENANT_SLUG"):
+        assert re.search(rf"^{name}=", example, re.MULTILINE), name
+    # Compose refuses to render with an empty value, so the template must not
+    # present the two keys as optional.
+    assert "IMAGE PROXY (REQUIRED" in example
+
+
+def test_missing_production_edge_inputs_fail_the_render(tmp_path: Path) -> None:
+    overrides = _production_secret_source_overrides(tmp_path)
+    for name in ("ACME_EMAIL", "PUBLIC_HOSTNAME"):
+        values = {key: value for key, value in overrides.items() if key != name}
+        result = _compose_config_result(
+            tmp_path,
+            "prod-edge-guard",
+            *DOCUMENTED_FILES,
+            profiles=("prod",),
+            environment_overrides=values,
+            unset_environment=(name,),
+        )
+        assert result.returncode != 0
+        assert name in result.stderr

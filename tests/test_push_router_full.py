@@ -552,6 +552,55 @@ class TestSendTest:
         assert data["dnd_suppressed"] is True
 
     @pytest.mark.asyncio
+    async def test_default_click_url_is_the_public_frontend_origin(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=target)
+        target_id = target.id
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-click",
+                user_id=target_id,
+                status="sent",
+            )
+
+        async def skip_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", skip_result_processing
+        )
+        monkeypatch.setitem(
+            settings.__dict__, "app_base_url_clean", "https://campus.example.org"
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={"title": "Click", "topic": "system", "user_id": str(target_id)},
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert [payload["url"] for payload in captured_payloads] == [
+            "https://campus.example.org"
+        ]
+
+    @pytest.mark.asyncio
     async def test_target_user_not_found(
         self, async_client: AsyncClient, user_factory, db_session, mock_deliver_push
     ):

@@ -74,6 +74,8 @@ _PRODUCTION_SECRET_SOURCE_VARIABLES = (
     "MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE",
     "MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE",
     "SMTP_PASSWORD_SOURCE_FILE",
+    "STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE",
+    "STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE",
 )
 
 
@@ -98,6 +100,10 @@ def _production_secret_source_overrides(tmp_path: Path) -> dict[str, str]:
     # RFC 5737 documentation range: a placeholder edge CIDR for render checks only.
     overrides["TRUSTED_PROXIES"] = "203.0.113.0/24"
     overrides["PUBLIC_HOSTNAME"] = "campus.synthetic.invalid"
+    overrides["ACME_EMAIL"] = "ops@synthetic.invalid"
+    overrides["MVP_TENANT_ID"] = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    overrides["MVP_TENANT_NAME"] = "Synthetic campus"
+    overrides["MVP_TENANT_SLUG"] = "synthetic-campus"
     overrides["ELASTICSEARCH_URL"] = "https://search.synthetic.invalid:9243"
     overrides["SPICEDB_ENDPOINT"] = "grpcs://spicedb.synthetic.invalid:443"
     overrides["EVENT_FILE_SCANNER_HOST"] = "clamd.synthetic.invalid"

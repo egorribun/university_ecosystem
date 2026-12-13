@@ -26,7 +26,10 @@ class CorsSettingsMixin:
 
     frontend_origin: str = "http://localhost:5173"
     frontend_origins: str | list[str] = ""
-    app_base_url: str = "http://localhost:5173"
+    # Empty means "the public frontend origin": links and the CORS allow-list
+    # then follow FRONTEND_ORIGIN instead of a localhost default that a
+    # production deployment would otherwise inherit.
+    app_base_url: str = ""
     trusted_hosts: str | list[str] = "localhost,127.0.0.1"
     allowed_hosts: str | list[str] = ""
 

@@ -404,6 +404,36 @@ class Settings(
             )
         return self
 
+    @model_validator(mode="after")
+    def _require_public_app_base_url(self) -> Settings:
+        """Reject an explicit non-public ``APP_BASE_URL`` in staging/production.
+
+        Reset and email-change links, push click URLs and the HSTS decision are
+        built from it. A copied development value would send every user to a
+        loopback address, so the API must not start with one. An unset value
+        follows ``FRONTEND_ORIGIN``, which the deployment manifests require.
+        """
+        env = str(getattr(self, "environment", "production") or "production").lower()
+        process_role = str(getattr(self, "app_process_role", "api") or "api")
+        configured = str(self.app_base_url or "").strip()
+        if process_role != "api" or env not in {"staging", "production"}:
+            return self
+        if not configured:
+            return self
+        parsed = urlsplit(configured)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https"
+            or not host
+            or host in {"localhost", "127.0.0.1", "::1"}
+            or host.endswith(".localhost")
+        ):
+            raise ValueError(
+                "APP_BASE_URL must be a public https:// origin in staging/production; "
+                "leave it unset to use FRONTEND_ORIGIN"
+            )
+        return self
+
     @cached_property
     def app_base_url_clean(self) -> str:
         for candidate in (self.app_base_url, self.frontend_origin):

@@ -33,6 +33,11 @@ class AppGeneralSettings(BaseAppSettings):
     campus_timezone: str = "UTC"
     # Explicit operator-selected single-organization MVP; never inferred from HTTP.
     mvp_tenant_id: UUID | None = None
+    # Display name and slug for ``python -m app.services.tenant_bootstrap``, which
+    # provisions the row named by ``mvp_tenant_id``. Only that operator step reads
+    # them; request handling never creates a tenant.
+    mvp_tenant_name: str = ""
+    mvp_tenant_slug: str = ""
     # The deployment manifests set these explicitly for background workers.
     # API/migration processes retain the secure defaults and therefore cannot
     # start with the revocation capability silently disabled.
@@ -103,6 +108,14 @@ class AppGeneralSettings(BaseAppSettings):
                 f"Accepted values: {sorted(_VALID_ENVIRONMENTS)}"
             )
         return normalized
+
+    @field_validator("mvp_tenant_id", mode="before")
+    @classmethod
+    def _blank_mvp_tenant_id_is_unset(cls, value: object) -> object:
+        """Treat an empty ``MVP_TENANT_ID=`` line, as the env examples ship it, as unset."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("campus_timezone", mode="before")
     @classmethod

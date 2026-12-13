@@ -779,7 +779,7 @@ async def send_test(
         )
 
     normalized_topic = normalize_topic(payload.topic if payload else None) or "system"
-    base_url = payload.url if payload and payload.url else settings.app_base_url or "/"
+    base_url = payload.url if payload and payload.url else settings.app_base_url_clean
     title = (
         payload.title
         if payload and "title" in payload.model_fields_set and payload.title

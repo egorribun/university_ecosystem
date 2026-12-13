@@ -12,6 +12,9 @@ data:
   LOG_LEVEL: "info"
   # Public frontend origin: base of emailed links and the API CORS allow-list.
   APP_BASE_URL: "https://university.example.com"
+  # UUID of the one organization (ADR-053); its tenants row must exist and be
+  # active. Replace before apply, or nobody can register or log in.
+  MVP_TENANT_ID: ""
   FRONTEND_ORIGIN: "https://university.example.com"
   FRONTEND_ORIGINS: "https://university.example.com"
   # AUD-164: replace with the cluster's exact gateway/ingress CIDR before apply.

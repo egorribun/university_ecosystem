@@ -26,7 +26,7 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - To limit requests, configure the backend with `RATE_LIMIT_STORAGE_BACKEND` and `RATE_LIMIT_STORAGE_URI`. The `redis` backend and a URI supplied from a protected store through environment variables enable shared storage for middleware and sensitive endpoints; keep credentials out of URLs and shell history. For single-process development/testing, set `RATE_LIMIT_STORAGE_BACKEND=memory` and `RATE_LIMIT_STORAGE_URI=memory://`. Staging and production require `RATE_LIMIT_STORAGE_BACKEND=redis` with a valid Redis URI; memory mode is rejected during settings validation.
 - Session revocation must use one shared, dedicated store across services: the backend, gateway, and ws-hub use only `REVOCATION_REDIS_URL`. The supported Compose and Helm topology provisions a separate Redis/Valkey process with AOF, persistent storage, and `maxmemory-policy noeviction`; neither the cache (`CACHE_REDIS_URL`) nor the rate-limit Redis (`REDIS_URL`, DB 3) is authoritative security state. Reusing a cache/rate-limit process is unsupported because evicting `revoked:jti:*` could make a revoked JWT valid again.
 - Control the object-storage health probe with `HEALTH_STORAGE_PROBE_ENABLED` (run a write/delete check when set to `true`) and `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` (cache probe results between intervals). When disabled, the probe uses cheap bucket/list calls when available, which is friendlier to external providers.
-- Docker Compose has a production override (`docker-compose.prod.yml`) that marks secrets as mandatory:
+- Docker Compose has a production override (`docker-compose.prod.yml`) that marks secrets as mandatory. [Production Compose deployment](#production-compose-deployment-single-host) lists every required input, host file and equality between secrets and `.env` values, with commands that create them:
   - Provision every file-backed secret required by the `secrets:` section of `docker-compose.prod.yml`; that section lists the complete set of mandatory `*_SOURCE_FILE` inputs.
   - Keep the three database credentials separate: `DATABASE_URL_SOURCE_FILE` supplies the backend/outbox `ue_app` login, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` supplies the notifications `ue_worker` login, and `MIGRATION_DATABASE_URL_SOURCE_FILE` supplies the `ue_migrator` login only to migrations. The corresponding `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, and `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` must match their URL credentials: URL-encode passwords in connection URLs, but keep the original passwords in the role-password files. Bootstrap also requires the separate `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` and `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Set the non-secret `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` directly. The TOTP ring and active ID are delivered to backend and migrations; non-auth workers stay keyless.
@@ -50,6 +50,250 @@ use the controlled restart/rollout so processes load the new contents.
 For the KEDA PostgreSQL scaler, `TriggerAuthentication` reads parameter
 `connection` from the Secret named by `connections.existingSecret`, using the
 key configured by `connections.kedaPostgresqlURLKey`.
+
+## Production Compose deployment (single host)
+
+The supported single-host production stack is rendered and started by one
+command, with `docker-compose.prod.yml` last:
+
+```bash
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml up -d
+```
+
+Use Docker Compose v5.6 or newer (the version the repository tests render with).
+Keep the production file last and do not add an overlay that changes
+`backend.environment` in front of it: Compose then ignores the production file's
+`!reset` entries and the plain secrets and `SPICEDB_INSECURE=true` come back. The
+repository overlays do not do that, and `tests/test_production_compose_deployment.py`
+renders this exact command to prove it.
+
+Compose refuses to render until every input below exists, so the first start needs
+all of them.
+
+### Inputs and how to create them
+
+| Input | What it is | Must equal |
+| --- | --- | --- |
+| `.env` (repository root) | Compose interpolation source; 17 keys are required by the base file even where the production file resets them: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `IMGPROXY_KEY`, `IMGPROXY_SALT`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | see below |
+| `*_SOURCE_FILE` secret files | One file per entry of the `secrets:` block of `docker-compose.prod.yml`, kept outside the repository | see below |
+| `.secrets/jwt_rs256.pem` | RS256 private key mounted into the backend; readable by UID 10001 | public key below |
+| `.secrets/jwt_rs256.pub.pem` | Matching public key mounted into the file processor | the PEM above |
+| `.secrets/temporal_api_key` | Long-lived `default:write` token of the file processor, signed with the PEM above (`kid` `primary`, audience `temporal`); renew before it expires | the PEM above |
+| `.temporal-bootstrap/profile.toml` | Temporal admin profile with a five-minute `default:admin` token; creates the `default` namespace and is read only by `temporal-namespace-init` | the PEM above |
+| `PUBLIC_HOSTNAME`, `ACME_EMAIL` | Host name Caddy serves (no scheme or port) and the certificate contact address (its domain needs a dot). Both are required: with the development defaults Caddy has no usable certificate | |
+| `FRONTEND_ORIGIN`, `FRONTEND_ORIGINS`, `TRUSTED_PROXIES` | Public origins and the Caddy/gateway CIDRs (the three Compose network subnets by default) | |
+| `MVP_TENANT_ID`, `MVP_TENANT_NAME`, `MVP_TENANT_SLUG` | The one organization this deployment serves, see [Tenant](#tenant) | |
+| `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID`, `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`, `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` | Non-secret IDs; each names an entry of its key ring file | ring entry |
+| `SMTP_HOST`, `SMTP_USER`, `MAIL_FROM` | Outbound mail (`SMTP_PORT` 587 and `SMTP_SECURITY=starttls` by default) | |
+| `ELASTICSEARCH_URL`, `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | HTTPS Elasticsearch, a TLS-capable SpiceDB endpoint and a reachable clamd; the stack does not provision them | |
+
+The secret files and the `.env` values that duplicate them must agree, because
+the Python services read the files while Compose hands the same values to
+PostgreSQL, Valkey, NATS, SpiceDB, SeaweedFS and the Go services as plain
+variables:
+
+| File variable | Must equal |
+| --- | --- |
+| `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
+| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
+| `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: one value in three places. ws-hub calls the backend with it and the backend calls ws-hub with it; any difference breaks WebSocket room callbacks and forced disconnects while plain HTTP keeps working |
+| `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
+| `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
+| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
+| `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` | the passwords inside `DATABASE_URL_SOURCE_FILE`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE`, `MIGRATION_DATABASE_URL_SOURCE_FILE` |
+| `CACHE_REDIS_URL_SOURCE_FILE`, `RATE_LIMIT_STORAGE_URI_SOURCE_FILE` | `redis://:<REDIS_PASSWORD>@valkey:6379/0` and `/1` |
+| `REVOCATION_REDIS_URL_SOURCE_FILE` | `redis://:<REVOCATION_REDIS_PASSWORD>@revocation-valkey:6379/0` |
+| `STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE`, `STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE` | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` |
+
+The remaining secret files need no counterpart: `AUDIT_LOG_SECRET_SOURCE_FILE`,
+`TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
+`CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
+`SPOTIFY_TOKEN_SECRET_SOURCE_FILE` (a Fernet key, required even without Spotify),
+`MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
+`SMTP_PASSWORD_SOURCE_FILE`, and the three that may be empty while their integration
+is off: `VAPID_PRIVATE_KEY_SOURCE_FILE`, `SPOTIFY_CLIENT_SECRET_SOURCE_FILE`,
+`SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE`.
+
+The script below creates every file with random values (run it from
+the repository root on a Linux host with `openssl`; replace the host name, mail,
+Elasticsearch and SpiceDB placeholders, and write the two real passwords into
+`elasticsearch_password` and `smtp_password`). It is a starting point, not a
+secret manager: move the files to your store and keep `.env` and `.secrets/` out of
+version control.
+
+```bash
+set -eu
+umask 077
+S=${S:-/etc/university/secrets}   # outside the repository
+HOST=campus.example.org
+mkdir -p "$S" .secrets .temporal-bootstrap
+
+rand()   { openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | cut -c1-"${1:-48}"; }  # URL-safe, no escaping needed
+b64url() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }                # 32 random bytes, unpadded
+fernet() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n'; }                 # Fernet key
+put()    { printf '%s' "$2" > "$S/$1"; }
+
+# Values that appear twice: once in `.env` (Compose interpolation and the Go
+# services) and once in a secret file (the Python services). Generate each once.
+SECRET_KEY=$(rand 64);                 INTERNAL_HMAC_SECRET=$(rand 64)
+WS_HUB_INTERNAL_SECRET=$(rand 64)      # also internal_auth_token and ws_hub_internal_secret
+SPICEDB_PRESHARED_KEY=$(rand 48);      NATS_PASSWORD=$(rand 32)
+REDIS_PASSWORD=$(rand 32);             REVOCATION_REDIS_PASSWORD=$(rand 32)
+POSTGRES_PASSWORD=$(rand 32);          UE_SPICEDB_DB_PASSWORD=$(rand 32)
+UE_TEMPORAL_DB_PASSWORD=$(rand 32);    UE_APP_DB_PASSWORD=$(rand 32)
+UE_WORKER_DB_PASSWORD=$(rand 32);      UE_MIGRATOR_DB_PASSWORD=$(rand 32)
+MINIO_ROOT_USER=$(rand 20);            MINIO_ROOT_PASSWORD=$(rand 40)
+
+# Secret files, one per *_SOURCE_FILE variable of docker-compose.prod.yml.
+put secret_key "$SECRET_KEY"
+put internal_hmac_secret "$INTERNAL_HMAC_SECRET"
+put ws_hub_internal_secret "$WS_HUB_INTERNAL_SECRET"
+put internal_auth_token "$WS_HUB_INTERNAL_SECRET"  # must equal ws_hub_internal_secret
+put spicedb_preshared_key "$SPICEDB_PRESHARED_KEY"
+put nats_auth_token "$NATS_PASSWORD"
+put postgres_password "$POSTGRES_PASSWORD"
+put ue_spicedb_db_password "$UE_SPICEDB_DB_PASSWORD"
+put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
+put ue_app_db_password "$UE_APP_DB_PASSWORD"
+put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
+put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put database_url "postgresql+asyncpg://ue_app:$UE_APP_DB_PASSWORD@pgbouncer:5432/university"
+put notifications_database_url "postgresql+asyncpg://ue_worker:$UE_WORKER_DB_PASSWORD@pgbouncer:5432/university"
+put migration_database_url "postgresql+asyncpg://ue_migrator:$UE_MIGRATOR_DB_PASSWORD@postgres:5432/university"
+put cache_redis_url "redis://:$REDIS_PASSWORD@valkey:6379/0"
+put rate_limit_storage_uri "redis://:$REDIS_PASSWORD@valkey:6379/1"
+put revocation_redis_url "redis://:$REVOCATION_REDIS_PASSWORD@revocation-valkey:6379/0"
+put storage_s3_access_key_id "$MINIO_ROOT_USER"          # must equal MINIO_ROOT_USER
+put storage_s3_secret_access_key "$MINIO_ROOT_PASSWORD"  # must equal MINIO_ROOT_PASSWORD
+put audit_log_secret "$(rand 64)";         put token_hmac_secret "$(rand 64)"
+put idempotency_hmac_secret "$(rand 64)";  put csrf_hmac_secret "$(rand 64)"
+put mfa_totp_encryption_keys "totp1:$(fernet)"
+put spotify_token_secret "$(fernet)"                     # always required, even without Spotify
+put mfa_email_otp_hmac_keys "otp1:$(b64url)"
+put mfa_email_delivery_keks "kek1:$(b64url)"
+put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
+put elasticsearch_password "<password of your HTTPS Elasticsearch>"
+put smtp_password "<password of your SMTP account>"
+# Empty while those integrations are off.
+: > "$S/vapid_private_key"; : > "$S/spotify_client_secret"; : > "$S/spotify_oauth_state_secret"
+
+# RS256 signing key (backend) and public key (file processor), then the two
+# Temporal credentials the stack mounts from the host.
+openssl genrsa -out .secrets/jwt_rs256.pem 4096
+openssl rsa -in .secrets/jwt_rs256.pem -pubout -out .secrets/jwt_rs256.pub.pem
+b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+jwt() {  # $1 = JSON claims, signed with the RS256 key under kid "primary"
+  h=$(printf '{"alg":"RS256","kid":"primary","typ":"JWT"}' | b64u); p=$(printf '%s' "$1" | b64u)
+  printf '%s.%s.%s' "$h" "$p" "$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign .secrets/jwt_rs256.pem | b64u)"
+}
+now=$(date +%s)
+printf '%s' "$(jwt "{\"sub\":\"file-processor-service\",\"aud\":\"temporal\",\"iat\":$now,\"exp\":$((now + 31536000)),\"jti\":\"$(rand 32)\",\"permissions\":[\"default:write\"]}")" > .secrets/temporal_api_key
+
+# `.env` is the Compose interpolation source. Every key below is required, even
+# those the production overlay resets for the Python services.
+cat > .env <<ENV
+PUBLIC_HOSTNAME=$HOST
+ACME_EMAIL=ops@example.org
+FRONTEND_ORIGIN=https://$HOST
+FRONTEND_ORIGINS=https://$HOST
+TRUSTED_PROXIES=10.210.12.0/24,10.210.11.0/24,10.210.10.0/24
+MVP_TENANT_ID=$(cat /proc/sys/kernel/random/uuid)
+MVP_TENANT_NAME="Example University"
+MVP_TENANT_SLUG=example
+SECRET_KEY=$SECRET_KEY
+INTERNAL_HMAC_SECRET=$INTERNAL_HMAC_SECRET
+WS_HUB_INTERNAL_SECRET=$WS_HUB_INTERNAL_SECRET
+SPICEDB_PRESHARED_KEY=$SPICEDB_PRESHARED_KEY
+NATS_PASSWORD=$NATS_PASSWORD
+REDIS_PASSWORD=$REDIS_PASSWORD
+REVOCATION_REDIS_PASSWORD=$REVOCATION_REDIS_PASSWORD
+POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+UE_SPICEDB_DB_PASSWORD=$UE_SPICEDB_DB_PASSWORD
+UE_TEMPORAL_DB_PASSWORD=$UE_TEMPORAL_DB_PASSWORD
+MINIO_ROOT_USER=$MINIO_ROOT_USER
+MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD
+IMGPROXY_KEY=$(openssl rand -hex 32)
+IMGPROXY_SALT=$(openssl rand -hex 32)
+DATABASE_URL=postgresql+asyncpg://ue_app:$UE_APP_DB_PASSWORD@pgbouncer:5432/university
+NOTIFICATIONS_DATABASE_URL=postgresql+asyncpg://ue_worker:$UE_WORKER_DB_PASSWORD@pgbouncer:5432/university
+MIGRATION_DATABASE_URL=postgresql+asyncpg://ue_migrator:$UE_MIGRATOR_DB_PASSWORD@postgres:5432/university
+MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID=totp1
+MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID=otp1
+MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID=kek1
+MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID=trusted1
+SMTP_HOST=smtp.example.org
+SMTP_USER=mailer@example.org
+MAIL_FROM=no-reply@example.org
+ELASTICSEARCH_URL=https://elasticsearch.example.org:9200
+SPICEDB_ENDPOINT=grpcs://spicedb.example.org:443
+EVENT_FILE_SCANNER_HOST=clamd.example.org
+ENV
+# One <NAME>_SOURCE_FILE line per secret file: secret `smtp_password` -> SMTP_PASSWORD_SOURCE_FILE.
+for f in "$S"/*; do
+  printf '%s_SOURCE_FILE=%s\n' "$(basename "$f" | tr a-z A-Z)" "$f"
+done >> .env
+
+# Temporal namespace bootstrap profile: an admin token valid for five minutes.
+# Run this last block again right before `up -d` if the profile may have expired.
+now=$(date +%s)
+printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\napi_key = '%s'\n[profile.default.tls]\ndisabled = true\n" \
+  "$(jwt "{\"sub\":\"temporal-namespace-bootstrap\",\"aud\":\"temporal\",\"iat\":$now,\"exp\":$((now + 300)),\"jti\":\"$(rand 32)\",\"permissions\":[\"default:admin\"]}")" \
+  > .temporal-bootstrap/profile.toml
+```
+
+Then give the containers read access. The backend, notification, outbox and
+migration containers run as UID 10001, PostgreSQL's initializers as 999 and
+PgBouncer as 70 (see the header of `docker-compose.prod.yml`); with POSIX ACLs:
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:999:r
+"$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
+"$S"/ue_app_db_password "$S"/ue_worker_db_password`, plus execute (`x`) for those
+UIDs on `"$S"` and every parent directory. Check the key as UID 10001 before the
+first start (`test -r`): an unreadable `.secrets/jwt_rs256.pem` is not detected at
+startup, and every authenticated request then returns 500.
+
+### Tenant
+
+Without an active tenant row nobody can register or log in: row-level security
+hides every user (ADR-053). `docker-compose.prod.yml` requires `MVP_TENANT_ID`
+for the backend, both workers and `migrations`, and the `migrations` service runs
+`python -m app.services.tenant_bootstrap` after Alembic with the migrator login. It
+inserts the row from `MVP_TENANT_NAME` and `MVP_TENANT_SLUG` when it is missing,
+leaves an existing active row alone, and fails if the row is inactive or the slug
+belongs to another tenant (the API never creates or reactivates tenants). Pick the
+UUID once and keep it; `MVP_TENANT_SLUG` is 1-64 lowercase letters, digits or
+hyphens. Create the first administrator after the stack is up:
+
+```bash
+read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml \
+  run --rm -e ADMIN_PASSWORD backend python -m app.cli db create-admin --email admin@example.org --full-name "Campus Admin"
+```
+
+### Links, origins and storage
+
+- `APP_BASE_URL` (password-reset and email-change links, push click URLs) defaults to
+  `https://${PUBLIC_HOSTNAME}`; set it only for a different public origin. An explicit
+  value must be a public `https://` origin or the API refuses to start, and CORS no
+  longer allows `http://localhost:5173` in production.
+- Uploads use the bundled S3-compatible `minio` service (`STORAGE_BACKEND=minio`,
+  bucket `uploads`, object URLs under `https://${PUBLIC_HOSTNAME}/api/v1/img` unless
+  `STORAGE_S3_BASE_URL` overrides it). This is the store the paired database/object
+  snapshot reads, so a restore covers uploads; see
+  [the backup runbook](runbooks/database-backup-restore.md#production-compose-stack).
+  The key pair comes from the two `STORAGE_S3_*_SOURCE_FILE` files above.
+- Every long-running service restarts with `unless-stopped`, so a host reboot or an
+  out-of-memory kill does not leave the stack half down.
+
+### Start and check
+
+Generate `.temporal-bootstrap/profile.toml` (the last block of the script) right
+before the first start: its token lives five minutes, and an expired one makes
+`temporal-namespace-init` fail, which in turn holds back the file processor. Then run
+the command above, wait for the `migrations` and `temporal-namespace-init` containers
+to exit with status 0 and for the other services to report healthy
+(`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml ps`),
+and check `https://<PUBLIC_HOSTNAME>/healthz` through Caddy.
 
 ## Local Docker resource modes
 

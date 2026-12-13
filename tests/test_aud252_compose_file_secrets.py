@@ -51,6 +51,8 @@ _SECRET_NAMES = (
     "mfa_email_delivery_keks",
     "mfa_trusted_device_hmac_keys",
     "smtp_password",
+    "storage_s3_access_key_id",
+    "storage_s3_secret_access_key",
 )
 # Every Compose secret name uses the matching <NAME>_SOURCE_FILE variable.
 _SECRET_SOURCE_VARIABLES = {
@@ -82,6 +84,8 @@ _PRODUCTION_SERVICE_SECRETS = {
         "mfa_email_delivery_keks",
         "mfa_trusted_device_hmac_keys",
         "smtp_password",
+        "storage_s3_access_key_id",
+        "storage_s3_secret_access_key",
     },
     "notifications-worker": {
         "secret_key",
@@ -105,6 +109,10 @@ _PRODUCTION_SERVICE_SECRETS = {
         "database_url",
         "nats_auth_token",
         "cache_redis_url",
+        "rate_limit_storage_uri",
+        "vapid_private_key",
+        "storage_s3_access_key_id",
+        "storage_s3_secret_access_key",
         "spotify_token_secret",
         "audit_log_secret",
         "elasticsearch_password",
@@ -122,6 +130,7 @@ _PRODUCTION_SERVICE_SECRETS = {
         "migration_database_url",
         "nats_auth_token",
         "cache_redis_url",
+        "rate_limit_storage_uri",
         "revocation_redis_url",
         "mfa_totp_encryption_keys",
         "spotify_token_secret",
@@ -172,6 +181,8 @@ _SERVICE_FILE_ENVIRONMENT = {
         "MFA_EMAIL_DELIVERY_KEKS_FILE": "/run/secrets/mfa_email_delivery_keks",
         "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE": "/run/secrets/mfa_trusted_device_hmac_keys",
         "SMTP_PASSWORD_FILE": "/run/secrets/smtp_password",
+        "STORAGE_S3_ACCESS_KEY_ID_FILE": "/run/secrets/storage_s3_access_key_id",
+        "STORAGE_S3_SECRET_ACCESS_KEY_FILE": "/run/secrets/storage_s3_secret_access_key",
     },
     "notifications-worker": {
         "SECRET_KEY_FILE": "/run/secrets/secret_key",
@@ -206,12 +217,17 @@ _SERVICE_FILE_ENVIRONMENT = {
         "WS_HUB_INTERNAL_SECRET_FILE": "/run/secrets/ws_hub_internal_secret",
         "MFA_EMAIL_DELIVERY_KEKS_FILE": "/run/secrets/mfa_email_delivery_keks",
         "SMTP_PASSWORD_FILE": "/run/secrets/smtp_password",
+        "RATE_LIMIT_STORAGE_URI_FILE": "/run/secrets/rate_limit_storage_uri",
+        "VAPID_PRIVATE_KEY_FILE": "/run/secrets/vapid_private_key",
+        "STORAGE_S3_ACCESS_KEY_ID_FILE": "/run/secrets/storage_s3_access_key_id",
+        "STORAGE_S3_SECRET_ACCESS_KEY_FILE": "/run/secrets/storage_s3_secret_access_key",
     },
     "migrations": {
         "SECRET_KEY_FILE": "/run/secrets/secret_key",
         "DATABASE_URL_FILE": "/run/secrets/migration_database_url",
         "NATS_AUTH_TOKEN_FILE": "/run/secrets/nats_auth_token",
         "CACHE_REDIS_URL_FILE": "/run/secrets/cache_redis_url",
+        "RATE_LIMIT_STORAGE_URI_FILE": "/run/secrets/rate_limit_storage_uri",
         "REVOCATION_REDIS_URL_FILE": "/run/secrets/revocation_redis_url",
         "MFA_TOTP_ENCRYPTION_KEYS_FILE": "/run/secrets/mfa_totp_encryption_keys",
         "SPOTIFY_TOKEN_SECRET_FILE": "/run/secrets/spotify_token_secret",
@@ -249,6 +265,8 @@ _SECRET_PLAINTEXT_ENVIRONMENT = (
     "MFA_EMAIL_DELIVERY_KEKS",
     "MFA_TRUSTED_DEVICE_HMAC_KEYS",
     "SMTP_PASSWORD",
+    "STORAGE_S3_ACCESS_KEY_ID",
+    "STORAGE_S3_SECRET_ACCESS_KEY",
 )
 
 
@@ -380,6 +398,11 @@ def test_production_profile_renders_only_file_backed_secret_sources(
         "SPICEDB_ENDPOINT",
         "EVENT_FILE_SCANNER_HOST",
         "TRUSTED_PROXIES",
+        "PUBLIC_HOSTNAME",
+        "ACME_EMAIL",
+        "MVP_TENANT_ID",
+        "MVP_TENANT_NAME",
+        "MVP_TENANT_SLUG",
     ),
 )
 def test_production_render_fails_when_required_secret_path_or_key_id_is_missing(

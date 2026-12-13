@@ -57,6 +57,16 @@ worker or migration credentials for API authentication. Owned synthetic stands
 use their independently verified project identity for both seed assignment and
 the explicit configuration, rejecting collisions or inactive existing rows.
 
+The Compose `migrations` service is the shipped operator process. After Alembic
+and partition maintenance it runs `python -m app.services.tenant_bootstrap` under
+the migrator login. With `MVP_TENANT_ID`, `MVP_TENANT_NAME` and `MVP_TENANT_SLUG`
+set it inserts the active row when it is missing; it leaves an existing active row
+unchanged and fails on an inactive row or a slug owned by another tenant, so it
+never reactivates or adopts a tenant. `docker-compose.prod.yml` requires all three,
+and `docs/DEPLOY.md` describes the first-administrator step. The step is skipped
+while any of them is empty, which keeps owned stands that seed their own project
+tenant unaffected.
+
 The existing `/health/ready` probes database connectivity through the engine;
 it does not acquire an application request session and is not a claim that the
 tenant was provisioned or login accepted. This preserves the owned stand's
