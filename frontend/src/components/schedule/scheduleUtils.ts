@@ -28,6 +28,8 @@ export type Lesson = {
   /** The server's localized name for lesson_type (GET /schedule). */
   lesson_type_display?: string | null
   group_id?: string | null
+  /** Who created the lesson; the API sends it only to staff and may send null. */
+  creator_id?: string | null
 }
 
 export type AddLessonFields = {

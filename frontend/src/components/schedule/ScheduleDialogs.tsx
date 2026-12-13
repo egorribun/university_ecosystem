@@ -38,6 +38,7 @@ export function ScheduleDialogs({
     <>
       <LessonDetailsDialog
         userRole={user?.role}
+        userId={user?.id}
         getLessonTypeColor={getLessonTypeColor}
         getLessonTypeLabel={getLessonTypeLabel}
       />

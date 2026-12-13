@@ -133,6 +133,7 @@ const LESSONS: Lesson[] = [
     room: "ГУК-305",
     lesson_type: "lecture",
     group_id: "g1",
+    creator_id: "teacher-1",
   },
   {
     id: "l2",
@@ -145,6 +146,7 @@ const LESSONS: Lesson[] = [
     room: "ЛК-201",
     lesson_type: "practice",
     group_id: "g1",
+    creator_id: "teacher-1",
   },
 ]
 
@@ -156,6 +158,7 @@ const baseProps = {
   isOnline: true,
   hasSchedule: true,
   userRole: "teacher",
+  userId: "teacher-1",
   conflictedIds: new Set(["l1"]),
   notesMap: new Map([["l2", true]]),
   onAdd: vi.fn(),
@@ -308,6 +311,28 @@ describe("DayColumn closure paths", () => {
     rerender(<DayColumn {...baseProps} lessons={[]} userRole="student" isOnline={false} />)
     expect(screen.getByText("schedule:mobile.noLessons")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "schedule:offline.retry" })).not.toBeInTheDocument()
+  })
+
+  it("offers delete and drag only on the lessons the viewer may change", () => {
+    const mixed: Lesson[] = [LESSONS[0]!, { ...LESSONS[1]!, creator_id: "teacher-2" }]
+    const { rerender } = render(<DayColumn {...baseProps} lessons={mixed} />)
+
+    expect(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })).toHaveLength(1)
+    expect(document.getElementById("lesson-card-l1")).toHaveAttribute("data-draggable", "true")
+    expect(document.getElementById("lesson-card-l2")).toHaveAttribute("data-draggable", "false")
+
+    // A teacher on a group they did not teach, or on seeded lessons, gets no editor
+    // chrome, but can still add a lesson of their own.
+    const foreign = mixed.map((lesson) => ({ ...lesson, creator_id: null }))
+    rerender(<DayColumn {...baseProps} lessons={foreign} />)
+    expect(screen.queryByRole("button", { name: "schedule:aria.deleteLesson" })).toBeNull()
+    expect(document.getElementById("lesson-card-l1")).toHaveAttribute("data-draggable", "false")
+    expect(screen.queryByTestId("drag-known")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("schedule:aria.addLesson")).toBeInTheDocument()
+
+    // An admin may change every lesson.
+    rerender(<DayColumn {...baseProps} lessons={foreign} userRole="admin" userId="admin-1" />)
+    expect(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })).toHaveLength(2)
   })
 
   it("does not reorder when no reorder callback is supplied", async () => {

@@ -11,6 +11,7 @@ import {
 } from "@/components/schedule/scheduleUtils"
 import { LessonCard } from "@/components/schedule/LessonCard"
 import { useScheduleData } from "@/hooks/useScheduleData"
+import { canAddLesson, canManageLesson } from "@/features/schedule/permissions"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
 import { useHiddenWeekdays, useScheduleDisplayPreferences } from "@/stores/scheduleUIStore"
 
@@ -73,7 +74,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
     [schedule, visibleWeekdayBackend]
   )
 
-  const canEdit = user?.role === "admin" || user?.role === "teacher"
+  const canAdd = canAddLesson(user)
   const colCount = visibleDays.length + 1
   const isEmpty = tableRows.length === 0
 
@@ -158,7 +159,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                       {t("schedule:toolbar.today")}
                     </span>
                   )}
-                  {canEdit && (
+                  {canAdd && (
                     <button
                       type="button"
                       aria-label={t("schedule:actions.addLesson", { day: label })}
@@ -312,7 +313,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         hasNote={notesMap.get(lesson.id) ?? false}
                         onOpen={() => openDialog("details", lesson)}
                         onDelete={() => onDeleteLesson(lesson.id)}
-                        canEdit={canEdit}
+                        canEdit={canManageLesson(user, lesson.creator_id)}
                         getLessonTypeColor={getLessonTypeColor}
                         getLessonTypeLabel={getLessonTypeLabel}
                       />

@@ -31,6 +31,7 @@ const LESSONS: Lesson[] = [
     room: "ГУК-305",
     lesson_type: "lecture",
     group_id: "g1",
+    creator_id: "teacher-1",
   },
   {
     id: "l2",
@@ -43,6 +44,7 @@ const LESSONS: Lesson[] = [
     room: "ЛК-201",
     lesson_type: "practice",
     group_id: "g1",
+    creator_id: "teacher-1",
   },
 ]
 
@@ -192,7 +194,7 @@ describe("ScheduleListView", () => {
         schedule: sameDaySchedule,
         rawSchedule: sameDaySchedule,
         weekdayLabels: [],
-        user: { role: "teacher" } as unknown as User,
+        user: { id: "teacher-1", role: "teacher" } as unknown as User,
         conflictedIds: new Set(["l1"]),
         currentLesson: sameDaySchedule[1]!,
         currentProgress: 42,
@@ -215,6 +217,27 @@ describe("ScheduleListView", () => {
 
     await user.click(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })[0]!)
     expect(onDeleteLesson).toHaveBeenCalledWith("l1")
+  })
+
+  it("offers delete only on the lessons the viewer may change", () => {
+    const mixed = [LESSONS[0]!, { ...LESSONS[1]!, creator_id: "teacher-2" }]
+    const props = { ...baseProps, schedule: mixed, rawSchedule: mixed }
+
+    const { unmount } = renderView(
+      { ...props, user: { id: "teacher-1", role: "teacher" } as unknown as User },
+      true
+    )
+    expect(document.getElementById("delete-lesson-l1")).toBeInTheDocument()
+    expect(document.getElementById("delete-lesson-l2")).not.toBeInTheDocument()
+    // The teacher may still add a lesson of their own to any day.
+    expect(
+      screen.getAllByRole("button", { name: "schedule:actions.addLesson" }).length
+    ).toBeGreaterThan(0)
+    unmount()
+
+    renderView({ ...props, user: { id: "admin-1", role: "admin" } as unknown as User }, true)
+    expect(document.getElementById("delete-lesson-l1")).toBeInTheDocument()
+    expect(document.getElementById("delete-lesson-l2")).toBeInTheDocument()
   })
 
   it("defaults current progress to zero when the current lesson has no progress", () => {

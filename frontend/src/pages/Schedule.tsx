@@ -33,6 +33,7 @@ import {
 } from "@/stores/scheduleUIStore"
 import { useLessonNotesMap } from "@/hooks/useLessonNotes"
 import api from "@/api/client"
+import { canManageLesson } from "@/features/schedule/permissions"
 import {
   buildTable,
   parseMinutes,
@@ -239,10 +240,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   )
 
   const handleKbEdit = useCallback(() => {
-    if (keyboardTargetLesson && (user?.role === "admin" || user?.role === "teacher")) {
+    if (keyboardTargetLesson && canManageLesson(user, keyboardTargetLesson.creator_id)) {
       openDialog("edit", keyboardTargetLesson)
     }
-  }, [keyboardTargetLesson, user?.role, openDialog])
+  }, [keyboardTargetLesson, user, openDialog])
 
   const handleToggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), [])
 
@@ -252,10 +253,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [])
 
   const handleKbDelete = useCallback(() => {
-    if (keyboardTargetLesson && (user?.role === "admin" || user?.role === "teacher")) {
+    if (keyboardTargetLesson && canManageLesson(user, keyboardTargetLesson.creator_id)) {
       requestDeleteLesson(keyboardTargetLesson.id)
     }
-  }, [keyboardTargetLesson, user?.role, requestDeleteLesson])
+  }, [keyboardTargetLesson, user, requestDeleteLesson])
 
   useScheduleKeyboardNav({
     colCount: visibleWeekdayBackend.length,
