@@ -22,30 +22,87 @@ from app.services.notifications import core
 # ---------------------------------------------------------------------------
 
 
-def test_current_local_time_no_user_uses_utc():
-    result = core._current_local_time(None)
-    assert isinstance(result, dt.time)
-    assert result.tzinfo is None
+class _FrozenClock(dt.datetime):
+    """``datetime`` whose ``now`` is a fixed instant, converted to the asked zone."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return dt.datetime(2026, 12, 13, 20, 30, tzinfo=UTC).astimezone(tz)
 
 
-def test_current_local_time_valid_timezone():
-    user = SimpleNamespace(preferences=SimpleNamespace(timezone="Europe/Moscow"))
-    result = core._current_local_time(user)
-    assert isinstance(result, dt.time)
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """Freeze the clock at 20:30 UTC (23:30 in Moscow, 21:30 in Istanbul-less UTC+1)."""
+    monkeypatch.setattr(core.dt, "datetime", _FrozenClock)
 
 
-def test_current_local_time_invalid_timezone_falls_back_to_utc():
+def test_current_local_time_no_user_uses_campus_zone(frozen_clock, monkeypatch):
+    monkeypatch.setattr(core.settings, "campus_timezone", "Europe/Moscow")
+
+    assert core._current_local_time(None) == dt.time(23, 30)
+
+
+def test_current_local_time_no_user_defaults_to_utc_campus(frozen_clock):
+    assert core._current_local_time(None) == dt.time(20, 30)
+
+
+def test_current_local_time_user_zone_overrides_campus(frozen_clock, monkeypatch):
+    monkeypatch.setattr(core.settings, "campus_timezone", "Europe/Moscow")
+    user = SimpleNamespace(preferences=SimpleNamespace(timezone="Asia/Yekaterinburg"))
+
+    assert core._current_local_time(user) == dt.time(1, 30)
+
+
+def test_current_local_time_user_without_zone_uses_campus_zone(
+    frozen_clock, monkeypatch
+):
+    monkeypatch.setattr(core.settings, "campus_timezone", "Europe/Moscow")
+    for preferences in (
+        SimpleNamespace(timezone=None),
+        SimpleNamespace(timezone="   "),
+        SimpleNamespace(timezone=123),
+        None,
+    ):
+        user = SimpleNamespace(preferences=preferences)
+        assert core._current_local_time(user) == dt.time(23, 30)
+
+
+def test_current_local_time_invalid_zone_falls_back_to_campus_and_warns(
+    frozen_clock, monkeypatch
+):
+    monkeypatch.setattr(core.settings, "campus_timezone", "Europe/Moscow")
+    warnings = []
+    monkeypatch.setattr(
+        core.logger, "warning", lambda event, **fields: warnings.append((event, fields))
+    )
     user = SimpleNamespace(preferences=SimpleNamespace(timezone="Not/AZone"))
-    result = core._current_local_time(user)
-    assert isinstance(result, dt.time)
+
+    assert core._current_local_time(user) == dt.time(23, 30)
+    assert warnings == [("quiet_hours_timezone_invalid", {"timezone": "Not/AZone"})]
 
 
-def test_current_local_time_blank_and_non_string_timezones():
-    blank = SimpleNamespace(preferences=SimpleNamespace(timezone="   "))
-    non_str = SimpleNamespace(preferences=SimpleNamespace(timezone=123))
-    no_prefs = SimpleNamespace(preferences=None)
-    for user in (blank, non_str, no_prefs):
-        assert isinstance(core._current_local_time(user), dt.time)
+def test_quiet_hours_follow_the_users_zone_not_utc(frozen_clock, monkeypatch):
+    """22:00-07:00 local wall time: 20:30 UTC is quiet in Moscow, loud in UTC."""
+    from app.services.notifications.quiet_hours import is_user_in_quiet_hours
+
+    monkeypatch.setattr(core.settings, "campus_timezone", "UTC")
+    preferences = {
+        "dnd_enabled": True,
+        "dnd_start": dt.time(22, 0),
+        "dnd_end": dt.time(7, 0),
+    }
+    moscow = SimpleNamespace(
+        preferences=SimpleNamespace(timezone="Europe/Moscow", **preferences)
+    )
+    unreported = SimpleNamespace(
+        preferences=SimpleNamespace(timezone=None, **preferences)
+    )
+
+    assert is_user_in_quiet_hours(moscow) is True
+    assert is_user_in_quiet_hours(unreported) is False
+
+    monkeypatch.setattr(core.settings, "campus_timezone", "Europe/Moscow")
+    assert is_user_in_quiet_hours(unreported) is True
 
 
 # ---------------------------------------------------------------------------

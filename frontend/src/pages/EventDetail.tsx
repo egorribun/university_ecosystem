@@ -80,7 +80,7 @@ function EventDetailContent({ id }: { id: string }) {
   const registration = useEventRegistration({
     eventId: id,
     user: user ?? null,
-    initialRegistered: event?.is_registered ?? false,
+    initialRegistered: event?.is_registered ?? undefined,
     initialParticipantCount: event?.participant_count ?? 0,
     initialQrToken: event?.my_qr_token ?? undefined,
     qrStorage: "memory",

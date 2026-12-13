@@ -9,6 +9,9 @@ import {
   isCurrentBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { purgeOfflineDatabase } from "@/db/purge"
+import { logError } from "@/app/logger"
+import { clearRecentSearches } from "@/utils/recentSearches"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
   SSR_STUB_USER_ID,
@@ -242,6 +245,35 @@ const retireBrowserQueryState = () => {
   }
 }
 
+/**
+ * Drops what the browser keeps at rest for an account that left: recent
+ * searches, every persisted query snapshot except the incoming owner's own, and
+ * the offline RxDB store. The snapshot removal is queued behind pending
+ * snapshot writes so none can outlive it.
+ */
+function wipeOfflineAccountData(incomingOwner: string | null): void {
+  clearRecentSearches(incomingOwner)
+  if (typeof indexedDB === "undefined") return
+  const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
+  const wipe = persistenceQueue.then(async () => {
+    const stored = await keys()
+    await Promise.all(
+      stored
+        .filter(
+          (key): key is string =>
+            typeof key === "string" &&
+            key !== keep &&
+            (key === LEGACY_SNAPSHOT_KEY || key.startsWith(SNAPSHOT_KEY_PREFIX))
+        )
+        .map((key) => del(key))
+    )
+  })
+  persistenceQueue = wipe.catch((error: unknown) => {
+    logError("[offline] Removing the persisted query snapshots failed", error)
+  })
+  void purgeOfflineDatabase()
+}
+
 const updateQueryCacheIdentity = (
   owner: string | null,
   beforeNotify: (() => void) | undefined,
@@ -251,8 +283,12 @@ const updateQueryCacheIdentity = (
     beforeNotify?.()
     return false
   }
+  const previousOwner = cacheIdentity
   cacheIdentity = owner
   retireBrowserQueryState()
+  // Signing in from a signed-out state has nothing to drop; every other change
+  // ends an account (sign-out, expiry, switch) or settles a visit as signed out.
+  if (previousOwner !== null || owner === null) wipeOfflineAccountData(owner)
   beforeNotify?.()
   for (const listener of cacheIdentityListeners) listener()
   return true
@@ -302,7 +338,9 @@ useAuthStore.subscribe((state, previousState) => {
   updateQueryCacheIdentity(owner, publishSignedOutSnapshots, settledWithoutOwner)
 })
 
-const scopedKey = (owner: string) => `reactQuery:v2:${encodeURIComponent(owner)}`
+const SNAPSHOT_KEY_PREFIX = "reactQuery:v2:"
+const LEGACY_SNAPSHOT_KEY = "reactQuery"
+const scopedKey = (owner: string) => `${SNAPSHOT_KEY_PREFIX}${encodeURIComponent(owner)}`
 // Reject malformed snapshots before filtering, owner checks, or restore.
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -439,10 +477,9 @@ const withoutMalformedNewsListQueries = (client: PersistedClient): PersistedClie
 const sanitizePersistedClient = (client: PersistedClient): PersistedClient =>
   withoutMalformedNewsListQueries(withoutSensitiveQueries(client))
 const ownerFromStorageKey = (key: string): string | undefined => {
-  const prefix = "reactQuery:v2:"
   // sanitizeStoredSnapshots filters to this prefix before calling the helper.
   try {
-    const owner = decodeURIComponent(key.slice(prefix.length))
+    const owner = decodeURIComponent(key.slice(SNAPSHOT_KEY_PREFIX.length))
     return owner.length > 0 && scopedKey(owner) === key ? owner : undefined
   } catch {
     return undefined
@@ -455,7 +492,7 @@ async function sanitizeStoredSnapshots(owns: () => boolean): Promise<void> {
     const allKeys = await keys()
     if (!owns()) return
     const v2Keys = allKeys.filter(
-      (key): key is string => typeof key === "string" && key.startsWith("reactQuery:v2:")
+      (key): key is string => typeof key === "string" && key.startsWith(SNAPSHOT_KEY_PREFIX)
     )
     await Promise.all(
       v2Keys.map(async (key) => {
@@ -504,7 +541,7 @@ export const idbPersister: Persister = {
     await write
   },
   async restoreClient() {
-    await del("reactQuery")
+    await del(LEGACY_SNAPSHOT_KEY)
     // Auth bootstrap fetchQuery is imperative and can resolve while the query
     // provider waits. Anonymous/cold workers must not hydrate account data.
     const owner = await waitForConfirmedUserId()
@@ -533,7 +570,7 @@ export const idbPersister: Persister = {
   },
   async removeClient() {
     const owner = cacheIdentity
-    await del("reactQuery")
+    await del(LEGACY_SNAPSHOT_KEY)
     if (owner) {
       const removal = persistenceQueue.then(() => del(scopedKey(owner)))
       persistenceQueue = removal.catch(() => undefined)

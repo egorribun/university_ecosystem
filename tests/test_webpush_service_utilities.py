@@ -7,13 +7,10 @@ real VAPID credentials.
 from __future__ import annotations
 
 import asyncio
-from datetime import time
 from unittest.mock import MagicMock, patch
 
 from app.services import webpush as webpush_mod
 from app.services.webpush import (
-    _current_local_time,
-    _is_user_in_quiet_hours,
     _mask_endpoint,
     _sanitize_vibrate,
     cleanup,
@@ -109,148 +106,6 @@ def test_sanitize_vibrate_tuple():
     """Tuples are also accepted."""
     result = _sanitize_vibrate((100, 200))
     assert result == [100, 200]
-
-
-# ---------------------------------------------------------------------------
-# _current_local_time
-# ---------------------------------------------------------------------------
-
-
-def test_current_local_time_no_user():
-    t = _current_local_time(None)
-    assert isinstance(t, time)
-    # timezone-naive
-    assert t.tzinfo is None
-
-
-def test_current_local_time_user_with_valid_tz():
-    mock_prefs = MagicMock()
-    mock_prefs.timezone = "Europe/Warsaw"
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    t = _current_local_time(mock_user)
-    assert isinstance(t, time)
-    assert t.tzinfo is None  # stripped
-
-
-def test_current_local_time_user_with_invalid_tz():
-    mock_prefs = MagicMock()
-    mock_prefs.timezone = "Not/AReal/TZ"
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    # Falls back to UTC without raising
-    t = _current_local_time(mock_user)
-    assert isinstance(t, time)
-
-
-def test_current_local_time_user_with_no_preferences():
-    mock_user = MagicMock()
-    mock_user.preferences = None
-
-    t = _current_local_time(mock_user)
-    assert isinstance(t, time)
-
-
-def test_current_local_time_user_tz_empty_string():
-    mock_prefs = MagicMock()
-    mock_prefs.timezone = "   "  # whitespace-only — falls back to UTC
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    t = _current_local_time(mock_user)
-    assert isinstance(t, time)
-
-
-# ---------------------------------------------------------------------------
-# _is_user_in_quiet_hours
-# ---------------------------------------------------------------------------
-
-
-def test_is_user_in_quiet_hours_no_user():
-    assert not _is_user_in_quiet_hours(None)
-
-
-def test_is_user_in_quiet_hours_dnd_disabled():
-    mock_prefs = MagicMock()
-    mock_prefs.dnd_enabled = False
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    assert not _is_user_in_quiet_hours(mock_user)
-
-
-def test_is_user_in_quiet_hours_no_start_end():
-    """If start/end are None but dnd_enabled, returns True (all day DND)."""
-    mock_prefs = MagicMock()
-    mock_prefs.dnd_enabled = True
-    mock_prefs.dnd_start = None
-    mock_prefs.dnd_end = None
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    assert _is_user_in_quiet_hours(mock_user)
-
-
-def test_is_user_in_quiet_hours_same_start_end():
-    """If start == end, returns True (all-day DND)."""
-    t = time(10, 0)
-    mock_prefs = MagicMock()
-    mock_prefs.dnd_enabled = True
-    mock_prefs.dnd_start = t
-    mock_prefs.dnd_end = t
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    assert _is_user_in_quiet_hours(mock_user)
-
-
-def test_is_user_in_quiet_hours_within_daytime_window():
-    """now_time between start and end (start < end) → in quiet hours."""
-    start = time(22, 0)
-    end = time(8, 0)
-    # Overnight window: 22:00 to 08:00
-    # now = 23:00 → in quiet hours
-    now = time(23, 0)
-    mock_prefs = MagicMock()
-    mock_prefs.dnd_enabled = True
-    mock_prefs.dnd_start = start
-    mock_prefs.dnd_end = end
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    assert _is_user_in_quiet_hours(mock_user, now_time=now)
-
-
-def test_is_user_in_quiet_hours_outside_daytime_window():
-    """now_time outside the overnight window → not in quiet hours."""
-    start = time(22, 0)
-    end = time(8, 0)
-    now = time(12, 0)  # noon
-    mock_prefs = MagicMock()
-    mock_prefs.dnd_enabled = True
-    mock_prefs.dnd_start = start
-    mock_prefs.dnd_end = end
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    assert not _is_user_in_quiet_hours(mock_user, now_time=now)
-
-
-def test_is_user_in_quiet_hours_simple_daytime_window():
-    """start < end (simple daytime window): 09:00-12:00."""
-    start = time(9, 0)
-    end = time(12, 0)
-    mock_prefs = MagicMock()
-    mock_prefs.dnd_enabled = True
-    mock_prefs.dnd_start = start
-    mock_prefs.dnd_end = end
-    mock_user = MagicMock()
-    mock_user.preferences = mock_prefs
-
-    assert _is_user_in_quiet_hours(mock_user, now_time=time(10, 30))
-    assert not _is_user_in_quiet_hours(mock_user, now_time=time(13, 0))
 
 
 # ---------------------------------------------------------------------------
@@ -422,14 +277,3 @@ def test_log_event_branches():
     with patch("app.services.webpush.logger") as mock_logger:
         _log_event("test_event", key="val")
         mock_logger.log.assert_called_once()
-
-
-def test_current_local_time_invalid_timezone():
-    """Test current local time using fallback UTC on invalid timezone."""
-    from app.services.webpush import _current_local_time
-
-    mock_user = MagicMock()
-    mock_user.preferences.timezone = "Invalid/Timezone"
-
-    result = _current_local_time(mock_user)
-    assert result is not None
