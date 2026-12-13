@@ -102,7 +102,7 @@ async def test_logout_revokes_database_session_from_bearer_token_and_audits():
         user_id="user-1",
         reason="user_initiated",
     )
-    assert response.headers["Clear-Site-Data"] == '"cache", "cookies", "storage"'
+    assert response.headers["Clear-Site-Data"] == '"cache", "storage"'
 
 
 @pytest.mark.asyncio
@@ -222,7 +222,9 @@ async def test_logout_revocation_outage_reports_503_and_still_clears_cookies(
         "message": "Session revocation temporarily unavailable",
     }
     assert exc.headers is not None
-    assert exc.headers["clear-site-data"] == '"cache", "cookies", "storage"'
+    # Credentials leave the browser, but the storage wipe that marks a completed
+    # sign-out is withheld: the server session was not revoked.
+    assert set(exc.headers) == {"set-cookie"}
     assert exc.headers["set-cookie"].startswith('access_token_v2="";')
     assert "Max-Age=0" in exc.headers["set-cookie"]
     assert request.state.rotate_csrf is True
@@ -288,3 +290,69 @@ async def test_logout_keeps_existing_revocation_and_ignores_non_bearer_or_empty_
 
     assert empty_payload["message"] == "Logged out successfully"
     decode.assert_not_called()
+
+
+def _clear_site_data_directives(response: Response) -> set[str]:
+    return {
+        directive.strip().strip('"')
+        for directive in response.headers["Clear-Site-Data"].split(",")
+    }
+
+
+@pytest.mark.asyncio
+async def test_logout_clears_cache_and_storage_but_not_every_cookie():
+    request = MagicMock()
+    request.cookies = {}
+    request.headers = {}
+    response = Response()
+
+    await call_injected(
+        logout,
+        response=response,
+        request=request,
+        provides={"AsyncDatabaseSession": AsyncMock(), "AuditService": MagicMock()},
+    )
+
+    # "cookies" would also delete the HttpOnly trusted_device cookie, ending
+    # "trust this device" at every logout. The session cookie is deleted
+    # explicitly and the CSRF cookie is replaced through rotation.
+    assert _clear_site_data_directives(response) == {"cache", "storage"}
+    deleted = response.headers.getlist("set-cookie")
+    assert len(deleted) == 1
+    assert deleted[0].startswith('access_token_v2="";')
+    assert "Max-Age=0" in deleted[0]
+    assert request.state.rotate_csrf is True
+
+
+@pytest.mark.asyncio
+async def test_logout_revocation_outage_withholds_the_storage_wipe():
+    request = MagicMock()
+    request.cookies = {"access_token_v2": "token"}
+    request.headers = {}
+    db = AsyncMock()
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    db.execute.return_value = result
+    redis = MagicMock()
+    redis.revoke_session = AsyncMock(side_effect=RedisConnectionError("down"))
+
+    with (
+        patch("app.auth.handlers.logout.decode_token", return_value={"jti": "jti"}),
+        patch(
+            "app.services.auth.redis_session.RedisSessionService", return_value=redis
+        ),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await call_injected(
+                logout,
+                response=Response(),
+                request=request,
+                provides={"AsyncDatabaseSession": db, "AuditService": MagicMock()},
+            )
+
+    # The client treats a Clear-Site-Data response as a completed sign-out and
+    # a failed one as unconfirmed, so a 503 must carry the credential cookie
+    # only; one exception header value can hold a single Set-Cookie.
+    headers = exc_info.value.headers
+    assert headers is not None
+    assert {name.lower() for name in headers} == {"set-cookie"}
