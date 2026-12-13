@@ -52,6 +52,7 @@ const baseProps = {
   isRegistered: false,
   isEnded: false,
   isAdmin: false,
+  canManage: false,
   registering: false,
   onShare: vi.fn(),
   onRegister: vi.fn(),
@@ -148,12 +149,21 @@ describe("EventDetailHeader", () => {
   })
 
   it("hides register/unregister and shows admin actions for admins", () => {
-    render(<EventDetailHeader {...baseProps} isAdmin />)
+    render(<EventDetailHeader {...baseProps} isAdmin canManage />)
     expect(
       screen.queryByRole("button", { name: "events:card.actions.register" })
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "common:buttons.edit" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "common:buttons.delete" })).toBeInTheDocument()
+  })
+
+  it("hides edit and delete from staff who may not change the event", () => {
+    render(<EventDetailHeader {...baseProps} isAdmin canManage={false} />)
+    expect(
+      screen.queryByRole("button", { name: "events:card.actions.register" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "common:buttons.edit" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "common:buttons.delete" })).not.toBeInTheDocument()
   })
 
   it("fires share and register callbacks", async () => {
@@ -189,6 +199,7 @@ describe("EventDetailHeader", () => {
       <EventDetailHeader
         {...baseProps}
         isAdmin
+        canManage
         registering
         onEditOpen={onEditOpen}
         onDeleteOpen={onDeleteOpen}
