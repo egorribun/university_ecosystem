@@ -161,8 +161,6 @@ function MessengerFeatureContent() {
 
     // Profile
     profileUser,
-    isProfileLoading,
-    profileError,
     handleViewProfile,
     handleCloseProfile,
     getOtherParticipant,
@@ -356,12 +354,7 @@ function MessengerFeatureContent() {
         isForwarding={isForwarding}
       />
 
-      <ProfileModal
-        user={profileUser}
-        loading={isProfileLoading}
-        error={profileError}
-        onClose={handleCloseProfile}
-      />
+      <ProfileModal user={profileUser} onClose={handleCloseProfile} />
 
       {/* Wave 211 G4 (SW10) — group info / member-management panel. Opened from
           the group header (onOpenGroupInfo); rename + add/remove members + leave. */}
