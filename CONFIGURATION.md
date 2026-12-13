@@ -50,7 +50,9 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset, no default tenant is selected and existing fail-closed RLS behavior remains. | Unset (`None`) |
+| `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset (or blank), no default tenant is selected and existing fail-closed RLS behavior remains. `docker-compose.prod.yml` requires it for the backend, both workers and the migrations service. | Unset (`None`) |
+| `MVP_TENANT_NAME` | Display name used only by `python -m app.services.tenant_bootstrap`, which the Compose `migrations` service runs after Alembic to create the `MVP_TENANT_ID` row when it is missing. Request handling never reads it. The step is skipped while name and slug are both empty; setting only one fails. Max 256 characters. | Empty |
+| `MVP_TENANT_SLUG` | Slug for the same bootstrap row: 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit. It must not belong to another tenant. | Empty |
 | `SECRET_KEY` | Primary JWT signing secret | Validated at startup |
 | `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this many seconds | `60` |
@@ -140,7 +142,7 @@ local-key operations and S3 behavior are unchanged.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `STORAGE_BACKEND` | `static`, `local`, `s3`, `minio` | `static` |
+| `STORAGE_BACKEND` | `static`, `local`, `s3`, `minio`. `docker-compose.prod.yml` sets `minio` for the backend and the outbox worker (credentials through `STORAGE_S3_*_FILE` secrets), the object store that the paired database/object snapshot covers; plain `static` keeps uploads in a Docker volume the snapshot does not read | `static` |
 | `STORAGE_STATIC_BASE_URL` | Public URL for static files; an absolute HTTP(S) prefix also identifies private StaticFS attachments | `/static` |
 | `STORAGE_STATIC_ORIGIN` | Trusted backend origin with a lowercase HTTP(S) scheme for persisted private StaticFS identities when the public prefix is relative; no path, credentials, query or fragment | `http://localhost:8000` |
 | `STORAGE_QUARANTINE_QUOTA_BYTES` | Charged rejected-upload payload bytes per shared storage scope | `1073741824` |
@@ -338,7 +340,7 @@ and are not part of this inventory.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ALLOWED_HOSTS` | Allowed hosts. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
-| `APP_BASE_URL` | App base URL. Defined in `app/core/config/mixins/cors_settings.py`. | `http://localhost:5173` |
+| `APP_BASE_URL` | Base of password-reset and email-change links, push click URLs and the CORS allow-list. Empty follows `FRONTEND_ORIGIN`. In staging/production an explicit value must be a public `https://` origin, so a copied development value stops the API at startup. `docker-compose.prod.yml` defaults it to `https://${PUBLIC_HOSTNAME}`. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `CORS_ALLOW_CREDENTIALS` | CORS allow credentials. Defined in `app/core/config/mixins/cors_settings.py`. | `true` |
 | `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Content-Language,Content-Type,Origin,X-Requested-With,x-profile-cache-envelope` |
 | `CORS_ALLOW_METHODS` | CORS allow methods. Defined in `app/core/config/mixins/cors_settings.py`. | `GET,POST,PUT,PATCH,DELETE,OPTIONS` |

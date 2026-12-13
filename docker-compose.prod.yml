@@ -35,10 +35,16 @@
 #   MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE=/etc/university/secrets/mfa_email_delivery_keks
 #   MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_trusted_device_hmac_keys
 #   SMTP_PASSWORD_SOURCE_FILE=/etc/university/secrets/smtp_password
+#   STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE=/etc/university/secrets/storage_s3_access_key_id
+#   STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE=/etc/university/secrets/storage_s3_secret_access_key
 #   TRUSTED_PROXIES=<comma-separated Caddy and gateway CIDRs, for example the
 #     service_net subnet>
 #   PUBLIC_HOSTNAME=<public host name that Caddy serves, without scheme or port;
 #     the API host check accepts it alongside the internal service names>
+#   ACME_EMAIL=<contact address for the certificate authority; its domain needs a dot>
+#   MVP_TENANT_ID=<UUID of the one organization this deployment serves>
+#   MVP_TENANT_NAME=<display name of that organization>
+#   MVP_TENANT_SLUG=<lowercase slug of that organization>
 #   GATEWAY_TRUSTED_PROXIES=<Caddy's address on the public network, for example
 #     the public subnet UE_PUBLIC_NET_SUBNET (default 10.210.12.0/24); the gateway
 #     takes the client address from Caddy's forwarded headers only for these peers>
@@ -56,6 +62,16 @@
 # 3310 setting. The scanner host must be reachable from the backend container;
 # 127.0.0.1 refers to that container. No scanner is provisioned here, and render
 # checks do not prove search, SpiceDB, or scanner connectivity or production readiness.
+# Uploads live in the bundled S3-compatible `minio` service (SeaweedFS), the same
+# object store the backup snapshot covers. The two STORAGE_S3_* source files hold
+# the S3 key pair and must equal MINIO_ROOT_USER and MINIO_ROOT_PASSWORD from the
+# `.env` file that configures the `minio` service itself. The public object base
+# URL is https://${PUBLIC_HOSTNAME}/api/v1/img unless STORAGE_S3_BASE_URL says
+# otherwise.
+# MVP_TENANT_ID names the single organization (ADR-053). The `migrations` service
+# creates that row from MVP_TENANT_NAME and MVP_TENANT_SLUG when it is missing;
+# without the row nobody can register or log in. APP_BASE_URL, the base of reset
+# and email-change links, defaults to https://${PUBLIC_HOSTNAME}.
 # The reset env_file allowlists cannot supply the CSRF key, the email OTP and
 # trusted-device key rings, or outbound mail. The API requires SMTP_HOST,
 # SMTP_USER, MAIL_FROM, and the nonsecret active key IDs
@@ -95,7 +111,11 @@
 # PgBouncer receives only app/worker passwords and preserves each client identity.
 # Runtime connectivity and role isolation still require deployment-owner proof.
 # Source values for NATS, Redis, PostgreSQL, and SpiceDB must match the credentials
-# configured for those existing services. The TOTP active key ID is nonsecret and
+# configured for those existing services. INTERNAL_AUTH_TOKEN_SOURCE_FILE and
+# WS_HUB_INTERNAL_SECRET_SOURCE_FILE must both hold the WS_HUB_INTERNAL_SECRET value
+# that ws-hub reads from `.env`; a mismatch breaks the backend/ws-hub callbacks while
+# HTTP keeps working. docs/DEPLOY.md lists every required input and equality.
+# The TOTP active key ID is nonsecret and
 # must be supplied directly as MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID. File-backed
 # Python values use the explicitly supported base loader or their field validators.
 secrets:
@@ -167,10 +187,15 @@ secrets:
     file: ${MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE:?Set MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE for production}
   smtp_password:
     file: ${SMTP_PASSWORD_SOURCE_FILE:?Set SMTP_PASSWORD_SOURCE_FILE for production}
+  storage_s3_access_key_id:
+    file: ${STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE:?Set STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE for production}
+  storage_s3_secret_access_key:
+    file: ${STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE:?Set STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE for production}
 
 services:
   backend:
     profiles: ["prod"]
+    restart: unless-stopped
     env_file: !reset []
     # secret files replace plain env vars so sensitive values never appear
     # in `docker inspect` or the process environment.
@@ -202,25 +227,21 @@ services:
       - mfa_email_delivery_keks
       - mfa_trusted_device_hmac_keys
       - smtp_password
-    environment:
+      - storage_s3_access_key_id
+      - storage_s3_secret_access_key
+    # Compose 5.6 ignores `!reset` in the third and later -f file, and the Go overlay
+    # (second file) also edits `backend.environment`. The plain development secrets
+    # of the base file therefore cannot be reset here; this mapping replaces the
+    # inherited one and restates the base file's non-secret settings below.
+    # tests/test_production_compose_deployment.py pins that the restated settings
+    # keep the base file's values and that no secret survives beside its *_FILE twin.
+    environment: !override
       ENVIRONMENT: production
       # Owner decision 2026-12-03: the production campus runs on Moscow time. The
       # reset env_file cannot supply it; development and CI keep the UTC default.
       CAMPUS_TIMEZONE: Europe/Moscow
-      DATABASE_URL: !reset null
-      SECRET_KEY: !reset null
-      NATS_AUTH_TOKEN: !reset null
-      VAPID_PRIVATE_KEY: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
-      MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: ${MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID:?Set MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID for production}
       MFA_TOTP_ENCRYPTION_KEYS_FILE: /run/secrets/mfa_totp_encryption_keys
-      MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE: !reset null
-      SPICEDB_INSECURE: !reset null
-      CACHE_REDIS_URL: !reset null
-      REVOCATION_REDIS_URL: !reset null
       CACHE_REDIS_URL_FILE: /run/secrets/cache_redis_url
       REVOCATION_REDIS_URL_FILE: /run/secrets/revocation_redis_url
       SECRET_KEY_FILE: /run/secrets/secret_key
@@ -236,25 +257,51 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES to the Caddy and gateway CIDRs for production}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
+      # Base of password-reset and email-change links and push click URLs.
+      APP_BASE_URL: ${APP_BASE_URL:-https://${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public host name for production}}
+      MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
       # Caddy and the gateway forward the public Host header, so the host check
       # must name the public host Caddy serves. The internal names cover the
       # healthcheck, JWKS reads from the Go services, frontend SSR, and Caddy's
       # own /.well-known proxying.
       ALLOWED_HOSTS: ${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public host name for production},backend,caddy,localhost,127.0.0.1
+      # Non-secret settings of docker-compose.yml, restated because this mapping
+      # replaces the base one.
+      ENABLE_METRICS_ENDPOINT: "false"
+      METRICS_ALLOWLIST: 127.0.0.1,::1
+      CACHE_ENABLED: "true"
+      RATE_LIMIT_STORAGE_BACKEND: redis
+      RATE_LIMIT_HEADERS_ENABLED: "true"
+      NATS_URL: nats://nats:4222
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
+      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
+      EMBEDDED_OUTBOX_WORKER_ENABLED: "false"
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
+      SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      # Tempo's OTLP receiver takes traces only; logs and metrics sent to it fail
+      # with "unknown service ...collector.logs" and fill the log. Traces stay on.
+      ENABLE_OTEL_LOGS: "false"
+      ENABLE_OTEL_METRICS: "false"
+      # The container root is read-only. Gunicorn keeps its control socket under
+      # $HOME/.gunicorn, so point HOME at the writable /tmp tmpfs below.
+      HOME: /tmp
       MINIO_SECURE: "true"
+      STORAGE_BACKEND: minio
+      STORAGE_S3_BUCKET: uploads
+      STORAGE_S3_REGION: us-east-1
+      STORAGE_S3_ENDPOINT_URL: http://minio:9000
+      STORAGE_S3_BASE_URL: ${STORAGE_S3_BASE_URL:-https://${PUBLIC_HOSTNAME}/api/v1/img}
+      STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
+      STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
       EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
       EVENT_FILE_SCANNER_PORT: ${EVENT_FILE_SCANNER_PORT:-3310}
-      INTERNAL_HMAC_SECRET: !reset null
-      WS_HUB_INTERNAL_SECRET: !reset null
-      SPICEDB_PRESHARED_KEY: !reset null
-      TOKEN_HMAC_SECRET: !reset null
-      INTERNAL_AUTH_TOKEN: !reset null
-      RATE_LIMIT_STORAGE_URI: !reset null
-      AUDIT_LOG_SECRET: !reset null
-      ELASTICSEARCH_PASSWORD: !reset null
       RATE_LIMIT_STORAGE_URI_FILE: /run/secrets/rate_limit_storage_uri
       AUDIT_LOG_SECRET_FILE: /run/secrets/audit_log_secret
       ELASTICSEARCH_PASSWORD_FILE: /run/secrets/elasticsearch_password
@@ -264,11 +311,6 @@ services:
       TOKEN_HMAC_SECRET_FILE: /run/secrets/token_hmac_secret
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
-      CSRF_HMAC_SECRET: !reset null
-      MFA_EMAIL_OTP_HMAC_KEYS: !reset null
-      MFA_EMAIL_DELIVERY_KEKS: !reset null
-      MFA_TRUSTED_DEVICE_HMAC_KEYS: !reset null
-      SMTP_PASSWORD: !reset null
       CSRF_HMAC_SECRET_FILE: /run/secrets/csrf_hmac_secret
       MFA_EMAIL_OTP_HMAC_KEYS_FILE: /run/secrets/mfa_email_otp_hmac_keys
       MFA_EMAIL_DELIVERY_KEKS_FILE: /run/secrets/mfa_email_delivery_keks
@@ -276,11 +318,8 @@ services:
       SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       # Active key IDs are nonsecret, like the TOTP active ID above.
       MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID: ${MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID:?Set MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID for production}
-      MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE: !reset null
       MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID: ${MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID:?Set MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID for production}
-      MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE: !reset null
       MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID: ${MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID:?Set MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID for production}
-      MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE: !reset null
       # API startup rejects a missing SMTP host or port and, outside development,
       # an unencrypted transport.
       SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST for production}
@@ -343,6 +382,9 @@ services:
       ENVIRONMENT: production
       # Schedule reminders use the same campus zone as the API.
       CAMPUS_TIMEZONE: Europe/Moscow
+      MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
+      ENABLE_OTEL_LOGS: "false"
+      ENABLE_OTEL_METRICS: "false"
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
@@ -422,6 +464,10 @@ services:
       - database_url
       - nats_auth_token
       - cache_redis_url
+      - rate_limit_storage_uri
+      - vapid_private_key
+      - storage_s3_access_key_id
+      - storage_s3_secret_access_key
       - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
@@ -437,6 +483,9 @@ services:
       ENVIRONMENT: production
       # Event notifications format their times in the campus zone.
       CAMPUS_TIMEZONE: Europe/Moscow
+      MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
+      ENABLE_OTEL_LOGS: "false"
+      ENABLE_OTEL_METRICS: "false"
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
@@ -487,9 +536,24 @@ services:
       SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
       SMTP_USER: ${SMTP_USER:?Set SMTP_USER for production}
       MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM for production}
-      RATE_LIMIT_STORAGE_URI_FILE: !reset null
+      # Settings validation rejects the in-memory limiter in production for every
+      # process role, so the worker names the same Redis limiter store as the API.
+      RATE_LIMIT_STORAGE_BACKEND: redis
+      RATE_LIMIT_STORAGE_URI_FILE: /run/secrets/rate_limit_storage_uri
+      # Every Web Push is delivered by this worker, so it needs the VAPID key pair.
+      VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Chat cleanup events delete uploaded files, so the worker uses the same
+      # object store as the API.
+      STORAGE_BACKEND: minio
+      STORAGE_S3_BUCKET: uploads
+      STORAGE_S3_REGION: us-east-1
+      STORAGE_S3_ENDPOINT_URL: http://minio:9000
+      STORAGE_S3_BASE_URL: ${STORAGE_S3_BASE_URL:-https://${PUBLIC_HOSTNAME}/api/v1/img}
+      STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
+      STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
       REVOCATION_REDIS_URL_FILE: !reset null
-      VAPID_PRIVATE_KEY_FILE: !reset null
       SPOTIFY_CLIENT_SECRET_FILE: !reset null
       SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
       SPOTIFY_CLIENT_ID: !reset null
@@ -519,12 +583,21 @@ services:
 
   migrations:
     profiles: ["prod"]
+    # Schema, partition maintenance, then the configured MVP tenant row, all as
+    # ue_migrator. The runtime never creates a tenant (ADR-053); the last step
+    # inserts the MVP_TENANT_ID row from MVP_TENANT_NAME and MVP_TENANT_SLUG when it
+    # is missing and leaves an existing active row alone.
+    command: !override
+      - sh
+      - -c
+      - alembic upgrade head && python -m app.services.partition_manager && python -m app.services.tenant_bootstrap
     env_file: !reset []
     secrets:
       - secret_key
       - migration_database_url
       - nats_auth_token
       - cache_redis_url
+      - rate_limit_storage_uri
       - revocation_redis_url
       - mfa_totp_encryption_keys
       - spotify_token_secret
@@ -538,6 +611,17 @@ services:
       - ws_hub_internal_secret
     environment:
       ENVIRONMENT: production
+      # `partition_manager` and `tenant_bootstrap` build the shared Settings after
+      # Alembic, so the process needs the same rate-limit store and trusted peers
+      # as the API role it runs in; without them it exits non-zero and the whole
+      # stack waits for it.
+      RATE_LIMIT_STORAGE_BACKEND: redis
+      RATE_LIMIT_STORAGE_URI_FILE: /run/secrets/rate_limit_storage_uri
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES to the Caddy and gateway CIDRs for production}
+      # `tenant_bootstrap` creates this tenant row when it is missing (ADR-053).
+      MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
+      MVP_TENANT_NAME: ${MVP_TENANT_NAME:?Set MVP_TENANT_NAME to the display name of the production organization}
+      MVP_TENANT_SLUG: ${MVP_TENANT_SLUG:?Set MVP_TENANT_SLUG to the slug of the production organization}
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       SPOTIFY_TOKEN_SECRET: !reset null
@@ -579,7 +663,6 @@ services:
       TOKEN_HMAC_SECRET_FILE: /run/secrets/token_hmac_secret
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
-      RATE_LIMIT_STORAGE_URI_FILE: !reset null
       VAPID_PRIVATE_KEY_FILE: !reset null
       SPOTIFY_CLIENT_SECRET_FILE: !reset null
       SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
@@ -603,6 +686,7 @@ services:
   postgres:
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
     profiles: ["prod"]
+    restart: unless-stopped
     deploy:
       resources:
         limits:
@@ -620,6 +704,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      # The first start runs initdb, the init scripts and a restart; without a grace
+      # period a slow disk exhausts the retries and `up -d` aborts with "postgres is
+      # unhealthy" while the server is still initializing.
+      start_period: 120s
     secrets:
       - postgres_password
   postgres-databases-init:
@@ -668,6 +756,33 @@ services:
       - ue_worker_db_password
       - ue_spicedb_db_password
       - ue_temporal_db_password
+
+  # A host reboot, a Docker daemon restart or an out-of-memory kill must not leave
+  # the stack half down: the base file gives these long-running services no restart
+  # policy, while Caddy, the gateway, the hub, the workers and PgBouncer already
+  # carry one. One-shot initializers keep `restart: "no"`.
+  frontend:
+    restart: unless-stopped
+  valkey:
+    restart: unless-stopped
+  minio:
+    restart: unless-stopped
+  spicedb:
+    restart: unless-stopped
+  temporal:
+    restart: unless-stopped
+  temporal-ui:
+    restart: unless-stopped
+  pyroscope:
+    restart: unless-stopped
+
+  # ACME_EMAIL and PUBLIC_HOSTNAME default to development values in the base file
+  # (`dev@localhost`, a catch-all `:443`), which would leave the site without a
+  # usable certificate; production must name both.
+  caddy:
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL to the certificate contact address for production}
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public host name for production}
 
   # Gateway and ws-hub read their mode from VITE_ENVIRONMENT (the file-processor
   # from FP_ENVIRONMENT, set in docker-compose.prod-tls.yml); the base file and
