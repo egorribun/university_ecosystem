@@ -6,6 +6,7 @@ import base64
 import hashlib
 import os
 import secrets
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -88,6 +89,21 @@ def _valid_production_settings() -> dict[str, object]:
         }
     )
     return values
+
+
+@cache
+def _jwt_signing_key_attributes() -> dict[str, object]:
+    """The signing-key attributes API startup reads, backed by a real RSA key."""
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    return {
+        "jwt_signing_key_registry": {"synthetic-rs256": private_pem},
+        "jwt_signing_active_secret": private_pem,
+    }
 
 
 def _clear_secret_file_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -541,6 +557,7 @@ async def test_api_lifespan_rejects_missing_smtp_before_resources(
         smtp_port=smtp_port,
         smtp_security="starttls",
         embedded_cdc_outbox_worker_enabled=False,
+        **_jwt_signing_key_attributes(),
     )
     reset = Mock()
     startup = AsyncMock(
@@ -587,6 +604,7 @@ async def test_api_lifespan_allows_configured_relay_and_development_defaults(
         smtp_port=smtp_port,
         smtp_security="starttls" if smtp_host else "none",
         embedded_cdc_outbox_worker_enabled=False,
+        **_jwt_signing_key_attributes(),
     )
     app = FastAPI()
     reset = Mock()
