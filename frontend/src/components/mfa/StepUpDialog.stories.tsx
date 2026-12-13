@@ -4,7 +4,7 @@ import { AuthContext } from "@/contexts/AuthContext"
 import type { PendingMfaState } from "@/types/Auth"
 import { StepUpDialog } from "./StepUpDialog"
 
-// Wave 199 SW1 — StepUpDialog story (CONTEXT-tier, no infra).
+// StepUpDialog story (CONTEXT-tier, no infra).
 //
 // MFA step-up challenge. Renders via createPortal to document.body → default
 // theme only (portal escapes `.dark`), layout "fullscreen", LazyMotion for the

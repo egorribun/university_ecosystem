@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import Footer from "./Footer"
 
-// Wave 176 SW5 — Footer Storybook fixture.
+// Footer Storybook fixture.
 // Global preview decorator (`.storybook/preview.tsx`) supplies TanStack
 // Router + I18nextProvider + LanguageProvider + AuthContext + global
 // Tailwind CSS — Footer renders unwrapped here.
@@ -51,7 +51,7 @@ export const Narrow: Story = {
 }
 
 /**
- * ActiveDot story — demonstrates the W176 SW4 active-route indicator.
+ * ActiveDot story — demonstrates the active-route indicator.
  * Synthetically injects `data-status="active"` on the /news link via the
  * `play` function (Storybook interactions API). Real TanStack Router auto-
  * applies this attribute when the current pathname matches; this story
@@ -60,7 +60,7 @@ export const Narrow: Story = {
  * Storybook can't truly flip OS `prefers-reduced-motion` so a dedicated
  * ReducedMotion story would be no-op. Real reduced-motion behaviour is
  * exercised via `tests/e2e/a11y-public.spec.ts` `emulateMedia({
- * reducedMotion: 'reduce' })` (Wave 114 SW2b) + the `motion-reduce:`
+ * reducedMotion: 'reduce' })` + the `motion-reduce:`
  * Tailwind variants on the footer container itself.
  */
 export const ActiveDot: Story = {

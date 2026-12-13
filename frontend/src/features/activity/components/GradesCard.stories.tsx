@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { GradeStats } from "../types"
 import { GradesCard } from "./GradesCard"
 
-// Wave 198 SW5 — GradesCard Storybook fixture (activity card, pure-props).
+// GradesCard Storybook fixture (activity card, pure-props).
 //
 // CardShell + AnimatedRing (gauge) + TrendChip + SkeletonMorph. The label format
 // switches on `grades.scale` ("5" | "100" | "gpa"). No network. m.* → LazyMotion;

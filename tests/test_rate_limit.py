@@ -287,7 +287,7 @@ async def test_sensitive_login_rate_limit(
     monkeypatch.setattr("app.tasks.email.send_lockout_alert.kick", AsyncMock())
 
     # Lockout is raised above the attempts sent here, so only the login limiter
-    # (5/minute, captured at import) can answer the sixth request (AUD-229).
+    # (5/minute, captured at import) can answer the sixth request.
     monkeypatch.setattr(settings, "auth_lockout_thresholds", "20:30")
     for _ in range(5):
         response = await async_client.post("/auth/login", data=data, headers=headers)
@@ -405,6 +405,77 @@ async def test_interactive_routes_use_their_own_limit_not_the_sensitive_one(
             "root_path": "",
         }
     )
+
+    # Far more than the 5/minute sensitive budget passes before the route's own.
+    for _ in range(limit):
+        assert await dependency(request) is None
+
+    with pytest.raises(HTTPException) as blocked:
+        await dependency(request)
+
+    assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+_GRADE_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a8e"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("module_name", "route_path", "method", "request_path", "setting_name", "budget"),
+    [
+        (
+            "app.api.stats",
+            f"/stats/{name}",
+            "GET",
+            f"/api/v1/stats/{name}",
+            "rate_limit_stats",
+            120,
+        )
+        for name in ("attendance", "grades", "participation", "summary")
+    ]
+    + [
+        (
+            "app.api.grades",
+            "/grades",
+            "POST",
+            "/api/v1/grades",
+            "rate_limit_grades",
+            60,
+        ),
+        (
+            "app.api.grades",
+            "/grades/{grade_id}",
+            "PATCH",
+            f"/api/v1/grades/{_GRADE_ID}",
+            "rate_limit_grades",
+            60,
+        ),
+    ],
+)
+async def test_stats_reads_and_grade_writes_use_routine_budgets(
+    monkeypatch, module_name, route_path, method, request_path, setting_name, budget
+):
+    """Dashboard stats and teacher grade entry must not use the auth budget."""
+    from importlib import import_module
+
+    from app.core.ratelimit.strategies import memory
+    from app.core.ratelimit.utils import parse_rate_limit
+
+    module = import_module(module_name)
+    route = next(
+        route
+        for route in module.router.routes
+        if getattr(route, "path", None) == route_path
+        and method in getattr(route, "methods", ())
+    )
+    dependency = route.dependant.dependencies[0].call
+
+    limit, window = parse_rate_limit(getattr(settings, setting_name), fallback=(0, 0))
+    assert (limit, window) == (budget, 60)
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "5/minute")
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(memory, "_memory_windows", {})
+    request = _chat_rate_limit_request(method, request_path)
 
     # Far more than the 5/minute sensitive budget passes before the route's own.
     for _ in range(limit):
@@ -598,8 +669,8 @@ def test_every_chat_route_has_a_reviewed_rate_limit_tier():
             _CHAT_READ_ROUTES + _CHAT_WRITE_ROUTES + _CHAT_SENSITIVE_ROUTES
         )
     }
-    # GET /chats (RATE_LIMIT_CHAT), typing (180/60) and attachment downloads
-    # (RATE_LIMIT_STATIC) keep their own dedicated budgets.
+    # GET /chats (RATE_LIMIT_CHAT), typing (RATE_LIMIT_CHAT_TYPING) and attachment
+    # downloads (RATE_LIMIT_STATIC) keep their own dedicated budgets.
     reviewed |= {
         ("/chats", "GET"),
         ("/chats/{chat_id}/typing", "POST"),
@@ -686,7 +757,7 @@ async def test_middleware_double_failure_503():
 
     The else-branch at line 119 handles non-redis backends: if _check_limit raises
     any exception AND the backend is not 'redis', there's no Redis fallback,
-    so the middleware fails-closed with 503 (RZ-27-03).
+    so the middleware fails-closed with 503.
     """
     import unittest.mock
 
@@ -1084,7 +1155,7 @@ async def test_rate_limit_middleware_allows_when_redis_fails(monkeypatch):
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
     ) as client:
-        # HIGH-05 (audit 2026-03-11): Test that we now FAIL-CLOSED (429) instead of
+        # Test that we now FAIL-CLOSED (429) instead of
         # failing open (200) when Redis is down.
         # The middleware falls back to MemorySlidingWindowStrategy.
         # Since limit is 1, and this is the first request in memory, it might pass,
@@ -1521,7 +1592,7 @@ def test_extract_user_id_for_ratelimit_none_sub():
 async def test_sensitive_login_lockout_alone_answers_423_within_limiter_budget(
     async_client, user_factory, db_session, monkeypatch
 ):
-    """AUD-229 negative control: with the default lockout, the fifth failure is 423."""
+    """Negative control: with the default lockout, the fifth failure is 423."""
     import uuid
     from unittest.mock import AsyncMock
 

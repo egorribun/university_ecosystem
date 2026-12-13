@@ -53,7 +53,7 @@ EXPECTED_MODULES = {
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.47.0",
         "github.com/klauspost/compress": "v1.20.2",
     },
-    # Locked edge-proxy graph (AUD-482). v1.46.0 is the otlptracegrpc version
+    # Locked edge-proxy graph. v1.46.0 is the otlptracegrpc version
     # selected by upstream caddy v2.11.7 itself, so it is the intended pin here
     # and is not the v1.47.0 used by the three service modules above.
     "services/caddy/go.mod": {
@@ -181,7 +181,7 @@ PURL_ADDITIONS = Counter(
 )
 PURL_REMOVALS = Counter({"pkg:golang/github.com/klauspost/compress@1.20.1": 1})
 
-# AUD-479 bounded GHSA exceptions (owner decision 2026-11-02). The pinned
+# Bounded GHSA exceptions (owner decision 2026-11-02). The pinned
 # Dependency Review action can only allow an advisory globally (allow-ghsas),
 # so each allowed GHSA is recorded here with its owner, expiry and exact scope.
 # The verifier fails any occurrence outside that manifest, package and version,

@@ -1,4 +1,4 @@
-# MOD-14-01 (audit 2026-03-18): flagd — self-hosted OpenFeature provider.
+# flagd — self-hosted OpenFeature provider.
 #
 # flagd serves evaluation via gRPC (8013); health and metrics use management (8014).
 # The backend connects to flagd via openfeature-provider-flagd using the gRPC endpoint.
@@ -34,7 +34,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532  # TD-25-04: match distroless nonroot UID
+        runAsUser: 65532  # match distroless nonroot UID
         seccompProfile:
           type: RuntimeDefault
       containers:

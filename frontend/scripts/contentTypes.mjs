@@ -1,17 +1,17 @@
 /**
  * Static-file MIME-type map for the production Node SSR runtime.
  *
- * Extracted from `frontend/scripts/server-prod.mjs` in Wave 175 SW8 so that
+ * Extracted from `frontend/scripts/server-prod.mjs` so that
  * regression tests (`frontend/src/__tests__/serverProd.test.ts`) can import
  * the map without triggering the script's top-level `http.createServer` +
  * `server.listen()` side effects.
  *
  * Critical invariants enforced by the test suite:
- * - `.wasm` resolves to "application/wasm" exactly (Wave 173 SW1 Fix B,
+ * `.wasm` resolves to "application/wasm" exactly (Fix B,
  *   prevents WebAssembly.instantiateStreaming "Incorrect response MIME
  *   type" → forces regex fallback in sanitize.ts + breaks crypto.worker).
- *   This regression lay dormant ≥17 waves between W131 SW7 introduction
- *   and W173 SW1 discovery because /messenger (the only feature
+ *   This regression lay dormant between introduction
+ *   and discovery because /messenger (the only feature
  *   exercising crypto.worker) was Phase 5 punted.
  * - Other static extensions resolve to UTF-8-charset MIME types where
  *   applicable (.js, .css, .html, .json, .webmanifest, .txt) and binary

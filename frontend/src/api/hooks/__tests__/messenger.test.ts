@@ -1,18 +1,18 @@
 /**
- * Wave 180 SW3 — messenger factory exports.
+ * Messenger factory exports.
  *
  * Verifies the queryOptions factory shape (`chatsQueryKey`,
  * `chatsQueryOptions`, `chatQueryOptions`, `messagesQueryOptions`) for
- * /messenger Phase 5 SSR enable (closes W134 §Honesty #10).
+ * /messenger Phase 5 SSR enable.
  *
- * Tests parallel W134 SW2 sessions.test.ts pattern. The 3 factories
- * extracted in W180 SW3 mirror the W129 (events.ts, news.ts), W130
- * (schedule.ts), W133 (users.ts), W134 SW2 (sessions.ts) convention:
+ * Tests parallel sessions.test.ts pattern. The 3 factories
+ * extracted mirror the (events.ts, news.ts),
+ * (schedule.ts), (users.ts), (sessions.ts) convention:
  * pure functions returning `{ queryKey, queryFn, staleTime, gcTime,
  * networkMode, retry, retryDelay }` shapes that consumers spread + add
  * `enabled` gates over.
  *
- * Cache identity verification: queryKey tuples match pre-W180 inline
+ * Cache identity verification: queryKey tuples match previous inline
  * shapes from useMessengerController.ts (line 69 + 75 + 82) so the
  * factory refactor preserves React Query cache continuity.
  */
@@ -37,7 +37,7 @@ afterEach(() => {
 })
 
 describe("chatsQueryKey", () => {
-  it("returns the canonical ['chats'] tuple matching pre-W180 inline key", () => {
+  it("returns the canonical ['chats'] tuple matching previous inline key", () => {
     expect(chatsQueryKey).toEqual(["chats"])
   })
 
@@ -47,7 +47,7 @@ describe("chatsQueryKey", () => {
 })
 
 describe("chatsQueryOptions", () => {
-  it("preserves W180 SW3 baseline (W134 SW2 mirror): staleTime 30s, gcTime 5min, online, retry 2", () => {
+  it("preserves baseline (mirror): staleTime 30s, gcTime 5min, online, retry 2", () => {
     const opts = chatsQueryOptions()
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
@@ -56,7 +56,7 @@ describe("chatsQueryOptions", () => {
     expect(typeof opts.retryDelay).toBe("function")
   })
 
-  it("retryDelay exponential backoff caps at 10 seconds (FIX-68-05 mirror)", () => {
+  it("retryDelay exponential backoff caps at 10 seconds (mirror)", () => {
     const opts = chatsQueryOptions()
     const delay = opts.retryDelay as (n: number) => number
     expect(delay(0)).toBe(1_000)
@@ -87,7 +87,7 @@ describe("chatsQueryOptions", () => {
 })
 
 describe("chatQueryKey", () => {
-  it("returns ['chats', chatId] tuple matching pre-W180 inline key", () => {
+  it("returns ['chats', chatId] tuple matching previous inline key", () => {
     expect(chatQueryKey("chat-abc")).toEqual(["chats", "chat-abc"])
   })
 
@@ -108,7 +108,7 @@ describe("chatQueryOptions", () => {
     expect(chatQueryOptions(undefined).queryKey).toEqual(["chats", ""])
   })
 
-  it("preserves W180 SW3 baseline shape (same as chatsQueryOptions)", () => {
+  it("preserves baseline shape (same as chatsQueryOptions)", () => {
     const opts = chatQueryOptions("chat-x")
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
@@ -195,7 +195,7 @@ describe("deniesChatAccess", () => {
 })
 
 describe("messagesQueryKey", () => {
-  it("returns ['messages', chatId] tuple matching pre-W180 inline key", () => {
+  it("returns ['messages', chatId] tuple matching previous inline key", () => {
     expect(messagesQueryKey("chat-msg-1")).toEqual(["messages", "chat-msg-1"])
   })
 
@@ -209,7 +209,7 @@ describe("messagesQueryOptions", () => {
     expect(messagesQueryOptions(null).queryKey).toEqual(["messages", ""])
   })
 
-  it("preserves W180 SW3 baseline shape", () => {
+  it("preserves baseline shape", () => {
     const opts = messagesQueryOptions("chat-y")
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
@@ -218,7 +218,7 @@ describe("messagesQueryOptions", () => {
   })
 
   it("queryFn returns empty paginated response when chatId is null (defensive, NOT throwing)", async () => {
-    // Pre-W180 useMessengerController line 83-86 fallback shape:
+    // Previously useMessengerController line 83-86 fallback shape:
     // `{ items: [], has_more: false, next_cursor: null }`. Preserved in
     // factory for cache stability (React Query would otherwise see
     // undefined and refetch eagerly).
@@ -245,7 +245,7 @@ describe("queryKey cross-factory identity", () => {
   })
 })
 
-describe("reactorsQueryKey (W207 SW6)", () => {
+describe("reactorsQueryKey", () => {
   it("returns the ['reactors', chatId, messageId, emoji] 4-tuple", () => {
     expect(reactorsQueryKey("chat-1", "msg-1", "👍")).toEqual(["reactors", "chat-1", "msg-1", "👍"])
   })
@@ -259,8 +259,8 @@ describe("reactorsQueryKey (W207 SW6)", () => {
   })
 })
 
-describe("reactorsQueryOptions (W207 SW6)", () => {
-  it("preserves the W180 SW3 baseline factory shape (on-demand reactor list)", () => {
+describe("reactorsQueryOptions", () => {
+  it("preserves the baseline factory shape (on-demand reactor list)", () => {
     const opts = reactorsQueryOptions("c", "m", "😢")
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)

@@ -17,7 +17,7 @@ corresponding plaintext variable.
 | `DATABASE_URL` | PostgreSQL connection string | - |
 | `SECRET_KEY` | Primary JWT signing secret (min 32 chars; `CHANGE_ME` template values and repeated material are rejected outside development) | - |
 | `AUDIT_LOG_SECRET` | Audit log signing secret (min 32 chars; use a random value outside development) | Development placeholder; must be overridden outside development |
-| `INTERNAL_HMAC_SECRET` | Internal gateway signature key (Required in production) | - |
+| `INTERNAL_HMAC_SECRET` | Internal gateway signature key (Required in production). The production Compose stack gives the backend, gateway and file-processor the same `internal_hmac_secret` file secret, so one value serves all three | - |
 | `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change tokens (min 32 bytes; required in staging/production) | - |
 
 ---
@@ -57,11 +57,11 @@ corresponding plaintext variable.
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
 | `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` | `5:30,8:300,10:3600` |
 | `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
-| `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes) | Required outside development |
+| `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes). `INTERNAL_HMAC_SECRET_FILE` is read by the gateway and backend; the production Compose stack uses the file form everywhere | Required outside development |
 | `AUDIT_LOG_SECRET` | HMAC key for audit log signatures (min 32 chars) | Development placeholder; must be overridden outside development |
 | `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests | Required in staging/prod |
 | `PASSWORD_HIBP_CHECK_ENABLED` | Screens new passwords against the Have I Been Pwned range API (k-anonymity prefix only). Staging and production turn it on when unset and reject an explicit `false` | `false` in development; forced `true` in staging/production |
-| `JWT_PRIVATE_KEY_PATH` | RS256 private key path used to mint access tokens | `.secrets/jwt_rs256.pem` |
+| `JWT_PRIVATE_KEY_PATH` | RS256 private key path used to mint access tokens. Outside development the API refuses to start when the file is missing, unreadable by the container user (UID 10001 in the published image) or not a valid RSA private key, and `/health/ready` answers 503 while the active signing key cannot be resolved. Development logs a warning and falls back to `SECRET_KEY`. | `.secrets/jwt_rs256.pem` |
 | `JWT_AUDIENCE` | Expected JWT audience for zero-trust consumers | `university-ecosystem-api` |
 | `JWT_ISSUER` | Stable JWT issuer for zero-trust consumers | `university-ecosystem` |
 | `JWT_SIGNING_KEYS` | Comma-separated `kid:secret` rotation entries | Empty (uses the RS256 private key or local fallback) |
@@ -85,7 +85,7 @@ corresponding plaintext variable.
 | `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID` | Active email delivery encryption key ID | Empty locally |
 | `MFA_TRUSTED_DEVICE_HMAC_KEYS` | Trusted-device HMAC key ring | Empty locally; required when trusted devices are enabled |
 | `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` | Active trusted-device HMAC key ID | Empty locally |
-| `TRUSTED_DEVICE_EXPIRE_DAYS` | Remember device period | `30` |
+| `TRUSTED_DEVICE_EXPIRE_DAYS` | Remember device period. The `trusted_device` cookie deliberately survives sign-out for this whole period (logout clears the cache and storage but not every cookie); the server revokes a user's trusted devices when MFA is reset, disabled or changed and when the account email changes. | `30` |
 
 ---
 
@@ -97,6 +97,8 @@ corresponding plaintext variable.
 | `CACHE_ENABLED` | Enable caching | `true` |
 | `CACHE_REDIS_URL` | Redis URL | `redis://127.0.0.1:6379/0` |
 | `REVOCATION_REDIS_URL` | Dedicated persistent/noeviction Redis URL for session revocation. The Go gateway defaults to `redis://redis:6379/0`, while ws-hub defaults to `redis://revocation-redis:6379/0`; deployment configuration must supply the intended store. | Required outside development |
+| `SHARED_REDIS_SOCKET_TIMEOUT_SECONDS` | Read/write timeout of the shared Redis client used by the revocation check, the rate limiter, the progressive login delay and the session cache. A stalled instance fails the call after this long: authenticated requests then get `503 session_verification_unavailable` (revocation is never skipped), rate limiting falls back to the stricter in-process limiter, and the session cache degrades to a miss. Must be above 0 and at most 30. | `2.0` |
+| `SHARED_REDIS_CONNECT_TIMEOUT_SECONDS` | Connect timeout of the same shared Redis client; same failure behaviour and limits. | `2.0` |
 | `NATS_URL` | NATS message bus endpoint | `nats://127.0.0.1:4222` |
 | `NATS_AUTH_TOKEN` | NATS authentication token | Empty locally; required in production |
 | `NATS_TASK_MAX_DELIVERIES` | Delivery attempts of a background task before it is parked in the dead-letter queue (`/admin/dlq`). Read directly from the process environment in `app/core/nats_broker.py`, not through `Settings`. | `5` |
@@ -170,7 +172,7 @@ local-key operations and S3 behavior are unchanged.
 | `INTERNAL_AUTH_TOKEN` | Token for ws-hub's exact room-participant callback; managed Compose/Helm/K8s deployments derive it from the existing ws-hub secret | Empty in development |
 | `IDEMPOTENCY_HMAC_SECRET` | HMAC key that signs idempotency keys (`_FILE` supported). An empty key makes keys enumerable from the `Idempotency-Key` header, so startup refuses it outside development/test unless CI | Empty (development only) |
 | `TEMPORAL_JWKS_URL` | Temporal service: the `https://` JWKS endpoint whose keys its default authorizer trusts. `services/temporal/entrypoint.sh` refuses empty or plain-HTTP values; Compose sets `https://caddy:8443/.well-known/jwks.json`, which Caddy serves with its internal CA | Required (no default) |
-| `WS_HUB_METRICS_ADDR` | Bind address of ws-hub's scrape-only Prometheus listener, separate from the public WebSocket port (AUD-438). The Helm chart binds `:9108` and admits only the monitoring namespace | `127.0.0.1:9108` |
+| `WS_HUB_METRICS_ADDR` | Bind address of ws-hub's scrape-only Prometheus listener, separate from the public WebSocket port. The Helm chart binds `:9108` and admits only the monitoring namespace | `127.0.0.1:9108` |
 | `WS_REVOCATION_REPLAY_WINDOW_SECONDS` | How far back a late-starting ws-hub replica replays room revocations from `CACHE_INVALIDATIONS`. It must be at least `ACCESS_TOKEN_EXPIRE_MINUTES` × 60; the Helm value `wsHub.config.revocationReplayWindowSeconds` is validated against it | `3600` |
 
 ---
@@ -263,8 +265,12 @@ and are not part of this inventory.
 | `EMBEDDING_DIMENSIONS` | Embedding dimensions. Defined in `app/core/config/app_gen.py`. | `1536` |
 | `EMBEDDING_MODEL` | Embedding model. Defined in `app/core/config/app_gen.py`. | `text-embedding-3-small` |
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |
+| `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects that no event references and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
+| `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` | Minimum age (hours) before an unreferenced event image upload is deleted. Defined in `app/core/config/app_gen.py`. | `24` |
 | `FAILED_LOGIN_RETENTION_DAYS` | Failed login retention (days). Defined in `app/core/config/app_gen.py`. | `30` |
 | `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` | Health storage probe min interval (seconds). Defined in `app/core/config/app_gen.py`. | `3600` |
+| `MAX_JSON_BODY_BYTES` | Largest request body (bytes) accepted for every content type except `multipart/form-data`, including the unauthenticated login, register and password-reset routes; larger bodies get 413 before the API parses them. Defined in `app/core/config/app_gen.py`. | `1048576` |
+| `MAX_UPLOAD_BODY_BYTES` | Largest `multipart/form-data` request body (bytes). Keep it equal to the ingress `proxy-body-size` (`50m`); each upload route applies its own smaller file limit. Defined in `app/core/config/app_gen.py`. | `52428800` |
 | `METRICS_ALLOWLIST` | Metrics allowlist. Defined in `app/core/config/app_gen.py`. | Empty |
 | `METRICS_BASIC_AUTH_PASSWORD` | Metrics basic auth password. Defined in `app/core/config/app_gen.py`. | Empty |
 | `METRICS_BASIC_AUTH_USERNAME` | Metrics basic auth username. Defined in `app/core/config/app_gen.py`. | Empty |
@@ -399,7 +405,9 @@ and are not part of this inventory.
 | `RATE_LIMIT_CHAT` | Rate limit chat. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_CHAT_READ` | Per-user, per-path limit of the chat read routes: open a chat, load its messages or reactors, and mark it read. Separate bucket from `RATE_LIMIT_CHAT_WRITE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_CHAT_WRITE` | Per-user, per-path limit of the chat write routes: send, forward, edit or delete a message, add or remove a reaction, rename a group and change its members. Chat creation and the admin clear and delete actions keep `RATE_LIMIT_SENSITIVE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
+| `RATE_LIMIT_CHAT_TYPING` | Per-user limit of the chat typing ping (`POST /chats/{id}/typing`), applied by the global limiter in its own bucket and again on the route. Typing pings therefore never use up the `RATE_LIMIT_CHAT` budget that message sends share. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `180/minute` |
 | `RATE_LIMIT_EVENTS` | Rate limit events. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
+| `RATE_LIMIT_GRADES` | Per-user limit of the teacher grade routes (`POST /api/v1/grades`, `PATCH /api/v1/grades/{grade_id}`), so marking a whole group does not hit the auth-tier budget. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_GRAPHQL` | Rate limit graphql. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
 | `RATE_LIMIT_HEADERS_ENABLED` | Rate limit headers enabled. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `true` |
 | `RATE_LIMIT_INTERACTIONS` | Rate limit interactions. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `200/minute` |
@@ -409,6 +417,7 @@ and are not part of this inventory.
 | `RATE_LIMIT_SEARCH` | Per-user limit of `GET /api/v1/search`, which the search dialog calls for each debounced query. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_SENSITIVE` | Rate limit sensitive. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |
 | `RATE_LIMIT_STATIC` | Per-client budget for `/api/v1/img`, separate from `RATE_LIMIT_DEFAULT`, and the per-path limit of the image proxy and static file routes. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `300/minute` |
+| `RATE_LIMIT_STATS` | Per-user, per-path limit of the dashboard stats reads (`GET /api/v1/stats/attendance`, `grades`, `participation` and `summary`). Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_STORIES` | Rate limit stories. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_UPLOAD` | Rate limit upload. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `10/minute` |
 | `RATE_LIMIT_USERS_AVATAR` | Rate limit users avatar. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `10/minute` |
@@ -526,7 +535,7 @@ or `os.getenv` reads, and fails when a name has no row with a documented default
 | `NATS_TASK_TIMEOUT_SECONDS` | Per-task timeout for the NATS task worker in `app/core/nats_broker.py`. | `30` |
 | `NATS_FETCH_BATCH_SIZE` | Messages fetched per NATS task-worker batch, clamped to 1 through 100. | `20` |
 | `SPICEDB_INSECURE` | Permits a plaintext SpiceDB connection when `true`; TLS is otherwise forced. Local development only. Read in `app/core/spicedb.py`. | `false` |
-| `AUD373_TLS_DIAGNOSTICS` | Opt-in, bounded AUD-373 handshake proof telemetry when internal HTTP mTLS is enabled. Only the exact value `1` enables it; all other values leave it disabled. Read in `app/server/spiffe_worker.py`; it does not change TLS verification or authorization. | Unset (disabled) |
+| `AUD373_TLS_DIAGNOSTICS` | Opt-in, bounded handshake proof telemetry when internal HTTP mTLS is enabled. Only the exact value `1` enables it; all other values leave it disabled. Read in `app/server/spiffe_worker.py`; it does not change TLS verification or authorization. | Unset (disabled) |
 | `INTERNAL_HTTP_MTLS_SERVER_SPIFFE_ID` | Exact backend workload identity; required when internal HTTP mTLS is enabled. | Unset |
 | `INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS` | Comma-separated, unique client identities in the server trust domain; must include the backend's own probe identity when internal HTTP mTLS is enabled. | Unset |
 
@@ -564,13 +573,13 @@ precedence over the unprefixed name.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GATEWAY_PORT` | Gateway HTTP listen port. | `8080` |
-| `GATEWAY_H3_ENABLED` | Enables the HTTP/3 listener on the gateway. | `true` |
+| `GATEWAY_H3_ENABLED` | Enables the HTTP/3 listener on the gateway and its `Alt-Svc` advertisement. The Compose stacks set `false`: UDP 8443 is neither published nor routed, and Caddy advertises HTTP/3 on :443. | `true` |
 | `GATEWAY_H3_PORT` | HTTP/3 listen port on the gateway. | `8443` |
 | `GATEWAY_H3_ALT_SVC_MAX_AGE` | `Alt-Svc` max-age advertised for HTTP/3, in seconds. | `2592000` |
-| `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. | Unset (no trusted proxies) |
+| `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
 | `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket/WebTransport upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
-| `VITE_ENVIRONMENT` | Environment name the gateway reads for its runtime mode (`development`, `staging` or `production`). | `development` |
+| `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
 | `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
 | `BACKEND_URL` | Gateway upstream URL for the backend service. | `http://backend:8000` |
 | `BACKEND_INTERNAL_URL` | ws-hub upstream URL for internal calls to the backend. | `http://backend:8000` |
@@ -602,7 +611,7 @@ precedence over the unprefixed name.
 | `NATS_PASSWORD` | NATS password for ws-hub (`_FILE` supported). | Unset |
 | `NATS_STREAM_CHAT` | JetStream stream name for chat events. | `CHAT_EVENTS` |
 | `NATS_STREAM_NOTIFICATIONS` | JetStream stream name for notification events. | `NOTIFICATIONS_EVENTS` |
-| `WS_NATS_ACK_POLICY` | ws-hub NATS consumer ack policy. Only `explicit` is accepted; any other value fails startup (AUD-478). | `explicit` |
+| `WS_NATS_ACK_POLICY` | ws-hub NATS consumer ack policy. Only `explicit` is accepted; any other value fails startup. | `explicit` |
 | `WS_NATS_ACK_WAIT_SECONDS` | ws-hub durable consumer ack wait in seconds. Must be an integer from 31 through 600 and exceed the 30 s callback timeout. | `60` |
 | `WS_NATS_MAX_DELIVER` | ws-hub durable consumer maximum redeliveries of one invalidation. Must be an integer from 5 through 100. | `20` |
 | `WS_NATS_INACTIVE_THRESHOLD_SECONDS` | ws-hub ephemeral consumer inactive threshold in seconds. Must be an integer from 60 through 86400. Helm mirrors these four keys under `wsHub.config.natsConsumer`. | `300` |
@@ -626,8 +635,8 @@ precedence over the unprefixed name.
 | `SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain. | `university.ecosystem` |
 | `SPIFFE_MY_ID` | SPIFFE ID of the workload reading this variable. | Gateway: `spiffe://university.ecosystem/ns/default/sa/gateway`; ws-hub: `spiffe://university.ecosystem/ns/default/sa/ws-hub` |
 | `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
-| `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value. | Bundled development credential in `configureViper` |
-| `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value. | Bundled development credential in `configureViper` |
+| `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
+| `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_NATS_URL` | file-processor NATS URL (`_FILE` supported). | `nats://nats:4222` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
 | `FP_REVOCATION_REDIS_URL` | file-processor revocation Redis URL (`_FILE` supported). | Unset |
@@ -649,7 +658,7 @@ precedence over the unprefixed name.
 | `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
 | `FP_SENTRY_DSN` | Sentry DSN for the file-processor. | Unset |
-| `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
+| `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. GraphQL introspection is answered only in `development`; every other mode rejects it. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |
 | `FP_OTLP_INSECURE` | Disables TLS for the OpenTelemetry exporter; staging and production require `false`. | `true` |
 | `FP_SPIFFE_ENABLED` | Enables SPIFFE identity on the gRPC listener. | `false` |
@@ -663,3 +672,5 @@ precedence over the unprefixed name.
 | `FP_GRPC_TLS_KEY_FILE` | Server key for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
 | `FP_GRPC_CLIENT_CA_FILE` | Client CA for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
 | `FP_GRPC_ALLOWED_CLIENT_URIS` | Exact client URI SAN allowlist for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Empty |
+
+**Production Compose overlay variables.** These are read by Compose and the container entrypoints, not by the Go code: `INTERNAL_TLS_SOURCE_DIR` (directory holding the files `scripts/generate_internal_tls.py` writes; required by `docker-compose.prod-tls.yml`), `GATEWAY_TRUSTED_PROXIES` and `WS_HUB_TRUSTED_PROXIES` (required by `docker-compose.prod.yml`), `STORAGE_UPSTREAM_TLS` (the Caddy `tls_trust_pool` directive for the S3 store; empty in development), `TEMPORAL_FRONTEND_TLS_CERT_FILE` and `TEMPORAL_FRONTEND_TLS_KEY_FILE` (Temporal frontend certificate and key; both or neither) and `TEMPORAL_TLS_CA_FILE` (CA the namespace initializer trusts). `SSL_CERT_FILE` points the gateway, ws-hub and file-processor at the internal CA. See [ADR-058](docs/adr/ADR-058-production-internal-tls.md) and the deployment guide.

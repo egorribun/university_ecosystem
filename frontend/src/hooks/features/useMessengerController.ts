@@ -11,6 +11,8 @@ import {
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
+import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
 import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
 import { compareMessageOrder } from "@/utils/messageOrder"
@@ -24,8 +26,8 @@ import {
   type Message as ApiMessage,
   type MessagesListResponse,
 } from "@/api/chat"
-// Wave 180 SW3 — extracted queryOptions factories close W134 §Honesty #10
-// (W161 SW2 concern #1: query gate inconsistency). See api/hooks/messenger.ts
+// Extracted queryOptions factories close
+// (concern #1: query gate inconsistency). See api/hooks/messenger.ts
 // header docblock for the full rationale.
 import {
   CHAT_LIST_PAGE_SIZE,
@@ -41,6 +43,7 @@ import { chatDisplayInfo } from "@/components/messenger/chatDisplay"
 import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import {
@@ -68,7 +71,7 @@ const formatMessageTime = (dateString: string, timeZone: string | null) => {
   return formatCampusDate(dateString, presets.chatTime, "en-US", timeZone)
 }
 
-// Wave 208 SW5 — group consecutive messages from the same sender within this
+// Group consecutive messages from the same sender within this
 // window (ms) under one avatar (Telegram-style). A larger gap, a different
 // sender, or a new calendar day starts a fresh group.
 const GROUP_GAP_MS = 5 * 60 * 1000
@@ -195,6 +198,27 @@ const hasSameSendPayload = (left: SendPayloadIdentity, right: SendPayloadIdentit
     return file === right.files[index]
   })
 
+// The user-facing reason an action on a chat failed: the limit, else the action's own copy.
+const describeChatActionFailure = (error: unknown, t: TFunction, fallback: string): string =>
+  extractApiError(error).status === 429 ? t("auth:messages.rateLimited") : fallback
+
+// The newest read time per member. The list never carries persisted receipts and
+// live frames only add the readers seen since the page opened, so the chat's own
+// detail and the list entry each hold part of the picture.
+const mergeReadReceipts = (
+  first: Chat["read_receipts"],
+  second: Chat["read_receipts"]
+): NonNullable<Chat["read_receipts"]> => {
+  const latest = new Map<string, string>()
+  for (const receipt of [...(first ?? []), ...(second ?? [])]) {
+    const known = latest.get(receipt.user_id)
+    if (known === undefined || Date.parse(receipt.last_read_at) > Date.parse(known)) {
+      latest.set(receipt.user_id, receipt.last_read_at)
+    }
+  }
+  return [...latest].map(([user_id, last_read_at]) => ({ user_id, last_read_at }))
+}
+
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
   const { user } = useAuth()
@@ -202,7 +226,7 @@ export const useMessengerController = () => {
   const accountId = user?.id ?? null
   const [, , currentBrowserSession] = useSessionIdentity()
   const sessionIsCurrent = currentBrowserSession === true
-  // W145 SW2 — `as` cast removed; TanStack v1 `useParams({ strict: false })`
+  // `as` cast removed; TanStack v1 `useParams({ strict: false })`
   // returns the union of all route params, so destructured `chatId` is
   // `string | undefined` natively. Matches NewsDetail.tsx + EventDetail.tsx +
   // ResetPassword.tsx codebase convention (4 callsites; all use strict:false).
@@ -217,7 +241,7 @@ export const useMessengerController = () => {
   const [showSearchInChat, setShowSearchInChat] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [showChatMenu, setShowChatMenu] = useState(false)
-  // Wave 205 SW6 — inline-edit state: which message is being edited + its draft.
+  // Inline-edit state: which message is being edited + its draft.
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [editingMessageContent, setEditingMessageContent] = useState("")
   const editAttemptGenerationRef = useRef(0)
@@ -234,11 +258,11 @@ export const useMessengerController = () => {
     if (!sessionIsCurrent) editAttemptGenerationRef.current += 1
   }, [sessionIsCurrent])
 
-  // Wave 207 — reply/quote compose state. Set by handleStartReply when the user
+  // Reply/quote compose state. Set by handleStartReply when the user
   // taps "reply" on a bubble; the MessageInput chip renders it; the send handler
   // threads reply_to_message_id + builds the optimistic message's replyTo;
   // cleared on confirmed send success + on cancel, and scoped to the current
-  // account/chat. `isMe` is the ORIGINAL (quoted) message's isMe —
+  // account/chat. `isMe` is the ORIGINAL (quoted) message's isMe
   // copied into the optimistic replyTo so the "You" vs name label resolves
   // identically to a server-fetched reply.
   const [replyingToState, setReplyingToState] = useState<ScopedReplyTarget | null>(null)
@@ -265,7 +289,7 @@ export const useMessengerController = () => {
     )
   }, [accountId, selectedChatId])
 
-  // Wave 211 — forward compose state. The id of the message being forwarded
+  // Forward compose state. The id of the message being forwarded
   // (null = ForwardModal closed). Set by handleStartForward when the user taps
   // "forward" on a bubble; the ForwardModal destination picker renders while
   // non-null; cleared on cancel + on a successful forward.
@@ -284,13 +308,13 @@ export const useMessengerController = () => {
     cancelText?: string
     onConfirm: () => void
   } | null>(null)
-  // Wave 211 G4 (SW10) — group info / member-management panel open state.
+  // group info / member-management panel open state.
   const [showGroupInfo, setShowGroupInfo] = useState(false)
 
-  // Wave 183 SW3 — track Blob URLs created by optimistic message attachments
+  // Track Blob URLs created by optimistic message attachments
   // so they can be revoked on cleanup (component unmount) AND on mutation
   // success (when the optimistic message is replaced by the server-returned
-  // message with real URLs). Pre-W183 `URL.createObjectURL(f)` in handleSendMessage
+  // message with real URLs). Previously `URL.createObjectURL(f)` in handleSendMessage
   // was called per attached file but never revoked, leaking memory across
   // long messenger sessions (each attached image = ~10-100 KB in the URL
   // table, accumulating until tab close).
@@ -344,14 +368,14 @@ export const useMessengerController = () => {
 
   // --- Queries ---
 
-  // Wave 180 SW3 — chat list useQuery spreads chatsQueryOptions() factory +
-  // adds `enabled: !!user` gate. Closes W161 SW2 concern #1 (query gate
-  // inconsistency): pre-W180 this fired without the `enabled: isAuth` gate
+  // Chat list useQuery spreads chatsQueryOptions() factory +
+  // adds `enabled: !!user` gate. concern #1 (query gate
+  // inconsistency): previous this fired without the `enabled: isAuth` gate
   // that MessengerContext.tsx:66-70 already had. Cache identity preserved
   // via chatsQueryKey = ["chats"] (unchanged tuple shape).
-  // Wave 184 SW3 (Path B) — additionally surface `isError` + `refetch` so
+  // additionally surface `isError` + `refetch` so
   // ContactList can render a fetch-failure error state with retry button.
-  // Pre-W184 fetch failures resulted in the empty-state "No conversations
+  // Previously fetch failures resulted in the empty-state "No conversations
   // yet" branch flashing wrongly — the user had no way to distinguish
   // "no chats" from "network error".
   const messageQueryOptions = messagesQueryOptions(selectedChatId)
@@ -466,12 +490,16 @@ export const useMessengerController = () => {
     return request
   }, [accountId, queryClient, sessionIsCurrent])
 
-  // Wave 180 SW3 — single-chat fallback useQuery (fires when chat is NOT in
+  // Single-chat fallback useQuery (fires when chat is NOT in
   // the cached list yet, e.g. direct URL navigation). Spreads chatQueryOptions
-  // factory + preserves pre-W180 `enabled` gate (chatId present AND not already
+  // factory + preserves previous `enabled` gate (chatId present AND not already
   // in list) + `retry: false` override (chat-not-found should surface quickly
-  // without exponential backoff, matching pre-W180 line 78 behaviour).
-  const selectedChatListed = (canonicalChats?.items ?? []).some((c) => c.id === chatId)
+  // without exponential backoff, matching the previous behaviour).
+  const listedChat = (canonicalChats?.items ?? []).find((c) => c.id === chatId)
+  const selectedChatListed = listedChat !== undefined
+  // The list omits a group's persisted read receipts, which only its detail has,
+  // so a listed group loads the detail as well.
+  const detailNeeded = !selectedChatListed || listedChat.chat_type === "group"
   const { data: singleChatData, isFetching: singleChatFetching } = useQuery({
     ...chatQueryOptions(chatId, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
@@ -481,7 +509,7 @@ export const useMessengerController = () => {
         next_cursor: null,
       })
     }),
-    enabled: !!chatId && !selectedChatListed,
+    enabled: !!chatId && detailNeeded,
     retry: false,
     // This runs only when the server's list lacks the chat, so a cached copy, even a
     // fresh one restored on reload, may belong to a chat this user has just lost.
@@ -494,9 +522,9 @@ export const useMessengerController = () => {
   )
   const projectedSingleChat = useProjectedMessengerChats(singleChatPage, accountId)?.items[0]
 
-  // Wave 180 SW3 — messages useQuery spreads messagesQueryOptions factory.
-  // Pre-W180 `enabled: !!selectedChatId` gate preserved (no other changes).
-  // Wave 184 SW3 (Path B) — additionally surface `isError` + `refetch` for
+  // Messages useQuery spreads messagesQueryOptions factory.
+  // Previously `enabled: !!selectedChatId` gate preserved (no other changes).
+  // additionally surface `isError` + `refetch` for
   // ChatWindow fetch-failure error state. Same rationale as chats (above).
   const {
     data: canonicalMessages,
@@ -590,13 +618,21 @@ export const useMessengerController = () => {
   const activeChat = useMemo(() => {
     if (!selectedChatId) return null
     const inList = chats.find((c) => c.id === selectedChatId)
-    if (inList) return inList
-    if (projectedSingleChat && projectedSingleChat.id === selectedChatId) return projectedSingleChat
-    return null
+    const detail =
+      projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
+    if (inList) {
+      return inList.chat_type === "group" && detail
+        ? {
+            ...inList,
+            read_receipts: mergeReadReceipts(inList.read_receipts, detail.read_receipts),
+          }
+        : inList
+    }
+    return detail
   }, [selectedChatId, chats, projectedSingleChat])
 
   const transformedMessages = useMemo(() => {
-    // Wave 203 SW6 — find the LAST message the current user sent that has been
+    // Find the LAST message the current user sent that has been
     // read, so only THAT one renders the "Seen · HH:MM" marker (Telegram 1-on-1
     // style). Survives a newer *unread* sent message: the marker stays on the
     // last *read* one. Single reverse scan (≤200 buffered messages).
@@ -616,7 +652,7 @@ export const useMessengerController = () => {
       const participant = isMe
         ? undefined
         : activeChat?.participants.find((p) => p.id === m.sender_id)
-      // Wave 208 SW5 — date dividers + sender grouping. `prev` is the previous
+      // Date dividers + sender grouping. `prev` is the previous
       // message in chronological (ascending) order. A new calendar day shows a
       // divider AND always starts a new group (the avatar reappears); a different
       // sender or a > GROUP_GAP_MS gap also starts a new group. The absolute-date
@@ -684,7 +720,7 @@ export const useMessengerController = () => {
         isLastRead: m.id === lastReadId,
         seenByCount,
         seenByTotal,
-        // Wave 205 SW6 — edit/soft-delete UI fields. editedAtLabel feeds the
+        // Edit/soft-delete UI fields. editedAtLabel feeds the
         // "(edited)" tooltip; deletedAt set => ChatWindow renders the tombstone.
         editedAt: m.edited_at ?? null,
         editedAtLabel: m.edited_at ? formatMessageTime(m.edited_at, displayTimeZone) : undefined,
@@ -696,7 +732,7 @@ export const useMessengerController = () => {
           name: a.filename,
           size: a.size,
         })),
-        // Wave 206 — map API reaction aggregates (snake_case) → UI shape
+        // Map API reaction aggregates (snake_case) → UI shape
         // (camelCase reactedByMe). Server-computed reacted_by_me on GET /messages;
         // the optimistic toggle + WS delta keep it live thereafter.
         reactions: m.reactions?.map((r) => ({
@@ -704,7 +740,7 @@ export const useMessengerController = () => {
           count: r.count,
           reactedByMe: r.reacted_by_me,
         })),
-        // Wave 207 — map the API reply preview (snake_case) → UI shape. isMe is
+        // Map the API reply preview (snake_case) → UI shape. isMe is
         // resolved HERE (reply_to.sender_id === user.id) so ChatWindow renders the
         // "You" vs name author label without a currentUserId prop. null when not a
         // reply (or the target was hard-deleted → SET NULL nulled the ref).
@@ -717,10 +753,10 @@ export const useMessengerController = () => {
               deletedAt: m.reply_to.deleted_at ?? null,
             }
           : null,
-        // Wave 211 — denormalized "Forwarded from X" label (snapshot-copy
+        // Denormalized "Forwarded from X" label (snapshot-copy
         // forwarding). null/absent for non-forwards; ChatWindow renders the chip.
         forwardedFromName: m.forwarded_from_name ?? null,
-        // Wave 208 SW5 — message-list annotations (date divider + grouping).
+        // Message-list annotations (date divider + grouping).
         showDateDivider,
         dateLabel,
         isGroupStart,
@@ -778,7 +814,7 @@ export const useMessengerController = () => {
 
   const sendMessageMutation = useMutation({
     mutationKey: SEND_MESSAGE_MUTATION_KEY,
-    // Wave 207 — replyToMessageId threaded into the existing send mutation (no
+    // ReplyToMessageId threaded into the existing send mutation (no
     // separate mutation): the FormData append is conditional in chatApi.sendMessage.
     mutationFn: ({
       chatId,
@@ -834,6 +870,8 @@ export const useMessengerController = () => {
     mutationFn: (chatId: string) => chatApi.markRead(chatId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["chats"] })
+      // Reading a chat also reads its message alerts in the notifications bell.
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
     },
   })
 
@@ -846,7 +884,7 @@ export const useMessengerController = () => {
     },
   })
 
-  // Wave 211 G4 — create a named group chat (creator auto-included by the
+  // create a named group chat (creator auto-included by the
   // backend). On success: invalidate the chat list, navigate to the new group,
   // close the modal. No optimism — the server assigns the id + the member set.
   const createGroupMutation = useMutation({
@@ -859,8 +897,8 @@ export const useMessengerController = () => {
     },
   })
 
-  // Wave 211 G4 (SW10) — group member management. Each invalidates the chat list
-  // + the active chat detail so the panel + header reflect the change (W210
+  // group member management. Each invalidates the chat list
+  // + the active chat detail so the panel + header reflect the change (
   // read_receipts ride the ["chats", id] slot, so its detail is refreshed too).
   const renameChatMutation = useMutation({
     mutationFn: ({ chatId, name }: { chatId: string; name: string }) =>
@@ -894,7 +932,7 @@ export const useMessengerController = () => {
     },
   })
 
-  // Wave 211 — forward a message (snapshot-copy) into a destination chat. On
+  // Forward a message (snapshot-copy) into a destination chat. On
   // success: invalidate the dest message list + the chat list (the forward is a
   // new message there), close the picker, and navigate to the destination so
   // the user sees the forwarded message land (Telegram-style confirmation).
@@ -1047,9 +1085,31 @@ export const useMessengerController = () => {
     },
   })
 
+  // A failure belongs to the dialog that raised it: reopening one starts clean.
+  const resetCreateChat = createChatMutation.reset
+  const resetCreateGroup = createGroupMutation.reset
+  const resetForward = forwardMutation.reset
+  const resetRename = renameChatMutation.reset
+  const resetAddMember = addParticipantMutation.reset
+  const resetRemoveMember = removeParticipantMutation.reset
+  useEffect(() => {
+    if (isNewChatModalOpen) return
+    resetCreateChat()
+    resetCreateGroup()
+  }, [isNewChatModalOpen, resetCreateChat, resetCreateGroup])
+  useEffect(() => {
+    if (forwardSourceMessageId === null) resetForward()
+  }, [forwardSourceMessageId, resetForward])
+  useEffect(() => {
+    if (showGroupInfo) return
+    resetRename()
+    resetAddMember()
+    resetRemoveMember()
+  }, [showGroupInfo, resetRename, resetAddMember, resetRemoveMember])
+
   // --- Handlers ---
 
-  // Wave 203 SW8 — depend on the STABLE `.mutate`, not the whole mutation
+  // Depend on the STABLE `.mutate`, not the whole mutation
   // object. React Query v5 returns a new result object on every status
   // transition (idle→pending→success), so `[markReadMutation]` makes this
   // callback unstable. The read effects below list it as a dependency; when
@@ -1081,13 +1141,13 @@ export const useMessengerController = () => {
     markAsRead(selectedChatId)
   }, [selectedChatId, unreadSourceSettled, markAsRead])
 
-  // Wave 203 SW7 — mark-read while the chat is open AND focused. Pre-W203,
+  // Mark-read while the chat is open AND focused. Previously,
   // markAsRead fired only on selectedChatId change (the effect above). If a
   // message arrived while the user was LOOKING at the open chat, it was never
   // marked read → the sender never saw "Seen" until the reader navigated away
   // and back. This closes the gap: when the live `messages` cache (which the WS
   // hub updates on `new_message`) grows with a message NOT sent by me, and the
-  // tab is visible, re-fire markAsRead → REST mark_read → SW4 broadcast → the
+  // tab is visible, re-fire markAsRead → REST mark_read → broadcast → the
   // sender's bubble flips to "Seen · HH:MM" live. No cross-subtree wiring — it
   // piggybacks on the cache the WS hub already mutates. The previous snapshot
   // distinguishes "switched chats" (reset, don't fire — the open-effect handles
@@ -1110,7 +1170,7 @@ export const useMessengerController = () => {
     markAsRead(selectedChatId)
   }, [messages, selectedChatId, unreadSourceSettled, markAsRead, user?.id])
 
-  // Wave 203 SW7 — refocusing the tab with a chat open marks it read too. The
+  // Refocusing the tab with a chat open marks it read too. The
   // growth effect above can't fire on a pure refocus (messages.length is
   // unchanged — messages that arrived while hidden bumped the length ref without
   // firing). markAsRead is idempotent server-side (mark_read broadcasts only
@@ -1173,7 +1233,7 @@ export const useMessengerController = () => {
       setConfirmedOptimisticIds(NO_CONFIRMED_SENDS)
     }
 
-    // Wave 183 SW3 — track Blob URLs created here so the mutation onSuccess/
+    // Track Blob URLs created here so the mutation onSuccess/
     // onError handlers can revoke them (preventing memory leak per-attachment).
     // UI-only message for optimistic update.
     const optimisticBlobUrls: string[] = []
@@ -1186,7 +1246,7 @@ export const useMessengerController = () => {
       timestamp: formatMessageTime(now.toISOString(), displayTimeZone),
       isMe: true,
       status: "sent",
-      // Wave 207 — optimistic reply preview from the in-compose replyingTo state
+      // Optimistic reply preview from the in-compose replyingTo state
       // (copied verbatim; the server-confirmed message replaces this with the real
       // ReplyPreview). isMe is the QUOTED message's isMe so the bubble renders the
       // same "You" vs name label the refetch would. null when not replying.
@@ -1252,7 +1312,7 @@ export const useMessengerController = () => {
     return delivered
   }
 
-  // Wave 207 — start replying to a message. Resolves from transformedMessages
+  // Start replying to a message. Resolves from transformedMessages
   // (server-confirmed truth, NOT optimisticMessages): replying to a not-yet-sent
   // optimistic message would thread its tempId as reply_to_message_id → backend
   // 404. Deleted targets are skipped (you can't quote a tombstone). `isMe` +
@@ -1280,7 +1340,7 @@ export const useMessengerController = () => {
     )
   }, [accountId, selectedChatId])
 
-  // Wave 211 — forward handlers. handleStartForward opens the ForwardModal for a
+  // Forward handlers. handleStartForward opens the ForwardModal for a
   // message (resolved from transformedMessages — server-confirmed truth, not an
   // optimistic temp id; deleted tombstones are skipped). handleCancelForward
   // closes it; handleForwardToChat dispatches the single-message forward to the
@@ -1333,14 +1393,14 @@ export const useMessengerController = () => {
     createChatMutation.mutate(participantId)
   }
 
-  // Wave 211 G4 — create a group (name + ≥2 selected members; the backend
-  // requires ≥3 total incl. the creator, W209). NewChatModal validates before
+  // create a group (name + ≥2 selected members; the backend
+  // requires ≥3 total incl. the creator,). NewChatModal validates before
   // calling, so this just dispatches.
   const handleCreateGroup = (name: string, participantIds: string[]) => {
     createGroupMutation.mutate({ name, participantIds })
   }
 
-  // Wave 211 G4 (SW10) — group member-management handlers (the panel validates
+  // group member-management handlers (the panel validates
   // owner-gating in the UI; the backend enforces it authoritatively).
   const handleRenameGroup = (name: string) => {
     const chatId = selectedChatId
@@ -1377,9 +1437,9 @@ export const useMessengerController = () => {
     if (!selectedChatId) return
     setConfirmDialog({
       open: true,
-      // Wave 183 SW3 — removed positional `t(key, fallback)` antipattern
-      // (W175 SW7 + W150 SW3 + W182 SW2 baseline). All 5 keys verified
-      // present in messenger.json EN + RU locales pre-W183 (clearChatTitle,
+      // Removed positional `t(key, fallback)` antipattern
+      // (baseline). All 5 keys verified
+      // present in messenger.json EN + RU locales previous (clearChatTitle,
       // confirmClear, deleteChatTitle, confirmDelete, profileLoadError).
       title: t("messenger:clearChatTitle"),
       message: t("messenger:confirmClear"),
@@ -1409,7 +1469,7 @@ export const useMessengerController = () => {
     })
   }
 
-  // Wave 205 SW6 — inline message edit + soft-delete handlers.
+  // Inline message edit + soft-delete handlers.
   const handleEditMessage = (messageId: string, currentText: string) => {
     editAttemptGenerationRef.current += 1
     setEditingMessageId(messageId)
@@ -1463,10 +1523,10 @@ export const useMessengerController = () => {
     })
   }
 
-  // Wave 206 — toggle an emoji reaction on a message (any participant, any
+  // Toggle an emoji reaction on a message (any participant, any
   // message). Reads currentlyReacted from the LIVE cache (not the `messages`
   // closure) so the deps stay stable; depends on the referentially-stable
-  // `.mutate` (W203 SW8 lesson — the mutation object changes per status).
+  // `.mutate` (lesson — the mutation object changes per status).
   const toggleReactionMutate = toggleReactionMutation.mutate
   const handleToggleReaction = useCallback(
     (messageId: string, emoji: string) => {
@@ -1503,8 +1563,12 @@ export const useMessengerController = () => {
     setProfileUser(null)
   }
 
+  // The failed rename, add or removal; each starts clean on its next attempt.
+  const groupActionFailure =
+    renameChatMutation.error ?? addParticipantMutation.error ?? removeParticipantMutation.error
+
   // Derived Data
-  // Wave 211 G4 — branch DM vs. group via chatDisplayInfo. A group row shows
+  // branch DM vs. group via chatDisplayInfo. A group row shows
   // chat.name + the GroupAvatar glyph (avatar="") + no presence dot; a DM keeps
   // the peer's profile name/avatar/presence (the prior path, now centralized).
   const contacts = useMemo<Contact[]>(
@@ -1531,7 +1595,7 @@ export const useMessengerController = () => {
     [chats, user?.id, t, presenceMap, displayTimeZone]
   )
 
-  // Wave 211 G4 — the active chat's resolved identity for the ChatArea header
+  // the active chat's resolved identity for the ChatArea header
   // (group name + "{n} members" vs the DM peer's name + presence).
   const activeChatDisplay = useMemo(
     () => (activeChat ? chatDisplayInfo(activeChat, user?.id, t) : null),
@@ -1569,7 +1633,7 @@ export const useMessengerController = () => {
     moreChatsError,
     handleLoadMoreChats,
     messagesLoading,
-    // Wave 184 SW3 (Path B) — fetch-failure flags + refetch handles for
+    // fetch-failure flags + refetch handles for
     // ContactList + ChatWindow error empty-state branches with retry CTA.
     chatsError,
     refetchChats,
@@ -1593,8 +1657,14 @@ export const useMessengerController = () => {
     handleCreateChat,
     handleCreateGroup,
     isCreatingGroup: createGroupMutation.isPending,
+    chatError: createChatMutation.isError
+      ? describeChatActionFailure(createChatMutation.error, t, t("messenger:error.actionFailed"))
+      : null,
+    groupError: createGroupMutation.isError
+      ? describeChatActionFailure(createGroupMutation.error, t, t("messenger:error.actionFailed"))
+      : null,
 
-    // Wave 211 G4 (SW10) — group info panel + member management
+    // group info panel + member management
     currentUserId: user?.id,
     // Chat destruction is an admin-only capability. Keep the role decision in
     // the authenticated controller and pass a narrow capability to the view;
@@ -1608,10 +1678,13 @@ export const useMessengerController = () => {
     isRenamingGroup: renameChatMutation.isPending,
     isAddingMember: addParticipantMutation.isPending,
     isRemovingMember: removeParticipantMutation.isPending,
+    groupActionError: groupActionFailure
+      ? describeChatActionFailure(groupActionFailure, t, t("messenger:error.actionFailed"))
+      : null,
     handleClearChat,
     handleDeleteChat,
 
-    // Wave 205 SW6 — message edit + soft-delete
+    // Message edit + soft-delete
     editingMessageId,
     editingMessageContent,
     setEditingMessageContent,
@@ -1620,19 +1693,22 @@ export const useMessengerController = () => {
     handleCancelEdit,
     handleDeleteMessage,
 
-    // Wave 206 — message reactions
+    // Message reactions
     handleToggleReaction,
 
-    // Wave 207 — reply/quote
+    // Reply/quote
     replyingTo,
     handleStartReply,
     handleCancelReply,
 
-    // Wave 211 — message forwarding (snapshot-copy)
+    // Message forwarding (snapshot-copy)
     forwardSourceMessageId,
     handleStartForward,
     handleCancelForward,
     handleForwardToChat,
     isForwarding: forwardMutation.isPending,
+    forwardError: forwardMutation.isError
+      ? describeChatActionFailure(forwardMutation.error, t, t("messenger:error.actionFailed"))
+      : null,
   }
 }

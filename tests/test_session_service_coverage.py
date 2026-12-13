@@ -27,7 +27,7 @@ from app.services.session_service import SessionService, register_session_bg
 
 
 def _make_session_service(db_session: AsyncSession) -> SessionService:
-    """Mirror W136 SW1 helper — bypasses async UnitOfWork pattern for unit tests."""
+    """Mirror helper — bypasses async UnitOfWork pattern for unit tests."""
     from app.repositories.unit_of_work import UnitOfWork
 
     uow = UnitOfWork(lambda: db_session)

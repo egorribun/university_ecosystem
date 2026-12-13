@@ -184,7 +184,7 @@ export const isAbortError = (error: unknown): boolean => {
   return false
 }
 
-// TD-14-04 (audit Wave 14): Extracted — was hardcoded as 2000 in three places.
+// Extracted — was hardcoded as 2000 in three places.
 const DEFAULT_RETRY_AFTER_MS = 2000
 
 export const getRetryDelay = (headers: Record<string, unknown> | undefined): number => {
@@ -195,7 +195,7 @@ export const getRetryDelay = (headers: Record<string, unknown> | undefined): num
   return Number.isFinite(numeric) ? Math.max(0, numeric * 1000) : DEFAULT_RETRY_AFTER_MS
 }
 
-// PERF-14-05 (audit Wave 14): Client-side mutation deduplication.
+// Client-side mutation deduplication.
 // TanStack Query deduplicates queries but not mutations.  If a user double-clicks
 // before UI debounce fires, two identical POST requests go out.  The backend
 // idempotency key handles this server-side, but the duplicate still wastes bandwidth.
@@ -326,7 +326,7 @@ const isTrustedCsrfResponse = (config: CsrfRecoveryConfig, error: unknown): bool
   }
 }
 
-// TD-31-04: Synchronize in-flight idempotency keys across tabs via BroadcastChannel.
+// Synchronize in-flight idempotency keys across tabs via BroadcastChannel.
 // Prevents duplicate mutations when two tabs submit the same form simultaneously.
 // Server-side idempotency key is the authoritative check — this is defense-in-depth.
 let _dedupeChannel: BroadcastChannel | null = null
@@ -355,14 +355,14 @@ export const createDedupeChannel = (): BroadcastChannel | null => {
 
 _dedupeChannel = createDedupeChannel()
 
-// Wave 174 SW2 — CSRF cookie auto-acquisition.
+// CSRF cookie auto-acquisition.
 //
 // Axios's built-in XSRF mechanism (xsrfCookieName + xsrfHeaderName above)
 // reads the `csrf_token` cookie and sets `X-CSRF-Token` header on outgoing
 // requests. If the cookie is MISSING (first-time visitor OR cookie expired
 // per the backend's 30-min Max-Age) axios sends NO header, and the
 // CSRFMiddleware (`app/core/csrf.py` + `middleware/setup.py:47-60`) rejects
-// the request with 403 "Несоответствие CSRF-токена". Pre-W174 SW2 the
+// the request with 403 "Несоответствие CSRF-токена". Previously the
 // frontend had no proactive CSRF acquisition — real users only succeeded
 // because they had a `csrf_token` cookie persisted from a prior session.
 // After 30+ min idle the cookie expires and login would fail with 403.
@@ -373,12 +373,12 @@ _dedupeChannel = createDedupeChannel()
 // singleton Promise dedupes concurrent unsafe requests so the helper
 // makes one network call even when many POSTs fire simultaneously.
 let _csrfBootstrapPromise: Promise<void> | null = null
-// Wave 175 SW9 — exported for regression tests in
+// Exported for regression tests in
 // frontend/src/api/__tests__/ensureCsrfCookie.test.ts. The interceptor
 // uses this function directly (no API surface change for callers).
 export const ensureCsrfCookie = (): Promise<void> => {
   // SSR guard — server has no document.cookie, and outgoing axios on the
-  // Node runtime gets the Cookie header via W133 SW1 globalThis.__ssrCookieGetter__
+  // Node runtime gets the Cookie header via globalThis.__ssrCookieGetter__
   // (the SSR caller already has the cookie chain from the incoming request).
   if (typeof document === "undefined") return Promise.resolve()
   // LHCI builds use a deterministic, side-effect-free Axios adapter and do
@@ -756,7 +756,7 @@ api.interceptors.request.use(async (config) => {
     candidate.__sessionIsCurrent ??= captureRequestSession()
   }
 
-  // FIX-44-01: Normalize doubled /api/v1 prefix.
+  // Normalize doubled /api/v1 prefix.
   // The @hey-api/client-axios `buildUrl()` reads our axios instance's baseURL ("/api/v1")
   // and prepends it to the SDK URL (also "/api/v1/..."), producing "/api/v1/api/v1/...".
   // It then passes `baseURL: ""` to axios, so we detect the doubled prefix in the URL itself.
@@ -824,7 +824,7 @@ api.interceptors.request.use(async (config) => {
       _dedupeChannel?.postMessage({ key: idempotencyKey, action: "add" })
     }
 
-    // Wave 174 SW2 — ensure CSRF cookie BEFORE unsafe-method request goes
+    // Ensure CSRF cookie BEFORE unsafe-method request goes
     // out. Skip the /auth/csrf-cookie endpoint itself to avoid recursion
     // (it's a GET anyway, so this branch wouldn't fire — guard is defensive).
     // A CSRF replay already refreshed and read its cookie; it never bootstraps again.
@@ -870,7 +870,7 @@ api.interceptors.request.use(async (config) => {
     applyEtagHeader(config, candidate.etagCacheKey)
   }
 
-  // Wave 133 SW1 — SSR cookie forwarding. On Node SSR runtime, the
+  // SSR cookie forwarding. On Node SSR runtime, the
   // `access_token_v2` HttpOnly cookie isn't auto-forwarded by axios
   // (`withCredentials: true` only applies in browsers). `frontend/src/server.ts`
   // stashes the raw incoming `Cookie` header in `requestCookieStorage` per-
@@ -911,7 +911,7 @@ api.interceptors.request.use(async (config) => {
   return config
 })
 
-// PERF-14-05: Helper to clean up in-flight idempotency key tracking.
+// Helper to clean up in-flight idempotency key tracking.
 const _cleanupIdempotencyKey = (config: ApiRequestConfig | undefined) => {
   const recoveryKey = ownsCsrfRecoveryKey(config as CsrfRecoveryConfig | undefined)
   if (recoveryKey) _csrfRecoveryKeys.delete(recoveryKey)
@@ -1014,7 +1014,7 @@ api.interceptors.response.use(
         // Do not keep a stale tab in the shared retry wait, and check again
         // after the asynchronous window before Axios can attach current cookies.
         assertCurrentRequestSession(config)
-        // RZ-31-04: Propagate AbortSignal so navigation cancels the wait.
+        // Propagate AbortSignal so navigation cancels the wait.
         await waitForRateLimitWindow(config.signal)
         assertCurrentRequestSession(config)
         return api.request(config)
@@ -1027,7 +1027,7 @@ api.interceptors.response.use(
         delete headers[SKIP_UNAUTHORIZED_HEADER]
         return Promise.reject(error)
       }
-      // DEBT-02: Removed legacy `window.dispatchEvent` workaround.
+      // Removed legacy `window.dispatchEvent` workaround.
       // 401s are now handled via declarative error boundaries and React Query conventions.
     }
     return Promise.reject(error)

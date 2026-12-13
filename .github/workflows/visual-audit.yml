@@ -1,60 +1,41 @@
 # Linux on-demand visual a11y audit (axe-core via authenticated-visual-audit.mjs).
 #
-# ## Why this exists
+# ## Why Linux
 #
-# `frontend/scripts/authenticated-visual-audit.mjs` provides the audit runner,
-# the first per-page visual a11y audit infra feasible since the SSR migration
-# arc started in W125. SW3+SW4 hit the W137 SW7 Windows heavy-DOM wall family:
 # AxeBuilder.analyze() injects axe-core via page.evaluate, which hangs on
-# /dashboard's heavy SSR-rendered DOM in Chrome on Windows headless mode.
-#
-# Linux runners do NOT have this wall — same script, different OS = works.
-# This workflow is the Linux execution path that closes W138 §Honesty #4.
+# /dashboard's heavy SSR-rendered DOM in headless Chrome on Windows. The same
+# script completes on Linux runners.
 #
 # ## Triggers
 #
-# `workflow_dispatch` only — manual run via Actions UI or `gh workflow run`.
-# Triggering on PR/push is intentionally NOT done. Visual a11y audits are
-# investigative, not blocking gates. `ci.yml`'s e2e + LHCI matrix already
-# covers blocking gates; this is for on-demand deep-dives + violation
-# triage during W139 SW3+SW4 + future per-page polish arcs.
+# `workflow_dispatch` only. Visual a11y audits are investigative, not
+# blocking gates; `ci.yml`'s e2e + LHCI matrix covers the blocking gates.
 #
-# ## Architecture (no Docker compose — uses runner-host services pattern)
+# ## Architecture (runner-host services, no Docker Compose)
 #
-# authenticated-visual-audit.mjs requires a SINGLE ORIGIN that serves both
-# backend (/.well-known/jwks.json, /api/v1/auth/*) and frontend (/dashboard
-# SSR + others). In dev compose, Caddy is the unified ingress. Reproducing
-# that on a Linux runner without docker-compose-ing the full stack:
+# The audit script requires a single origin that serves both the backend
+# (/.well-known/jwks.json, /api/v1/auth/*) and the frontend (/dashboard SSR
+# and others). In dev compose, Caddy is the unified ingress. On the runner:
 #
 #   - backend: `uv run uvicorn` on :8000 (mirrors reusable-e2e-tests.yml)
-#   - frontend Node SSR: `npm run start` on :3000 (W131 SW1 server-prod.mjs)
+#   - frontend Node SSR: `npm run start` on :3000
 #   - Project-built Caddy ingress on :8080 (host network) with minimal
 #     Caddyfile that routes /api/v1/* + /.well-known/* → :8000, default → :3000
-#   - postgres + redis: GitHub Actions `services:` (mirrors reusable-e2e-tests.yml)
+#   - postgres, redis, nats: GitHub Actions `services:`
 #
-# Trade-off vs full Docker compose: simpler, faster, fewer secrets needed,
-# matches the existing reusable-e2e-tests pattern. Skips ws-hub, file-processor,
-# Temporal, MinIO, Elasticsearch — none needed for the visual audit on the
-# 8 SSR routes (all read-only renders).
+# ws-hub, file-processor, Temporal, MinIO and Elasticsearch are not started:
+# the 8 audited SSR routes are read-only renders.
 #
 # ## RS256 keypair
 #
-# Mirrors start-docker.ps1 New-JwtRs256Key (.NET 8 PowerShell-only). Linux
-# uses openssl genpkey + standard PKCS#8 PEM. Same key shape; backend reads
-# via JWT_PRIVATE_KEY_PATH env, JWKS endpoint serves public key derivation.
+# Mirrors start-docker.ps1 New-JwtRs256Key. Linux uses openssl genpkey and a
+# PKCS#8 PEM; the backend reads JWT_PRIVATE_KEY_PATH and the JWKS endpoint
+# serves the derived public key.
 #
 # ## Test user
 #
-# Visual audit script logs in as test@university.dev / TestPass@2024x (per
-# CLAUDE.md test user convention). Workflow registers this user via
-# /api/v1/auth/register POST (idempotent — 409 OK if exists).
-#
-# ## Carries forward
-#
-# When file-processor Path (a-rebind only) lands in W139 SW2, this workflow
-# will need to add file-processor + Temporal services if visual audit ever
-# needs to test image-resize-dependent flows. Out of scope for W139 visual
-# audit (read-only routes don't trigger file-processor).
+# The audit script logs in as test@university.dev. The workflow registers
+# this user via POST /api/v1/auth/register (409 is accepted if it exists).
 name: Visual Audit (Linux On-Demand)
 
 on:
@@ -89,20 +70,12 @@ jobs:
       OTEL_SDK_DISABLED: "true"
       ALGORITHM: "RS256"
       JWT_PRIVATE_KEY_PATH: ".secrets/jwt_rs256.pem"
-      # W139 SW3 iter2: explicit NATS_URL pointing at the localhost NATS
-      # service (no auth — matches backend default nats_url config). Without
-      # this, backend's NatsTaskBroker hangs at lifespan.
+      # The localhost NATS service (no auth, matches the backend default
+      # nats_url). Without it the backend's NatsTaskBroker hangs at lifespan.
       NATS_URL: "nats://127.0.0.1:4222"
-      # W140 SW4 iter6: explicit Redis URLs. Login flow goes through
-      # `redis_session.create_session()` → `_get_shared_client(redis_url)` →
-      # `Redis.from_url(url, ...)`. The `redis_url` is sourced from
-      # `settings.rate_limit_storage_uri` which DEFAULTS to "memory://" if
-      # the env var is absent (per app/core/config/mixins/rate_limit_settings.py:45).
-      # "memory://" is not a valid Redis URL scheme, so Redis.from_url raises
-      # ValueError → HTTP 500 on /api/v1/auth/login/json. Pre-W140 this was
-      # masked because the visual audit script never reached the login step
-      # (CSRF dance was missing + earlier blockers fired). After SW4 iter4
-      # unblocked CSRF, login now reaches Redis URL parsing and 500s.
+      # Login creates its Redis session from `settings.rate_limit_storage_uri`,
+      # which defaults to "memory://" when unset. That is not a Redis URL, so
+      # Redis.from_url would raise and /api/v1/auth/login/json would return 500.
       CACHE_REDIS_URL: "redis://127.0.0.1:6379/0"
       RATE_LIMIT_STORAGE_BACKEND: redis
       RATE_LIMIT_STORAGE_URI: "redis://127.0.0.1:6379/1"
@@ -129,14 +102,10 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      # W139 SW3 iter2: NATS service added after iter1 confirmed backend
-      # lifespan hangs on `nats.aio.client._connect_to_server` with
-      # `ConnectionRefusedError: [Errno 111] Connection refused` (NATS
-      # server not running). Backend's `NatsTaskBroker` (app/core/nats_broker.py)
-      # has NO env-flag to skip; lifespan unconditionally awaits the broker
-      # via Dishka container. CI workflow must provide NATS for backend to
-      # converge. Default port 4222, no auth (matches backend default
-      # nats_url "nats://127.0.0.1:4222").
+      # The backend lifespan unconditionally awaits `NatsTaskBroker`
+      # (app/core/nats_broker.py) through the Dishka container and has no flag
+      # to skip it, so the backend cannot start without NATS. Default port
+      # 4222, no auth (matches the backend default nats_url).
       nats:
         image: nats:2.15.0-alpine@sha256:ac8f88a6494bffc2c2a5289a0ca61cb28a9145c11ba5677cf24265d07f46d8d4
         ports:
@@ -173,16 +142,6 @@ jobs:
       - name: Install backend dependencies
         run: uv sync --frozen
 
-      # Wave 141 polish-v2 (post-wave-close): switched from
-      # taiki-e/install-action@v2.77.5 (which hardcodes drager/wasm-pack
-      # releases URL → 404 as of 2026-05-11; rustwasm/wasm-pack is the
-      # canonical repo, drager redirects 301 but GitHub asset URLs don't
-      # auto-follow) to the official wasm-pack curl installer from
-      # rustwasm.github.io. Reliable + reproducible across CI runs.
-      # P0-01 (audit 2026-03-06) supply-chain note: curl installer comes
-      # from rustwasm-canonical infrastructure; equivalent trust level to
-      # the action since both ultimately fetch from rustwasm/wasm-pack
-      # GitHub release assets.
       - name: Install wasm-pack
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
@@ -201,11 +160,9 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Build WASM modules
-        # W139 (z) #5: WASM binaryen download flake — wasm-pack downloads
-        # binaryen on first invocation from GitHub releases CDN. Transient
-        # 404/timeout failures are observed (rate-limiting or release flake).
-        # W140 SW4 mitigation: retry up to 3 times with 10s backoff. Each
-        # build is idempotent (binaryen cache reused on retry).
+        # wasm-pack downloads binaryen from GitHub Releases on first use, and
+        # that download can fail transiently (404/timeout). Retry up to 3
+        # times with 10s backoff; each build is idempotent.
         working-directory: frontend
         run: |
           for attempt in 1 2 3; do
@@ -221,7 +178,7 @@ jobs:
           exit 1
 
       - name: Generate RS256 keypair
-        # Mirrors start-docker.ps1 New-JwtRs256Key (W137 SW1):
+        # Mirrors start-docker.ps1 New-JwtRs256Key:
         # RSA-2048 PKCS#8 PEM at .secrets/jwt_rs256.pem. Backend reads via
         # JWT_PRIVATE_KEY_PATH; /.well-known/jwks.json endpoint derives
         # public key from this private key + serves it as JWK.
@@ -236,30 +193,26 @@ jobs:
 
       - name: Build frontend (E2E reduced-chrome mode, NOT VITE_LHCI bypass)
         # Visual audit needs the REAL authed flow (NOT VITE_LHCI mock-user bypass).
-        # W141 SW1 adds VITE_E2E_MODE=1 to enable the W116 SW1 reduced MainLayout
-        # pattern (frontend/src/components/layout/MainLayout.tsx:30-75): Navbar /
-        # Footer / BackToTop / MobileBottomNav replaced with landmark-only stubs
-        # (`<nav data-e2e-stub="main-nav" />` etc.) under E2E flag. This shrinks
-        # the heavy authed-route DOM enough for axe-core's analyze() to complete
-        # within the 60s timeout (W140 NEW §Honesty caveat #5 closure).
+        # VITE_E2E_MODE=1 enables the reduced MainLayout
+        # (frontend/src/components/layout/MainLayout.tsx): Navbar / Footer /
+        # BackToTop / MobileBottomNav become landmark-only stubs
+        # (`<nav data-e2e-stub="main-nav" />` etc.). This shrinks the heavy
+        # authed-route DOM enough for axe-core's analyze() to complete within
+        # the 60s timeout.
         #
-        # Why this is SAFE for the auth-cookie SSR chain: per W141 Phase 1
-        # Explore Agent 1, Navbar is CLIENT-SIDE hydration only — useNavbarLogic
-        # reads from useAuthStore Zustand, while SSR auth flows from HTTP cookie
-        # headers NOT Navbar fetching /users/me. Stripping Navbar in the E2E
-        # build does NOT affect W126-W127 cookie-driven SSR rendering of route
-        # content (/dashboard, /events, etc.).
+        # This is safe for the auth-cookie SSR chain: Navbar is client-side
+        # hydration only (useNavbarLogic reads the useAuthStore Zustand store),
+        # while SSR auth flows from HTTP cookie headers. Stripping Navbar does
+        # not affect cookie-driven SSR rendering of route content.
         #
         # Trade-off: less coverage of Navbar/Footer in this audit. Those
-        # components are covered by tests/e2e/a11y-public.spec.ts on /login
-        # (compact route, no chrome) + Wave 142+ can add dedicated chrome
-        # component a11y tests if needed.
+        # components are covered by tests/e2e/a11y-public.spec.ts on /login.
         #
         # Tree-shake invariants verified post-build:
         # 1. VITE_LHCI mock-user bypass STAYS tree-shaken (zero `lhci-mock-user`
         #    in dist — auth bypass not active) — different flag, independent state
         # 2. VITE_E2E_MODE branch IS bundled (`data-e2e-stub` strings present in
-        #    dist — flag took effect; new W141 SW1 check)
+        #    dist — flag took effect)
         working-directory: frontend
         env:
           FRONTEND_BUILD_MAX_RSS_MB: "2048"
@@ -280,12 +233,9 @@ jobs:
           echo "OK: VITE_E2E_MODE=1 took effect (data-e2e-stub markers present in dist)"
 
       - name: Install Playwright bundled chromium
-        # Wave 138 SW3 explicitly uses bundled Chromium (NOT real Chrome via
-        # `channel: "chrome"`). AxeBuilder injects axe-core via page.evaluate;
-        # real Chrome path hits the Windows heavy-DOM eval wall family. Bundled
-        # Chromium matches a11y-public.spec.ts working pattern (W113 SW1).
-        # On Linux this distinction is moot for the wall (Linux doesn't have
-        # the wall) but we keep bundled chromium for consistency with W138 SW3.
+        # Bundled Chromium (not real Chrome via `channel: "chrome"`) matches
+        # the a11y-public.spec.ts setup; real Chrome hangs on the axe-core
+        # page.evaluate injection for heavy DOMs on Windows.
         working-directory: frontend
         run: bash ../scripts/ci/install-playwright-with-deps.sh chromium
 
@@ -294,31 +244,20 @@ jobs:
           JWT_ISSUER: university-ecosystem
         # uvicorn on 127.0.0.1:8000 with --log-level debug + redirect to log file
         # so the next "Wait for backend health" step can tail it on timeout.
-        # W139 SW3 first-run discovery: backend lifespan calls
-        # _startup_background_workers which connects to NATS/ES/SpiceDB (services
-        # NOT running on CI Linux runner — only postgres + redis from
-        # `services:` block). Without log capture, lifespan hang produces NO
-        # diagnostic output. Adding `> /tmp/backend.log 2>&1` surfaces the
-        # actual hang point.
+        # Lifespan background workers connect to services that may be absent
+        # here; without the log a lifespan hang produces no diagnostic output.
         run: |
           uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --log-level debug > /tmp/backend.log 2>&1 &
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
 
       - name: Wait for backend health
-        # 180s timeout (90 × 2s) — extended from 60s in W139 SW3 first-run iter.
-        # Backend startup on CI Linux includes lifespan with potential service
-        # discovery delays (NATS/SpiceDB/ES connect attempts may have long
-        # default timeouts before erroring + continuing). On timeout, tail
-        # backend log for diagnostic visibility.
+        # 180s timeout (90 × 2s): lifespan connect attempts (NATS/SpiceDB/ES)
+        # may wait for long default timeouts before continuing. On timeout,
+        # tail the backend log for diagnostic visibility.
         #
-        # W140 SW4 path fix: `/health` returns 404 (no such route exists).
-        # The actual routes are /health/live, /healthz, /health/ready
-        # (+ legacy /ready). For CI readiness polling we use /health/ready
-        # which is the lean Readiness Probe (just DB connectivity + not
-        # shutting down). Matches the backend Dockerfile HEALTHCHECK pattern
-        # in W140 SW3-fix (docker-compose.full.yml override). Pre-W140
-        # `/health` 404 silently turned this loop into a 180s wait → timeout,
-        # masked by the parallel NATS hang issue (W139 (z) #4).
+        # There is no `/health` route; /health/ready is the lean readiness
+        # probe (DB connectivity and not shutting down), matching the backend
+        # container HEALTHCHECK.
         run: |
           for i in {1..90}; do
             if curl -sf http://127.0.0.1:8000/health/ready > /dev/null; then
@@ -352,16 +291,12 @@ jobs:
 
       - name: Seed test user
         # Idempotent registration: 409 means user exists from prior run reuse.
-        # The visual audit script logs in as test@university.dev / TestPass@2024x
-        # — these are the CLAUDE.md-documented test credentials.
         #
-        # W140 SW4 CSRF dance: CSRFMiddleware (app/core/csrf.py + middleware/setup.py:47-60)
-        # is enabled in `testing` env too and requires both csrf_token cookie
-        # AND X-CSRF-Token header on POST. /api/v1/auth/register is NOT in
-        # exempt_prefixes. Pre-W140 the workflow's plain curl POST got 403
-        # (z) discovery surfaced after backend health was fixed.
-        # Mitigation: GET /api/v1/auth/csrf-cookie to set the cookie, extract
-        # the token, then POST register with both cookie + matching header.
+        # CSRFMiddleware (app/core/csrf.py) is enabled in the `testing` env too
+        # and requires both the csrf_token cookie AND the X-CSRF-Token header on
+        # POST; /api/v1/auth/register is not exempt. GET
+        # /api/v1/auth/csrf-cookie sets the cookie, then the register POST sends
+        # both the cookie and the matching header.
         run: |
           # Step 1: Get CSRF cookie. /api/v1/auth/csrf-cookie sets the cookie.
           curl -s -c /tmp/cookies.txt http://127.0.0.1:8000/api/v1/auth/csrf-cookie > /dev/null
@@ -391,8 +326,8 @@ jobs:
           esac
 
       - name: Start frontend Node SSR
-        # W131 SW1 server-prod.mjs: bare Node SSR on :3000 (NOT Caddy ingress).
-        # /healthz fast-path returns <10ms (W131 SW2). VITE_BACKEND_ORIGIN baked
+        # server-prod.mjs: bare Node SSR on :3000 (NOT Caddy ingress).
+        # /healthz fast-path returns <10ms. VITE_BACKEND_ORIGIN baked
         # at build time = http://localhost:8080 (matches Caddy ingress below).
         working-directory: frontend
         env:
@@ -498,12 +433,9 @@ jobs:
         continue-on-error: true
 
       - name: Backend log diagnostic dump
-        # W140 SW4 iter5 diagnostic: visual audit script's login step may
-        # return HTTP 500 (or other server-side errors) that don't surface
-        # backend-side via the script's `loginResp.text()` slice. Tail the
-        # last 300 lines of /tmp/backend.log unconditionally after the
-        # visual audit run for triage. `always()` so this runs even if a
-        # prior step failed.
+        # Server-side errors behind a failed login do not surface through the
+        # audit script's response slice; tail the backend log for triage even
+        # if a prior step failed.
         if: always()
         run: |
           echo "---backend-log-tail---"

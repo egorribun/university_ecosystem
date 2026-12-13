@@ -18,7 +18,7 @@ import { PageErrorBoundary } from "@/components/error/PageErrorBoundary"
 import { AppProviders } from "@/AppProviders"
 import { ThemeProvider } from "@/contexts/ThemeContext"
 import { QueryClientProvider } from "@tanstack/react-query"
-// W149 SW2 — PersistQueryClientProvider + singleton queryClient + idbPersister
+// PersistQueryClientProvider + singleton queryClient + idbPersister
 // moved here from main.tsx so the client RootComponent provider tree matches
 // SsrRoot's structurally for hydrateRoot reconciliation. SsrRoot (line 305)
 // continues to use per-request QueryClient from routerContext — IndexedDB is
@@ -55,7 +55,7 @@ const getThemeInitScriptSrc = (): string => {
 }
 
 // Inline CSS that ran in <head> via index.html — preserved verbatim so
-// the initial paint background + visibility behavior matches pre-W125.
+// the initial paint background + visibility behavior matches previous.
 const INITIAL_PAINT_CSS = `:root {
   --initial-bg: #fafaf9;
   --z-debug: 999999;
@@ -116,7 +116,7 @@ body::after {
 const CRITICAL_SHELL_CSS = `${INITIAL_PAINT_CSS}\n${BRAND_BOOT_LOADER_CSS}`
 
 // Lighthouse's static-SPA build is prepared with `VITE_LHCI=true`.  Keep the
-// audit-only effect rules in the React-owned shell as well as the post-build
+// Only effect rules in the React-owned shell as well as the post-build
 // HTML fallback: `main.tsx` mounts a fresh document for static fallbacks, so
 // styles injected only into the original HTML shell would otherwise be
 // discarded during that mount.  The flag is replaced at build time and the
@@ -329,11 +329,11 @@ function BrandSeoTags() {
 }
 
 function RootShell({ children }: { children: React.ReactNode }) {
-  // Wave 125 Phase 2 — minimal SSR-rendered HTML scaffold.
-  // Wave 127 SW5 — read per-request theme + language cookies via globalThis
-  // getters populated by server.ts (W127 SW4). Renders `<html lang={lang}
+  // Phase 2 — minimal SSR-rendered HTML scaffold.
+  // Read per-request theme + language cookies via globalThis
+  // getters populated by server.ts. Renders `<html lang={lang}
   // class={isDark ? "dark" : undefined}>` server-side so cookie-bearing
-  // returning users see SSR-rendered HTML matching their pre-paint state —
+  // returning users see SSR-rendered HTML matching their pre-paint state
   // no more hardcoded `<html lang="ru">` mismatch on dark-mode + English.
   //
   // Static SPA fallbacks already executed their parser-loaded theme and
@@ -410,7 +410,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
           <style>{CRITICAL_SHELL_CSS}</style>
         </head>
         {/*
-        W156 SW3 polish — `suppressHydrationWarning` on <body> because browser
+         `suppressHydrationWarning` on <body> because browser
         extensions (LastPass / 1Password / Microsoft Bing Copilot / Grammarly /
         etc.) inject attributes like `__processed_<uuid>__="true"` and
         `bis_register="<base64 JSON>"` into <body> BEFORE React hydrates. The
@@ -445,9 +445,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
             LHCI RENDER START
           </div>
           {/*
-          W156 SW3 polish — `className="ready"` rendered server-side via JSX
-          so the opacity-1 state is in the SSR HTML from the start. Pre-W156
-          SW3 main.tsx imperatively added `.ready` via classList.add post-
+           `className="ready"` rendered server-side via JSX
+          so the opacity-1 state is in the SSR HTML from the start. Previously
+           main.tsx imperatively added `.ready` via classList.add post-
           hydrateRoot; React 19 hydration is concurrent + may span multiple
           frames, so the imperative mutation (even via requestAnimationFrame)
           races React's hydration comparison → "won't be patched up" warning.
@@ -475,7 +475,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { campusTimezone } = Route.useLoaderData()
-  // Wave 127 SW1 — provider hoisting. Both SSR and client paths now mount
+  // Provider hoisting. Both SSR and client paths now mount
   // the full provider chain via __root.tsx instead of via main.tsx → App.tsx
   // → AppProviders. AppShellProvider, AuthProvider, LanguageProvider,
   // LazyMotion, MotionConfig, LiveRegionProvider, MessengerShellProvider,
@@ -483,13 +483,13 @@ function RootComponent() {
   // WebSocket/Messenger providers mount only inside the lazy messenger route.
   // are all available at server render time.
   //
-  // Wave 128 SW3 — both branches now mount MainLayout so /dashboard SSR
-  // renders the same tree as client hydration. Pre-W128, SSR branch was
+  // Both branches now mount MainLayout so /dashboard SSR
+  // renders the same tree as client hydration. Previously, SSR branch was
   // a minimal-shell pattern (no MainLayout) that worked because no
-  // authenticated route opted into ssr:true. With W128 SW2 flipping
-  // _auth.tsx to ssr:true and SW3 adding ssr:true on /dashboard, server
+  // authenticated route opted into ssr:true. With flipping
+  // _auth.tsx to ssr:true and adding ssr:true on /dashboard, server
   // emits HTML with Navbar + Footer + content; client hydrates the same.
-  // AuthProvider's W128 SW1 ssrAuthHint bridge populates a role-only
+  // AuthProvider's ssrAuthHint bridge populates a role-only
   // stub User on SSR so Navbar renders without crashing on useAuth()
   // returning null.
   if (import.meta.env.SSR) {
@@ -499,10 +499,10 @@ function RootComponent() {
       </CampusTimezoneProvider>
     )
   }
-  // W149 SW2 — PersistQueryClientProvider wraps RootComponent so the client
+  // PersistQueryClientProvider wraps RootComponent so the client
   // tree matches SsrRoot's structure (QueryClientProvider wraps everything)
   // for hydrateRoot reconciliation. SsrRoot uses per-request QueryClient
-  // from routerContext (W128 SW3); RootComponent uses the singleton from
+  // from routerContext; RootComponent uses the singleton from
   // @/app/queryClient + idbPersister which hydrates the cache from
   // IndexedDB post-mount asynchronously. The provider itself emits no DOM
   // so the SSR HTML doesn't carry it — hydration compares only the
@@ -541,12 +541,12 @@ function RootComponent() {
 }
 
 function SsrRoot() {
-  // Wave 128 SW3 — SSR-only mount tree. Reads RouterContext for the
+  // SSR-only mount tree. Reads RouterContext for the
   // per-request `queryClient` instance (created by router.ts:createAppRouter
   // for THIS request) and wraps with QueryClientProvider so that:
   //   1. AuthProvider's useProfileSync `useQueryClient()` resolves to the
   //      same per-request instance the loader.ensureQueryData populates
-  //      (W128 SW3 + future W129+ loaders). Pre-W128 SW3, SSR wrapped the
+  //      (+ future loaders). Previously, SSR wrapped the
   //      `@/app/queryClient` singleton — separate cache from
   //      routerContext.queryClient → loader-prefetched data invisible to
   //      AuthProvider/components at render time.
@@ -554,7 +554,7 @@ function SsrRoot() {
   //      the same cache the loader pre-populated — no refetch needed
   //      server-side (suspense / placeholderData paths use cached data).
   //
-  // Mirrors the W127 SW1 client branch tree (ThemeProvider → AppProviders →
+  // Mirrors the client branch tree (ThemeProvider → AppProviders →
   // MainLayout → PageErrorBoundary → Outlet) plus one
   // DeferredGlobalOverlays placeholder. The placeholder is null during SSR
   // and the first client render, then mounts the optional overlays in a

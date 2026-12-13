@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "MOD-21-05 (audit 2026-03-25 Wave 21): Automated dependency update pipeline. TD-28-02: Consolidated from root + .github/renovate.json",
+  "description": "Automated dependency update pipeline. Consolidated from root + .github/renovate.json",
   "extends": [
     "config:recommended",
     "docker:enableMajor",
@@ -53,7 +53,7 @@
       "groupName": "GitHub Actions"
     },
     {
-      "description": "MOD-2026-01: Pin all Docker images to SHA-256 digest for SLSA Level 2 immutable references",
+      "description": "Pin all Docker images to SHA-256 digest for SLSA Level 2 immutable references",
       "matchManagers": ["docker-compose", "dockerfile"],
       "pinDigests": true,
       "automerge": false,
@@ -74,7 +74,7 @@
       "labels": ["security", "dependencies"]
     },
     {
-      "description": "RZ-22-02: Security-critical Python packages — manual review required (xz-utils attack vector)",
+      "description": "Security-critical Python packages — manual review required (xz-utils attack vector)",
       "matchManagers": ["uv", "pep621", "pip_requirements"],
       "matchUpdateTypes": ["patch"],
       "matchPackageNames": [
@@ -122,7 +122,7 @@
       "labels": ["go-toolchain", "dependencies"]
     },
     {
-      "description": "MOD-06: Auto-merge Go module patch updates weekly",
+      "description": "Auto-merge Go module patch updates weekly",
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["patch"],
       "groupName": "Go dependencies (patch)",
@@ -134,7 +134,7 @@
       "labels": ["go", "dependencies"]
     },
     {
-      "description": "MOD-06: Group Go module minor/major updates for manual review",
+      "description": "Group Go module minor/major updates for manual review",
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "major"],
       "groupName": "Go dependencies (minor/major)",
@@ -144,7 +144,7 @@
       "labels": ["go", "dependencies"]
     },
     {
-      "description": "MOD-06: Auto-merge Rust (Cargo) patch updates",
+      "description": "Auto-merge Rust (Cargo) patch updates",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["patch"],
       "groupName": "Rust dependencies (patch)",
@@ -156,7 +156,7 @@
       "labels": ["rust", "dependencies"]
     },
     {
-      "description": "MOD-06: Group Rust minor/major updates for manual review",
+      "description": "Group Rust minor/major updates for manual review",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "major"],
       "groupName": "Rust dependencies (minor/major)",

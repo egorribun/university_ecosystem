@@ -471,7 +471,7 @@ class TestTokenBucketRateLimiting:
 
     @pytest.mark.asyncio
     async def test_anonymous_user_without_peer_ignores_x_forwarded_for(self) -> None:
-        """AUD-164: without a peer address the forwarded header is not trusted."""
+        """Without a peer address the forwarded header is not trusted."""
         ext = QueryCostExtension()
         ext.execution_context = MagicMock()
         ext.execution_context.pre_execution_errors = None
@@ -521,7 +521,7 @@ class TestTokenBucketRateLimiting:
     async def test_anonymous_bucket_uses_resolved_client_behind_trusted_gateway(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """AUD-164: behind a trusted gateway the bucket keys on the forwarded client."""
+        """Behind a trusted gateway the bucket keys on the forwarded client."""
         from starlette.datastructures import Headers
 
         from app.core.config import settings

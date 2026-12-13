@@ -22,7 +22,7 @@ interface ContactListProps {
   selectedId: string | null
   onSelect: (id: string) => void
   /**
-   * Wave 183 SW1 — empty-state context.
+   * Empty-state context.
    * `isSearchActive` = true → render "no results match {query}" variant
    * with SearchX icon and "Clear search" CTA.
    * `isSearchActive` = false → render "no conversations yet" variant
@@ -33,33 +33,33 @@ interface ContactListProps {
   onStartNewChat?: () => void
   onClearSearch?: () => void
   /**
-   * Wave 184 SW2 (Path B) — chats list query loading state. When true,
+   * chats list query loading state. When true,
    * renders 6 skeleton rows (h-[60px] matching real ContactRow dimensions
-   * per W184 plan risk #4 — skeleton heights must match real rows to
+   *  plan risk #4 — skeleton heights must match real rows to
    * prevent CLS shift on load completion) BEFORE checking contacts.length
-   * === 0. This prevents the W183 SW1 "No conversations yet" empty state
+   * === 0. This prevents the "No conversations yet" empty state
    * from flashing briefly while the initial chats fetch is in-flight.
    * Uses flat pulsing surface placeholders.
    */
   isLoading?: boolean
   /**
-   * Wave 184 SW3 (Path B) — chats list query error state. When true,
+   * chats list query error state. When true,
    * renders a fetch-failure empty state with TriangleAlert icon + i18n
-   * description + Retry CTA. Distinguishes "no chats" (W183 SW1 empty
+   * description + Retry CTA. Distinguishes "no chats" (empty
    * state) from "network error" (this branch) so users have an actionable
    * retry path without page reload. Order: isLoading → isError →
    * contacts.length === 0 → normal render.
    */
   isError?: boolean
   /**
-   * Wave 184 SW3 (Path B) — retry callback wired to React Query's
+   * retry callback wired to React Query's
    * `refetch()` (via MessengerFeature → useMessengerController). Invoked
    * by the Retry button inside the error empty state.
    */
   onRetry?: () => void
 }
 
-// Wave 184 SW2 (Path B) — skeleton row count. 6 rows is enough to fill the
+// skeleton row count. 6 rows is enough to fill the
 // sidebar viewport on most screens without being visually overwhelming.
 const SKELETON_ROW_COUNT = 6
 const VIRTUALIZE_CONTACTS_AFTER = 50
@@ -90,26 +90,26 @@ export const getContactNavigationIndex = (
   }
 }
 
-// Wave 124 SW1 — Removed LayoutGroup + `layout` prop (require domMax). Items
+// Removed LayoutGroup + `layout` prop (require domMax). Items
 // snap-reorder when contacts list is re-sorted (e.g., new message moves
 // contact to top). Per plan: messenger contact reorder is rare and snap is
 // acceptable UX. whileHover + whileTap + the unread-badge initial/animate
 // remain — they're in domAnimation set.
 //
-// Wave 181 SW3 — visual polish to match feature-page parity:
+// Visual polish to match feature-page parity:
 // - Active row uses the subtle accent tint (bg-brand-subtle-bg) instead of a
 //   strong bg-(--brand-main) fill. Modern chat-app pattern (Telegram/Discord/IG-DM)
 //   where active row is visually distinct WITHOUT shouting at the user.
 // - Text inside active row stays at text-text-primary (NOT text-inverse)
 //   since the bg is a subtle tint, not a strong brand fill.
 // - CSS `.messenger-stagger-item` entrance via @starting-style + inline
-//   `--stagger-index` (W118 SW3 cap at 60ms * 6 = 360ms total).
+//   `--stagger-index` (cap at 60ms * 6 = 360ms total).
 // - useReducedMotion guard on whileHover + whileTap (otherwise rows shift
 //   horizontally on hover for users who opted into reduced motion).
 // - focus-visible ring on keyboard nav (WCAG 2.4.7).
 // - aria-current="true" on selected row for screen-reader awareness.
 //
-// Wave 183 SW1 — Empty-state pattern. When contacts.length === 0:
+// Empty-state pattern. When contacts.length === 0:
 //  - With active search → "No results found" variant + Clear search CTA.
 //  - Without active search → "No conversations yet" variant + Start new chat CTA.
 // User-reported Issue #1: sidebar previously rendered an empty `<div>` when
@@ -157,8 +157,8 @@ export const ContactList = memo(function ContactList({
     }
   }, [virtualRows])
 
-  // Wave 184 SW2 (Path B) — skeleton rows render BEFORE both empty-state
-  // branches (W183 SW1 no-conversations + no-search-match) so first-paint
+  // skeleton rows render BEFORE both empty-state
+  // branches (no-conversations + no-search-match) so first-paint
   // feedback during the initial chats fetch doesn't flash "No conversations
   // yet" wrongly. Rows match the dimensions of real ContactRow (line ~150+
   // below: 60px tall with size-12 avatar circle + 2 text lines stacked).
@@ -194,13 +194,13 @@ export const ContactList = memo(function ContactList({
     )
   }
 
-  // Wave 184 SW3 (Path B) — fetch-failure empty state. Order matters:
+  // fetch-failure empty state. Order matters:
   // must come AFTER isLoading (so a transient fetch error during refetch
   // doesn't flash the error banner while the spinner should win) but
   // BEFORE the contacts.length === 0 empty state (so a network error
   // doesn't disguise itself as "No conversations yet"). Reuses the round
   // icon container + accent icon for visual consistency with sibling empty
-  // states (W183 SW1).
+  // states.
   if (isError) {
     const errorEntrance = prefersReducedMotion ? undefined : { scale: 0.92, opacity: 0, y: 8 }
     const errorAnimate = { scale: 1, opacity: 1, y: 0 }
@@ -351,9 +351,9 @@ export const ContactList = memo(function ContactList({
                 style={{ "--stagger-index": Math.min(index, 6) } as React.CSSProperties}
                 onClick={() => onSelect(contact.id)}
                 onKeyDown={(event) => {
-                  // Wave 183 SW4 — added Arrow Up/Down + Home/End keyboard nav
+                  // Added Arrow Up/Down + Home/End keyboard nav
                   // (WCAG 2.1.1 Keyboard + ARIA APG navigation widget pattern).
-                  // Pre-W183 only Enter/Space worked; users had to Tab through
+                  // Previously only Enter/Space worked; users had to Tab through
                   // contacts to navigate. No wrap-around (matches Slack/Discord
                   // UX where Home/End jump to extremes deliberately).
                   if (event.key === "Enter" || event.key === " ") {
@@ -391,7 +391,7 @@ export const ContactList = memo(function ContactList({
                 )}
               >
                 <div className="relative shrink-0">
-                  {/* Wave 211 G4 — group rows show the Users glyph (no per-user photo,
+                  {/* group rows show the Users glyph (no per-user photo,
                   no presence dot); DM rows keep the peer photo + online dot. */}
                   {contact.isGroup ? (
                     <GroupAvatar className="w-12 h-12" />

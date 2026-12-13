@@ -1,14 +1,14 @@
 # Schedule calendar and campus-clock corrections
 
-> **Status (2026-11-26): completed.** The audit documents record AUD-003, AUD-004 and AUD-006 as fixed and accepted.
+> **Status: completed.** The audit documents record the three findings below as fixed and accepted.
 
-Date: 2026-10-19 (Europe/Istanbul). Scope: AUD-003, AUD-004 and AUD-006 from the October audit. Source review: 7b340e78c397cc908ecd0eafe0d4c2c5cd7fd168. Tests-first work on egorribun through GitHub only; implementation and hosted acceptance remain separate.
+Scope: three schedule findings from the October audit. Tests-first work; implementation and hosted acceptance remain separate.
 
 ## Outcomes
 
-- AUD-003: join human-readable iCalendar description fields with real newlines before the existing escaping function serializes them exactly once. Preserve field escaping and campus recurrence/date behavior.
-- AUD-004: an upcoming lesson starting exactly when the current lesson ends remains the next lesson. Preserve malformed-bound rejection and current-lesson half-open intervals.
-- AUD-006: when the existing authoritative campus timezone is available, automatic ISO parity, weekday, current/next lesson, past-lesson filtering and actual visible countdown use that same campus calendar/clock, not the browser zone.
+- Calendar export: join human-readable iCalendar description fields with real newlines before the existing escaping function serializes them exactly once. Preserve field escaping and campus recurrence/date behavior.
+- Adjacent lessons: an upcoming lesson starting exactly when the current lesson ends remains the next lesson. Preserve malformed-bound rejection and current-lesson half-open intervals.
+- Campus clock: when the existing authoritative campus timezone is available, automatic ISO parity, weekday, current/next lesson, past-lesson filtering and actual visible countdown use that same campus calendar/clock, not the browser zone.
 
 The root route already supplies CampusTimezoneProvider for SSR/client. Do not add another config fetch, rewire that provider, change query keys/cache persistence, or replace the ISO-week convention with a semester anchor. Sunday remains todayIdx -1, not a seventh displayed schedule day.
 

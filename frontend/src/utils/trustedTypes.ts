@@ -77,7 +77,7 @@ const ensureAppPolicy = (win: TrustedTypesWindow): TrustedTypePolicy | null => {
     }) as TrustedTypePolicy
     win.__ttAppPolicy = policy
   } catch (err) {
-    // MOD-14-01 (audit 2026-03-23): Log to console.error so Sentry captures it.
+    // Log to console.error so Sentry captures it.
     // A browser extension or CSP misconfiguration that blocks policy creation
     // would silently degrade script URL enforcement without any visibility.
     // Sanitization and script URL creation share this CSP-approved policy.
@@ -121,7 +121,7 @@ export const sanitizeHTML = async (value: string): Promise<string | TrustedHTML>
   if (!(await ensureWasmSanitizerInitialized())) return escapeHtml(htmlToPlainText(value))
   const policy = await ensureSanitizePolicy(win)
   if (policy) {
-    // RED-01 (audit Wave 11): Do NOT swallow createHTML errors — a throw here means
+    // Do NOT swallow createHTML errors — a throw here means
     // the sanitizer actively rejected the input. Propagate so callers can show an
     // error state rather than silently rendering unsanitized HTML.
     return policy.createHTML(value)
@@ -136,7 +136,7 @@ export const createTrustedScriptURL = (value: string): string | TrustedScriptURL
   const win = window as TrustedTypesWindow
   const policy = ensureAppPolicy(win)
   if (!policy) return value
-  // RZ-W17-03 (Wave 17): Let TypeError propagate — loading a blocked script
+  // Let TypeError propagate — loading a blocked script
   // MUST fail. The previous catch block silently returned the raw untrusted
   // URL, bypassing the entire Trusted Types protection.
   // Callers that need graceful degradation should catch at the call site.

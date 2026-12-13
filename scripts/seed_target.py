@@ -15,7 +15,7 @@ ADMIN_SMOKE_WORKFLOW = "Admin Smoke Monitoring (Linux Periodic)"
 ADMIN_SMOKE_TARGET = "admin-smoke"
 ADMIN_SMOKE_PROJECT = "ci-admin-smoke"
 
-# AUD-313: seed authorization never comes from environment variables alone.
+# Seed authorization never comes from environment variables alone.
 # The record is intentionally unsigned. Trust in its origin rests on the operator
 # invoking live_stand, which verifies the signed owner marker and bind-mounts the
 # generated file read-only here; environment values are only cross-checked.
@@ -148,7 +148,7 @@ def require_owned_live_stand_target() -> str:
         return _require_admin_smoke_target()
 
     project = os.environ.get("LIVE_STAND_SEED_PROJECT", "")
-    # live_stand creates owned projects as ue-live-<token_hex(8)> only (AUD-313).
+    # live_stand creates owned projects as ue-live-<token_hex(8)> only.
     if (
         not project
         or os.environ.get("LIVE_STAND_OWNER_VERIFIED") != "1"
@@ -192,7 +192,7 @@ def require_owned_live_stand_target() -> str:
     ):
         raise RuntimeError("live stand seed record does not match the owned stand")
 
-    # AUD-313 evidence: printed only after the mount check and record match above,
+    # Evidence: printed only after the mount check and record match above,
     # so a hosted log line proves the record really was one exact read-only mount.
     print(
         f"AUD-313 seed target verified for {project}: "

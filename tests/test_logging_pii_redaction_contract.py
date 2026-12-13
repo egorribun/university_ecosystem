@@ -186,7 +186,7 @@ def test_event_dict_redaction_covers_fields_values_and_self_references() -> None
 def test_account_recovery_and_csrf_fields_are_redacted_at_every_depth(
     field_name: str,
 ) -> None:
-    """AUD-359: credential-bearing fields must not fall back to text matching."""
+    """Credential-bearing fields must not fall back to text matching."""
     event = {
         field_name: "synthetic-value",
         "details": [{"nested": {field_name: "synthetic-value"}}],
@@ -199,7 +199,7 @@ def test_account_recovery_and_csrf_fields_are_redacted_at_every_depth(
 
 
 def test_sensitive_field_matching_preserves_related_nonsecret_metadata() -> None:
-    """AUD-359: fixing exact names must not mask all token/secret-prefixed keys."""
+    """Fixing exact names must not mask all token/secret-prefixed keys."""
     event = {
         "event": "security configuration inspected",
         "reset_token_count": 7,
@@ -309,7 +309,7 @@ def test_account_recovery_and_csrf_values_never_reach_log_renderers(
 def test_terminal_credential_families_are_redacted_at_every_depth(
     field_name: str,
 ) -> None:
-    """AUD-359: actual schema/config credentials share terminal word families."""
+    """Actual schema/config credentials share terminal word families."""
     sensitive_value = "synthetic-value"
     event = {
         field_name: sensitive_value,
@@ -383,7 +383,7 @@ def test_terminal_credential_families_are_redacted_at_every_depth(
 def test_known_key_material_and_keyrings_are_redacted_as_complete_values(
     field_name: str, field_value: Any
 ) -> None:
-    """AUD-359: key IDs inside a credential registry do not make its values public."""
+    """Key IDs inside a credential registry do not make its values public."""
     event = {
         field_name: field_value,
         "details": [{field_name: field_value}],
@@ -663,7 +663,7 @@ def test_file_configuration_redaction_matches_the_reviewed_partition() -> None:
 def test_known_connection_and_private_cohort_fields_are_redacted_at_every_depth(
     field_name: str,
 ) -> None:
-    """AUD-359: exact connection aliases and the private tester cohort are opaque."""
+    """Exact connection aliases and the private tester cohort are opaque."""
     sensitive_value = "synthetic-value"
     event = {
         field_name: sensitive_value,

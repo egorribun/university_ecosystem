@@ -1,4 +1,4 @@
-"""Contract checks for the AUD-169/188/189/438 NetworkPolicy runtime proof.
+"""Contract checks for the NetworkPolicy runtime proof.
 
 These tests do not start a cluster. They pin the workflow, the proof script, the
 probe modules and the receipt contract, so that a later edit cannot drop Calico
@@ -129,7 +129,7 @@ def test_workflow_is_manual_scheduled_and_path_filtered_pr_only() -> None:
         "gen/go/**",
         "go.mod",
         "go.sum",
-        "tests/test_aud438_real_ws_runtime.py",
+        "tests/test_real_ws_runtime.py",
         "scripts/k8s/networkpolicy_runtime_*.py",
         ".github/workflows/k8s-networkpolicy-runtime.yml",
     } <= paths
@@ -193,15 +193,17 @@ def test_proof_script_pins_kind_node_image_and_calico_by_digest_and_sha256() -> 
     assert kubernetes and int(kubernetes.group(1).split(".")[1]) >= 33
 
 
-def test_proof_script_uses_the_same_kind_kubectl_helm_pins_as_aud373() -> None:
+def test_proof_script_uses_the_same_kind_kubectl_helm_pins_as_the_internal_mtls_proof() -> (
+    None
+):
     proof = PROOF.read_text(encoding="utf-8")
-    aud373 = (ROOT / "scripts" / "kind" / "aud373_internal_mtls_proof.sh").read_text(
-        encoding="utf-8"
-    )
+    mtls_proof_script = (
+        ROOT / "scripts" / "kind" / "internal_mtls_proof.sh"
+    ).read_text(encoding="utf-8")
     for name in ("KIND_VERSION", "KUBECTL_VERSION", "HELM_VERSION"):
         value = re.search(rf'readonly {name}="([^"]+)"', proof)
         assert value, name
-        assert f'readonly {name}="{value.group(1)}"' in aud373, name
+        assert f'readonly {name}="{value.group(1)}"' in mtls_proof_script, name
 
 
 def test_calico_is_verified_before_apply_and_default_cni_is_disabled() -> None:

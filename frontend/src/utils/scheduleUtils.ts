@@ -2,7 +2,7 @@
  * General-purpose schedule utilities.
  * Used by dashboard components and useClock.
  *
- * FIX-67-08: `parseMinutes` re-exported from canonical source
+ * `parseMinutes` re-exported from canonical source
  * to eliminate duplication with components/schedule/scheduleUtils.ts.
  */
 

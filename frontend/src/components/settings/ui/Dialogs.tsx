@@ -24,7 +24,7 @@ const DIALOG_MAX_WIDTH: Readonly<Record<string, string>> = {
 }
 
 // A11Y-65-01: Added useFocusTrap — traps Tab inside dialog, Escape calls onClose
-// Wave 175 SW5: Added optional ariaLabelledBy + ariaDescribedBy for proper
+// Added optional ariaLabelledBy + ariaDescribedBy for proper
 // screen-reader announcements (parent supplies DialogTitle/Content IDs via
 // useId() — see the Settings → Account QR (ProfileSection.tsx) and
 // achievement (SettingsAccount.tsx) dialogs). Both props are
@@ -114,7 +114,7 @@ export function DialogTitle({
 }: {
   children: React.ReactNode
   className?: string
-  // Wave 175 SW5: Optional id for aria-labelledby wiring from parent Dialog.
+  // Optional id for aria-labelledby wiring from parent Dialog.
   id?: string
 }) {
   return (
@@ -137,7 +137,7 @@ export function DialogContent({
 }: {
   children: React.ReactNode
   className?: string
-  // Wave 175 SW5: Optional id for aria-describedby wiring from parent Dialog.
+  // Optional id for aria-describedby wiring from parent Dialog.
   id?: string
 }) {
   return (

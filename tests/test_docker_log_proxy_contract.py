@@ -240,7 +240,7 @@ def test_rendered_stack_keeps_docker_socket_behind_the_proxy(
     production = "docker-compose.prod.yml" in compose_files
     model = _rendered(
         tmp_path,
-        "aud193-socket-contract",
+        "socket-contract",
         *compose_files,
         profiles=("prod",) if production else (),
         environment_overrides=(

@@ -190,7 +190,7 @@ func TestSetupHubAndHandlers_ProbesHealth(t *testing.T) {
 		})
 	}
 
-	// AUD-438: /metrics is unauthenticated, so it must not share the public
+	// /metrics is unauthenticated, so it must not share the public
 	// WebSocket listener. It is served only by the separate metrics listener.
 	t.Run("metrics are not served on the public listener", func(t *testing.T) {
 		rec := httptest.NewRecorder()
@@ -265,7 +265,7 @@ func metricsScrapeStatus(ctx context.Context, addr string) int {
 	return resp.StatusCode
 }
 
-// AUD-438: the scrape-only listener is part of the hub lifecycle. It must serve
+// the scrape-only listener is part of the hub lifecycle. It must serve
 // while the hub runs and stop with it.
 func TestRunServer_MetricsListenerServesScrapeUntilShutdown(t *testing.T) {
 	resetBootstrapSeams(t)

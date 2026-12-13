@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// TestGRPCPathTraversalRejection covers RZ-27-04 + RZ-26-04 at the
+// TestGRPCPathTraversalRejection covers the
 // gRPC boundary: validateProcessFileRequest rejects path traversal in
 // sourceKey/destKey and rejects keys exceeding 1024 bytes BEFORE Temporal
 // workflow start.

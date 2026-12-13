@@ -12,7 +12,7 @@ import {
   TextField,
 } from "./Form"
 
-// Wave 199 SW1 — settings/ui Form composite (CONTEXT-tier, no infra).
+// Settings/ui Form composite (CONTEXT-tier, no infra).
 //
 // Compound module: legacy-compatible Button wrapper + Input/Textarea/TextField +
 // SwitchControl + RadioGroup/Radio + FormControlLabel. Inline, no portal, no

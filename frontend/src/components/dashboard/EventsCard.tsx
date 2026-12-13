@@ -30,6 +30,24 @@ interface EventsCardProps {
   queryResult?: ReturnType<typeof useDashboardEvents>
 }
 
+/**
+ * The first and last campus calendar day an event covers. A missing, invalid
+ * or earlier end leaves it on its start day, and an end at exactly midnight
+ * belongs to the day before.
+ */
+function getEventDays(
+  start: Date,
+  endsAt: string | undefined,
+  timeZone: string
+): { first: string; last: string } {
+  const first = getCampusDateKey(start, timeZone)!
+  const end = endsAt ? toDate(endsAt) : null
+  if (end === null || isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
+    return { first, last: first }
+  }
+  return { first, last: getCampusDateKey(new Date(end.getTime() - 1), timeZone)! }
+}
+
 export function prepareOnKey(event: { key: string }, callback: () => void) {
   if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
     callback()
@@ -67,8 +85,8 @@ const EventsCardContent = memo(function EventsCardContent({
   const timeZone = useCampusTimezone()
   const clock = useMinuteClock()
   const campusToday = getCampusDateKey(new Date(clock), timeZone)
-  // Wave 189 SW3 — migrated from framer-motion's `useReducedMotion()` (jsdom-
-  // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
+  // Migrated from framer-motion's `useReducedMotion()` (jsdom-
+  // incompat Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [eventsScope, setEventsScope] = useState<"today" | "week">("today")
@@ -90,32 +108,32 @@ const EventsCardContent = memo(function EventsCardContent({
     })
   }
 
-  const todayEvents = useMemo(() => {
-    if (!campusToday) return []
+  // An event is listed on every campus day it covers, not only the day it starts.
+  const datedEvents = useMemo(() => {
+    if (!campusToday || !timeZone) return []
 
     return events
       .filter((e) => e.starts_at)
       .map((e) => ({ ...e, d: toDate(e.starts_at!) }))
-      .filter((e) => !isNaN(e.d.getTime()) && getCampusDateKey(e.d, timeZone) === campusToday)
+      .filter((e) => !isNaN(e.d.getTime()))
+      .map((e) => ({ ...e, days: getEventDays(e.d, e.ends_at, timeZone) }))
       .sort((a, b) => a.d.getTime() - b.d.getTime())
-      .slice(0, 6)
   }, [events, timeZone, campusToday])
+
+  const todayEvents = useMemo(() => {
+    if (!campusToday) return []
+
+    return datedEvents
+      .filter((e) => e.days.first <= campusToday && e.days.last >= campusToday)
+      .slice(0, 6)
+  }, [datedEvents, campusToday])
 
   const weekEvents = useMemo(() => {
     if (!campusToday) return []
     const end = shiftCampusDateKey(campusToday, 8)
 
-    return events
-      .filter((e) => e.starts_at)
-      .map((e) => ({ ...e, d: toDate(e.starts_at!) }))
-      .filter((e) => {
-        if (isNaN(e.d.getTime())) return false
-        const eventDay = getCampusDateKey(e.d, timeZone)
-        return eventDay !== null && eventDay >= campusToday && eventDay < end
-      })
-      .sort((a, b) => a.d.getTime() - b.d.getTime())
-      .slice(0, 6)
-  }, [events, timeZone, campusToday])
+    return datedEvents.filter((e) => e.days.first < end && e.days.last >= campusToday).slice(0, 6)
+  }, [datedEvents, campusToday])
 
   const scopedEvents = eventsScope === "today" ? todayEvents : weekEvents
 

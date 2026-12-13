@@ -1,6 +1,6 @@
 """Chat creation service — DM creation with Redis lock and presence hydration.
 
-TD-W9-01 (audit 2026-03-16): Extracted from ChatCommandService to satisfy SRP.
+Extracted from ChatCommandService to satisfy SRP.
 Creating a chat has fundamentally different dependencies (Redis distributed lock,
 presence map, DM deduplication) from sending messages or maintaining chat state.
 Separating it allows each service to be tested and evolved independently.
@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
-from typing import TYPE_CHECKING, Any, cast  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from app.models import User
     from app.repositories.unit_of_work import UnitOfWork
-    from app.schemas.chat import ChatParticipant, ChatResponse
+    from app.schemas.dtos.chat import ChatParticipantDTO
 
 from app.api.validation import ensure_exists, raise_validation_error
 from app.api.ws.presence import (
@@ -28,16 +28,16 @@ from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
 from app.core.protocols import AsyncDatabaseSession
 from app.deps.cache import BaseCache
-from app.schemas.chat import ChatResponse, PresenceStatus
+from app.schemas.chat import ChatParticipant, ChatResponse, PresenceStatus
 
 
 class ChatCreationService:
     """Handles chat creation with Redis-based DM deduplication.
 
-    TD-W9-01: Single responsibility — create a DM chat between two users,
+    Single responsibility — create a DM chat between two users,
     ensuring exactly one chat per pair via a distributed Redis lock.
 
-    TD-W10-01: cache is injected via Dishka (DIP) — no hidden module-level
+    Cache is injected via Dishka (DIP) — no hidden module-level
     get_cache_client() call inside create_chat().  Tests can supply a mock
     BaseCache without patching any module globals.
     """
@@ -68,7 +68,7 @@ class ChatCreationService:
         ensure_exists(participant, "users", locale)
         assert participant is not None  # noqa: S101
 
-        # TD-W10-01: use the injected cache to obtain the underlying Redis client
+        # Use the injected cache to obtain the underlying Redis client
         # so that locks can be acquired without a hidden module-level import.
         cache_obj: Any = self._cache
         if hasattr(cache_obj, "l2"):
@@ -77,11 +77,11 @@ class ChatCreationService:
             raise RuntimeError(
                 "ChatCreationService requires a Redis-backed cache for distributed locks."
             )
-        # LOW-W19: _get_client() is a private method on the internal Redis-backed
+        # _get_client is a private method on the internal Redis-backed
         # cache implementation.  There is no public API for obtaining the raw
         # redis.asyncio.Redis client from BaseCache at this time.  This access
         # is intentional and guarded by the hasattr check above.
-        # TD-33-01: expose public get_redis_client() on BaseCache so this can
+        # Expose public get_redis_client on BaseCache so this can
         # be replaced with a stable API call.
         cache_client = await cache_obj._get_client()
 
@@ -91,7 +91,7 @@ class ChatCreationService:
         min_id, max_id = sorted([user.id, participant_id])
         lock_name = f"chat_init:{min_id}:{max_id}"
 
-        # RZ-W10-02: Use explicit acquire/release with try/finally so the
+        # Use explicit acquire/release with try/finally so the
         # distributed lock is guaranteed to be released even when
         # asyncio.TimeoutError fires mid-lock.  Using `async with lock` +
         # outer asyncio.timeout is unsafe because TimeoutError (a subclass of
@@ -114,8 +114,8 @@ class ChatCreationService:
                         chat_type=existing_chat.chat_type,
                         name=existing_chat.name,
                         created_by=existing_chat.created_by,
-                        participants=cast(
-                            "list[ChatParticipant]", existing_chat.participants
+                        participants=await self._project_participants(
+                            existing_chat.participants
                         ),
                         created_at=existing_chat.created_at,
                         updated_at=existing_chat.updated_at,
@@ -145,12 +145,12 @@ class ChatCreationService:
 
         return ChatResponse(
             id=new_chat.id,
-            # Wave 209 G1 — DMs carry chat_type="dm" (the ChatDTO default) + null
-            # name/created_by; passed explicitly per the W203-SW8 5-site discipline.
+            # DMs carry chat_type="dm" (the ChatDTO default) + null
+            # name/created_by; passed explicitly per the 5-site discipline.
             chat_type=new_chat.chat_type,
             name=new_chat.name,
             created_by=new_chat.created_by,
-            participants=cast("list[ChatParticipant]", new_chat.participants),
+            participants=await self._project_participants(new_chat.participants),
             created_at=new_chat.created_at,
             updated_at=new_chat.updated_at,
             presence={
@@ -166,7 +166,7 @@ class ChatCreationService:
         participant_ids: list[uuid.UUID],
         locale: str,
     ) -> ChatResponse:
-        """Create a named group chat owned by ``user`` (Wave 209 G1).
+        """Create a named group chat owned by ``user``.
 
         No Redis lock — a group has no DM-style find-or-create uniqueness
         invariant. The creator is always a member; ``participant_ids`` are the
@@ -234,7 +234,7 @@ class ChatCreationService:
             chat_type=new_chat.chat_type,
             name=new_chat.name,
             created_by=new_chat.created_by,
-            participants=cast("list[ChatParticipant]", new_chat.participants),
+            participants=await self._project_participants(new_chat.participants),
             created_at=new_chat.created_at,
             updated_at=new_chat.updated_at,
             presence={
@@ -242,3 +242,20 @@ class ChatCreationService:
                 for p in new_chat.participants
             },
         )
+
+    async def _project_participants(
+        self, participants: list[ChatParticipantDTO]
+    ) -> list[ChatParticipant]:
+        """Names and avatars live on UserProfile, not on the User rows in the DTO."""
+        profiles = await self.repository.get_message_sender_profiles(
+            [p.id for p in participants]
+        )
+        return [
+            ChatParticipant(
+                id=p.id,
+                full_name=profiles.get(p.id, (None, None))[0],
+                avatar_url=profiles.get(p.id, (None, None))[1],
+                is_active=p.is_active,
+            )
+            for p in participants
+        ]

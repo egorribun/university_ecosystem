@@ -1,6 +1,6 @@
 """Message reply and quote tests.
 
-Covers the reply rail added in SW2 (backend) + SW3 (live frame):
+Covers the reply rail added in (backend) + (live frame):
   - ReplyPreview.from_message — the lean quote-preview builder (pure): truncation,
     sender-name resolution, the soft-deleted-target tombstone, None passthrough.
   - serialize_message(replied=…) — the reply_to sub-dict embedded in the live
@@ -10,9 +10,9 @@ Covers the reply rail added in SW2 (backend) + SW3 (live frame):
     must exist AND be in THIS chat → 404 before any DB write) + construction (the
     new Message row carries reply_to_message_id).
 
-Mirrors the W206 reaction tests' mock pattern (mock the uow + repo, no DB). The
+Mirrors the reaction tests' mock pattern (mock the uow + repo, no DB). The
 nested-DTO self-ref, the orphaned-reply (SET NULL) case, and the recipient's live
-quote are also exercised cross-user at SW9.
+quote are also exercised cross-user at.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def _fake_message() -> SimpleNamespace:
         read_at=None,
         edited_at=None,
         deleted_at=None,
-        forwarded_from_name=None,  # Wave 211 — serialize_message reads this scalar
+        forwarded_from_name=None,  # serialize_message reads this scalar
         sender=None,
         attachments=[],
     )

@@ -1,12 +1,12 @@
 /**
- * @fileoverview Wave 127 Phase 5 SW4 — SSR-side theme + language cookie parsing.
+ * @fileoverview Phase 5 — SSR-side theme + language cookie parsing.
  *
  * Mirrors `ssrAuth.ts` pattern. Pure utility module (no Node-specific imports).
  * Used by `src/server.ts` to extract theme/lang preferences from request cookies
- * so RootShell (W127 SW5) can render `<html class="dark" lang="en">` server-side,
+ * so RootShell can render `<html class="dark" lang="en">` server-side,
  * matching client's THEME_INIT_SCRIPT pre-paint state without hydration mismatches.
  *
- * Cookie names mirror W127 SW2 + SW3 writers in:
+ * Cookie names mirror writers in:
  *   - `src/contexts/ThemeContext.tsx` (cookie name `ue-mode`)
  *   - `src/contexts/LanguageContext.tsx` (cookie name `ue:language`)
  */

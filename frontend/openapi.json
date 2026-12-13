@@ -126,7 +126,7 @@
       },
       "AddParticipant": {
         "additionalProperties": false,
-        "description": "Wave 209 G1 \u2014 add one member to a group.",
+        "description": "Add one member to a group.",
         "properties": {
           "user_id": {
             "format": "uuid",
@@ -1939,7 +1939,7 @@
       },
       "GroupChatCreate": {
         "additionalProperties": false,
-        "description": "Wave 209 G1 \u2014 create a named group chat.\n\nparticipant_ids are the *other* members (the creator is added automatically).\nmin_length=1 is necessary-not-sufficient: the service enforces the real\n3..100 total-size bound (creator + distinct members).",
+        "description": "Create a named group chat.\n\nparticipant_ids are the *other* members (the creator is added automatically).\nmin_length=1 is necessary-not-sufficient: the service enforces the real\n3..100 total-size bound (creator + distinct members).",
         "properties": {
           "name": {
             "maxLength": 128,
@@ -3742,7 +3742,7 @@
       },
       "ReactionAggregate": {
         "additionalProperties": false,
-        "description": "Wave 206 \u2014 per-emoji reaction tally on a message.\n\n`reacted_by_me` is computed server-side for the requesting user on the REST\npath (the aggregation in ChatQueryService knows current_user). On the WS\ndelta-frame path the client derives it locally \u2014 it's per-viewer, so it can\nnever travel in a broadcast frame.",
+        "description": "Per-emoji reaction tally on a message.\n\n`reacted_by_me` is computed server-side for the requesting user on the REST\npath (the aggregation in ChatQueryService knows current_user). On the WS\ndelta-frame path the client derives it locally \u2014 it's per-viewer, so it can\nnever travel in a broadcast frame.",
         "properties": {
           "count": {
             "title": "Count",
@@ -3764,7 +3764,7 @@
       },
       "ReactorOut": {
         "additionalProperties": false,
-        "description": "Wave 207 \u2014 one user in the reactor-list (\"who reacted\") popover.\n\nBuilt by ChatQueryService.get_reactors from the User rows the repository joins\nvia message_reactions. ``user_id`` is remapped explicitly in the service (the\nUser row has ``.id``, not ``.user_id``) \u2014 no from_attributes auto-mapping; only\nplain User columns (no relationship access \u2192 no N+1).",
+        "description": "One user in the reactor-list (\"who reacted\") popover.\n\nBuilt by ChatQueryService.get_reactors from the User rows the repository joins\nvia message_reactions. ``user_id`` is remapped explicitly in the service (the\nUser row has ``.id``, not ``.user_id``) \u2014 no from_attributes auto-mapping; only\nplain User columns (no relationship access \u2192 no N+1).",
         "properties": {
           "avatar_url": {
             "anyOf": [
@@ -3800,7 +3800,7 @@
       },
       "ReadReceiptInfo": {
         "additionalProperties": false,
-        "description": "Wave 210 G2 \u2014 one member's read high-water-mark for a group chat.\n\nService-computed (NOT a ChatDTO field) from ChatRepository.get_read_receipts.\nThe FE folds these + live `read` frames into a per-member \"seen by N\" map.\nDMs carry [] (they keep using Message.read_status), so this rides only on the\nget_chat_details response \u2014 the other ChatResponse construction sites omit it\nand it defaults [].",
+        "description": "One member's read high-water-mark for a group chat.\n\nService-computed (NOT a ChatDTO field) from ChatRepository.get_read_receipts.\nThe FE folds these + live `read` frames into a per-member \"seen by N\" map.\nDMs carry [] (they keep using Message.read_status), so this rides only on the\nget_chat_details response \u2014 the other ChatResponse construction sites omit it\nand it defaults [].",
         "properties": {
           "last_read_at": {
             "format": "date-time",
@@ -3899,7 +3899,7 @@
       },
       "RenameChat": {
         "additionalProperties": false,
-        "description": "Wave 209 G1 \u2014 rename a group's display title.",
+        "description": "Rename a group's display title.",
         "properties": {
           "name": {
             "maxLength": 128,
@@ -6578,6 +6578,16 @@
                   "type": "null"
                 }
               ],
+              "enum": [
+                "chat",
+                "event",
+                "file",
+                "news",
+                "notification",
+                "profile",
+                "semester",
+                "session"
+              ],
               "title": "Resource Type"
             }
           },
@@ -6593,6 +6603,40 @@
                 {
                   "type": "null"
                 }
+              ],
+              "enum": [
+                "access.denied",
+                "access.rate_limit",
+                "admin.role.change",
+                "admin.user.create",
+                "admin.user.delete",
+                "admin.user.modify",
+                "auth.login.failure",
+                "auth.login.success",
+                "auth.logout",
+                "auth.logout.revoked",
+                "auth.register",
+                "auth.token.refresh",
+                "data.delete",
+                "data.export",
+                "data.modify",
+                "data.view",
+                "delete",
+                "export",
+                "mfa.disable",
+                "mfa.enroll.complete",
+                "mfa.enroll.start",
+                "mfa.recovery_code.used",
+                "mfa.verify.failure",
+                "mfa.verify.success",
+                "password.change",
+                "password.reset.complete",
+                "password.reset.request",
+                "read",
+                "users.avatar.upload",
+                "users.delete",
+                "users.email.change",
+                "users.profile.update"
               ],
               "title": "Action"
             }
@@ -6849,6 +6893,16 @@
                   "type": "null"
                 }
               ],
+              "enum": [
+                "chat",
+                "event",
+                "file",
+                "news",
+                "notification",
+                "profile",
+                "semester",
+                "session"
+              ],
               "title": "Resource Type"
             }
           },
@@ -6864,6 +6918,40 @@
                 {
                   "type": "null"
                 }
+              ],
+              "enum": [
+                "access.denied",
+                "access.rate_limit",
+                "admin.role.change",
+                "admin.user.create",
+                "admin.user.delete",
+                "admin.user.modify",
+                "auth.login.failure",
+                "auth.login.success",
+                "auth.logout",
+                "auth.logout.revoked",
+                "auth.register",
+                "auth.token.refresh",
+                "data.delete",
+                "data.export",
+                "data.modify",
+                "data.view",
+                "delete",
+                "export",
+                "mfa.disable",
+                "mfa.enroll.complete",
+                "mfa.enroll.start",
+                "mfa.recovery_code.used",
+                "mfa.verify.failure",
+                "mfa.verify.success",
+                "password.change",
+                "password.reset.complete",
+                "password.reset.request",
+                "read",
+                "users.avatar.upload",
+                "users.delete",
+                "users.email.change",
+                "users.profile.update"
               ],
               "title": "Action"
             }
@@ -8039,7 +8127,7 @@
     },
     "/api/v1/chats/groups": {
       "post": {
-        "description": "Create a named group chat (Wave 209 G1).\n\nStatic /groups route placed before the dynamic /{chat_id} routes (idiomatic\nstatic-before-dynamic; no POST /{chat_id} exists today, but this future-proofs\nagainst shadowing). W174 auto-cookie covers POST CSRF.",
+        "description": "Create a named group chat.\n\nStatic /groups route placed before the dynamic /{chat_id} routes (idiomatic\nstatic-before-dynamic; no POST /{chat_id} exists today, but this future-proofs\nagainst shadowing). Auto-cookie covers POST CSRF.",
         "operationId": "create_group_api_v1_chats_groups_post",
         "requestBody": {
           "content": {
@@ -8174,7 +8262,7 @@
         "tags": ["chats"]
       },
       "patch": {
-        "description": "Rename a group's title (Wave 209 G1 \u2014 any participant).\n\nPATCH /{chat_id} is distinct from PATCH /{chat_id}/messages/{message_id}\n(edit-message). W174 auto-cookie covers PATCH CSRF.",
+        "description": "Rename a group's title (any participant).\n\nPATCH /{chat_id} is distinct from PATCH /{chat_id}/messages/{message_id}\n(edit-message). Auto-cookie covers PATCH CSRF.",
         "operationId": "rename_chat_api_v1_chats__chat_id__patch",
         "parameters": [
           {
@@ -8488,7 +8576,7 @@
     },
     "/api/v1/chats/{chat_id}/messages/{message_id}": {
       "delete": {
-        "description": "Soft-delete a message (author-only).  W174 auto-cookie covers DELETE CSRF.",
+        "description": "Soft-delete a message (author-only).  auto-cookie covers DELETE CSRF.",
         "operationId": "delete_message_api_v1_chats__chat_id__messages__message_id__delete",
         "parameters": [
           {
@@ -8547,7 +8635,7 @@
         "tags": ["chats"]
       },
       "patch": {
-        "description": "Edit a message's content (author-only).  W174 auto-cookie covers PATCH CSRF.",
+        "description": "Edit a message's content (author-only).  auto-cookie covers PATCH CSRF.",
         "operationId": "edit_message_api_v1_chats__chat_id__messages__message_id__patch",
         "parameters": [
           {
@@ -8618,7 +8706,7 @@
     },
     "/api/v1/chats/{chat_id}/messages/{message_id}/reactions": {
       "delete": {
-        "description": "Remove an emoji reaction from a message (idempotent).\n\nW206 SW7 \u2014 emoji is a QUERY param, NOT a URL-path segment. Query params decode\nunambiguously (parse_qs); that is the robust shape for an arbitrary\nmulti-codepoint emoji used as a sub-resource selector, whereas multi-byte\ncontent in a URL path segment is a known fragility class. Verified LIVE\nend-to-end (two-browser cross-user add + remove of a real \ud83d\udc4d, W206 SW7).\n\nHonest re-attribution: the mid-wave switch from the SW4 path route was first\nblamed on a Caddy path mis-decode, but live verification showed the earlier\n\"failed remove\" was a CORRUPT stored value \u2014 curl on Windows Git-Bash mangles a\nliteral multi-byte emoji in a request BODY to \"??\", so the curl-added reaction\nwas stored as \"??\" and no remove could match the correctly-encoded \ud83d\udc4d. The\nquery param is retained as the more robust design (the path route was never\nverified for a real emoji). W174 auto-cookie covers DELETE CSRF.",
+        "description": "Remove an emoji reaction from a message (idempotent).\n\nEmoji is a QUERY param, NOT a URL-path segment. Query params decode\nunambiguously (parse_qs); that is the robust shape for an arbitrary\nmulti-codepoint emoji used as a sub-resource selector, whereas multi-byte\ncontent in a URL path segment is a known fragility class. Verified LIVE\nend-to-end (two-browser cross-user add + remove of a real \ud83d\udc4d).\n\nHonest re-attribution: the mid-wave switch from the path route was first\nblamed on a Caddy path mis-decode, but live verification showed the earlier\n\"failed remove\" was a CORRUPT stored value \u2014 curl on Windows Git-Bash mangles a\nliteral multi-byte emoji in a request BODY to \"??\", so the curl-added reaction\nwas stored as \"??\" and no remove could match the correctly-encoded \ud83d\udc4d. The\nquery param is retained as the more robust design (the path route was never\nverified for a real emoji). Auto-cookie covers DELETE CSRF.",
         "operationId": "remove_reaction_api_v1_chats__chat_id__messages__message_id__reactions_delete",
         "parameters": [
           {
@@ -8688,7 +8776,7 @@
         "tags": ["chats"]
       },
       "get": {
-        "description": "List the users who reacted to a message with a specific emoji (Wave 207).\n\nPowers the reactor-list \"who reacted\" popover \u2014 reactor identities are loaded\non-demand, NOT bundled into GET /messages. Participant-authz'd + message-in-chat\nguarded (a participant of one chat can't enumerate reactors of a message in\nanother by guessing its id). emoji is a QUERY param (same robust shape as the\nDELETE route, W206 SW7). Coexists with POST + DELETE at this path (FastAPI\nroutes by method).",
+        "description": "List the users who reacted to a message with a specific emoji.\n\nPowers the reactor-list \"who reacted\" popover \u2014 reactor identities are loaded\non-demand, NOT bundled into GET /messages. Participant-authz'd + message-in-chat\nguarded (a participant of one chat can't enumerate reactors of a message in\nanother by guessing its id). emoji is a QUERY param (same robust shape as the\nDELETE route). Coexists with POST + DELETE at this path (FastAPI\nroutes by method).",
         "operationId": "get_reactors_api_v1_chats__chat_id__messages__message_id__reactions_get",
         "parameters": [
           {
@@ -8758,7 +8846,7 @@
         "tags": ["chats"]
       },
       "post": {
-        "description": "Add one qualified Unicode 18.0 emoji reaction for a participant.\n\nW174 auto-cookie covers POST CSRF. The exact sequence set includes fully- and\nminimally-qualified forms; removal and reactor lookup retain legacy values so\nold rows accepted before validation remain inspectable and removable.",
+        "description": "Add one qualified Unicode 18.0 emoji reaction for a participant.\n\nAuto-cookie covers POST CSRF. The exact sequence set includes fully- and\nminimally-qualified forms; removal and reactor lookup retain legacy values so\nold rows accepted before validation remain inspectable and removable.",
         "operationId": "add_reaction_api_v1_chats__chat_id__messages__message_id__reactions_post",
         "parameters": [
           {
@@ -8829,7 +8917,7 @@
     },
     "/api/v1/chats/{chat_id}/participants": {
       "post": {
-        "description": "Add a member to a group (Wave 209 G1 \u2014 any participant). W174 auto-cookie.",
+        "description": "Add a member to a group (any participant). Auto-cookie.",
         "operationId": "add_participant_api_v1_chats__chat_id__participants_post",
         "parameters": [
           {
@@ -8890,7 +8978,7 @@
     },
     "/api/v1/chats/{chat_id}/participants/{user_id}": {
       "delete": {
-        "description": "Remove a member from a group / leave (Wave 209 G1 \u2014 owner or self).\n\n3-segment path, distinct from DELETE /{chat_id} (delete-chat). W174 auto-cookie.",
+        "description": "Remove a member from a group / leave (owner or self).\n\n3-segment path, distinct from DELETE /{chat_id} (delete-chat). Auto-cookie.",
         "operationId": "remove_participant_api_v1_chats__chat_id__participants__user_id__delete",
         "parameters": [
           {
@@ -9002,7 +9090,7 @@
     },
     "/api/v1/chats/{chat_id}/typing": {
       "post": {
-        "description": "Broadcast a 'typing' indicator to the other chat participants (Wave 207).\n\nThe frontend WS connects to ws-hub, which drops \"typing\" frames at its parse\nboundary \u2014 so typing can't relay peer-to-peer over the socket. This REST endpoint\ndoes the participant authz + broadcast (W204 bridge \u2192 ws-hub chat.* fan-out \u2192 the\nother participants' live TypingIndicator). A permissive 180/60 limiter (vs the\nstrict 5/60 default) gives headroom over the client's 500ms (~2/sec) throttle while\ncapping broadcast-spam abuse. W174 auto-cookie covers POST CSRF.",
+        "description": "Broadcast a 'typing' indicator to the other chat participants.\n\nThe frontend WS connects to ws-hub, which drops \"typing\" frames at its parse\nboundary \u2014 so typing can't relay peer-to-peer over the socket. This REST endpoint\ndoes the participant authz + broadcast (bridge \u2192 ws-hub chat.* fan-out \u2192 the\nother participants' live TypingIndicator). A permissive 180/60 limiter (vs the\nstrict 5/60 default) gives headroom over the client's 500ms (~2/sec) throttle while\ncapping broadcast-spam abuse. Auto-cookie covers POST CSRF.",
         "operationId": "typing_indicator_api_v1_chats__chat_id__typing_post",
         "parameters": [
           {
@@ -9053,7 +9141,7 @@
     },
     "/api/v1/chats/{dest_chat_id}/forward": {
       "post": {
-        "description": "Forward 1..N messages from a source chat into this destination chat (Wave 211).\n\nSnapshot-copy: copies the source content + attachments + a \"Forwarded from X\"\nlabel; the source is never dereferenced cross-chat (privacy). The actor must be\na participant of BOTH the source chat (to read) AND this destination chat (to\nsend) \u2014 see ChatMessageDispatcher.forward_messages.",
+        "description": "Forward 1..N messages from a source chat into this destination chat.\n\nSnapshot-copy: copies the source content + attachments + a \"Forwarded from X\"\nlabel; the source is never dereferenced cross-chat (privacy). The actor must be\na participant of BOTH the source chat (to read) AND this destination chat (to\nsend) \u2014 see ChatMessageDispatcher.forward_messages.",
         "operationId": "forward_messages_api_v1_chats__dest_chat_id__forward_post",
         "parameters": [
           {
@@ -10735,6 +10823,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "Invalid pagination cursor"
           },
           "422": {
             "content": {
@@ -13233,7 +13324,7 @@
     },
     "/api/v1/stats/summary": {
       "get": {
-        "description": "Return attendance, grades and participation stats in a single request.\n\nPERF-1 (audit 2026-03): replaces three separate client-side round-trips.\nMissing sections share one request-scoped AsyncSession and one data read.\nThey reuse the same Redis cache entries as the individual endpoints.",
+        "description": "Return attendance, grades and participation stats in a single request.\n\nReplaces three separate client-side round-trips.\nMissing sections share one request-scoped AsyncSession and one data read.\nThey reuse the same Redis cache entries as the individual endpoints.",
         "operationId": "stats_summary_api_v1_stats_summary_get",
         "parameters": [
           {

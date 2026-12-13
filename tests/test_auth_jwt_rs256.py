@@ -1,9 +1,9 @@
-"""W137 SW1 — RS256 JWT contract tests.
+"""RS256 JWT contract tests.
 
-Closes W135 §Honesty #9 SSR layer (real Docker chain authed visual smoke
+Closes §Honesty #9 SSR layer (real Docker chain authed visual smoke
 FAILED at SSR auth-at-edge layer because backend signed HS256 but ssrAuth.ts
-validates via jose.createRemoteJWKSet which defaults to RS256). After W137
-SW1, dev Docker backend signs RS256 (matches production deploy assumption +
+validates via jose.createRemoteJWKSet which defaults to RS256). After
+, dev Docker backend signs RS256 (matches production deploy assumption +
 gateway's existing JWKS hot-reload + ws-hub's existing JWKS_URL default).
 
 Tests verify:
@@ -11,8 +11,8 @@ Tests verify:
 - JWT header carries alg=RS256 + kid (matches backend's payload.update(extra) chain)
 - Decode roundtrips via public key extraction (mirrors gateway + ssrAuth.ts pattern)
 - JWKS endpoint emits public key shape matching the private key used to sign
-- Backwards-compat: existing W136 SW1 HS256 contract tests still pass under
-  conftest.py's HS256 default; W137 RS256 tests are isolated via patch context
+- Backwards-compat: existing HS256 contract tests still pass under
+  conftest.py's HS256 default RS256 tests are isolated via patch context
 
 Pattern: monkey-patch app.core.config.settings to RS256 + RSA keypair within
 a context manager so the test runs in isolation. Conftest's HS256 baseline is
@@ -64,7 +64,7 @@ def _decode_jwt_with_public_key(token: str, public_pem: str, audience: str) -> d
 
 
 def _make_session_service(db_session):
-    """Mirror W136 SW1 helper — bypasses async UnitOfWork pattern for unit tests."""
+    """Mirror helper — bypasses async UnitOfWork pattern for unit tests."""
     from app.repositories.unit_of_work import UnitOfWork
     from app.services.session_service import SessionService
 
@@ -125,7 +125,7 @@ async def test_create_access_token_rs256_produces_valid_token(db_session, test_u
 async def test_rs256_token_decode_fails_with_wrong_public_key(db_session, test_user):
     """RS256 signature is asymmetric — wrong public key MUST fail decode.
 
-    Defends against algorithm confusion attacks (RZ-3 audit 2026-02-26): if a
+    Defends against algorithm confusion attacks (audit 2026-02-26): if a
     verifier accepted any public key, an attacker could forge tokens.
     """
     from app.core.config import settings
@@ -199,7 +199,7 @@ def test_jwks_endpoint_emits_public_key_for_rs256_signing_key():
     Verifies the chain: backend signs with private key from .secrets/jwt_rs256.pem,
     JWKS endpoint extracts public key from same registry, gateway/ssrAuth.ts/jose
     decode via that public key. If JWKS emits wrong key, signature check fails →
-    SSR redirect to /login (the W135 §Honesty #9 symptom).
+    SSR redirect to /login (the §Honesty #9 symptom).
     """
     from app.api.well_known import _get_jwk_from_pem
 
@@ -225,7 +225,7 @@ def test_jwks_endpoint_emits_public_key_for_rs256_signing_key():
 async def test_rs256_token_full_roundtrip_via_jwks_extraction(db_session, test_user):
     """End-to-end: sign with private PEM, extract public via JWKS code path, decode.
 
-    This is the CANONICAL W137 SW1 contract: the JWKS endpoint's public key
+    This is the CANONICAL contract: the JWKS endpoint's public key
     extraction code path must produce a key that successfully verifies the
     private key's signatures. If this round-trips cleanly, the gateway's
     StartJWKSRefresher + frontend's ssrAuth.ts createRemoteJWKSet flow will work.

@@ -40,8 +40,8 @@ function AuthLayout() {
 }
 
 export const Route = createFileRoute("/_auth")({
-  // Wave 128 SW2 — flip `ssr: false` → `ssr: true` so /dashboard
-  // (W128 SW3) can opt INTO server-rendered component, and W127 SW6
+  // Flip `ssr: false` → `ssr: true` so /dashboard
+  // can opt INTO server-rendered component, and
   // annotations on /map + /activity (`ssr: 'data-only'`) finally
   // take effect (they were silently ignored under the more-restrictive
   // `false` parent). Per TanStack Start v1 SSR inheritance contract:
@@ -51,18 +51,18 @@ export const Route = createFileRoute("/_auth")({
   // SSR-audited yet — see explicit `ssr: false` annotations on
   // messenger.*, profile, settings, news.*, events.*, schedule).
   //
-  // W127 SW1 hoisted AppProviders + ThemeProvider + AuthProvider into
-  // __root.tsx RootComponent so MainLayout becomes SSR-safe. W128 SW1
+  // Hoisted AppProviders + ThemeProvider + AuthProvider into
+  // __root.tsx RootComponent so MainLayout becomes SSR-safe.
   // bridges AuthProvider to RouterContext.auth via readSsrAuthHint so
   // Navbar renders with role-only stub on cold-load /dashboard.
   ssr: true,
   // RouterContext.auth is request-scoped during SSR but static on the
   // client. SSR guards use the verified request state; client navigation
   // uses Zustand, which useProfileSync keeps current after login.
-  // Wave 179 SW8 — beforeLoad logic extracted to pure function
+  // BeforeLoad logic extracted to pure function
   // `evaluateAuthGuard` at `./guards.ts` for unit testability (closes
-  // W174 §Honesty #4-routeGuards). All branches (loading + VITE_LHCI
-  // bypass + unauth redirect with search.redirect) preserved exactly —
+  // All branches (loading + VITE_LHCI
+  // bypass + unauth redirect with search.redirect) preserved exactly
   // see guards.ts for full rationale + __tests__/guards.test.ts for
   // 11 unit tests covering the decision tree.
   beforeLoad: ({ context, location }) =>

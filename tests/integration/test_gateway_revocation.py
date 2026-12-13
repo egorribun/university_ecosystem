@@ -55,7 +55,7 @@ def _check_services() -> bool:
         try:
             with socket.create_connection((host, port), timeout=0.5):
                 pass
-        except OSError:  # RZ-20-04
+        except OSError:
             return False
     return True
 

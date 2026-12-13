@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Annotated
 from uuid import UUID
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -16,7 +17,9 @@ from app.services.audit_service import SecureAuditService
 router = APIRouter(prefix="/audit", tags=["admin-audit"])
 
 # TD-W5-03: Whitelist for audit filter params prevents enumeration of
-# arbitrary DB column values and self-documents the data model.
+# arbitrary DB column values and self-documents the data model. The values are
+# also published as the parameters' OpenAPI enum, which the admin UI's filter
+# selects are typed against; an unlisted value still answers 400 with the list.
 _ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset(
     {"event", "profile", "semester", "file", "chat", "news", "notification", "session"}
 )
@@ -69,8 +72,14 @@ async def list_audit_logs(
     offset: int = Query(0, ge=0),
     actor_id: UUID | None = None,
     subject_id: UUID | None = None,
-    resource_type: str | None = None,
-    action: str | None = None,
+    resource_type: Annotated[
+        str | None,
+        Query(json_schema_extra={"enum": sorted(_ALLOWED_RESOURCE_TYPES)}),
+    ] = None,
+    action: Annotated[
+        str | None,
+        Query(json_schema_extra={"enum": sorted(_ALLOWED_ACTIONS)}),
+    ] = None,
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.AuditLogListOut:
     """List audit logs with filtering and integrity verification."""

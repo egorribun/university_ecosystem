@@ -5,12 +5,12 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
 import SpotifyConnect from "./SpotifyConnect"
 
-// Wave 199 SW1 — SpotifyConnect story (CONTEXT-tier, no infra).
+// SpotifyConnect story (CONTEXT-tier, no infra).
 //
 // `useAuth().user` reads the Zustand store (NOT the AuthContext), which
 // Storybook doesn't populate → `if (!user) return null`. The StoreSeed harness
 // seeds useAuthStore in an effect (a render-phase `useAuthStore.setState` trips
-// the React Compiler — `use*`-namespace member access, W128 SW1 class — at
+// the React Compiler — `use*`-namespace member access, class — at
 // build time, not just lint) and resets it on unmount, so SpotifyConnect renders
 // the connect / connected UI. `spotify_connected` drives the variant.
 // useNowPlaying is enabled-gated on connection + fails gracefully (no track

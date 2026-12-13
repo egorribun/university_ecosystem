@@ -2,7 +2,7 @@
  * EventMarker.tsx — Warm amber event pin for campus map.
  * Distinct from blue building markers and small POI dots.
  * Uses react-map-gl/maplibre Marker + Popup, follows BuildingMarker pattern.
- * Wave 108
+ *
  */
 
 import { useMemo, useRef } from "react"
@@ -35,7 +35,7 @@ const NOOP_POPUP_CALLBACK = () => undefined
 
 interface EventMarkerProps {
   event: MapEvent
-  /** Lifted popup state (FIX-109-07) */
+  /** Lifted popup state */
   isPopupOpen?: boolean
   onPopupOpen?: () => void
   onPopupClose?: () => void
@@ -73,7 +73,7 @@ export function EventMarker({
   const { t, i18n } = useTranslation("map")
   const timeZone = useCampusTimezone()
   const markerRef = useRef<MarkerInstance | null>(null)
-  // Wave 116 polish — see BuildingMarker + utils/stripMaplibreMarkerChrome.ts.
+  // see BuildingMarker + utils/stripMaplibreMarkerChrome.ts.
   useStripMaplibreMarkerChrome(markerRef)
 
   const formattedDate = useMemo(

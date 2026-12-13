@@ -1,6 +1,6 @@
 """Unified search endpoint combining full-text (Elasticsearch) and semantic (pgvector) search.
 
-Wave 38: Provides a single search API for the frontend SearchDialog (Cmd+K).
+Provides a single search API for the frontend SearchDialog (Cmd+K).
 """
 
 from __future__ import annotations

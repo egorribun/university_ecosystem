@@ -1,4 +1,4 @@
-"""Wave 9 coverage tests: Repositories, GraphQL, CQRS, APIs, Utilities.
+"""Coverage tests: Repositories, GraphQL, CQRS, APIs, Utilities.
 
 Targets uncovered paths across repos, graphql resolvers/dataloaders,
 CQRS query handlers, API endpoints, and utility functions.

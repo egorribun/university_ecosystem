@@ -42,7 +42,7 @@ export type AddLessonFields = {
   parity: LessonParity
 }
 
-/* FIX-72-06: tightened from index signature — matches GroupOut shape */
+/* Tightened from index signature — matches GroupOut shape */
 export type ScheduleGroup = {
   id: string
   name: string
@@ -143,7 +143,7 @@ export const writeToStorage = <T>(
 // TIME UTILITIES
 // ============================================================================
 
-/** Regex to extract HH:MM from various backend time formats (FIX-68-02). */
+/** Regex to extract HH:MM from various backend time formats. */
 const TIME_RE = /(\d{2}):(\d{2})/
 
 /** Safely extract HH:MM string from a lesson time field. Returns "" if invalid. */
@@ -163,7 +163,7 @@ export function getEndTimeStr(lesson: Pick<Lesson, "end_time">): string {
 
 export function parseMinutes(s?: string | null): number | null {
   if (!s) return null
-  // Fast path: extract HH:MM via regex (FIX-68-02)
+  // Fast path: extract HH:MM via regex
   const match = TIME_RE.exec(s)
   if (match) {
     const h = Number(match[1])
@@ -253,7 +253,7 @@ export const minimalWeekdayFallback: WeekdayConfig[] = [
 ]
 
 // ============================================================================
-// LESSON GROUPING (CQ-71-05: shared between MobileView + ListView)
+// LESSON GROUPING (: shared between MobileView + ListView)
 // ============================================================================
 
 /** Group lessons by weekday, sorted by start time within each day */

@@ -1,6 +1,6 @@
 /*
  * Micro-Interactions System
- * Wave 36: Premium tactile feedback for all interactive elements
+ * Premium tactile feedback for all interactive elements
  *
  * All animations respect prefers-reduced-motion.
  */
@@ -189,7 +189,7 @@
     }
   }
 
-  /* ── Refetch Shimmer (Wave 47) ─────────────────────────── */
+  /* ── Refetch Shimmer ─────────────────────────── */
   /* Subtle sweep overlay when a card is refetching data.
    * Applied via data-refetching="true" on the card container. */
   .refetch-shimmer {

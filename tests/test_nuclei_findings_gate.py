@@ -1,4 +1,4 @@
-"""Fail-closed tests for the Nuclei findings gate (AUD-381)."""
+"""Fail-closed tests for the Nuclei findings gate."""
 
 from __future__ import annotations
 

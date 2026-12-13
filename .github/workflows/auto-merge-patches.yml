@@ -11,7 +11,7 @@ concurrency:
 jobs:
   auto-merge:
     name: Auto Merge Dependabot Patches
-    # AUD-244: github.actor can be changed by later events on the PR, so gate
+    # github.actor can be changed by later events on the PR, so gate
     # on the immutable PR author id of the dependabot[bot] account instead.
     if: github.event.pull_request.user.id == 49699333
     runs-on: ubuntu-24.04
@@ -33,10 +33,10 @@ jobs:
               && versions[2] === versions[5]
               && BigInt(versions[6]) > BigInt(versions[3]);
             if (isPatch) {
-              // RZ-22-01: Use enableAutoMerge instead of direct merge.
+              // Use enableAutoMerge instead of direct merge.
               // enableAutoMerge gates on branch protection required status checks,
               // preventing merge before CI (tests, security audit, lint) passes.
-              // The previous github.rest.pulls.merge() bypassed all checks.
+              // A direct github.rest.pulls.merge() would bypass all checks.
               console.log("Enabling auto-merge for Dependabot patch PR #" + pr.number);
               await github.graphql(`
                 mutation($pullRequestId: ID!) {

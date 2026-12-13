@@ -87,6 +87,11 @@ class NotifyBody(SecureBaseModel):
         return value
 
 
+# push_subscriptions.p256dh and .auth are varchar(200); a longer key would fail at
+# INSERT. Real keys are 87 and 22 characters.
+_MAX_PUSH_KEY_LENGTH = 200
+
+
 class PushSubscriptionKeys(SecureBaseModel):
     p256dh: str = Field(..., description="Base64-encoded public key")
     auth: str = Field(..., description="Authentication secret")
@@ -97,7 +102,7 @@ class PushSubscriptionKeys(SecureBaseModel):
         if value is None:
             return ""
         text = str(value).strip()
-        if len(text) > 512:
+        if len(text) > _MAX_PUSH_KEY_LENGTH:
             raise ValueError("Push subscription key exceeds maximum length")
         return text
 

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { NewsCardActions } from "./NewsCardActions"
 
-// Wave 197 SW1 — NewsCardActions Storybook fixture (CONTEXT-tier, cheap/ambient).
+// NewsCardActions Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // Admin overflow menu (edit / delete) for a news card. The trigger is absolutely
 // positioned (top-right), so the decorator supplies a sized `relative` card host.

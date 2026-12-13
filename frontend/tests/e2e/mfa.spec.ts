@@ -119,9 +119,14 @@ test.describe("Multi-factor authentication flows", () => {
 
     await fillOtp(page, "000000")
 
-    const errorMsg = page.getByText(/Неверный код|Invalid verification code/i).first()
+    // The mocked API's English detail is replaced by the interface's own wording.
+    const errorMsg = page
+      .getByText(
+        /Не удалось подтвердить запрос безопасности. Попробуйте снова.|Couldn't verify the security challenge. Try again./
+      )
+      .first()
     await expect(errorMsg).toBeVisible()
-    await expect(errorMsg).toHaveText(/Неверный код|Invalid verification code/i)
+    await expect(page.getByText(/Invalid verification code/i)).toHaveCount(0)
 
     // Typing a new code clears the error (1ae7e15c7), so the complete retry
     // code submits itself like the first attempt; no button press is needed.

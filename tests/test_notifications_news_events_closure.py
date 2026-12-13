@@ -208,7 +208,7 @@ async def test_unnotified_user_ids_skips_dedupe_when_no_work_is_needed() -> None
 
 @pytest.mark.asyncio
 async def test_event_notification_times_use_campus_timezone(monkeypatch) -> None:
-    """AUD-199: event notifications show start times in the campus zone, not the host's."""
+    """Event notifications show start times in the campus zone, not the host's."""
     from app.core.config import settings as app_settings
 
     # +14:00 is unlikely to match the host zone, so a host-local conversion fails.

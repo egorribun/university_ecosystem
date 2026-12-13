@@ -10,6 +10,7 @@ type MockUser = {
     dnd_enabled: boolean
     dnd_start: string | null
     dnd_end: string | null
+    timezone?: string | null
   } | null
 }
 
@@ -19,6 +20,8 @@ const mocks = vi.hoisted(() => {
     user: null as MockUser | null,
     setUser: vi.fn(),
     put: vi.fn(),
+    zone: null as string | null,
+    logWarning: vi.fn(),
     t,
     useTranslation: vi.fn((_namespaces: unknown) => ({ t })),
   }
@@ -29,6 +32,8 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: mocks.user, setUser: mocks.setUser }),
 }))
 vi.mock("@/api/client", () => ({ default: { put: mocks.put } }))
+vi.mock("@/utils/browserTimeZone", () => ({ getBrowserTimeZone: () => mocks.zone }))
+vi.mock("@/app/logger", () => ({ logWarning: mocks.logWarning }))
 
 const changeEvent = (value: string) => ({ target: { value } }) as ChangeEvent<HTMLInputElement>
 const blurEvent = (value: string) => ({ currentTarget: { value } }) as FocusEvent<HTMLInputElement>
@@ -41,6 +46,8 @@ describe("useDndSettings", () => {
     }
     mocks.put.mockReset()
     mocks.setUser.mockReset()
+    mocks.logWarning.mockReset()
+    mocks.zone = null
     mocks.useTranslation.mockClear()
   })
 
@@ -670,6 +677,111 @@ describe("useDndSettings", () => {
       await vi.waitFor(() =>
         expect(setSnackbar).toHaveBeenCalledWith({ text: "End is invalid", severity: "error" })
       )
+    })
+  })
+  describe("reporting the browser time zone", () => {
+    const quietHoursUser = (timezone: string | null | undefined): MockUser => ({
+      id: "user-1",
+      preferences: { dnd_enabled: true, dnd_start: "22:00:00", dnd_end: "07:00:00", timezone },
+    })
+
+    it("reports the zone when quiet hours are on and the stored zone differs", async () => {
+      mocks.zone = "Europe/Moscow"
+      mocks.user = quietHoursUser(null)
+      const updated = quietHoursUser("Europe/Moscow")
+      mocks.put.mockResolvedValue({ data: updated })
+
+      renderHook(() => useDndSettings(vi.fn()))
+
+      await vi.waitFor(() => expect(mocks.setUser).toHaveBeenCalledWith(updated))
+      expect(mocks.put).toHaveBeenCalledOnce()
+      expect(mocks.put).toHaveBeenCalledWith("/users/me", {
+        preferences: { timezone: "Europe/Moscow" },
+      })
+    })
+
+    it("replaces a zone the browser has since left", async () => {
+      mocks.zone = "Asia/Yekaterinburg"
+      mocks.user = quietHoursUser("Europe/Moscow")
+      mocks.put.mockResolvedValue({ data: quietHoursUser("Asia/Yekaterinburg") })
+
+      renderHook(() => useDndSettings(vi.fn()))
+
+      await vi.waitFor(() =>
+        expect(mocks.put).toHaveBeenCalledWith("/users/me", {
+          preferences: { timezone: "Asia/Yekaterinburg" },
+        })
+      )
+    })
+
+    it.each([
+      ["the stored zone already matches", "Europe/Moscow", quietHoursUser("Europe/Moscow")],
+      ["the browser reports no zone", null, quietHoursUser(null)],
+      [
+        "quiet hours are off",
+        "Europe/Moscow",
+        { id: "user-1", preferences: { dnd_enabled: false, dnd_start: null, dnd_end: null } },
+      ],
+      ["nobody is signed in", "Europe/Moscow", null],
+    ])("sends nothing when %s", async (_label, zone, user) => {
+      mocks.zone = zone
+      mocks.user = user
+
+      renderHook(() => useDndSettings(vi.fn()))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(mocks.put).not.toHaveBeenCalled()
+    })
+
+    it("reports a zone once per account, even when the request fails", async () => {
+      mocks.zone = "Europe/Moscow"
+      mocks.user = quietHoursUser(null)
+      mocks.put.mockRejectedValue(new Error("unknown zone"))
+
+      const { rerender } = renderHook(() => useDndSettings(vi.fn()))
+      await vi.waitFor(() =>
+        expect(mocks.logWarning).toHaveBeenCalledWith(
+          "Failed to report the browser time zone",
+          expect.any(Error)
+        )
+      )
+      // A new setter re-runs the effect for the same account and zone.
+      mocks.setUser = vi.fn()
+      rerender()
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(mocks.put).toHaveBeenCalledOnce()
+    })
+
+    it("does not apply a response that belongs to another account or an ended view", async () => {
+      mocks.zone = "Europe/Moscow"
+      mocks.user = quietHoursUser(null)
+      mocks.put.mockResolvedValueOnce({
+        data: { ...quietHoursUser("Europe/Moscow"), id: "user-2" },
+      })
+      renderHook(() => useDndSettings(vi.fn()))
+      await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledOnce())
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(mocks.setUser).not.toHaveBeenCalled()
+
+      mocks.zone = "Asia/Tokyo"
+      let resolvePut!: (value: unknown) => void
+      mocks.put.mockReturnValueOnce(new Promise((resolve) => (resolvePut = resolve)))
+      const { unmount } = renderHook(() => useDndSettings(vi.fn()))
+      await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2))
+      unmount()
+      await act(async () => {
+        resolvePut({ data: quietHoursUser("Asia/Tokyo") })
+        await Promise.resolve()
+      })
+
+      expect(mocks.setUser).not.toHaveBeenCalled()
     })
   })
 })

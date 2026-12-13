@@ -68,7 +68,7 @@ whose parent is 202610120002.
 
 The newest irreversible revision is 202610250001, whose parent is 202610200001.
 The existing migration_downgrade_policy.py planner selects 202610250001 as the
-safe target. The only revision above that target is 202610310001, the AUD-447
+safe target. The only revision above that target is 202610310001, the
 auth-token scrub, whose downgrade is an explicit no-op; the safe-range downgrade
 is therefore a no-op; the separate boundary probe must reject crossing to
 202610200001 with the
@@ -77,7 +77,7 @@ idempotency history and permit duplicate messages". The reusable backend gate
 checks that the applied revision is unchanged after the refusal, before upgrading
 to head again. A verified refusal is not a successful rollback across the boundary.
 
-The chat-receipt boundary is a new design constraint for AUD-262, not an
+The chat-receipt boundary is a new design constraint for chat send receipts, not an
 extension of the eight historical owner-approved dispositions below. The original
 owner decision does not make later data-loss barriers reversible.
 
@@ -93,14 +93,14 @@ audit ledger.
 
 | Finding | Revision or operation | Behavior outside the supported rollback contract |
 | --- | --- | --- |
-| AUD-268 | 202607020001 | Downgrade drops monthly and default partitions, including their rows. |
-| AUD-273 | 202607230001 | Downgrade disables RLS on messages even when the older message RLS migration remains applied. |
-| AUD-276 | 202503150001 | Downgrade writes decryption results into plaintext columns; an invalid token can become NULL before ciphertext columns are removed. |
-| AUD-324 | 202607280001 | Downgrade still drops grades and vector_chunks; preserving the parent-owned tenants table does not make those drops data-preserving. |
-| AUD-325 | 202605070001 | Downgrade deletes failed_login_attempts rows whose user_id is NULL before restoring NOT NULL. |
-| AUD-326 | Downgrade to base | Irreversible MFA, DND and quarantine revisions intentionally prevent crossing their boundaries; reaching base is not a supported recovery path. |
-| AUD-349 | 148642dd1207 | Historical downgrade drops existing messages, events, chats and profile columns without retaining their data. |
-| AUD-435 | Relative downgrade at 7ad848733a4b | The two-parent merge makes an unqualified -1 walk ambiguous; no repair of historical relative-target resolution is claimed. |
+| partition-drop | 202607020001 | Downgrade drops monthly and default partitions, including their rows. |
+| message-rls-disable | 202607230001 | Downgrade disables RLS on messages even when the older message RLS migration remains applied. |
+| token-decrypt-null | 202503150001 | Downgrade writes decryption results into plaintext columns; an invalid token can become NULL before ciphertext columns are removed. |
+| grades-vector-drop | 202607280001 | Downgrade still drops grades and vector_chunks; preserving the parent-owned tenants table does not make those drops data-preserving. |
+| failed-login-delete | 202605070001 | Downgrade deletes failed_login_attempts rows whose user_id is NULL before restoring NOT NULL. |
+| downgrade-to-base | Downgrade to base | Irreversible MFA, DND and quarantine revisions intentionally prevent crossing their boundaries; reaching base is not a supported recovery path. |
+| revision-148-data-drop | 148642dd1207 | Historical downgrade drops existing messages, events, chats and profile columns without retaining their data. |
+| relative-merge-walk | Relative downgrade at 7ad848733a4b | The two-parent merge makes an unqualified -1 walk ambiguous; no repair of historical relative-target resolution is claimed. |
 
 The planner derives its target from the repository head, not from every live
 database starting revision or arbitrary requested target. Migration-local
@@ -110,7 +110,7 @@ call is not made safe by a later barrier. In particular, a database still at
 202607280001 is not safe to downgrade. Choosing an older explicit target or a
 relative target does not authorize an otherwise unsupported operation.
 
-The AUD-230 PostgreSQL regression may exercise 202607280001 to 202607240001
+A PostgreSQL regression may exercise 202607280001 to 202607240001
 on an isolated database created before the boundary, solely to check
 compatibility with the parent-owned tenant schema. It is not evidence for
 production rollback support and does not certify retention of grades or
@@ -383,9 +383,9 @@ configuration. It does not connect to PostgreSQL or certify a catalog.
 For current source inventory, use `scripts/quality/audit_model_defaults.py`
 and the existing inventory and Alembic schema-drift gates. Source inventory is
 **not deployed-catalog proof**. Current-baseline PostgreSQL catalog evidence
-remains required and unmet by this retirement; BE-02 remains **OPEN**. The
-historical phase-based integration tests are retired with their deleted
-migration validators. A current-baseline catalog verifier and its PostgreSQL
+remains required and unmet by this retirement; the dual-default finding remains
+**OPEN**. The historical phase-based integration tests are retired with their
+deleted migration validators. A current-baseline catalog verifier and its PostgreSQL
 integration evidence are still required; retained generic read-only helper
 contracts are not a substitute.
 There is no pre-squash database upgrade path; follow ADR-051 rather than
@@ -512,6 +512,64 @@ no PostgreSQL schema-equivalence, migration, scanner, coverage or release
 success follows from this approval. Historical phase snapshots remain dated
 evidence, not a requirement to restore the retired migration chain.
 
+## 2026-12-13: text bounds and CHECK constraints
+
+The models declared 54 `String(n)` columns that the baseline created as
+unbounded `character varying`, and four CHECK constraints
+(`ck_attachment_url_scheme`, `ck_schedule_weekday_valid`,
+`ck_schedule_parity_valid`, `ck_stored_events_status_valid`) that no revision
+created. The baseline also carried `ck_invite_codes_role_valid`, which the model
+lacked. `alembic check` reported none of this: Alembic compares a column length
+only when both sides declare one, and it does not compare CHECK constraints.
+
+Revision `202612130001` and the models now agree:
+
+- A bound is a named `length(<column>) <= <limit>` CHECK
+  (`ck_<table>_<column>_max_length`) on an unbounded `String()` column. The
+  migration linter rejects `varchar(n)` DDL, a type change needs an
+  `ACCESS EXCLUSIVE` rewrite, and PostgreSQL does not let `ALTER COLUMN TYPE`
+  touch the four `events` columns that the generated `events.search_vector`
+  reads. `app/models/constraints.py` builds the constraint for the models; the
+  revision repeats the literal limits and a test compares the two.
+- 51 columns get a bound at least as large as every request schema and
+  server-side writer allows. `notifications.title` and `title_en` get 1024
+  because a generated title is a template prefix plus a source title of up to
+  512 characters. `schedule.weekday`, `schedule.parity` and
+  `invite_codes.role` are bounded by their closed-vocabulary CHECKs.
+- The last ten columns were first left unbounded because no schema limited them;
+  the owner then approved bounding them as a one-time v1 input-bound exception
+  (2026-12-13, recorded in `docs/api_versioning.md`):
+  - `attachments.filename` is 255 characters, the file-name limit of NTFS, ext4
+    and APFS, so no browser file input can send a longer name. The chat send
+    route answers 422 for a longer one before any storage or scan work.
+  - The nine `spotify_integrations` columns hold text the Spotify Web API returns
+    and cannot be rejected as client input, so `app/api/spotify.py` fits each
+    value to its bound: display text is cut, identifiers and URLs are kept whole
+    or dropped, an artist list keeps whole names, and a token response with an
+    oversized scope is refused. Bounds: user ID 128, track ID 64 (22-character
+    base-62 in practice), scope 1024 (all 24 documented scopes are 490
+    characters), display name 256, track, artist list and album names 512, URLs
+    2048.
+- The revision adds each CHECK `NOT VALID` and validates it. A preflight first
+  raises, without changing anything, when a bounded column is not
+  `character varying`, a value exceeds its bound or a row violates a domain CHECK,
+  and it names each offender. Nothing is truncated.
+- The revision is reversible: its downgrade drops only the 55 constraints and
+  cannot fail on data. The planner's safe target stays the baseline, and the
+  boundary above does not move. After a downgrade, rows that violate a bound can
+  be written, and a later upgrade refuses them until they are corrected.
+
+`tests/integration/test_schema_agreement_postgres.py` builds one database from the
+models and one with `alembic upgrade head`, then compares character column types
+and CHECK constraints in both catalogs. The only differences it allows are the
+`IS NOT NULL` checks that exist solely in the migrations. The same comparison
+reports exactly the 54 lengths and five CHECKs on the previous head. The revision
+was amended before any deployment to cover the ten columns above, so it is still
+one revision.
+`alembic check` stays lenient because the baseline proof runs it against the
+baseline schema with the historical models, which differ in those lengths by
+construction.
+
 ## Related Decisions
 
 - [ADR-003: Background Jobs](ADR-003-background-jobs.md)
@@ -526,4 +584,4 @@ evidence, not a requirement to restore the retired migration chain.
 - [`quality/model-default-policy.json`](../../quality/model-default-policy.json)
 - [`scripts/quality/audit_model_defaults.py`](../../scripts/quality/audit_model_defaults.py)
 - [`tests/test_model_default_policy.py`](../../tests/test_model_default_policy.py)
-- [BE-02 in the findings ledger](../audits/INDEX.md#findings-ledger) (historical classification; not release evidence).
+- [Findings ledger](../audits/INDEX.md#findings-ledger) (historical classification; not release evidence).

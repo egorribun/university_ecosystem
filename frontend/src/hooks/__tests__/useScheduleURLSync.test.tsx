@@ -59,7 +59,7 @@ describe("useScheduleURLSync", () => {
   })
 
   it("does NOT write to URL on mount (URL is authoritative at mount time)", () => {
-    // W179 SW10 — store→URL effect skips its first run so that a stale
+    // Store→URL effect skips its first run so that a stale
     // weekOffset=0 does not clear a valid ?w=N URL param before the
     // URL→store effect has a chance to push the parsed value into the store.
     vi.mocked(useURLState).mockReturnValue({
@@ -107,7 +107,7 @@ describe("useScheduleURLSync", () => {
       rerender()
     })
 
-    // W147 SW5 — setParam now takes `number` for `w` after schedule schema
+    // SetParam now takes `number` for `w` after schedule schema
     // changed to `v.union([v.number(), v.pipe(v.string(), v.transform(...))])`
     expect(mockSetParam).toHaveBeenCalledWith("w", 3)
   })

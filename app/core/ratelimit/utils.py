@@ -291,5 +291,5 @@ def extract_user_id_for_ratelimit(request: Request) -> str | None:
         if not payload or not _is_access_token_payload(payload):
             return None
         return _canonical_user_subject(payload.get("sub"))
-    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — token decode failure returns None (anonymous) (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — token decode failure returns None (anonymous)
         return None

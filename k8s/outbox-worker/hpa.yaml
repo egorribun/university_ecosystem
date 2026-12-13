@@ -1,4 +1,4 @@
-# MOD-05 (audit 2026-03-14): Horizontal Pod Autoscaler for the outbox-worker.
+# Horizontal Pod Autoscaler for the outbox-worker.
 #
 # KEDA ADOPTION NOTICE (Vector 17 FinOps):
 # When KEDA is enabled in the cluster, the ScaledObject defined in

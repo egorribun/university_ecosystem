@@ -2,11 +2,11 @@ import type { Page, Route } from "@playwright/test"
 import { expect, test } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
-// R41 (ТЗ §9, negative scope): the Activity page must not offer learning goals
+// (ТЗ, negative scope): the Activity page must not offer learning goals
 // or attendance targets. Registration statistics are in scope; goal and target
 // controls are not. The stats summary is mocked with a populated payload so the
 // negative checks run against the real populated page, not an error state.
-// R40 checks the same mocked summary through the real chart transformations.
+// Checks the same mocked summary through the real chart transformations.
 // This is frontend fixture evidence, not proof of populated live backend data.
 
 const LANGUAGE_STORAGE_KEY = "ue:language"

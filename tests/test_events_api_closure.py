@@ -97,11 +97,12 @@ def _result(*, rows: list[object] | None = None, scalar: object = 0) -> MagicMoc
 
 def test_id_and_cache_helpers_cover_boundaries() -> None:
     request = SimpleNamespace(query_params={})
-    api._validate_id_type(-(2**63), request)
-    api._validate_id_type(2**63 - 1, request)
-    with pytest.raises(HTTPException) as exc:
-        api._validate_id_type(2**63, request)
-    assert exc.value.status_code == 422
+    event_id = uuid.uuid4()
+    assert api._validate_id_type(event_id, request) == event_id
+    for integer_id in (1, -(2**63), 2**63):
+        with pytest.raises(HTTPException) as exc:
+            api._validate_id_type(integer_id, request)
+        assert exc.value.status_code == 422
 
 
 def test_event_attachment_storage_key_rejects_unrecognized_nested_layout() -> None:
@@ -398,7 +399,7 @@ async def test_get_event_files_and_upload_image_paths() -> None:
     user = _user()
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
-    db.get.return_value = SimpleNamespace(id=event_id)
+    db.get.return_value = SimpleNamespace(id=event_id, is_active=True)
     with patch.object(api, "resolve_locale", return_value="en"):
         assert (
             await call_injected(
@@ -632,7 +633,7 @@ async def test_update_event_success_permissions_and_errors() -> None:
             )
     assert exc.value.status_code == 400
 
-    db.get.return_value = existing
+    db = AsyncMock()
     service.update_event = AsyncMock(return_value=updated)
     with patch.object(api, "resolve_locale", return_value="en"):
         with pytest.raises(HTTPException) as exc:
@@ -645,7 +646,9 @@ async def test_update_event_success_permissions_and_errors() -> None:
                 checker=checker,
                 provides={"AsyncDatabaseSession": db, "EventService": service},
             )
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
+    db.get.assert_not_awaited()
+    service.update_event.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -955,7 +958,7 @@ async def test_semantic_search_etag_is_locale_specific_and_reuses_same_locale() 
 
 @pytest.mark.asyncio
 async def test_update_event_rejects_image_not_uploaded_for_this_event() -> None:
-    """AUD-180: an event may attach only an image uploaded for that event."""
+    """An event may attach only an image uploaded for that event."""
     event_id = uuid.uuid4()
     user = _user(role="teacher")
     existing = _event()
@@ -992,7 +995,7 @@ async def test_update_event_rejects_image_not_uploaded_for_this_event() -> None:
 async def test_update_event_accepts_image_uploaded_for_this_event(
     tmp_path, monkeypatch
 ) -> None:
-    """AUD-180 neighbour: the event-bound upload key is still accepted."""
+    """Neighbour: the event-bound upload key is still accepted."""
     from app.services import content_media
     from app.services.storage import StaticFSStorage
 
@@ -1036,7 +1039,7 @@ async def test_update_event_accepts_image_uploaded_for_this_event(
 
 @pytest.mark.asyncio
 async def test_create_event_rejects_image_before_the_event_exists() -> None:
-    """AUD-180: images attach after creation, through the upload bound to the event."""
+    """Images attach after creation, through the upload bound to the event."""
     user = _user(role="teacher")
     data = _event_create().model_copy(
         update={"image_url": "/static/news_images/shared.png"}

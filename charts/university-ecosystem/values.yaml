@@ -121,13 +121,13 @@ internalGrpcMTLS:
     privateKeyKey: "tls.key" # pragma: allowlist secret
     clientCAKey: "ca.crt"
 
-# SPIFFE mTLS for token-bearing backend HTTP hops (AUD-373). When enabled, the
+# SPIFFE mTLS for token-bearing backend HTTP hops. When enabled, the
 # backend Gunicorn listener uses SDK-issued identities and rotating trust
 # bundles from the SPIRE Workload API and requires a verified client certificate.
 # Every backend client verifies backendSpiffeID; the backend authorizes exact
 # client IDs at the TLS/HTTP boundary. Probes use the backend's issued identity.
 # Off until ADR-052 issuance/rotation proof and complete-chain checks pass.
-# global.environment=production requires enabled=true (AUD-373 owner decision);
+# global.environment=production requires enabled=true;
 # staging remains opt-in. Public /static and /.well-known route through the gateway.
 internalHttpMTLS:
   enabled: false
@@ -185,7 +185,7 @@ backend:
     repository: university-backend
     pullPolicy: Always
     digest: ""  # sha256:... takes precedence over tag for immutable deployment
-    tag: ""  # RZ-33-26: empty = Chart.AppVersion; "latest" rejected by Kyverno
+    tag: ""  # empty = Chart.AppVersion; "latest" rejected by Kyverno
   service:
     type: ClusterIP
     port: 8000
@@ -206,7 +206,7 @@ backend:
   # from connections.existingSecret and reserved by the Deployment template.
   env: {}
   config:
-    # Gateway peer CIDRs whose X-Forwarded-For the API may trust (AUD-164). The
+    # Gateway peer CIDRs whose X-Forwarded-For the API may trust. The
     # empty default trusts no peer and is valid only in development; staging and
     # production validation requires explicit non-loopback CIDRs.
     trustedProxies: []
@@ -276,7 +276,7 @@ frontend:
     repository: university-frontend
     pullPolicy: Always
     digest: ""
-    tag: ""  # RZ-33-26: empty = Chart.AppVersion; "latest" rejected by Kyverno
+    tag: ""  # empty = Chart.AppVersion; "latest" rejected by Kyverno
   service:
     type: ClusterIP
     port: 3000
@@ -304,7 +304,7 @@ gateway:
     repository: university-gateway
     pullPolicy: Always
     digest: ""
-    tag: ""  # RZ-33-26: empty = Chart.AppVersion; "latest" rejected by Kyverno
+    tag: ""  # empty = Chart.AppVersion; "latest" rejected by Kyverno
   service:
     type: ClusterIP
     port: 8080
@@ -351,7 +351,7 @@ wsHub:
   service:
     type: ClusterIP
     port: 8081
-  # Scrape-only Prometheus listener (AUD-438). It is separate from the public
+  # Scrape-only Prometheus listener. It is separate from the public
   # WebSocket port, so /metrics is never served by the client route table. The
   # pod listens on this port and the NetworkPolicy admits it only from the
   # monitoring namespace. Keep it distinct from service.port.
@@ -388,7 +388,7 @@ wsHub:
     # It must cover backend.config.accessTokenExpireMinutes (3600 s by default), or
     # a revoked token could stay usable on that replica.
     revocationReplayWindowSeconds: 3600
-    # Durable contract for both cache-invalidation consumers (AUD-478). ws-hub
+    # Durable contract for both cache-invalidation consumers. ws-hub
     # validates these values and fails closed on any other setting. The code
     # defaults in services/ws-hub/pkg/config are the same numbers.
     natsConsumer:
@@ -411,7 +411,7 @@ fileProcessor:
     repository: university-file-processor
     pullPolicy: Always
     digest: ""
-    tag: ""  # RZ-33-26: empty = Chart.AppVersion; "latest" rejected by Kyverno
+    tag: ""  # empty = Chart.AppVersion; "latest" rejected by Kyverno
   service:
     type: ClusterIP
     port: 50051
@@ -465,7 +465,7 @@ outboxWorker:
   # connection variables are sourced from connections.existingSecret.
   env: {}
 
-# Ingress (MOD-30-04: fully parameterized)
+# Ingress
 ingress:
   enabled: false
   className: nginx
@@ -552,11 +552,11 @@ gatewayApi:
     podSelector: {}
 
 # Network Policy ingress-controller selector.
-# DEBT-07 (RZ-W13): parametrized so the chart works with any ingress controller
+# DEBT-07: parametrized so the chart works with any ingress controller
 # (nginx, Traefik, AWS ALB, Istio). Override with --set for non-nginx clusters:
 #   --set networkPolicy.ingressController.namespaceSelector.kubernetes\.io/metadata\.name=traefik
 # OpenTelemetry sampling configuration.
-# PERF-03 (RZ-W13): Without explicit sampler config the SDK defaults to
+# Without explicit sampler config the SDK defaults to
 # parentbased_always_on (100% sampling). At production load (1000+ req/s)
 # this saturates the OTLP Collector and adds measurable CPU overhead.
 # Use parentbased_traceidratio + 0.1 for 10% head-based sampling in production.
@@ -581,7 +581,7 @@ networkPolicy:
   # service, which must use port 9000) or a non-default JWKS issuer. The chart
   # fails to render when such an endpoint lacks CIDRs. Its other dependencies
   # (Temporal, NATS, revocation Redis, backend JWKS, OTLP, in-cluster MinIO) are
-  # pod selectors and need no TCP 443 (AUD-189). Owner-verified CIDRs only; each
+  # pod selectors and need no TCP 443. Owner-verified CIDRs only; each
   # prefix must be /8 to /32 (IPv4) or /16 to /128 (IPv6).
   fileProcessorHTTPSEgress:
     egressCIDRs: []
@@ -609,14 +609,14 @@ networkPolicy:
     exceptIPv6CIDRs:
       - fc00::/7
       - fe80::/10
-  # AUD-189: Elasticsearch pods that outbox-worker may reach on the URL's port,
+  # Elasticsearch pods that outbox-worker may reach on the URL's port,
   # only when backend.config.elasticsearchURL is in-cluster (a single-label host or
   # a host in the release namespace). Empty selectors fail the render. The
   # Elasticsearch release must admit this workload in its own policy.
   elasticsearch:
     namespaceSelector: {}
     podSelector: {}
-  # AUD-438: only these Prometheus pods may scrape the ws-hub metrics listener.
+  # only these Prometheus pods may scrape the ws-hub metrics listener.
   # Other pods in the monitoring namespace are denied. Override both selectors
   # when the cluster's Prometheus pods use different labels.
   prometheus:

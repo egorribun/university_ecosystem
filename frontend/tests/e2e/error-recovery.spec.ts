@@ -1,5 +1,5 @@
 /**
- * Wave 11 — E2E: Error recovery & offline resilience.
+ * E2E: Error recovery & offline resilience.
  *
  * WHY: Network failure is the most common real-world error scenario. These
  * tests verify the app degrades gracefully (no white screen, no frozen UI)
@@ -10,7 +10,7 @@ import { test, expect, type Route } from "./test"
 import type { Request } from "@playwright/test"
 import { MOCK_NEWS_ID, useMockApi } from "./utils/mockApi"
 
-test.describe("Error Recovery — Wave 11", () => {
+test.describe("Error Recovery — ", () => {
   test("app remains visible when going offline", async ({ page, context }) => {
     await page.goto("/")
     await page.waitForLoadState("domcontentloaded")

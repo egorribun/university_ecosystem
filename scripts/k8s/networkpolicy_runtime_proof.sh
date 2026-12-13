@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AUD-169, AUD-188, AUD-189 and AUD-438 runtime NetworkPolicy proof.
+# Runtime NetworkPolicy proof on a disposable kind cluster.
 #
 # Creates a uniquely named disposable kind cluster with the default CNI disabled
 # and Calico (a pinned, sha256-verified manifest) enforcing NetworkPolicy, then runs
@@ -19,7 +19,7 @@ readonly SCRIPT_DIR
 ROOT_DIR="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 readonly ROOT_DIR
 
-# Pinned tools, same versions and checksum policy as scripts/kind/aud373_internal_mtls_proof.sh.
+# Pinned tools, same versions and checksum policy as scripts/kind/internal_mtls_proof.sh.
 readonly KIND_VERSION="v0.31.0"
 readonly KIND_URL="https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
 readonly KUBECTL_VERSION="v1.36.4"
@@ -42,7 +42,7 @@ readonly RUN_SUFFIX
 readonly CLUSTER_NAME="ue-netpol-${RUN_SUFFIX}"
 WORK_DIR="$(mktemp -d)"
 readonly WORK_DIR
-readonly DIAG_DIR="${UE_NETPOL_DIAG_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/aud169-188-189-netpol}"
+readonly DIAG_DIR="${UE_NETPOL_DIAG_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/networkpolicy-runtime-diagnostics}"
 export KUBECONFIG="${WORK_DIR}/kubeconfig"
 export PATH="${WORK_DIR}/bin:${PATH}"
 CLUSTER_CREATED=0

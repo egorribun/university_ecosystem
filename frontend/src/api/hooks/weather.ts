@@ -2,13 +2,13 @@
  * @fileoverview SSR-safe queryOptions factory for the dashboard
  * `useWeather` hook.
  *
- * Wave 130 SW3 — extracted from `useWeather()` (frontend/src/hooks/
+ * Extracted from `useWeather()` (frontend/src/hooks/
  * useWeather.ts) so the cache participates in the per-request
  * QueryClient + the hook gains React Query DevTools visibility.
  *
  * NOT used by `useMapWeather` (frontend/src/hooks/useMapWeather.ts)
  * which has its own state machine + Open-Meteo enrichment per
- * Wave 106 design (see CLAUDE.md gotcha "Map weather: useMapWeather()
+ * Design (see CLAUDE.md gotcha "Map weather: useMapWeather()
  * hook (NOT useWeather - that's dashboard)").
  *
  * `placeholderData` reads sessionStorage so the widget paints with

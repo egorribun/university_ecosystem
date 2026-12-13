@@ -288,3 +288,20 @@ async def test_time_travel_prefers_target_timestamp_and_reports_invalid_chain():
     assert (
         secure_audit.reconstruct_state.await_args.kwargs["target_timestamp"] == target
     )
+
+
+def test_audit_filter_values_are_published_as_openapi_enums():
+    from fastapi import FastAPI
+
+    from app.api.admin import audit
+
+    app = FastAPI()
+    app.include_router(audit.router)
+
+    parameters = {
+        parameter["name"]: parameter["schema"]
+        for parameter in app.openapi()["paths"]["/audit"]["get"]["parameters"]
+    }
+
+    assert parameters["resource_type"]["enum"] == sorted(audit._ALLOWED_RESOURCE_TYPES)
+    assert parameters["action"]["enum"] == sorted(audit._ALLOWED_ACTIONS)

@@ -139,7 +139,7 @@ non-empty colon-delimited fields. The final field is the floor of the authoritat
 as ASCII decimal, with no sign, whitespace, leading zeros, fraction, or exponent.
 It is never derived from a sliding session-cache TTL.
 
-> **Cross-service invariant (RZ-W14-01, audit 2026-03-23 Wave 14):**
+> **Cross-service invariant:**
 > The `ott:ws:` prefix and this three-field value format are shared between
 > Python (issuer) and both WS auth consumers (Python WS handler + Go ws-hub).
 > Both consumers perform GETDEL — the first consumer wins; concurrent duplicates
@@ -370,7 +370,7 @@ here before adding it; the generic namespace does not waive that rule.
 
 | Date | Author | Change |
 |------|--------|--------|
-| 2026-03-23 | Wave 14 audit | Initial document created (MOD-W14-04) |
-| 2026-03-23 | Wave 15 audit | Added Idempotency and Presence key contracts (TD-W15-05) |
+| 2026-03-23 | Initial audit | Initial document created |
+| 2026-03-23 | Follow-up audit | Added Idempotency and Presence key contracts |
 | 2026-09-29 | Documentation audit | Aligned the Idempotency, Presence, ETag and MFA fingerprint entries with the implementation |
 | 2026-10-10 | Source alignment review | Preserved ADR-007 registration and TTL rules; registered source-verified key families and marked current no-expiry implementations as policy gaps |

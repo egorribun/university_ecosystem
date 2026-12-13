@@ -13,7 +13,7 @@ It does NOT mutate state; that belongs to ``ChatCommandService``
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, cast  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession
@@ -50,7 +50,7 @@ from app.schemas.chat import (
 def _aggregate_reactions(
     rows: list[MessageReactionDTO], current_user_id: uuid.UUID
 ) -> list[ReactionAggregate]:
-    """Wave 206 — fold raw reaction rows into per-emoji aggregates.
+    """Fold raw reaction rows into per-emoji aggregates.
 
     Preserves first-seen emoji order. ``reacted_by_me`` is set when the requesting
     user reacted with that emoji (server-computed here on the REST path; on the WS
@@ -81,7 +81,7 @@ def _without_deleted_attachments(message: MessageDTO) -> MessageDTO:
 
 
 class ChatQueryService:
-    """Handles read-only operations for chats and messages. (TD-1)"""
+    """Handles read-only operations for chats and messages."""
 
     def __init__(
         self, session: AsyncDatabaseSession, repository: ChatRepository
@@ -139,9 +139,9 @@ class ChatQueryService:
             pre_responses.append(
                 ChatResponse(
                     id=chat.id,
-                    # Wave 209 G1 — group identity (chat is a ChatDTO). Passed
+                    # Group identity (chat is a ChatDTO). Passed
                     # explicitly here; the model_dump spread below auto-carries
-                    # them onward (W203-SW8 5-site rule — do NOT re-pass there).
+                    # them onward.
                     chat_type=chat.chat_type,
                     name=chat.name,
                     created_by=chat.created_by,
@@ -174,18 +174,18 @@ class ChatQueryService:
                     content=l_msg.content,
                     created_at=l_msg.created_at,
                     read_status=l_msg.read_status,
-                    read_at=l_msg.read_at,  # Wave 203 SW8 fix — was dropped (defaulted None)
-                    edited_at=l_msg.edited_at,  # Wave 205 SW4 — W203 SW8 gotcha
-                    deleted_at=l_msg.deleted_at,  # Wave 205 SW4 — W203 SW8 gotcha
-                    forwarded_from_name=l_msg.forwarded_from_name,  # Wave 211 — W203 SW8
+                    read_at=l_msg.read_at,  # Was dropped (defaulted None)
+                    edited_at=l_msg.edited_at,
+                    deleted_at=l_msg.deleted_at,
+                    forwarded_from_name=l_msg.forwarded_from_name,
                     sender=l_msg.sender,
                     attachments=l_msg.attachments,
                     sender_presence=presence_map.get(l_msg.sender_id),
-                    # Wave 206 — chat-list last-message preview is a lightweight
+                    # Chat-list last-message preview is a lightweight
                     # projection (no reaction selectinload); pills render only in the
-                    # message list (W203-SW8 two-site rule — explicit empty here).
+                    # message list (two-site rule — explicit empty here).
                     reactions=[],
-                    # Wave 207 — same lightweight projection: the chat-list quote
+                    # Same lightweight projection: the chat-list quote
                     # preview is omitted (explicit None per the two-site rule).
                     reply_to=None,
                 )
@@ -225,7 +225,17 @@ class ChatQueryService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
-        # Wave 210 G2 — pass chat_type so a group's unread is the per-recipient
+        # Names and avatars live on UserProfile, not on the User rows the
+        # repository loads; one profile query serves both.
+        participant_profiles = await self.repository.get_message_sender_profiles(
+            [p.id for p in chat.participants]
+        )
+        for participant in chat.participants:
+            participant.avatar_url = participant_profiles.get(
+                participant.id, (None, None)
+            )[1]
+
+        # Pass chat_type so a group's unread is the per-recipient
         # ChatReadReceipt high-water-mark (DMs keep the read_status count).
         unread_count = await self.repository.get_unread_count(
             chat_id, user.id, chat.chat_type
@@ -240,8 +250,7 @@ class ChatQueryService:
         participant_status = {
             p.id: presence_map.get(p.id, PresenceStatus()) for p in chat.participants
         }
-
-        # Wave 210 G2 — per-member read map for the FE (group-only; a DM has no
+        # Per-member read map for the FE (group-only; a DM has no
         # receipt rows). The FE folds these + live `read` frames into a "seen by"
         # map. Gated on chat_type so DM detail-fetches skip the extra query.
         receipt_rows = (
@@ -252,11 +261,19 @@ class ChatQueryService:
 
         return ChatResponse(
             id=chat.id,
-            # Wave 209 G1 — group identity (chat is a ChatDTO).
+            # Group identity (chat is a ChatDTO).
             chat_type=chat.chat_type,
             name=chat.name,
             created_by=chat.created_by,
-            participants=cast("list[ChatParticipant]", chat.participants),
+            participants=[
+                ChatParticipant(
+                    id=participant.id,
+                    full_name=participant_profiles.get(participant.id, (None, None))[0],
+                    avatar_url=participant.avatar_url,
+                    is_active=participant.is_active,
+                )
+                for participant in chat.participants
+            ],
             last_message=cast("MessageResponse | None", last_message),
             unread_count=unread_count,
             created_at=chat.created_at,
@@ -312,10 +329,10 @@ class ChatQueryService:
                 content=msg.content,
                 created_at=msg.created_at,
                 read_status=msg.read_status,
-                read_at=msg.read_at,  # Wave 203 SW8 fix — was dropped (defaulted None)
-                edited_at=msg.edited_at,  # Wave 205 SW4 — W203 SW8 gotcha
-                deleted_at=msg.deleted_at,  # Wave 205 SW4 — W203 SW8 gotcha
-                forwarded_from_name=msg.forwarded_from_name,  # Wave 211 — W203 SW8
+                read_at=msg.read_at,  # Was dropped (defaulted None)
+                edited_at=msg.edited_at,
+                deleted_at=msg.deleted_at,
+                forwarded_from_name=msg.forwarded_from_name,
                 sender=MessageSenderInfo(
                     id=msg.sender_id,
                     full_name=sender_profiles.get(msg.sender_id, (None, None))[0],
@@ -323,11 +340,11 @@ class ChatQueryService:
                 ),
                 attachments=cast("list[AttachmentResponse]", msg.attachments),
                 sender_presence=presence_map.get(msg.sender_id),
-                # Wave 206 — aggregate the selectinload'd reaction rows; reacted_by_me
-                # is computed for the requesting user (W203-SW8 two-site rule).
+                # Aggregate the selectinload'd reaction rows; reacted_by_me
+                # is computed for the requesting user (two-site rule).
                 reactions=_aggregate_reactions(msg.reactions, user.id),
-                # Wave 207 — flatten the selectinload'd replied_to into the lean
-                # quote preview (None when not a reply). W203-SW8 two-site rule.
+                # Flatten the selectinload'd replied_to into the lean
+                # quote preview (None when not a reply). two-site rule.
                 reply_to=ReplyPreview.from_message(msg.replied_to),
             )
             for msg in messages
@@ -347,7 +364,7 @@ class ChatQueryService:
         user: User,
         locale: str,
     ) -> list[ReactorOut]:
-        """Wave 207 — list the users who reacted to a message with one emoji.
+        """List the users who reacted to a message with one emoji.
 
         Powers the reactor-list "who reacted" popover (on-demand — reactor
         identities are deliberately NOT bundled into get_messages). Authz mirrors

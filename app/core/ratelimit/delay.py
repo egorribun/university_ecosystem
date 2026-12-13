@@ -23,7 +23,7 @@ class _DelayEntry:
 
 _delay_memory: dict[str, _DelayEntry] = {}
 _delay_memory_lock = asyncio.Lock()
-# MED-W19: Track last cleanup time to enable periodic pruning of _delay_memory.
+# Track last cleanup time to enable periodic pruning of _delay_memory.
 _delay_memory_last_cleanup: float = 0.0
 _DELAY_MEMORY_CLEANUP_INTERVAL: float = 300.0  # 5 minutes
 
@@ -73,7 +73,7 @@ class ProgressiveDelayTracker:
                 pass
 
         async with _delay_memory_lock:
-            # MED-W19: Periodically prune stale entries to prevent unbounded growth.
+            # Periodically prune stale entries to prevent unbounded growth.
             global _delay_memory_last_cleanup
             now_ts = time.time()
             if now_ts - _delay_memory_last_cleanup >= _DELAY_MEMORY_CLEANUP_INTERVAL:

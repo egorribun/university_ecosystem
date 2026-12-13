@@ -315,7 +315,7 @@ func TestOptional_ExtractsClaimsWhenTokenProvided(t *testing.T) {
 }
 
 // TestShouldRefreshProbabilistic_BoundaryAndStatistical exercises the XFetch
-// refresh-probability function (PERF-31-02) directly with synthetic timestamps
+// refresh-probability function directly with synthetic timestamps
 // — much faster + more deterministic than the integration test variant. Runs
 // in microseconds because no real wall-clock waits are involved.
 //

@@ -40,7 +40,7 @@ function renderForm(addComment: (content: string) => void) {
   )
 }
 
-describe("AUD-216 news comment draft lifecycle", () => {
+describe("news comment draft lifecycle", () => {
   it("retains the draft while a post is pending and after the deferred request fails", async () => {
     const user = userEvent.setup()
     const attempt = deferred<void>()

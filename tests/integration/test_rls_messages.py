@@ -1,6 +1,6 @@
 """Integration tests for PostgreSQL Row Level Security on the messages table.
 
-MOD-02 (Wave 11): The ``messages`` table has RLS enabled so that
+The ``messages`` table has RLS enabled so that
 ``current_setting('app.current_user_id', TRUE)`` gates which rows are
 visible.  ``_set_rls_user()`` in ChatRepository issues
 ``SET LOCAL app.current_user_id = :uid`` scoped to the current transaction.
@@ -13,7 +13,7 @@ Run with:
     RUN_INTEGRATION_TESTS=1 DATABASE_URL=postgresql+asyncpg://... \\
         pytest tests/integration/test_rls_messages.py -v -m integration
 
-RZ-W13-03 (audit 2026-03-17): First RLS regression tests — guards against a
+First RLS regression tests — guards against a
 future developer adding a chat endpoint without calling _set_rls_user(),
 which would silently expose all messages to every authenticated user.
 """

@@ -11,16 +11,16 @@ const storageKey = "ue:language"
 // partially-mutated unit (365 days in seconds).
 const COOKIE_MAX_AGE_SECONDS = 31_536_000
 
-// Wave 127 SW3 — cookie-mirror for SSR language parity. Server reads this
-// cookie + exposes via globalThis.__ssrLangGetter__ (W127 SW4); RootShell
-// renders <html lang="en"> server-side from the cookie value (W127 SW5),
+// Cookie-mirror for SSR language parity. Server reads this
+// cookie + exposes via globalThis.__ssrLangGetter__; RootShell
+// renders <html lang="en"> server-side from the cookie value,
 // matching the client's THEME_INIT_SCRIPT pre-paint state.
 //
 // Cookie name `ue:language` matches the localStorage storageKey; per RFC 6265
 // the `:` character is allowed in cookie names without URL-encoding (token
 // grammar excludes only separators like `=`, `;`, ` `). Browsers preserve
 // the colon as-is, so server-side parseCookie reads `ue:language` directly.
-// Cookie attrs identical to W127 SW2 ThemeContext (Path=/, Lax, 1y, Secure
+// Cookie attrs identical to ThemeContext (Path=/, Lax, 1y, Secure
 // on HTTPS).
 const setLangCookie = (lang: SupportedLanguage) => {
   const isSecure = typeof location !== "undefined" && location.protocol === "https:"
@@ -132,7 +132,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     document.documentElement.setAttribute("dir", locale.dir)
     const body = document.body
     if (body) body.setAttribute("dir", locale.dir)
-    // Wave 127 SW3 — cookie-mirror alongside localStorage write
+    // Cookie-mirror alongside localStorage write
     setLangCookie(language)
   }, [instance, language])
 

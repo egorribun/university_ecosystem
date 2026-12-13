@@ -951,7 +951,7 @@ def test_generated_signing_keys_are_masked_before_environment_export() -> None:
         (
             CI,
             name,
-            "Generate CI secret key if not configured (RZ-14-06)",
+            "Generate CI secret key if not configured",
             openssl,
             None,
             conditional,
@@ -1046,7 +1046,7 @@ def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
     )
 
 
-def test_security_audit_protects_aud381_gate_inputs() -> None:
+def test_security_audit_protects_gate_inputs() -> None:
     jobs = _workflow(SECURITY_AUDIT)["jobs"]
     for job_name in ("policy-integrity", "pip-audit"):
         run = _step(

@@ -46,7 +46,7 @@ def extract_request_fingerprint(request: Request) -> str:
     user_agent = headers.get("user-agent", "")[:512]
 
     raw = f"{ip}|{user_agent}"
-    # BE-CORE-004: Use symmetric settings.secret_key rather than settings.SECRET_KEY
+    # Use symmetric settings.secret_key rather than settings.SECRET_KEY
     # (which resolves to the asymmetric RS256 private key PEM in production/staging).
     secret = settings.secret_key
     key = secret.encode() if isinstance(secret, str) else secret

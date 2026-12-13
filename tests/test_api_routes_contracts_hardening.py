@@ -1,4 +1,4 @@
-"""Backend API, Security & Contract hardening TDD tests ([BE-API-017..046], [SEC-005/007/008], [PERF-015], [ARCH-017/018/023])."""
+"""Backend API, Security & Contract hardening TDD tests (,,,)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from starlette.requests import Request
 from starlette.responses import Response
+
+from tests.helpers.schedule_lessons import lesson_starting_in
 
 
 def _make_request(
@@ -39,7 +41,7 @@ def _make_request(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-017] / [ARCH-017] Duplicate POST /api/v1/csp-report registration
+#  / Duplicate POST /api/v1/csp-report registration
 # ---------------------------------------------------------------------------
 
 
@@ -81,7 +83,7 @@ def test_api_017_no_duplicate_csp_report_route() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [ARCH-018] No duplicate ["auth", "auth"] OpenAPI tag on logout
+#  No duplicate ["auth", "auth"] OpenAPI tag on logout
 # ---------------------------------------------------------------------------
 
 
@@ -94,7 +96,7 @@ def test_arch_018_logout_route_has_no_duplicate_auth_tag() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-018] update_event returns localized error instead of raw ValueError
+#  update_event returns localized error instead of raw ValueError
 # ---------------------------------------------------------------------------
 
 
@@ -136,7 +138,7 @@ async def test_api_018_update_event_does_not_leak_raw_value_error(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-019] Admin create_user RFC 7807 password_rejected contract
+#  Admin create_user RFC 7807 password_rejected contract
 # ---------------------------------------------------------------------------
 
 
@@ -173,7 +175,7 @@ async def test_api_019_admin_create_user_preserves_password_rejected_contract(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-020] export_cwv_report verifies OIDC before deployment metadata
+#  export_cwv_report verifies OIDC before deployment metadata
 # ---------------------------------------------------------------------------
 
 
@@ -216,7 +218,7 @@ async def test_api_020_cwv_export_authenticates_before_checking_binding(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-021] Spotify runtime/proxy/misconfig fixes
+#  Spotify runtime/proxy/misconfig fixes
 # ---------------------------------------------------------------------------
 
 
@@ -321,7 +323,7 @@ async def test_api_021_spotify_list_playlists_maps_upstream_403_to_502(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-022] PresencePubSub catches RedisError & closes owned client
+#  PresencePubSub catches RedisError & closes owned client
 # ---------------------------------------------------------------------------
 
 
@@ -347,7 +349,7 @@ async def test_api_022_presence_pubsub_handles_redis_error_and_closes_fallback(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-023] WS auth enforces mvp_tenant_id claim & user.tenant_id
+#  WS auth enforces mvp_tenant_id claim & user.tenant_id
 # ---------------------------------------------------------------------------
 
 
@@ -440,7 +442,7 @@ async def test_api_023_ws_auth_checks_tenant_of_the_repository_user_dto(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-024] DLQ offset pagination & proper 404 key
+#  DLQ offset pagination & proper 404 key
 # ---------------------------------------------------------------------------
 
 
@@ -472,7 +474,7 @@ async def test_api_024_dlq_supports_offset_and_uses_dlq_not_found_key() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-025] Images proxy weak/multi-ETag 304 & unified Vary header
+#  Images proxy weak/multi-ETag 304 & unified Vary header
 # ---------------------------------------------------------------------------
 
 
@@ -516,7 +518,7 @@ async def test_api_025_images_weak_etag_and_unified_vary(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-026] healthz cache TTL computed post-probe
+#  healthz cache TTL computed post-probe
 # ---------------------------------------------------------------------------
 
 
@@ -556,7 +558,7 @@ async def test_api_026_healthz_cache_expires_after_probe_completion(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-027] PushTestRequest lazy defaults + Retry-After on 429s
+#  PushTestRequest lazy defaults + Retry-After on 429s
 # ---------------------------------------------------------------------------
 
 
@@ -642,7 +644,7 @@ async def test_api_027_push_429_includes_retry_after_header(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-028] & [PERF-015] check_schedule_and_generate batch dedupe + lock
+#  & check_schedule_and_generate batch dedupe + lock
 # ---------------------------------------------------------------------------
 
 
@@ -652,15 +654,12 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
 ) -> None:
     from app.api import notifications as notif_api
 
-    now = dt.datetime.now(dt.UTC)
     lessons = [
-        SimpleNamespace(
-            id=uuid.uuid4(),
+        lesson_starting_in(
+            5 + i,
             subject=f"Lesson {i}",
             room="101",
             teacher="Prof",
-            start_time=now + dt.timedelta(minutes=5 + i),
-            end_time=now + dt.timedelta(minutes=50 + i),
             lesson_type="lecture",
         )
         for i in range(4)
@@ -717,7 +716,7 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-029] Non-object JSON CSP report returns 400
+#  Non-object JSON CSP report returns 400
 # ---------------------------------------------------------------------------
 
 
@@ -747,7 +746,7 @@ async def test_api_029_csp_report_non_object_json_returns_204_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-030] Non-forbidden Pydantic v2 schema validation
+#  Non-forbidden Pydantic v2 schema validation
 # ---------------------------------------------------------------------------
 
 
@@ -784,7 +783,7 @@ def test_api_030_schema_validation_hardening() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-033] export_access_audit preserves AUD-365 empty CSV on inverted range
+#  export_access_audit preserves empty CSV on inverted range
 # ---------------------------------------------------------------------------
 
 
@@ -807,7 +806,7 @@ async def test_api_033_export_access_audit_rejects_range_over_31_days() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-034] unified_search rejects unknown type, logs ES errors, localizes
+#  unified_search rejects unknown type, logs ES errors, localizes
 # ---------------------------------------------------------------------------
 
 
@@ -875,7 +874,7 @@ async def test_api_034_unified_search_validation_logging_and_locale(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-035] UserDTO preserves spotify and totp_enrollments
+#  UserDTO preserves spotify and totp_enrollments
 # ---------------------------------------------------------------------------
 
 
@@ -926,7 +925,7 @@ def test_api_035_user_dto_preserves_spotify_and_totp_enrollments() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-036..046] Vary on /schedule/ics, async get_locale, RFC 7807 message,
+#  Vary on /schedule/ics, async get_locale, RFC 7807 message,
 # static WS unknown msg_type, shared DTOModel, GraphQL dead types removed
 # ---------------------------------------------------------------------------
 
@@ -997,7 +996,7 @@ def test_api_046_and_arch_023_shared_dto_model_and_dead_graphql_types() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [SEC-005] GET /api/v1/users checks SpiceDB admin BEFORE querying directory
+#  GET /api/v1/users checks SpiceDB admin BEFORE querying directory
 # ---------------------------------------------------------------------------
 
 
@@ -1049,7 +1048,7 @@ async def test_sec_005_demoted_admin_cannot_enumerate_users_without_query() -> N
 
 
 # ---------------------------------------------------------------------------
-# [SEC-007] complete_totp_enrollment charges attempt budget & persists timecode
+#  complete_totp_enrollment charges attempt budget & persists timecode
 # ---------------------------------------------------------------------------
 
 
@@ -1104,7 +1103,7 @@ async def test_sec_007_complete_totp_enrollment_budget_and_replay_persistence(
 
 
 # ---------------------------------------------------------------------------
-# [SEC-008] collect_mfa_session_revocations invalidates EmailChangeTokens
+#  collect_mfa_session_revocations invalidates EmailChangeTokens
 # ---------------------------------------------------------------------------
 
 
@@ -1132,7 +1131,7 @@ async def test_sec_008_collect_mfa_session_revocations_invalidates_email_change_
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-021] Additional Spotify edge-branch coverage (callback non-JSON,
+#  Additional Spotify edge-branch coverage (callback non-JSON,
 #              list_playlists 401 refresh + 429 + transport 503 + invalid JSON)
 # ---------------------------------------------------------------------------
 
@@ -1257,7 +1256,7 @@ async def test_api_021_spotify_list_playlists_refresh_429_503_and_invalid_json(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-022] PresencePubSub.shutdown closes owned client only
+#  PresencePubSub.shutdown closes owned client only
 # ---------------------------------------------------------------------------
 
 
@@ -1285,7 +1284,7 @@ async def test_api_022_presence_shutdown_closes_only_owned_redis_client() -> Non
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-030] Full schema validator edge branches
+#  Full schema validator edge branches
 # ---------------------------------------------------------------------------
 
 
@@ -1385,7 +1384,7 @@ def test_api_030_schema_validator_edge_branches() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-031] & [BE-API-032] cli/db.py and cli/infra.py hardening
+#  & cli/db.py and cli/infra.py hardening
 # ---------------------------------------------------------------------------
 
 
@@ -1504,7 +1503,7 @@ async def test_api_031_and_032_cli_db_and_infra_hardening(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-037] ConnectionManager bounded room semaphores & lazy locks
+#  ConnectionManager bounded room semaphores & lazy locks
 # ---------------------------------------------------------------------------
 
 
@@ -1532,7 +1531,7 @@ async def test_api_037_connection_manager_bounded_semaphores_and_cleanup(
 
 
 # ---------------------------------------------------------------------------
-# [BE-API-027] Push topic PATCH 429 Retry-After & broadcast VAPID 503
+#  Push topic PATCH 429 Retry-After & broadcast VAPID 503
 # ---------------------------------------------------------------------------
 
 
@@ -1610,8 +1609,8 @@ async def test_api_diff_coverage_edge_paths(
     from app.services.storage import S3Storage
 
     # 1. Schema None / valid branch coverage (news, notifications, stories)
-    nu = NewsUpdate(title=None, content=None, image_url=None)
-    assert nu.title is None and nu.content is None and nu.image_url is None
+    nu = NewsUpdate(title_en=None, content_en=None, image_url=None)
+    assert nu.title_en is None and nu.content_en is None and nu.image_url is None
     nb = NotifyBody(title="Ok", ttl=60, urgency="high", actions=[])
     assert nb.ttl == 60 and nb.urgency == "high" and nb.actions == []
     with pytest.raises(ValidationError):

@@ -1,11 +1,12 @@
-import { useEffect, useId } from "react"
+import { useEffect, useId, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { createPortal } from "react-dom"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
-import { Forward, X } from "lucide-react"
+import { Forward, Search, X } from "lucide-react"
 import SmartImage from "@/components/media/SmartImage"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
+import { TextField } from "@/components/ui/TextField"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { GroupAvatar } from "./GroupAvatar"
 import type { Contact } from "./types"
@@ -22,10 +23,17 @@ interface ForwardModalProps {
   onSelect: (chatId: string) => void
   /** Forward mutation in-flight — disables the destination rows. */
   isForwarding?: boolean
+  /** Why the last forward failed. */
+  error?: string | null
+  /** More of the user's chats can be loaded than the list holds. */
+  hasMoreChats?: boolean
+  isLoadingMoreChats?: boolean
+  moreChatsError?: boolean
+  onLoadMoreChats?: () => Promise<void> | void
 }
 
 /**
- * Wave 211 — forward destination picker. Mirrors NewChatModal's a11y + flat
+ * Forward destination picker. Mirrors NewChatModal's a11y + flat
  * shell (focus trap, Escape, role=dialog, reduced-motion guards) but lists CHATS
  * (the user's conversations) as forward destinations instead of users to start a
  * DM with. A row tap dispatches the single-message snapshot-copy forward to that
@@ -39,16 +47,28 @@ export function ForwardModal({
   currentChatId,
   onSelect,
   isForwarding = false,
+  error = null,
+  hasMoreChats = false,
+  isLoadingMoreChats = false,
+  moreChatsError = false,
+  onLoadMoreChats,
 }: ForwardModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
-  // Wave 181 SW5 pattern — explicit reduced-motion guard on the dialog
+  // The list holds only the chats loaded so far, so the search narrows those and
+  // "load more" brings in older ones.
+  const [search, setSearch] = useState("")
+  const needle = search.trim().toLocaleLowerCase()
+  const visibleContacts = needle
+    ? contacts.filter((contact) => contact.name.toLocaleLowerCase().includes(needle))
+    : contacts
+  // Explicit reduced-motion guard on the dialog
   // entrance scale+y and the per-row whileHover x; subtle scale-on-tap is
   // handled globally by AppProviders MotionConfig reducedMotion="user".
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  // Wave 175 SW3 — focus trap + Escape. initialFocus: false (no search field to
-  // win the focus, and avoids auto-scrolling into a long chat list — W110 finding).
+  // Focus trap + Escape. initialFocus: false (no search field to
+  // win the focus, and avoids auto-scrolling into a long chat list — finding).
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
@@ -56,6 +76,10 @@ export function ForwardModal({
     escapeDeactivates: false,
     returnFocus: true,
   })
+
+  useEffect(() => {
+    if (!open) setSearch("")
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -125,6 +149,18 @@ export function ForwardModal({
             </div>
 
             <div className="p-6">
+              {contacts.length > 0 ? (
+                <div className="mb-3">
+                  <TextField
+                    leadingIcon={<Search className="w-4.5 h-4.5" />}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={t("messenger:search")}
+                    aria-label={t("messenger:search")}
+                    fullWidth
+                  />
+                </div>
+              ) : null}
               <div className="max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1">
                 {contacts.length === 0 ? (
                   <div
@@ -139,6 +175,14 @@ export function ForwardModal({
                       {t("messenger:forwardNoChats")}
                     </p>
                   </div>
+                ) : visibleContacts.length === 0 ? (
+                  <p
+                    className="py-6 text-center text-sm font-medium text-text-secondary"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {t("messenger:forwardNoChats")}
+                  </p>
                 ) : (
                   <div
                     className="space-y-1"
@@ -146,7 +190,7 @@ export function ForwardModal({
                     aria-label={t("messenger:forwardTo")}
                     aria-busy={isForwarding}
                   >
-                    {contacts.map((contact) => (
+                    {visibleContacts.map((contact) => (
                       <m.button
                         key={contact.id}
                         type="button"
@@ -199,7 +243,35 @@ export function ForwardModal({
                     ))}
                   </div>
                 )}
+                {hasMoreChats && onLoadMoreChats ? (
+                  <div className="pt-2">
+                    {moreChatsError ? (
+                      <p role="alert" className="mb-2 text-sm text-(--text-secondary)">
+                        {t("messenger:pagination.loadMoreError")}
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={isLoadingMoreChats}
+                      onClick={() => {
+                        void onLoadMoreChats()
+                      }}
+                      className="w-full min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium text-brand transition-colors hover:bg-surface-hover disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      {isLoadingMoreChats
+                        ? t("messenger:pagination.loadingMoreChats")
+                        : moreChatsError
+                          ? t("messenger:error.retry")
+                          : t("messenger:pagination.loadMoreChats")}
+                    </button>
+                  </div>
+                ) : null}
               </div>
+              {error ? (
+                <p role="alert" className="mt-3 text-sm font-medium text-error-text">
+                  {error}
+                </p>
+              ) : null}
             </div>
           </m.div>
         </m.div>

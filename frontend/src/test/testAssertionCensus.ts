@@ -1,4 +1,4 @@
-// AUD-428 (TypeScript part): classification logic for the test-result census. A test
+// (TypeScript part): classification logic for the test-result census. A test
 // block must perform a result check, directly or through a helper it calls, and a helper
 // may live in the same file or in another frontend module reached by a named import.
 // The sources are parsed with the TypeScript compiler API so that a string match or a

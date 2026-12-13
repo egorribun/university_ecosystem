@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, cast
+from zoneinfo import ZoneInfo
 
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
@@ -48,12 +49,18 @@ from app.services.notifications import (
     create_notifications_for_users,
 )
 from app.services.notifications.dedupe import lock_notification_dedupe
+from app.services.notifications.schedule_reminders import (
+    schedule_occurrences_in_window,
+    schedule_window_weekdays,
+)
 from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
+# A group has a handful of lessons per weekday; the cap only bounds a runaway row set.
+_CHECK_SCHEDULE_LESSON_LIMIT = 200
 
 _MISSING_COLUMN_MARKERS = (
     "no such column",
@@ -84,7 +91,7 @@ def _parse_datetime(value: Any) -> datetime | None:
             numeric /= 1000.0
         try:
             return datetime.fromtimestamp(numeric, UTC)
-        except (OverflowError, OSError, ValueError):  # RZ-28-01
+        except (OverflowError, OSError, ValueError):
             return None
 
     if isinstance(value, str):
@@ -103,7 +110,7 @@ def _parse_datetime(value: Any) -> datetime | None:
                 numeric /= 1000.0
             try:
                 return datetime.fromtimestamp(numeric, UTC)
-            except (OverflowError, OSError, ValueError):  # RZ-28-01
+            except (OverflowError, OSError, ValueError):
                 return None
         else:
             return (
@@ -149,7 +156,9 @@ def _coerce_int(value: Any, default: int = 0) -> int:
         if isinstance(value, float):
             return int(value)
         text = str(value).strip()
-    except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — safe int parsing returns default (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: handler-nak — safe int parsing returns default
         return default
     if not text:
         return default
@@ -158,7 +167,7 @@ def _coerce_int(value: Any, default: int = 0) -> int:
     except ValueError:
         try:
             return int(float(text))
-        except (TypeError, ValueError):  # RZ-28-01
+        except (TypeError, ValueError):
             return default
 
 
@@ -435,7 +444,7 @@ async def _collect_notifications(
         # cause type confusion or unexpected DB cast behaviour.
         try:
             uuid.UUID(str(cursor_id))
-        except (ValueError, AttributeError):  # RZ-28-01
+        except (ValueError, AttributeError):
             raise_validation_error("errors.notifications.bad_cursor", locale)
         cursor_info = (_ensure_utc(cursor_dt), cursor_id)
 
@@ -621,35 +630,51 @@ async def check_schedule_and_generate(
 
     now = datetime.now(UTC)
     soon = now + timedelta(minutes=lookahead_minutes)
+    campus_timezone = ZoneInfo(settings.campus_timezone)
 
+    # Lessons store a reference-week wall time, not a dated start, so a range
+    # predicate on start_time never matches. Narrow by campus weekday in SQL and
+    # resolve each lesson's next occurrence the way the reminder worker does.
     q = (
         select(Schedule)
         .where(
             and_(
                 Schedule.group_id == user.group_id,
-                Schedule.start_time >= now,
-                Schedule.start_time <= soon,
+                Schedule.weekday.in_(
+                    schedule_window_weekdays(
+                        now_utc=now,
+                        window_end_utc=soon,
+                        campus_timezone=campus_timezone,
+                    )
+                ),
             )
         )
-        .order_by(Schedule.start_time.asc())
-        .limit(100)
+        .limit(_CHECK_SCHEDULE_LESSON_LIMIT)
     )
-    lessons = (await db.execute(q)).scalars().all()
+    group_lessons = (await db.execute(q)).scalars().all()
+    lessons = schedule_occurrences_in_window(
+        group_lessons,
+        now_utc=now,
+        window_end_utc=soon,
+        campus_timezone=campus_timezone,
+    )
 
     url = "/schedule"
     created_any = False
     if lessons:
-        # BE-API-028: Serialize concurrent per-user schedule checks to eliminate TOCTOU
+        # Serialize concurrent per-user schedule checks to eliminate TOCTOU
         # duplicate notifications when multiple browser tabs mount together.
         await lock_notification_dedupe(db, f"schedule-check:{user.id}")
 
-        # PERF-015: Pre-fetch existing deduplication keys and titles in a single query
+        # Pre-fetch existing deduplication keys and titles in a single query
         # instead of issuing an N+1 COUNT(*) per upcoming lesson.
         prepared: list[tuple[Any, ...]] = []
         candidate_keys: set[str] = set()
         candidate_titles: set[str] = set()
-        for les in lessons:
-            msg = build_schedule_reminder_message(les, locale=locale)
+        for les, occurrence in lessons:
+            msg = build_schedule_reminder_message(
+                les, locale=locale, occurrence_at=occurrence
+            )
             title, _body, tag, _data_payload, _tt, _bt, dedupe_key = msg
             key_for_dedupe = dedupe_key or tag or title
             if key_for_dedupe:

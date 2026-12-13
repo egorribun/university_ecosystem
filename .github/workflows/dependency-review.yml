@@ -85,12 +85,11 @@ jobs:
                   BASE_SHA: ${{ github.event.pull_request.base.sha }}
               run: python3 scripts/quality/verify_dependency_review_scope.py preflight --root . --base-sha "$BASE_SHA"
 
-            # MOD-W17-01 (Wave 17): Switched from deny-list to positive allow-list.
-            # A deny-list of 2 licenses misses SSPL, BSL, EUPL, and other
-            # copyleft/source-available licenses increasingly common in 2026.
             - name: Produce Node action coverage in the current run
               uses: ./.github/actions/node-actions-coverage
 
+            # Use a positive license allow-list: a short deny-list misses SSPL,
+            # BSL, EUPL and other copyleft/source-available licenses.
             - name: Dependency Review
               id: dependency_review
               uses: ./.github/actions/dependency-review-capture

@@ -1,5 +1,5 @@
 # Gateway Prometheus alert rules
-# PERF-03 (audit Wave 11, 2026-03-17): L1 cache efficiency alerting.
+# L1 cache efficiency alerting.
 # Mounted into Prometheus via rule_files in prometheus.yml.
 
 groups:

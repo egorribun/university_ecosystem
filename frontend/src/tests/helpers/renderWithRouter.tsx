@@ -21,8 +21,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext"
  * router + the same provider stack AppProviders.tsx uses in production.
  *
  * Replaces the legacy `<MemoryRouter>` + `<Routes><Route>` pattern from
- * `react-router-dom` (removed app-wide in Wave 37, lingered in tests until
- * Wave 114 SW1).
+ * `react-router-dom` (removed app-wide).
  *
  * Tests previously using `react-router-dom` can port as:
  *
@@ -46,7 +45,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext"
  *   renderWithRouter({
  *     ui: Foo,
  *     path: "/foo",
- *     extraRoutes: [{ path: "/bar", Component: () => <div>Bar</div> }],
+ *     extraRoutes: [{ path: "/bar", Component: => <div>Bar</div> }],
  *   })
  *
  * Caveats:
@@ -190,7 +189,7 @@ export async function renderWithRouter({
   await router.load()
 
   const routerNode = <RouterProvider router={router as never} />
-  // Wave 124 SW1 — mirror AppProviders' LazyMotion wrapper so tests render
+  // Mirror AppProviders' LazyMotion wrapper so tests render
   // `<m.X>` components without runtime errors. NO `strict: true` here — tests
   // sometimes mount partial React trees where LazyMotion strict's prod-mode
   // motion.X check would false-flag jsdom-rendered output.

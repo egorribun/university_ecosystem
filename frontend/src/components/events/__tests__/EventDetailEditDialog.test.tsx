@@ -645,7 +645,7 @@ describe("EventDetailEditDialog", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it("clears the selected image and preview after saving so reopening does not re-upload it (FE-UI-013)", async () => {
+  it("clears the selected image and preview after saving so reopening does not re-upload it", async () => {
     const user = userEvent.setup()
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:uploaded-once")
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)

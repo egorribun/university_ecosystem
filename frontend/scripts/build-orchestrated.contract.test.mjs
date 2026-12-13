@@ -863,7 +863,7 @@ async function createTraceAgentChild(t, keepAlive) {
 
   const program = [
     keepAlive ? "setTimeout(() => {}, 60000);" : "",
-    'process.send({ type: "aud098-ready" });',
+    'process.send({ type: "child-ready" });',
   ].join("\n")
 
   let child
@@ -896,7 +896,7 @@ async function createTraceAgentChild(t, keepAlive) {
     resolveReply = resolve
   })
   child.on("message", (message) => {
-    if (message?.type === "aud098-ready") resolveReady(message)
+    if (message?.type === "child-ready") resolveReady(message)
     if (message?.type === "build-hang-trace-dump-reply") {
       resolveReply(message)
     }
@@ -937,7 +937,7 @@ test(
 
     await waitForTraceResult(
       new Promise((resolve, reject) => {
-        const message = { type: "build-hang-trace-dump", reason: "aud098-live-timer" }
+        const message = { type: "build-hang-trace-dump", reason: "live-timer" }
         child.send(message, (error) => {
           if (error) reject(error)
           else resolve()

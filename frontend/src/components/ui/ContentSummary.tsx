@@ -4,7 +4,7 @@
  * Shows a concise AI-generated summary with "Read more" to expand full content.
  * Includes "AI Summary" badge for transparency.
  *
- * Wave 38: AI features foundation
+ * AI features foundation
  */
 
 import { useState } from "react"

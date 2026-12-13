@@ -11,10 +11,10 @@ from base64 import urlsafe_b64encode
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Lock
-from typing import (  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import (
     TYPE_CHECKING,
     Any,
     Literal,
@@ -22,7 +22,6 @@ from typing import (  # TD-23-04 (audit 2026-03-25 Wave 23)
 )
 from urllib.parse import urlparse
 from weakref import ReferenceType, WeakKeyDictionary, ref
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 from pywebpush import WebPushException, webpush
@@ -41,7 +40,7 @@ from app.core.ssrf import (
     validate_and_resolve,
     validate_public_https_url,
 )
-from app.models import PushSubscription, User
+from app.models import PushSubscription
 
 if TYPE_CHECKING:
     from ssl import SSLContext
@@ -74,7 +73,7 @@ logger = get_logger(__name__)
 _URL_IN_ERROR_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 _MISSING_BINDING_VERSION = object()
 
-# HIGH-W19: defer URL computation until first use so that importing this module
+# Defer URL computation until first use so that importing this module
 # does not immediately read settings or touch the database driver.
 _sync_url_cache: URL | None = None
 
@@ -299,7 +298,7 @@ def _initialize_sync_resources() -> None:
     global _sync_engine, _Session
     if _Session is not None:
         return
-    # HIGH-W19: _get_sync_url() resolves the URL lazily so that no engine is
+    # _get_sync_url resolves the URL lazily so that no engine is
     # created at module import time (avoids side-effects during test collection).
     engine = create_engine(str(_get_sync_url()), pool_pre_ping=True, future=True)
     _sync_engine = engine
@@ -337,7 +336,7 @@ def cleanup() -> None:
         try:
             engine.dispose()
         except (OSError, ConnectionError):
-            # RZ-20-04: Narrowed — engine dispose during shutdown.
+            # Narrowed — engine dispose during shutdown.
             logger.exception("Failed to dispose webpush engine")
 
 
@@ -437,39 +436,6 @@ def _log_event(event: str, *, level: int = logging.INFO, **fields: Any) -> None:
     logger.log(level, "webpush.%s", event, extra=extra)
 
 
-def _current_local_time(user: User | None = None) -> time:
-    tz: Any = UTC
-    if user is not None:
-        preferences = getattr(user, "preferences", None)
-        raw = getattr(preferences, "timezone", None) if preferences else None
-        if isinstance(raw, str):
-            candidate = raw.strip()
-            if candidate:
-                try:
-                    tz = ZoneInfo(candidate)
-                except (ZoneInfoNotFoundError, ValueError):  # RZ-28-01
-                    tz = UTC
-    now = datetime.now(tz)
-    return now.timetz().replace(tzinfo=None)
-
-
-def _is_user_in_quiet_hours(user: User | None, *, now_time: time | None = None) -> bool:
-    preferences = getattr(user, "preferences", None) if user else None
-    if not preferences or not getattr(preferences, "dnd_enabled", False):
-        return False
-    start = getattr(preferences, "dnd_start", None)
-    end = getattr(preferences, "dnd_end", None)
-    if now_time is None:
-        now_time = _current_local_time(user)
-    if start is None or end is None:
-        return True
-    if start == end:
-        return True
-    if start < end:
-        return bool(start <= now_time < end)
-    return bool(now_time >= start or now_time < end)
-
-
 def _sanitize_vibrate(raw: Any) -> list[int]:
     if not isinstance(raw, list | tuple):
         return []
@@ -548,7 +514,7 @@ def _normalize_payload(
         if key == "ttl":
             try:
                 meta[key] = int(value)
-            except (TypeError, ValueError):  # RZ-28-01
+            except (TypeError, ValueError):
                 continue
         else:
             meta[key] = value
@@ -582,7 +548,7 @@ def _normalize_payload(
             if key == "ttl":
                 try:
                     meta[key] = int(value)
-                except (TypeError, ValueError):  # RZ-28-01
+                except (TypeError, ValueError):
                     continue
             else:
                 meta[key] = value
@@ -607,7 +573,7 @@ def _normalize_payload(
     if "timestamp" in payload_options:
         try:
             payload_options["timestamp"] = int(payload_options["timestamp"])
-        except (TypeError, ValueError):  # RZ-28-01
+        except (TypeError, ValueError):
             payload_options.pop("timestamp", None)
     if "body" not in payload_options:
         payload_options["body"] = ""
@@ -650,7 +616,7 @@ def _resolve_ttl(meta: Mapping[str, Any]) -> int:
     elif raw_ttl is not None:
         try:
             ttl_value = int(raw_ttl)
-        except (TypeError, ValueError):  # RZ-28-01
+        except (TypeError, ValueError):
             ttl_value = None
     if ttl_value is not None and ttl_value > 0:
         return ttl_value
@@ -808,7 +774,7 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
             _binding_version=binding_version,
         )
     except (ConnectionError, TimeoutError, OSError, ValueError) as exc:
-        # RZ-20-04: Narrowed — WebPush send errors (HTTP/crypto/network).
+        # Narrowed — WebPush send errors (HTTP/crypto/network).
         safe_message = _redact_urls_in_error(str(exc))
         _log_event(
             "send",

@@ -305,6 +305,7 @@ describe("Dashboard SSR query transfer", () => {
           id: "public-event",
           title: "Public event",
           starts_at: events.items[0]?.starts_at,
+          ends_at: events.items[0]?.ends_at,
           location: null,
         },
       ],

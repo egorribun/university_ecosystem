@@ -100,7 +100,7 @@ function renderInlineEdit(onSaveEdit: (messageId: string) => void) {
   )
 }
 
-describe("AUD-217 IME-safe inline message editing", () => {
+describe("IME-safe inline message editing", () => {
   it("does not submit or prevent the active IME composition Enter event", () => {
     const onSaveEdit = vi.fn()
     renderInlineEdit(onSaveEdit)

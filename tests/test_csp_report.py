@@ -48,7 +48,7 @@ class TestCSPReport:
         assert response.status_code == 204
 
     def test_receive_invalid_json(self, client):
-        """Should return 400 for invalid JSON (TD-W5-07: lets browser know report was malformed)."""
+        """Should return 400 for invalid JSON (lets browser know report was malformed)."""
         response = client.post(
             "/api/v1/csp-report",
             content=b"not valid json",

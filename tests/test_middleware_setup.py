@@ -62,6 +62,7 @@ def _make_settings(**overrides: Any) -> MagicMock:
         "internal_auth_token": "test-token",
         "internal_hmac_secret": "test-internal-hmac-secret",  # pragma: allowlist secret
         "max_upload_body_bytes": 50 * 1024 * 1024,
+        "max_json_body_bytes": 1024 * 1024,
     }
     defaults.update(overrides)
     settings = MagicMock()
@@ -421,7 +422,7 @@ class TestTrustedHostMiddleware:
 
 
 # ---------------------------------------------------------------------------
-# BE-CORE-002 & PERF-012: Runtime LIFO middleware ordering & pure ASGI
+# Runtime LIFO middleware ordering & pure ASGI
 # ---------------------------------------------------------------------------
 
 

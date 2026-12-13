@@ -4,7 +4,7 @@ package hub
 // auth client. The existing auth_client_test.go builds every client with a nil
 // *redis.Client, so the L2 read-hit / write-back / Invalidate-delete branches in
 // CanJoinRoom + Invalidate never executed. miniredis gives a real go-redis L2
-// without Docker. Also covers StartEviction (a documented no-op since Wave 7).
+// without Docker. Also covers StartEviction (a documented no-op).
 
 import (
 	"context"

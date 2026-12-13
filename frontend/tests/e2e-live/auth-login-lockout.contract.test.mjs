@@ -18,7 +18,7 @@ import {
 
 const specUrl = new URL("./auth-login-lockout.live.spec.ts", import.meta.url)
 
-// AUD-432: the lockout acceptance is checked by executing the same decision functions the
+// The lockout acceptance is checked by executing the same decision functions the
 // live spec applies to real responses, not by matching the spec's text.
 
 test("the default backend lockout rules parse into strictly increasing attempt/cooldown pairs", () => {

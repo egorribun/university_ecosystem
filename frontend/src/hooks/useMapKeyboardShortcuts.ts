@@ -5,7 +5,7 @@
  * ? opens the shortcuts overlay. All keys are ignored when focus is
  * inside an editable element or dialog. The help key can also close the map's own dialog.
  *
- * Wave 108 — keyboard navigation for map page.
+ * Keyboard navigation for map page.
  */
 
 import { useEffect } from "react"

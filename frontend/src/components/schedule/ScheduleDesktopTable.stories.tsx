@@ -3,7 +3,7 @@ import { SchedulePageProvider } from "@/contexts/SchedulePageContext"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { ScheduleDesktopTable } from "./ScheduleDesktopTable"
 
-// Wave 197 SW5 — ScheduleDesktopTable Storybook fixture (CONTEXT-tier, medium).
+// ScheduleDesktopTable Storybook fixture (CONTEXT-tier, medium).
 //
 // Weekly grid table. Props are Pick<ReturnType<useScheduleData>> + display
 // helpers. Wraps the real, side-effect-free <SchedulePageProvider> for

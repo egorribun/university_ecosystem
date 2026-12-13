@@ -455,7 +455,7 @@ async def test_stats_cache_invalidation_includes_default_and_custom_periods(fake
 async def test_activity_populated_summary_combines_persisted_sections(
     async_client, db_session, user_factory, monkeypatch
 ):
-    """The R40 summary combines the student's real rows for both locales."""
+    """The summary combines the student's real rows for both locales."""
     from app.services.user import analytics_service
 
     now = datetime(2026, 11, 14, 12, tzinfo=UTC)

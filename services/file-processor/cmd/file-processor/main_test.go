@@ -10,12 +10,11 @@ import (
 	"google.golang.org/grpc"
 )
 
-// Wave 140 (z) #2 — selective auth interceptor tests.
+// selective auth interceptor tests.
 //
 // gRPC health probe (grpc.health.v1.Health) must bypass auth so compose-level
-// grpc_health_probe (W137 SW5) works without bearer tokens. All other RPCs
-// continue to enforce auth. Pre-W140 this was masked because file-processor
-// never reached the gRPC bind step (schema.graphql + GraphQL ID typing bugs).
+// grpc_health_probe works without bearer tokens. All other RPCs
+// continue to enforce auth.
 
 func TestSelectiveUnaryAuth_HealthMethodBypassesAuth(t *testing.T) {
 	authCalled := false

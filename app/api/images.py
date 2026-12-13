@@ -21,7 +21,7 @@ from app.utils.images import ImagePixelLimitError
 router = APIRouter(tags=["images"])
 logger = get_logger(__name__)
 
-# LOW-W19: moved from inside the handler body to module level so the tuple is
+# Moved from inside the handler body to module level so the tuple is
 # constructed once at import time rather than on every image request.
 # User-generated content must be revalidated on every use so a deleted image
 # cannot remain fresh in the browser after the backing object is removed.
@@ -169,7 +169,7 @@ async def proxy_image(
     except ValueError:
         # Often file not found in storage
         raise_not_found("image", "en", resource_id=path)
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts any proxy error to HTTP 500 (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts any proxy error to HTTP 500
         logger.error("Image proxy error (%s)", type(exc).__name__)
         raise_http_error(
             status.HTTP_500_INTERNAL_SERVER_ERROR, "errors.common.internal_error", "en"

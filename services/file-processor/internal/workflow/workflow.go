@@ -52,7 +52,7 @@ type ProcessResult struct {
 
 // FileProcessingWorkflow orchestrates the file processing.
 func FileProcessingWorkflow(ctx workflow.Context, job ProcessJob) (*ProcessResult, error) {
-	// MOD-04 (audit Wave 10): Workflow versioning for safe rolling deploys.
+	// Workflow versioning for safe rolling deploys.
 	//
 	// workflow.GetVersion pins this execution to a known code path so that
 	// in-flight workflow instances replaying against OLD workers continue on the
@@ -77,11 +77,11 @@ func FileProcessingWorkflow(ctx workflow.Context, job ProcessJob) (*ProcessResul
 	// suppresses the unused variable warning — add conditional logic here when
 	// introducing v2 features.
 
-	// MOD-W5-05: Explicit exponential back-off retry policy.
+	// Explicit exponential back-off retry policy.
 	// NonRetryableErrorTypes prevents wasting attempts on deterministic errors
 	// (bad dimensions, oversized images) that will never succeed.
 	//
-	// FP-P1-03 (audit Wave 10): added ScheduleToCloseTimeout to bound the entire
+	// added ScheduleToCloseTimeout to bound the entire
 	// retry chain.  Without it, 5 attempts × 5 min each = up to 25 min per
 	// workflow, plus backoff.  WorkflowExecutionTimeout set in main.go enforces
 	// the hard per-workflow cap.
@@ -120,9 +120,9 @@ type FileActivities struct {
 
 // NewFileActivities creates a new activity struct with dependencies.
 // Returns an error instead of panicking so main.go can call logger.Fatal
-// and let K8s restart the pod cleanly (RZ-04, audit 2026-03-15 Wave 7).
+// and let K8s restart the pod cleanly.
 //
-// FP-P1-02 (audit Wave 10): accepts a pre-built *minio.Client so the
+// accepts a pre-built *minio.Client so the
 // connection pool (HTTP transport) is a singleton shared across all
 // activity invocations.  Creating a new client per-call would create an
 // unbounded number of TCP connections under parallel Temporal workflows.
@@ -142,7 +142,7 @@ func NewFileActivities(cfg *config.Config, minioClient *minio.Client) (*FileActi
 // BuildMinIOClient constructs a MinIO client with an explicit HTTP transport
 // connection pool.  Call once at startup and pass the result to NewFileActivities.
 //
-// FP-P1-02 (audit Wave 10): the default http.Transport has no MaxConnsPerHost
+// the default http.Transport has no MaxConnsPerHost
 // limit.  Under 20 concurrent Temporal activities each opening a new TCP
 // connection to MinIO, the host can exhaust ephemeral ports (max 65535).
 // MaxConnsPerHost=50 + MaxIdleConnsPerHost=20 enforce reuse without starving
@@ -173,7 +173,7 @@ const (
 	// maxImageDimension prevents OOM by limiting any single dimension of processed images.
 	maxImageDimension = 4096
 	// maxImagePixels caps total pixel count to bound RGBA memory allocation.
-	// PERF-W5-01: A 4096×4096 RGBA image = 64 MB. Under 20 concurrent workflows that
+	// A 4096×4096 RGBA image = 64 MB. Under 20 concurrent workflows that
 	// becomes 1.28 GB. 8 MP (≈ 3264×2448) keeps peak per-workflow at ~32 MB RGBA.
 	maxImagePixels = 8_000_000
 	// maxImageConfigBytes bounds how much untrusted image metadata can be scanned
@@ -186,7 +186,7 @@ const (
 var maxImageDecodeBytes int64 = 64 << 20
 
 // imageMIMETypes is an explicit allowlist for Content-Type headers written to MinIO.
-// RZ-05 (audit 2026-03-15 Wave 7): using "image/"+format without a whitelist
+// using "image/"+format without a whitelist
 // allows future codec registrations to inject arbitrary MIME types into MinIO
 // object metadata.  Unknown formats fall back to application/octet-stream.
 var imageMIMETypes = map[string]string{
@@ -214,7 +214,7 @@ var (
 // sanitizeMinIOKey validates and normalises a MinIO object key through the
 // shared object-key boundary. Keeping this adapter thin prevents the workflow
 // from interpreting backslashes differently from gRPC or NATS ingress.
-// AUDIT-INFRA-04: path traversal in object keys can reach outside the intended
+// path traversal in object keys can reach outside the intended
 // prefix when MinIO uses path-style access. Classify as InvalidInputError so
 // Temporal marks the workflow non-retryable (see NonRetryableErrorTypes policy).
 func sanitizeMinIOKey(key string) (string, error) {
@@ -228,7 +228,7 @@ func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob
 		JobID: job.ID,
 	}
 
-	// AUDIT-INFRA-04: validate keys before use to prevent path traversal.
+	// validate keys before use to prevent path traversal.
 	sourceKey, err := sanitizeMinIOKey(job.SourceKey)
 	if err != nil {
 		return nil, temporal.NewApplicationError(err.Error(), "InvalidInputError")
@@ -250,7 +250,7 @@ func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob
 	if errW != nil || errH != nil {
 		return nil, temporal.NewApplicationError("invalid dimensions", "InvalidInputError", errW, errH)
 	}
-	// PERF-W5-01: Reject images whose total pixel count would exceed the memory budget.
+	// Reject images whose total pixel count would exceed the memory budget.
 	if width*height > maxImagePixels {
 		return nil, temporal.NewApplicationError(
 			fmt.Sprintf("total pixels %d exceed limit %d", width*height, maxImagePixels),
@@ -292,7 +292,7 @@ func (a *FileActivities) downloadAndDecodeImage(ctx context.Context, key string)
 	}
 	defer func() {
 		if closeErr := obj.Close(); closeErr != nil {
-			// FP-P2-03: Log error rather than swallowing.
+			// Log error rather than swallowing.
 			// context was likely already done or MinIO connection severed.
 			_ = closeErr
 		}
@@ -432,7 +432,7 @@ func encodeImage(dst *image.RGBA, format string) (*bytes.Buffer, string, error) 
 			return nil, "", fmt.Errorf("webp→png transcode: %w", err)
 		}
 	default:
-		// LOW-W19: set outFormat to "jpeg" so the returned format string matches
+		// set outFormat to "jpeg" so the returned format string matches
 		// the actual encoding used.  Without this the caller would get the original
 		// unknown format string back (e.g. "tiff") while the bytes are JPEG.
 		outFormat = "jpeg"
@@ -462,7 +462,7 @@ func getValidatedDimension(options map[string]interface{}, key string, defaultVa
 		case int64:
 			val = int(v)
 		case string:
-			// LOW-W19: gRPC proto map<string,string> options arrive as strings;
+			// gRPC proto map<string,string> options arrive as strings;
 			// parse them rather than returning an error for a valid numeric string.
 			parsed, err := strconv.Atoi(v)
 			if err != nil {

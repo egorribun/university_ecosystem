@@ -106,7 +106,7 @@ func TestInitSentry_ValidDSN(t *testing.T) {
 	assert.True(t, sentry.Flush(100*time.Millisecond))
 }
 
-// TestSetupRouterRelaysPublicStaticAndWellKnownToBackend pins the AUD-373 edge
+// TestSetupRouterRelaysPublicStaticAndWellKnownToBackend pins the edge
 // contract: with the chart routing /static and /.well-known through the gateway,
 // the gateway's catch-all relays them unchanged to the backend origin, and an
 // anonymous request to them is not answered by the gateway itself.

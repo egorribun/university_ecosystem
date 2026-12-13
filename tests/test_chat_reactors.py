@@ -1,6 +1,6 @@
 """Reactor-list ("who reacted") query service tests.
 
-Covers ChatQueryService.get_reactors (SW5):
+Covers ChatQueryService.get_reactors:
   - a participant maps the repo's User rows → ReactorOut (User.id → user_id; name +
     avatar carried through; the repo's oldest-first order is preserved);
   - an empty reactor list → [];
@@ -9,8 +9,8 @@ Covers ChatQueryService.get_reactors (SW5):
   - a message not in this chat → 404 (raise_not_found) BEFORE the reactor query
     (so a participant of one chat can't enumerate reactors of a message in another).
 
-Mirrors the W206/W207 mock pattern (mock the repo, no DB). The repo's get_reactors
-itself (a direct users↔message_reactions JOIN) is exercised cross-user at SW9.
+Mirrors the/ mock pattern (mock the repo, no DB). The repo's get_reactors
+itself (a direct users↔message_reactions JOIN) is exercised cross-user at.
 """
 
 from __future__ import annotations

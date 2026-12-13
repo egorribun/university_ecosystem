@@ -36,7 +36,7 @@ allow-licenses:
   - LicenseRef-scancode-google-patent-license-golang
   - LicenseRef-scancode-public-domain
 
-# AUD-479 bounded GHSA exception (owner egorribun, decisions 2026-11-02/03). The
+# Bounded GHSA exception (owner egorribun, decisions 2026-11-02/03). The
 # action can only allow an advisory globally, so the scope is enforced by
 # scripts/quality/verify_dependency_review_scope.py (GHSA_EXCEPTIONS): this
 # advisories are accepted only for go-jose/v3 v3.0.5 in services/caddy/go.mod. The
@@ -47,15 +47,14 @@ allow-ghsas:
   - "GHSA-vvm8-gf78-28g4"
   - "GHSA-6mp9-8xrw-74r4"
 
-# W149 SW4 — per-package allow for pact-python 3.4.0+.
+# Per-package allow for pact-python 3.4.0+.
 # Bot reports "We could not detect a license" because the package's
 # metadata uses PEP 621 free-text `License: MIT License` instead of PEP
 # 639 canonical `License-Expression: MIT`. GitHub Advisory DB cannot
 # parse the free-text form. METADATA file at
 # .venv/Lib/site-packages/pact_python-3.4.0.dist-info/METADATA confirms
-# the actual license is MIT. Inherited from W146 polish-v3 → W147 →
-# W148; pre-W149 NOT a CI blocker (severity = warn), but the bot ran
-# `:warning:` on every PR — closed here via per-package allowlist
+# the actual license is MIT. Not a CI blocker (severity = warn), but the bot
+# ran `:warning:` on every PR — closed here via per-package allowlist
 # (purl spec, dependency-review-action v4+).
 allow-dependencies-licenses:
   - "pkg:pypi/pact-python"
@@ -95,7 +94,7 @@ allow-dependencies-licenses:
   # cannot map to an SPDX id — same metadata-parsing artifact class as the
   # pact-python PEP-639 case above. Test/coverage-only transitive dep.
   - "pkg:cargo/minicov"
-  # W211 fuzz/tooling deps — GitHub Dependency Review could not infer these
+  # Fuzz/tooling deps — GitHub Dependency Review could not infer these
   # package licenses from lockfile metadata, but upstream package metadata is
   # permissive and these are test/fuzz/build-only dependencies.
   - "pkg:cargo/cc"

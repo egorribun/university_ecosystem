@@ -1,7 +1,7 @@
 /**
  * MapWeatherPanel.tsx — Expanded weather information panel.
  * Shows feels-like temp, wind, humidity, UV + 12h hourly forecast.
- * Opened by clicking MapWeatherBadge. Wave 108.
+ * Opened by clicking MapWeatherBadge..
  */
 
 import { useEffect, useId, useRef, type RefObject } from "react"
@@ -64,8 +64,8 @@ interface MapWeatherPanelProps {
 
 export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: MapWeatherPanelProps) {
   const { t } = useTranslation("map")
-  // Wave 189 SW3 — migrated from framer-motion's `useReducedMotion()` (jsdom-
-  // incompat per W184 SW6 Gotcha) to project's `useMediaQuery` DEFAULT export.
+  // Migrated from framer-motion's `useReducedMotion()` (jsdom-
+  // incompat Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
   const descId = useId()

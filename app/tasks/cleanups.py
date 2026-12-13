@@ -4,6 +4,7 @@ from app.services import notification_queue
 from app.services.business_gauges import refresh_business_gauges
 from app.services.cwv_retention import cleanup_stale_cwv_observations
 from app.services.email_change_cleanup import cleanup_stale_email_change_tokens
+from app.services.event_image_cleanup import cleanup_orphan_event_images
 from app.services.mfa_challenge_cleanup import cleanup_stale_mfa_challenges
 from app.services.notifications import cleanup_stale_notifications
 from app.services.password_reset_cleanup import cleanup_stale_password_reset_tokens
@@ -41,6 +42,13 @@ async def cleanup_stories_task() -> None:
     """Task for cleaning up expired stories."""
     if settings.stories_cleanup_enabled:
         await cleanup_expired_stories()
+
+
+@broker.task()
+async def cleanup_event_images_task() -> None:
+    """Task for reaping abandoned event image uploads."""
+    if settings.event_image_cleanup_enabled:
+        await cleanup_orphan_event_images()
 
 
 @broker.task()

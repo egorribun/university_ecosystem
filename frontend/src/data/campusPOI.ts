@@ -3,7 +3,7 @@
  *
  * Core POIs are embedded for instant loading (no network required).
  *
- * Wave 99 — initial; Wave 101 — all coordinates verified via 2GIS/Yandex Maps/Nominatim/Moovit.
+ * Initial; — all coordinates verified via 2GIS/Yandex Maps/Nominatim/Moovit.
  */
 
 export type POICategory = "transport" | "food" | "shop" | "service" | "campus"

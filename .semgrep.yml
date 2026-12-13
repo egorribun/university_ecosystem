@@ -1,4 +1,4 @@
-# AUD-380: no custom Semgrep rules are defined in this repository.
+# no custom Semgrep rules are defined in this repository.
 # Local and hosted enforcement use scripts/quality/run_semgrep_gate.py, which
 # selects the reviewed security-rule subset from the pinned upstream checkout,
 # runs the pinned Semgrep image, rejects incomplete scan evidence, and enforces

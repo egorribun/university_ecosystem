@@ -452,7 +452,7 @@ func TestClientProcessNextMessageExtendsWebTransportReadDeadline(t *testing.T) {
 		h.sessionRevocationCheck = func(context.Context, string) error { return nil }
 		conn := &wtReadDeadlineTrackingConn{
 			payloads: [][]byte{
-				[]byte(fmt.Sprintf(`{"type":"heartbeat_ping","nonce":%q}`, aud337ValidNonce())),
+				[]byte(fmt.Sprintf(`{"type":"heartbeat_ping","nonce":%q}`, validNonce())),
 			},
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -484,7 +484,7 @@ func TestClientProcessNextMessageExtendsWebTransportReadDeadline(t *testing.T) {
 		h.sessionRevocationCheck = func(context.Context, string) error { return nil }
 		conn := &wtReadDeadlineTrackingConn{
 			payloads: [][]byte{
-				[]byte(fmt.Sprintf(`{"type":"heartbeat_ping","nonce":%q}`, aud337ValidNonce())),
+				[]byte(fmt.Sprintf(`{"type":"heartbeat_ping","nonce":%q}`, validNonce())),
 			},
 			setDeadlineErrAt: 2,
 			setDeadlineErr:   errors.New("deadline update failed"),

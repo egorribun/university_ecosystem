@@ -1,4 +1,4 @@
-"""Independent BE-02 default contracts for the fresh MVP baseline.
+"""Independent default contracts for the fresh MVP baseline.
 
 Expected scalar values come from ADR-036 and the reviewed DEFAULT_SPECS at
 pre-squash commit 3ff5375fba01b6ff6f2bc18aaf2d6b2ba18e19c9, not the

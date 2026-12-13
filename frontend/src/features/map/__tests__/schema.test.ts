@@ -10,7 +10,7 @@ import {
 } from "../schema"
 
 /**
- * Wave 120 SW5 Map URL-sync — schema + helpers contract tests.
+ * Map URL-sync — schema + helpers contract tests.
  *
  * Verifies:
  *   - mapSearchSchema accepts both number and numeric-string inputs
@@ -22,7 +22,7 @@ import {
  *   - parseMapViewport normalizes bearing to [0, 360)
  *   - serializeMapViewport rounds to documented precision (5 dec lat/lng,
  *     1 dec zoom, 0 dec pitch + bearing) and returns NUMBERS not strings
- *     (clean URLs ?z=16 vs JSON-quoted ?z=%2216%22 — see SW5 commit body)
+ *     (clean URLs ?z=16 vs JSON-quoted ?z=%2216%22 — see commit body)
  *   - Round-trip serialize → parse preserves viewport within precision
  */
 

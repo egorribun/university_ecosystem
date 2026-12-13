@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url"
 import path from "node:path"
 
 /**
- * Enhanced a11y spec — W24.
+ * Enhanced a11y spec.
  *
- * Extends the pattern established in a11y-cdn-axe.spec.ts (W147 SW1) and
- * a11y-public.spec.ts (W147 SW2):
+ * Extends the pattern established in a11y-cdn-axe.spec.ts and
+ * a11y-public.spec.ts:
  *   - Pre-inject axe-core via page.addInitScript({ content }) so window.axe
  *     is available immediately after page.goto() without IPC overhead.
  *   - quiesce background API/realtime traffic after goto without cancelling

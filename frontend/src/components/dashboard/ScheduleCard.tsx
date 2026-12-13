@@ -254,13 +254,20 @@ export const ScheduleCard = memo(function ScheduleCard({
           </p>
         )}
 
-        {!loadingSched &&
+        {/* Only a student with a group has a schedule here; for anyone else
+            "no classes" would be a claim about lessons nobody looked up. */}
+        {!shouldLoadSchedule && (
+          <p className="text-sm text-(--text-secondary)">{t("dashboard:scheduleInFullView")}</p>
+        )}
+
+        {shouldLoadSchedule &&
+          !loadingSched &&
           todayLessons.length === 0 &&
           (!scheduleQueryFailed || dashboardScheduleQuery.data !== undefined) && (
             <p className="text-sm text-(--text-secondary)">{t("dashboard:noClasses")}</p>
           )}
 
-        {/* Wave 49: always list view on dashboard — timeline removed (too cramped for card width) */}
+        {/* Always list view on dashboard — timeline removed (too cramped for card width) */}
         {shouldRenderLessonList(loadingSched, todayLessons.length) ? (
           <ul className="space-y-2.5">
             {todayLessons.map((l, idx) => {

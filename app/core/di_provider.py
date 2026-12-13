@@ -19,7 +19,7 @@ def create_dishka_container(
     """Create and return the application-level dishka async container.
 
     Decomposed into domain-specific providers for SOLID compliance and
-    improved maintainability as per TD-01 and TD-03 of the security audit.
+    improved maintainability as per and of the security audit.
 
     ``overrides`` are registered last so they take precedence over the
     application providers.  This exists for the test suite: once an endpoint
@@ -31,13 +31,13 @@ def create_dishka_container(
     return make_async_container(
         InfrastructureProvider(),
         AuthProvider(),
-        SpiceDBProvider(),  # TD-14-05: singleton gRPC channel + REQUEST-scoped PermissionChecker
+        SpiceDBProvider(),  # Singleton gRPC channel + REQUEST-scoped PermissionChecker
         UserProvider(),
         ContentProvider(),
         ChatProvider(),
         CQRSProvider(),
         SearchProvider(),
-        # BE-04: the same query services registered a second time against the
+        # The same query services registered a second time against the
         # read replica.  An endpoint reaches them with
         # ``Annotated[T, FromComponent(READ_COMPONENT)]``; this is what replaced
         # the ``get_read_*`` half of the 43 deleted legacy factories.

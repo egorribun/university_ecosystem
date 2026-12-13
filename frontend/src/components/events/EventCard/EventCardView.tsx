@@ -71,7 +71,7 @@ export interface EventCardViewProps {
     confirm: string
     cancel: string
   }
-  /** Forwarded to EventCardHero for LCP prioritization (Wave 113 PERF-113-01) */
+  /** Forwarded to EventCardHero for LCP prioritization */
   priority?: boolean
 }
 

@@ -22,7 +22,7 @@ const observers = {
   secondMember: { sessions: [session(true, false)] },
 }
 
-test("R23 diagnostic projects three observers without private values", () => {
+test("diagnostic projects three observers without private values", () => {
   const lines = []
   reportGroupDeliveryFailure(
     observers,
@@ -48,7 +48,7 @@ test("R23 diagnostic projects three observers without private values", () => {
   assert.equal(record.secondMember.targetFrames, 0)
 })
 
-test("R23 diagnostic is bounded, fail-closed and best effort", () => {
+test("diagnostic is bounded, fail-closed and best effort", () => {
   const many = {
     sessions: Array.from({ length: 33 }, () =>
       session(
@@ -108,7 +108,7 @@ test("R23 diagnostic is bounded, fail-closed and best effort", () => {
   )
 })
 
-test("R23 heartbeat observation requires a matching pong after the join was sent", () => {
+test("heartbeat observation requires a matching pong after the join was sent", () => {
   assert.equal(typeof diagnostic.createGroupHeartbeatObservation, "function")
   const heartbeat = diagnostic.createGroupHeartbeatObservation()
   const nonce = "a".repeat(32)
@@ -136,7 +136,7 @@ test("R23 heartbeat observation requires a matching pong after the join was sent
   assert.equal(lines[0].includes(nonce), false)
 })
 
-test("R23 diagnostic runs only when the initial delivery assertion fails", async () => {
+test("diagnostic runs only when the initial delivery assertion fails", async () => {
   const source = await readFile(
     new URL("./messenger-group-isolation.live.spec.ts", import.meta.url),
     "utf8"
@@ -152,7 +152,7 @@ test("R23 diagnostic runs only when the initial delivery assertion fails", async
   )
 })
 
-test("R23 readiness snapshots a pong on an open joined socket before sending", () => {
+test("readiness snapshots a pong on an open joined socket before sending", () => {
   assert.equal(typeof diagnostic.groupPongBeforeSend, "function")
   const heartbeat = diagnostic.createGroupHeartbeatObservation()
   const nonce = "c".repeat(32)

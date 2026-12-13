@@ -236,6 +236,38 @@ async def test_manually_hidden_event_is_excluded_from_listing_and_total(
     assert count == len(expected_titles)
 
 
+@pytest.mark.asyncio
+async def test_hidden_event_is_excluded_from_my_events(
+    event_repo_db, db_session, user_factory
+):
+    """A hidden event's detail and ticket are 404, so its card must not be listed."""
+    user = await user_factory()
+    now = datetime.now(UTC)
+    visible, hidden = (
+        Event(
+            title=title,
+            starts_at=now + timedelta(hours=1),
+            ends_at=now + timedelta(hours=3),
+            created_by=user.id,
+            is_active=is_active,
+            created_at=now,
+        )
+        for title, is_active in (("Visible", True), ("Hidden", False))
+    )
+    db_session.add_all([visible, hidden])
+    await db_session.flush()
+    for event in (visible, hidden):
+        await event_repo_db.create_attendance(
+            event_id=event.id, user_id=user.id, qr_secret="s", qr_hmac="h"
+        )
+
+    rows = await event_repo_db.list_user_attended_events(
+        user.id, limit=10, locale="en", include_participant_count=False
+    )
+
+    assert [event.title for event, _attendance, _count in rows] == ["Visible"]
+
+
 @pytest.mark.parametrize("limit", [True, 0, 102, "100"])
 @pytest.mark.asyncio
 async def test_user_attended_event_query_rejects_unbounded_limits(

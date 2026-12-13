@@ -259,7 +259,7 @@ async def find_or_create_admin(db, *, admin_password: str) -> User:
 
     An existing admin's password hash is never rewritten. A mismatch means the
     stand's database no longer agrees with its persisted admin password, so the
-    stand must be recreated instead of re-keying the account (AUD-313).
+    stand must be recreated instead of re-keying the account.
     """
     existing = await db.scalar(select(User).where(User.email == ADMIN_EMAIL))
     if existing:

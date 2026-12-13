@@ -10,6 +10,7 @@ import {
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import {
   chatApi,
+  type Chat,
   type Message,
   type MessagesListResponse,
   type ChatsListResponse,
@@ -57,15 +58,15 @@ function isPendingSendEcho(queryClient: QueryClient, chatId: unknown, content: u
 }
 const RECONNECT_BASE_DELAY_MS = 1000 // 1 second
 const RECONNECT_MAX_DELAY_MS = 30000 // 30 seconds
-// Wave 183 SW3 — Cap reconnection attempts to prevent runaway retry loops
+// Cap reconnection attempts to prevent runaway retry loops
 // when backend is unreachable for extended periods. Before the cap, each
 // failed attempt logged ~2 console errors (WS handshake fail + onerror
-// handler). Empirically observed in SW1 verification under VITE_LHCI=true
+// handler). Empirically observed verification under VITE_LHCI=true
 // with no backend: 15+ attempts logged 30+ errors in 30 seconds.
 // With max=10 attempts + exponential backoff (1s, 2s, 4s, 8s, 16s, then
 // 30s cap × 5), total retry window is ~3 minutes before stopping. After
 // the cap, the WS stays disconnected; user can manually retry via UI
-// (W183 SW6 will add a "Reconnect" banner). In real production with
+// (will add a "Reconnect" banner). In real production with
 // backend running, first attempt typically succeeds, so this cap rarely
 // fires.
 const MAX_RECONNECT_ATTEMPTS = 10
@@ -85,7 +86,7 @@ const REPLAY_REST_RESYNC_MIN_INTERVAL_MS = 60_000
 // The replay join limiter refills at one token per second with a burst of two.
 // Wait just over one refill before making one same-socket retry.
 const REPLAY_JOIN_RETRY_DELAY_MS = 1_050
-// Wave 183 SW3 — extract magic number into named constant (W181 SW1
+// Extract magic number into named constant (
 // convention). Typing indicator clears 3s after the last typing event from
 // a peer; if peer continues typing, the next event resets the timeout.
 const TYPING_INDICATOR_TIMEOUT_MS = 3000
@@ -137,7 +138,7 @@ function messageHistoryCursor(message: Message): string {
   return `${messageEpochMicroseconds(message.created_at)!}:${message.id}`
 }
 
-// MOD-W10-05: Per-message-type minimum interval (ms) for outgoing WS messages.
+// Per-message-type minimum interval (ms) for outgoing WS messages.
 // Prevents a runaway component from flooding the server with typing events
 const OUTGOING_RATE_LIMITS: Readonly<Record<string, number>> = {
   typing: 500, // at most one "typing" event per 500 ms
@@ -215,6 +216,14 @@ export function applyReadFrame(
   }
 }
 
+/** The type of a chat as the list or the detail cache knows it; undefined when neither does. */
+function cachedChatType(queryClient: QueryClient, chatId: string): Chat["chat_type"] {
+  return (
+    queryClient.getQueryData<ChatsListResponse>(["chats"])?.items.find((chat) => chat.id === chatId)
+      ?.chat_type ?? queryClient.getQueryData<Chat>(["chats", chatId])?.chat_type
+  )
+}
+
 function isEditFrameCurrent(
   current: Pick<Message, "content" | "edited_at" | "deleted_at">,
   frame: { content: string; edited_at: string }
@@ -230,7 +239,7 @@ function isEditFrameCurrent(
 }
 
 /**
- * Wave 205 — pure cache update for a non-stale `message_edited` frame. A tombstone
+ * Pure cache update for a non-stale `message_edited` frame. A tombstone
  * is terminal and an older edit timestamp cannot replace a newer cached version.
  */
 export function applyMessageEditedFrame(
@@ -249,7 +258,7 @@ export function applyMessageEditedFrame(
 }
 
 /**
- * Wave 205 — pure cache update for a `message_deleted` frame. Soft-deletes the
+ * Pure cache update for a `message_deleted` frame. Soft-deletes the
  * matching message: stamps deleted_at + clears content/attachments (the tombstone the
  * UI renders as "Message deleted"). Idempotent.
  */
@@ -269,7 +278,7 @@ export function applyMessageDeletedFrame(
 }
 
 /**
- * Wave 206 — pure cache update for a `reaction_changed` DELTA frame. Patches the
+ * Pure cache update for a `reaction_changed` DELTA frame. Patches the
  * matched message's reaction aggregate: added → +1 (or push {emoji, count:1,
  * reacted_by_me:false}); removed → -1 (drop when count hits 0). reacted_by_me is
  * left untouched — the frame's actor is never the current user (the case-handler
@@ -310,19 +319,19 @@ export function applyReactionChangedFrame(
 export interface UseChatWebSocketOptions {
   enabled?: boolean
   roomAdmission?: boolean
-  // Wave 204 SW4 — the current user's id, used to drop self-echoes: the
-  // NATS→ws-hub→room fan-out (W204 SW2) has no per-recipient exclusion, so the
+  // The current user's id, used to drop self-echoes: the
+  // NATS→ws-hub→room fan-out has no per-recipient exclusion, so the
   // sender receives its own new_message/read frame back. Threaded from useAuth
-  // via MessengerContext (W204 SW5).
+  // via MessengerContext.
   currentUserId?: string
   onNewMessage?: (message: Message, chatId: string) => void
   onTyping?: (chatId: string, userId: string, userName: string) => void
-  // Wave 203 SW5 — chat-level read receipt: (chatId, readerId, readAt).
+  // Chat-level read receipt: (chatId, readerId, readAt).
   onRead?: (chatId: string, userId: string, readAt: string | null) => void
   onOnlineStatus?: (userId: string, status: boolean) => void
   onPresenceUpdate?: (userId: string, active: boolean, lastSeen: string | null) => void
   /**
-   * RZ-W15-03 (audit 2026-03-23 Wave 15): Called when the upgrade-ticket fetch
+   * Called when the upgrade-ticket fetch
    * returns 401 or 403, indicating the session has expired or been revoked.
    * Callers should redirect to /login or trigger a full logout.
    */
@@ -343,9 +352,9 @@ interface ReplayRestRecoveryState {
 }
 
 /**
- * MOD-11 Fix: useSyncExternalStore for robust WS connection state.
+ * Fix: useSyncExternalStore for robust WS connection state.
  *
- * TD-09: Replaced manual useRef/useEffect connection tracking with an external
+ * Replaced manual useRef/useEffect connection tracking with an external
  * store pattern. This natively handles React Strict Mode double-mounts
  * without complex internal flags and ensures consistent 'isConnected' state
  * across all consuming components.
@@ -413,8 +422,8 @@ export function useChatWebSocket({
   // The controller of the ticket request in flight, if any.
   const ticketRequestRef = useRef<AbortController | null>(null)
 
-  // MOD-11: Subscribe to external store for connection state
-  // W127 SW1: 3rd arg getServerSnapshot returns `false` — no WS connection
+  // Subscribe to external store for connection state
+  // 3rd arg getServerSnapshot returns `false` — no WS connection
   // exists server-side, so SSR-rendered consumers (MessengerProvider via
   // AppProviders chain in __root.tsx RootComponent) see disconnected state.
   // Without this arg, React 19 throws "Missing getServerSnapshot, which is
@@ -457,7 +466,7 @@ export function useChatWebSocket({
   // Assigned by the first effect before the connection effect can schedule a
   // retry. Avoid a never-invoked placeholder callback in the runtime graph.
   const connectRef = useRef<() => void>(null!)
-  // W204 SW4 — latest current-user id (self-echo guard) + the room this client
+  // Latest current-user id (self-echo guard) + the room this client
   // should be joined to (re-sent on every (re)connect in ws.onopen, since
   // ws-hub room membership is per-connection).
   const currentUserIdRef = useRef(currentUserId)
@@ -764,7 +773,7 @@ export function useChatWebSocket({
     const ticketController = new AbortController()
     ticketRequestRef.current = ticketController
 
-    // RZ-W14-01 (audit 2026-03-23 Wave 14): fetch a short-lived upgrade ticket
+    // Fetch a short-lived upgrade ticket
     // before opening the WebSocket.  This eliminates the JWT from the URL and
     // from Sec-WebSocket-Protocol headers (which are written to proxy logs).
     //
@@ -777,22 +786,21 @@ export function useChatWebSocket({
     const baseWsUrl = `${wsProtocol}//${window.location.host}/ws/chat`
 
     void (async () => {
-      // RZ-W15-03 (audit 2026-03-23 Wave 15): Upgrade tickets are mandatory since
-      // Wave 14 (RZ-W14-01).  ws-hub rejects WS connections without a valid ticket.
+      // Upgrade tickets are mandatory: ws-hub rejects WS connections without a valid ticket.
       // Error handling is now explicit:
       //   • 401 / 403 → session expired or revoked; call onAuthError, do NOT connect.
       //   • Other non-2xx (5xx, network error) → transient; schedule a backoff reconnect.
       // The previous "fall through to cookie-auth" comment was incorrect — the server
-      // does NOT accept cookie-only upgrades since Wave 14.
+      // does NOT accept cookie-only upgrades.
       let ticket: string
-      // TD-26-02: AbortController for cleanup on unmount; TD-26-03: 5s timeout
+      // AbortController for cleanup on unmount;: 5s timeout
       let ticketDeadlineExpired = false
       const ticketTimeout = setTimeout(() => {
         ticketDeadlineExpired = true
         ticketController.abort()
       }, 5000)
       try {
-        // FIX-44-02: Use axios instead of fetch so CSRF header (X-CSRF-Token)
+        // Use axios instead of fetch so CSRF header (X-CSRF-Token)
         // is automatically attached from the csrf_token cookie.
         // baseURL: "" prevents axios from prepending /api/v1 — the /ws/ticket
         // endpoint lives outside the API prefix (nginx /ws/ location block).
@@ -835,7 +843,7 @@ export function useChatWebSocket({
         }
         return
       } finally {
-        clearTimeout(ticketTimeout) // TD-26-03: clean up timeout
+        clearTimeout(ticketTimeout) //: clean up timeout
         // A disconnect or a newer request may own the ref by now; release it
         // only while it still belongs to this request.
         if (ticketRequestRef.current === ticketController) {
@@ -995,7 +1003,7 @@ export function useChatWebSocket({
           heartbeatCleanupRef.current = disposeHeartbeat
           startHeartbeat(false)
 
-          // W204 SW4 — rejoin the active room on (re)connect. ws-hub room
+          // Rejoin the active room on (re)connect. ws-hub room
           // membership is per-connection: a reconnect is a fresh Client with
           // empty Rooms, so without re-joining the browser silently receives
           // nothing after a reconnect until the next chat-select.
@@ -1031,9 +1039,9 @@ export function useChatWebSocket({
           try {
             const validated = parseWsMessage(event.data)
             if (!validated) {
-              // MOD-W18-02 (audit 2026-03-23 Wave 18): log invalid frames for
+              // Log invalid frames for
               // observability. Previously silent drops made attack detection difficult.
-              // Wave 183 SW3 — console.warn → logError. Invalid WS frames are
+              // Console.warn → logError. Invalid WS frames are
               // security-relevant (attack detection signal); the project's
               // logger pipes through Sentry breadcrumbs for forensic trail,
               // unlike raw console.warn which is silently dropped in prod.
@@ -1127,7 +1135,7 @@ export function useChatWebSocket({
                 )
                   break
 
-                // Wave 202 SW2 — `validated.message` is the Valibot `ParsedMessage`
+                // `validated.message` is the Valibot `ParsedMessage`
                 // (attachments/sender validated shape-only as Record<string,unknown>);
                 // the cache stores `@/api/chat` `Message` (typed Attachment[]/User).
                 // `Message` is assignable to `ParsedMessage`, so the two are comparable
@@ -1208,7 +1216,7 @@ export function useChatWebSocket({
               }
 
               case "typing": {
-                // PERF-26-02: per-chat cap replaces global 100 cap (was PERF-W18-02).
+                // Per-chat cap replaces global 100 cap (was).
                 // Global cap starved low-activity chats when many chats were active.
                 const MAX_TYPING_PER_CHAT = 20
                 const key = `${validated.chat_id}:${validated.user_id}`
@@ -1243,20 +1251,25 @@ export function useChatWebSocket({
               }
 
               case "read": {
-                // W204 SW4 — self-echo guard. The reader receives its own read
+                // Self-echo guard. The reader receives its own read
                 // frame back via the room fan-out (no per-recipient exclusion).
                 // Skip it: applyReadFrame would flip the OTHER party's messages
                 // to read in the reader's own cache (harmless but pointless
                 // churn). The SENDER (user_id !== me) DOES process it → their
                 // sent bubbles flip to "Seen · HH:MM" live.
                 if (validated.user_id === currentUserId) break
-                // Wave 203 SW5 — chat-level read receipt. Flip every message NOT
+                // Chat-level read receipt. Flip every message NOT
                 // sent by the reader (validated.user_id) to read + stamp the
                 // chat-level read_at. applyReadFrame is the pure, unit-tested core.
-                queryClient.setQueryData<MessagesListResponse>(
-                  ["messages", validated.chat_id],
-                  (old) => applyReadFrame(old, validated)
-                )
+                // A group keeps one receipt per member instead: one member reading
+                // must not mark the others' unread messages, or the viewer's own,
+                // as read.
+                if (cachedChatType(queryClient, validated.chat_id) !== "group") {
+                  queryClient.setQueryData<MessagesListResponse>(
+                    ["messages", validated.chat_id],
+                    (old) => applyReadFrame(old, validated)
+                  )
+                }
                 queryClient.invalidateQueries({
                   queryKey: ["messages", validated.chat_id],
                   refetchType: "none",
@@ -1266,7 +1279,7 @@ export function useChatWebSocket({
               }
 
               case "message_edited": {
-                // Wave 205 — no self-echo guard: the frame carries no actor. The
+                // No self-echo guard: the frame carries no actor. The
                 // timestamp guard reconciles the author's own current echo while
                 // refusing delayed edits that would roll a newer version backward.
                 const existing = queryClient.getQueryData<MessagesListResponse>([
@@ -1345,7 +1358,7 @@ export function useChatWebSocket({
               }
 
               case "message_deleted": {
-                // Wave 205 — soft-delete tombstone live; idempotent, no self-echo guard.
+                // Soft-delete tombstone live; idempotent, no self-echo guard.
                 queryClient.setQueryData<MessagesListResponse>(
                   ["messages", validated.chat_id],
                   (old) => applyMessageDeletedFrame(old, validated)
@@ -1587,10 +1600,10 @@ export function useChatWebSocket({
     }
   }, [disconnect, enabled, hasReplayRejection, scheduleReconnect])
 
-  // Wave 207 — typing is broadcast via REST (POST /chats/{id}/typing), NOT over the
+  // Typing is broadcast via REST (POST /chats/{id}/typing), NOT over the
   // WS: the frontend connects to ws-hub, whose allowedMessageTypes drops "typing" at
-  // its parse boundary, so the pre-W207 wsRef.send({type:"typing"}) went nowhere. The
-  // backend endpoint does participant authz + broadcast_to_chat → W204 bridge → ws-hub
+  // its parse boundary, so the previous wsRef.send({type:"typing"}) went nowhere. The
+  // backend endpoint does participant authz + broadcast_to_chat → bridge → ws-hub
   // chat.* fan-out → the recipient's live TypingIndicator (the receive-side `case
   // "typing"` handler is unchanged). The 500ms throttle is preserved (caps the REST
   // rate, complements the server's 180/60 limiter). NO WS-open guard: delivery depends
@@ -1606,7 +1619,7 @@ export function useChatWebSocket({
     })
   })
 
-  // W204 SW4 — join/leave a ws-hub room (room == chat_id). A client must JOIN
+  // Join/leave a ws-hub room (room == chat_id). A client must JOIN
   // to RECEIVE chat.{room} fan-out: ws-hub's collectRecipients returns nil for
   // an empty Rooms[room]. ws-hub authorizes the join via
   // /api/internal/chat/check-participant before adding the client. activeRoomRef
@@ -1628,7 +1641,7 @@ export function useChatWebSocket({
     const ws = openSocketForCurrentAccount()
     if (!ws) return
     try {
-      // RZ-26-07: guard TOCTOU race — WS may close between readyState check and send.
+      // Guard TOCTOU race — WS may close between readyState check and send.
       sendRoomJoin(ws, roomId)
     } catch {
       /* WS closed between readyState check and send — onopen re-joins activeRoomRef */

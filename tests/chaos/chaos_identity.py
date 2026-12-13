@@ -1,8 +1,8 @@
-"""Create the AUD-322 chaos user and its chat through the public API.
+"""Create the chaos user and its chat through the public API.
 
 The nightly chaos stack is a disposable Compose project, not an owned live
 stand, so the database seed entry points (which fail closed outside owned
-stands, AUD-313) refuse it. Instead the chaos module registers two ordinary
+stands) refuse it. Instead the chaos module registers two ordinary
 student accounts exactly as a person would, and the first opens a direct chat
 with the second. Errors name the step and HTTP status, never a credential.
 """

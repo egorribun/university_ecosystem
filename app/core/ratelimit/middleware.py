@@ -120,14 +120,12 @@ class RateLimitMiddleware:
                     # Compatibility shim: call an internal method that tests might monkeypatch.
                     # In regular operation, this just proxies to the strategy.
                     info = await self._check_limit(identifier, path_limit, path_window)
-                except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — falls back to stricter in-memory limiter (reviewed TD-27-04)
+                except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — falls back to stricter in-memory limiter
                     cb.record_failure(admission)
                     logger.warning(
                         "Redis rate limiting unavailable, falling back to in-memory (fail-closed)"
                     )
-                    _rate_limit_fallback_total.labels(
-                        reason="redis_unavailable"
-                    ).inc()  # PERF-27-03
+                    _rate_limit_fallback_total.labels(reason="redis_unavailable").inc()
                     # Stricter local limit to prevent resource exhaustion during Redis outage
                     fallback_limit = max(path_limit // 2, 1)
                     fallback_strategy = MemorySlidingWindowStrategy(
@@ -149,17 +147,17 @@ class RateLimitMiddleware:
         else:
             try:
                 info = await self._check_limit(identifier, path_limit, path_window)
-            except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — double-failure path returns 503 (reviewed TD-27-04)
-                # RZ-27-03: Double-failure path (Redis + memory). Fail-closed with
+            except (
+                Exception
+            ):  # RZ-22-01-JUSTIFIED: fail-closed auth — double-failure path returns 503
+                # Double-failure path (Redis + memory). Fail-closed with
                 # 503 to prevent rate-limit bypass. Log at ERROR for alerting.
                 logger.error(
                     "Rate limiting fully unavailable (Redis + memory fallback failed) "
                     "— failing closed with 503",
                     extra={"identifier": identifier, "path": path},
                 )
-                _rate_limit_fallback_total.labels(
-                    reason="double_failure"
-                ).inc()  # PERF-27-03
+                _rate_limit_fallback_total.labels(reason="double_failure").inc()
                 response = JSONResponse(
                     {"detail": "Service temporarily unavailable"},
                     status_code=503,
@@ -219,11 +217,13 @@ class RateLimitMiddleware:
 
     def _get_limits_for_path(self, path: str) -> tuple[int, int, str]:
         for endpoint_limit in self._endpoint_limits:
-            if path.startswith(endpoint_limit.pattern):
+            if path.startswith(endpoint_limit.pattern) and path.endswith(
+                endpoint_limit.suffix
+            ):
                 return (
                     endpoint_limit.limit,
                     endpoint_limit.window_seconds,
-                    endpoint_limit.pattern,
+                    endpoint_limit.bucket,
                 )
         return self._limit, self._window_seconds, "default"
 
@@ -243,13 +243,13 @@ class RateLimitMiddleware:
                 return f"user:{user_id}"
         return f"ip:{resolve_client_ip(request)}"
 
-    # MED-W19: Paths that are always exempt from rate limiting (health/metrics).
+    # Paths that are always exempt from rate limiting (health/metrics).
     _HEALTH_PATHS: frozenset[str] = frozenset({"/", "/healthz", "/ready", "/metrics"})
 
     def _should_skip(self, method: str, path: str) -> bool:
         if method == "OPTIONS":
             return True
-        # MED-W19: Only skip HEAD for health/metrics endpoints, not all endpoints.
+        # Only skip HEAD for health/metrics endpoints, not all endpoints.
         # Previously all HEAD requests bypassed rate limiting, allowing attackers
         # to probe endpoints at unlimited speed using HEAD to avoid logging.
         if path in self._HEALTH_PATHS:

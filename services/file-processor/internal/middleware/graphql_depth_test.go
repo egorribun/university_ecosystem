@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestGraphQLDepthAndTimeout covers RZ-24-05 — the depth limit and the request timeout.
+// TestGraphQLDepthAndTimeout covers the depth limit and the request timeout.
 func TestGraphQLDepthAndTimeout(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Test-Sleep") != "" {

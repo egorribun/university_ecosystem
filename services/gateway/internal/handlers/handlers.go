@@ -25,22 +25,22 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// GW-P2-01 (audit Wave 10): validate X-Request-ID format to prevent log injection.
+// validate X-Request-ID format to prevent log injection.
 // An attacker-controlled X-Request-ID containing newlines/control characters can
 // inject fake log entries into structured logging systems (Splunk, CloudWatch, etc.).
 var validRequestIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // ProxyHandler creates a Gin handler that proxies requests to the backend.
 //
-// When internalSecret is non-empty (RZ-14-05), it HMAC-SHA256 signs the
+// When internalSecret is non-empty, it HMAC-SHA256 signs the
 // X-User-ID and X-Session-ID headers and forwards the digest as
 // X-Internal-Signature. The backend verifies this signature before trusting
 // the headers, preventing impersonation via path smuggling or SSRF.
 func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Add request ID header if absent or malformed.
-		// RZ-03: Use crypto-random UUID instead of timestamp prefix.
-		// GW-P2-01: validate client-supplied ID against UUID format to prevent
+		// Use crypto-random UUID instead of timestamp prefix.
+		// validate client-supplied ID against UUID format to prevent
 		// log injection — a non-UUID value is silently replaced with a fresh ID.
 		requestID := c.GetHeader("X-Request-ID")
 		if requestID == "" || !validRequestIDRe.MatchString(requestID) {
@@ -54,14 +54,14 @@ func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.Handl
 		c.Request.Header.Del("X-User-ID")
 		c.Request.Header.Del("X-Session-ID")
 		c.Request.Header.Del("X-Tenant-ID")
-		c.Request.Header.Del("X-Internal-Signature") // RZ-14-05: prevent client forgery
+		c.Request.Header.Del("X-Internal-Signature") // prevent client forgery
 
 		// Inject verified identity headers from validated JWT claims.
 		userIDVal, hasUser := c.Get("user_id")
 		sessionIDVal, hasSession := c.Get("session_id")
 		tenantIDVal, _ := c.Get("tenant_id")
 
-		// RZ-33-23: Use two-value type assertion to avoid panic on non-string ctx values.
+		// Use two-value type assertion to avoid panic on non-string ctx values.
 		userID, userOK := userIDVal.(string)
 		sessionID, sessionOK := sessionIDVal.(string)
 		tenantID, _ := tenantIDVal.(string)
@@ -75,7 +75,7 @@ func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.Handl
 			c.Request.Header.Set("X-Tenant-ID", tenantID)
 		}
 
-		// RZ-14-05: Sign identity headers with HMAC-SHA256 so the backend can
+		// Sign identity headers with HMAC-SHA256 so the backend can
 		// cryptographically verify that this request passed through the gateway.
 		// Signature covers "{user_id}:{session_id}:{tenant_id}" (or "{user_id}:{session_id}").
 		if len(internalSecret) > 0 && userID != "" && sessionID != "" {
@@ -101,13 +101,33 @@ type fileProcessorHealthChecker interface {
 	Check(context.Context, *grpc_health_v1.HealthCheckRequest, ...grpc.CallOption) (*grpc_health_v1.HealthCheckResponse, error)
 }
 
+// ReadinessCheck reports one startup dependency that can recover later. The
+// gateway serves traffic while it is degraded, but a degraded gateway answers
+// authenticated requests with 503 or throttles them to the in-memory fallback,
+// so readiness must say so until the dependency returns.
+type ReadinessCheck struct {
+	Name  string
+	Ready func() bool
+}
+
 // ReadinessHandler proves that the gateway's real gRPC transport can complete
-// an authenticated file-processor health RPC. The request context owns the
-// bounded child context, so cancellation never leaves a probe goroutine behind.
-func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration) gin.HandlerFunc {
+// an authenticated file-processor health RPC and that every extra check passes.
+// The request context owns the bounded child context, so cancellation never
+// leaves a probe goroutine behind.
+func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration, checks ...ReadinessCheck) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if client == nil || timeout <= 0 {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway"})
+			return
+		}
+		var degraded []string
+		for _, check := range checks {
+			if !check.Ready() {
+				degraded = append(degraded, check.Name)
+			}
+		}
+		if len(degraded) > 0 {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway", "degraded": degraded})
 			return
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
@@ -215,7 +235,7 @@ func verifyFileProcessCapability(c *gin.Context, verifiedCapability string, req 
 
 func fileProcessRPCContext(c *gin.Context, verifiedCapability string) (context.Context, context.CancelFunc) {
 	// Use the per-request context so cancellation propagates when the client
-	// disconnects (RZ-33-04).
+	// disconnects.
 	rpcCtx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	// Match JWTMiddleware.Validate's cookie-first selection exactly. Browser
 	// requests have an HttpOnly access cookie and normally no bearer header.
@@ -243,7 +263,7 @@ func fileProcessRPCContext(c *gin.Context, verifiedCapability string) (context.C
 }
 
 func writeFileProcessError(ctx context.Context, c *gin.Context, logger *slog.Logger, err error) {
-	// PERF-W5-03: Map gRPC status codes to semantically correct HTTP codes.
+	// Map gRPC status codes to semantically correct HTTP codes.
 	// Load balancers and monitoring treat 504 vs 500 very differently — 504
 	// triggers upstream-timeout alerts and retries, 500 triggers error-rate alerts.
 	code := status.Code(err)
@@ -285,7 +305,7 @@ func writeFileProcessError(ctx context.Context, c *gin.Context, logger *slog.Log
 // file-processor service over gRPC.
 func FileProcessSyncHandler(grpcConn *grpc.ClientConn, fileClient pb.FileProcessingServiceClient, logger *slog.Logger, capabilitySecrets ...[]byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// GW-P2-02 (audit Wave 10): grpcConn.GetState() is advisory and was
+		// grpcConn.GetState() is advisory and was
 		// intentionally removed; the RPC itself reports transient failures.
 		if grpcConn == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "File processor unavailable"})

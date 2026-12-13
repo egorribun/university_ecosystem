@@ -37,7 +37,7 @@ export function DataTablePagination<TData extends RowData>({
               value: `${pageSize}`,
             }))}
             className="w-20"
-            // Wave 120 polish-v2 — connect the visible label via aria-labelledby
+            // connect the visible label via aria-labelledby
             // so the combobox button has an accessible name (axe `button-name`
             // failed on /admin/users without this).
             aria-labelledby="data-table-pagination-pagesize-label"

@@ -256,7 +256,7 @@ async def test_failed_creation_is_logged_and_skipped_when_not_strict() -> None:
     ):
         assert await ensure_partitions_exist() is True
     mocks.isolate.assert_awaited_once()
-    assert logger.error.call_count == 3
+    assert logger.error.call_count == 4
 
 
 @pytest.mark.asyncio
@@ -264,7 +264,7 @@ async def test_failed_creation_raises_after_isolation_when_strict() -> None:
     engine, conn = _engine_and_conn()
     conn.exec_driver_sql.side_effect = _fail_non_default_creates
     with _ensure_mocks(engine) as mocks:
-        with pytest.raises(PartitionMaintenanceError, match="3 partition creation"):
+        with pytest.raises(PartitionMaintenanceError, match="4 partition creation"):
             await ensure_partitions_exist(strict=True)
     mocks.isolate.assert_awaited_once()
 

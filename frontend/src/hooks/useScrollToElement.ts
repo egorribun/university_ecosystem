@@ -1,6 +1,6 @@
 /**
  * useScrollToElement — Scroll to an element once when its ID becomes available.
- * Extracted from Schedule.tsx scroll-to-current-lesson pattern (FIX-68-06).
+ * Extracted from Schedule.tsx scroll-to-current-lesson pattern.
  *
  * Fires once per mount (or when elementId changes from null → valid).
  * Uses requestAnimationFrame for layout stability, then one IntersectionObserver

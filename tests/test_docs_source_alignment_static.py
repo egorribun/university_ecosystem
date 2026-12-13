@@ -1,4 +1,4 @@
-"""Source-only guards for AUD-423 factual documentation alignment.
+"""Source-only guards for factual documentation alignment.
 
 These checks read the private source snapshot and its documentation overlay.
 They do not import application packages or start services.
@@ -264,7 +264,7 @@ class DocsSourceAlignmentTests(unittest.TestCase):
             "shouldRefreshProbabilistic(entry.storedAt, m.l1TTL, entry.delta, 1.0)",
             auth_source,
         )
-        self.assertIn("m.redis.Exists(reqCtx, key)", auth_source)
+        self.assertIn("m.revocationClient().Exists(reqCtx, key)", auth_source)
         self.assertTrue(has_current_cache_metric_names(readme, auth_source))
         self.assertTrue(has_current_cache_metric_names(readme_ru, auth_source))
         self.assertIn("does not guarantee zero cache stampedes", readme)
@@ -289,7 +289,7 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         self.assertIn(
             'rl.allow(c.Request.Context(), c, "user:"+userID)', limiter_source
         )
-        self.assertIn("if rl.limiter == nil", limiter_source)
+        self.assertIn("if limiter == nil", limiter_source)
         self.assertIn("if err != nil", limiter_source)
         revocation_source = read(ROOT / "services/gateway/middleware/auth.go")
         self.assertIn(

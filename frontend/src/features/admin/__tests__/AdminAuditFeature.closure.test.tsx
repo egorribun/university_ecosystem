@@ -1,9 +1,10 @@
-import type { ButtonHTMLAttributes, ChangeEvent, HTMLAttributes, ReactNode } from "react"
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { AuditLog } from "@/types/Admin"
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "../auditFilterOptions"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -12,10 +13,6 @@ vi.mock("framer-motion", async () =>
 const motion = vi.hoisted(() => ({ reduced: false }))
 vi.mock("@/hooks/useMediaQuery", () => ({
   default: () => motion.reduced,
-}))
-
-vi.mock("@/hooks/useDebounced", () => ({
-  useDebounced: <T,>(value: T) => value,
 }))
 
 const i18nState = vi.hoisted(() => ({ language: "en" }))
@@ -47,22 +44,6 @@ vi.mock("@/utils/date", () => ({
 vi.mock("@/components/settings", () => ({
   SectionCard: ({ children, ...props }: HTMLAttributes<HTMLElement> & { children?: ReactNode }) => (
     <section {...props}>{children}</section>
-  ),
-  TextField: ({
-    id,
-    label,
-    value,
-    onChange,
-  }: {
-    id: string
-    label: string
-    value: string
-    onChange: (event: ChangeEvent<HTMLInputElement>) => void
-  }) => (
-    <label htmlFor={id}>
-      {label}
-      <input id={id} value={value} onChange={onChange} />
-    </label>
   ),
   Button: ({
     children,
@@ -372,7 +353,8 @@ describe("AdminAuditFeature closure", () => {
     await user.click(screen.getByRole("button", { name: "audit.pagination.next" }))
     expect(auditQuery.calls[auditQuery.calls.length - 1]!.pagination.page).toBe(1)
 
-    await user.type(screen.getByLabelText("audit.filters.resourceType"), "event")
+    await user.click(screen.getByLabelText("audit.filters.resourceType"))
+    await user.click(screen.getByRole("option", { name: "event" }))
 
     let latestCall = auditQuery.calls[auditQuery.calls.length - 1]!
     expect(latestCall.filters).toEqual({ resource_type: "event", action: "" })
@@ -384,9 +366,10 @@ describe("AdminAuditFeature closure", () => {
       rowsPerPage: 50,
     })
 
-    await user.type(screen.getByLabelText("audit.filters.action"), "create")
+    await user.click(screen.getByLabelText("audit.filters.action"))
+    await user.click(screen.getByRole("option", { name: "admin user create" }))
     latestCall = auditQuery.calls[auditQuery.calls.length - 1]!
-    expect(latestCall.filters).toEqual({ resource_type: "event", action: "create" })
+    expect(latestCall.filters).toEqual({ resource_type: "event", action: "admin.user.create" })
     expect(latestCall.pagination).toEqual({ page: 0, rowsPerPage: 50 })
 
     await user.click(screen.getByRole("button", { name: "audit.pagination.next" }))
@@ -394,6 +377,43 @@ describe("AdminAuditFeature closure", () => {
 
     await user.click(screen.getByRole("button", { name: "audit.pagination.previous" }))
     expect(auditQuery.calls[auditQuery.calls.length - 1]!.pagination.page).toBe(0)
+  })
+
+  it("offers an unfiltered choice plus exactly the values the API accepts", async () => {
+    const user = userEvent.setup()
+    auditQuery.result = { data: { items: [], total: 0 }, isPending: false }
+    renderFeature()
+
+    await user.click(screen.getByLabelText("audit.filters.resourceType"))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "audit.filters.all",
+      ...AUDIT_RESOURCE_TYPES,
+    ])
+    await user.keyboard("{Escape}")
+
+    await user.click(screen.getByLabelText("audit.filters.action"))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "audit.filters.all",
+      ...AUDIT_ACTIONS.map((action) => action.replace(/\./g, " ")),
+    ])
+  })
+
+  it("clears a filter through the unfiltered choice and never sends free text", async () => {
+    const user = userEvent.setup()
+    auditQuery.result = { data: { items: [], total: 0 }, isPending: false }
+    renderFeature()
+
+    await user.click(screen.getByLabelText("audit.filters.resourceType"))
+    await user.click(screen.getByRole("option", { name: "news" }))
+    expect(auditQuery.calls[auditQuery.calls.length - 1]!.filters.resource_type).toBe("news")
+
+    await user.click(screen.getByLabelText("audit.filters.resourceType"))
+    await user.click(screen.getByRole("option", { name: "audit.filters.all" }))
+    expect(auditQuery.calls[auditQuery.calls.length - 1]!.filters).toEqual({
+      resource_type: "",
+      action: "",
+    })
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
   })
 
   it("renders an empty non-loading page and disables both pagination controls", () => {

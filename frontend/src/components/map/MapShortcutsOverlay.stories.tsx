@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { DocumentTheme } from "../../../.storybook/DocumentTheme"
 import { MapShortcutsOverlay } from "./MapShortcutsOverlay"
 
-// Wave 196 SW1 — MapShortcutsOverlay Storybook fixture (LEAF tier batch 2).
+// MapShortcutsOverlay Storybook fixture (LEAF tier batch 2).
 //
 // Keyboard-shortcuts help dialog for the campus map. Controlled via `open` +
 // `onClose` props (unlike the Events/News shortcut overlays, which self-toggle

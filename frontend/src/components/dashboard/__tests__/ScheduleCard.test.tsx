@@ -186,6 +186,30 @@ describe("ScheduleCard", () => {
     renderCard({ userRole: "teacher", userGroupId: "group-1" })
 
     expect(screen.getByRole("article")).toHaveAttribute("aria-busy", "false")
+  })
+
+  it.each([
+    ["a teacher", { userRole: "teacher", userGroupId: "group-1" }],
+    ["an admin", { userRole: "admin", userGroupId: null }],
+    ["a student without a group", { userRole: "student", userGroupId: null }],
+  ])("points %s to the full schedule instead of claiming there are no classes", (_who, props) => {
+    scheduleState.current = { data: undefined, isLoading: false, isFetching: false }
+
+    renderCard(props)
+
+    expect(screen.getByText("dashboard:scheduleInFullView")).toBeInTheDocument()
+    expect(screen.queryByText("dashboard:noClasses")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "dashboard:aria.openFullSchedule" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the full-schedule hint away from a student whose schedule loaded", () => {
+    scheduleState.current = { data: [], isLoading: false, isFetching: false }
+
+    renderCard({ userRole: "student", userGroupId: "group-1" })
+
+    expect(screen.queryByText("dashboard:scheduleInFullView")).not.toBeInTheDocument()
     expect(screen.getByText("dashboard:noClasses")).toBeInTheDocument()
   })
 
@@ -943,7 +967,7 @@ describe("ScheduleCard", () => {
       isFetching: false,
     }
     const { rerender } = renderCard()
-    expect(screen.getByText("dashboard:noClasses")).toBeInTheDocument()
+    expect(screen.getByText("dashboard:scheduleInFullView")).toBeInTheDocument()
 
     scheduleState.current = {
       data: [lessonFor(time, { id: "malformed", start_time: "bad", end_time: "bad" })],

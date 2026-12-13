@@ -1,5 +1,5 @@
 """
-MOD-28-01 cross-platform gate for obsolete Python 2 comma-style exception bindings.
+Cross-platform gate for obsolete Python 2 comma-style exception bindings.
 
 This lexical check detects the legacy ``except expression, name:`` form without
 matching example text in comments or strings. It is not a Python parser; normal

@@ -232,7 +232,6 @@ async def test_update_event_rejects_out_of_range_and_non_positive_integer_ids(
         assert exc.value.status_code == 422
     db.get.assert_not_awaited()
 
-    db.get.return_value = MagicMock(spec=models.Event, image_url=None)
     for non_positive_id in (0, -1):
         with patch("app.api.events.resolve_locale", return_value="en"):
             with pytest.raises(HTTPException) as exc:
@@ -248,5 +247,6 @@ async def test_update_event_rejects_out_of_range_and_non_positive_integer_ids(
                         "EventService": events_service,
                     },
                 )
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 422
+    db.get.assert_not_awaited()
     events_service.update_event.assert_not_awaited()

@@ -22,11 +22,11 @@ spec:
         app.kubernetes.io/name: backend
         app.kubernetes.io/component: api
     spec:
-      # DEBT-01 (audit 2026-03-06): Use dedicated ServiceAccount with no K8s API access.
+      # DEBT-01 (): Use dedicated ServiceAccount with no K8s API access.
       # Prevents SSRF to kubernetes.default.svc via mounted JWT token.
       serviceAccountName: backend
       automountServiceAccountToken: false
-      # TD-31-01: Spread replicas across nodes so a single node failure doesn't
+      # Spread replicas across nodes so a single node failure doesn't
       # take out 100% of backend capacity. "preferred" keeps single-node dev clusters
       # functional — the scheduler tries to spread but won't block deployment.
       affinity:
@@ -38,7 +38,7 @@ spec:
                   matchLabels:
                     app.kubernetes.io/name: backend
                 topologyKey: kubernetes.io/hostname
-      # PERF-31-01: Spread replicas across availability zones where possible.
+      # Spread replicas across availability zones where possible.
       # ScheduleAnyway is a soft constraint for single-zone clusters.
       topologySpreadConstraints:
         - maxSkew: 1
@@ -47,19 +47,19 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: backend
-      # MOD-06 (audit 2026-03-15 Wave 7): Allow in-flight requests to complete
+      # Allow in-flight requests to complete
       # within the grace period before SIGKILL.  preStop sleep (5s) + Gunicorn
       # --graceful-timeout (30s) require >35s before SIGKILL.
       terminationGracePeriodSeconds: 40
       containers:
         - name: backend
-          # RZ-W15-06 (audit 2026-03-23 Wave 15): Removed :latest fallback.
+          # Removed :latest fallback.
           # IMAGE_REGISTRY and IMAGE_TAG must be explicitly set (registry path +
           # commit SHA or semver) when this supporting manifest is applied.
           # The repository wrapper validates both before calling kubectl.
           # Using :latest in production breaks reproducibility and risks pulling an
           # unstable image when the registry tag is force-pushed.
-          image: ${IMAGE_REGISTRY}/backend:${IMAGE_TAG}  # RZ-33-25: match Kyverno restrict-image-registries; checkov:skip=CKV_K8S_43:IMAGE_TAG is replaced with an immutable digest by the deployment pipeline
+          image: ${IMAGE_REGISTRY}/backend:${IMAGE_TAG}  # match Kyverno restrict-image-registries; checkov:skip=CKV_K8S_43:IMAGE_TAG is replaced with an immutable digest by the deployment pipeline
           imagePullPolicy: Always
           ports:
             - containerPort: 8000
@@ -107,7 +107,7 @@ spec:
                 secretKeyRef:
                   name: backend-secrets
                   key: TOKEN_HMAC_SECRET
-          # MOD-06: preStop sleep ensures load balancer drains before pod dies.
+          # preStop sleep ensures load balancer drains before pod dies.
           # K8s sends SIGTERM + starts preStop concurrently; the sleep lets the
           # readiness probe flip to 503 and LB endpoint lists propagate first.
           lifecycle:
@@ -118,7 +118,7 @@ spec:
             httpGet:
               path: /health/live
               port: http
-            # MOD-06: Liveness checks process health only (no DB/Redis).
+            # Liveness checks process health only (no DB/Redis).
             # High initialDelay avoids false restarts during slow DB startup.
             initialDelaySeconds: 30
             periodSeconds: 15

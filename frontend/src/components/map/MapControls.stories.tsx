@@ -3,12 +3,12 @@ import { useRef } from "react"
 import type { MapRef } from "react-map-gl/maplibre"
 import { MapControls } from "./MapControls"
 
-// Wave 197 SW3 — MapControls Storybook fixture (CONTEXT-tier, cheap).
+// MapControls Storybook fixture (CONTEXT-tier, cheap).
 //
 // Map control panel (zoom / compass / pitch / fullscreen / recenter). Takes a
 // `mapRef` and null-guards every call (`mapRef.current?.getMap()...`), so a story
 // passes useRef<MapRef | null>(null) — buttons render, clicks no-op. No live
-// <Map> ancestor needed (unlike the W194 marker stories). Labels via the global
+// <Map> ancestor needed (unlike the marker stories). Labels via the global
 // I18nextProvider; .map-control-panel tokens via the .map-theme scope.
 //
 // Variants: Default / DarkMode.

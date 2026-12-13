@@ -40,25 +40,25 @@ const clients: QueryClient[] = []
 
 interface RenderLoginOptions {
   /**
-   * Wave 177 SW2 — opt-out of the default `/users/me → 401` msw override.
+   * Opt-out of the default `/users/me → 401` msw override.
    * Default behavior (skipMeOverride: false): block /users/me so the
-   * W177 SW1 reactive useEffect in Login.tsx (subscribes to
+   * Reactive useEffect in Login.tsx (subscribes to
    * useAuthStore.user → navigate to /dashboard) doesn't fire mid-test.
    * Login UI tests don't care about authed state — they verify form
-   * behavior. Set skipMeOverride: true for the dedicated W174 §Honesty
-   * #3 regression test that exercises the redirect explicitly.
+   * behavior. Set skipMeOverride: true for the dedicated
+   * regression test that exercises the redirect explicitly.
    */
   skipMeOverride?: boolean
   /**
-   * Wave 179 SW4 — override initialPath (default "/login") to inject
-   * search.redirect query param for race-regression test of W177 §Honesty #3.
+   * Override initialPath (default "/login") to inject
+   * search.redirect query param for race-regression test.
    * E.g., "/login?redirect=http%3A%2F%2Flocalhost%2Fevents" exercises the
    * canonical TanStack `search.redirect` path through useLoginFlow +
    * Login.tsx useEffect + _public.tsx useEffect.
    */
   initialPath?: string
   /**
-   * Wave 179 SW4 — override extraRoutes (default just /dashboard) to add
+   * Override extraRoutes (default just /dashboard) to add
    * routes the redirect target may navigate to (e.g., /events). When
    * navigate({ to: "/events" }) fires, the test asserts on rendered content
    * from this extra route.
@@ -70,7 +70,7 @@ const renderLogin = async (options: RenderLoginOptions = {}) => {
   const client = createTestQueryClient()
   clients.push(client)
   if (!options.skipMeOverride) {
-    // Wave 177 SW2 — block /users/me so Login.tsx W177 SW1 useEffect
+    // Block /users/me so Login.tsx useEffect
     // doesn't fire during form-behavior tests. See handlers.ts:373 for
     // the default mock that returns testUser.
     server.use(http.get("*/users/me", () => HttpResponse.json(null, { status: 401 })))
@@ -105,8 +105,8 @@ describe("Login page", () => {
   afterEach(() => {
     localStorage.clear()
     clients.splice(0).forEach((client) => client.clear())
-    // Wave 177 SW2 — reset useAuthStore between tests. Pre-W177 this was
-    // silent because Login.tsx didn't react to user state; W177 SW1
+    // Reset useAuthStore between tests. Previously this was
+    // silent because Login.tsx didn't react to user state;
     // useEffect makes prior-test user-state pollution observable
     // (redirect-to-/dashboard fires immediately on mount). Match the
     // initial state from useAuthStore.ts:22-26 (loading:true optimistic).
@@ -272,14 +272,14 @@ describe("Login page", () => {
     ).toHaveValue("other@example.com")
   })
 
-  it("redirects authed user away from /login (W174 §Honesty #3, W177 SW1)", async () => {
-    // Wave 177 SW1+SW2 regression test. With skipMeOverride:true, renderLogin
+  it("redirects authed user away from /login", async () => {
+    // Regression test. With skipMeOverride:true, renderLogin
     // does NOT add the /users/me → 401 override → default msw (handlers.ts:373)
     // returns testUser → AuthProvider's useProfileSync populates useAuthStore
-    // → Login.tsx W177 SW1 useEffect observes user transition null→testUser
+    // → Login.tsx useEffect observes user transition null→testUser
     // → fires navigate({to:"/dashboard", replace:true}) → extraRoutes' /dashboard
-    // → "Welcome!" rendered. Regression-guards W174 SW1 (route guards read
-    // live Zustand) AND W177 SW1 (Login.tsx reactive useEffect) from future
+    // → "Welcome!" rendered. Regression-guards (route guards read
+    // live Zustand) AND (Login.tsx reactive useEffect) from future
     // reverts.
     await renderLogin({ skipMeOverride: true })
 
@@ -288,14 +288,14 @@ describe("Login page", () => {
     })
   })
 
-  it("honors search.redirect param across authed-user redirect (W177 §Honesty #3, W179 SW4)", async () => {
-    // Wave 179 SW4 race regression test. Closes W177 §Honesty #3: unauth user
+  it("honors search.redirect param across authed-user redirect", async () => {
+    // Race regression test.: unauth user
     // deep-links to /events → _auth.tsx:47 beforeLoad throws redirect to
-    // /login?redirect=http://localhost/events → user auths → Login.tsx W177
-    // SW1 useEffect observes user transition null→testUser. Pre-W179 the
+    // /login?redirect=http://localhost/events → user auths → Login.tsx
+    // UseEffect observes user transition null→testUser. Previously the
     // useEffect hardcoded /dashboard target, ignoring search.redirect →
     // user lands on /dashboard not /events (intended destination lost).
-    // W179 SW4 fix: useEffect reads `useRouterState({select: s.location.search})`
+    // Fix: useEffect reads `useRouterState({select: s.location.search})`
     // + calls resolveRedirectPath → returns "/events" pathname → navigate
     // target is /events → "Events page" rendered (NOT "Welcome!" from /dashboard).
     //
@@ -322,7 +322,7 @@ describe("Login page", () => {
     await waitFor(() => expect(screen.getByText("Events page")).toBeInTheDocument(), {
       timeout: 5_000,
     })
-    // Negative assertion: /dashboard should NOT render (would happen pre-W179 SW4)
+    // Negative assertion: /dashboard should NOT render (would happen previous)
     expect(screen.queryByText("Welcome!")).not.toBeInTheDocument()
   })
 
@@ -408,12 +408,12 @@ describe("Login page", () => {
   })
 
   it("transitions to MFA verification when additional challenges are required", async () => {
-    // Wave 177 SW2 — removed vestigial `/users/me → mfa-user` override.
+    // Removed vestigial `/users/me → mfa-user` override.
     // The MFA UI trigger is the POST /auth/login 202 response (handlers.ts:655-664
     // matches mfa@example.com + Password123 → returns PendingMfaResponse → useAuthApi
     // calls updatePendingMfa → useMfaFlow.loginChallenge becomes truthy → MfaChallengeView
     // renders). The previous /users/me override pre-populated useAuthStore.user, which
-    // post-W177 SW1 would trigger Login.tsx's reactive useEffect → premature redirect
+    // current would trigger Login.tsx's reactive useEffect → premature redirect
     // before the user could submit credentials. With the override removed, /users/me
     // resolves to 401 via renderLogin's default helper override → user stays null →
     // useEffect doesn't fire → MFA flow proceeds normally via POST /auth/login.
@@ -451,7 +451,7 @@ describe("Login page", () => {
   }, 15000)
 
   it("displays errors for invalid OTP attempts and allows retry", async () => {
-    // Wave 177 SW2 — same rationale as the previous MFA test: removed vestigial
+    // Same rationale as the previous MFA test: removed vestigial
     // `/users/me → mfa-user` override. MFA flow triggers via POST /auth/login 202.
     const user = userEvent.setup()
     await renderLogin()
@@ -478,7 +478,9 @@ describe("Login page", () => {
     await user.click(otpInputs[0]!)
     await user.keyboard("000000")
     // OtpEntry auto-submits on complete
-    await screen.findByText(/Invalid verification code|Неверный код/i)
+    // The API's English detail is replaced by the interface's own wording.
+    await screen.findByText(tAuth("mfa.errors.generic"))
+    expect(screen.queryByText(/Invalid verification code/i)).not.toBeInTheDocument()
 
     // After error, OtpEntry auto-clears the inputs; typing the retry code clears
     // the stale error banner via onErrorClear and auto-submits once complete.

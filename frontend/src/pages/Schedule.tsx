@@ -55,7 +55,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isOnline = useOnlineStatus()
   const timeZone = useCampusTimezone()
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.desktop})`)
-  // Wave 112 SW3b — keep URL `?w=` in sync with Zustand `weekOffset` so
+  // Keep URL `?w=` in sync with Zustand `weekOffset` so
   // refresh/share both preserve the selected week (mirror of Events/News).
   useScheduleURLSync()
   const weekOffset = useWeekOffset()
@@ -110,10 +110,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     [lessonDaysForMonth, miniCalendarMonth]
   )
 
-  /* ── Day complete flag for confetti (FIX-68-23) ── */
+  /* ── Day complete flag for confetti ── */
   const todayComplete = hasToday && !currentLesson && !nextLesson && todayLessons.length > 0
 
-  /* ── Lesson notes map for card indicators (FIX-67-02) ── */
+  /* ── Lesson notes map for card indicators ── */
   const lessonIds = useMemo(() => schedule.map((l) => l.id), [schedule])
   const notesMap = useLessonNotesMap(lessonIds)
 
@@ -145,7 +145,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [closeDialog, groupChanged, selectedGroup])
 
   /* ── Past lessons filter ──────────────────────────────── */
-  // PERF-70-04: use primitive minutesNow instead of Date object to stabilize dependency
+  // Use primitive minutesNow instead of Date object to stabilize dependency
   const clock = getCampusClockParts(nowTick, timeZone)
   const minutesNow = clock
     ? clock.hour * 60 + clock.minute
@@ -330,10 +330,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const scheduleUnavailable =
     Boolean(scheduleError) && !isLoading && isOnline && rawSchedule.length === 0
 
-  /* ── "All lessons filtered" detection (FIX-65-05) ──── */
+  /* ── "All lessons filtered" detection ──── */
   const allFilteredOut = displaySchedule.length === 0 && schedule.length > 0
 
-  /* ── Scroll to current lesson on initial load (FIX-67-07, FIX-68-06) ── */
+  /* ── Scroll to current lesson on initial load ── */
   useScrollToElement(!isLoading && currentLesson ? `lesson-card-${currentLesson.id}` : null, {
     behavior: prefersReduced ? "instant" : "smooth",
     block: "center",
@@ -353,7 +353,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     onDeleteLesson: requestDeleteLesson,
     getLessonTypeColor,
     currentLesson,
-    currentProgress: scheduleData.currentProgress, // FIX-70-05: was missing — glow urgency on desktop
+    currentProgress: scheduleData.currentProgress, //: was missing — glow urgency on desktop
     notesMap,
     todayComplete,
   }
@@ -384,7 +384,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
               skeleton={<ScheduleSkeleton />}
             >
               <FadeSection delay="var(--motion-duration-base)" aria-busy={isSchedulePending}>
-                {/* ── All lessons filtered out — show reset action (FIX-65-05) ── */}
+                {/* ── All lessons filtered out — show reset action ── */}
                 {allFilteredOut && (
                   <div className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-warning-bg px-4 py-3 text-sm text-warning-text">
                     <span>{t("schedule:empty.allFiltered")}</span>
@@ -397,7 +397,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                     </button>
                   </div>
                 )}
-                {/* Error banner (FIX-67-06) */}
+                {/* Error banner */}
                 {scheduleError && !isLoading && (
                   <div
                     role="alert"
@@ -413,10 +413,10 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                     </button>
                   </div>
                 )}
-                {/* PERF-70-01: replaced AnimatePresence key-swap with animate prop —
+                {/* Replaced AnimatePresence key-swap with animate prop
                    avoids full unmount/remount of all cards on week navigation.
-                   PERF-70-02: removed filter:blur — GPU-expensive, imperceptible at 200ms. */}
-                {/* FEAT-71-02: animated view transition between desktop ↔ mobile */}
+                   removed filter:blur — GPU-expensive, imperceptible at 200ms. */}
+                {/* Animated view transition between desktop ↔ mobile */}
                 <AnimatePresence mode="wait" initial={false}>
                   {scheduleUnavailable ? null : (
                     <m.div
@@ -451,7 +451,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           </section>
 
           {/* ── Mini-calendar sidebar (desktop only) ──────── */}
-          {/* RESP-71-02: adaptive width — w-48 on tablet, w-56 on large screens */}
+          {/* Adaptive width — w-48 on tablet, w-56 on large screens */}
           {!isMobile && (
             <aside className="hidden w-48 shrink-0 md:block lg:w-56">
               <FadeSection delay="var(--motion-duration-slow)">

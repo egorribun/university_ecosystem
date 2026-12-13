@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { MapSearchBar } from "./MapSearchBar"
 import type { CampusBuilding } from "@/data/campusBuildings"
 
-// Wave 196 SW1 — MapSearchBar Storybook fixture (LEAF tier batch 2).
+// MapSearchBar Storybook fixture (LEAF tier batch 2).
 //
 // Fuzzy autocomplete over buildings + rooms (role="combobox"). Renders from
 // `buildings` + callbacks alone — the dropdown only appears once the user types,

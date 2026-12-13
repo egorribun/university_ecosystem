@@ -59,7 +59,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from scripts import fast_preflight
-from scripts.aud154_receipt import project_case_records
+from scripts.live_e2e_receipt import project_case_records
 from scripts.live_stand_playwright_evidence import (
     _PASSWORD_FORGOT_COUNTS as _PASSWORD_FORGOT_COUNTS,
 )
@@ -410,10 +410,10 @@ SEED_SCRIPTS = (
     "scripts/seed_live_authorization.py",
 )
 LIVE_E2E_COMMAND = ("npm", "run", "test:e2e:live")
-LIVE_CADDY_PROBE_SPEC = "tests/e2e-live/zzz-aud174-prehydration-caddy-log.live.spec.ts"
-LIVE_AUD178_RESET_PROBE_SPEC = "tests/e2e-live/aud178-reset-referer-csp.live.spec.ts"
+LIVE_CADDY_PROBE_SPEC = "tests/e2e-live/zzz-prehydration-caddy-log.live.spec.ts"
+LIVE_RESET_PROBE_SPEC = "tests/e2e-live/reset-referer-csp.live.spec.ts"
 LIVE_CADDY_PROBE_PROJECTS = ("desktop", "mobile")
-# Every live-stand subprocess and lifecycle lock wait has a finite bound (AUD-309).
+# Every live-stand subprocess and lifecycle lock wait has a finite bound.
 LIVE_COMMAND_TIMEOUT_SECONDS = 3_600
 LIVE_PROBE_TIMEOUT_SECONDS = 120
 LIVE_INSTALL_TIMEOUT_SECONDS = 1_800
@@ -854,7 +854,7 @@ def _write_in_place_compose_override(state_root: Path) -> Path:
     )
     temporal_entrypoint_mount = readonly_bind(
         repository / "services" / "temporal" / "entrypoint.sh",
-        "/etc/temporal/wave144-entrypoint.sh",
+        "/etc/temporal/entrypoint.sh",
     )
     namespace_script_mount = readonly_bind(
         repository / "scripts" / "temporal" / "namespace-init.sh",
@@ -5260,7 +5260,7 @@ SEED_OWNED_STAND_DATABASE_HOST = "postgres"
 
 
 def _write_seed_owned_stand_record(owner: StandOwner) -> Path:
-    """Write the owner-issued seed record that the seed gate verifies (AUD-313)."""
+    """Write the owner-issued seed record that the seed gate verifies."""
     _assert_worktree_paths_safe(WORKTREE, (SEED_OWNED_STAND_RECORD,))
     destination = WORKTREE / SEED_OWNED_STAND_RECORD
     destination.parent.mkdir(mode=0o700, exist_ok=True)
@@ -5557,7 +5557,7 @@ def _live_e2e_probe_selected(mode: str, selected_specs: Sequence[str]) -> bool:
     return mode == "full" and (
         not selected_specs
         or LIVE_CADDY_PROBE_SPEC in selected_specs
-        or LIVE_AUD178_RESET_PROBE_SPEC in selected_specs
+        or LIVE_RESET_PROBE_SPEC in selected_specs
     )
 
 
@@ -5572,7 +5572,7 @@ def _live_e2e_command(
     selected_files = LIVE_E2E_SMOKE_FILES if mode == "smoke" else selected_specs
     if (
         mode == "full"
-        and LIVE_AUD178_RESET_PROBE_SPEC in selected_files
+        and LIVE_RESET_PROBE_SPEC in selected_files
         and LIVE_CADDY_PROBE_SPEC not in selected_files
     ):
         selected_files = (*selected_files, LIVE_CADDY_PROBE_SPEC)
@@ -6964,7 +6964,7 @@ def _new_live_caddy_probe_values() -> tuple[str, dict[str, str]]:
     return nonce, correlations
 
 
-def _new_live_aud178_reset_probe_values(
+def _new_live_reset_probe_values(
     *, reserved_values: Sequence[str] = ()
 ) -> dict[str, dict[str, dict[str, str]]]:
     """Create distinct run-only reset tokens and harmless Caddy row IDs."""
@@ -7111,7 +7111,7 @@ def _assert_live_caddy_probe_redaction(
         raise _LiveCaddyProbeStageFailure("project_row")
 
 
-def _assert_live_aud178_reset_probe_redaction(
+def _assert_live_reset_probe_redaction(
     output: bytes,
     *,
     stderr: bytes,
@@ -8033,7 +8033,7 @@ def _read_live_caddy_probe_logs(
                     window = reset_windows[(project, source)]
                     binding = reset_probe_markers[project][source]
                     try:
-                        _assert_live_aud178_reset_probe_redaction(
+                        _assert_live_reset_probe_redaction(
                             stdout,
                             stderr=stderr,
                             marker=binding["marker"],
@@ -8249,7 +8249,7 @@ def _e2e_locked(
             playwright_environment = _live_playwright_platform_environment(environment)
             probe_enabled = _live_e2e_probe_selected(mode, selected_specs)
             reset_probe_enabled = mode == "full" and (
-                not selected_specs or LIVE_AUD178_RESET_PROBE_SPEC in selected_specs
+                not selected_specs or LIVE_RESET_PROBE_SPEC in selected_specs
             )
             probe_started_at_ms = 0
             ports = dict(owner.published_ports)
@@ -8278,7 +8278,7 @@ def _e2e_locked(
                     probe_ids, separators=(",", ":")
                 )
                 if reset_probe_enabled:
-                    reset_probe_markers = _new_live_aud178_reset_probe_values(
+                    reset_probe_markers = _new_live_reset_probe_values(
                         reserved_values=(probe_nonce, *probe_ids.values())
                     )
                     playwright_environment["LIVE_AUD178_PROBE_MARKERS"] = json.dumps(

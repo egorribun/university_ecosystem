@@ -5,11 +5,11 @@ from typing import Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 
 from .base import _DEVELOPMENT_ENVIRONMENTS, BaseAppSettings, _coerce_str_list
 
-# MOD-W10-03: Full set of accepted environment names.  Any other string causes a
+# Full set of accepted environment names.  Any other string causes a
 # startup ValidationError — prevents silent "prod" typos being treated as dev.
 _VALID_ENVIRONMENTS: frozenset[str] = frozenset(
     _DEVELOPMENT_ENVIRONMENTS | frozenset({"staging", "production"})
@@ -45,7 +45,18 @@ class AppGeneralSettings(BaseAppSettings):
     password_reset_cleanup_retention_minutes: int = 45
     email_change_cleanup_retention_minutes: int = 45
     password_reset_max_active_tokens: int = 1
+    # Request body ceilings enforced by ContentSizeLimitMiddleware. Keep the
+    # upload ceiling equal to the ingress ``proxy-body-size``. The JSON ceiling
+    # covers every body that is not multipart/form-data, including the
+    # unauthenticated login, register and password-reset routes.
+    max_upload_body_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
+    max_json_body_bytes: int = Field(default=1024 * 1024, gt=0)
     stories_cleanup_enabled: bool = True
+    # Event images are stored under tmp/event_images/ and stay there once an event
+    # references them, so the daily cleanup deletes only unreferenced objects
+    # older than this window.
+    event_image_cleanup_enabled: bool = True
+    event_image_orphan_retention_hours: int = Field(default=24, gt=0)
     privacy_cleanup_interval_seconds: int = 86_400
     session_retention_days: int = 90
     mfa_retention_days: int = 30
@@ -64,13 +75,13 @@ class AppGeneralSettings(BaseAppSettings):
     presence_pubsub_enabled: bool = False
     presence_pubsub_channel: str = "presence_updates"
 
-    # TD-14-02 (audit Wave 14): WebSocket connection settings.  Previously
+    # WebSocket connection settings.  Previously
     # accessed via getattr(settings, ..., default) in connection_manager.py,
     # which hid them from IDE autocomplete, type-checking, and .env docs.
     ws_max_connections_per_user: int = 5
     ws_message_rate: float = 5.0
     ws_message_burst: float = 10.0
-    # LOW-W19: moved from os.environ.get() in api/ws/ticket.py to a proper
+    # Moved from os.environ.get in api/ws/ticket.py to a proper
     # settings field so it is validated at startup, visible in .env docs, and
     # mockable in tests via Settings overrides.
     ws_ticket_ttl_seconds: int = 15
@@ -93,7 +104,7 @@ class AppGeneralSettings(BaseAppSettings):
     def _validate_environment(cls, v: object) -> str:
         """Fail-fast on unknown ENVIRONMENT values (e.g. 'prod' typo).
 
-        MOD-W10-03: Prevents 'prod' from silently falling through to
+        Prevents 'prod' from silently falling through to
         production-mode behaviour (or skipping production-only guards entirely).
         """
         normalized = str(v).lower().strip()
@@ -167,4 +178,4 @@ class AppGeneralSettings(BaseAppSettings):
         return _coerce_str_list(self.metrics_allowlist)
 
 
-# TD-33-07: local _coerce_str_list duplicate removed — now imported from .base
+# Local _coerce_str_list duplicate removed — now imported from.base

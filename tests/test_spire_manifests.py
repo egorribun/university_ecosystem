@@ -137,7 +137,7 @@ def test_spire_bundle_rbac_and_agent_mount_are_least_privilege() -> None:
 def test_spire_agent_cluster_role_grants_no_node_list_watch_or_node_object_read() -> (
     None
 ):
-    # AUD-251: default PID attestation needs only the kubelet /pods read, which
+    # Default PID attestation needs only the kubelet /pods read, which
     # KubeletFineGrainedAuthz maps to nodes/pods get. nodes/proxy, node object
     # reads and node list/watch are excluded.
     role = _documents("k8s/spire/spire-rbac.yaml", "ClusterRole")

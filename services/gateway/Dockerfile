@@ -35,7 +35,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
   -o gateway ./cmd/gateway
 
 # Runtime stage
-# SEC-04 (audit 2026-03-14): Using Distroless to minimize attack surface (no shell, no pkg manager)
+# Using Distroless to minimize attack surface (no shell, no pkg manager)
 FROM gcr.io/distroless/static-debian12@sha256:20bc6c0bc4d625a22a8fde3e55f6515709b32055ef8fb9cfbddaa06d1760f838
 
 WORKDIR /app
@@ -46,7 +46,7 @@ COPY --from=builder /app/services/gateway/gateway .
 # Gateway runs on 8080
 EXPOSE 8080
 
-# Note: Docker HEALTHCHECK removed in favor of Kubernetes liveness/readiness probes (TD-EXP-02)
+# Note: Docker HEALTHCHECK removed in favor of Kubernetes liveness/readiness probes
 #checkov:skip=CKV_DOCKER_2:health is enforced by the Kubernetes probes.
 USER 65532:65532
 

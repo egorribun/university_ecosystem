@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator
 
+from app.core.localization import translate
 from app.utils.sanitization import (
     sanitize_email,
     sanitize_filename,
@@ -77,6 +78,13 @@ def _sanitize_optional_text_validator(value: Any) -> str | None:
     return sanitize_optional_text(value)
 
 
+def _reject_nul_chars(value: str) -> str:
+    """Refuse NUL, which PostgreSQL cannot store in a text column."""
+    if "\x00" in value:
+        raise ValueError(translate("errors.common.invalid_characters"))
+    return value
+
+
 def _truncate_256(value: str) -> str:
     """Truncate string to 256 characters."""
     return truncate(value, 256)
@@ -109,6 +117,10 @@ SafeFilename = Annotated[str, AfterValidator(_sanitize_filename_validator)]
 
 # Text without control characters
 CleanStr = Annotated[str, AfterValidator(_strip_control_chars_validator)]
+
+# Free text taken verbatim from a multipart form field (the NUL guard middleware
+# cannot read multipart bodies): reject NUL instead of silently rewriting it.
+NulFreeStr = Annotated[str, AfterValidator(_reject_nul_chars)]
 
 # URL - validated and sanitized
 SafeUrl = Annotated[str | None, AfterValidator(_sanitize_url_validator)]

@@ -1,6 +1,6 @@
 # Owned NATS acceptance implementation plan
 
-> **Status (2026-11-26): active.** The CLI (`scripts/owned_nats_outage_cli.py`, `scripts.live_stand nats-outage`) and the PR-gated workflow step "Run owned NATS outage acceptance" in `.github/workflows/live-acceptance.yml` now exist. Notes below that call them disabled are dated progress entries. Tasks 3 and 4 (recorded live acceptance) remain open.
+> **Status: active.** The CLI (`scripts/owned_nats_outage_cli.py`, `scripts.live_stand nats-outage`) and the PR-gated workflow step "Run owned NATS outage acceptance" in `.github/workflows/live-acceptance.yml` now exist. Notes below that call them disabled are dated progress entries. Tasks 3 and 4 (recorded live acceptance) remain open.
 >
 > **For agentic workers:** Use the accepted spec and this plan task by task. Root owns GitHub publication and evidence review. No runtime enablement from capability tests alone.
 
@@ -11,7 +11,7 @@
 
 ## Invariants
 
-- GitHub plugin only, branch egorribun, existing PR1306. No main/merge/deployment or unapproved security-gate changes; baseline identities remain unchanged. The owner's 2026-10-19 18:03 UTC approval covers exactly one documented S603 annotation on the reviewed private collector Popen call, not any broader suppression.
+- No main/merge/deployment or unapproved security-gate changes; baseline identities remain unchanged. The owner's 2026-10-19 18:03 UTC approval covers exactly one documented S603 annotation on the reviewed private collector Popen call, not any broader suppression.
 - Existing signed Core stand, daemon/resource fingerprints and exact container IDs; no new services, credentials, accounts, ports, seed containers or probe endpoints.
 - Existing administrator and exact reserved peer; read the generated admin credential, never create/rotate it. Refuse a pre-existing administrator/peer DM.
 - Normal cookie/CSRF login and multipart send, exactly one write attempt; no retry after ambiguous send.

@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "University Ecosystem Platform"
 license = "MIT"
 license-files = ["LICENSE"]
-# MOD-21-08 (audit 2026-03-25 Wave 21): Standardised on Python 3.14.
+# Standardised on Python 3.14.
 # Python 3.14 benefits: deferred annotation evaluation (PEP 649), improved error
 # messages, faster startup, template strings (PEP 750), free-threading (PEP 703).
 requires-python = ">=3.12,<3.15"
@@ -17,9 +17,9 @@ dependencies = [
   # anyio.abc.BlockingPortal alias. Keep the AnyIO 4.x cap and raise the floor
   # to the first compatible release after the test suite's warnings-as-errors gate.
   "anyio>=4.15.1,<4.16",
-  "argon2-cffi>=25.1.0,<26",  # TD-W18-06 (Wave 18): upper bound prevents silent major-version breakage
+  "argon2-cffi>=25.1.0,<26",  # upper bound prevents silent major-version breakage
   "asyncpg>=0.32.0,<0.33", # PY-P1-01: direct connect API remains unchanged; do not enable direct TLS without explicit SSL mode
-  # TD-21-04 (Wave 21): bcrypt removed from production deps — legacy hash
+  # bcrypt removed from production deps — legacy hash
   # verification disabled.  Kept in [dependency-groups.dev] for test compat.
   # "bcrypt==5.0.0",  # REMOVED
   # PERF-7 (audit 2026-03-05): Switched from synchronous boto3 to aioboto3 (async
@@ -34,8 +34,8 @@ dependencies = [
   "cryptography>=50.0.0,<51",                          # SEC-09: cap crypto API changes; >=50 fixes CVE-2026-69247
   "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   "elasticsearch[async]>=9.3.0,<10.0.0",
-  "email-validator>=2.3.0,<3",  # TD-W18-06 (Wave 18): upper bound prevents silent major-version breakage
-  "fastapi>=0.142.2,<0.143",                          # PY-P1-01 (audit Wave 10): tight minor bound; update consciously via Renovate
+  "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
+  "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously via Renovate
   "maxminddb>=3.1.1,<4",                               # GeoLite2 reader used directly by app/services/geolocation.py
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
   "gunicorn>=26.2.0,<27",                              # SEC-09: cap WSGI server major upgrades
@@ -132,7 +132,7 @@ exclude = [
     '^app/api/generated/',   # Auto-generated OpenAPI client
 ]
 
-# TD-W15-01 (audit 2026-03-23 Wave 15): Strict mypy for app/repositories/.
+# Strict mypy for app/repositories/.
 # This is the DB boundary — most critical layer for type safety.
 # Start with full strict; disable_error_code list should only shrink over time.
 # The worker package has annotations but no py.typed marker. Analyze those
@@ -286,7 +286,7 @@ ignore = [
 "tests/*" = ["ARG001", "ARG002", "E402", "W291", "S101", "S105", "S106", "ERA001"]
 "alembic/**/*.py" = ["I001", "E402"]
 "app/main.py" = ["E402"]
-# Wave-20 (audit 2026-03-24): suppress pre-existing false positives on field
+# Suppress pre-existing false positives on field
 # names containing "password"/"auth" that trigger S104/S105 heuristics.
 "app/core/config/notifications.py" = ["S104"]  # metrics host 0.0.0.0
 "app/core/config/security.py" = ["S105"]  # audit_log_secret dev default
@@ -411,7 +411,7 @@ dev = [
   "types-pyyaml>=6.0.12.20260408",
   "types-redis>=4.6.0.20241004",
   "types-jsonschema==4.25.1.20251008",
-  # MOD-07 (audit 2026-03-16 Wave 10): Consumer-driven contract tests for the
+  # Consumer-driven contract tests for the
   # Python backend → ws-hub NATS message boundary.  pact-python v2 wraps the
   # Pact Rust FFI and exposes the pact.v3 API used in tests/contracts/.
   "pact-python==3.4.1",
@@ -426,7 +426,7 @@ dev = [
   # The incremental planner uses mutmut's 3.7 publicized 3.x orchestration
   # interfaces; pin the tested release to keep CI mutation semantics stable.
   "mutmut==3.8.0",
-  # Wave 2 / Task 2.3 — Schemathesis for property-based OpenAPI conformance testing.
+  # Schemathesis for property-based OpenAPI conformance testing.
   # Generates random-but-valid requests from the OpenAPI spec and asserts the
   # server's responses match the declared schemas (status codes, bodies, headers).
   # Runs against the live FastAPI app in CI via ASGI transport (no network needed).
@@ -436,7 +436,7 @@ dev = [
   "testcontainers>=4.14.2",
 ]
 
-# MOD-06 (audit Wave 11): dedicated security scanning group.
+# Dedicated security scanning group.
 # Install with: uv sync --group security
 # Used for Python analysis and dependency audits. Semgrep runs in its separately
 # pinned CI container and pre-commit Docker hook; keeping its CLI dependency out
@@ -621,7 +621,7 @@ also_copy = [
     # for both the hook and its shared helpers.
     ".agents/hooks",
     ".agents/hooks/stop_quality_gate.py",
-    # tests/contracts/test_aud310_409_hooks.py also imports the root-level
+    # tests/contracts/test_hook_input_contract.py also imports the root-level
     # hook harness verifier beside those hooks.
     "verify_harness.py",
     ".gitignore",
@@ -670,6 +670,7 @@ also_copy = [
     "docker-compose.ci-loadtest.yml",
     "docker-compose.observability.yml",
     "docker-compose.prod.yml",
+    "docker-compose.prod-tls.yml",
     "docker-compose.sandbox.yml",
     "docker-compose.test.yml",
     "docker-compose.live.yml",

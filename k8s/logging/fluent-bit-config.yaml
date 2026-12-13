@@ -1,4 +1,4 @@
-# MOD-W16-03 / ADR-012: Fluent Bit DaemonSet ConfigMap for Grafana Loki.
+# ADR-012: Fluent Bit DaemonSet ConfigMap for Grafana Loki.
 # Apply with: kubectl apply -f k8s/logging/fluent-bit-config.yaml
 # and mount the `fluent-bit-config` ConfigMap into the Fluent Bit DaemonSet.
 #

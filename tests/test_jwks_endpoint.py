@@ -1,4 +1,4 @@
-"""Unit tests for the JWKS endpoint (MOD-1 / audit 2026-02-24)."""
+"""Unit tests for the JWKS endpoint."""
 
 from __future__ import annotations
 

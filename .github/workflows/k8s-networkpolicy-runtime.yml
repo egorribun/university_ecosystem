@@ -1,9 +1,8 @@
 name: Kubernetes NetworkPolicy runtime proof
 
-# AUD-169, AUD-188, AUD-189 and AUD-438: proves the rendered NetworkPolicies on a
-# disposable kind cluster with Calico enforcing NetworkPolicy. This is evidence for
-# the owner-accepted kind target environment, not a required check; it is not
-# wired into branch protection.
+# Proves the rendered NetworkPolicies on a disposable kind cluster with Calico
+# enforcing NetworkPolicy. This is evidence for the kind target environment, not
+# a required check; it is not wired into branch protection.
 
 on:
   pull_request:
@@ -21,7 +20,7 @@ on:
       - "scripts/k8s/networkpolicy_runtime_*.py"
       - "scripts/k8s/networkpolicy_runtime_proof.sh"
       - "tests/test_helm_staging_contract.py"
-      - "tests/test_aud438_real_ws_runtime.py"
+      - "tests/test_real_ws_runtime.py"
       - "tests/test_networkpolicy_runtime_real_prometheus.py"
       - ".github/workflows/k8s-networkpolicy-runtime.yml"
   schedule:
@@ -67,14 +66,14 @@ jobs:
           UE_NETPOL_REAL_FP: "1"
           UE_NETPOL_REAL_WS: "1"
           UE_NETPOL_REAL_BACKUP: "1"
-          UE_NETPOL_DIAG_DIR: ${{ runner.temp }}/aud169-188-189-netpol
+          UE_NETPOL_DIAG_DIR: ${{ runner.temp }}/networkpolicy-runtime-diagnostics
         run: bash scripts/k8s/networkpolicy_runtime_proof.sh
 
       - name: Upload receipt and diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: aud169-188-189-networkpolicy-runtime-receipt
-          path: ${{ runner.temp }}/aud169-188-189-netpol
+          name: networkpolicy-runtime-receipt
+          path: ${{ runner.temp }}/networkpolicy-runtime-diagnostics
           retention-days: 90
           if-no-files-found: error

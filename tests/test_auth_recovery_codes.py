@@ -62,7 +62,7 @@ async def test_generate_recovery_codes_unit(
     assert len(user_codes) == 10
     assert not any(c.is_used for c in user_codes)
 
-    # Verify hash — RZ-33-01: codes are hashed from dash-free canonical form
+    # Verify hash — codes are hashed from dash-free canonical form
 
     from app.auth.security import verify_password
 

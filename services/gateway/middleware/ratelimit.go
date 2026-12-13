@@ -4,6 +4,7 @@ package middleware
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -34,10 +35,18 @@ const (
 
 // RateLimiter provides Redis-backed rate limiting with an in-memory fallback.
 type RateLimiter struct {
+	// redisMu guards the four fields below: a limiter that started without Redis
+	// receives them later, when RecoverRedis reconnects.
+	redisMu sync.RWMutex
 	client  *redis.Client
 	limiter *redis_rate.Limiter
 	rps     int
 	burst   int
+
+	recoveryMu     sync.Mutex
+	recoveryClosed bool
+	recoveryCancel context.CancelFunc
+	recoveryWG     sync.WaitGroup
 
 	// P0-W5-04: In-memory fallback for Redis outages.
 	// Conservative limits prevent brute-force even when Redis is unavailable.
@@ -55,7 +64,7 @@ type RateLimiter struct {
 	cleanupCancel      context.CancelFunc
 	cleanupDone        chan struct{}
 
-	// PERF-028: Atomic circuit breaker skipping Redis during sustained outages
+	// Atomic circuit breaker skipping Redis during sustained outages
 	// so callers fail fast to the bounded in-memory fallback instead of paying
 	// a 50ms Redis timeout on every request.
 	redisFailureCount atomic.Int32
@@ -71,6 +80,17 @@ var closeRedisClientFunc = func(client *redis.Client) error {
 // NewRateLimiter creates a new rate limiter with Redis backend.
 // Fallback defaults: 3 requests / 60 s per client key.
 func NewRateLimiter(ctx context.Context, redisURL string, rps, burst int) (*RateLimiter, error) {
+	client, err := dialRateLimitRedis(ctx, redisURL)
+	if err != nil {
+		return nil, err
+	}
+	rateLimiter := NewFallbackRateLimiter()
+	rateLimiter.installRedis(client, rps, burst)
+	return rateLimiter, nil
+}
+
+// dialRateLimitRedis opens a client and proves it can reach Redis.
+func dialRateLimitRedis(ctx context.Context, redisURL string) (*redis.Client, error) {
 	opt, err := redis.ParseURL(redisURL)
 	if err != nil {
 		return nil, err
@@ -88,15 +108,69 @@ func NewRateLimiter(ctx context.Context, redisURL string, rps, burst int) (*Rate
 		}
 		return nil, err
 	}
+	return client, nil
+}
 
-	limiter := redis_rate.NewLimiter(client)
+func (rl *RateLimiter) installRedis(client *redis.Client, rps, burst int) {
+	rl.redisMu.Lock()
+	defer rl.redisMu.Unlock()
+	rl.client = client
+	rl.limiter = redis_rate.NewLimiter(client)
+	rl.rps = rps
+	rl.burst = burst
+}
 
-	rateLimiter := NewFallbackRateLimiter()
-	rateLimiter.client = client
-	rateLimiter.limiter = limiter
-	rateLimiter.rps = rps
-	rateLimiter.burst = burst
-	return rateLimiter, nil
+// redisBackend returns the current Redis limiter, or nil while the limiter runs
+// on the in-memory fallback alone.
+func (rl *RateLimiter) redisBackend() (limiter *redis_rate.Limiter, rps, burst int) {
+	rl.redisMu.RLock()
+	defer rl.redisMu.RUnlock()
+	return rl.limiter, rl.rps, rl.burst
+}
+
+// Degraded reports that no Redis limiter is installed, so every request is
+// counted by the bounded in-memory fallback of three requests per minute.
+func (rl *RateLimiter) Degraded() bool {
+	limiter, _, _ := rl.redisBackend()
+	return limiter == nil
+}
+
+// RecoverRedis retries the connection that failed at startup in the
+// background and installs the limiter once it succeeds; onConnected receives the
+// new client (for example to register metrics). It returns an error only when
+// redisURL cannot be parsed, which no retry can fix. Close stops the retries.
+func (rl *RateLimiter) RecoverRedis(
+	ctx context.Context,
+	logger *slog.Logger,
+	redisURL string,
+	rps, burst int,
+	policy ReconnectPolicy,
+	onConnected func(*redis.Client),
+) error {
+	if _, err := redis.ParseURL(redisURL); err != nil {
+		return err
+	}
+	recoveryCtx, cancel := context.WithCancel(ctx)
+	rl.recoveryMu.Lock()
+	if rl.recoveryClosed {
+		rl.recoveryMu.Unlock()
+		cancel()
+		return nil
+	}
+	rl.recoveryCancel = cancel
+	rl.recoveryWG.Add(1)
+	rl.recoveryMu.Unlock()
+
+	go func() {
+		defer rl.recoveryWG.Done()
+		ReconnectRedis(recoveryCtx, logger, "rate-limit", policy,
+			func(dialCtx context.Context) (*redis.Client, error) { return dialRateLimitRedis(dialCtx, redisURL) },
+			func(client *redis.Client) {
+				rl.installRedis(client, rps, burst)
+				onConnected(client)
+			})
+	}()
+	return nil
 }
 
 // NewFallbackRateLimiter creates a bounded, per-instance limiter for startup
@@ -114,6 +188,8 @@ func NewFallbackRateLimiter() *RateLimiter {
 
 // GetClient returns the underlying redis client.
 func (rl *RateLimiter) GetClient() *redis.Client {
+	rl.redisMu.RLock()
+	defer rl.redisMu.RUnlock()
 	return rl.client
 }
 
@@ -192,7 +268,7 @@ func (rl *RateLimiter) applyInMemoryFallback(c *gin.Context, key string) bool {
 // startFallbackCleanup launches a background goroutine that periodically
 // removes expired entries from fallbackCounters, preventing unbounded map growth
 // during sustained Redis outages with rotating client IPs.
-// RZ-W18-03 (audit 2026-03-23 Wave 18): without this, the map grows without bound
+// without this, the map grows without bound
 // because inMemoryAllow() only resets entries on access — entries for clients that
 // stop sending requests are never removed.
 func (rl *RateLimiter) startFallbackCleanup(ctx context.Context) {
@@ -256,21 +332,34 @@ func (rl *RateLimiter) Close() error {
 	if done != nil {
 		<-done
 	}
-	if rl.client != nil {
-		return rl.client.Close()
+
+	rl.recoveryMu.Lock()
+	rl.recoveryClosed = true
+	stopRecovery := rl.recoveryCancel
+	rl.recoveryCancel = nil
+	rl.recoveryMu.Unlock()
+	if stopRecovery != nil {
+		stopRecovery()
+	}
+	rl.recoveryWG.Wait()
+
+	// The recovery goroutine has ended, so no client can be installed after this
+	// point and the one read here is the final owner.
+	if client := rl.GetClient(); client != nil {
+		return client.Close()
 	}
 	return nil
 }
 
 // Middleware returns a Gin middleware for rate limiting.
 func (rl *RateLimiter) Middleware(ctx context.Context) gin.HandlerFunc {
-	// RZ-W18-03: start the fallback map cleanup goroutine.
+	// start the fallback map cleanup goroutine.
 	rl.startFallbackCleanup(ctx)
 	return rl.handleMiddleware
 }
 
 func (rl *RateLimiter) handleMiddleware(c *gin.Context) {
-	// PERF-23-02 (audit 2026-03-25 Wave 23): Exempt health/readiness probes
+	// Exempt health/readiness probes
 	// from rate limiting. During Redis outage the 3 req/60s fallback would
 	// block Kubernetes liveness probes → pod restarts → cascading failure.
 	if isHealthProbe(c.Request.Method, c.Request.URL.Path) || isPublicStaticRead(c.Request) {
@@ -335,14 +424,15 @@ func (rl *RateLimiter) recordRedisFailure(now time.Time) {
 }
 
 func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string) {
-	if rl.limiter == nil || rl.isRedisCircuitOpen(time.Now()) {
+	limiter, rps, burst := rl.redisBackend()
+	if limiter == nil || rl.isRedisCircuitOpen(time.Now()) {
 		if rl.applyInMemoryFallback(c, key) {
 			c.Next()
 		}
 		return
 	}
 
-	// PERF-06 (audit 2026-03-04): Apply a tight deadline on the Redis call.
+	// Apply a tight deadline on the Redis call.
 	// Without a timeout a slow/overloaded Redis server blocks the Gin goroutine
 	// indefinitely, cascading into a connection exhaustion outage.
 	// The deadline is detached from client cancellation: a client that aborts
@@ -354,14 +444,14 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 	defer cancel()
 
 	// Apply rate limit
-	res, err := rl.limiter.Allow(rCtx, key, redis_rate.Limit{
-		Rate:   rl.rps,
-		Burst:  rl.burst,
+	res, err := limiter.Allow(rCtx, key, redis_rate.Limit{
+		Rate:   rps,
+		Burst:  burst,
 		Period: time.Second,
 	})
 	if err != nil {
 		rl.recordRedisFailure(time.Now())
-		// P0-W5-04: Redis failure — apply in-memory fallback instead of fail-open.
+		// Redis failure — apply in-memory fallback instead of fail-open.
 		// Without this, any Redis outage completely disables rate limiting and
 		// enables unlimited brute-force on auth endpoints.
 		if rl.applyInMemoryFallback(c, key) {
@@ -372,12 +462,12 @@ func (rl *RateLimiter) allow(reqCtx context.Context, c *gin.Context, key string)
 	rl.recordRedisSuccess()
 
 	// Set standard IETF draft RateLimit headers (MOD-8)
-	c.Header("RateLimit-Limit", strconv.Itoa(rl.rps))
+	c.Header("RateLimit-Limit", strconv.Itoa(rps))
 	c.Header("RateLimit-Remaining", strconv.Itoa(res.Remaining))
 	// ResetAfter is a time.Duration, we need to add it to current time for Reset header
 	resetAt := time.Now().Add(res.ResetAfter)
 	c.Header("RateLimit-Reset", strconv.FormatInt(resetAt.Unix(), 10))
-	c.Header("RateLimit-Policy", fmt.Sprintf("%d;w=1", rl.rps)) // One-second steady rate; burst capacity is configured separately.
+	c.Header("RateLimit-Policy", fmt.Sprintf("%d;w=1", rps)) // One-second steady rate; burst capacity is configured separately.
 
 	if res.Allowed == 0 {
 		// Round up to whole seconds so a positive sub-second wait never asks
@@ -411,7 +501,7 @@ func HasUnsafePathSegments(p string) bool {
 // isPublicStaticRead reports whether a request is an anonymous GET or HEAD for the
 // backend's public static tree. The backend exempts the same reads from its own
 // limiter (app/core/ratelimit: _is_static_like_path), and the gateway now relays
-// them for AUD-373. Without this exemption a campus NAT sharing one client IP
+// them. Without this exemption a campus NAT sharing one client IP
 // would throttle image loads that the backend itself never limits.
 func isPublicStaticRead(r *http.Request) bool {
 	if r == nil || r.URL == nil {

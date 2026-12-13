@@ -14,6 +14,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC
+from itertools import batched
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi.encoders import jsonable_encoder
@@ -46,6 +47,7 @@ from app.services.notifications.core import (
 )
 from app.services.notifications.quiet_hours import prepare_push_payload_for_user
 from app.services.push_topics import (
+    IN_LIST_CHUNK,
     filter_user_ids_by_topic,
     normalize_topic,
     subscription_supports_topic,
@@ -54,6 +56,7 @@ from app.services.webpush import WebPushResult
 from app.utils.uuid_v7 import generate_uuid7
 
 if TYPE_CHECKING:
+    from sqlalchemy import Table
     from sqlalchemy.dialects.postgresql import Insert as PostgreSQLInsert
     from sqlalchemy.dialects.sqlite import Insert as SQLiteInsert
     from sqlalchemy.sql import Select
@@ -61,6 +64,56 @@ if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
 
 logger = get_logger(__name__)
+
+# asyncpg and SQLite both reject a statement with more than 32767 bind parameters.
+# Stay well below the cap so a statement that also binds filter values still fits.
+_MAX_BIND_PARAMETERS = 30_000
+# Notifications per ``NotificationsRequested`` event. A dispatch has a 10 s budget
+# and Web Push runs 30 sends at once at 0.3-0.8 s each, so one event may carry only
+# a few hundred sends.
+NOTIFICATION_EVENT_BATCH_SIZE = 50
+# Notifications per delivery transaction inside one event. Row locks, claims and the
+# delivery journal commit after every chunk: a cut-off dispatch repeats at most the
+# chunk in flight, and no transaction stays open across more than a few seconds of
+# network sends.
+_REDELIVERY_CHUNK_SIZE = 25
+
+
+def _bind_parameters_per_row(model: type[Any], row: Mapping[str, Any]) -> int:
+    """Count the bind parameters one row spends in a multi-row INSERT.
+
+    A column missing from ``row`` still binds when it has a Python-side default
+    that is evaluated for the statement (not a SQL expression or a sequence).
+    """
+
+    table = cast("Table", model.__table__)
+    defaulted = sum(
+        1
+        for column in table.columns
+        if column.key not in row
+        and column.default is not None
+        and not column.default.is_clause_element
+        and not column.default.is_sequence
+    )
+    return len(row) + defaulted
+
+
+def _rows_per_statement(model: type[Any], row: Mapping[str, Any]) -> int:
+    return max(1, _MAX_BIND_PARAMETERS // _bind_parameters_per_row(model, row))
+
+
+async def _insert_rows(
+    db: AsyncSession, model: type[Any], rows: Sequence[Mapping[str, Any]]
+) -> None:
+    """Insert ``rows`` in statements that stay under the driver's parameter cap.
+
+    Every statement runs in the caller's transaction, so the rows remain atomic.
+    """
+
+    if not rows:
+        return
+    for batch in batched(rows, _rows_per_statement(model, rows[0]), strict=False):
+        await db.execute(insert(model).values(list(batch)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +124,16 @@ class NotificationRedeliveryOutcome:
     already_delivered: int = 0
     terminal_failures: int = 0
     retryable_failures: int = 0
+
+    def __add__(
+        self, other: NotificationRedeliveryOutcome
+    ) -> NotificationRedeliveryOutcome:
+        return NotificationRedeliveryOutcome(
+            sent=self.sent + other.sent,
+            already_delivered=self.already_delivered + other.already_delivered,
+            terminal_failures=self.terminal_failures + other.terminal_failures,
+            retryable_failures=self.retryable_failures + other.retryable_failures,
+        )
 
 
 class NotificationRedeliveryError(RuntimeError):
@@ -194,7 +257,7 @@ async def _claim_web_push_deliveries(
 ) -> set[tuple[uuid.UUID, uuid.UUID]]:
     """Insert one claim per (notification, subscription) and return the new claims.
 
-    AUD-272: the claim ledger has no ``attempted_at`` in its key, so a second claim
+    The claim ledger has no ``attempted_at`` in its key, so a second claim
     for the same pair conflicts. ``ON CONFLICT DO NOTHING`` turns that conflict into
     a silent skip, and the caller sends only the pairs returned here.
     """
@@ -212,22 +275,27 @@ async def _claim_web_push_deliveries(
     ]
     dialect = db.get_bind().dialect.name
     claim: PostgreSQLInsert | SQLiteInsert
-    if dialect == "postgresql":
-        claim = postgresql_insert(NotificationDeliveryOnce).values(rows)
-    elif dialect == "sqlite":
-        claim = sqlite_insert(NotificationDeliveryOnce).values(rows)
-    else:
-        raise RuntimeError("Web Push delivery claims require PostgreSQL or SQLite")
-    claimed = await db.execute(
-        claim.on_conflict_do_nothing().returning(
-            NotificationDeliveryOnce.notification_id,
-            NotificationDeliveryOnce.subscription_id,
+    claimed_pairs: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for batch in batched(
+        rows, _rows_per_statement(NotificationDeliveryOnce, rows[0]), strict=False
+    ):
+        if dialect == "postgresql":
+            claim = postgresql_insert(NotificationDeliveryOnce).values(list(batch))
+        elif dialect == "sqlite":
+            claim = sqlite_insert(NotificationDeliveryOnce).values(list(batch))
+        else:
+            raise RuntimeError("Web Push delivery claims require PostgreSQL or SQLite")
+        claimed = await db.execute(
+            claim.on_conflict_do_nothing().returning(
+                NotificationDeliveryOnce.notification_id,
+                NotificationDeliveryOnce.subscription_id,
+            )
         )
-    )
-    return {
-        (uuid.UUID(str(notification_id)), uuid.UUID(str(subscription_id)))
-        for notification_id, subscription_id in claimed.all()
-    }
+        claimed_pairs.update(
+            (uuid.UUID(str(notification_id)), uuid.UUID(str(subscription_id)))
+            for notification_id, subscription_id in claimed.all()
+        )
+    return claimed_pairs
 
 
 async def _release_web_push_claims(
@@ -238,20 +306,22 @@ async def _release_web_push_claims(
 
     if not pairs:
         return
-    await db.execute(
-        delete(NotificationDeliveryOnce).where(
-            tuple_(
-                NotificationDeliveryOnce.notification_id,
-                NotificationDeliveryOnce.subscription_id,
-                NotificationDeliveryOnce.channel,
-            ).in_(
-                [
-                    (notification_id, subscription_id, WEB_PUSH_CHANNEL)
-                    for notification_id, subscription_id in pairs
-                ]
+    # Each pair binds notification, subscription and channel.
+    for batch in batched(pairs, max(1, _MAX_BIND_PARAMETERS // 3), strict=False):
+        await db.execute(
+            delete(NotificationDeliveryOnce).where(
+                tuple_(
+                    NotificationDeliveryOnce.notification_id,
+                    NotificationDeliveryOnce.subscription_id,
+                    NotificationDeliveryOnce.channel,
+                ).in_(
+                    [
+                        (notification_id, subscription_id, WEB_PUSH_CHANNEL)
+                        for notification_id, subscription_id in batch
+                    ]
+                )
             )
         )
-    )
 
 
 async def redeliver_notifications(
@@ -265,10 +335,13 @@ async def redeliver_notifications(
 
     Delivery is at-least-once: a crash after provider acceptance but before the
     journal commits can repeat a push. Committed successful pairs are not sent
-    again. PostgreSQL row locks serialize overlapping events, and successful
-    claims plus failed-attempt evidence commit before subscription post-processing
-    so a cleanup error cannot erase delivery progress. The caller supplies a
-    dedicated delivery session; this function commits that session.
+    again. The ids are processed in bounded chunks and every chunk commits its
+    claims and journal before the next one starts, so a dispatch that is cut off
+    keeps the finished chunks and its retry sends only the rest. PostgreSQL row
+    locks serialize overlapping events, and successful claims plus failed-attempt
+    evidence commit before subscription post-processing so a cleanup error cannot
+    erase delivery progress. The caller supplies a dedicated delivery session;
+    this function commits that session.
     """
 
     if channel != "push":
@@ -280,6 +353,20 @@ async def redeliver_notifications(
         raise NotificationRedeliveryError(
             NotificationRedeliveryOutcome(retryable_failures=len(identifiers))
         )
+
+    outcome = NotificationRedeliveryOutcome()
+    for chunk in batched(identifiers, _REDELIVERY_CHUNK_SIZE, strict=False):
+        outcome += await _redeliver_chunk(db, list(chunk), payload_data=payload_data)
+    return outcome
+
+
+async def _redeliver_chunk(
+    db: AsyncSession,
+    identifiers: list[uuid.UUID],
+    *,
+    payload_data: Mapping[str, Any] | None,
+) -> NotificationRedeliveryOutcome:
+    """Send one bounded chunk of notifications and commit its journal."""
 
     notification_rows = await db.execute(
         select(Notification)
@@ -366,7 +453,7 @@ async def redeliver_notifications(
             )
             candidates.append((notification, subscription, prepared))
 
-    # AUD-272: claim every pair before sending. A pair another attempt already
+    # Claim every pair before sending. A pair another attempt already
     # claimed is skipped, and it counts as already delivered.
     claimed = await _claim_web_push_deliveries(
         db,
@@ -464,7 +551,7 @@ async def redeliver_notifications(
                     reason="exception",
                 )
 
-    # AUD-272: a claim outlives only a successful send. Any other outcome releases
+    # A claim outlives only a successful send. Any other outcome releases
     # its claim, so the outbox retry can send the pair again.
     await _release_web_push_claims(
         db,
@@ -476,8 +563,7 @@ async def redeliver_notifications(
             if not (isinstance(result, WebPushResult) and result.status == "sent")
         ],
     )
-    if delivery_rows:
-        await db.execute(insert(NotificationDelivery).values(delivery_rows))
+    await _insert_rows(db, NotificationDelivery, delivery_rows)
     await db.flush()
     # Provider side effects cannot be atomic with PostgreSQL. Persist the known
     # result before another session performs subscription cleanup/last-seen work.
@@ -513,7 +599,7 @@ async def create_notifications_for_users(
     push_via_outbox_only: bool = False,
 ) -> int:
     """Create notifications, optionally leaving push delivery to the outbox."""
-    # DEBT-06 (audit 2026-03-15): Fail-fast before any DB operations when push is
+    # Fail-fast before any DB operations when push is
     # not configured.  Notification rows are still created for in-app display only;
     # the early-exit here prevents creating delivery rows with status "skipped".
     # NOTE: This guard is intentionally for "push" channel only — the function
@@ -528,12 +614,16 @@ async def create_notifications_for_users(
 
     tenant_id = capture_tenant_id()
     if user_filter is not None:
-        filtered_stmt = select(User.id).where(User.id.in_(uids))
-        filtered_stmt = user_filter(filtered_stmt)
-        filtered_rows = await db.execute(filtered_stmt)
-        allowed_ids = {
-            user_id for user_id in filtered_rows.scalars().all() if user_id is not None
-        }
+        allowed_ids: set[uuid.UUID] = set()
+        for id_chunk in batched(uids, IN_LIST_CHUNK, strict=False):
+            filtered_rows = await db.execute(
+                user_filter(select(User.id).where(User.id.in_(id_chunk)))
+            )
+            allowed_ids.update(
+                user_id
+                for user_id in filtered_rows.scalars().all()
+                if user_id is not None
+            )
         uids = [uid for uid in uids if uid in allowed_ids]
         if not uids:
             return 0
@@ -565,17 +655,11 @@ async def create_notifications_for_users(
         for uid in uids
     ]
 
-    batch_size = 5000
-    notification_ids_by_user: dict[uuid.UUID, uuid.UUID] = {}
-
-    for i in range(0, len(notifications_data), batch_size):
-        batch = notifications_data[i : i + batch_size]
-        stmt = insert(Notification).values(batch)
-        await db.execute(stmt)
-        for row in batch:
-            notification_ids_by_user[uuid.UUID(str(row["user_id"]))] = cast(
-                uuid.UUID, row["id"]
-            )
+    await _insert_rows(db, Notification, notifications_data)
+    notification_ids_by_user: dict[uuid.UUID, uuid.UUID] = {
+        uuid.UUID(str(row["user_id"])): cast(uuid.UUID, row["id"])
+        for row in notifications_data
+    }
 
     await db.flush()
 
@@ -588,25 +672,32 @@ async def create_notifications_for_users(
         from app.core.events import NotificationsRequested
         from app.models.domain_events import StoredEvent
 
-        _batch_id = str(_uuid_mod.uuid4())
-        event_payload: dict[str, Any] = {
-            "_schema_version": 1,
-            "notification_ids": [str(v) for v in notification_ids_by_user.values()],
-            "channel": "push",
-        }
-        if push_via_outbox_only:
-            event_payload["payload_data"] = (
-                jsonable_encoder(dict(payload_data)) if payload_data else None
+        # One event per bounded batch: the outbox dispatches each under its own
+        # timeout and retry budget, so a broadcast never becomes one event that
+        # cannot finish its sends in time.
+        for id_batch in batched(
+            (str(v) for v in notification_ids_by_user.values()),
+            NOTIFICATION_EVENT_BATCH_SIZE,
+            strict=False,
+        ):
+            event_payload: dict[str, Any] = {
+                "_schema_version": 1,
+                "notification_ids": list(id_batch),
+                "channel": "push",
+            }
+            if push_via_outbox_only:
+                event_payload["payload_data"] = (
+                    jsonable_encoder(dict(payload_data)) if payload_data else None
+                )
+            outbox_event = StoredEvent(
+                event_type=NotificationsRequested.EVENT_TYPE,
+                aggregate_type="NotificationBatch",
+                aggregate_id=str(_uuid_mod.uuid4()),
+                payload=event_payload,
             )
-        outbox_event = StoredEvent(
-            event_type=NotificationsRequested.EVENT_TYPE,
-            aggregate_type="NotificationBatch",
-            aggregate_id=_batch_id,
-            payload=event_payload,
-        )
-        if tenant_id is not None:
-            outbox_event.metadata_ = {"tenant_id": tenant_id}
-        db.add(outbox_event)
+            if tenant_id is not None:
+                outbox_event.metadata_ = {"tenant_id": tenant_id}
+            db.add(outbox_event)
 
     if notification_ids_by_user and type == "grade":
         await stats_cache.invalidate_user_stats_cache(
@@ -620,7 +711,7 @@ async def create_notifications_for_users(
     delivery_rows: list[dict[str, Any]] = []
 
     if not _push_enabled:
-        # DEBT-06: VAPID check was evaluated at function entry; log here where
+        # VAPID check was evaluated at function entry; log here where
         # the push path would have started so the debug context is informative.
         logger.debug(
             "Push delivery skipped: VAPID credentials not configured "
@@ -628,20 +719,21 @@ async def create_notifications_for_users(
         )
         return len(notification_ids_by_user)
 
-    # PERF-02 (audit 2026-03-15): Single batch IN() query scoped to the users
+    # Single batch IN query scoped to the users
     # that actually received notification rows (notification_ids_by_user.keys()),
     # not the full uids list which may include users blocked by user_filter.
     # Results are grouped into a defaultdict so multiple push subscriptions per
     # user are handled correctly without per-user round-trips.
     inserted_user_ids = list(notification_ids_by_user.keys())
-    subs_result = await db.execute(
-        push_subscription_query().where(PushSubscription.user_id.in_(inserted_user_ids))
-    )
     subs_by_user: defaultdict[uuid.UUID, list[PushSubscription]] = defaultdict(list)
-    for _sub in subs_result.scalars():
-        _sub_user_id = getattr(_sub, "user_id", None)
-        if _sub_user_id is not None:
-            subs_by_user[uuid.UUID(str(_sub_user_id))].append(_sub)
+    for id_chunk in batched(inserted_user_ids, IN_LIST_CHUNK, strict=False):
+        subs_result = await db.execute(
+            push_subscription_query().where(PushSubscription.user_id.in_(id_chunk))
+        )
+        for _sub in subs_result.scalars():
+            _sub_user_id = getattr(_sub, "user_id", None)
+            if _sub_user_id is not None:
+                subs_by_user[uuid.UUID(str(_sub_user_id))].append(_sub)
     subs = [sub for sub_list in subs_by_user.values() for sub in sub_list]
 
     if not subs:
@@ -685,7 +777,7 @@ async def create_notifications_for_users(
         send_jobs: list[tuple[Any, Any]] = []
         tasks: list[Awaitable[WebPushResult]] = []
 
-        # MOD-01 Fix: Use a high-level semaphore to control fan-out concurrency.
+        # Use a high-level semaphore to control fan-out concurrency.
         # While the underlying service has its own lock, managing 5000+
         # in-flight coroutines can cause memory spikes and event-loop lag.
         _fanout_semaphore = asyncio.Semaphore(50)
@@ -804,7 +896,7 @@ async def create_notifications_for_users(
                     )
 
     if delivery_rows:
-        await db.execute(insert(NotificationDelivery).values(delivery_rows))
+        await _insert_rows(db, NotificationDelivery, delivery_rows)
         await db.flush()
 
     return len(notifications_data)

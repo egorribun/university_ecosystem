@@ -1,4 +1,4 @@
-# TD-05 (audit Wave 12): RBAC — dedicated ServiceAccount per component with minimal
+# RBAC — dedicated ServiceAccount per component with minimal
 # permissions. automountServiceAccountToken: false prevents pods from talking to the
 # K8s API by default; only components that genuinely need it should override this.
 #

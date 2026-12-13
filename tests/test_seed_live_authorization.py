@@ -113,7 +113,7 @@ class AuthorizationChannel:
 
 @pytest.fixture(autouse=True)
 def owner_issued_stand_record(monkeypatch, tmp_path):
-    """The owned-stand gate requires the owner-issued record for PROJECT (AUD-313)."""
+    """The owned-stand gate requires the owner-issued record for PROJECT."""
     record = tmp_path / "owned-stand.json"
     record.write_text(
         json.dumps(

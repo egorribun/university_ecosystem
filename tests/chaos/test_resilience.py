@@ -85,7 +85,7 @@ def _run_docker_compose(cmd: str) -> str:
 def _require_gateway() -> None:
     """Fail explicitly when the gateway required by CHAOS_TESTS=1 is not healthy.
 
-    AUD-322: a missing gateway is a broken precondition of the opt-in chaos run,
+    A missing gateway is a broken precondition of the opt-in chaos run,
     not a reason to skip the resilience check.  The module-level pytestmark is
     the only runtime gate; once CHAOS_TESTS=1 is set every chaos test must run
     or fail with the precondition named in the message.
@@ -107,7 +107,7 @@ def _require_gateway() -> None:
 def _first_chaos_chat_id(client: httpx.Client) -> str:
     """Return a chat visible to the chaos user, or fail naming the seed precondition.
 
-    AUD-322: the chat lookup is a precondition, so a missing chat fails the test
+    The chat lookup is a precondition, so a missing chat fails the test
     explicitly (before any container is stopped) instead of skipping it.
     """
     # The list route has no trailing slash; "/chats/" answers 307, which httpx
@@ -304,7 +304,7 @@ def _configured_chaos_credentials() -> dict[str, str]:
 def _provision_chaos_identity() -> dict[str, str]:
     """Return the chaos credentials, creating the user and chat when none is set.
 
-    AUD-322: the disposable chaos stack starts with no accounts. Register a
+    The disposable chaos stack starts with no accounts. Register a
     fresh user, a peer and their chat through the public API, and fail the
     module (never skip it) when any step is refused. A caller-supplied
     CHAOS_TEST_USER is used as it is.
@@ -513,7 +513,7 @@ def test_valkey_outage_idempotency_fail_open(setup_chaos_env, authenticated_clie
 def test_valkey_redis_down_resilience(setup_chaos_env):
     """Verify that backend degrades gracefully when Redis/Valkey goes down.
 
-    According to RZ-27-03, rate limiter must fail closed on double failure
+    Rate limiter must fail closed on double failure
     (Redis + memory), returning 503/429 rather than exposing backend.
     """
     _require_gateway()

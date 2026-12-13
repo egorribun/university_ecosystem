@@ -1,4 +1,4 @@
-"""Helm render contract for off-peak scale-to-zero of hibernated workloads (AUD-088)."""
+"""Helm render contract for off-peak scale-to-zero of hibernated workloads."""
 
 from __future__ import annotations
 

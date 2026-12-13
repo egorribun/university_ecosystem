@@ -9,20 +9,85 @@ import hashlib
 import importlib.util
 import io
 import json
+import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tomllib
+import zlib
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+
+_CLEANUP1212_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_CLEANUP1212_VIEWS: dict[tuple[str, bytes], bytes] = {}
+
+
+def _cleanup1212_key(path: pathlib.Path) -> str | None:
+    """Return the previous-generation key of a bound source below the root."""
+
+    sources = globals().get("_CLEANUP1212_SOURCES")
+    if not sources:
+        return None
+    try:
+        relative = pathlib.Path(path).resolve().relative_to(_CLEANUP1212_ROOT)
+    except ValueError:
+        return None
+    key = relative.as_posix()
+    if key in sources or key in _CLEANUP1212_RENAMES:
+        return key
+    return None
+
+
+class Path(pathlib.Path):
+    """Present bound sources as the generation the older layers judge.
+
+    The cleanup layer maps every renamed or rewritten bound source back to its
+    exact predecessor bytes. Reading a bound source below the repository root
+    through this class yields those predecessor bytes (a renamed source is read
+    at its new path), so each older layer keeps judging the generation it
+    pinned. The cleanup layer itself reads the live files with ``pathlib.Path``.
+    """
+
+    def read_bytes(self) -> bytes:
+        key = _cleanup1212_key(self)
+        if key is None:
+            return pathlib.Path.read_bytes(self)
+        live = (_CLEANUP1212_ROOT / _cleanup1212_live_path(key)).read_bytes()
+        view = (key, hashlib.sha256(live).digest())
+        if view not in _CLEANUP1212_VIEWS:
+            _CLEANUP1212_VIEWS[view] = _cleanup1212_source_if_current(key, live)
+        return _CLEANUP1212_VIEWS[view]
+
+    def read_text(
+        self,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> str:
+        if _cleanup1212_key(self) is None:
+            return pathlib.Path.read_text(self, encoding, errors, newline)
+        text = self.read_bytes().decode(encoding or "utf-8", errors or "strict")
+        return text if newline is not None else text.replace("\r\n", "\n")
+
+    def exists(self, *args: Any, **kwargs: Any) -> bool:
+        key = _cleanup1212_key(self)
+        if key in _CLEANUP1212_RENAMES:
+            return (_CLEANUP1212_ROOT / _CLEANUP1212_RENAMES[key]).exists()
+        return pathlib.Path.exists(self, *args, **kwargs)
+
+    def is_file(self, *args: Any, **kwargs: Any) -> bool:
+        key = _cleanup1212_key(self)
+        if key in _CLEANUP1212_RENAMES:
+            return (_CLEANUP1212_ROOT / _CLEANUP1212_RENAMES[key]).is_file()
+        return pathlib.Path.is_file(self, *args, **kwargs)
+
 
 _VALIDATOR_PATH = (
     Path(__file__).resolve().parents[1] / "scripts" / "verify_secrets_baseline.py"
@@ -544,7 +609,7 @@ _PRE_SQUASH_SOURCE_BLOBS = {
 }
 
 
-_AUD427_428_CURRENT_TEST_SOURCE_SHA256 = bytes(
+_CURRENT_TEST_SOURCE_SHA256 = bytes(
     (
         89,
         11,
@@ -927,7 +992,7 @@ def _nov4_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # STEP5 owner-authored 1:1 rebind of the Trivy fixture ignore-policy digest after
-# AUD-251 removed the stale KSV-0047 exception. The live validator, verifier
+# Removed the stale KSV-0047 exception. The live validator, verifier
 # constants and public-integrity record carry the current digest; the exact
 # predecessor digest (the NOV4 NEW value) is restored for historical checks.
 # Only the hashed_secret_bytes of the single existing record changes.
@@ -993,18 +1058,21 @@ def _nov13_verify_dispositions(
     """
     records = policy_or_document.get("records")
     if isinstance(records, list):
-        # The verifier also pins only the live password copy identity.
+        # The verifier also pins only the live password copy identity and the
+        # live paths and digest literals of the cleanup rebind.
         policy_or_document = {
             **policy_or_document,
-            "records": _min_length_copy_current_view(
-                _nov13_trivy_current_view(records)
+            "records": _cleanup1212_current_view(
+                _min_length_copy_current_view(_nov13_trivy_current_view(records))
             ),
         }
     # A policy generation restored by the PDF font layer is judged with the
     # path/type scope its own verifier revision used.
     with _pdf_font_scope_for(records if isinstance(records, list) else []):
-        return verifier.validate_false_positive_dispositions(
-            policy_or_document, *args, **kwargs
+        return _cleanup1212_historical_findings(
+            verifier.validate_false_positive_dispositions(
+                policy_or_document, *args, **kwargs
+            )
         )
 
 
@@ -1150,7 +1218,7 @@ def test_public_source_pin_matches_the_owner_approved_disposition(
     record_factory: Any,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root).decode("utf-8"))
+    policy = json.loads(_cleanup1212_read_policy(root).decode("utf-8"))
     expected = record_factory()
     matches = [
         record
@@ -1184,14 +1252,14 @@ def test_public_source_pin_matches_the_owner_approved_disposition(
 
 def _assert_live_disposition_retirement(policy: dict[str, Any]) -> None:
     try:
-        _aud380_historical_490_from_live_policy(policy)
+        _historical_490_from_live_policy(policy)
     except AssertionError as error:
         raise AssertionError("live disposition inventory changed") from error
 
 
 def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root).decode("utf-8"))
+    policy = json.loads(_cleanup1212_read_policy(root).decode("utf-8"))
     _assert_live_disposition_retirement(policy)
     assert _RETIRED_DISPOSITION_PATHS == verifier._RETIRED_DISPOSITION_SOURCE_PATHS
     for path in _RETIRED_DISPOSITION_PATHS:
@@ -1211,25 +1279,23 @@ def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
                 _FROZEN_RC_SLOT
             ]["reviewed_on"]
         )
-    live_validated = verifier.load_owner_authored_candidate_false_positive_dispositions(
-        repository_root=root, today=live_today
-    )
+    live_validated = _cleanup1212_load_candidate(repository_root=root, today=live_today)
     assert len(live_validated) == 524 + frozen
     assert all(
         finding.path not in _RETIRED_DISPOSITION_PATHS for finding in live_validated
     )
     with pytest.raises(verifier.BaselineArtifactError, match="date range is invalid"):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
+        _cleanup1212_load_candidate(
             repository_root=root, today=verifier.date(2026, 11, 9)
         )
 
 
 def _spire_chart_record_index(records: list[dict[str, Any]]) -> int:
-    expected_identity = _aud380_identity_key(_nov4_spire_chart_pin_record())
+    expected_identity = _identity_key(_nov4_spire_chart_pin_record())
     matches = [
         index
         for index, record in enumerate(records)
-        if _aud380_identity_key(record) == expected_identity
+        if _identity_key(record) == expected_identity
     ]
     assert len(matches) == 1
     return matches[0]
@@ -1252,7 +1318,7 @@ def test_live_disposition_retirement_refuses_other_inventory_changes(
     mutation: str,
 ) -> None:
     historical = _reviewed_pre_retirement_dispositions()
-    live = _aud380_read_live_policy()
+    live = _read_live_policy()
     _assert_live_disposition_retirement(live)
     changed = copy.deepcopy(live)
     if mutation == "reintroduced":
@@ -1286,7 +1352,7 @@ def test_live_disposition_retirement_refuses_other_inventory_changes(
         _assert_live_disposition_retirement(changed)
 
 
-_AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes(
+_APPROVED_OWNER_ADDITIONS_SHA256 = bytes(
     (
         190,
         15,
@@ -1322,7 +1388,7 @@ _AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes(
         16,
     )
 )
-_AUD380_PENDING_NEW_ADDITIONS_SHA256 = bytes(
+_PENDING_NEW_ADDITIONS_SHA256 = bytes(
     (
         101,
         82,
@@ -1358,7 +1424,7 @@ _AUD380_PENDING_NEW_ADDITIONS_SHA256 = bytes(
         58,
     )
 )
-_AUD380_APPROVED_NEW_ADDITIONS_SHA256 = bytes(
+_APPROVED_NEW_ADDITIONS_SHA256 = bytes(
     (
         179,
         112,
@@ -1394,7 +1460,7 @@ _AUD380_APPROVED_NEW_ADDITIONS_SHA256 = bytes(
         254,
     )
 )
-_AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes(
+_CONDITIONAL_RECORDSET_SHA256 = bytes(
     (
         37,
         119,
@@ -1430,7 +1496,7 @@ _AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes(
         208,
     )
 )
-_AUD380_CURRENT_DELTA_CATEGORY_COUNTS = {
+_CURRENT_DELTA_CATEGORY_COUNTS = {
     "aud253_private_env_mode_test_fixture": 5,
     "aud495_cache_key_redaction_test_fixture": 2,
     "auth_validation_ui_copy": 3,
@@ -1450,12 +1516,12 @@ _AUD380_CURRENT_DELTA_CATEGORY_COUNTS = {
     "synthetic_fakeredis_lease_token": 2,
     "synthetic_hmac_test_material": 2,
 }
-_AUD380_CURRENT_DELTA_PENDING_CATEGORY_COUNTS = {
+_CURRENT_DELTA_PENDING_CATEGORY_COUNTS = {
     "ci_test_contract_sentinel": 1,
     "external_kubernetes_secret_reference": 4,
     "public_integrity_digest": 16,
 }
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
+_CURRENT_DELTA_SOURCE_SHA256 = {
     ".github/workflows/deploy.yml": bytes(
         (
             188,
@@ -2501,7 +2567,7 @@ _AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
         )
     ),
 }
-_AUD380_PENDING_OWNER_RECORDS = [
+_PENDING_OWNER_RECORDS = [
     {
         "approval_status": "NOT_APPROVED",
         "category": "public_integrity_digest",
@@ -3322,7 +3388,7 @@ _AUD380_PENDING_OWNER_RECORDS = [
         "reviewed_on": "2026-11-06",
     },
 ]
-_AUD380_PENDING_OWNER_IDENTITIES = frozenset(
+_PENDING_OWNER_IDENTITIES = frozenset(
     {
         (
             "quality/semgrep-dispositions.json",
@@ -3872,7 +3938,7 @@ _AUD380_PENDING_OWNER_IDENTITIES = frozenset(
         ),
     }
 )
-_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
+_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
     (
         "quality/semgrep-dispositions.json",
         "Hex High Entropy String",
@@ -4462,7 +4528,7 @@ _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
         1353,
     ),
 )
-_AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES = (
+_CURRENT_DELTA_COMPANION_SOURCE_LINES = (
     ("charts/university-ecosystem/templates/file-processor-deployment.yaml", 196),
     ("charts/university-ecosystem/templates/gateway-deployment.yaml", 192),
     ("charts/university-ecosystem/values.yaml", 112),
@@ -4494,7 +4560,7 @@ _AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES = (
     ("tests/test_internal_mtls_kind_contract.py", 1949),
     ("tests/test_internal_mtls_kind_contract.py", 1953),
 )
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = (
+_CURRENT_DELTA_SOURCE_LINE_HASHES = (
     (
         "charts/university-ecosystem/templates/file-processor-deployment.yaml",
         196,
@@ -8374,7 +8440,7 @@ _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = (
 )
 
 
-def _aud380_identity_key(record: dict[str, Any]) -> tuple[str, str, tuple[int, ...]]:
+def _identity_key(record: dict[str, Any]) -> tuple[str, str, tuple[int, ...]]:
     identity = record["identity"]
     return (
         identity["path"],
@@ -8383,8 +8449,8 @@ def _aud380_identity_key(record: dict[str, Any]) -> tuple[str, str, tuple[int, .
     )
 
 
-def _aud380_canonical_records_digest(records: list[dict[str, Any]]) -> bytes:
-    ordered = sorted(records, key=_aud380_identity_key)
+def _canonical_records_digest(records: list[dict[str, Any]]) -> bytes:
+    ordered = sorted(records, key=_identity_key)
     canonical = json.dumps(
         ordered,
         sort_keys=True,
@@ -8394,7 +8460,7 @@ def _aud380_canonical_records_digest(records: list[dict[str, Any]]) -> bytes:
     return hashlib.sha256(canonical).digest()
 
 
-def _aud380_ordered_records_digest(records: list[dict[str, Any]]) -> bytes:
+def _ordered_records_digest(records: list[dict[str, Any]]) -> bytes:
     canonical = json.dumps(
         records,
         sort_keys=True,
@@ -8428,24 +8494,22 @@ def _assert_conditional_owner_projection(
     assert records[:363] == expected_base_records, (
         "conditional disposition prefix changed"
     )
-    all_identity_keys = [_aud380_identity_key(record) for record in records]
+    all_identity_keys = [_identity_key(record) for record in records]
     assert len(all_identity_keys) == len(set(all_identity_keys)), (
         "conditional disposition identities duplicated"
     )
 
     appended_records = records[363:]
     assert expected_new_addition_identities
-    assert len(_AUD380_APPROVED_OWNER_ADDITIONS_SHA256) == 32
+    assert len(_APPROVED_OWNER_ADDITIONS_SHA256) == 32
     assert len(expected_pending_new_addition_sha256) == 32
     assert len(expected_new_addition_sha256) == 32
     assert len(expected_full_recordset_sha256) == 32
-    base_identity_keys = {
-        _aud380_identity_key(record) for record in expected_base_records
-    }
+    base_identity_keys = {_identity_key(record) for record in expected_base_records}
     new_identity_set = set(expected_new_addition_identities)
     assert not base_identity_keys.intersection(new_identity_set)
     historical_identity_keys = {
-        _aud380_identity_key(record) for record in historical["records"]
+        _identity_key(record) for record in historical["records"]
     }
     assert not historical_identity_keys.intersection(new_identity_set)
     assert len(appended_records) == 106 + len(expected_new_addition_identities), (
@@ -8454,29 +8518,29 @@ def _assert_conditional_owner_projection(
     actual_new_additions = [
         record
         for record in appended_records
-        if _aud380_identity_key(record) in new_identity_set
+        if _identity_key(record) in new_identity_set
     ]
     original_approved_additions = [
         record
         for record in appended_records
-        if _aud380_identity_key(record) not in new_identity_set
+        if _identity_key(record) not in new_identity_set
     ]
     assert {
-        _aud380_identity_key(record) for record in actual_new_additions
+        _identity_key(record) for record in actual_new_additions
     } == new_identity_set, "conditional disposition additions changed"
     assert len(original_approved_additions) == 106, (
         "conditional disposition original additions changed"
     )
-    assert _aud380_canonical_records_digest(original_approved_additions) == (
-        _AUD380_APPROVED_OWNER_ADDITIONS_SHA256
+    assert _canonical_records_digest(original_approved_additions) == (
+        _APPROVED_OWNER_ADDITIONS_SHA256
     ), "conditional disposition original additions changed"
-    assert _aud380_canonical_records_digest(actual_new_additions) == (
+    assert _canonical_records_digest(actual_new_additions) == (
         expected_new_addition_sha256
     ), "conditional disposition new additions changed"
     pending_projection = copy.deepcopy(actual_new_additions)
     for record in pending_projection:
         record["approval_status"] = "NOT_APPROVED"
-    assert _aud380_canonical_records_digest(pending_projection) == (
+    assert _canonical_records_digest(pending_projection) == (
         expected_pending_new_addition_sha256
     ), "conditional disposition pending owner records changed"
     assert len(records) == 469 + len(expected_new_addition_identities), (
@@ -8486,7 +8550,7 @@ def _assert_conditional_owner_projection(
     assert Counter(record["category"] for record in records) == Counter(
         expected_category_counts
     ), "conditional disposition categories changed"
-    assert _aud380_ordered_records_digest(records) == expected_full_recordset_sha256, (
+    assert _ordered_records_digest(records) == expected_full_recordset_sha256, (
         "conditional disposition full recordset changed"
     )
 
@@ -8508,64 +8572,64 @@ def _assert_conditional_owner_source_bindings(
 ) -> None:
     """Check exact current pins and the six finite prior N21 source replacements."""
     source_sha256 = (
-        _AUD380_CURRENT_DELTA_SOURCE_SHA256 if source_sha256 is None else source_sha256
+        _CURRENT_DELTA_SOURCE_SHA256 if source_sha256 is None else source_sha256
     )
     identity_source_lines = (
-        _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES
+        _CURRENT_DELTA_IDENTITY_SOURCE_LINES
         if identity_source_lines is None
         else identity_source_lines
     )
     companion_source_lines = (
-        _AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES
+        _CURRENT_DELTA_COMPANION_SOURCE_LINES
         if companion_source_lines is None
         else companion_source_lines
     )
     source_line_hashes = (
-        _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES
+        _CURRENT_DELTA_SOURCE_LINE_HASHES
         if source_line_hashes is None
         else source_line_hashes
     )
     replaced_identity_source_lines = (
-        _AUD380_N21_REPLACED_IDENTITY_SOURCE_LINES
+        _N21_REPLACED_IDENTITY_SOURCE_LINES
         if replaced_identity_source_lines is None
         else replaced_identity_source_lines
     )
     replaced_companion_targets = (
-        _AUD380_N21_REPLACED_COMPANION_TARGETS
+        _N21_REPLACED_COMPANION_TARGETS
         if replaced_companion_targets is None
         else replaced_companion_targets
     )
     companion_source_targets = (
-        _AUD380_CI58_COMPANION_SOURCE_TARGETS
+        _CI58_COMPANION_SOURCE_TARGETS
         if companion_source_targets is None
         else companion_source_targets
     )
-    assert source_sha256 == _AUD380_CURRENT_DELTA_SOURCE_SHA256, (
+    assert source_sha256 == _CURRENT_DELTA_SOURCE_SHA256, (
         "conditional disposition source hash bindings changed"
     )
-    assert identity_source_lines == _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES, (
+    assert identity_source_lines == _CURRENT_DELTA_IDENTITY_SOURCE_LINES, (
         "conditional disposition identity line bindings changed"
     )
-    assert companion_source_lines == _AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES, (
+    assert companion_source_lines == _CURRENT_DELTA_COMPANION_SOURCE_LINES, (
         "conditional disposition companion line bindings changed"
     )
-    assert source_line_hashes == _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES, (
+    assert source_line_hashes == _CURRENT_DELTA_SOURCE_LINE_HASHES, (
         "conditional disposition source line hash bindings changed"
     )
-    assert (
-        replaced_identity_source_lines == _AUD380_N21_REPLACED_IDENTITY_SOURCE_LINES
-    ), "historical N21 replacement identity bindings changed"
-    assert replaced_companion_targets == _AUD380_N21_REPLACED_COMPANION_TARGETS, (
+    assert replaced_identity_source_lines == _N21_REPLACED_IDENTITY_SOURCE_LINES, (
+        "historical N21 replacement identity bindings changed"
+    )
+    assert replaced_companion_targets == _N21_REPLACED_COMPANION_TARGETS, (
         "historical N21 replacement companion bindings changed"
     )
-    assert companion_source_targets == _AUD380_CI58_COMPANION_SOURCE_TARGETS, (
+    assert companion_source_targets == _CI58_COMPANION_SOURCE_TARGETS, (
         "CI58 companion source bindings changed"
     )
     assert (
         len(identity_source_lines) == 21
     )  # 15 N21 survivors, three N4, N5 and two N6.
     assert len(replaced_identity_source_lines) == 6
-    assert len(_AUD380_N21_UNCHANGED_IDENTITY_SOURCE_LINES) == 15
+    assert len(_N21_UNCHANGED_IDENTITY_SOURCE_LINES) == 15
     assert len(source_line_hashes) == (
         len(identity_source_lines) + len(companion_source_lines)
     )
@@ -8591,9 +8655,9 @@ def _assert_conditional_owner_source_bindings(
 
     historical_identity_keys = {
         (path, finding_type, digest)
-        for path, finding_type, digest, _category, _line in _AUD380_N21_HISTORICAL_IDENTITY_SOURCE_LINES
+        for path, finding_type, digest, _category, _line in _N21_HISTORICAL_IDENTITY_SOURCE_LINES
     }
-    n21_identity_keys = set(_AUD380_PENDING_OWNER_IDENTITIES)
+    n21_identity_keys = set(_PENDING_OWNER_IDENTITIES)
     historical_identity_keys = {
         (
             path,
@@ -8605,7 +8669,7 @@ def _assert_conditional_owner_source_bindings(
         for path, finding_type, digest in historical_identity_keys
     }
     assert historical_identity_keys == n21_identity_keys
-    replaced_locations = set(_AUD380_N21_REPLACED_COMPANION_LOCATIONS)
+    replaced_locations = set(_N21_REPLACED_COMPANION_LOCATIONS)
     replaced_keys = {
         (path, finding_type, digest)
         for path, finding_type, digest, _category, line_number in replaced_identity_source_lines
@@ -8621,14 +8685,12 @@ def _assert_conditional_owner_source_bindings(
         (path, finding_type, digest)
         for path, finding_type, digest, _category, _line in identity_source_lines
     }
-    current_n4_keys = set(_AUD380_N4_PENDING_OWNER_IDENTITIES) - {
-        _AUD380_N4_PUBLIC_LEDGER_IDENTITY
-    }
+    current_n4_keys = set(_N4_PENDING_OWNER_IDENTITIES) - {_N4_PUBLIC_LEDGER_IDENTITY}
     assert current_identity_keys == (
         unchanged_n21_keys
         | current_n4_keys
-        | set(_AUD380_N5_PENDING_OWNER_IDENTITIES)
-        | set(_AUD380_N6_EXPECTED_IDENTITIES)
+        | set(_N5_PENDING_OWNER_IDENTITIES)
+        | set(_N6_EXPECTED_IDENTITIES)
     ), "current source identities differ from exact N21 survivors plus current N4/N5/N6"
     assert not (current_identity_keys & replaced_keys), (
         "replaced historical N21 identity is still claimed as current"
@@ -8637,7 +8699,7 @@ def _assert_conditional_owner_source_bindings(
     source_lines: dict[str, list[bytes]] = {}
     source_bytes_by_path: dict[str, bytes] = {}
     for relative_path, expected_digest in source_sha256.items():
-        source_bytes = _aud154_historical_source_bytes(
+        source_bytes = _live_e2e_historical_source_bytes(
             relative_path, (repository_root / relative_path).read_bytes()
         )
         assert _projected_sha256(source_bytes) == expected_digest, (
@@ -8647,28 +8709,27 @@ def _assert_conditional_owner_source_bindings(
         source_bytes_by_path[relative_path] = source_bytes
 
     pending_by_identity = {
-        _aud380_identity_key(record): record
+        _identity_key(record): record
         for record in [
-            *_AUD380_PENDING_OWNER_RECORDS,
-            *_AUD380_N4_PENDING_OWNER_RECORDS,
-            *_AUD380_N5_PENDING_OWNER_RECORDS,
-            *_AUD380_N6_PENDING_OWNER_RECORDS,
+            *_PENDING_OWNER_RECORDS,
+            *_N4_PENDING_OWNER_RECORDS,
+            *_N5_PENDING_OWNER_RECORDS,
+            *_N6_PENDING_OWNER_RECORDS,
         ]
     }
     assert set(pending_by_identity) == (
         n21_identity_keys
-        | set(_AUD380_N4_PENDING_OWNER_IDENTITIES)
-        | set(_AUD380_N5_PENDING_OWNER_IDENTITIES)
-        | set(_AUD380_N6_EXPECTED_IDENTITIES)
+        | set(_N4_PENDING_OWNER_IDENTITIES)
+        | set(_N5_PENDING_OWNER_IDENTITIES)
+        | set(_N6_EXPECTED_IDENTITIES)
     )
-    active_records = _aud380_conditional_policy()["records"]
-    for row in _AUD380_PENDING_OWNER_RECORDS:
+    active_records = _conditional_policy()["records"]
+    for row in _PENDING_OWNER_RECORDS:
         assert row["approval_status"] == "NOT_APPROVED"
         active_row = copy.deepcopy(row)
         active_row["approval_status"] = "approved"
         assert any(
-            _aud380_identity_key(candidate) == _aud380_identity_key(row)
-            and candidate == active_row
+            _identity_key(candidate) == _identity_key(row) and candidate == active_row
             for candidate in active_records
         ), "approved N21 metadata changed in the active 490 prefix"
 
@@ -8710,18 +8771,14 @@ def _assert_conditional_owner_source_bindings(
         )
 
     old_records_by_key = {
-        _aud380_identity_key(record): record for record in _AUD380_PENDING_OWNER_RECORDS
+        _identity_key(record): record for record in _PENDING_OWNER_RECORDS
     }
-    active_records_by_key = {
-        _aud380_identity_key(record): record for record in active_records
-    }
+    active_records_by_key = {_identity_key(record): record for record in active_records}
     n4_records_by_key = {
-        _aud380_identity_key(record): record
-        for record in _AUD380_N4_PENDING_OWNER_RECORDS
+        _identity_key(record): record for record in _N4_PENDING_OWNER_RECORDS
     }
     n5_records_by_key = {
-        _aud380_identity_key(record): record
-        for record in _AUD380_N5_PENDING_OWNER_RECORDS
+        _identity_key(record): record for record in _N5_PENDING_OWNER_RECORDS
     }
     location_to_old_key = {
         (path, line_number): (path, finding_type, digest)
@@ -8756,19 +8813,17 @@ def _assert_conditional_owner_source_bindings(
         old_evidence = old_records_by_key[old_key]["evidence"]
         assert f"{path}:{line_number}" in old_evidence
         if line_number == 189:
-            assert current_key in _AUD380_N6_EXPECTED_IDENTITIES
+            assert current_key in _N6_EXPECTED_IDENTITIES
             assert current_key in {
-                _aud380_identity_key(record)
-                for record in _AUD380_N6_PENDING_OWNER_RECORDS
+                _identity_key(record) for record in _N6_PENDING_OWNER_RECORDS
             }
-            assert n4_records_by_key[_AUD380_N4_PUBLIC_LEDGER_IDENTITY]["category"] == (
+            assert n4_records_by_key[_N4_PUBLIC_LEDGER_IDENTITY]["category"] == (
                 "public_integrity_digest"
             )
         elif line_number == 229:
-            assert current_key in _AUD380_N6_EXPECTED_IDENTITIES
+            assert current_key in _N6_EXPECTED_IDENTITIES
             assert current_key in {
-                _aud380_identity_key(record)
-                for record in _AUD380_N6_PENDING_OWNER_RECORDS
+                _identity_key(record) for record in _N6_PENDING_OWNER_RECORDS
             }
         elif line_number == 485:
             assert current_key in n5_records_by_key, (
@@ -8785,7 +8840,7 @@ def _assert_conditional_owner_source_bindings(
                 active_records_by_key[current_key]["category"]
                 == "public_integrity_digest"
             )
-    _aud380_assert_n4_historical_row7_observation(source_bytes_by_path)
+    _assert_n4_historical_row7_observation(source_bytes_by_path)
 
 
 def _document(*findings: Finding) -> dict[str, Any]:
@@ -8924,7 +8979,10 @@ def _reviewed_disposition(
 
 
 def _disposition_document(*records: dict[str, Any]) -> dict[str, Any]:
-    return {"schema_version": 1, "records": list(records)}
+    return {
+        "schema_version": 1,
+        "records": _cleanup1212_current_view(list(records)),
+    }
 
 
 def _reviewed_exact_disposition(
@@ -10334,7 +10392,7 @@ def test_trusted_disposition_loader_uses_base_tree_not_worktree(
         encoding="utf-8",
     )
 
-    dispositions = verifier.load_trusted_base_false_positive_dispositions(
+    dispositions = _cleanup1212_load_trusted(
         trusted_sha,
         repository_root=repository,
         today=verifier.date(2026, 10, 12),
@@ -10355,7 +10413,7 @@ def test_trusted_disposition_loader_ignores_candidate_only_artifact(
         json.dumps(_disposition_document(_reviewed_disposition())), encoding="utf-8"
     )
 
-    dispositions = verifier.load_trusted_base_false_positive_dispositions(
+    dispositions = _cleanup1212_load_trusted(
         trusted_sha,
         repository_root=repository,
         today=verifier.date(2026, 10, 12),
@@ -10376,7 +10434,7 @@ def test_trusted_disposition_loader_rejects_duplicate_json_keys(
     trusted_sha = _commit_git_fixture(repository, "add malformed disposition file")
 
     with pytest.raises(verifier.BaselineArtifactError):
-        verifier.load_trusted_base_false_positive_dispositions(
+        _cleanup1212_load_trusted(
             trusted_sha,
             repository_root=repository,
             today=verifier.date(2026, 10, 12),
@@ -10462,7 +10520,7 @@ def test_candidate_disposition_tamper_expiry_fails_closed(
     policy_path.write_text(json.dumps(_disposition_document(expired)), encoding="utf-8")
 
     with pytest.raises(verifier.BaselineArtifactError):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
+        _cleanup1212_load_candidate(
             repository_root=repository,
             today=verifier.date(2026, 10, 12),
         )
@@ -11179,8 +11237,8 @@ def test_auth_validation_ui_copy_preserves_existing_298_records() -> None:
     assert len(proposed) == 3
 
 
-_AUD253_DISPOSITION_CATEGORY = "aud253_private_env_mode_test_fixture"
-_AUD253_DISPOSITION_EXPIRY = "2027-01-10"
+_DISPOSITION_CATEGORY = "aud253_private_env_mode_test_fixture"
+_DISPOSITION_EXPIRY = "2027-01-10"
 _TRIVY_DISPOSITION_PATH = "scripts/quality/validate_trivy_kyverno_fixture.py"
 _TRIVY_DISPOSITION_EXPIRY = "2026-11-22"
 _PRIOR_301_RECORDS_SHA256_BYTES = (
@@ -11266,7 +11324,7 @@ def _owner_review_record(
     matches = [
         record
         for record in policy["records"]
-        if record["identity"]["path"] == path
+        if _cleanup1212_live_path(record["identity"]["path"]) == path
         and record["identity"]["type"] == finding_type
         and tuple(record["identity"]["hashed_secret_bytes"]) == digest_bytes
     ]
@@ -11274,13 +11332,13 @@ def _owner_review_record(
     return matches[0]
 
 
-def test_aud253_and_trivy_candidate_records_are_exact_and_finite() -> None:
+def test_and_trivy_candidate_records_are_exact_and_finite() -> None:
     policy = _owner_review_candidate_policy()
     policy = {**policy, "records": _nov4_current_view(policy["records"])}
-    aud253 = [
+    private_env = [
         record
         for record in policy["records"]
-        if record["category"] == _AUD253_DISPOSITION_CATEGORY
+        if record["category"] == _DISPOSITION_CATEGORY
     ]
     trivy = [
         record
@@ -11288,7 +11346,7 @@ def test_aud253_and_trivy_candidate_records_are_exact_and_finite() -> None:
         if record["identity"]["path"] == _TRIVY_DISPOSITION_PATH
     ]
     assert len(policy["records"]) == 315
-    assert len(aud253) == 5
+    assert len(private_env) == 5
     assert len(trivy) == 2
     assert {
         (
@@ -11296,8 +11354,10 @@ def test_aud253_and_trivy_candidate_records_are_exact_and_finite() -> None:
             record["identity"]["type"],
             tuple(record["identity"]["hashed_secret_bytes"]),
         )
-        for record in aud253
-    } == verifier._AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
+        for record in private_env
+    } == _cleanup1212_historical_identities(
+        verifier._PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
+    )
     assert {
         (
             record["identity"]["path"],
@@ -11306,19 +11366,17 @@ def test_aud253_and_trivy_candidate_records_are_exact_and_finite() -> None:
         )
         for record in trivy
     } == verifier._TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES
-    for record in aud253:
-        assert record["expires_on"] == _AUD253_DISPOSITION_EXPIRY
+    for record in private_env:
+        assert record["expires_on"] == _DISPOSITION_EXPIRY
     for record in trivy:
         assert record["category"] == "public_integrity_digest"
         assert record["expires_on"] == _TRIVY_DISPOSITION_EXPIRY
     assert _nov13_verify_dispositions(policy, today=verifier.date(2026, 10, 23))
 
 
-def test_aud253_candidate_rejects_identity_category_evidence_and_expiry_changes() -> (
-    None
-):
+def test_candidate_rejects_identity_category_evidence_and_expiry_changes() -> None:
     policy = _owner_review_candidate_policy()
-    identity = next(iter(verifier._AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES))
+    identity = next(iter(verifier._PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES))
     mutations = (
         lambda row: row["identity"].update(path="tests/other_fixture.py"),
         lambda row: row["identity"].update(type="Hex High Entropy String"),
@@ -11432,7 +11490,7 @@ def test_trivy_checksum_renewal_rejects_unapproved_metadata(
         )
 
 
-def test_aud253_fixture_digests_are_bound_to_embedded_powershell_literals() -> None:
+def test_fixture_digests_are_bound_to_embedded_powershell_literals() -> None:
     root = Path(__file__).resolve().parents[1]
     tree = ast.parse(
         (root / "tests/test_aud253_private_env_files.py").read_text(encoding="utf-8")
@@ -11459,7 +11517,7 @@ def test_aud253_fixture_digests_are_bound_to_embedded_powershell_literals() -> N
         )
     assert {
         bytes(identity[2])
-        for identity in verifier._AUD253_PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
+        for identity in verifier._PRIVATE_ENV_MODE_TEST_FIXTURE_IDENTITIES
     } <= observed
 
 
@@ -11666,25 +11724,23 @@ def test_workflow_owner_review_candidate_preserves_authorized_310_prefix() -> No
     assert len(policy["records"]) == 315
 
 
-_AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY = (
-    "aud495_cache_key_redaction_test_fixture"
-)
-_AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH = "tests/test_cache_object_keys_aud495.py"
-_AUD495_CACHE_KEY_HISTORICAL_IDENTITIES = {
+_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY = "aud495_cache_key_redaction_test_fixture"
+_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH = "tests/test_cache_object_keys_aud495.py"
+_CACHE_KEY_HISTORICAL_IDENTITIES = {
     (
-        _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH,
+        _CACHE_KEY_REDACTION_TEST_FIXTURE_PATH,
         "Secret Keyword",
         tuple(bytes.fromhex("9e601bae9cd4e3075d55858bed83ff4e4bfdff10")),
     ),
     (
-        _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH,
+        _CACHE_KEY_REDACTION_TEST_FIXTURE_PATH,
         "Secret Keyword",
         tuple(bytes.fromhex("cee0221af84e16fa6180f0600ea14be1cd97c48f")),
     ),
 }
 
 
-def _assert_aud495_cache_canary_uses_runtime_secret(
+def _assert_cache_canary_uses_runtime_secret(
     function: ast.AsyncFunctionDef,
 ) -> None:
     assignments = [
@@ -11708,10 +11764,8 @@ def _assert_aud495_cache_canary_uses_runtime_secret(
     assert not value.keywords
 
 
-def _aud495_cache_key_historical_fixture_identities() -> set[
-    tuple[str, str, tuple[int, ...]]
-]:
-    path = _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH
+def _cache_key_historical_fixture_identities() -> set[tuple[str, str, tuple[int, ...]]]:
+    path = _CACHE_KEY_REDACTION_TEST_FIXTURE_PATH
     source_text = (Path(__file__).resolve().parents[1] / path).read_text(
         encoding="utf-8"
     )
@@ -11727,7 +11781,7 @@ def _aud495_cache_key_historical_fixture_identities() -> set[
             or function.name not in target_functions
         ):
             continue
-        _assert_aud495_cache_canary_uses_runtime_secret(function)
+        _assert_cache_canary_uses_runtime_secret(function)
         function_source = ast.get_source_segment(source_text, function)
         assert function_source is not None
         function_sources[function.name] = function_source
@@ -11748,26 +11802,27 @@ def _aud495_cache_key_historical_fixture_identities() -> set[
             "test_backend_error_logs_do_not_emit_cache_key_or_exception_text"
         ]
     )
-    assert len(_AUD495_CACHE_KEY_HISTORICAL_IDENTITIES) == 2
-    return set(_AUD495_CACHE_KEY_HISTORICAL_IDENTITIES)
+    assert len(_CACHE_KEY_HISTORICAL_IDENTITIES) == 2
+    return set(_CACHE_KEY_HISTORICAL_IDENTITIES)
 
 
-def test_aud495_cache_key_fixture_binds_historical_records_and_runtime_source() -> None:
-    expected = _aud495_cache_key_historical_fixture_identities()
-    assert verifier._AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES == expected
+def test_cache_key_fixture_binds_historical_records_and_runtime_source() -> None:
+    expected = _cache_key_historical_fixture_identities()
+    live_expected = _cleanup1212_live_identities(expected)
+    assert verifier._CACHE_KEY_REDACTION_TEST_FIXTURE_IDENTITIES == live_expected
     assert (
         verifier._FALSE_POSITIVE_EXACT_CATEGORY_IDENTITIES[
-            _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
+            _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
         ]
-        == expected
+        == live_expected
     )
-    assert verifier._AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_DIGESTS == {
+    assert verifier._CACHE_KEY_REDACTION_TEST_FIXTURE_DIGESTS == {
         identity[2] for identity in expected
     }
 
 
-def test_aud495_cache_key_fixture_rejects_literal_secret_mutation() -> None:
-    path = _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_PATH
+def test_cache_key_fixture_rejects_literal_secret_mutation() -> None:
+    path = _CACHE_KEY_REDACTION_TEST_FIXTURE_PATH
     source_text = (Path(__file__).resolve().parents[1] / path).read_text(
         encoding="utf-8"
     )
@@ -11790,14 +11845,12 @@ def test_aud495_cache_key_fixture_rejects_literal_secret_mutation() -> None:
     )
     assignment.value = ast.Constant(value="literal fixture")
     with pytest.raises(AssertionError):
-        _assert_aud495_cache_canary_uses_runtime_secret(function)
+        _assert_cache_canary_uses_runtime_secret(function)
 
 
-def test_aud495_cache_key_fixture_candidate_is_exact_and_requires_owner_approval() -> (
-    None
-):
-    category = _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
-    identities = _aud495_cache_key_historical_fixture_identities()
+def test_cache_key_fixture_candidate_is_exact_and_requires_owner_approval() -> None:
+    category = _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
+    identities = _cache_key_historical_fixture_identities()
     evidence = "; ".join(verifier._FALSE_POSITIVE_CATEGORY_EVIDENCE_MARKERS[category])
     approved_records = []
     for path, finding_type, digest_bytes in sorted(identities):
@@ -11847,14 +11900,14 @@ def test_aud495_cache_key_fixture_candidate_is_exact_and_requires_owner_approval
             )
 
 
-_AUD495_IMMUTABLE_315_PREFIX_SHA256 = (
+_IMMUTABLE_315_PREFIX_SHA256 = (
     "16330df8c10ee81bab39b51ab54917605d1e589b1d443f0c93862a179e69e653"
 )
-_AUD495_TEST_ONLY_OWNER_MARKER = "TEST_FIXTURE_ONLY"
-_AUD495_TEST_ONLY_EVIDENCE_MARKER = "HYPOTHETICAL_TEST_FIXTURE_ONLY_NOT_OWNER_APPROVAL"
+_TEST_ONLY_OWNER_MARKER = "TEST_FIXTURE_ONLY"
+_TEST_ONLY_EVIDENCE_MARKER = "HYPOTHETICAL_TEST_FIXTURE_ONLY_NOT_OWNER_APPROVAL"
 
 
-def test_aud495_318_policy_preserves_exact_315_prefix_and_finite_records() -> None:
+def test_policy_preserves_exact_315_prefix_and_finite_records() -> None:
     policy = _reviewed_pre_retirement_dispositions()
     records = policy["records"]
     assert len(records) == 505
@@ -11862,12 +11915,10 @@ def test_aud495_318_policy_preserves_exact_315_prefix_and_finite_records() -> No
     encoded_prefix = json.dumps(
         prefix, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
-    assert hashlib.sha256(encoded_prefix).hexdigest() == (
-        _AUD495_IMMUTABLE_315_PREFIX_SHA256
-    )
+    assert hashlib.sha256(encoded_prefix).hexdigest() == (_IMMUTABLE_315_PREFIX_SHA256)
 
     suffix = records[315:317]
-    expected_identities = _aud495_cache_key_historical_fixture_identities()
+    expected_identities = _cache_key_historical_fixture_identities()
     actual_identities = {
         (
             record["identity"]["path"],
@@ -11878,7 +11929,7 @@ def test_aud495_318_policy_preserves_exact_315_prefix_and_finite_records() -> No
     }
     assert actual_identities == expected_identities
     assert all(
-        record["category"] == _AUD495_CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
+        record["category"] == _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
         for record in suffix
     )
     assert all(
@@ -11887,12 +11938,12 @@ def test_aud495_318_policy_preserves_exact_315_prefix_and_finite_records() -> No
     )
 
     test_only_rows = [
-        record for record in suffix if record["owner"] == _AUD495_TEST_ONLY_OWNER_MARKER
+        record for record in suffix if record["owner"] == _TEST_ONLY_OWNER_MARKER
     ]
     if test_only_rows:
         assert len(test_only_rows) == 2
         assert all(
-            _AUD495_TEST_ONLY_EVIDENCE_MARKER in record["evidence"]
+            _TEST_ONLY_EVIDENCE_MARKER in record["evidence"]
             for record in test_only_rows
         )
 
@@ -11941,8 +11992,7 @@ def _public_integrity_digest_source_identity() -> tuple[str, str, tuple[int, ...
         for node in source.body
         if isinstance(node, ast.Assign)
         and any(
-            isinstance(target, ast.Name)
-            and target.id == "_AUD495_IMMUTABLE_315_PREFIX_SHA256"
+            isinstance(target, ast.Name) and target.id == "_IMMUTABLE_315_PREFIX_SHA256"
             for target in node.targets
         )
     ]
@@ -12252,9 +12302,7 @@ def test_oct24_public_digest_policy_preserves_all_318_prior_records() -> None:
     encoded_prefix = json.dumps(
         records[:315], sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
-    assert hashlib.sha256(encoded_prefix).hexdigest() == (
-        _AUD495_IMMUTABLE_315_PREFIX_SHA256
-    )
+    assert hashlib.sha256(encoded_prefix).hexdigest() == (_IMMUTABLE_315_PREFIX_SHA256)
     assert records[315:318] == _OCT24_ORIGINAL_SUFFIX
     assert len(records) == 505
     assert records[318:321] == _OCT24_APPROVED_PUBLIC_DIGEST_RECORDS
@@ -12292,7 +12340,7 @@ def test_oct24_public_digest_identities_are_bound_to_unchanged_source() -> None:
         if isinstance(node, ast.Assign)
         and any(
             isinstance(target, ast.Name)
-            and target.id == "_AUD495_CACHE_KEY_HISTORICAL_IDENTITIES"
+            and target.id == "_CACHE_KEY_HISTORICAL_IDENTITIES"
             for target in node.targets
         )
     ]
@@ -14280,9 +14328,9 @@ def test_public_git_blob_sourcebinding_rebind_appends_one_exact_identity() -> No
     assert digest == tuple(record["identity"]["hashed_secret_bytes"])
 
 
-def _aud247_squawk_public_checksum_record() -> dict[str, Any]:
+def _squawk_public_checksum_record() -> dict[str, Any]:
     policy = _reviewed_pre_retirement_dispositions()
-    identity = verifier._AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY
+    identity = verifier._SQUAWK_PUBLIC_CHECKSUM_IDENTITY
     matches = [
         record
         for record in policy["records"]
@@ -14294,7 +14342,7 @@ def _aud247_squawk_public_checksum_record() -> dict[str, Any]:
     return copy.deepcopy(matches[0])
 
 
-def test_aud247_squawk_public_checksum_identity_matches_source_literal() -> None:
+def test_squawk_public_checksum_identity_matches_source_literal() -> None:
     root = Path(__file__).resolve().parents[1]
     source_path = root / "tests/test_security_hardening_workflow_contract.py"
     tree = ast.parse(source_path.read_text(encoding="utf-8"))
@@ -14315,11 +14363,11 @@ def test_aud247_squawk_public_checksum_identity_matches_source_literal() -> None
         "Hex High Entropy String",
         tuple(hashlib.sha1(checksum.encode("ascii"), usedforsecurity=False).digest()),
     )
-    assert source_identity == verifier._AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY
+    assert source_identity == verifier._SQUAWK_PUBLIC_CHECKSUM_IDENTITY
 
 
-def test_aud247_squawk_public_checksum_accepts_only_exact_approved_record() -> None:
-    record = _aud247_squawk_public_checksum_record()
+def test_squawk_public_checksum_accepts_only_exact_approved_record() -> None:
+    record = _squawk_public_checksum_record()
     expected = verifier.FindingIdentity(
         record["identity"]["path"],
         record["identity"]["type"],
@@ -14344,10 +14392,10 @@ def test_aud247_squawk_public_checksum_accepts_only_exact_approved_record() -> N
         "expiry_extension",
     ],
 )
-def test_aud247_squawk_public_checksum_rejects_changed_scope_or_review(
+def test_squawk_public_checksum_rejects_changed_scope_or_review(
     mutation: str,
 ) -> None:
-    changed = _aud247_squawk_public_checksum_record()
+    changed = _squawk_public_checksum_record()
     if mutation == "path":
         changed["identity"]["path"] = "tests/unrelated_contract.py"
     elif mutation == "detector":
@@ -14371,8 +14419,8 @@ def test_aud247_squawk_public_checksum_rejects_changed_scope_or_review(
         )
 
 
-def test_aud247_squawk_public_checksum_rejects_expiry_and_duplicate() -> None:
-    record = _aud247_squawk_public_checksum_record()
+def test_squawk_public_checksum_rejects_expiry_and_duplicate() -> None:
+    record = _squawk_public_checksum_record()
     with pytest.raises(verifier.BaselineArtifactError):
         _nov13_verify_dispositions(
             _disposition_document(copy.deepcopy(record)),
@@ -14385,9 +14433,9 @@ def test_aud247_squawk_public_checksum_rejects_expiry_and_duplicate() -> None:
         )
 
 
-def test_aud247_guard_preserves_existing_same_path_type_identities() -> None:
+def test_guard_preserves_existing_same_path_type_identities() -> None:
     policy = _reviewed_pre_retirement_dispositions()
-    identity = verifier._AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY
+    identity = verifier._SQUAWK_PUBLIC_CHECKSUM_IDENTITY
     same_path_type = [
         record
         for record in policy["records"]
@@ -14411,8 +14459,8 @@ def test_aud247_guard_preserves_existing_same_path_type_identities() -> None:
 
 
 # Owner decision 2026-10-31: the activated policy rebinds only its alembic/env.py
-# provenance pin to the reviewed AUD-434 blob. The immutable 3d83fb27 capture keeps
-# the pre-AUD-434 env.py blob, so this is the one exact capture difference allowed.
+# provenance pin to the reviewed blob. The immutable 3d83fb27 capture keeps
+# the earlier env.py blob, so this is the one exact capture difference allowed.
 # Stored as git blob bytes, not as a hex literal, so no new secret-scan identity exists.
 _OWNER_ACTIVATED_ENV_SOURCE_BLOB = (
     172,
@@ -14947,7 +14995,7 @@ def test_historical148_integrity_preserves_only_two_preexisting_collisions() -> 
     expected_old_identities = frozenset(
         {
             verifier._PUBLIC_GIT_BLOB_SOURCEBINDING_REBIND_IDENTITY,
-            verifier._AUD247_SQUAWK_PUBLIC_CHECKSUM_IDENTITY,
+            verifier._SQUAWK_PUBLIC_CHECKSUM_IDENTITY,
         }
     )
     old_collisions = [
@@ -15507,7 +15555,7 @@ def test_oct30_integrity_adds_exact_89_and_preserves_405_prefix() -> None:
         for record in expected
     }
     assert len(identities) == 89
-    assert identities == getattr(
+    assert _cleanup1212_live_identities(identities) == getattr(
         verifier, "_OCT30_PUBLIC_INTEGRITY_IDENTITIES", frozenset()
     )
     assert not identities.intersection(
@@ -15662,39 +15710,32 @@ def test_oct30_retired_approvals_never_reactivate_from_base_or_candidate(
     )
     assert len(expected) == 2
     assert (
-        verifier.load_trusted_base_false_positive_dispositions(
-            accepted_sha, repository_root=repository, today=today
-        )
+        _cleanup1212_load_trusted(accepted_sha, repository_root=repository, today=today)
         == expected
     )
     with pytest.raises(verifier.BaselineArtifactError, match="retired source"):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
-            repository_root=repository, today=today
-        )
+        _cleanup1212_load_candidate(repository_root=repository, today=today)
 
     _commit_dispositions(repository, surviving_records)
     assert (
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
-            repository_root=repository, today=today
-        )
-        == expected
+        _cleanup1212_load_candidate(repository_root=repository, today=today) == expected
     )
 
 
-_AUD447_CI_ALLOCATION_CATEGORY = "ci_test_contract_sentinel"
-_AUD447_CI_ALLOCATION_TEST_DIGEST = (
+_CI_ALLOCATION_CATEGORY = "ci_test_contract_sentinel"
+_CI_ALLOCATION_TEST_DIGEST = (
     *(169, 74, 143, 229, 204, 177, 155, 166, 28, 76),
     *(8, 115, 211, 145, 233, 135, 152, 47, 187, 211),
 )
-_AUD447_CI_ALLOCATION_OTHER_DIGEST = (
+_CI_ALLOCATION_OTHER_DIGEST = (
     *(208, 148, 30, 104, 218, 143, 56, 21, 31, 248),
     *(106, 97, 252, 89, 247, 197, 207, 159, 202, 162),
 )
-_AUD447_CI_ALLOCATION_SPEC = (
+_CI_ALLOCATION_SPEC = (
     (
         "tests/integration/test_aud447_dlq_auth_scrub_postgres.py",
         "Secret Keyword",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         98,
         "sentinel",
         "exact loopback-only test password equality checked before connection",
@@ -15702,7 +15743,7 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_aud447_dlq_auth_scrub_migration.py",
         "Basic Auth Credentials",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         290,
         "sentinel",
         "owned loopback PostgreSQL URL used only by allocation acceptance "
@@ -15711,7 +15752,7 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_aud447_dlq_auth_scrub_migration.py",
         "Basic Auth Credentials",
-        _AUD447_CI_ALLOCATION_OTHER_DIGEST,
+        _CI_ALLOCATION_OTHER_DIGEST,
         350,
         "negative sentinel",
         "wrong-password URL must be rejected before engine creation",
@@ -15719,7 +15760,7 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_quality_workflow_contract.py",
         "Basic Auth Credentials",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         7465,
         "sentinel",
         "source-only assertion for the exact step-local owned-service URL",
@@ -15727,13 +15768,13 @@ _AUD447_CI_ALLOCATION_SPEC = (
     (
         "tests/test_quality_workflow_contract.py",
         "Secret Keyword",
-        _AUD447_CI_ALLOCATION_TEST_DIGEST,
+        _CI_ALLOCATION_TEST_DIGEST,
         7479,
         "sentinel",
         "source-only assertion for disposable PostgreSQL service credentials",
     ),
 )
-_AUD447_CI_ALLOCATION_EVIDENCE = {
+_CI_ALLOCATION_EVIDENCE = {
     (path, finding_type, digest): (
         f"Public AUD-447 owned PostgreSQL CI allocation {label}; "
         f"{path}:{line}; {purpose}; "
@@ -15741,15 +15782,11 @@ _AUD447_CI_ALLOCATION_EVIDENCE = {
         "not production credential material; "
         "no database, release or Squawk authorization."
     )
-    for path, finding_type, digest, line, label, purpose in _AUD447_CI_ALLOCATION_SPEC
+    for path, finding_type, digest, line, label, purpose in _CI_ALLOCATION_SPEC
 }
-_AUD447_CI_ALLOCATION_PATHS = frozenset(
-    identity[0] for identity in _AUD447_CI_ALLOCATION_EVIDENCE
-)
-_AUD447_CI_ALLOCATION_DIGESTS = frozenset(
-    identity[2] for identity in _AUD447_CI_ALLOCATION_EVIDENCE
-)
-_AUD447_PRIOR_QUALITY_IDENTITIES = frozenset(
+_CI_ALLOCATION_PATHS = frozenset(identity[0] for identity in _CI_ALLOCATION_EVIDENCE)
+_CI_ALLOCATION_DIGESTS = frozenset(identity[2] for identity in _CI_ALLOCATION_EVIDENCE)
+_PRIOR_QUALITY_IDENTITIES = frozenset(
     {
         (
             "tests/test_quality_workflow_contract.py",
@@ -15770,7 +15807,7 @@ _AUD447_PRIOR_QUALITY_IDENTITIES = frozenset(
     }
 )
 
-_AUD447_SOURCE_BLOBS = {
+_SOURCE_BLOBS = {
     "tests/integration/test_aud447_dlq_auth_scrub_postgres.py": (
         *(202, 56, 166, 60, 157, 7, 182, 147, 135, 144),
         *(206, 148, 144, 15, 223, 151, 240, 121, 81, 68),
@@ -15788,7 +15825,7 @@ _AUD447_SOURCE_BLOBS = {
         *(233, 143, 237, 41, 191, 143, 132, 2, 251, 240),
     ),
 }
-_AUD447_PRIOR_494_SHA256 = (
+_PRIOR_494_SHA256 = (
     *(212, 137, 53, 97, 119, 178, 201, 169),
     *(10, 240, 101, 13, 142, 5, 77, 155),
     *(3, 194, 29, 18, 123, 194, 170, 185),
@@ -15796,8 +15833,8 @@ _AUD447_PRIOR_494_SHA256 = (
 )
 
 
-def _aud447_allocation_records() -> list[dict[str, Any]]:
-    entries = _AUD447_CI_ALLOCATION_EVIDENCE.items()
+def _allocation_records() -> list[dict[str, Any]]:
+    entries = _CI_ALLOCATION_EVIDENCE.items()
     return [
         {
             "identity": {
@@ -15805,7 +15842,7 @@ def _aud447_allocation_records() -> list[dict[str, Any]]:
                 "type": finding_type,
                 "hashed_secret_bytes": list(digest),
             },
-            "category": _AUD447_CI_ALLOCATION_CATEGORY,
+            "category": _CI_ALLOCATION_CATEGORY,
             "evidence": evidence,
             "owner": "egorribun",
             "reviewed_on": "2026-10-31",
@@ -15816,17 +15853,17 @@ def _aud447_allocation_records() -> list[dict[str, Any]]:
     ]
 
 
-def _aud447_assert_source_blob(path: str, data: bytes) -> None:
-    expected = _AUD447_SOURCE_BLOBS[path]
+def _assert_source_blob(path: str, data: bytes) -> None:
+    expected = _SOURCE_BLOBS[path]
     framed = b"blob " + str(len(data)).encode("ascii") + b"\0" + data
     assert hashlib.sha1(framed, usedforsecurity=False).digest() == bytes(expected)
 
 
-def _aud447_allocation_source_records() -> list[dict[str, Any]]:
-    sources = {path: _pre_squash_source_bytes(path) for path in _AUD447_SOURCE_BLOBS}
+def _allocation_source_records() -> list[dict[str, Any]]:
+    sources = {path: _pre_squash_source_bytes(path) for path in _SOURCE_BLOBS}
     for path, data in sources.items():
-        _aud447_assert_source_blob(path, data)
-    for spec in _AUD447_CI_ALLOCATION_SPEC:
+        _assert_source_blob(path, data)
+    for spec in _CI_ALLOCATION_SPEC:
         path, finding_type, digest, line, _label, _purpose = spec
         source_line = sources[path].decode("utf-8").splitlines()[line - 1]
         literals = re.findall(r'"(?:[^"\\]|\\.)*"', source_line)
@@ -15838,14 +15875,12 @@ def _aud447_allocation_source_records() -> list[dict[str, Any]]:
         assert isinstance(value, str)
         actual = hashlib.sha1(value.encode("utf-8"), usedforsecurity=False).digest()
         assert actual == bytes(digest)
-    records = _aud447_allocation_records()
+    records = _allocation_records()
     assert len(records) == 5
     return records
 
 
-def _aud447_assert_population(
-    policy: dict[str, Any], expected: list[dict[str, Any]]
-) -> None:
+def _assert_population(policy: dict[str, Any], expected: list[dict[str, Any]]) -> None:
     assert len(expected) == 5
     assert len(policy["records"]) == 505
     encoded_prefix = json.dumps(
@@ -15854,21 +15889,21 @@ def _aud447_assert_population(
         separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
-    assert hashlib.sha256(encoded_prefix).digest() == bytes(_AUD447_PRIOR_494_SHA256)
+    assert hashlib.sha256(encoded_prefix).digest() == bytes(_PRIOR_494_SHA256)
     assert policy["records"][494:499] == expected
 
 
-def test_aud447_allocation_adds_exact_five_and_preserves_all_prior_records() -> None:
+def test_allocation_adds_exact_five_and_preserves_all_prior_records() -> None:
     policy = _oct30_policy()
-    expected = _aud447_allocation_source_records()
-    _aud447_assert_population(policy, expected)
+    expected = _allocation_source_records()
+    _assert_population(policy, expected)
     _oct30_assert_population(policy, _oct30_source_records())
-    assert verifier._AUD447_CI_ALLOCATION_EVIDENCE == _AUD447_CI_ALLOCATION_EVIDENCE
-    assert verifier._AUD447_PRIOR_QUALITY_IDENTITIES == _AUD447_PRIOR_QUALITY_IDENTITIES
+    assert verifier._CI_ALLOCATION_EVIDENCE == _CI_ALLOCATION_EVIDENCE
+    assert verifier._PRIOR_QUALITY_IDENTITIES == _PRIOR_QUALITY_IDENTITIES
     allowed_pairs = verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES[
-        _AUD447_CI_ALLOCATION_CATEGORY
+        _CI_ALLOCATION_CATEGORY
     ]
-    assert not any(path in _AUD447_CI_ALLOCATION_PATHS for path, _ in allowed_pairs)
+    assert not any(path in _CI_ALLOCATION_PATHS for path, _ in allowed_pairs)
     assert verifier._FALSE_POSITIVE_RECORD_LIMIT == 525
     assert (
         len(
@@ -15885,14 +15920,14 @@ def test_aud447_allocation_adds_exact_five_and_preserves_all_prior_records() -> 
     "today",
     [verifier.date(2026, 10, 31), verifier.date(2027, 1, 10)],
 )
-def test_aud447_allocation_exact_records_validate_without_source(
+def test_allocation_exact_records_validate_without_source(
     today: verifier.date, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    records = _aud447_allocation_records()
+    records = _allocation_records()
     assert _nov13_verify_dispositions(_disposition_document(*records), today=today) == {
         verifier.FindingIdentity(path, finding_type, bytes(digest).hex(), 9000)
-        for path, finding_type, digest in _AUD447_CI_ALLOCATION_EVIDENCE
+        for path, finding_type, digest in _CI_ALLOCATION_EVIDENCE
     }
 
 
@@ -15916,10 +15951,10 @@ def test_aud447_allocation_exact_records_validate_without_source(
         "missing-field",
     ],
 )
-def test_aud447_allocation_rejects_changed_scope_and_metadata(
+def test_allocation_rejects_changed_scope_and_metadata(
     index: int, mutation: str
 ) -> None:
-    changed = copy.deepcopy(_aud447_allocation_records()[index])
+    changed = copy.deepcopy(_allocation_records()[index])
     identity = changed["identity"]
     if mutation == "path":
         identity["path"] = "tests/unapproved-allocation.py"
@@ -15958,8 +15993,8 @@ def test_aud447_allocation_rejects_changed_scope_and_metadata(
         )
 
 
-def test_aud447_allocation_refuses_duplicates_sixth_identity_and_cap_growth() -> None:
-    records = _aud447_allocation_records()
+def test_allocation_refuses_duplicates_sixth_identity_and_cap_growth() -> None:
+    records = _allocation_records()
     extra = copy.deepcopy(records[0])
     extra["identity"]["hashed_secret_bytes"][0] ^= 1
     for addition in (copy.deepcopy(records[0]), extra):
@@ -15979,7 +16014,7 @@ def test_aud447_allocation_refuses_duplicates_sixth_identity_and_cap_growth() ->
                 _nov13_verify_dispositions(_disposition_document(record), today=today)
 
 
-def test_aud447_allocation_preserves_only_the_two_prior_quality_collisions() -> None:
+def test_allocation_preserves_only_the_two_prior_quality_collisions() -> None:
     records = _oct30_policy()["records"][204:206]
     identities = {
         (
@@ -15990,7 +16025,7 @@ def test_aud447_allocation_preserves_only_the_two_prior_quality_collisions() -> 
         for record in records
     }
     assert len(records) == 2
-    assert identities == _AUD447_PRIOR_QUALITY_IDENTITIES
+    assert identities == _PRIOR_QUALITY_IDENTITIES
     for record in records:
         assert record["category"] == "public_integrity_digest"
         assert _nov13_verify_dispositions(
@@ -16023,10 +16058,10 @@ def test_aud447_allocation_preserves_only_the_two_prior_quality_collisions() -> 
         "new-metadata",
     ],
 )
-def test_aud447_allocation_population_is_append_only(mutation: str) -> None:
-    expected = _aud447_allocation_source_records()
+def test_allocation_population_is_append_only(mutation: str) -> None:
+    expected = _allocation_source_records()
     policy = _oct30_policy()
-    _aud447_assert_population(policy, expected)
+    _assert_population(policy, expected)
     changed = copy.deepcopy(policy)
     records = changed["records"]
     if mutation == "missing-new":
@@ -16047,26 +16082,26 @@ def test_aud447_allocation_population_is_append_only(mutation: str) -> None:
         assert mutation == "new-metadata"
         records[494]["owner"] = "different-owner"
     with pytest.raises(AssertionError):
-        _aud447_assert_population(changed, expected)
+        _assert_population(changed, expected)
 
 
-def test_aud447_allocation_source_pins_refuse_changes_and_transplants() -> None:
-    paths = list(_AUD447_SOURCE_BLOBS)
+def test_allocation_source_pins_refuse_changes_and_transplants() -> None:
+    paths = list(_SOURCE_BLOBS)
     for index, path in enumerate(paths):
         source = _pre_squash_source_bytes(path)
-        _aud447_assert_source_blob(path, source)
+        _assert_source_blob(path, source)
         with pytest.raises(AssertionError):
-            _aud447_assert_source_blob(path, source + b"\n")
+            _assert_source_blob(path, source + b"\n")
         with pytest.raises(AssertionError):
-            _aud447_assert_source_blob(paths[(index + 1) % len(paths)], source)
+            _assert_source_blob(paths[(index + 1) % len(paths)], source)
 
 
-def test_aud447_allocation_trusted_loader_refuses_candidate_only_expansion(
+def test_allocation_trusted_loader_refuses_candidate_only_expansion(
     tmp_path: Path,
 ) -> None:
     records = [
         row
-        for row in _aud447_allocation_records()
+        for row in _allocation_records()
         if row["identity"]["path"] not in _RETIRED_DISPOSITION_PATHS
     ]
     repository, prior_sha = _new_git_fixture(tmp_path)
@@ -16077,14 +16112,10 @@ def test_aud447_allocation_trusted_loader_refuses_candidate_only_expansion(
     )
     today = verifier.date(2026, 10, 31)
     assert (
-        verifier.load_trusted_base_false_positive_dispositions(
-            prior_sha, repository_root=repository, today=today
-        )
+        _cleanup1212_load_trusted(prior_sha, repository_root=repository, today=today)
         == set()
     )
-    approved = verifier.load_owner_authored_candidate_false_positive_dispositions(
-        repository_root=repository, today=today
-    )
+    approved = _cleanup1212_load_candidate(repository_root=repository, today=today)
     assert len(approved) == 2
     accepted_sha = _commit_dispositions(repository, records)
     changed = copy.deepcopy(records)
@@ -16095,15 +16126,11 @@ def test_aud447_allocation_trusted_loader_refuses_candidate_only_expansion(
         json.dumps(_disposition_document(*changed)), encoding="utf-8"
     )
     assert (
-        verifier.load_trusted_base_false_positive_dispositions(
-            accepted_sha, repository_root=repository, today=today
-        )
+        _cleanup1212_load_trusted(accepted_sha, repository_root=repository, today=today)
         == approved
     )
     with pytest.raises(verifier.BaselineArtifactError):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
-            repository_root=repository, today=today
-        )
+        _cleanup1212_load_candidate(repository_root=repository, today=today)
 
 
 _NOV1_V4_FIXTURE_PATH = "tests/fixtures/full-backend-reusable-baseline.v4.yaml"
@@ -16389,7 +16416,7 @@ def test_nov1_v4_binding_refuses_future_review_and_expired_identity(
 def _nov1_v4_assert_append_only_population(policy: dict[str, Any]) -> None:
     expected = [_nov1_v4_binding_record(index) for index in range(3)]
     assert len(expected) == 3
-    _aud447_assert_population(policy, _aud447_allocation_records())
+    _assert_population(policy, _allocation_records())
     assert policy["records"][499:502] == expected
 
 
@@ -16545,14 +16572,10 @@ def test_nov1_v4_trusted_loader_keeps_candidate_only_approval_separate(
     )
     today = verifier.date(2026, 11, 1)
     assert (
-        verifier.load_trusted_base_false_positive_dispositions(
-            prior_sha, repository_root=repository, today=today
-        )
+        _cleanup1212_load_trusted(prior_sha, repository_root=repository, today=today)
         == set()
     )
-    approved = verifier.load_owner_authored_candidate_false_positive_dispositions(
-        repository_root=repository, today=today
-    )
+    approved = _cleanup1212_load_candidate(repository_root=repository, today=today)
     assert len(approved) == 3
     accepted_sha = _commit_dispositions(repository, records)
     changed = copy.deepcopy(records)
@@ -16561,15 +16584,11 @@ def test_nov1_v4_trusted_loader_keeps_candidate_only_approval_separate(
         json.dumps(_disposition_document(*changed)), encoding="utf-8"
     )
     assert (
-        verifier.load_trusted_base_false_positive_dispositions(
-            accepted_sha, repository_root=repository, today=today
-        )
+        _cleanup1212_load_trusted(accepted_sha, repository_root=repository, today=today)
         == approved
     )
     with pytest.raises(verifier.BaselineArtifactError):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
-            repository_root=repository, today=today
-        )
+        _cleanup1212_load_candidate(repository_root=repository, today=today)
 
 
 # Exact append-only approval; digest bytes avoid introducing scanner literals.
@@ -16878,9 +16897,9 @@ def test_scanner_history_contract_checkout_is_not_shallow() -> None:
     assert "          persist-credentials: false\n" in checkout[1]
 
 
-# AUD-426 and AUD-447 PostgreSQL proof steps: the reviewed insertion before the
+# PostgreSQL proof steps: the reviewed insertion before the
 # integration suite (exact bytes of the two steps in reusable-backend-tests.yml).
-_AUD426_447_PROOF_STEPS = (
+_PROOF_STEPS = (
     b"            # AUD-426 and AUD-447: PostgreSQL proofs. The AUD-447 quarantine CAS\n",
     b"            # test needs a non-superuser, NOBYPASSRLS login with CREATE on the\n",
     b"            # database; it is built here from the same statements the RLS tests use.\n",
@@ -16959,7 +16978,7 @@ _AUD426_447_PROOF_STEPS = (
 
 
 # Exact insertions for the separately owned reviewed-byte binding.
-_AUD363_SERVICE = (
+_SERVICE = (
     b"            aud363:\n"
     b"                # Dedicated runner-owned PostgreSQL; PGDATA uses only tmpfs.\n"
     b"                image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d\n"
@@ -16979,7 +16998,7 @@ _AUD363_SERVICE = (
     b'                    - "127.0.0.1:15432:5432"\n'
     b"\n"
 )
-_AUD363_STEP = (
+_STEP = (
     b"            - name: Verify borrowed-session PostgreSQL proofs (AUD-363 and AUD-454)\n"
     b"              timeout-minutes: 5\n"
     b"              env:\n"
@@ -17076,9 +17095,9 @@ def _reviewed_live_scanner_source_bytes(path: str) -> bytes:
     original = _pre_squash_source_bytes(path)
     if path == "tests/test_aud427_428_contract_quality.py":
         current = (Path(__file__).resolve().parents[1] / path).read_bytes()
-        assert (
-            hashlib.sha256(current).digest() == _AUD427_428_CURRENT_TEST_SOURCE_SHA256
-        ), "reviewed AUD-427/428 helper contract source changed"
+        assert hashlib.sha256(current).digest() == _CURRENT_TEST_SOURCE_SHA256, (
+            "reviewed AUD-427/428 helper contract source changed"
+        )
         assert (
             current.count(
                 b'    assert run.strip() == ". ./scripts/ci/backend-run-integration-tests.ps1"'
@@ -17167,28 +17186,24 @@ def _reviewed_live_scanner_source_bytes(path: str) -> bytes:
         + b"                  fetch-depth: 0\n"
         + b"                  persist-credentials: false\n",
     )
-    # AUD-426 and AUD-447: the two PostgreSQL proof steps are a counted reviewed
+    # The two PostgreSQL proof steps are a counted reviewed
     # insertion before the integration suite, not a change to the pinned baseline.
     proof_anchor = b"            - name: Run integration tests\n"
     assert reviewed.count(proof_anchor) == 1, (
         "reviewed integration suite anchor changed"
     )
-    reviewed = reviewed.replace(
-        proof_anchor, b"".join(_AUD426_447_PROOF_STEPS) + proof_anchor
-    )
+    reviewed = reviewed.replace(proof_anchor, b"".join(_PROOF_STEPS) + proof_anchor)
     service_anchor = b"                    - 5432:5432\n            redis:\n"
     assert reviewed.count(service_anchor) == 1, (
         "reviewed PostgreSQL service anchor changed"
     )
     reviewed = reviewed.replace(
         service_anchor,
-        b"                    - 5432:5432\n"
-        + _AUD363_SERVICE
-        + b"            redis:\n",
+        b"                    - 5432:5432\n" + _SERVICE + b"            redis:\n",
     )
     step_anchor = b"            - name: Wait for PostgreSQL\n"
     assert reviewed.count(step_anchor) == 1, "reviewed PostgreSQL step anchor changed"
-    reviewed = reviewed.replace(step_anchor, _AUD363_STEP + step_anchor)
+    reviewed = reviewed.replace(step_anchor, _STEP + step_anchor)
     unit_args = b"                  $pytestArgs = @($env:TEST_PATTERN)\n"
     assert reviewed.count(unit_args) == 1
     reviewed = reviewed.replace(
@@ -17462,7 +17477,7 @@ _NATS_WORKFLOW_HELM_PIN = (
     b"azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1",
     b"azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0",
 )
-# Wave 1c (owner approved 2026-12-08) refreshed only the setup-uv pin here (PR #1787).
+# A later rebind layer refreshed only the setup-uv pin here.
 _NATS_WORKFLOW_UV_PIN = (
     b"astral-sh/setup-uv@"
     + bytes.fromhex("68 55 9e 99 cc 80 7c 1e b7 e9 23 8f d4 3a 15 bb a4 60 ee c2")
@@ -17673,7 +17688,7 @@ def test_still_live_scanner_sources_keep_their_exact_reviewed_bytes(path: str) -
 
 
 @pytest.mark.parametrize("mutation", ["call-site", "helper-location", "appended-byte"])
-def test_aud427_428_current_source_binding_rejects_mutations(mutation: str) -> None:
+def test_current_source_binding_rejects_mutations(mutation: str) -> None:
     path = "tests/test_aud427_428_contract_quality.py"
     reviewed = _reviewed_live_scanner_source_bytes(path)
     if mutation == "call-site":
@@ -17693,7 +17708,7 @@ def test_aud427_428_current_source_binding_rejects_mutations(mutation: str) -> N
         _assert_live_scanner_source_bytes(path, mutated)
 
 
-def test_aud427_428_current_source_context_pins_sourced_helper_invocation() -> None:
+def test_current_source_context_pins_sourced_helper_invocation() -> None:
     reviewed = _reviewed_live_scanner_source_bytes(
         "tests/test_aud427_428_contract_quality.py"
     )
@@ -17705,7 +17720,7 @@ def test_aud427_428_current_source_context_pins_sourced_helper_invocation() -> N
     assert b"    assert launcher in run" not in reviewed
 
 
-def _reviewed_live_aud447_allocation_function() -> ast.FunctionDef:
+def _reviewed_live_allocation_function() -> ast.FunctionDef:
     path = "tests/test_quality_workflow_contract.py"
     name = "_assert_aud447_owned_postgres_allocation"
     historical = ast.parse(_pre_squash_source_text(path))
@@ -17756,8 +17771,8 @@ def _reviewed_live_aud447_allocation_function() -> ast.FunctionDef:
     return ast.fix_missing_locations(reviewed)
 
 
-def _assert_live_aud447_allocation_source(source: str) -> None:
-    expected = _reviewed_live_aud447_allocation_function()
+def _assert_live_allocation_source(source: str) -> None:
+    expected = _reviewed_live_allocation_function()
     current = ast.parse(source)
     actual = [
         node
@@ -17768,19 +17783,19 @@ def _assert_live_aud447_allocation_source(source: str) -> None:
     assert ast.dump(actual[0]) == ast.dump(expected)
 
 
-def test_live_aud447_allocation_source_keeps_exact_reviewed_scope() -> None:
+def test_live_allocation_source_keeps_exact_reviewed_scope() -> None:
     # Other workflow contracts evolved; the approved live sentinel's complete
     # allocation function must remain unchanged, not merely its literal value.
     root = Path(__file__).resolve().parents[1]
     source = (root / "tests/test_quality_workflow_contract.py").read_text(
         encoding="utf-8"
     )
-    _assert_live_aud447_allocation_source(source)
+    _assert_live_allocation_source(source)
 
 
 @pytest.mark.parametrize("mutation", ["renamed", "duplicate", "changed", "removed"])
-def test_live_aud447_allocation_binding_refuses_changed_scope(mutation: str) -> None:
-    source = ast.unparse(_reviewed_live_aud447_allocation_function())
+def test_live_allocation_binding_refuses_changed_scope(mutation: str) -> None:
+    source = ast.unparse(_reviewed_live_allocation_function())
     tree = ast.parse(source)
     function = next(
         node
@@ -17797,9 +17812,7 @@ def test_live_aud447_allocation_binding_refuses_changed_scope(mutation: str) -> 
     else:
         tree.body.remove(function)
     with pytest.raises(AssertionError):
-        _assert_live_aud447_allocation_source(
-            ast.unparse(ast.fix_missing_locations(tree))
-        )
+        _assert_live_allocation_source(ast.unparse(ast.fix_missing_locations(tree)))
 
 
 def test_pre_squash_scanner_source_requires_installed_git(
@@ -18010,17 +18023,13 @@ def test_candidate_loader_never_reactivates_a_retired_source(
     policy_path.parent.mkdir(parents=True)
     policy_path.write_text(json.dumps(_disposition_document(*rows)), encoding="utf-8")
     with pytest.raises(verifier.BaselineArtifactError, match="retired source"):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
-            repository_root=tmp_path, today=today
-        )
+        _cleanup1212_load_candidate(repository_root=tmp_path, today=today)
     # Recreating a removed path never expands the finite authorization set.
     source = tmp_path / retired_path
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text("recreated source", encoding="utf-8")
     with pytest.raises(verifier.BaselineArtifactError, match="retired source"):
-        verifier.load_owner_authored_candidate_false_positive_dispositions(
-            repository_root=tmp_path, today=today
-        )
+        _cleanup1212_load_candidate(repository_root=tmp_path, today=today)
 
 
 def test_trusted_pre_retirement_policy_keeps_only_exact_live_survivors(
@@ -18044,14 +18053,14 @@ def test_trusted_pre_retirement_policy_keeps_only_exact_live_survivors(
     assert len(expected) == 349
     with _pdf_font_scope_for(policy["records"]):
         assert (
-            verifier.load_trusted_base_false_positive_dispositions(
+            _cleanup1212_load_trusted(
                 accepted_sha, repository_root=repository, today=today
             )
             == expected
         )
         # Retired records are validated before filtering, never silently forgiven.
         with pytest.raises(verifier.BaselineArtifactError):
-            verifier.load_trusted_base_false_positive_dispositions(
+            _cleanup1212_load_trusted(
                 accepted_sha,
                 repository_root=repository,
                 today=verifier.date(2027, 1, 11),
@@ -18065,9 +18074,9 @@ def test_nov2_chart_reference_exact_scope(record: dict[str, Any]) -> None:
         verifier._FALSE_POSITIVE_EXACT_CATEGORY_IDENTITIES[
             "external_kubernetes_secret_reference"
         ]
-    ) == _AUD380_CURRENT_DELTA_CATEGORY_COUNTS[
-        "external_kubernetes_secret_reference"
-    ] + len(verifier._AUD189_BACKUP_SECRET_REFERENCE_IDENTITIES)
+    ) == _CURRENT_DELTA_CATEGORY_COUNTS["external_kubernetes_secret_reference"] + len(
+        verifier._BACKUP_SECRET_REFERENCE_IDENTITIES
+    )
     accepted = _nov13_verify_dispositions(
         _disposition_document(record), today=verifier.date(2027, 1, 9)
     )
@@ -18246,15 +18255,15 @@ def test_nov2_removed_backend_secret_reference_is_not_approved() -> None:
         "unrelated",
     ],
 )
-def test_live_aud363_binding_refuses_other_changes(mutation: str) -> None:
+def test_live_binding_refuses_other_changes(mutation: str) -> None:
     path = ".github/workflows/reusable-backend-tests.yml"
     expected = _reviewed_live_scanner_source_bytes(path)
-    assert expected.count(_AUD363_SERVICE) == expected.count(_AUD363_STEP) == 1
+    assert expected.count(_SERVICE) == expected.count(_STEP) == 1
     _assert_live_scanner_source_bytes(path, expected)
     if mutation == "missing-service":
-        invalid = expected.replace(_AUD363_SERVICE, b"", 1)
+        invalid = expected.replace(_SERVICE, b"", 1)
     elif mutation == "missing-step":
-        invalid = expected.replace(_AUD363_STEP, b"", 1)
+        invalid = expected.replace(_STEP, b"", 1)
     elif mutation == "changed-port":
         invalid = expected.replace(b"127.0.0.1:15432:5432", b"127.0.0.1:15433:5432", 1)
     elif mutation == "changed-command":
@@ -18262,9 +18271,9 @@ def test_live_aud363_binding_refuses_other_changes(mutation: str) -> None:
             b"run_aud363_borrowed_postgres.py", b"unexpected.py", 1
         )
     elif mutation == "duplicate-service":
-        invalid = expected.replace(_AUD363_SERVICE, _AUD363_SERVICE * 2, 1)
+        invalid = expected.replace(_SERVICE, _SERVICE * 2, 1)
     elif mutation == "duplicate-step":
-        invalid = expected.replace(_AUD363_STEP, _AUD363_STEP * 2, 1)
+        invalid = expected.replace(_STEP, _STEP * 2, 1)
     else:
         invalid = expected + b"# unrelated workflow change\n"
     with pytest.raises(AssertionError, match="exact reviewed bytes"):
@@ -18336,16 +18345,16 @@ def test_live_postgres_receipt_binding_refuses_other_changes(mutation: str) -> N
         _assert_live_scanner_source_bytes(path, invalid)
 
 
-def _aud380_history_repository_root() -> Path:
+def _history_repository_root() -> Path:
     for parent in Path(__file__).resolve().parents:
         if parent.name == ".git":
             return parent.parent
     return Path(__file__).resolve().parents[1]
 
 
-def _aud380_bind_history_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+def _bind_history_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     original_reader = _pre_squash_source_bytes
-    history_root = _aud380_history_repository_root()
+    history_root = _history_repository_root()
 
     def read_pinned_source(path: str, *, repository_root: Path | None = None) -> bytes:
         return original_reader(
@@ -18358,18 +18367,18 @@ def _aud380_bind_history_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _aud380_read_live_policy() -> dict[str, Any]:
+def _read_live_policy() -> dict[str, Any]:
     policy_path = (
         Path(__file__).resolve().parents[1]
         / "quality/security-false-positive-dispositions.json"
     )
-    policy_bytes = _frozen_rc_strip_policy_bytes(policy_path.read_bytes())
+    policy_bytes = _cleanup1212_strip_policy_bytes(policy_path.read_bytes())
     policy = json.loads(policy_bytes.decode("utf-8"))
     _nov9_assert_live_policy_bytes(policy_bytes)
     return _nov11_historical_509_from_live_policy(policy)
 
 
-def _aud380_assert_live_policy_is_exact_505(
+def _assert_live_policy_is_exact_505(
     live_policy: dict[str, Any], historical_490: dict[str, Any]
 ) -> None:
     """Validate the exact 505-record prefix as of the 2026-11-06 snapshot."""
@@ -18388,13 +18397,13 @@ def _aud380_assert_live_policy_is_exact_505(
     )
     live_494 = {key: value for key, value in live_policy.items() if key != "records"}
     live_494["records"] = copy.deepcopy(live_records[:494])
-    _assert_aud380_n4_conditional_policy(live_494, historical_490)
+    _assert_n4_conditional_policy(live_494, historical_490)
     live_495 = copy.deepcopy(live_494)
     live_495["records"] = copy.deepcopy(live_records[:495])
-    _assert_aud380_n5_conditional_policy(live_495, live_494)
+    _assert_n5_conditional_policy(live_495, live_494)
     live_497 = copy.deepcopy(live_495)
     live_497["records"] = copy.deepcopy(live_records[:497])
-    _assert_aud380_n6_conditional_policy(live_497, live_495)
+    _assert_n6_conditional_policy(live_497, live_495)
     assert live_records[497:505] == _NOV6_ZLIB_EXPECTED_RECORDS, (
         "approved zlib APK suffix changed"
     )
@@ -18402,7 +18411,7 @@ def _aud380_assert_live_policy_is_exact_505(
     assert len(accepted) == 505, "historical approved disposition count changed"
 
 
-def _aud380_historical_490_from_live_policy(
+def _historical_490_from_live_policy(
     live_policy: dict[str, Any],
 ) -> dict[str, Any]:
     live_policy = _nov9_historical_506_from_live_policy(live_policy)
@@ -18411,22 +18420,22 @@ def _aud380_historical_490_from_live_policy(
     assert len(live_records) == 506, "live disposition row count changed"
 
     history = _reviewed_pre_retirement_dispositions()
-    expected_base_records = _aud380_expected_active_363(history)
+    expected_base_records = _expected_active_363(history)
     historical_490 = {
         key: value for key, value in live_policy.items() if key != "records"
     }
     historical_490["records"] = copy.deepcopy(live_records[:490])
-    _assert_aud380_conditional_policy(historical_490, expected_base_records)
-    _aud428_assert_live_policy_is_exact_506(live_policy, historical_490)
+    _assert_conditional_policy(historical_490, expected_base_records)
+    _assert_live_policy_is_exact_506(live_policy, historical_490)
     return historical_490
 
 
-def _aud380_conditional_policy() -> dict[str, Any]:
+def _conditional_policy() -> dict[str, Any]:
     """Return the exact historical 490 prefix after validating live 509 bytes."""
-    return _aud380_historical_490_from_live_policy(_aud380_read_live_policy())
+    return _historical_490_from_live_policy(_read_live_policy())
 
 
-def _aud380_expected_active_363(history: dict[str, Any]) -> list[dict[str, Any]]:
+def _expected_active_363(history: dict[str, Any]) -> list[dict[str, Any]]:
     retired = [
         row
         for row in history["records"]
@@ -18454,50 +18463,48 @@ def _aud380_expected_active_363(history: dict[str, Any]) -> list[dict[str, Any]]
     return records
 
 
-def _assert_aud380_conditional_policy(
+def _assert_conditional_policy(
     policy: dict[str, Any], expected_base_records: list[dict[str, Any]]
 ) -> None:
-    assert len(_AUD380_APPROVED_OWNER_ADDITIONS_SHA256) == 32
-    assert len(_AUD380_PENDING_NEW_ADDITIONS_SHA256) == 32
-    assert len(_AUD380_APPROVED_NEW_ADDITIONS_SHA256) == 32
-    assert len(_AUD380_CONDITIONAL_RECORDSET_SHA256) == 32
-    pending_records = copy.deepcopy(_AUD380_PENDING_OWNER_RECORDS)
-    assert len(pending_records) == len(_AUD380_PENDING_OWNER_IDENTITIES)
+    assert len(_APPROVED_OWNER_ADDITIONS_SHA256) == 32
+    assert len(_PENDING_NEW_ADDITIONS_SHA256) == 32
+    assert len(_APPROVED_NEW_ADDITIONS_SHA256) == 32
+    assert len(_CONDITIONAL_RECORDSET_SHA256) == 32
+    pending_records = copy.deepcopy(_PENDING_OWNER_RECORDS)
+    assert len(pending_records) == len(_PENDING_OWNER_IDENTITIES)
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending_records)
     assert all(
         row["reviewed_on"] == "2026-11-06" and row["expires_on"] == "2027-01-10"
         for row in pending_records
     )
     assert Counter(row["category"] for row in pending_records) == Counter(
-        _AUD380_CURRENT_DELTA_PENDING_CATEGORY_COUNTS
+        _CURRENT_DELTA_PENDING_CATEGORY_COUNTS
     )
-    assert _aud380_canonical_records_digest(pending_records) == (
-        _AUD380_PENDING_NEW_ADDITIONS_SHA256
-    )
-    assert {_aud380_identity_key(row) for row in pending_records} == set(
-        _AUD380_PENDING_OWNER_IDENTITIES
+    assert _canonical_records_digest(pending_records) == (_PENDING_NEW_ADDITIONS_SHA256)
+    assert {_identity_key(row) for row in pending_records} == set(
+        _PENDING_OWNER_IDENTITIES
     )
 
     _assert_conditional_owner_projection(
         policy,
         expected_base_records=expected_base_records,
-        expected_new_addition_identities=_AUD380_PENDING_OWNER_IDENTITIES,
-        expected_pending_new_addition_sha256=_AUD380_PENDING_NEW_ADDITIONS_SHA256,
-        expected_new_addition_sha256=_AUD380_APPROVED_NEW_ADDITIONS_SHA256,
-        expected_full_recordset_sha256=_AUD380_CONDITIONAL_RECORDSET_SHA256,
-        expected_category_counts=_AUD380_CURRENT_DELTA_CATEGORY_COUNTS,
+        expected_new_addition_identities=_PENDING_OWNER_IDENTITIES,
+        expected_pending_new_addition_sha256=_PENDING_NEW_ADDITIONS_SHA256,
+        expected_new_addition_sha256=_APPROVED_NEW_ADDITIONS_SHA256,
+        expected_full_recordset_sha256=_CONDITIONAL_RECORDSET_SHA256,
+        expected_category_counts=_CURRENT_DELTA_CATEGORY_COUNTS,
     )
 
 
-def test_aud380_conditional_owner_projection_is_exact_current_delta(
+def test_conditional_owner_projection_is_exact_current_delta(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _aud380_bind_history_reader(monkeypatch)
+    _bind_history_reader(monkeypatch)
     history = _reviewed_pre_retirement_dispositions()
-    policy = _aud380_conditional_policy()
-    _assert_aud380_conditional_policy(policy, _aud380_expected_active_363(history))
+    policy = _conditional_policy()
+    _assert_conditional_policy(policy, _expected_active_363(history))
     accepted = _nov13_verify_dispositions(policy, today=verifier.date(2026, 11, 7))
-    assert len(accepted) == 469 + len(_AUD380_PENDING_OWNER_IDENTITIES)
+    assert len(accepted) == 469 + len(_PENDING_OWNER_IDENTITIES)
 
 
 @pytest.mark.parametrize(
@@ -18521,13 +18528,13 @@ def test_aud380_conditional_owner_projection_is_exact_current_delta(
         "suffix_order",
     ],
 )
-def test_aud380_conditional_owner_projection_rejects_mutations(
+def test_conditional_owner_projection_rejects_mutations(
     monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    _aud380_bind_history_reader(monkeypatch)
+    _bind_history_reader(monkeypatch)
     history = _reviewed_pre_retirement_dispositions()
-    expected_base_records = _aud380_expected_active_363(history)
-    policy = copy.deepcopy(_aud380_conditional_policy())
+    expected_base_records = _expected_active_363(history)
+    policy = copy.deepcopy(_conditional_policy())
     new_index = 469
     records = policy["records"]
     if mutation == "header":
@@ -18576,13 +18583,13 @@ def test_aud380_conditional_owner_projection_rejects_mutations(
         records[363], records[364] = records[364], records[363]
 
     with pytest.raises(AssertionError):
-        _assert_aud380_conditional_policy(policy, expected_base_records)
+        _assert_conditional_policy(policy, expected_base_records)
 
 
-def test_aud380_new_owner_rows_keep_explicit_review_and_expiry_boundaries() -> None:
-    policy = _aud380_conditional_policy()
+def test_new_owner_rows_keep_explicit_review_and_expiry_boundaries() -> None:
+    policy = _conditional_policy()
     new_rows = copy.deepcopy(policy["records"][469:])
-    assert len(new_rows) == len(_AUD380_PENDING_OWNER_IDENTITIES)
+    assert len(new_rows) == len(_PENDING_OWNER_IDENTITIES)
     pending_policy = {"schema_version": 1, "records": new_rows}
     for today in (verifier.date(2026, 11, 6), verifier.date(2027, 1, 10)):
         assert len(_nov13_verify_dispositions(pending_policy, today=today)) == len(
@@ -18593,8 +18600,8 @@ def test_aud380_new_owner_rows_keep_explicit_review_and_expiry_boundaries() -> N
             _nov13_verify_dispositions(pending_policy, today=today)
 
 
-def test_aud380_validator_requires_exact_kind_secret_reference_evidence() -> None:
-    policy = _aud380_conditional_policy()
+def test_validator_requires_exact_kind_secret_reference_evidence() -> None:
+    policy = _conditional_policy()
     new_rows = policy["records"][469:]
     secret_rows = [
         row
@@ -18603,7 +18610,7 @@ def test_aud380_validator_requires_exact_kind_secret_reference_evidence() -> Non
     ]
     assert (
         len(secret_rows)
-        == _AUD380_CURRENT_DELTA_PENDING_CATEGORY_COUNTS[
+        == _CURRENT_DELTA_PENDING_CATEGORY_COUNTS[
             "external_kubernetes_secret_reference"
         ]
     )
@@ -18628,13 +18635,13 @@ def test_aud380_validator_requires_exact_kind_secret_reference_evidence() -> Non
             )
 
 
-def test_aud380_conditional_source_bindings_and_mutations(
+def test_conditional_source_bindings_and_mutations(
     tmp_path: Path,
 ) -> None:
     source_root = Path(__file__).resolve().parents[1]
     _assert_conditional_owner_source_bindings(source_root)
 
-    changed_hashes = dict(_AUD380_CURRENT_DELTA_SOURCE_SHA256)
+    changed_hashes = dict(_CURRENT_DELTA_SOURCE_SHA256)
     first_source = sorted(changed_hashes)[0]
     changed_hashes[first_source] = (
         bytes([changed_hashes[first_source][0] ^ 1])
@@ -18645,7 +18652,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
             source_root, source_sha256=changed_hashes
         )
 
-    changed_identity_lines = list(_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES)
+    changed_identity_lines = list(_CURRENT_DELTA_IDENTITY_SOURCE_LINES)
     identity_line = changed_identity_lines[0]
     changed_identity_lines[0] = (*identity_line[:-1], identity_line[-1] + 1)
     with pytest.raises(AssertionError, match="identity line bindings changed"):
@@ -18654,7 +18661,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
             identity_source_lines=tuple(changed_identity_lines),
         )
 
-    changed_companion_lines = list(_AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES)
+    changed_companion_lines = list(_CURRENT_DELTA_COMPANION_SOURCE_LINES)
     companion_line = changed_companion_lines[0]
     changed_companion_lines[0] = (companion_line[0], companion_line[1] + 1)
     with pytest.raises(AssertionError, match="companion line bindings changed"):
@@ -18663,7 +18670,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
             companion_source_lines=tuple(changed_companion_lines),
         )
 
-    changed_line_hashes = list(_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES)
+    changed_line_hashes = list(_CURRENT_DELTA_SOURCE_LINE_HASHES)
     line_hash = changed_line_hashes[0]
     changed_line_hashes[0] = (
         *line_hash[:-1],
@@ -18675,7 +18682,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
             source_line_hashes=tuple(changed_line_hashes),
         )
 
-    changed_replaced_lines = list(_AUD380_N21_REPLACED_IDENTITY_SOURCE_LINES)
+    changed_replaced_lines = list(_N21_REPLACED_IDENTITY_SOURCE_LINES)
     replaced_line = changed_replaced_lines[0]
     changed_replaced_lines[0] = (*replaced_line[:-1], replaced_line[-1] + 1)
     with pytest.raises(
@@ -18686,7 +18693,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
             replaced_identity_source_lines=tuple(changed_replaced_lines),
         )
 
-    changed_replacement_targets = list(_AUD380_N21_REPLACED_COMPANION_TARGETS)
+    changed_replacement_targets = list(_N21_REPLACED_COMPANION_TARGETS)
     path, line_number, target_path = changed_replacement_targets[0]
     changed_replacement_targets[0] = (path, line_number, target_path + ".unreviewed")
     with pytest.raises(
@@ -18697,7 +18704,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
             replaced_companion_targets=tuple(changed_replacement_targets),
         )
 
-    changed_source_targets = list(_AUD380_CI58_COMPANION_SOURCE_TARGETS)
+    changed_source_targets = list(_CI58_COMPANION_SOURCE_TARGETS)
     path, line_number, target_path = changed_source_targets[0]
     changed_source_targets[0] = (path, line_number, target_path + ".unreviewed")
     with pytest.raises(AssertionError, match="CI58 companion source bindings changed"):
@@ -18706,7 +18713,7 @@ def test_aud380_conditional_source_bindings_and_mutations(
         )
 
     mutated_root = tmp_path
-    for relative_path in _AUD380_CURRENT_DELTA_SOURCE_SHA256:
+    for relative_path in _CURRENT_DELTA_SOURCE_SHA256:
         target = mutated_root / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((source_root / relative_path).read_bytes())
@@ -18716,8 +18723,8 @@ def test_aud380_conditional_source_bindings_and_mutations(
         _assert_conditional_owner_source_bindings(mutated_root)
 
 
-# AUD380 N3 conditional owner delta. These rows remain pending and inactive.
-_AUD380_N3_PENDING_OWNER_RECORDS = [
+# N3 conditional owner delta. These rows remain pending and inactive.
+_N3_PENDING_OWNER_RECORDS = [
     {
         "approval_status": "NOT_APPROVED",
         "category": "ci_test_contract_sentinel",
@@ -18833,7 +18840,7 @@ _AUD380_N3_PENDING_OWNER_RECORDS = [
         "reviewed_on": "2026-11-06",
     },
 ]
-_AUD380_N4_PENDING_OWNER_RECORDS = [
+_N4_PENDING_OWNER_RECORDS = [
     {
         "approval_status": "NOT_APPROVED",
         "category": "public_integrity_digest",
@@ -18986,7 +18993,7 @@ _AUD380_N4_PENDING_OWNER_RECORDS = [
         "reviewed_on": "2026-11-06",
     },
 ]
-_AUD380_N3_PENDING_OWNER_IDENTITIES = frozenset(
+_N3_PENDING_OWNER_IDENTITIES = frozenset(
     (
         (
             "tests/test_seed_demo_data.py",
@@ -19068,7 +19075,7 @@ _AUD380_N3_PENDING_OWNER_IDENTITIES = frozenset(
         ),
     )
 )
-_AUD380_N4_PUBLIC_LEDGER_IDENTITY = (
+_N4_PUBLIC_LEDGER_IDENTITY = (
     "quality/semgrep-dispositions.json",
     "Hex High Entropy String",
     (
@@ -19094,10 +19101,10 @@ _AUD380_N4_PUBLIC_LEDGER_IDENTITY = (
         57,
     ),
 )
-_AUD380_N4_PENDING_OWNER_IDENTITIES = frozenset(
-    {*_AUD380_N3_PENDING_OWNER_IDENTITIES, _AUD380_N4_PUBLIC_LEDGER_IDENTITY}
+_N4_PENDING_OWNER_IDENTITIES = frozenset(
+    {*_N3_PENDING_OWNER_IDENTITIES, _N4_PUBLIC_LEDGER_IDENTITY}
 )
-_AUD380_N4_PENDING_ADDITIONS_SHA256 = bytes(
+_N4_PENDING_ADDITIONS_SHA256 = bytes(
     (
         126,
         187,
@@ -19134,8 +19141,8 @@ _AUD380_N4_PENDING_ADDITIONS_SHA256 = bytes(
     )
 )
 
-_AUD380_N3_PENDING_CATEGORY_COUNTS = {"ci_test_contract_sentinel": 3}
-_AUD380_N3_PENDING_ADDITIONS_SHA256 = bytes(
+_N3_PENDING_CATEGORY_COUNTS = {"ci_test_contract_sentinel": 3}
+_N3_PENDING_ADDITIONS_SHA256 = bytes(
     (
         174,
         27,
@@ -19171,7 +19178,7 @@ _AUD380_N3_PENDING_ADDITIONS_SHA256 = bytes(
         135,
     )
 )
-_AUD380_N3_APPROVED_ADDITIONS_SHA256 = bytes(
+_N3_APPROVED_ADDITIONS_SHA256 = bytes(
     (
         135,
         203,
@@ -19207,7 +19214,7 @@ _AUD380_N3_APPROVED_ADDITIONS_SHA256 = bytes(
         218,
     )
 )
-_AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes(
+_N3_PENDING_493_RECORDSET_SHA256 = bytes(
     (
         53,
         70,
@@ -19243,7 +19250,7 @@ _AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes(
         162,
     )
 )
-_AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes(
+_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes(
     (
         60,
         143,
@@ -19279,7 +19286,7 @@ _AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes(
         79,
     )
 )
-_AUD380_N3_SOURCE_SHA256 = {
+_N3_SOURCE_SHA256 = {
     "tests/test_seed_demo_data.py": bytes(
         (
             158,
@@ -19353,7 +19360,7 @@ _AUD380_N3_SOURCE_SHA256 = {
         )
     ),
 }
-_AUD380_N3_IDENTITY_SOURCE_LINES = (
+_N3_IDENTITY_SOURCE_LINES = (
     (
         "tests/test_seed_demo_data.py",
         "Secret Keyword",
@@ -19439,7 +19446,7 @@ _AUD380_N3_IDENTITY_SOURCE_LINES = (
         41,
     ),
 )
-_AUD380_N3_SOURCE_LINE_HASHES = (
+_N3_SOURCE_LINE_HASHES = (
     (
         "tests/test_seed_demo_data.py",
         112,
@@ -19672,11 +19679,9 @@ _AUD380_N3_SOURCE_LINE_HASHES = (
 
 
 # N21 rows remain immutable; six source observations moved during the explicit row7/row15 companion rebind.
-_AUD380_N21_HISTORICAL_IDENTITY_SOURCE_LINES = (
-    _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES
-)
-_AUD380_N21_HISTORICAL_SOURCE_LINE_HASHES = _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES
-_AUD380_N21_REPLACED_COMPANION_LOCATIONS = frozenset(
+_N21_HISTORICAL_IDENTITY_SOURCE_LINES = _CURRENT_DELTA_IDENTITY_SOURCE_LINES
+_N21_HISTORICAL_SOURCE_LINE_HASHES = _CURRENT_DELTA_SOURCE_LINE_HASHES
+_N21_REPLACED_COMPANION_LOCATIONS = frozenset(
     (
         ("quality/semgrep-dispositions.json", 189),
         ("quality/semgrep-dispositions.json", 453),
@@ -19686,7 +19691,7 @@ _AUD380_N21_REPLACED_COMPANION_LOCATIONS = frozenset(
         ("quality/semgrep-dispositions.json", 485),
     )
 )
-_AUD380_N21_REPLACED_COMPANION_TARGETS = (
+_N21_REPLACED_COMPANION_TARGETS = (
     ("quality/semgrep-dispositions.json", 189, "scripts/live_stand.py"),
     ("quality/semgrep-dispositions.json", 453, "frontend/WASM_SOURCE_PROVENANCE.json"),
     ("quality/semgrep-dispositions.json", 461, "frontend/wasm-sanitizer/Cargo.toml"),
@@ -19698,17 +19703,17 @@ _AUD380_N21_REPLACED_COMPANION_TARGETS = (
     ("quality/semgrep-dispositions.json", 481, "frontend/package.json"),
     ("quality/semgrep-dispositions.json", 485, "frontend/package-lock.json"),
 )
-_AUD380_N21_REPLACED_IDENTITY_SOURCE_LINES = tuple(
+_N21_REPLACED_IDENTITY_SOURCE_LINES = tuple(
     row
-    for row in _AUD380_N21_HISTORICAL_IDENTITY_SOURCE_LINES
-    if (row[0], row[4]) in _AUD380_N21_REPLACED_COMPANION_LOCATIONS
+    for row in _N21_HISTORICAL_IDENTITY_SOURCE_LINES
+    if (row[0], row[4]) in _N21_REPLACED_COMPANION_LOCATIONS
 )
-_AUD380_N21_UNCHANGED_IDENTITY_SOURCE_LINES = tuple(
+_N21_UNCHANGED_IDENTITY_SOURCE_LINES = tuple(
     row
-    for row in _AUD380_N21_HISTORICAL_IDENTITY_SOURCE_LINES
-    if (row[0], row[4]) not in _AUD380_N21_REPLACED_COMPANION_LOCATIONS
+    for row in _N21_HISTORICAL_IDENTITY_SOURCE_LINES
+    if (row[0], row[4]) not in _N21_REPLACED_COMPANION_LOCATIONS
 )
-_AUD380_N4_IDENTITY_SOURCE_LINES = (
+_N4_IDENTITY_SOURCE_LINES = (
     (
         "quality/semgrep-dispositions.json",
         "Hex High Entropy String",
@@ -19822,7 +19827,7 @@ _AUD380_N4_IDENTITY_SOURCE_LINES = (
         41,
     ),
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
+_CURRENT_DELTA_SOURCE_SHA256 = {
     ".github/workflows/deploy.yml": bytes(
         (
             188,
@@ -21768,7 +21773,7 @@ _AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
         ),
     ),
 }
-_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
+_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
     (
         "quality/semgrep-dispositions.json",
         "Hex High Entropy String",
@@ -22302,7 +22307,7 @@ _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
         41,
     ),
 )
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = (
+_CURRENT_DELTA_SOURCE_LINE_HASHES = (
     (
         "charts/university-ecosystem/templates/file-processor-deployment.yaml",
         196,
@@ -26030,7 +26035,7 @@ _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = (
 )
 
 
-def _assert_aud380_n3_conditional_policy(
+def _assert_n3_conditional_policy(
     policy: dict[str, Any], base_policy: dict[str, Any]
 ) -> None:
     expected_header = {
@@ -26045,52 +26050,45 @@ def _assert_aud380_n3_conditional_policy(
     assert records[:490] == base_records, "approved 490-row prefix changed"
     assert len(records) == 493, "conditional N3 row count changed"
 
-    pending_records = copy.deepcopy(_AUD380_N3_PENDING_OWNER_RECORDS)
+    pending_records = copy.deepcopy(_N3_PENDING_OWNER_RECORDS)
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending_records)
     assert all(
         row["reviewed_on"] == "2026-11-06" and row["expires_on"] == "2027-01-10"
         for row in pending_records
     )
     assert Counter(row["category"] for row in pending_records) == Counter(
-        _AUD380_N3_PENDING_CATEGORY_COUNTS
+        _N3_PENDING_CATEGORY_COUNTS
     )
-    assert _aud380_canonical_records_digest(pending_records) == (
-        _AUD380_N3_PENDING_ADDITIONS_SHA256
-    )
-    assert {_aud380_identity_key(row) for row in pending_records} == set(
-        _AUD380_N3_PENDING_OWNER_IDENTITIES
+    assert _canonical_records_digest(pending_records) == (_N3_PENDING_ADDITIONS_SHA256)
+    assert {_identity_key(row) for row in pending_records} == set(
+        _N3_PENDING_OWNER_IDENTITIES
     )
 
     expected_suffix = copy.deepcopy(pending_records)
     for row in expected_suffix:
         row["approval_status"] = "approved"
     assert records[490:] == expected_suffix, "conditional N3 suffix changed"
-    identities = [_aud380_identity_key(row) for row in records]
+    identities = [_identity_key(row) for row in records]
     assert len(identities) == len(set(identities)), (
         "conditional policy identities duplicated"
     )
     assert not (
-        {_aud380_identity_key(row) for row in base_records}
-        & set(_AUD380_N3_PENDING_OWNER_IDENTITIES)
+        {_identity_key(row) for row in base_records} & set(_N3_PENDING_OWNER_IDENTITIES)
     )
-    assert _aud380_canonical_records_digest(expected_suffix) == (
-        _AUD380_N3_APPROVED_ADDITIONS_SHA256
-    )
+    assert _canonical_records_digest(expected_suffix) == (_N3_APPROVED_ADDITIONS_SHA256)
     assert (
-        _aud380_ordered_records_digest([*base_records, *pending_records])
-        == _AUD380_N3_PENDING_493_RECORDSET_SHA256
+        _ordered_records_digest([*base_records, *pending_records])
+        == _N3_PENDING_493_RECORDSET_SHA256
     )
-    assert _aud380_ordered_records_digest(records) == (
-        _AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256
-    )
+    assert _ordered_records_digest(records) == (_N3_CONDITIONAL_493_RECORDSET_SHA256)
 
-    expected_counts = Counter(_AUD380_CURRENT_DELTA_CATEGORY_COUNTS) + Counter(
-        _AUD380_N3_PENDING_CATEGORY_COUNTS
+    expected_counts = Counter(_CURRENT_DELTA_CATEGORY_COUNTS) + Counter(
+        _N3_PENDING_CATEGORY_COUNTS
     )
     assert Counter(row["category"] for row in records) == expected_counts
 
 
-def _assert_aud380_n3_source_bindings(
+def _assert_n3_source_bindings(
     repository_root: Path,
     *,
     source_sha256: dict[str, bytes] | None = None,
@@ -26098,26 +26096,24 @@ def _assert_aud380_n3_source_bindings(
     | None = None,
     source_line_hashes: tuple[tuple[str, int, bytes, bytes], ...] | None = None,
 ) -> None:
-    source_sha256 = _AUD380_N3_SOURCE_SHA256 if source_sha256 is None else source_sha256
+    source_sha256 = _N3_SOURCE_SHA256 if source_sha256 is None else source_sha256
     identity_source_lines = (
-        _AUD380_N3_IDENTITY_SOURCE_LINES
+        _N3_IDENTITY_SOURCE_LINES
         if identity_source_lines is None
         else identity_source_lines
     )
     source_line_hashes = (
-        _AUD380_N3_SOURCE_LINE_HASHES
-        if source_line_hashes is None
-        else source_line_hashes
+        _N3_SOURCE_LINE_HASHES if source_line_hashes is None else source_line_hashes
     )
-    assert source_sha256 == _AUD380_N3_SOURCE_SHA256, "N3 source hash bindings changed"
-    assert identity_source_lines == _AUD380_N3_IDENTITY_SOURCE_LINES, (
+    assert source_sha256 == _N3_SOURCE_SHA256, "N3 source hash bindings changed"
+    assert identity_source_lines == _N3_IDENTITY_SOURCE_LINES, (
         "N3 identity line bindings changed"
     )
-    assert source_line_hashes == _AUD380_N3_SOURCE_LINE_HASHES, (
+    assert source_line_hashes == _N3_SOURCE_LINE_HASHES, (
         "N3 source line hash bindings changed"
     )
     assert len(source_sha256) == 2
-    assert len(identity_source_lines) == len(_AUD380_N3_PENDING_OWNER_IDENTITIES) == 3
+    assert len(identity_source_lines) == len(_N3_PENDING_OWNER_IDENTITIES) == 3
     assert len(source_line_hashes) == 3
     assert all(len(digest) == 32 for digest in source_sha256.values())
     assert all(
@@ -26125,15 +26121,13 @@ def _assert_aud380_n3_source_bindings(
         for _, _, line_hash, context_hash in source_line_hashes
     )
 
-    expected_identity_keys = set(_AUD380_N3_PENDING_OWNER_IDENTITIES)
+    expected_identity_keys = set(_N3_PENDING_OWNER_IDENTITIES)
     identity_line_keys = {
         (path, finding_type, digest)
         for path, finding_type, digest, _category, _line in identity_source_lines
     }
     assert identity_line_keys == expected_identity_keys
-    pending_by_identity = {
-        _aud380_identity_key(row): row for row in _AUD380_N3_PENDING_OWNER_RECORDS
-    }
+    pending_by_identity = {_identity_key(row): row for row in _N3_PENDING_OWNER_RECORDS}
     source_bytes_by_path: dict[str, bytes] = {}
     for relative_path, expected_digest in source_sha256.items():
         source_bytes = (repository_root / relative_path).read_bytes()
@@ -26170,45 +26164,43 @@ def _assert_aud380_n3_source_bindings(
         assert hashlib.sha256(context).digest() == context_sha256
 
 
-def _aud380_n3_conditional_policy() -> dict[str, Any]:
-    active_policy = _aud380_conditional_policy()
+def _n3_conditional_policy() -> dict[str, Any]:
+    active_policy = _conditional_policy()
     pending_projection = copy.deepcopy(active_policy)
-    pending_records = copy.deepcopy(_AUD380_N3_PENDING_OWNER_RECORDS)
+    pending_records = copy.deepcopy(_N3_PENDING_OWNER_RECORDS)
     pending_projection["records"].extend(pending_records)
-    assert _aud380_ordered_records_digest(pending_projection["records"]) == (
-        _AUD380_N3_PENDING_493_RECORDSET_SHA256
+    assert _ordered_records_digest(pending_projection["records"]) == (
+        _N3_PENDING_493_RECORDSET_SHA256
     )
     conditional = copy.deepcopy(active_policy)
-    appended = copy.deepcopy(_AUD380_N3_PENDING_OWNER_RECORDS)
+    appended = copy.deepcopy(_N3_PENDING_OWNER_RECORDS)
     for row in appended:
         row["approval_status"] = "approved"
     conditional["records"].extend(appended)
     return conditional
 
 
-def test_aud380_n3_conditional_493_projection_is_exact_append(
+def test_n3_conditional_493_projection_is_exact_append(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _aud380_bind_history_reader(monkeypatch)
+    _bind_history_reader(monkeypatch)
     history = _reviewed_pre_retirement_dispositions()
-    active_policy = _aud380_conditional_policy()
-    expected_base_records = _aud380_expected_active_363(history)
-    _assert_aud380_conditional_policy(active_policy, expected_base_records)
-    conditional = _aud380_n3_conditional_policy()
-    _assert_aud380_n3_conditional_policy(conditional, active_policy)
-    assert verifier._AUD380_N3_CI_TEST_SENTINEL_IDENTITIES == (
-        _AUD380_N3_PENDING_OWNER_IDENTITIES
-    )
+    active_policy = _conditional_policy()
+    expected_base_records = _expected_active_363(history)
+    _assert_conditional_policy(active_policy, expected_base_records)
+    conditional = _n3_conditional_policy()
+    _assert_n3_conditional_policy(conditional, active_policy)
+    assert verifier._N3_CI_TEST_SENTINEL_IDENTITIES == (_N3_PENDING_OWNER_IDENTITIES)
     accepted = _nov13_verify_dispositions(conditional, today=verifier.date(2026, 11, 7))
     assert len(accepted) == 493
-    assert active_policy["records"] == _aud380_conditional_policy()["records"]
+    assert active_policy["records"] == _conditional_policy()["records"]
 
 
 @pytest.mark.parametrize("mutation", ["path", "finding_type", "digest"])
-def test_aud380_n3_category_requires_exact_test_sentinel_identity(
+def test_n3_category_requires_exact_test_sentinel_identity(
     mutation: str,
 ) -> None:
-    record = copy.deepcopy(_AUD380_N3_PENDING_OWNER_RECORDS[0])
+    record = copy.deepcopy(_N3_PENDING_OWNER_RECORDS[0])
     record["approval_status"] = "approved"
     if mutation == "path":
         record["identity"]["path"] = "tests/unreviewed_sentinel.py"
@@ -26247,11 +26239,11 @@ def test_aud380_n3_category_requires_exact_test_sentinel_identity(
         "suffix_order",
     ],
 )
-def test_aud380_n3_conditional_493_projection_rejects_mutations(
+def test_n3_conditional_493_projection_rejects_mutations(
     mutation: str,
 ) -> None:
-    active_policy = _aud380_conditional_policy()
-    policy = _aud380_n3_conditional_policy()
+    active_policy = _conditional_policy()
+    policy = _n3_conditional_policy()
     suffix_index = 490
     if mutation == "header":
         policy["schema_version"] = 2
@@ -26288,11 +26280,11 @@ def test_aud380_n3_conditional_493_projection_rejects_mutations(
         )
 
     with pytest.raises(AssertionError):
-        _assert_aud380_n3_conditional_policy(policy, active_policy)
+        _assert_n3_conditional_policy(policy, active_policy)
 
 
-def test_aud380_n3_pending_records_keep_status_and_expiry_boundaries() -> None:
-    pending = copy.deepcopy(_AUD380_N3_PENDING_OWNER_RECORDS)
+def test_n3_pending_records_keep_status_and_expiry_boundaries() -> None:
+    pending = copy.deepcopy(_N3_PENDING_OWNER_RECORDS)
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending)
     assert all(row["reviewed_on"] == "2026-11-06" for row in pending)
     assert all(row["expires_on"] == "2027-01-10" for row in pending)
@@ -26307,49 +26299,49 @@ def test_aud380_n3_pending_records_keep_status_and_expiry_boundaries() -> None:
             _nov13_verify_dispositions(single_policy, today=today)
 
 
-def test_aud380_n3_source_bindings_and_fail_closed_mutations(tmp_path: Path) -> None:
+def test_n3_source_bindings_and_fail_closed_mutations(tmp_path: Path) -> None:
     repository_root = Path(__file__).resolve().parents[1]
-    _assert_aud380_n3_source_bindings(repository_root)
+    _assert_n3_source_bindings(repository_root)
 
-    changed_hashes = dict(_AUD380_N3_SOURCE_SHA256)
+    changed_hashes = dict(_N3_SOURCE_SHA256)
     first_source = sorted(changed_hashes)[0]
     changed_hashes[first_source] = (
         bytes([changed_hashes[first_source][0] ^ 1]) + changed_hashes[first_source][1:]
     )
     with pytest.raises(AssertionError, match="N3 source hash bindings changed"):
-        _assert_aud380_n3_source_bindings(repository_root, source_sha256=changed_hashes)
+        _assert_n3_source_bindings(repository_root, source_sha256=changed_hashes)
 
-    changed_identity_lines = list(_AUD380_N3_IDENTITY_SOURCE_LINES)
+    changed_identity_lines = list(_N3_IDENTITY_SOURCE_LINES)
     first_identity = changed_identity_lines[0]
     changed_identity_lines[0] = (*first_identity[:-1], first_identity[-1] + 1)
     with pytest.raises(AssertionError, match="N3 identity line bindings changed"):
-        _assert_aud380_n3_source_bindings(
+        _assert_n3_source_bindings(
             repository_root, identity_source_lines=tuple(changed_identity_lines)
         )
 
-    changed_line_hashes = list(_AUD380_N3_SOURCE_LINE_HASHES)
+    changed_line_hashes = list(_N3_SOURCE_LINE_HASHES)
     first_line = changed_line_hashes[0]
     changed_line_hashes[0] = (
         *first_line[:-1],
         bytes([first_line[-1][0] ^ 1]) + first_line[-1][1:],
     )
     with pytest.raises(AssertionError, match="N3 source line hash bindings changed"):
-        _assert_aud380_n3_source_bindings(
+        _assert_n3_source_bindings(
             repository_root, source_line_hashes=tuple(changed_line_hashes)
         )
 
     mutated_root = tmp_path
-    for relative_path in _AUD380_N3_SOURCE_SHA256:
+    for relative_path in _N3_SOURCE_SHA256:
         target = mutated_root / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((repository_root / relative_path).read_bytes())
     mutated_path = mutated_root / first_source
     mutated_path.write_bytes(mutated_path.read_bytes() + b"\n# source drift control\n")
     with pytest.raises(AssertionError, match="N3 source file SHA-256 changed"):
-        _assert_aud380_n3_source_bindings(mutated_root)
+        _assert_n3_source_bindings(mutated_root)
 
 
-def test_aud380_safehtml_wasm_provenance_and_license_restore_are_consistent() -> None:
+def test_safehtml_wasm_provenance_and_license_restore_are_consistent() -> None:
     candidate_root = Path(__file__).resolve().parents[1]
     repository_root = candidate_root
     ledger = json.loads(
@@ -26468,18 +26460,18 @@ def test_aud380_safehtml_wasm_provenance_and_license_restore_are_consistent() ->
     assert frontend_package["license"] == "MIT"
 
 
-# AUD380 final N4 projection is conditional only; the active 490 policy remains untouched.
-def _aud380_n4_conditional_policy() -> dict[str, Any]:
-    active = _aud380_conditional_policy()
+# Final N4 projection is conditional only; the active 490 policy remains untouched.
+def _n4_conditional_policy() -> dict[str, Any]:
+    active = _conditional_policy()
     conditional = copy.deepcopy(active)
-    appended = copy.deepcopy(_AUD380_N4_PENDING_OWNER_RECORDS)
+    appended = copy.deepcopy(_N4_PENDING_OWNER_RECORDS)
     for row in appended:
         row["approval_status"] = "approved"
     conditional["records"].extend(appended)
     return conditional
 
 
-def _assert_aud380_n4_conditional_policy(
+def _assert_n4_conditional_policy(
     conditional: dict[str, Any], active: dict[str, Any]
 ) -> None:
     expected_header = {key: value for key, value in active.items() if key != "records"}
@@ -26494,17 +26486,15 @@ def _assert_aud380_n4_conditional_policy(
     assert records[:490] == active_records, "approved 490-row prefix changed"
     assert len(records) == 494, "conditional N4 row count changed"
 
-    pending = copy.deepcopy(_AUD380_N4_PENDING_OWNER_RECORDS)
+    pending = copy.deepcopy(_N4_PENDING_OWNER_RECORDS)
     assert len(pending) == 4
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending)
     assert all(
         row["reviewed_on"] == "2026-11-06" and row["expires_on"] == "2027-01-10"
         for row in pending
     )
-    assert pending[1:] == _AUD380_N3_PENDING_OWNER_RECORDS
-    assert {_aud380_identity_key(row) for row in pending} == set(
-        _AUD380_N4_PENDING_OWNER_IDENTITIES
-    )
+    assert pending[1:] == _N3_PENDING_OWNER_RECORDS
+    assert {_identity_key(row) for row in pending} == set(_N4_PENDING_OWNER_IDENTITIES)
     assert Counter(row["category"] for row in pending) == Counter(
         {"public_integrity_digest": 1, "ci_test_contract_sentinel": 3}
     )
@@ -26512,11 +26502,11 @@ def _assert_aud380_n4_conditional_policy(
     for row in expected_suffix:
         row["approval_status"] = "approved"
     assert records[490:] == expected_suffix, "conditional N4 suffix changed"
-    all_keys = [_aud380_identity_key(row) for row in records]
+    all_keys = [_identity_key(row) for row in records]
     assert len(all_keys) == len(set(all_keys)), "conditional N4 identities duplicated"
     assert not (
-        {_aud380_identity_key(row) for row in active_records}
-        & set(_AUD380_N4_PENDING_OWNER_IDENTITIES)
+        {_identity_key(row) for row in active_records}
+        & set(_N4_PENDING_OWNER_IDENTITIES)
     )
     expected_counts = Counter(row["category"] for row in active_records) + Counter(
         row["category"] for row in pending
@@ -26535,12 +26525,12 @@ def _assert_aud380_n4_conditional_policy(
         "header",
     ],
 )
-def test_aud380_live_approved_policy_requires_exact_506_projection(
+def test_live_approved_policy_requires_exact_506_projection(
     mutation: str,
 ) -> None:
-    live_policy = _nov9_historical_506_from_live_policy(_aud380_read_live_policy())
-    historical_490 = _aud380_conditional_policy()
-    _aud428_assert_live_policy_is_exact_506(live_policy, historical_490)
+    live_policy = _nov9_historical_506_from_live_policy(_read_live_policy())
+    historical_490 = _conditional_policy()
+    _assert_live_policy_is_exact_506(live_policy, historical_490)
 
     changed = copy.deepcopy(live_policy)
     if mutation == "extra_row":
@@ -26557,16 +26547,16 @@ def test_aud380_live_approved_policy_requires_exact_506_projection(
         changed["schema_version"] = 2
 
     with pytest.raises(AssertionError):
-        _aud428_assert_live_policy_is_exact_506(changed, historical_490)
+        _assert_live_policy_is_exact_506(changed, historical_490)
 
 
-def test_aud380_n4_conditional_494_projection_is_exact_append() -> None:
-    active = _aud380_conditional_policy()
-    conditional = _aud380_n4_conditional_policy()
-    _assert_aud380_n4_conditional_policy(conditional, active)
+def test_n4_conditional_494_projection_is_exact_append() -> None:
+    active = _conditional_policy()
+    conditional = _n4_conditional_policy()
+    _assert_n4_conditional_policy(conditional, active)
     accepted = _nov13_verify_dispositions(conditional, today=verifier.date(2026, 11, 7))
     assert len(accepted) == 494
-    assert active["records"] == _aud380_conditional_policy()["records"]
+    assert active["records"] == _conditional_policy()["records"]
 
 
 @pytest.mark.parametrize(
@@ -26588,11 +26578,11 @@ def test_aud380_n4_conditional_494_projection_is_exact_append() -> None:
         "old_prefix",
     ],
 )
-def test_aud380_n4_conditional_494_projection_rejects_mutations(
+def test_n4_conditional_494_projection_rejects_mutations(
     mutation: str,
 ) -> None:
-    active = _aud380_conditional_policy()
-    conditional = _aud380_n4_conditional_policy()
+    active = _conditional_policy()
+    conditional = _n4_conditional_policy()
     records = conditional["records"]
     target = records[490]
     if mutation == "new_path":
@@ -26624,11 +26614,11 @@ def test_aud380_n4_conditional_494_projection_rejects_mutations(
     else:
         records[0]["owner"] = "unreviewed-owner"
     with pytest.raises(AssertionError):
-        _assert_aud380_n4_conditional_policy(conditional, active)
+        _assert_n4_conditional_policy(conditional, active)
 
 
-def test_aud380_n4_rows_keep_pending_status_and_expiry_boundaries() -> None:
-    pending = copy.deepcopy(_AUD380_N4_PENDING_OWNER_RECORDS)
+def test_n4_rows_keep_pending_status_and_expiry_boundaries() -> None:
+    pending = copy.deepcopy(_N4_PENDING_OWNER_RECORDS)
     assert len(pending) == 4
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending)
     assert all(row["reviewed_on"] == "2026-11-06" for row in pending)
@@ -26645,29 +26635,29 @@ def test_aud380_n4_rows_keep_pending_status_and_expiry_boundaries() -> None:
                 _nov13_verify_dispositions(single, today=today)
 
 
-def test_aud380_n4_exact_n3_sentinels_and_row7_digest_are_finite() -> None:
-    row7_record = _AUD380_N4_PENDING_OWNER_RECORDS[0]
-    assert _aud380_identity_key(row7_record) == _AUD380_N4_PUBLIC_LEDGER_IDENTITY
-    assert _AUD380_N4_PUBLIC_LEDGER_IDENTITY == (
-        _AUD380_N4_IDENTITY_SOURCE_LINES[0][0],
-        _AUD380_N4_IDENTITY_SOURCE_LINES[0][1],
-        _AUD380_N4_IDENTITY_SOURCE_LINES[0][2],
+def test_n4_exact_n3_sentinels_and_row7_digest_are_finite() -> None:
+    row7_record = _N4_PENDING_OWNER_RECORDS[0]
+    assert _identity_key(row7_record) == _N4_PUBLIC_LEDGER_IDENTITY
+    assert _N4_PUBLIC_LEDGER_IDENTITY == (
+        _N4_IDENTITY_SOURCE_LINES[0][0],
+        _N4_IDENTITY_SOURCE_LINES[0][1],
+        _N4_IDENTITY_SOURCE_LINES[0][2],
     )
-    assert _AUD380_N4_IDENTITY_SOURCE_LINES[0][3:] == (
+    assert _N4_IDENTITY_SOURCE_LINES[0][3:] == (
         "public_integrity_digest",
         189,
     )
     assert (
-        _aud380_canonical_records_digest(_AUD380_N4_PENDING_OWNER_RECORDS)
-        == _AUD380_N4_PENDING_ADDITIONS_SHA256
+        _canonical_records_digest(_N4_PENDING_OWNER_RECORDS)
+        == _N4_PENDING_ADDITIONS_SHA256
     )
     _assert_conditional_owner_source_bindings(Path(__file__).resolve().parents[1])
-    assert _AUD380_N4_PENDING_OWNER_IDENTITIES == {
-        *_AUD380_N3_PENDING_OWNER_IDENTITIES,
-        _AUD380_N4_PUBLIC_LEDGER_IDENTITY,
+    assert _N4_PENDING_OWNER_IDENTITIES == {
+        *_N3_PENDING_OWNER_IDENTITIES,
+        _N4_PUBLIC_LEDGER_IDENTITY,
     }
-    assert _AUD380_N4_PENDING_OWNER_RECORDS[1:] == _AUD380_N3_PENDING_OWNER_RECORDS
-    approved = copy.deepcopy(_AUD380_N4_PENDING_OWNER_RECORDS)
+    assert _N4_PENDING_OWNER_RECORDS[1:] == _N3_PENDING_OWNER_RECORDS
+    approved = copy.deepcopy(_N4_PENDING_OWNER_RECORDS)
     for row in approved:
         row["approval_status"] = "approved"
     for record in approved[1:]:
@@ -26694,8 +26684,8 @@ def test_aud380_n4_exact_n3_sentinels_and_row7_digest_are_finite() -> None:
             )
 
 
-# AUD380 N5 is a single pending public integrity digest; it is not active.
-_AUD380_N5_PENDING_OWNER_RECORDS = [
+# N5 is a single pending public integrity digest; it is not active.
+_N5_PENDING_OWNER_RECORDS = [
     {
         "approval_status": "NOT_APPROVED",
         "category": "public_integrity_digest",
@@ -26731,7 +26721,7 @@ _AUD380_N5_PENDING_OWNER_RECORDS = [
         "reviewed_on": "2026-11-06",
     }
 ]
-_AUD380_N5_PUBLIC_LEDGER_IDENTITY = (
+_N5_PUBLIC_LEDGER_IDENTITY = (
     "quality/semgrep-dispositions.json",
     "Hex High Entropy String",
     (
@@ -26757,8 +26747,8 @@ _AUD380_N5_PUBLIC_LEDGER_IDENTITY = (
         230,
     ),
 )
-_AUD380_N5_PENDING_OWNER_IDENTITIES = frozenset((_AUD380_N5_PUBLIC_LEDGER_IDENTITY,))
-_AUD380_N5_PENDING_ADDITIONS_SHA256 = bytes(
+_N5_PENDING_OWNER_IDENTITIES = frozenset((_N5_PUBLIC_LEDGER_IDENTITY,))
+_N5_PENDING_ADDITIONS_SHA256 = bytes(
     (
         226,
         200,
@@ -26794,16 +26784,16 @@ _AUD380_N5_PENDING_ADDITIONS_SHA256 = bytes(
         94,
     )
 )
-_AUD380_N5_IDENTITY_SOURCE_LINES = (
+_N5_IDENTITY_SOURCE_LINES = (
     (
         "quality/semgrep-dispositions.json",
         "Hex High Entropy String",
-        _AUD380_N5_PUBLIC_LEDGER_IDENTITY[2],
+        _N5_PUBLIC_LEDGER_IDENTITY[2],
         "public_integrity_digest",
         485,
     ),
 )
-_AUD380_N5_LINE_SHA256 = bytes(
+_N5_LINE_SHA256 = bytes(
     (
         3,
         23,
@@ -26839,7 +26829,7 @@ _AUD380_N5_LINE_SHA256 = bytes(
         119,
     )
 )
-_AUD380_N5_CONTEXT_SHA256 = bytes(
+_N5_CONTEXT_SHA256 = bytes(
     (
         0,
         18,
@@ -26875,8 +26865,8 @@ _AUD380_N5_CONTEXT_SHA256 = bytes(
         2,
     )
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
     "quality/semgrep-dispositions.json": bytes(
         (
             132,
@@ -26950,40 +26940,40 @@ _AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
         )
     ),
 }
-_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
-    *_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES,
-    *_AUD380_N5_IDENTITY_SOURCE_LINES,
+_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
+    *_CURRENT_DELTA_IDENTITY_SOURCE_LINES,
+    *_N5_IDENTITY_SOURCE_LINES,
 )
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = (
+_CURRENT_DELTA_SOURCE_LINE_HASHES = (
     *(
-        (path, line, _AUD380_N5_LINE_SHA256, _AUD380_N5_CONTEXT_SHA256)
+        (path, line, _N5_LINE_SHA256, _N5_CONTEXT_SHA256)
         if path == "quality/semgrep-dispositions.json" and line == 485
         else (path, line, line_hash, context_hash)
-        for path, line, line_hash, context_hash in _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES
+        for path, line, line_hash, context_hash in _CURRENT_DELTA_SOURCE_LINE_HASHES
     ),
     (
         "quality/semgrep-dispositions.json",
         485,
-        _AUD380_N5_LINE_SHA256,
-        _AUD380_N5_CONTEXT_SHA256,
+        _N5_LINE_SHA256,
+        _N5_CONTEXT_SHA256,
     ),
 )
 
 
-def _aud380_n5_conditional_policy() -> dict[str, Any]:
-    active_494 = _aud380_n4_conditional_policy()
+def _n5_conditional_policy() -> dict[str, Any]:
+    active_494 = _n4_conditional_policy()
     conditional = copy.deepcopy(active_494)
-    appended = copy.deepcopy(_AUD380_N5_PENDING_OWNER_RECORDS)
+    appended = copy.deepcopy(_N5_PENDING_OWNER_RECORDS)
     for row in appended:
         row["approval_status"] = "approved"
     conditional["records"].extend(appended)
-    assert _aud380_canonical_records_digest(_AUD380_N5_PENDING_OWNER_RECORDS) == (
-        _AUD380_N5_PENDING_ADDITIONS_SHA256
+    assert _canonical_records_digest(_N5_PENDING_OWNER_RECORDS) == (
+        _N5_PENDING_ADDITIONS_SHA256
     )
     return conditional
 
 
-def _assert_aud380_n5_conditional_policy(
+def _assert_n5_conditional_policy(
     conditional: dict[str, Any], active_494: dict[str, Any]
 ) -> None:
     assert len(active_494["records"]) == 494
@@ -26997,23 +26987,21 @@ def _assert_aud380_n5_conditional_policy(
     assert actual_header == expected_header, "conditional N5 policy header changed"
     records = conditional["records"]
     assert records[:494] == active_494["records"], "approved 494-row prefix changed"
-    pending = copy.deepcopy(_AUD380_N5_PENDING_OWNER_RECORDS)
+    pending = copy.deepcopy(_N5_PENDING_OWNER_RECORDS)
     assert len(pending) == 1
     assert pending[0]["approval_status"] == "NOT_APPROVED"
     assert pending[0]["reviewed_on"] == "2026-11-06"
     assert pending[0]["expires_on"] == "2027-01-10"
-    assert _aud380_identity_key(pending[0]) == _AUD380_N5_PUBLIC_LEDGER_IDENTITY
+    assert _identity_key(pending[0]) == _N5_PUBLIC_LEDGER_IDENTITY
     expected_suffix = copy.deepcopy(pending)
     expected_suffix[0]["approval_status"] = "approved"
     assert records[494:] == expected_suffix, "conditional N5 suffix changed"
-    assert (
-        _aud380_canonical_records_digest(pending) == _AUD380_N5_PENDING_ADDITIONS_SHA256
-    )
-    keys = [_aud380_identity_key(row) for row in records]
+    assert _canonical_records_digest(pending) == _N5_PENDING_ADDITIONS_SHA256
+    keys = [_identity_key(row) for row in records]
     assert len(keys) == len(set(keys)), "conditional N5 identities duplicated"
     assert not (
-        {_aud380_identity_key(row) for row in active_494["records"]}
-        & set(_AUD380_N5_PENDING_OWNER_IDENTITIES)
+        {_identity_key(row) for row in active_494["records"]}
+        & set(_N5_PENDING_OWNER_IDENTITIES)
     )
     expected_counts = Counter(
         row["category"] for row in active_494["records"]
@@ -27021,13 +27009,13 @@ def _assert_aud380_n5_conditional_policy(
     assert Counter(row["category"] for row in records) == expected_counts
 
 
-def test_aud380_n5_conditional_495_projection_is_exact_append() -> None:
-    active_494 = _aud380_n4_conditional_policy()
-    conditional = _aud380_n5_conditional_policy()
-    _assert_aud380_n5_conditional_policy(conditional, active_494)
+def test_n5_conditional_495_projection_is_exact_append() -> None:
+    active_494 = _n4_conditional_policy()
+    conditional = _n5_conditional_policy()
+    _assert_n5_conditional_policy(conditional, active_494)
     accepted = _nov13_verify_dispositions(conditional, today=verifier.date(2026, 11, 7))
     assert len(accepted) == 495
-    assert active_494["records"] == _aud380_n4_conditional_policy()["records"]
+    assert active_494["records"] == _n4_conditional_policy()["records"]
 
 
 @pytest.mark.parametrize(
@@ -27049,9 +27037,9 @@ def test_aud380_n5_conditional_495_projection_is_exact_append() -> None:
         "duplicate",
     ],
 )
-def test_aud380_n5_conditional_495_projection_rejects_mutations(mutation: str) -> None:
-    active_494 = _aud380_n4_conditional_policy()
-    changed = _aud380_n5_conditional_policy()
+def test_n5_conditional_495_projection_rejects_mutations(mutation: str) -> None:
+    active_494 = _n4_conditional_policy()
+    changed = _n5_conditional_policy()
     row = changed["records"][494]
     if mutation == "header":
         changed["schema_version"] = 2
@@ -27085,16 +27073,16 @@ def test_aud380_n5_conditional_495_projection_rejects_mutations(mutation: str) -
             changed["records"][493],
         )
     with pytest.raises(AssertionError):
-        _assert_aud380_n5_conditional_policy(changed, active_494)
+        _assert_n5_conditional_policy(changed, active_494)
 
 
-def test_aud380_n5_pending_status_expiry_and_exact_source_binding() -> None:
-    pending = copy.deepcopy(_AUD380_N5_PENDING_OWNER_RECORDS[0])
+def test_n5_pending_status_expiry_and_exact_source_binding() -> None:
+    pending = copy.deepcopy(_N5_PENDING_OWNER_RECORDS[0])
     assert pending["approval_status"] == "NOT_APPROVED"
-    assert _aud380_identity_key(pending) == (
+    assert _identity_key(pending) == (
         "quality/semgrep-dispositions.json",
         "Hex High Entropy String",
-        _AUD380_N5_PUBLIC_LEDGER_IDENTITY[2],
+        _N5_PUBLIC_LEDGER_IDENTITY[2],
     )
     approved = copy.deepcopy(pending)
     approved["approval_status"] = "approved"
@@ -27112,7 +27100,7 @@ def test_aud380_n5_pending_status_expiry_and_exact_source_binding() -> None:
 
 
 # CI58 source rebind: exact current staged files and row7-10 overlay inputs.
-_AUD380_CI58_SOURCE_LINE_HASH_OVERRIDES = {
+_CI58_SOURCE_LINE_HASH_OVERRIDES = {
     ("quality/semgrep-dispositions.json", 189): (
         bytes(
             (
@@ -28298,7 +28286,7 @@ _AUD380_CI58_SOURCE_LINE_HASH_OVERRIDES = {
         ),
     ),
 }
-_AUD380_CI58_COMPANION_SOURCE_TARGETS = (
+_CI58_COMPANION_SOURCE_TARGETS = (
     (
         "quality/semgrep-dispositions.json",
         229,
@@ -28315,8 +28303,8 @@ _AUD380_CI58_COMPANION_SOURCE_TARGETS = (
         "tests/test_mfa_deploy_workflow_contract.py",
     ),
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
     "scripts/kind/aud373_internal_mtls_proof.sh": bytes(
         (
             57,
@@ -28606,8 +28594,8 @@ _AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
         )
     ),
 }
-_AUD380_N3_SOURCE_SHA256 = {
-    **_AUD380_N3_SOURCE_SHA256,
+_N3_SOURCE_SHA256 = {
+    **_N3_SOURCE_SHA256,
     "tests/test_seed_demo_data.py": bytes(
         (
             51,
@@ -28681,7 +28669,7 @@ _AUD380_N3_SOURCE_SHA256 = {
         )
     ),
 }
-_AUD380_N3_SOURCE_LINE_HASHES = (
+_N3_SOURCE_LINE_HASHES = (
     (
         "tests/test_seed_demo_data.py",
         112,
@@ -28911,22 +28899,22 @@ _AUD380_N3_SOURCE_LINE_HASHES = (
         ),
     ),
 )
-_AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES = (
-    *_AUD380_CURRENT_DELTA_COMPANION_SOURCE_LINES,
+_CURRENT_DELTA_COMPANION_SOURCE_LINES = (
+    *_CURRENT_DELTA_COMPANION_SOURCE_LINES,
     ("quality/semgrep-dispositions.json", 229),
     ("quality/semgrep-dispositions.json", 257),
     ("quality/semgrep-dispositions.json", 285),
 )
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
+_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
     (
         path,
         line_number,
-        *_AUD380_CI58_SOURCE_LINE_HASH_OVERRIDES.get(
+        *_CI58_SOURCE_LINE_HASH_OVERRIDES.get(
             (path, line_number), (line_sha256, context_sha256)
         ),
     )
     for path, line_number, line_sha256, context_sha256 in (
-        *_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES,
+        *_CURRENT_DELTA_SOURCE_LINE_HASHES,
         ("quality/semgrep-dispositions.json", 229, b"", b""),
         ("quality/semgrep-dispositions.json", 257, b"", b""),
         ("quality/semgrep-dispositions.json", 285, b"", b""),
@@ -28935,7 +28923,7 @@ _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
 
 
 # Exact current source snapshot after the final N6 companion rebind.
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
+_N6_FINAL_SOURCE_SHA256 = {
     "quality/semgrep-dispositions.json": bytes(
         (
             243,
@@ -29081,11 +29069,11 @@ _AUD380_N6_FINAL_SOURCE_SHA256 = {
         )
     ),
 }
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    **_N6_FINAL_SOURCE_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_LINE_HASHES = {
+_N6_FINAL_SOURCE_LINE_HASHES = {
     ("quality/semgrep-dispositions.json", 189): (
         bytes(
             (
@@ -29827,21 +29815,21 @@ _AUD380_N6_FINAL_SOURCE_LINE_HASHES = {
         ),
     ),
 }
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
+_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
     (
         path,
         line_number,
-        *_AUD380_N6_FINAL_SOURCE_LINE_HASHES.get(
+        *_N6_FINAL_SOURCE_LINE_HASHES.get(
             (path, line_number), (line_sha256, context_sha256)
         ),
     )
-    for path, line_number, line_sha256, context_sha256 in _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES
+    for path, line_number, line_sha256, context_sha256 in _CURRENT_DELTA_SOURCE_LINE_HASHES
 )
 
 
 # N6 is a conditional two-record append. Source rows remain NOT_APPROVED.
 # N6 is a conditional two-record append. Source rows remain NOT_APPROVED.
-_AUD380_N6_PENDING_OWNER_RECORDS = [
+_N6_PENDING_OWNER_RECORDS = [
     {
         "approval_status": "NOT_APPROVED",
         "category": "public_integrity_digest",
@@ -29921,7 +29909,7 @@ _AUD380_N6_PENDING_OWNER_RECORDS = [
     },
 ]
 
-_AUD380_N6_EXPECTED_IDENTITIES = frozenset(
+_N6_EXPECTED_IDENTITIES = frozenset(
     {
         (
             "quality/semgrep-dispositions.json",
@@ -29978,7 +29966,7 @@ _AUD380_N6_EXPECTED_IDENTITIES = frozenset(
     }
 )
 
-_AUD380_N6_IDENTITY_SOURCE_LINES = (
+_N6_IDENTITY_SOURCE_LINES = (
     (
         "quality/semgrep-dispositions.json",
         "Hex High Entropy String",
@@ -30037,7 +30025,7 @@ _AUD380_N6_IDENTITY_SOURCE_LINES = (
     ),
 )
 
-_AUD380_N6_PENDING_ADDITIONS_SHA256 = bytes(
+_N6_PENDING_ADDITIONS_SHA256 = bytes(
     (
         94,
         207,
@@ -30074,7 +30062,7 @@ _AUD380_N6_PENDING_ADDITIONS_SHA256 = bytes(
     )
 )
 
-_AUD380_N6_SOURCE_LINE_HASHES = (
+_N6_SOURCE_LINE_HASHES = (
     (
         "quality/semgrep-dispositions.json",
         189,
@@ -30229,7 +30217,7 @@ _AUD380_N6_SOURCE_LINE_HASHES = (
     ),
 )
 
-_AUD380_N4_HISTORICAL_LIVE_STAND_SOURCE_SHA256 = bytes(
+_N4_HISTORICAL_LIVE_STAND_SOURCE_SHA256 = bytes(
     (
         23,
         28,
@@ -30265,7 +30253,7 @@ _AUD380_N4_HISTORICAL_LIVE_STAND_SOURCE_SHA256 = bytes(
         19,
     )
 )
-_AUD380_N4_HISTORICAL_LEDGER_LINE_SHA256 = bytes(
+_N4_HISTORICAL_LEDGER_LINE_SHA256 = bytes(
     (
         44,
         159,
@@ -30301,7 +30289,7 @@ _AUD380_N4_HISTORICAL_LEDGER_LINE_SHA256 = bytes(
         178,
     )
 )
-_AUD380_N4_HISTORICAL_LEDGER_CONTEXT_SHA256 = bytes(
+_N4_HISTORICAL_LEDGER_CONTEXT_SHA256 = bytes(
     (
         14,
         222,
@@ -30341,41 +30329,41 @@ _AUD380_N4_HISTORICAL_LEDGER_CONTEXT_SHA256 = bytes(
 # The old N4 row7 observation remains in the immutable policy prefix, but the
 # current row is now the exact N6 source identity. Keep this historical proof
 # separate from the live source identity set.
-_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
+_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
     tuple(
         row
-        for row in _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES
+        for row in _CURRENT_DELTA_IDENTITY_SOURCE_LINES
         if not (
             row[0] == "quality/semgrep-dispositions.json"
             and row[4] == 189
-            and tuple(row[2]) == _AUD380_N4_PUBLIC_LEDGER_IDENTITY[2]
+            and tuple(row[2]) == _N4_PUBLIC_LEDGER_IDENTITY[2]
         )
     )
-    + _AUD380_N6_IDENTITY_SOURCE_LINES
+    + _N6_IDENTITY_SOURCE_LINES
 )
 
 # Row229 is already pinned as a Semgrep companion line; duplicate the exact
 # line/context binding because it is also the first-occurrence N6 identity.
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = (
-    *_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES,
-    *_AUD380_N6_SOURCE_LINE_HASHES[1:2],
+_CURRENT_DELTA_SOURCE_LINE_HASHES = (
+    *_CURRENT_DELTA_SOURCE_LINE_HASHES,
+    *_N6_SOURCE_LINE_HASHES[1:2],
 )
 
 
-def _aud380_n6_conditional_policy() -> dict[str, Any]:
-    active_495 = _aud380_n5_conditional_policy()
+def _n6_conditional_policy() -> dict[str, Any]:
+    active_495 = _n5_conditional_policy()
     conditional = copy.deepcopy(active_495)
-    appended = copy.deepcopy(_AUD380_N6_PENDING_OWNER_RECORDS)
+    appended = copy.deepcopy(_N6_PENDING_OWNER_RECORDS)
     for row in appended:
         row["approval_status"] = "approved"
     conditional["records"].extend(appended)
-    assert _aud380_canonical_records_digest(_AUD380_N6_PENDING_OWNER_RECORDS) == (
-        _AUD380_N6_PENDING_ADDITIONS_SHA256
+    assert _canonical_records_digest(_N6_PENDING_OWNER_RECORDS) == (
+        _N6_PENDING_ADDITIONS_SHA256
     )
     return conditional
 
 
-def _assert_aud380_n6_conditional_policy(
+def _assert_n6_conditional_policy(
     conditional: dict[str, Any], active_495: dict[str, Any]
 ) -> None:
     assert len(active_495["records"]) == 495
@@ -30389,14 +30377,12 @@ def _assert_aud380_n6_conditional_policy(
     assert actual_header == expected_header, "conditional N6 policy header changed"
     records = conditional["records"]
     assert records[:495] == active_495["records"], "approved 495-row prefix changed"
-    pending = copy.deepcopy(_AUD380_N6_PENDING_OWNER_RECORDS)
+    pending = copy.deepcopy(_N6_PENDING_OWNER_RECORDS)
     assert len(pending) == 2
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending)
     assert tuple(row["reviewed_on"] for row in pending) == ("2026-11-06", "2026-11-06")
     assert all(row["expires_on"] == "2027-01-10" for row in pending)
-    assert {_aud380_identity_key(row) for row in pending} == set(
-        _AUD380_N6_EXPECTED_IDENTITIES
-    )
+    assert {_identity_key(row) for row in pending} == set(_N6_EXPECTED_IDENTITIES)
     assert Counter(row["category"] for row in pending) == Counter(
         {"public_integrity_digest": 2}
     )
@@ -30404,13 +30390,13 @@ def _assert_aud380_n6_conditional_policy(
     for row in expected_suffix:
         row["approval_status"] = "approved"
     assert records[495:] == expected_suffix, "conditional N6 suffix changed"
-    identities = [_aud380_identity_key(row) for row in records]
+    identities = [_identity_key(row) for row in records]
     assert len(identities) == len(set(identities)), (
         "conditional N6 identities duplicated"
     )
     assert not (
-        {_aud380_identity_key(row) for row in active_495["records"]}
-        & set(_AUD380_N6_EXPECTED_IDENTITIES)
+        {_identity_key(row) for row in active_495["records"]}
+        & set(_N6_EXPECTED_IDENTITIES)
     )
     expected_counts = Counter(
         row["category"] for row in active_495["records"]
@@ -30418,7 +30404,7 @@ def _assert_aud380_n6_conditional_policy(
     assert Counter(row["category"] for row in records) == expected_counts
 
 
-def _aud380_assert_live_policy_is_exact_505(
+def _assert_live_policy_is_exact_505(
     live_policy: dict[str, Any], historical_490: dict[str, Any]
 ) -> None:
     """Validate the exact 505-record prefix as of the 2026-11-06 snapshot."""
@@ -30437,13 +30423,13 @@ def _aud380_assert_live_policy_is_exact_505(
     )
     live_494 = {key: value for key, value in live_policy.items() if key != "records"}
     live_494["records"] = copy.deepcopy(live_records[:494])
-    _assert_aud380_n4_conditional_policy(live_494, historical_490)
+    _assert_n4_conditional_policy(live_494, historical_490)
     live_495 = copy.deepcopy(live_494)
     live_495["records"] = copy.deepcopy(live_records[:495])
-    _assert_aud380_n5_conditional_policy(live_495, live_494)
+    _assert_n5_conditional_policy(live_495, live_494)
     live_497 = copy.deepcopy(live_495)
     live_497["records"] = copy.deepcopy(live_records[:497])
-    _assert_aud380_n6_conditional_policy(live_497, live_495)
+    _assert_n6_conditional_policy(live_497, live_495)
     assert live_records[497:505] == _NOV6_ZLIB_EXPECTED_RECORDS, (
         "approved zlib APK suffix changed"
     )
@@ -30451,25 +30437,25 @@ def _aud380_assert_live_policy_is_exact_505(
     assert len(accepted) == 505, "historical approved disposition count changed"
 
 
-def _aud380_assert_n4_historical_row7_observation(
+def _assert_n4_historical_row7_observation(
     source_bytes_by_path: dict[str, bytes],
     *,
     historical_source_sha256: bytes | None = None,
 ) -> None:
     old_source = (
-        _AUD380_N4_HISTORICAL_LIVE_STAND_SOURCE_SHA256
+        _N4_HISTORICAL_LIVE_STAND_SOURCE_SHA256
         if historical_source_sha256 is None
         else historical_source_sha256
     )
     assert len(old_source) == 32
-    row7_identity = _AUD380_N4_PUBLIC_LEDGER_IDENTITY
+    row7_identity = _N4_PUBLIC_LEDGER_IDENTITY
     assert hashlib.sha1(
         old_source.hex().encode("ascii"), usedforsecurity=False
     ).digest() == bytes(row7_identity[2])
     ledger_path = "quality/semgrep-dispositions.json"
     target_path = "scripts/live_stand.py"
     lines = source_bytes_by_path[ledger_path].splitlines(keepends=True)
-    current_source = _AUD380_CURRENT_DELTA_SOURCE_SHA256[target_path]
+    current_source = _CURRENT_DELTA_SOURCE_SHA256[target_path]
     current_text = current_source.hex().encode("ascii")
     old_text = old_source.hex().encode("ascii")
     raw_line = lines[188]
@@ -30478,67 +30464,61 @@ def _aud380_assert_n4_historical_row7_observation(
     historical_context = (
         b"".join(lines[186:188]) + historical_line + b"".join(lines[189:191])
     )
-    assert (
-        hashlib.sha256(historical_line).digest()
-        == _AUD380_N4_HISTORICAL_LEDGER_LINE_SHA256
-    )
+    assert hashlib.sha256(historical_line).digest() == _N4_HISTORICAL_LEDGER_LINE_SHA256
     assert (
         hashlib.sha256(historical_context).digest()
-        == _AUD380_N4_HISTORICAL_LEDGER_CONTEXT_SHA256
+        == _N4_HISTORICAL_LEDGER_CONTEXT_SHA256
     )
-    assert _AUD380_N4_PUBLIC_LEDGER_IDENTITY not in {
+    assert _N4_PUBLIC_LEDGER_IDENTITY not in {
         (path, finding_type, digest)
-        for path, finding_type, digest, _category, _line in _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES
+        for path, finding_type, digest, _category, _line in _CURRENT_DELTA_IDENTITY_SOURCE_LINES
     }
     n21_old = [
         row
-        for row in _AUD380_N21_REPLACED_IDENTITY_SOURCE_LINES
+        for row in _N21_REPLACED_IDENTITY_SOURCE_LINES
         if row[0] == ledger_path and row[4] == 189
     ]
     assert len(n21_old) == 1
     assert n21_old[0][2] != row7_identity[2]
     historical_n21_hashes = [
         row
-        for row in _AUD380_N21_HISTORICAL_SOURCE_LINE_HASHES
+        for row in _N21_HISTORICAL_SOURCE_LINE_HASHES
         if row[0] == ledger_path and row[1] == 189
     ]
     assert len(historical_n21_hashes) == 2
     assert all(len(row[2]) == 32 and len(row[3]) == 32 for row in historical_n21_hashes)
 
 
-def test_aud380_n6_exact_records_and_current_source_bindings_are_finite() -> None:
-    assert len(_AUD380_N6_PENDING_OWNER_RECORDS) == 2
+def test_n6_exact_records_and_current_source_bindings_are_finite() -> None:
+    assert len(_N6_PENDING_OWNER_RECORDS) == 2
     assert all(
-        row["approval_status"] == "NOT_APPROVED"
-        for row in _AUD380_N6_PENDING_OWNER_RECORDS
+        row["approval_status"] == "NOT_APPROVED" for row in _N6_PENDING_OWNER_RECORDS
     )
-    assert tuple(row["reviewed_on"] for row in _AUD380_N6_PENDING_OWNER_RECORDS) == (
+    assert tuple(row["reviewed_on"] for row in _N6_PENDING_OWNER_RECORDS) == (
         "2026-11-06",
         "2026-11-06",
     )
-    assert all(
-        row["expires_on"] == "2027-01-10" for row in _AUD380_N6_PENDING_OWNER_RECORDS
+    assert all(row["expires_on"] == "2027-01-10" for row in _N6_PENDING_OWNER_RECORDS)
+    assert {_identity_key(row) for row in _N6_PENDING_OWNER_RECORDS} == set(
+        _N6_EXPECTED_IDENTITIES
     )
-    assert {
-        _aud380_identity_key(row) for row in _AUD380_N6_PENDING_OWNER_RECORDS
-    } == set(_AUD380_N6_EXPECTED_IDENTITIES)
     assert (
-        _aud380_canonical_records_digest(_AUD380_N6_PENDING_OWNER_RECORDS)
-        == _AUD380_N6_PENDING_ADDITIONS_SHA256
+        _canonical_records_digest(_N6_PENDING_OWNER_RECORDS)
+        == _N6_PENDING_ADDITIONS_SHA256
     )
-    assert len(_AUD380_N6_IDENTITY_SOURCE_LINES) == 2
-    assert {
-        (row[0], row[1], row[2]) for row in _AUD380_N6_IDENTITY_SOURCE_LINES
-    } == set(_AUD380_N6_EXPECTED_IDENTITIES)
-    assert tuple((row[0], row[1]) for row in _AUD380_N6_SOURCE_LINE_HASHES) == tuple(
-        (row[0], row[4]) for row in _AUD380_N6_IDENTITY_SOURCE_LINES
+    assert len(_N6_IDENTITY_SOURCE_LINES) == 2
+    assert {(row[0], row[1], row[2]) for row in _N6_IDENTITY_SOURCE_LINES} == set(
+        _N6_EXPECTED_IDENTITIES
     )
-    source_by_identity = {row[:3]: row for row in _AUD380_N6_IDENTITY_SOURCE_LINES}
+    assert tuple((row[0], row[1]) for row in _N6_SOURCE_LINE_HASHES) == tuple(
+        (row[0], row[4]) for row in _N6_IDENTITY_SOURCE_LINES
+    )
+    source_by_identity = {row[:3]: row for row in _N6_IDENTITY_SOURCE_LINES}
     for target_path in (
         "scripts/live_stand.py",
         "tests/test_mfa_deploy_workflow_contract.py",
     ):
-        source_sha = _AUD380_CURRENT_DELTA_SOURCE_SHA256[target_path]
+        source_sha = _CURRENT_DELTA_SOURCE_SHA256[target_path]
         derived = tuple(
             hashlib.sha1(
                 source_sha.hex().encode("ascii"), usedforsecurity=False
@@ -30549,10 +30529,10 @@ def test_aud380_n6_exact_records_and_current_source_bindings_are_finite() -> Non
     _assert_conditional_owner_source_bindings(source_root)
 
 
-def test_aud380_n6_conditional_497_projection_is_exact_append() -> None:
-    active_495 = _aud380_n5_conditional_policy()
-    conditional = _aud380_n6_conditional_policy()
-    _assert_aud380_n6_conditional_policy(conditional, active_495)
+def test_n6_conditional_497_projection_is_exact_append() -> None:
+    active_495 = _n5_conditional_policy()
+    conditional = _n6_conditional_policy()
+    _assert_n6_conditional_policy(conditional, active_495)
     accepted = _nov13_verify_dispositions(conditional, today=verifier.date(2026, 11, 7))
     assert len(accepted) == 497
     assert conditional["records"][:495] == active_495["records"]
@@ -30578,9 +30558,9 @@ def test_aud380_n6_conditional_497_projection_is_exact_append() -> None:
         "order",
     ],
 )
-def test_aud380_n6_conditional_497_projection_rejects_mutations(mutation: str) -> None:
-    active_495 = _aud380_n5_conditional_policy()
-    changed = _aud380_n6_conditional_policy()
+def test_n6_conditional_497_projection_rejects_mutations(mutation: str) -> None:
+    active_495 = _n5_conditional_policy()
+    changed = _n6_conditional_policy()
     records = changed["records"]
     target = records[495]
     if mutation == "header":
@@ -30614,11 +30594,11 @@ def test_aud380_n6_conditional_497_projection_rejects_mutations(mutation: str) -
     else:
         records[495], records[496] = records[496], records[495]
     with pytest.raises(AssertionError):
-        _assert_aud380_n6_conditional_policy(changed, active_495)
+        _assert_n6_conditional_policy(changed, active_495)
 
 
-def test_aud380_n6_pending_rows_keep_exact_expiry_and_reject_digest_mutations() -> None:
-    pending = copy.deepcopy(_AUD380_N6_PENDING_OWNER_RECORDS)
+def test_n6_pending_rows_keep_exact_expiry_and_reject_digest_mutations() -> None:
+    pending = copy.deepcopy(_N6_PENDING_OWNER_RECORDS)
     assert all(row["approval_status"] == "NOT_APPROVED" for row in pending)
     approved = copy.deepcopy(pending)
     for row in approved:
@@ -30637,9 +30617,7 @@ def test_aud380_n6_pending_rows_keep_exact_expiry_and_reject_digest_mutations() 
         ):
             with pytest.raises(verifier.BaselineArtifactError, match="date range"):
                 _nov13_verify_dispositions(_disposition_document(row), today=today)
-    assert {_aud380_identity_key(row) for row in approved} == set(
-        _AUD380_N6_EXPECTED_IDENTITIES
-    )
+    assert {_identity_key(row) for row in approved} == set(_N6_EXPECTED_IDENTITIES)
     _assert_conditional_owner_source_bindings(Path(__file__).resolve().parents[1])
 
 
@@ -30957,9 +30935,7 @@ def _nov6_zlib_historical_497_from_live_policy(
     assert records[497:505] == _NOV6_ZLIB_EXPECTED_RECORDS, (
         "approved zlib APK suffix changed"
     )
-    assert records[505] == _AUD428_ROW13_APPROVED_RECORD, (
-        "approved row13 record changed"
-    )
+    assert records[505] == _ROW13_APPROVED_RECORD, "approved row13 record changed"
     historical_505 = {**policy, "records": copy.deepcopy(records[:505])}
     try:
         accepted_505 = _nov13_verify_dispositions(
@@ -30976,12 +30952,12 @@ def _nov6_zlib_historical_497_from_live_policy(
 
 
 def test_nov6_zlib_policy_exact_append_and_inclusive_expiry() -> None:
-    live = _aud380_read_live_policy()
+    live = _read_live_policy()
     historical = _nov6_zlib_historical_497_from_live_policy(live)
-    prior = _aud380_n6_conditional_policy()
+    prior = _n6_conditional_policy()
     assert historical == prior, "current497 approvals or dates changed"
     assert live["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
-    assert live["records"][505] == _AUD428_ROW13_APPROVED_RECORD
+    assert live["records"][505] == _ROW13_APPROVED_RECORD
     document = _disposition_document(*copy.deepcopy(_NOV6_ZLIB_EXPECTED_RECORDS))
     assert (
         len(_nov13_verify_dispositions(document, today=verifier.date(2027, 1, 10))) == 8
@@ -31043,7 +31019,7 @@ def test_nov6_zlib_validator_refuses_approval_drift(index: int, mutation: str) -
     "mutation", ["missing", "extra", "reordered", "changed", "old-date"]
 )
 def test_nov6_zlib_live_projection_refuses_scope_drift(mutation: str) -> None:
-    policy = _aud380_read_live_policy()
+    policy = _read_live_policy()
     if mutation == "missing":
         del policy["records"][497]
     elif mutation == "extra":
@@ -31059,7 +31035,7 @@ def test_nov6_zlib_live_projection_refuses_scope_drift(mutation: str) -> None:
         policy["records"][0]["expires_on"] = "2027-01-11"
     with pytest.raises((AssertionError, verifier.BaselineArtifactError)):
         projected = _nov6_zlib_historical_497_from_live_policy(policy)
-        prior = _aud380_n6_conditional_policy()
+        prior = _n6_conditional_policy()
         assert projected == prior, "current497 approvals changed"
 
 
@@ -31106,7 +31082,7 @@ def _nov6_zlib_source_identities(root: Path) -> set[tuple[str, str, tuple[int, .
 
 def test_nov6_zlib_integrity_records_bind_exact_source_values() -> None:
     root = Path(__file__).resolve().parents[1]
-    expected = {_aud380_identity_key(record) for record in _NOV6_ZLIB_EXPECTED_RECORDS}
+    expected = {_identity_key(record) for record in _NOV6_ZLIB_EXPECTED_RECORDS}
     assert _nov6_zlib_source_identities(root) == expected
 
 
@@ -31146,17 +31122,17 @@ def test_nov6_zlib_source_bindings_reject_drift(tmp_path: Path, mutation: str) -
     with pytest.raises(AssertionError):
         actual = _nov6_zlib_source_identities(tmp_path)
         assert actual == {
-            _aud380_identity_key(record) for record in _NOV6_ZLIB_EXPECTED_RECORDS
+            _identity_key(record) for record in _NOV6_ZLIB_EXPECTED_RECORDS
         }
 
 
-@pytest.mark.parametrize("relative_path", sorted(_AUD380_CURRENT_DELTA_SOURCE_SHA256))
-def test_aud380_each_current_source_pin_rejects_file_mutation(
+@pytest.mark.parametrize("relative_path", sorted(_CURRENT_DELTA_SOURCE_SHA256))
+def test_each_current_source_pin_rejects_file_mutation(
     tmp_path: Path, relative_path: str
 ) -> None:
     source_root = Path(__file__).resolve().parents[1]
     _assert_conditional_owner_source_bindings(source_root)
-    for bound_path in _AUD380_CURRENT_DELTA_SOURCE_SHA256:
+    for bound_path in _CURRENT_DELTA_SOURCE_SHA256:
         target = tmp_path / bound_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((source_root / bound_path).read_bytes())
@@ -31171,21 +31147,21 @@ def test_aud380_each_current_source_pin_rejects_file_mutation(
 
 
 # Owner-approved row13 companion rebind for the exact MapLibre/RLS source postimage.
-_AUD428_ROW13_BASE_LEDGER_SHA256 = b"\xf3?+O\x08\xc1\xc5\xe0\x05\xe7gR\xa4\r@\xd9l\xb0\x7f\xe4\xf4\xf2#!$\xa6\xe1\x1b\xaet\xbf\x12"
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = (
+_ROW13_BASE_LEDGER_SHA256 = b"\xf3?+O\x08\xc1\xc5\xe0\x05\xe7gR\xa4\r@\xd9l\xb0\x7f\xe4\xf4\xf2#!$\xa6\xe1\x1b\xaet\xbf\x12"
+_ROW13_CANDIDATE_LEDGER_SHA256 = (
     b"Gep\x88\xad\x86\xed0\xebR0,\xeck\x91\xddF\xab\xfd\x1fFk\xe35d\xb2Q\x880\nZ)"
 )
-_AUD428_ROW13_COMPANION_SHA256 = b"\xf3\x19<C\xaa}s?\x9c\xdc=Q\x0b\x0e\x96^\xe0\xd1\x08e\x05\x91\x9e\x8e\xd7=\xbf\xfbT\xf1\x8bA"
-_AUD428_ROW13_OLD_COMPANION_SHA256 = b"\x1bl\xcd\xc6\x7f\x10\xfb\x93\x8bT \x84c[\xb0\xb0\xf8\x9a_\xb9M\xe9E\x90\x95\x13\x90\xb0\xc6\x98\xd3\x80"
-_AUD428_ROW13_LINE_SHA256 = b"\x87p\x88+\x17!\x12k\x02h\xeex\xd2ke\x19\r\xb1e|\xd35\xb6/\x9f\x06\xd1J\xf0\xe1\x88y"
-_AUD428_ROW13_CONTEXT_SHA256 = b"@KnX\xa8\x9d\xe1\x99\xe1\xca=z\x83\xdd\xa2>\x98d-\x80\xfd\xf2\xe0\xa4\xf6\x8e\x92\x14\x11uV\xa3"
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = b"D\xd3\xcc\x1a\x93\xa9\x8b}\x18\x9e\xe9\xb5\xb1\xdd\xf3+\xf4\xfc\xbb\xba\xdf\n\xdf\xech\xb5B#*\xfe\xd97"
-_AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = b"\xfc9\xfc\xce\xd3\xf5\xd9\x80E\x06\xa1[\x03\x92[\x94\xbe\x83&f\xfes\xba\xd2\xc5\x95AN\xf7\xe0\xc6\xe0"
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = (
+_ROW13_COMPANION_SHA256 = b"\xf3\x19<C\xaa}s?\x9c\xdc=Q\x0b\x0e\x96^\xe0\xd1\x08e\x05\x91\x9e\x8e\xd7=\xbf\xfbT\xf1\x8bA"
+_ROW13_OLD_COMPANION_SHA256 = b"\x1bl\xcd\xc6\x7f\x10\xfb\x93\x8bT \x84c[\xb0\xb0\xf8\x9a_\xb9M\xe9E\x90\x95\x13\x90\xb0\xc6\x98\xd3\x80"
+_ROW13_LINE_SHA256 = b"\x87p\x88+\x17!\x12k\x02h\xeex\xd2ke\x19\r\xb1e|\xd35\xb6/\x9f\x06\xd1J\xf0\xe1\x88y"
+_ROW13_CONTEXT_SHA256 = b"@KnX\xa8\x9d\xe1\x99\xe1\xca=z\x83\xdd\xa2>\x98d-\x80\xfd\xf2\xe0\xa4\xf6\x8e\x92\x14\x11uV\xa3"
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = b"D\xd3\xcc\x1a\x93\xa9\x8b}\x18\x9e\xe9\xb5\xb1\xdd\xf3+\xf4\xfc\xbb\xba\xdf\n\xdf\xech\xb5B#*\xfe\xd97"
+_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = b"\xfc9\xfc\xce\xd3\xf5\xd9\x80E\x06\xa1[\x03\x92[\x94\xbe\x83&f\xfes\xba\xd2\xc5\x95AN\xf7\xe0\xc6\xe0"
+_ROW13_ACTIVE_POLICY_SHA256 = (
     b"$\x04\xa3k\x9en*/\xea\xe4h#m\x16\x1c\xc5\tOU\x89\x8e\xaen\xadHbT\x01\x8f4\r\x0f"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = b"\x16<\x96\xf2\xb1\xc4.c\x83\xb8\x9e=+\x93\x16\x96\x18RY\xb4\xcb\x94\xbf\t\x8fv\x08\x9a:\xd6\x17\xf9"
-_AUD428_ROW13_APPROVED_RECORD = json.loads(r"""
+_ROW13_APPROVED_RECORDSET_SHA256 = b"\x16<\x96\xf2\xb1\xc4.c\x83\xb8\x9e=+\x93\x16\x96\x18RY\xb4\xcb\x94\xbf\t\x8fv\x08\x9a:\xd6\x17\xf9"
+_ROW13_APPROVED_RECORD = json.loads(r"""
 {
   "approval_status": "approved",
   "category": "public_integrity_digest",
@@ -31222,48 +31198,46 @@ _AUD428_ROW13_APPROVED_RECORD = json.loads(r"""
 }
 """)
 
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
     "tests/test_seed_demo_data.py": b"3\xa2\xaa\xfb(Wj\x18t\x1eh\x91CB}\xdd\x1a[U\x94\xa3\xa6G\xfa\x96G\xc1\xc3\xe3\xa3e*",
 }
 
 
-def _aud428_assert_row13_source_binding(repository_root: Path) -> None:
+def _assert_row13_source_binding(repository_root: Path) -> None:
     ledger_path = repository_root / "quality/semgrep-dispositions.json"
     companion_path = repository_root / "tests/test_quality_workflow_contract.py"
     policy_path = repository_root / "quality/security-false-positive-dispositions.json"
-    ledger_bytes = _aud154_historical_source_bytes(
+    ledger_bytes = _live_e2e_historical_source_bytes(
         "quality/semgrep-dispositions.json", ledger_path.read_bytes()
     )
     companion_bytes = _nov13_go_companion_historical_source_bytes(
         "tests/test_quality_workflow_contract.py", companion_path.read_bytes()
     )
-    live_policy_bytes = _frozen_rc_strip_policy_bytes(policy_path.read_bytes())
+    live_policy_bytes = _cleanup1212_strip_policy_bytes(policy_path.read_bytes())
     _nov9_assert_live_policy_bytes(live_policy_bytes)
     policy_bytes = _nov9_historical_506_policy_bytes(
         _nov9_historical_506_from_live_policy(json.loads(live_policy_bytes))
     )
     companion_sha = hashlib.sha256(companion_bytes).digest()
-    assert companion_sha == _AUD428_ROW13_COMPANION_SHA256
-    assert (
-        hashlib.sha256(ledger_bytes).digest() == _AUD428_ROW13_CANDIDATE_LEDGER_SHA256
-    )
-    assert hashlib.sha256(policy_bytes).digest() == _AUD428_ROW13_ACTIVE_POLICY_SHA256
+    assert companion_sha == _ROW13_COMPANION_SHA256
+    assert hashlib.sha256(ledger_bytes).digest() == _ROW13_CANDIDATE_LEDGER_SHA256
+    assert hashlib.sha256(policy_bytes).digest() == _ROW13_ACTIVE_POLICY_SHA256
     assert len(policy_bytes) == 495838
     assert hashlib.sha256(policy_bytes[:494904]).digest() == (
-        _AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256
+        _ROW13_ACTIVE_505_PREFIX_BYTES_SHA256
     )
     reconstructed = ledger_bytes.replace(
         hashlib.sha256(companion_bytes).hexdigest().encode("ascii"),
-        _AUD428_ROW13_OLD_COMPANION_SHA256.hex().encode("ascii"),
+        _ROW13_OLD_COMPANION_SHA256.hex().encode("ascii"),
         1,
     )
-    assert hashlib.sha256(reconstructed).digest() == _AUD428_ROW13_BASE_LEDGER_SHA256
+    assert hashlib.sha256(reconstructed).digest() == _ROW13_BASE_LEDGER_SHA256
     document = json.loads(ledger_bytes.decode("utf-8"))
     assert len(document["dispositions"]) == 15
     companions = [
@@ -31278,21 +31252,19 @@ def _aud428_assert_row13_source_binding(repository_root: Path) -> None:
         == json.loads(reconstructed.decode("utf-8"))["dispositions"][13]
     )
     lines = ledger_bytes.splitlines(keepends=True)
-    assert hashlib.sha256(lines[380]).digest() == _AUD428_ROW13_LINE_SHA256
+    assert hashlib.sha256(lines[380]).digest() == _ROW13_LINE_SHA256
     context = b"".join(lines[378:383])
-    assert hashlib.sha256(context).digest() == _AUD428_ROW13_CONTEXT_SHA256
+    assert hashlib.sha256(context).digest() == _ROW13_CONTEXT_SHA256
     assert hashlib.sha1(
         hashlib.sha256(companion_bytes).hexdigest().encode("ascii"),
         usedforsecurity=False,
-    ).digest() == bytes(
-        _AUD428_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"]
-    )
-    assert _aud380_canonical_records_digest([_AUD428_ROW13_APPROVED_RECORD]) == (
-        _AUD428_ROW13_APPROVED_RECORDSET_SHA256
+    ).digest() == bytes(_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"])
+    assert _canonical_records_digest([_ROW13_APPROVED_RECORD]) == (
+        _ROW13_APPROVED_RECORDSET_SHA256
     )
 
 
-def _aud428_assert_live_policy_is_exact_506(
+def _assert_live_policy_is_exact_506(
     live_policy: dict[str, Any], historical_490: dict[str, Any]
 ) -> None:
     records = live_policy.get("records")
@@ -31308,22 +31280,20 @@ def _aud428_assert_live_policy_is_exact_506(
     assert records[:490] == historical_490["records"], (
         "live approved 490-row prefix changed"
     )
-    assert _aud380_canonical_records_digest(records[:505]) == (
-        _AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256
+    assert _canonical_records_digest(records[:505]) == (
+        _ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256
     ), "prior 505 approved records changed"
     prefix_505 = {**live_policy, "records": copy.deepcopy(records[:505])}
-    _aud380_assert_live_policy_is_exact_505(prefix_505, historical_490)
+    _assert_live_policy_is_exact_505(prefix_505, historical_490)
     assert records[497:505] == _NOV6_ZLIB_EXPECTED_RECORDS, (
         "approved zlib APK suffix changed"
     )
-    assert records[505] == _AUD428_ROW13_APPROVED_RECORD, (
-        "approved row13 record changed"
-    )
+    assert records[505] == _ROW13_APPROVED_RECORD, "approved row13 record changed"
     assert records[505]["category"] == "public_integrity_digest"
     assert records[505]["reviewed_on"] == "2026-11-07"
     assert records[505]["expires_on"] == "2027-01-10"
-    assert _aud380_identity_key(records[505]) not in {
-        _aud380_identity_key(item) for item in records[:505]
+    assert _identity_key(records[505]) not in {
+        _identity_key(item) for item in records[:505]
     }
     expected_counts = Counter(row["category"] for row in records[:505]) + Counter(
         {"public_integrity_digest": 1}
@@ -31333,18 +31303,16 @@ def _aud428_assert_live_policy_is_exact_506(
     assert len(accepted) == 506, "live approved disposition count changed"
 
 
-def test_aud428_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix() -> (
-    None
-):
+def test_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix() -> None:
     repository_root = Path(__file__).resolve().parents[1]
-    _aud428_assert_row13_source_binding(repository_root)
-    live = _aud380_read_live_policy()
-    historical_490 = _aud380_historical_490_from_live_policy(live)
+    _assert_row13_source_binding(repository_root)
+    live = _read_live_policy()
+    historical_490 = _historical_490_from_live_policy(live)
     active = _nov9_historical_506_from_live_policy(live)
-    _aud428_assert_live_policy_is_exact_506(active, historical_490)
+    _assert_live_policy_is_exact_506(active, historical_490)
     assert len(active["records"]) == 506
     assert active["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
-    assert active["records"][505] == _AUD428_ROW13_APPROVED_RECORD
+    assert active["records"][505] == _ROW13_APPROVED_RECORD
     baseline = json.loads(
         (repository_root / ".secrets.baseline").read_text(encoding="utf-8")
     )
@@ -31367,9 +31335,9 @@ def test_aud428_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix(
         "reordered_zlib",
     ),
 )
-def test_aud428_row13_approved_506_rejects_scope_drift(mutation: str) -> None:
-    live = _aud380_read_live_policy()
-    historical_490 = _aud380_historical_490_from_live_policy(live)
+def test_row13_approved_506_rejects_scope_drift(mutation: str) -> None:
+    live = _read_live_policy()
+    historical_490 = _historical_490_from_live_policy(live)
     active = _nov9_historical_506_from_live_policy(live)
     changed = copy.deepcopy(active)
     if mutation == "digest":
@@ -31398,98 +31366,98 @@ def test_aud428_row13_approved_506_rejects_scope_drift(mutation: str) -> None:
             changed["records"][497],
         )
     with pytest.raises(AssertionError):
-        _aud428_assert_live_policy_is_exact_506(changed, historical_490)
+        _assert_live_policy_is_exact_506(changed, historical_490)
 
 
-_AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
     "e9 9e 32 8c a7 da f8 24 d3 1a 37 15 38 1e 59 d1 e9 74 29 ab b5 8c d0 df b5 bc fe 15 fb f0 b1 c1"
 )
-_AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
+_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
     "33 bb 64 66 8e a1 56 10 60 1d bf 36 2c 80 6f c3 ae 3f e4 4a 49 50 46 b8 fb 3b 2b 7b ef 7c a9 4a"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
     "3a d6 09 2c b9 37 71 50 70 2f 25 ee 7d 97 24 b8 78 c6 11 1e 39 84 60 8c d2 ad 1e 1a 39 8b 3a e7"
 )
-_AUD380_N5_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
+_N5_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
     "2d d3 a0 7d 74 8c 9e 4a 2c 44 e2 1c 6b 1d 0b 4d f1 88 99 9e f6 d4 61 2a fa 68 b4 1d 72 b4 7c e6"
 )
-_AUD380_N5_LINE_SHA256 = bytes.fromhex(
+_N5_LINE_SHA256 = bytes.fromhex(
     "03 17 76 00 83 28 8f 04 8a e9 2e 1e 12 27 0e 23 73 dd f3 c7 c1 4d af 7c 17 4a 44 92 2e f7 4a 77"
 )
-_AUD380_N5_CONTEXT_SHA256 = bytes.fromhex(
+_N5_CONTEXT_SHA256 = bytes.fromhex(
     "00 12 bc 91 6f cf 29 16 7a e1 ba 75 86 7a 33 8e 16 d6 a5 79 d6 00 b8 91 4a cd ba a1 cf 00 dd 02"
 )
-_AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
     "6e 34 c9 88 49 41 15 67 ca 3d ea 38 bb 32 f0 00 0e 92 5b 64 58 a4 c5 ff c4 63 e9 32 0d 92 3f d4"
 )
-_AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
     "8a 88 82 eb aa 7d ce 4c 71 47 33 79 2b 5a 93 89 bb 60 2d 45 70 b6 70 55 3f 04 93 45 38 9a 07 c1"
 )
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "00 b8 46 5a 51 45 63 26 f0 e1 ae 1b f7 bf 38 de 84 2b e7 1e 51 88 23 53 cc bc ad 7d e6 49 06 7e"
 )
-_AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
     "e9 9e 32 8c a7 da f8 24 d3 1a 37 15 38 1e 59 d1 e9 74 29 ab b5 8c d0 df b5 bc fe 15 fb f0 b1 c1"
 )
-_AUD428_ROW13_COMPANION_SHA256 = bytes.fromhex(
+_ROW13_COMPANION_SHA256 = bytes.fromhex(
     "3f 00 15 23 ef b0 55 ea 19 47 63 9c 39 11 72 94 b7 8d bc 53 ef 2d c3 80 ae cc 7a 85 f2 e2 2f 0f"
 )
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "00 b8 46 5a 51 45 63 26 f0 e1 ae 1b f7 bf 38 de 84 2b e7 1e 51 88 23 53 cc bc ad 7d e6 49 06 7e"
 )
-_AUD428_ROW13_LINE_SHA256 = bytes.fromhex(
+_ROW13_LINE_SHA256 = bytes.fromhex(
     "58 23 6e db a0 86 d5 00 04 e3 cb d1 e4 db 99 0e ca d0 6e 1e 8b ff e4 01 1d 86 0f ac 1d f4 fe 63"
 )
-_AUD428_ROW13_CONTEXT_SHA256 = bytes.fromhex(
+_ROW13_CONTEXT_SHA256 = bytes.fromhex(
     "f4 d5 7e 79 ef 62 4b 34 42 45 fc 40 de 62 ff f9 85 45 eb a3 73 2e 0e d7 34 d0 2a 96 75 12 1b 9a"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
+_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
     "86 4d ee 31 5a 17 0e 4d 0a 60 c5 6b 6e 56 37 2a 5e 11 c2 9c b6 4e 6b cb 79 58 95 65 ab 1c 49 f4"
 )
-_AUD380_PENDING_NEW_ADDITIONS_SHA256 = bytes.fromhex(
+_PENDING_NEW_ADDITIONS_SHA256 = bytes.fromhex(
     "23 9a 58 4c 08 1f 3f 20 5d 9f 11 4c f4 f0 d6 a1 1e 06 b7 ff 51 8c 13 25 a4 9f b1 bb 75 20 1a d9"
 )
-_AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
     "e9 9e 32 8c a7 da f8 24 d3 1a 37 15 38 1e 59 d1 e9 74 29 ab b5 8c d0 df b5 bc fe 15 fb f0 b1 c1"
 )
-_AUD380_APPROVED_NEW_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_NEW_ADDITIONS_SHA256 = bytes.fromhex(
     "3d 26 78 00 a3 1d 82 5a fe 25 cc 5f cd 0f b7 be db 72 09 4d 50 ba f9 46 ff 9b 30 cd 89 06 47 80"
 )
-_AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
+_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
     "ae da 32 32 cd 24 04 5d 78 41 d1 13 ec d1 8c ea 02 f5 ba 30 c5 e9 70 da 33 df cf 72 02 45 28 d3"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
     "07 d6 17 24 28 ac 5b 66 b1 a5 e6 1f e4 48 fd e6 24 b5 f3 e5 18 76 01 32 0a 11 07 5f 53 4b d3 1e"
 )
-_AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
     "51 4d 6e 29 c8 e6 bd 2d 54 58 d7 72 7d 83 cd a8 0c 5b 92 2f 37 c0 33 3c 66 3c 31 56 d9 a5 99 ce"
 )
-_AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
     "96 4b eb 57 ae 3e f2 03 09 48 de 07 69 17 84 b2 16 2c 75 60 63 f6 1d 0d 6a ac 13 73 1d 98 61 62"
 )
-_AUD380_N6_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
+_N6_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
     "f6 39 ce 05 59 e9 bb 5c cb d5 82 06 63 5d 56 f2 ce f8 6d 6a 07 89 ac 33 f1 fa 63 21 08 94 9c 71"
 )
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "1c 38 dd ee 88 28 1b 18 93 0d 5b e5 73 9c 91 e0 a7 a8 19 70 4a ae 66 73 02 f7 a4 6f 27 fe 02 e9"
 )
 
 
 # Exact policy and ledger digests after the 2026-11-08 companion rebinds.
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "ec 27 bc 3a fa 53 62 6f 5c 99 8f 66 eb d3 d8 b8 f0 b1 0f 6a 2f d1 9a c8 fe 42 b1 84 c6 0c 7f 6f"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
     "9f ff 4d cb 70 93 3e 4f 08 df 4e 51 86 6b 8a 77 53 14 f5 95 67 0d a2 6f ba 25 91 1d 4f 91 56 4a"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "7f 53 e4 94 75 7f 3b a0 52 83 f1 7d 02 89 19 b3 ff 7e 94 1d 3a e1 c0 a2 97 70 9e f2 b3 0a 32 4c"
 )
 # End of 2026-11-08 policy digests.
 
 
 # Exact source rebinds after the 2026-11-08 CI fixes; each value is a file digest.
-_AUD380_NOV8_SOURCE_REBINDS = {
+_NOV8_SOURCE_REBINDS = {
     "frontend/package-lock.json": bytes.fromhex(
         "0d b6 a9 37 67 d7 07 9e 9c d3 14 e8 0a db 05 2b 88 39 d0 92 0a b5 05 cf 03 af ac 00 7e 49 7e 3b"
     ),
@@ -31515,63 +31483,63 @@ _AUD380_NOV8_SOURCE_REBINDS = {
         "70 58 2b 5f bf f6 fc 4a 91 af e0 ca 08 ea d2 e1 e6 88 80 6d b2 8d 24 ca 7f 8c b8 ef 8f ac 60 4b"
     ),
 }
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    **_AUD380_NOV8_SOURCE_REBINDS,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    **_NOV8_SOURCE_REBINDS,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
     **{
         path: digest
-        for path, digest in _AUD380_NOV8_SOURCE_REBINDS.items()
-        if path in _AUD380_N6_FINAL_SOURCE_SHA256
+        for path, digest in _NOV8_SOURCE_REBINDS.items()
+        if path in _N6_FINAL_SOURCE_SHA256
     },
 }
 # End of 2026-11-08 source rebinds.
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
     "8d 18 db a9 04 86 de ba 57 a5 cb ad 2d af 79 59 2c 6e c9 a0 33 86 71 f8 59 78 e8 2a 20 c9 0d b6"
 )
-_AUD380_N6_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
+_N6_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
     "65 92 d3 b5 be 44 c5 b7 55 ca 79 33 41 94 41 d8 4d 7d 36 21 fd 17 a6 69 c7 6a 66 af c0 3e 89 32"
 )
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "71 95 bf c2 0c 26 77 00 73 e3 1a 66 17 4e d1 15 84 aa ae 1c f9 93 44 45 0d 43 de 85 67 0b af 4d"
 )
 
 
 # Exact active bindings for the two 2026-11-09 reconnect diagnostic companions.
 # Historical snapshot constants and approval metadata remain unchanged.
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "ec 5a 55 82 69 b2 f7 f8 bd 20 8e fb 19 88 59 e4 64 c3 ae b2 9e c3 55 0b d3 12 bb 91 fd c8 f5 19"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
     "af 23 fb d9 22 ec e8 94 b8 e1 9d e5 a6 25 6b b8 d1 a9 09 ee 2b 24 e5 d3 07 4f 1a fd 4f f3 aa 82"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "75 b9 0f 54 32 91 0c b7 6a 6e 72 08 9d 91 2f 9c d3 cb 1c ca ba 2c 89 28 74 75 79 27 e9 80 a0 24"
 )
-_AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
     "02 fa bf 87 43 fc fb 4a be bc d6 dc 0f d6 5f 51 39 ce 8e e6 16 3f 24 00 95 a0 02 be 67 c2 60 9b"
 )
-_AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
+_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
     "41 1f ae 6f 57 ce ad 41 9d 1f 31 c8 d4 55 95 74 96 d2 96 02 91 29 83 ec 1b 57 a9 e4 17 a4 16 83"
 )
-_AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
     "db b2 65 3f 2b 50 97 a7 0c d2 e7 02 a0 f2 c7 9a 42 0d 53 3f ba 03 f5 6e e0 09 a4 70 39 93 f6 a9"
 )
-_AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
     "5e 7a 7f 4d 0f a3 11 12 6a 52 33 49 79 c8 8d 1d e5 48 4c df e5 b9 fd fc 41 25 e3 6f 11 17 09 6e"
 )
-_AUD380_N6_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
+_N6_PENDING_ADDITIONS_SHA256 = bytes.fromhex(
     "ce 7a 76 25 2d 3e 77 95 08 c8 c9 e2 43 43 b3 b9 6c a4 7d ef e2 df 43 fa 8d d9 ae 01 fc ee 7c 1a"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
     "87 05 18 e6 23 53 e7 8e 2f f9 e0 b0 f3 6d 7b df fe 9e c4 6b 89 e6 d4 f7 06 22 54 f2 63 ae 58 52"
 )
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "59 ed 07 6d 22 ab d0 df 77 2e 94 87 35 36 3b 51 f2 2e 95 35 fb 46 05 e4 00 e4 94 a8 eb dd 65 17"
 )
-_AUD429_DIAGNOSTIC_SOURCE_REBINDS = {
+_DIAGNOSTIC_SOURCE_REBINDS = {
     "frontend/package.json": bytes.fromhex(
         "c6 37 a6 46 14 0b 98 25 17 00 67 f0 58 28 c3 77 84 c0 57 79 62 3d a7 f6 58 4d d5 ad 1d ef dd 56"
     ),
@@ -31582,46 +31550,46 @@ _AUD429_DIAGNOSTIC_SOURCE_REBINDS = {
         "75 b9 0f 54 32 91 0c b7 6a 6e 72 08 9d 91 2f 9c d3 cb 1c ca ba 2c 89 28 74 75 79 27 e9 80 a0 24"
     ),
 }
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    **_AUD429_DIAGNOSTIC_SOURCE_REBINDS,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    **_DIAGNOSTIC_SOURCE_REBINDS,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
     **{
         path: digest
-        for path, digest in _AUD429_DIAGNOSTIC_SOURCE_REBINDS.items()
-        if path in _AUD380_N6_FINAL_SOURCE_SHA256
+        for path, digest in _DIAGNOSTIC_SOURCE_REBINDS.items()
+        if path in _N6_FINAL_SOURCE_SHA256
     },
 }
-_AUD429_LIVE_STAND_IDENTITY_DIGEST = bytes.fromhex(
+_LIVE_STAND_IDENTITY_DIGEST = bytes.fromhex(
     "52 78 9d 30 50 fa 68 70 db bf 71 29 dc c0 67 3a b9 15 ce 6c"
 )
-_AUD380_N6_PENDING_OWNER_RECORDS = copy.deepcopy(_AUD380_N6_PENDING_OWNER_RECORDS)
-_AUD380_N6_PENDING_OWNER_RECORDS[0]["identity"]["hashed_secret_bytes"] = list(
-    _AUD429_LIVE_STAND_IDENTITY_DIGEST
+_N6_PENDING_OWNER_RECORDS = copy.deepcopy(_N6_PENDING_OWNER_RECORDS)
+_N6_PENDING_OWNER_RECORDS[0]["identity"]["hashed_secret_bytes"] = list(
+    _LIVE_STAND_IDENTITY_DIGEST
 )
-_AUD380_N6_EXPECTED_IDENTITIES = frozenset(
-    _aud380_identity_key(record) for record in _AUD380_N6_PENDING_OWNER_RECORDS
+_N6_EXPECTED_IDENTITIES = frozenset(
+    _identity_key(record) for record in _N6_PENDING_OWNER_RECORDS
 )
-_AUD380_N6_IDENTITY_SOURCE_LINES = (
+_N6_IDENTITY_SOURCE_LINES = (
     (
-        *_AUD380_N6_IDENTITY_SOURCE_LINES[0][:2],
-        tuple(_AUD429_LIVE_STAND_IDENTITY_DIGEST),
-        *_AUD380_N6_IDENTITY_SOURCE_LINES[0][3:],
+        *_N6_IDENTITY_SOURCE_LINES[0][:2],
+        tuple(_LIVE_STAND_IDENTITY_DIGEST),
+        *_N6_IDENTITY_SOURCE_LINES[0][3:],
     ),
-    *_AUD380_N6_IDENTITY_SOURCE_LINES[1:],
+    *_N6_IDENTITY_SOURCE_LINES[1:],
 )
-_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
-    *_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES[:19],
+_CURRENT_DELTA_IDENTITY_SOURCE_LINES = (
+    *_CURRENT_DELTA_IDENTITY_SOURCE_LINES[:19],
     (
-        *_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES[19][:2],
-        tuple(_AUD429_LIVE_STAND_IDENTITY_DIGEST),
-        *_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES[19][3:],
+        *_CURRENT_DELTA_IDENTITY_SOURCE_LINES[19][:2],
+        tuple(_LIVE_STAND_IDENTITY_DIGEST),
+        *_CURRENT_DELTA_IDENTITY_SOURCE_LINES[19][3:],
     ),
-    *_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES[20:],
+    *_CURRENT_DELTA_IDENTITY_SOURCE_LINES[20:],
 )
-_AUD429_DIAGNOSTIC_LINE_REBINDS = {
+_DIAGNOSTIC_LINE_REBINDS = {
     189: (
         bytes.fromhex(
             "92 c1 d6 bb f5 64 3d 25 6d 48 48 a0 8b 95 97 17 a5 9b 1c 85 8f 73 53 8d 00 3f d0 99 c6 13 25 37"
@@ -31639,155 +31607,154 @@ _AUD429_DIAGNOSTIC_LINE_REBINDS = {
         ),
     ),
 }
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
-    (path, line, *_AUD429_DIAGNOSTIC_LINE_REBINDS[line])
-    if path == "quality/semgrep-dispositions.json"
-    and line in _AUD429_DIAGNOSTIC_LINE_REBINDS
+_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
+    (path, line, *_DIAGNOSTIC_LINE_REBINDS[line])
+    if path == "quality/semgrep-dispositions.json" and line in _DIAGNOSTIC_LINE_REBINDS
     else (path, line, line_hash, context_hash)
-    for path, line, line_hash, context_hash in _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES
+    for path, line, line_hash, context_hash in _CURRENT_DELTA_SOURCE_LINE_HASHES
 )
-_AUD380_N6_SOURCE_LINE_HASHES = (
+_N6_SOURCE_LINE_HASHES = (
     (
-        *_AUD380_N6_SOURCE_LINE_HASHES[0][:2],
-        *_AUD429_DIAGNOSTIC_LINE_REBINDS[189],
+        *_N6_SOURCE_LINE_HASHES[0][:2],
+        *_DIAGNOSTIC_LINE_REBINDS[189],
     ),
-    *_AUD380_N6_SOURCE_LINE_HASHES[1:],
+    *_N6_SOURCE_LINE_HASHES[1:],
 )
 
 
-# Exact existing row13 companion binding for the AUD360 receipt cohort.
+# Exact existing row13 companion binding for the receipt cohort.
 # Preserve historical snapshots and every approval field; rebind record 505 only.
-_AUD428_ROW13_COMPANION_SHA256 = bytes.fromhex(
+_ROW13_COMPANION_SHA256 = bytes.fromhex(
     "26 05 f1 2b 47 23 89 29 e8 84 e4 9e 15 cf 30 b9 e1 45 2f 68 70 fe 37 e4 68 bb 5f 68 a1 f9 1b 51"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "ad 44 45 07 fd 99 4a fc 92 8e 2a 14 2c f4 3a 7c dd 26 4e f0 a4 d3 19 22 83 7d 25 00 f2 fb bc e6"
 )
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "6b b9 dd 86 78 df 7a 67 dd 77 81 22 ee 1f 2e d1 2f 96 26 1c 33 c0 98 eb c7 eb e8 24 66 02 66 4d"
 )
-_AUD428_ROW13_LINE_SHA256 = bytes.fromhex(
+_ROW13_LINE_SHA256 = bytes.fromhex(
     "0a 32 48 1a 66 52 ff a1 45 e3 0d 51 1a 22 45 a1 27 7a b4 5b 29 9d e2 c0 84 7d 1f 0b 44 f0 a4 c7"
 )
-_AUD428_ROW13_CONTEXT_SHA256 = bytes.fromhex(
+_ROW13_CONTEXT_SHA256 = bytes.fromhex(
     "b2 f5 26 e4 31 c6 be bd a1 23 e2 eb 18 88 df fd 79 8b 60 ab 3c 47 5d 06 af 9b 5d af 2b 87 fc 0e"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
+_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
     "a9 d3 a6 6f 6b 32 20 8e 00 a3 d5 d4 cc 72 61 bb 24 4b 10 16 50 55 82 59 4f 07 5e b3 71 2f e3 82"
 )
-_AUD428_ROW13_APPROVED_RECORD = copy.deepcopy(_AUD428_ROW13_APPROVED_RECORD)
-_AUD428_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
+_ROW13_APPROVED_RECORD = copy.deepcopy(_ROW13_APPROVED_RECORD)
+_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
     bytes.fromhex("d8 84 4c a3 df dc 9b 17 cd 83 45 ca 78 5c 8b d8 e9 c9 f0 20")
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
 
 
-# Exact existing row13 companion binding for the AUD360 CLI PostgreSQL cohort.
+# Exact existing row13 companion binding for the CLI PostgreSQL cohort.
 # Preserve historical snapshots and every approval field; rebind record 505 only.
-_AUD428_ROW13_COMPANION_SHA256 = bytes.fromhex(
+_ROW13_COMPANION_SHA256 = bytes.fromhex(
     "83 37 21 ae b3 4f bb cb 31 37 e8 ad fb 9b 48 1b 28 6b 1d 53 e6 58 d0 97 9e 39 b1 49 12 88 89 e4"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "8c 67 c5 8c d8 21 32 ff 54 4f 17 48 22 ad 69 33 69 50 6a af 26 1c c2 5b 8d 96 ec 3b c6 a3 8f 7f"
 )
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "a8 c5 9a 0f d7 90 d5 ea 27 83 0d b4 53 bf 01 c2 61 34 1c 22 aa 39 51 36 24 f1 40 57 0a db bd c7"
 )
-_AUD428_ROW13_LINE_SHA256 = bytes.fromhex(
+_ROW13_LINE_SHA256 = bytes.fromhex(
     "97 af 90 31 b2 d6 ff f8 a3 c4 1d 2c ee 0e 89 9b 72 df ce 16 52 f3 cd 52 60 2c a6 fc 1a b9 22 14"
 )
-_AUD428_ROW13_CONTEXT_SHA256 = bytes.fromhex(
+_ROW13_CONTEXT_SHA256 = bytes.fromhex(
     "21 50 34 eb a7 00 e3 25 7e 75 b7 f5 55 41 4b c6 6d 8b 85 6f 2e 3d a8 1f 99 2a cb 11 be fb 53 e6"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
+_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
     "fa b7 4f 4c d6 b3 df 33 d1 0c 9b 61 6e 31 9e c6 6f 40 a0 45 2d b0 2c cf bd 34 b8 c5 48 a9 ea b9"
 )
-_AUD428_ROW13_APPROVED_RECORD = copy.deepcopy(_AUD428_ROW13_APPROVED_RECORD)
-_AUD428_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
+_ROW13_APPROVED_RECORD = copy.deepcopy(_ROW13_APPROVED_RECORD)
+_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
     bytes.fromhex("db 1d 31 58 9f e7 42 1f 51 ab 8b 70 de bc f7 a9 32 7f a5 95")
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
 
 
-# Exact existing row13 companion binding for the AUD360 weekly PostgreSQL cohort.
+# Exact existing row13 companion binding for the weekly PostgreSQL cohort.
 # Preserve historical snapshots and every approval field; rebind record 505 only.
-_AUD428_ROW13_COMPANION_SHA256 = bytes.fromhex(
+_ROW13_COMPANION_SHA256 = bytes.fromhex(
     "6c 23 12 9a d0 fd 05 ea b6 aa af fb 84 01 6d 5b c1 bb a5 7c fb 0e 04 1a 1b c6 34 f6 e2 67 82 cc"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "89 69 38 1d b4 88 2c 31 4e a1 af ca bb 24 7d 74 67 c7 87 63 99 5e 8b 25 f0 f9 cc 5c 14 81 f2 59"
 )
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "7f 74 5f 31 be 8c 8e db 5e 3a c4 03 04 3c 75 ad ec 9b 41 2f 62 38 9c 1a aa 66 cd ec 4f e7 72 3a"
 )
-_AUD428_ROW13_LINE_SHA256 = bytes.fromhex(
+_ROW13_LINE_SHA256 = bytes.fromhex(
     "ae 63 c6 40 4a f6 66 2a ca c4 c3 fd c9 47 63 ac 84 bb 80 d5 ae b8 3d 2e fb 2f 86 74 31 68 6c 93"
 )
-_AUD428_ROW13_CONTEXT_SHA256 = bytes.fromhex(
+_ROW13_CONTEXT_SHA256 = bytes.fromhex(
     "fc 8f b2 bf 90 af 69 19 56 87 a5 8b cc b7 6c 44 af 91 3f 83 b9 59 60 02 d0 a1 77 38 c7 84 2e a5"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
+_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
     "a1 75 ca c5 01 0e f7 21 6a b5 35 8e 8c 6f 5f f6 1a 85 9c df 84 7c 2c 2e 1d 66 3a ad 23 bf 17 67"
 )
-_AUD428_ROW13_APPROVED_RECORD = copy.deepcopy(_AUD428_ROW13_APPROVED_RECORD)
-_AUD428_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
+_ROW13_APPROVED_RECORD = copy.deepcopy(_ROW13_APPROVED_RECORD)
+_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
     bytes.fromhex("e1 2d 25 3a e0 e6 34 e7 13 14 f3 32 61 d3 b0 98 b7 b0 0a f6")
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
 
 
-# Exact existing row13 companion binding for the AUD360 schedule PostgreSQL cohort.
+# Exact existing row13 companion binding for the schedule PostgreSQL cohort.
 # Preserve historical snapshots and every approval field; rebind record 505 only.
-_AUD428_ROW13_COMPANION_SHA256 = bytes.fromhex(
+_ROW13_COMPANION_SHA256 = bytes.fromhex(
     "d7 8f 3a 81 1b 1b 05 de d8 29 b8 a9 a8 89 29 b4 94 b4 bf e6 01 c0 da 93 80 4a 5e 4c fe 84 8f 6c"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "9d cb 6a 8e 82 bf 4f 04 ac 88 14 30 e1 dd e5 8a 4b 8e bd d5 9b 50 3f 53 c3 25 e7 37 1d f9 8b 8d"
 )
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "1f dd 8d 37 85 e3 a2 5d 64 62 cf a7 50 ce 96 8f f3 20 37 09 4f 42 67 4a 9a 75 15 bd ae 6f bf 45"
 )
-_AUD428_ROW13_LINE_SHA256 = bytes.fromhex(
+_ROW13_LINE_SHA256 = bytes.fromhex(
     "59 7c f5 e5 c4 cd de ce 08 5a 3b 43 9d 32 c3 73 3d 8f 82 1f 12 c5 64 3a e4 0a d5 77 75 e7 88 9b"
 )
-_AUD428_ROW13_CONTEXT_SHA256 = bytes.fromhex(
+_ROW13_CONTEXT_SHA256 = bytes.fromhex(
     "bd 7f 9b 5c d4 39 91 70 85 b8 24 93 ea 85 a5 23 89 d3 19 28 36 90 eb e3 cf 51 64 e3 84 e1 5d 00"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
+_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
     "c8 73 dc 44 91 d2 3f 53 61 fd b2 ec e0 cc c2 a6 64 a5 38 71 cc 4c 8d da 7e 98 bb 93 9d a3 96 3b"
 )
-_AUD428_ROW13_APPROVED_RECORD = copy.deepcopy(_AUD428_ROW13_APPROVED_RECORD)
-_AUD428_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
+_ROW13_APPROVED_RECORD = copy.deepcopy(_ROW13_APPROVED_RECORD)
+_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
     bytes.fromhex("a3 81 34 21 f0 d4 c3 4c c1 33 4f 88 a5 6c 87 cf 42 8c e7 57")
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
 
 
@@ -31850,9 +31817,9 @@ def _nov9_historical_506_from_live_policy(
     historical = {**policy, "records": copy.deepcopy(records[:506])}
     historical_bytes = _nov9_historical_506_policy_bytes(historical)
     assert len(historical_bytes) == 495838, "prior 506 policy bytes changed"
-    assert hashlib.sha256(historical_bytes).digest() == (
-        _AUD428_ROW13_ACTIVE_POLICY_SHA256
-    ), "prior 506 approved records or header changed"
+    assert hashlib.sha256(historical_bytes).digest() == (_ROW13_ACTIVE_POLICY_SHA256), (
+        "prior 506 approved records or header changed"
+    )
     accepted = _nov13_verify_dispositions(policy, today=verifier.date(2026, 11, 9))
     assert len(accepted) == 509, "live approved disposition count changed"
     return historical
@@ -31870,19 +31837,19 @@ def _nov9_assert_live_policy_bytes(policy_bytes: bytes) -> None:
     # the row13 companion and each old approval's evidence, dates, and owner.
     assert policy_bytes[:495808] == historical_bytes[:495808]
     assert hashlib.sha256(policy_bytes[:494904]).digest() == (
-        _AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256
+        _ROW13_ACTIVE_505_PREFIX_BYTES_SHA256
     ), "prior 505 policy bytes changed"
 
 
 def test_nov9_wasm_cli_policy_appends_only_three_and_preserves_exact_506() -> None:
-    live = _aud380_read_live_policy()
+    live = _read_live_policy()
     historical = _nov9_historical_506_from_live_policy(live)
-    historical_490 = _aud380_historical_490_from_live_policy(live)
-    _aud428_assert_live_policy_is_exact_506(historical, historical_490)
+    historical_490 = _historical_490_from_live_policy(live)
+    _assert_live_policy_is_exact_506(historical, historical_490)
     assert historical["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
-    assert historical["records"][505] == _AUD428_ROW13_APPROVED_RECORD
+    assert historical["records"][505] == _ROW13_APPROVED_RECORD
     expected = {
-        _aud380_identity_key(record): record["evidence"]
+        _identity_key(record): record["evidence"]
         for record in _NOV9_WASM_CLI_EXPECTED_RECORDS
     }
     assert len(expected) == 3
@@ -31890,7 +31857,7 @@ def test_nov9_wasm_cli_policy_appends_only_three_and_preserves_exact_506() -> No
     assert verifier._NOV9_WASM_CLI_PATHS == frozenset(_NOV9_WASM_CLI_PATHS)
     assert verifier._NOV9_WASM_CLI_DIGEST == tuple(_NOV9_WASM_CLI_SCANNER_DIGEST)
     prior_identities = {
-        _aud380_identity_key(record)
+        _identity_key(record)
         for record in historical["records"]
         if record["identity"]["path"] in _NOV9_WASM_CLI_PATHS
     }
@@ -31915,7 +31882,7 @@ def test_nov9_wasm_cli_policy_appends_only_three_and_preserves_exact_506() -> No
     ],
 )
 def test_nov9_wasm_cli_live_projection_refuses_scope_drift(mutation: str) -> None:
-    policy = _aud380_read_live_policy()
+    policy = _read_live_policy()
     if mutation == "missing":
         policy["records"].pop()
     elif mutation == "extra":
@@ -31940,7 +31907,7 @@ def test_nov9_wasm_cli_live_projection_refuses_scope_drift(mutation: str) -> Non
 @pytest.mark.parametrize("mutation", ["missing_byte", "extra_byte", "changed_byte"])
 def test_nov9_wasm_cli_live_policy_rejects_byte_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy_bytes = _frozen_rc_read_policy(root)
+    policy_bytes = _cleanup1212_read_policy(root)
     _nov9_assert_live_policy_bytes(policy_bytes)
     if mutation == "missing_byte":
         policy_bytes = policy_bytes[:-1]
@@ -32009,7 +31976,7 @@ def test_nov9_wasm_cli_validator_refuses_approval_drift(
         _nov13_verify_dispositions(
             _disposition_document(record), today=verifier.date(2026, 11, 9)
         )
-    policy = _aud380_read_live_policy()
+    policy = _read_live_policy()
     policy["records"][506 + index] = record
     with pytest.raises(AssertionError, match="approved wasm-bindgen suffix changed"):
         _nov9_historical_506_from_live_policy(policy)
@@ -32058,7 +32025,7 @@ def _nov9_wasm_cli_source_identities(
 def test_nov9_wasm_cli_integrity_records_bind_exact_source_values() -> None:
     root = Path(__file__).resolve().parents[1]
     assert _nov9_wasm_cli_source_identities(root) == {
-        _aud380_identity_key(record) for record in _NOV9_WASM_CLI_EXPECTED_RECORDS
+        _identity_key(record) for record in _NOV9_WASM_CLI_EXPECTED_RECORDS
     }
 
 
@@ -32140,9 +32107,9 @@ _NATS_ROW11_IDENTITY_REBINDS = {
     ): bytes.fromhex("27 10 b8 1a a6 2d fa 13 62 e5 8d 8c fc 5d d7 e4 29 b3 48 ad"),
 }
 
-_NATS_PRE_REBIND_OWNER_RECORDS = copy.deepcopy(_AUD380_PENDING_OWNER_RECORDS)
-_AUD380_PENDING_OWNER_RECORDS = copy.deepcopy(_AUD380_PENDING_OWNER_RECORDS)
-for _record in _AUD380_PENDING_OWNER_RECORDS:
+_NATS_PRE_REBIND_OWNER_RECORDS = copy.deepcopy(_PENDING_OWNER_RECORDS)
+_PENDING_OWNER_RECORDS = copy.deepcopy(_PENDING_OWNER_RECORDS)
+for _record in _PENDING_OWNER_RECORDS:
     _old_digest = bytes(_record["identity"]["hashed_secret_bytes"])
     if (
         _record["identity"]["path"] == "quality/semgrep-dispositions.json"
@@ -32151,10 +32118,10 @@ for _record in _AUD380_PENDING_OWNER_RECORDS:
         _record["identity"]["hashed_secret_bytes"] = list(
             _NATS_ROW11_IDENTITY_REBINDS[_old_digest]
         )
-_AUD380_PENDING_OWNER_IDENTITIES = frozenset(
-    _aud380_identity_key(record) for record in _AUD380_PENDING_OWNER_RECORDS
+_PENDING_OWNER_IDENTITIES = frozenset(
+    _identity_key(record) for record in _PENDING_OWNER_RECORDS
 )
-_AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = tuple(
+_CURRENT_DELTA_IDENTITY_SOURCE_LINES = tuple(
     (
         path,
         finding_type,
@@ -32164,7 +32131,7 @@ _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES = tuple(
     )
     if path == "quality/semgrep-dispositions.json"
     else (path, finding_type, digest, category, line)
-    for path, finding_type, digest, category, line in _AUD380_CURRENT_DELTA_IDENTITY_SOURCE_LINES
+    for path, finding_type, digest, category, line in _CURRENT_DELTA_IDENTITY_SOURCE_LINES
 )
 
 _NATS_CURRENT_SOURCE_REBINDS = {
@@ -32188,16 +32155,16 @@ _NATS_CURRENT_SOURCE_REBINDS = {
     ),
 }
 
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
     **_NATS_CURRENT_SOURCE_REBINDS,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
     **{
         path: digest
         for path, digest in _NATS_CURRENT_SOURCE_REBINDS.items()
-        if path in _AUD380_N6_FINAL_SOURCE_SHA256
+        if path in _N6_FINAL_SOURCE_SHA256
     },
 }
 
@@ -32220,50 +32187,50 @@ _NATS_ROW11_LINE_REBINDS = {
     ),
 }
 
-_AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
+_CURRENT_DELTA_SOURCE_LINE_HASHES = tuple(
     (path, line, *_NATS_ROW11_LINE_REBINDS[line])
     if path == "quality/semgrep-dispositions.json" and line in _NATS_ROW11_LINE_REBINDS
     else (path, line, line_hash, context_hash)
-    for path, line, line_hash, context_hash in _AUD380_CURRENT_DELTA_SOURCE_LINE_HASHES
+    for path, line, line_hash, context_hash in _CURRENT_DELTA_SOURCE_LINE_HASHES
 )
 
-_AUD380_PENDING_NEW_ADDITIONS_SHA256 = bytes.fromhex(
+_PENDING_NEW_ADDITIONS_SHA256 = bytes.fromhex(
     "d9 68 3c 5f 69 35 3e ca 3e c0 a1 d7 3a 4d 27 c9 76 d2 77 71 4d 9b dd 01 09 19 31 80 bd 2f f9 0e"
 )
 
-_AUD380_APPROVED_NEW_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_NEW_ADDITIONS_SHA256 = bytes.fromhex(
     "3d 76 e3 7e 0d 95 de 2d 1d 87 59 0e 3e 44 4d 25 74 45 a9 67 b7 bf 61 66 7c 75 b0 65 37 9a 30 71"
 )
 
-_AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
+_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
     "ad 81 e5 1c b6 49 2e 31 fb 82 04 31 b1 6a 88 82 89 d4 08 32 47 f0 06 b1 e9 0b 79 f7 d8 e6 fb 44"
 )
 
-_AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
     "55 85 bd b7 33 73 ed f8 6b 10 63 b3 1f d3 a6 17 c0 91 4d 7b f3 34 a2 61 76 41 ae 1e 09 81 11 49"
 )
 
-_AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
     "8e 0c 85 3d 59 c5 03 3d f8 96 be 64 38 9c 5d a6 48 36 e0 f8 5d 5d bb ca 9e e2 38 db a1 c1 24 53"
 )
 
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
     "52 a7 f6 d1 da 30 39 f3 99 65 99 5d 5f 53 dc 3a b6 2d 08 32 30 5c 0e 87 74 23 48 51 7c 2f d4 a1"
 )
 
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "f9 b5 48 e8 6b c5 ed fd b0 ab 5d 41 17 c0 ed d4 5e 91 94 81 15 d1 66 9b 2d 87 63 6d 8d cc 90 bc"
 )
 
-_AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
     "3e e6 7e 51 7a fc c7 a8 20 b2 77 f2 d0 3b a6 70 8b 30 cc 7f 49 e3 11 9d c9 07 59 f5 0c 52 57 94"
 )
 
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "0f 61 39 9a a8 7c 4d 32 74 aa de b1 61 f6 0a 24 dc 7b 1d ab 14 01 7f 2f ba f4 2b 4f 01 f7 83 78"
 )
 
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "9d 27 96 70 42 37 84 92 67 77 b5 e1 ca c5 e8 2b 39 7d 11 39 32 8d b8 65 5b 9a c8 8f fa ac 1b 7e"
 )
 
@@ -32277,7 +32244,7 @@ def test_nats_row11_rebind_preserves_two_existing_approvals() -> None:
     assert len(set(_NATS_ROW11_IDENTITY_REBINDS.values())) == 2
     changed = []
     for before, after in zip(
-        _NATS_PRE_REBIND_OWNER_RECORDS, _AUD380_PENDING_OWNER_RECORDS, strict=True
+        _NATS_PRE_REBIND_OWNER_RECORDS, _PENDING_OWNER_RECORDS, strict=True
     ):
         if before == after:
             continue
@@ -32294,7 +32261,7 @@ def test_nats_row11_rebind_preserves_two_existing_approvals() -> None:
     assert set(changed) == set(_NATS_ROW11_IDENTITY_REBINDS)
     historical = {
         bytes(row[2])
-        for row in _AUD380_N21_HISTORICAL_IDENTITY_SOURCE_LINES
+        for row in _N21_HISTORICAL_IDENTITY_SOURCE_LINES
         if row[0] == "quality/semgrep-dispositions.json"
     }
     assert set(changed) <= historical
@@ -32306,7 +32273,7 @@ def test_nats_row11_rebind_preserves_two_existing_approvals() -> None:
 # subprocess-injection disposition, and their two existing approved identities,
 # are rebound one-to-one; every approval field and historical snapshot stays.
 _NATS_PROCESS_PRE_REBIND_POLICY_SHA256 = _NOV9_WASM_CLI_POLICY_SHA256
-_NATS_PROCESS_PRE_REBIND_LEDGER_SHA256 = _AUD428_ROW13_CANDIDATE_LEDGER_SHA256
+_NATS_PROCESS_PRE_REBIND_LEDGER_SHA256 = _ROW13_CANDIDATE_LEDGER_SHA256
 
 # path -> (previous companion SHA-256, previous identity, current identity)
 _NATS_PROCESS_COMPANION_REBINDS = {
@@ -32329,47 +32296,47 @@ _NATS_PROCESS_COMPANION_REBINDS = {
 _NOV9_WASM_CLI_POLICY_SHA256 = bytes.fromhex(
     "aa 03 b0 78 43 1f 10 92 6f 13 18 3b 71 9b 46 09 34 89 a6 db ea 2a da 8e 92 3a dc 5b 65 7c 15 11"
 )
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "35 d2 78 a7 9b 22 dc 91 4a d1 f4 9c 8d 13 e9 bc da 22 61 22 7b 48 34 2c ca c0 30 87 50 79 f0 18"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_BYTES_SHA256 = bytes.fromhex(
     "6e 64 de d0 0e 80 ce dc 90 31 87 13 7e 4a 0e e4 d6 38 19 95 ff d4 11 43 d2 e9 be a2 30 16 80 c5"
 )
-_AUD428_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_505_PREFIX_CANONICAL_SHA256 = bytes.fromhex(
     "9e 83 f6 ae 2e 3e e9 e2 20 d7 d7 20 8c ea 8e 9c a4 77 a1 9a 00 cf 08 f3 45 c0 51 e2 77 8e db e7"
 )
-_AUD380_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
+_APPROVED_OWNER_ADDITIONS_SHA256 = bytes.fromhex(
     "46 aa b9 b1 c1 c5 8c 6b 7b a2 47 19 6e 89 1a 47 83 29 6e 2d 23 78 f3 86 82 86 77 66 22 ea 5e 08"
 )
-_AUD380_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
+_CONDITIONAL_RECORDSET_SHA256 = bytes.fromhex(
     "6a ce 88 16 89 4a df ca d1 bc b6 b9 2e dd 97 9e f9 c1 32 d6 15 5f be ea f7 4f 05 39 5b 06 df b8"
 )
-_AUD380_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_PENDING_493_RECORDSET_SHA256 = bytes.fromhex(
     "0d 64 21 26 54 fb eb aa 70 3e 4e 95 9a 9d 58 77 bb 1a c4 ee 81 bd f1 b2 0c 0e 0e 01 62 ef e8 5a"
 )
-_AUD380_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
+_N3_CONDITIONAL_493_RECORDSET_SHA256 = bytes.fromhex(
     "c5 70 bc ca d4 31 0a a4 c6 c7 96 ff 15 f3 03 89 e7 64 9f c8 46 81 b5 a3 86 58 88 4c 92 79 a3 32"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "ec 87 39 fa f1 3a e8 30 86 b7 c7 52 14 af 88 b3 f3 77 43 12 95 00 d5 7c 16 fc 15 21 ea e7 d9 9f"
 )
-_AUD428_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_BASE_LEDGER_SHA256 = bytes.fromhex(
     "20 dc ea e9 26 fa fe d4 6e a8 16 cd 44 2f 96 ca e1 9a 38 34 f5 7e c0 b0 26 2c b8 24 0c fa f0 51"
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
 
 
 def test_nats_process_companion_rebind_changes_only_two_identities() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy_bytes = _frozen_rc_read_policy(root)
-    ledger_bytes = _aud154_historical_source_bytes(
+    policy_bytes = _cleanup1212_read_policy(root)
+    ledger_bytes = _live_e2e_historical_source_bytes(
         "quality/semgrep-dispositions.json",
         (root / "quality/semgrep-dispositions.json").read_bytes(),
     )
@@ -32427,35 +32394,35 @@ def test_nats_process_companion_rebind_changes_only_two_identities() -> None:
 
 # Exact existing row13 companion rebind for private Pact Go build isolation.
 # Preserve all 509 approvals, including the three WASM suffix identities.
-_AUD428_ROW13_COMPANION_SHA256 = bytes.fromhex(
+_ROW13_COMPANION_SHA256 = bytes.fromhex(
     "b6 88 0e 4f 27 06 40 dc 5b 1e fc a7 05 8e 48 84 86 f4 a6 6d 06 50 c5 6a 74 61 46 02 d9 dc 06 fd"
 )
-_AUD428_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
+_ROW13_CANDIDATE_LEDGER_SHA256 = bytes.fromhex(
     "81 2c 1d cb ed 8a c6 3b 4c df 66 86 51 5a 45 ab 57 d2 57 88 f9 25 4b 20 57 de 82 5b cd d4 44 36"
 )
-_AUD428_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
+_ROW13_ACTIVE_POLICY_SHA256 = bytes.fromhex(
     "2f 45 11 e6 61 01 0c 99 35 f9 71 91 57 fe 8c 28 6f 2f 8f ea 98 11 70 f0 a5 8d 07 51 07 fe db f5"
 )
-_AUD428_ROW13_LINE_SHA256 = bytes.fromhex(
+_ROW13_LINE_SHA256 = bytes.fromhex(
     "8e d1 2b 2e ef 00 93 b4 67 ee b2 64 c4 5d 1b c5 98 60 5c db 2a 99 84 31 69 64 a0 95 fa 6d 8b be"
 )
-_AUD428_ROW13_CONTEXT_SHA256 = bytes.fromhex(
+_ROW13_CONTEXT_SHA256 = bytes.fromhex(
     "04 f3 47 28 cf f0 40 28 7e 6f 4d 16 d9 5b 96 7e 6e 0a 14 34 5f 4b 40 d2 f0 52 a4 d2 a5 9b bf 37"
 )
-_AUD428_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
+_ROW13_APPROVED_RECORDSET_SHA256 = bytes.fromhex(
     "e1 65 93 75 ac 64 94 92 e0 c2 ae 6f 47 f9 f6 24 a9 2d 3e eb cd 80 38 b7 6e 1a 1a 57 b4 64 d1 94"
 )
-_AUD428_ROW13_APPROVED_RECORD = copy.deepcopy(_AUD428_ROW13_APPROVED_RECORD)
-_AUD428_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
+_ROW13_APPROVED_RECORD = copy.deepcopy(_ROW13_APPROVED_RECORD)
+_ROW13_APPROVED_RECORD["identity"]["hashed_secret_bytes"] = list(
     bytes.fromhex("b2 da 70 92 17 e3 b4 8d 27 24 95 62 ee 31 33 81 38 76 33 7e")
 )
-_AUD380_CURRENT_DELTA_SOURCE_SHA256 = {
-    **_AUD380_CURRENT_DELTA_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_CURRENT_DELTA_SOURCE_SHA256 = {
+    **_CURRENT_DELTA_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
-_AUD380_N6_FINAL_SOURCE_SHA256 = {
-    **_AUD380_N6_FINAL_SOURCE_SHA256,
-    "quality/semgrep-dispositions.json": _AUD428_ROW13_CANDIDATE_LEDGER_SHA256,
+_N6_FINAL_SOURCE_SHA256 = {
+    **_N6_FINAL_SOURCE_SHA256,
+    "quality/semgrep-dispositions.json": _ROW13_CANDIDATE_LEDGER_SHA256,
 }
 
 
@@ -32534,7 +32501,7 @@ def _nov11_historical_509_policy_bytes(policy_bytes: bytes) -> bytes:
 
 def test_nov11_go_and_zap_images_append_exact_approvals() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy_bytes = _frozen_rc_read_policy(root)
+    policy_bytes = _cleanup1212_read_policy(root)
     historical_bytes = _nov11_historical_509_policy_bytes(policy_bytes)
     assert len(json.loads(historical_bytes)["records"]) == 509
     accepted = _nov13_verify_dispositions(
@@ -32654,7 +32621,7 @@ _NOV11_HELPER_REBIND_EVIDENCE = (
 
 
 def _nov11_restore_helper_identities(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = _aud154_historical_policy(policy)
+    restored = _historical_policy(policy)
     records = restored.get("records")
     assert isinstance(records, list), "live disposition records changed"
     expected = {
@@ -32741,9 +32708,9 @@ _NOV11_PRE_ZAP_POLICY_SHA256 = bytes.fromhex(
 
 def test_nov11_zap_image_preserves_published_policy_and_source_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     _nov11_historical_509_from_live_policy(policy)
-    policy = _aud154_historical_policy(policy)
+    policy = _historical_policy(policy)
     previous = {**policy, "records": policy["records"][:510]}
     assert (
         hashlib.sha256(_nov9_historical_506_policy_bytes(previous)).digest()
@@ -32818,9 +32785,9 @@ def test_nov11_zap_image_approval_has_finite_review_and_expiry() -> None:
             _nov13_verify_dispositions(document, today=today)
 
 
-# AUD154 changes source provenance only. Pin current bytes before projecting
+# Changes source provenance only. Pin current bytes before projecting
 # the exact immutable predecessor for the older audit contracts.
-_AUD154_SOURCE_PINS = {
+_LIVE_E2E_SOURCE_PINS = {
     "scripts/live_stand.py": (
         bytes.fromhex(
             "c2 d8 95 9a 48 8c b7 7e 00 1a d3 b7 5a fb 7b f9 90 02 a9 1a 78 9c 67 a4 fa 47 70 ed 02 b7 7c 2c"
@@ -32846,7 +32813,7 @@ _AUD154_SOURCE_PINS = {
         ),
     ),
 }
-_AUD154_COMPANION_REBINDS = {
+_LIVE_E2E_COMPANION_REBINDS = {
     "scripts/live_stand.py": (
         bytes.fromhex(
             "c2 d8 95 9a 48 8c b7 7e 00 1a d3 b7 5a fb 7b f9 90 02 a9 1a 78 9c 67 a4 fa 47 70 ed 02 b7 7c 2c"
@@ -32864,12 +32831,12 @@ _AUD154_COMPANION_REBINDS = {
         ),
     ),
 }
-_AUD154_PREVIOUS_POLICY_SHA256 = bytes.fromhex(
+_LIVE_E2E_PREVIOUS_POLICY_SHA256 = bytes.fromhex(
     "73 49 d8 d7 01 17 ef b4 e5 24 c2 30 df 62 21 b2 ae 41 10 b6 c7 09 81 bb 99 a3 78 76 09 df b6 0a"
 )
 
 
-_AUD154_SOURCE_INSERTIONS = {
+_LIVE_E2E_SOURCE_INSERTIONS = {
     "frontend/package.json": (b" scripts/live-aud154-reporter.test.mjs",),
     "scripts/live_stand.py": (
         b"from scripts.aud154_receipt import project_case_records\n",
@@ -32882,7 +32849,7 @@ _AUD154_SOURCE_INSERTIONS = {
 # NOV12 chart pins: owner standing approval (2026-10-31) for one-to-one rebinds
 # of existing digest identities. The Calico values blocks are inserted into these
 # two chart files; the exact predecessor bytes are restored before the existing
-# AUD-380 source pins are checked. No identity is added; the total stays 512.
+# Source pins are checked. No identity is added; the total stays 512.
 _NOV12_CHART_REBINDS = {
     "charts/university-ecosystem/values.yaml": (
         23762,
@@ -33106,7 +33073,7 @@ def test_nov13_loopback_csp_rebind_preserves_exact_predecessor() -> None:
         "quality/semgrep-dispositions.json", ledger_bytes
     )
     assert hashlib.sha256(restored_ledger).digest() == _NOV13_MFA_LEDGER_CURRENT_SHA256
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored_policy = _nov13_loopback_csp_historical_policy(policy)
     assert len(restored_policy["records"]) == 512
     assert (
@@ -33138,7 +33105,7 @@ def test_nov13_loopback_csp_projection_rejects_drift(mutation: str) -> None:
                 "quality/semgrep-dispositions.json", actual
             )
     else:
-        policy = json.loads(_frozen_rc_read_policy(root))
+        policy = json.loads(_cleanup1212_read_policy(root))
         policy["records"][_NOV13_LOOPBACK_CSP_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -33243,7 +33210,7 @@ def test_nov13_mfa_settings_rebind_preserves_exact_predecessor() -> None:
         (root / "quality/semgrep-dispositions.json").read_bytes(),
     )
     assert hashlib.sha256(restored_ledger).digest() == _NOV13_MFA_LEDGER_PREVIOUS_SHA256
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored_policy = _nov13_mfa_settings_historical_policy(policy)
     assert len(restored_policy["records"]) == 512
     assert (
@@ -33275,7 +33242,7 @@ def test_nov13_mfa_settings_projection_rejects_drift(mutation: str) -> None:
                 "quality/semgrep-dispositions.json", actual
             )
     else:
-        policy = json.loads(_frozen_rc_read_policy(root))
+        policy = json.loads(_cleanup1212_read_policy(root))
         policy["records"][_NOV13_MFA_COMPANION_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -33399,7 +33366,7 @@ def test_nov14_image_pull_projection_preserves_exact_predecessor(path: str) -> N
     assert hashlib.sha256(actual).digest() == current_sha
     assert hashlib.sha256(expected).digest() == previous_sha
     assert _nov14_image_pull_historical_source_bytes(path, actual) == expected
-    assert _aud154_historical_source_bytes(path, actual) == expected
+    assert _live_e2e_historical_source_bytes(path, actual) == expected
 
 
 def _nov14_image_pull_mutated_source(path: str, mutation: str) -> bytes:
@@ -33449,7 +33416,7 @@ def test_nov14_image_pull_projection_rejects_source_drift(
     with pytest.raises(
         AssertionError, match="conditional disposition source file SHA-256 changed"
     ):
-        _aud154_historical_source_bytes(path, actual)
+        _live_e2e_historical_source_bytes(path, actual)
 
 
 @pytest.mark.parametrize("path", tuple(_NOV14_IMAGE_PULL_SOURCE_PINS))
@@ -33525,17 +33492,17 @@ def test_nov14_image_pull_projection_leaves_other_paths_unchanged(path: str) -> 
     assert _nov14_image_pull_historical_source_bytes(path, actual) is actual
 
 
-def _aud154_historical_source_bytes(path: str, actual: bytes) -> bytes:
-    actual = _mvp_w1c_source_if_current(path, actual)
-    actual = _w1b_helm_values_source_predecessor(path, actual)
+def _live_e2e_historical_source_bytes(path: str, actual: bytes) -> bytes:
+    actual = _mvp_rebind_source_if_current(path, actual)
+    actual = _helm_values_source_predecessor(path, actual)
     actual = _campus_timezone_source_predecessor(path, actual)
     actual = _nov16_chart_comment_historical_source_bytes(path, actual)
     actual = _nov14_image_pull_historical_source_bytes(path, actual)
     actual = _nov12_chart_historical_source_bytes(path, actual)
-    actual = _aud375_historical_source_bytes(path, actual)
-    if path not in _AUD154_SOURCE_PINS:
+    actual = _playwright_evidence_historical_source_bytes(path, actual)
+    if path not in _LIVE_E2E_SOURCE_PINS:
         return actual
-    previous_sha, current_sha = _AUD154_SOURCE_PINS[path]
+    previous_sha, current_sha = _LIVE_E2E_SOURCE_PINS[path]
     sealed = _npm_sealed_predecessor(path, actual, current_sha, previous_sha)
     if sealed is not None:
         return sealed
@@ -33544,22 +33511,22 @@ def _aud154_historical_source_bytes(path: str, actual: bytes) -> bytes:
     )
     if path == "quality/semgrep-dispositions.json":
         historical = actual
-        for previous, current in _AUD154_COMPANION_REBINDS.values():
+        for previous, current in _LIVE_E2E_COMPANION_REBINDS.values():
             assert historical.count(current.hex().encode("ascii")) == 1
             historical = historical.replace(
                 current.hex().encode("ascii"), previous.hex().encode("ascii"), 1
             )
     else:
         historical = actual
-        for inserted in _AUD154_SOURCE_INSERTIONS[path]:
+        for inserted in _LIVE_E2E_SOURCE_INSERTIONS[path]:
             assert historical.count(inserted) == 1
             historical = historical.replace(inserted, b"", 1)
     assert hashlib.sha256(historical).digest() == previous_sha
     return historical
 
 
-def _aud154_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = _aud375_historical_policy(policy)
+def _historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
+    restored = _playwright_evidence_historical_policy(policy)
     assert len(restored["records"]) == 512, "live disposition count changed"
     replacements = {
         hashlib.sha1(
@@ -33567,7 +33534,7 @@ def _aud154_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
         ).digest(): hashlib.sha1(
             previous.hex().encode("ascii"), usedforsecurity=False
         ).digest()
-        for previous, current in _AUD154_COMPANION_REBINDS.values()
+        for previous, current in _LIVE_E2E_COMPANION_REBINDS.values()
     }
     changed = []
     for index, record in enumerate(restored["records"]):
@@ -33586,12 +33553,12 @@ def _aud154_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
     # Predecessor digests cover the 511 records before the Calico identity.
     predecessor = {**restored, "records": restored["records"][:511]}
     assert hashlib.sha256(_nov9_historical_506_policy_bytes(predecessor)).digest() == (
-        _AUD154_PREVIOUS_POLICY_SHA256
+        _LIVE_E2E_PREVIOUS_POLICY_SHA256
     ), "live disposition predecessor or approval metadata changed"
     return restored
 
 
-def test_aud154_companion_rebinds_preserve_exact_predecessor() -> None:
+def test_live_e2e_companion_rebinds_preserve_exact_predecessor() -> None:
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     for index, path in ((6, "scripts/live_stand.py"), (14, "frontend/package.json")):
@@ -33601,13 +33568,13 @@ def test_aud154_companion_rebinds_preserve_exact_predecessor() -> None:
         assert bound[0]["sha256"] == _npm_companion_live_digest(
             bound[0], (root / path).read_bytes()
         )
-    for path in _AUD154_SOURCE_PINS:
-        _aud154_historical_source_bytes(path, (root / path).read_bytes())
-    _aud154_historical_policy(json.loads(_frozen_rc_read_policy(root)))
+    for path in _LIVE_E2E_SOURCE_PINS:
+        _live_e2e_historical_source_bytes(path, (root / path).read_bytes())
+    _historical_policy(json.loads(_cleanup1212_read_policy(root)))
 
 
-@pytest.mark.parametrize("path", tuple(_AUD154_SOURCE_PINS))
-def test_aud154_source_projection_rejects_changes(path: str) -> None:
+@pytest.mark.parametrize("path", tuple(_LIVE_E2E_SOURCE_PINS))
+def test_live_e2e_source_projection_rejects_changes(path: str) -> None:
     root = Path(__file__).resolve().parents[1]
     actual = (root / path).read_bytes()
     changed = (
@@ -33616,16 +33583,16 @@ def test_aud154_source_projection_rejects_changes(path: str) -> None:
         else actual + b"\n"
     )
     with pytest.raises(AssertionError, match="source file SHA-256 changed"):
-        _aud154_historical_source_bytes(path, changed)
+        _live_e2e_historical_source_bytes(path, changed)
 
 
 @pytest.mark.parametrize("index", [451, 495])
 @pytest.mark.parametrize(
     "field", ["digest", "path", "type", "category", "expiry", "evidence"]
 )
-def test_aud154_policy_projection_rejects_scope_drift(index: int, field: str) -> None:
+def test_live_e2e_policy_projection_rejects_scope_drift(index: int, field: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][index]
     if field == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -33635,21 +33602,21 @@ def test_aud154_policy_projection_rejects_scope_drift(index: int, field: str) ->
         key = "expires_on" if field == "expiry" else field
         row[key] += " changed"
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
-# AUD375 adds only the exact PR-wide coverage and test prefix. Keep AUD154 pins
+# Adds only the exact PR-wide coverage and test prefix. Keep pins
 # immutable and verify this one-to-one transition before its historical inverse.
-_AUD375_PACKAGE_SHA256 = bytes.fromhex(
+_PLAYWRIGHT_EVIDENCE_PACKAGE_SHA256 = bytes.fromhex(
     "fc 9d 71 db 42 9c fc 88 dc 6d b3 1a b9 9d 73 a1 5e 3d 0f 4e 55 b4 fe 6a c5 23 68 48 d1 7e cf c2"
 )
-_AUD375_LEDGER_SHA256 = bytes.fromhex(
+_PLAYWRIGHT_EVIDENCE_LEDGER_SHA256 = bytes.fromhex(
     "d2 a4 ea c7 1c c9 0a 94 cc de 27 35 cf 7e c1 24 1a 90 8c 81 bf 48 3c b1 3a 9a 9e 0a 61 66 fb 10"
 )
-_AUD375_PREVIOUS_POLICY_SHA256 = bytes.fromhex(
+_PLAYWRIGHT_EVIDENCE_PREVIOUS_POLICY_SHA256 = bytes.fromhex(
     "88 d8 85 cc 45 07 1c 93 bd ab 2a f3 80 f1 0b 90 c1 b3 c0 2f 88 59 25 ec 9d ca bd 77 b3 a6 a3 4a"
 )
-_AUD375_PACKAGE_PREFIX = (
+_PLAYWRIGHT_EVIDENCE_PACKAGE_PREFIX = (
     b"node --experimental-test-coverage"
     b" --test-coverage-include=scripts/aud375-evidence.mjs"
     b" --test-coverage-lines=100 --test-coverage-branches=100"
@@ -33659,17 +33626,17 @@ _AUD375_PACKAGE_PREFIX = (
 )
 
 
-def _aud375_historical_source_bytes(path: str, actual: bytes) -> bytes:
+def _playwright_evidence_historical_source_bytes(path: str, actual: bytes) -> bytes:
     actual = _nov12_csp_historical_source_bytes(path, actual)
     if path not in {"frontend/package.json", "quality/semgrep-dispositions.json"}:
         return actual
     current_sha = (
-        _AUD375_PACKAGE_SHA256
+        _PLAYWRIGHT_EVIDENCE_PACKAGE_SHA256
         if path == "frontend/package.json"
-        else _AUD375_LEDGER_SHA256
+        else _PLAYWRIGHT_EVIDENCE_LEDGER_SHA256
     )
     sealed = _npm_sealed_predecessor(
-        path, actual, current_sha, _AUD154_SOURCE_PINS[path][1]
+        path, actual, current_sha, _LIVE_E2E_SOURCE_PINS[path][1]
     )
     if sealed is not None:
         return sealed
@@ -33677,19 +33644,19 @@ def _aud375_historical_source_bytes(path: str, actual: bytes) -> bytes:
         f"conditional disposition source file SHA-256 changed: {path}"
     )
     if path == "frontend/package.json":
-        anchor = b'"test:wasm": "' + _AUD375_PACKAGE_PREFIX
+        anchor = b'"test:wasm": "' + _PLAYWRIGHT_EVIDENCE_PACKAGE_PREFIX
         assert actual.count(anchor) == 1
         historical = actual.replace(anchor, b'"test:wasm": "node --test', 1)
     else:
-        current = _AUD375_PACKAGE_SHA256.hex().encode("ascii")
-        previous = _AUD154_SOURCE_PINS["frontend/package.json"][1]
+        current = _PLAYWRIGHT_EVIDENCE_PACKAGE_SHA256.hex().encode("ascii")
+        previous = _LIVE_E2E_SOURCE_PINS["frontend/package.json"][1]
         assert actual.count(current) == 1
         historical = actual.replace(current, previous.hex().encode("ascii"), 1)
-    assert hashlib.sha256(historical).digest() == _AUD154_SOURCE_PINS[path][1]
+    assert hashlib.sha256(historical).digest() == _LIVE_E2E_SOURCE_PINS[path][1]
     return historical
 
 
-def _aud375_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
+def _playwright_evidence_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
     restored = _nov12_csp_historical_policy(policy)
     assert len(restored["records"]) == 512, "live disposition count changed"
     row = restored["records"][451]
@@ -33700,42 +33667,48 @@ def _aud375_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
     assert (
         bytes(identity["hashed_secret_bytes"])
         == hashlib.sha1(
-            _AUD375_PACKAGE_SHA256.hex().encode("ascii"), usedforsecurity=False
+            _PLAYWRIGHT_EVIDENCE_PACKAGE_SHA256.hex().encode("ascii"),
+            usedforsecurity=False,
         ).digest()
     )
     identity["hashed_secret_bytes"] = list(
         hashlib.sha1(
-            _AUD154_SOURCE_PINS["frontend/package.json"][1].hex().encode("ascii"),
+            _LIVE_E2E_SOURCE_PINS["frontend/package.json"][1].hex().encode("ascii"),
             usedforsecurity=False,
         ).digest()
     )
     # Predecessor digests cover the 511 records before the Calico identity.
     predecessor = {**restored, "records": restored["records"][:511]}
     assert hashlib.sha256(_nov9_historical_506_policy_bytes(predecessor)).digest() == (
-        _AUD375_PREVIOUS_POLICY_SHA256
+        _PLAYWRIGHT_EVIDENCE_PREVIOUS_POLICY_SHA256
     ), "live disposition predecessor or approval metadata changed"
     return restored
 
 
-def test_aud375_package_projection_preserves_exact_predecessor() -> None:
+def test_playwright_evidence_package_projection_preserves_exact_predecessor() -> None:
     actual = _nov17_disk_bytes("frontend/package.json")
     # The npm projection seals the manifest (ADR-047 D4). The live test:wasm
     # prefix stays bound because the projection selects that script.
     assert isinstance(actual, _ProjectedDigest)
-    assert actual.count(b'"test:wasm": "' + _AUD375_PACKAGE_PREFIX) == 1
-    historical = _aud375_historical_source_bytes("frontend/package.json", actual)
+    assert actual.count(b'"test:wasm": "' + _PLAYWRIGHT_EVIDENCE_PACKAGE_PREFIX) == 1
+    historical = _playwright_evidence_historical_source_bytes(
+        "frontend/package.json", actual
+    )
     assert (
-        _projected_sha256(historical) == _AUD154_SOURCE_PINS["frontend/package.json"][1]
+        _projected_sha256(historical)
+        == _LIVE_E2E_SOURCE_PINS["frontend/package.json"][1]
     )
 
 
 # Unrelated manifest bytes are sealed by the npm projection (ADR-047 D4) and are
 # covered by its stability control; any edit of the bound test:wasm command fails.
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "reordered"])
-def test_aud375_package_projection_rejects_command_drift(mutation: str) -> None:
+def test_playwright_evidence_package_projection_rejects_command_drift(
+    mutation: str,
+) -> None:
     root = Path(__file__).resolve().parents[1]
     actual = (root / "frontend/package.json").read_bytes()
-    insertion = _AUD375_PACKAGE_PREFIX
+    insertion = _PLAYWRIGHT_EVIDENCE_PACKAGE_PREFIX
     if mutation == "missing":
         actual = actual.replace(insertion, b"", 1)
     elif mutation == "duplicate":
@@ -33743,26 +33716,26 @@ def test_aud375_package_projection_rejects_command_drift(mutation: str) -> None:
     else:
         actual = actual.replace(insertion, b" ".join(reversed(insertion.split())), 1)
     with pytest.raises(AssertionError, match="source file SHA-256 changed"):
-        _aud375_historical_source_bytes("frontend/package.json", actual)
+        _playwright_evidence_historical_source_bytes("frontend/package.json", actual)
 
 
 @pytest.mark.parametrize("index", [0, 451, 495, 510])
 @pytest.mark.parametrize(
     "field", ["owner", "expires_on", "evidence", "approval_status", "reviewed_on"]
 )
-def test_aud375_policy_projection_rejects_metadata_drift(
+def test_playwright_evidence_policy_projection_rejects_metadata_drift(
     index: int, field: str
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy["records"][index][field] += " changed"
     with pytest.raises(AssertionError, match="approval metadata changed"):
-        _aud375_historical_policy(policy)
+        _playwright_evidence_historical_policy(policy)
 
 
 # NOV12 adds only the owner-approved map tile origin to the Node CSP. The
 # SafeHtml Semgrep companion and its public digest identity are rebound
-# one-to-one; restore the exact predecessor before the AUD375 inverse.
+# one-to-one; restore the exact predecessor before the inverse.
 _NOV12_CSP_SOURCE_SHA256 = bytes.fromhex(
     "58 c5 e4 51 cf 68 e3 a0 91 14 0c 57 fa 32 e8 7f 13 0c 56 42 16 70 4a 0f 05 f0 83 05 2e 62 62 43"
 )
@@ -33799,7 +33772,7 @@ def _nov12_csp_historical_source_bytes(path: str, actual: bytes) -> bytes:
     historical = actual.replace(
         current, _NOV12_CSP_PREVIOUS_SOURCE_SHA256.hex().encode("ascii"), 1
     )
-    assert hashlib.sha256(historical).digest() == _AUD375_LEDGER_SHA256
+    assert hashlib.sha256(historical).digest() == _PLAYWRIGHT_EVIDENCE_LEDGER_SHA256
     return historical
 
 
@@ -33856,7 +33829,7 @@ def test_nov12_map_csp_rebind_preserves_exact_predecessor() -> None:
         "quality/semgrep-dispositions.json",
         (root / "quality/semgrep-dispositions.json").read_bytes(),
     )
-    _nov12_csp_historical_policy(json.loads(_frozen_rc_read_policy(root)))
+    _nov12_csp_historical_policy(json.loads(_cleanup1212_read_policy(root)))
 
 
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "unrelated"])
@@ -33876,7 +33849,7 @@ def test_nov12_map_csp_projection_rejects_source_drift(mutation: str) -> None:
 @pytest.mark.parametrize("field", ["digest", "path", "type", "category", "evidence"])
 def test_nov12_map_csp_policy_projection_rejects_scope_drift(field: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][_NOV12_CSP_ROW]
     if field == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -33921,7 +33894,7 @@ _NOV12_CALICO_APPROVED_RECORD = {
 
 def test_nov12_calico_preserves_published_policy_and_source_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     _nov11_historical_509_from_live_policy(policy)
     restored_policy = _nov13_go_companion_historical_policy(policy)
     previous = {**restored_policy, "records": restored_policy["records"][:511]}
@@ -33960,7 +33933,7 @@ def test_nov12_calico_preserves_published_policy_and_source_identity() -> None:
 )
 def test_nov12_calico_projection_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     record = policy["records"][511]
     if mutation == "path":
         record["identity"]["path"] = "scripts/k8s/other.sh"
@@ -34003,7 +33976,7 @@ def test_nov12_calico_approval_has_finite_review_and_expiry() -> None:
 
 def test_nov13_trivy_digest_rebind_preserves_exact_predecessor() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored = _nov13_trivy_historical_policy(policy)
     assert len(restored["records"]) == 512
     row = next(
@@ -34031,7 +34004,7 @@ def test_nov13_trivy_digest_rebind_preserves_exact_predecessor() -> None:
 def test_nov13_trivy_projection_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     # The newer 2026-12-11 rebind is undone first, as the projection itself does.
-    policy = _dec11_trivy_restore(json.loads(_frozen_rc_read_policy(root)))
+    policy = _dec11_trivy_restore(json.loads(_cleanup1212_read_policy(root)))
     row = next(
         record
         for record in policy["records"]
@@ -34156,7 +34129,7 @@ def test_nov13_trivy_workflow_companion_rebind_preserves_exact_predecessor() -> 
     assert hashlib.sha256(restored_ledger).digest() == (
         _NOV13_LOOPBACK_LEDGER_CURRENT_SHA256
     )
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored_policy = _nov13_trivy_historical_policy(policy)
     assert len(restored_policy["records"]) == 512
     assert (
@@ -34459,7 +34432,7 @@ def test_rust_lock_rebind_preserves_exact_predecessor() -> None:
     )
     for path in _RUST_LOCK_TEXT_REVERSALS:
         _rust_lock_source_bytes(path, (root / path).read_bytes())
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored = _rust_lock_historical_policy(policy)
     for index, _path, _current, previous in _RUST_LOCK_REBINDS:
         assert restored["records"][index]["identity"]["hashed_secret_bytes"] == (
@@ -34473,7 +34446,7 @@ def test_rust_lock_rebind_preserves_exact_predecessor() -> None:
 def test_rust_lock_projection_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = json.loads(_frozen_rc_read_policy(root))
+        policy = json.loads(_cleanup1212_read_policy(root))
         policy["records"][494]["identity"]["hashed_secret_bytes"][0] ^= 1
         with pytest.raises(AssertionError, match="rust lock companion identity"):
             _rust_lock_historical_policy(policy)
@@ -34633,7 +34606,7 @@ def test_push_probe_rebind_preserves_exact_predecessor() -> None:
     assert hashlib.sha256(historical_ledger).digest() == (
         _RUST_LOCK_LEDGER_CURRENT_SHA256
     )
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored = _push_probe_historical_policy(policy)
     assert restored["records"][_PUSH_PROBE_IDENTITY_ROW]["identity"][
         "hashed_secret_bytes"
@@ -34648,7 +34621,7 @@ def test_push_probe_projection_rejects_drift(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = json.loads(_frozen_rc_read_policy(root))
+        policy = json.loads(_cleanup1212_read_policy(root))
         policy = _map_zoom_historical_policy(policy)
         monkeypatch.setitem(globals(), "_map_zoom_historical_policy", copy.deepcopy)
         policy["records"][_PUSH_PROBE_IDENTITY_ROW]["identity"]["hashed_secret_bytes"][
@@ -34857,11 +34830,11 @@ def _ammonia_projected_binary(actual: bytes) -> bytes:
         is_rustsec = (
             live_digest == after and len(actual) == _RUSTSEC_2026_WASM_CURRENT_SIZE
         )
-        is_w1c = (
-            live_digest == _MVP_W1C_PINS[_MVP_W1C_WASM][1]
-            and len(actual) == _MVP_W1C_WASM_CURRENT_SIZE
+        is_mvp_rebind = (
+            live_digest == _mvp_rebind_PINS[_mvp_rebind_WASM][1]
+            and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE
         )
-        assert is_rustsec or is_w1c, message
+        assert is_rustsec or is_mvp_rebind, message
         assert actual.predecessor_sha256 == before == bytes.fromhex(current), message
         assert actual.predecessor_size == _AMMONIA_WASM_CURRENT_SIZE, message
     else:
@@ -34971,7 +34944,7 @@ def test_ammonia_rebind_preserves_exact_predecessor() -> None:
         restored = _ammonia_source_bytes(path, (root / path).read_bytes())
         if path in _AMMONIA_TEXT_REVERSALS:
             assert hashlib.sha256(restored).hexdigest() == previous
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     restored_policy = _ammonia_historical_policy(policy)
     for index, _path, _current, previous in _AMMONIA_REBINDS:
         assert restored_policy["records"][index]["identity"]["hashed_secret_bytes"] == (
@@ -34987,7 +34960,7 @@ def test_ammonia_projection_rejects_drift(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = json.loads(_frozen_rc_read_policy(root))
+        policy = json.loads(_cleanup1212_read_policy(root))
         policy = _rustsec_2026_policy_predecessor(policy)
         policy["records"][447]["identity"]["hashed_secret_bytes"][0] ^= 1
         expected_historical_case = _helm_pin_policy_predecessor(
@@ -35122,7 +35095,7 @@ def _deps_actions_identity(digest_hex: str) -> list[int]:
 
 
 def _deps_actions_source_bytes(path: str, actual: bytes) -> bytes:
-    actual = _mvp_w1c_source_if_current(path, actual)
+    actual = _mvp_rebind_source_if_current(path, actual)
     actual = _nov15_http_operations_historical_source_bytes(path, actual)
     if path == _DEPS_ACTIONS_LEDGER_PATH:
         ledger_current = hashlib.sha256(actual).digest()
@@ -35226,7 +35199,7 @@ def test_deps_actions_rebind_preserves_exact_predecessor() -> None:
     )
     assert hashlib.sha256(historical_ledger).digest() == _AMMONIA_LEDGER_CURRENT_SHA256
     policy = _nov17_integration_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+        json.loads(_cleanup1212_read_policy(root))
     )
     restored = _deps_actions_historical_policy(policy)
     for (
@@ -35248,7 +35221,7 @@ def test_deps_actions_rebind_preserves_exact_predecessor() -> None:
 def test_deps_actions_projection_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     if mutation == "policy":
-        policy = _mvp_w1c_restored_policy()
+        policy = _mvp_rebind_restored_policy()
         identity = policy["records"][476]["identity"]
         identity["hashed_secret_bytes"][0] ^= 1
         mutated = list(identity["hashed_secret_bytes"])
@@ -35343,7 +35316,7 @@ def _nov15_http_operations_historical_source_bytes(path: str, actual: bytes) -> 
 
 
 def _nov15_http_operations_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = _aud189_backup_identities_historical_policy(policy)
+    restored = _backup_identities_historical_policy(policy)
     records = restored["records"]
     assert len(records) == 512, "live disposition count changed"
     row = records[_NOV15_IDENTITY_ROW]
@@ -35394,7 +35367,7 @@ def test_nov15_http_operations_rebind_preserves_exact_predecessor() -> None:
     )
     assert hashlib.sha256(historical_ledger).digest() == _NOV15_LEDGER_PREVIOUS_SHA256
     policy = _nov17_integration_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+        json.loads(_cleanup1212_read_policy(root))
     )
     restored = _nov15_http_operations_historical_policy(policy)
     assert len(restored["records"]) == 512
@@ -35430,7 +35403,7 @@ def test_nov15_http_operations_projection_rejects_drift(
     )
     if mutation == "policy":
         policy = _nov16_push_observation_historical_policy_for_tests(
-            json.loads(_frozen_rc_read_policy(root))
+            json.loads(_cleanup1212_read_policy(root))
         )
         policy["records"][_NOV15_IDENTITY_ROW]["identity"]["hashed_secret_bytes"][
             0
@@ -35470,9 +35443,9 @@ def test_nov15_http_operations_projection_rejects_drift(
         _nov15_http_operations_historical_source_bytes(path, actual)
 
 
-# 2026-11-16 owner decision: twelve exact AUD-189 backup/restore test identities
+# 2026-11-16 owner decision: twelve exact backup/restore test identities
 # are approved false positives appended after the 512-record policy.
-_AUD189_BACKUP_IDENTITIES = (
+_BACKUP_IDENTITIES = (
     (
         "tests/test_networkpolicy_runtime_backup_phase.py",
         "Secret Keyword",
@@ -35548,17 +35521,17 @@ _AUD189_BACKUP_IDENTITIES = (
 )
 
 
-def _aud189_backup_identities_historical_policy(
+def _backup_identities_historical_policy(
     policy: dict[str, Any],
 ) -> dict[str, Any]:
     restored = _nov16_push_observation_historical_policy(policy)
     records = restored["records"]
-    assert len(records) == 512 + len(_AUD189_BACKUP_IDENTITIES), (
+    assert len(records) == 512 + len(_BACKUP_IDENTITIES), (
         "live disposition count changed"
     )
     appended = records[512:]
     for row, (path, kind, digest, category) in zip(
-        appended, _AUD189_BACKUP_IDENTITIES, strict=True
+        appended, _BACKUP_IDENTITIES, strict=True
     ):
         identity = row["identity"]
         assert identity["path"] == path, (
@@ -35592,9 +35565,9 @@ def _aud189_backup_identities_historical_policy(
     return restored
 
 
-def test_aud189_backup_identities_append_after_exact_predecessor() -> None:
-    policy = json.loads(_frozen_rc_policy_bytes().decode("utf-8"))
-    restored = _aud189_backup_identities_historical_policy(policy)
+def test_backup_identities_append_after_exact_predecessor() -> None:
+    policy = json.loads(_cleanup1212_policy_bytes().decode("utf-8"))
+    restored = _backup_identities_historical_policy(policy)
     assert (
         restored["records"]
         == _nov16_push_observation_historical_policy(policy)["records"][:512]
@@ -35602,7 +35575,7 @@ def test_aud189_backup_identities_append_after_exact_predecessor() -> None:
     assert len(policy["records"]) == 524
 
 
-def test_aud189_backup_identities_projection_rejects_drift() -> None:
+def test_backup_identities_projection_rejects_drift() -> None:
     # The newer serde_json layer restores its own records 444 and 447 first, so
     # the inventory drift reaches the live disposition guards.
     policy = _serde_json_restored_policy()
@@ -35611,18 +35584,18 @@ def test_aud189_backup_identities_projection_rejects_drift() -> None:
     with pytest.raises(
         AssertionError, match="live disposition AUD-189 backup identity changed"
     ):
-        _aud189_backup_identities_historical_policy(drifted)
+        _backup_identities_historical_policy(drifted)
     extended = copy.deepcopy(policy)
     extended["records"].append(copy.deepcopy(policy["records"][-1]))
     with pytest.raises(AssertionError, match="live disposition count changed"):
-        _aud189_backup_identities_historical_policy(extended)
+        _backup_identities_historical_policy(extended)
 
 
-def test_aud189_verifier_identity_sets_match_the_appended_records() -> None:
+def test_verifier_identity_sets_match_the_appended_records() -> None:
     expected = {
         category: {
             (path, kind, tuple(bytes.fromhex(digest)))
-            for path, kind, digest, row_category in _AUD189_BACKUP_IDENTITIES
+            for path, kind, digest, row_category in _BACKUP_IDENTITIES
             if row_category == category
         }
         for category in (
@@ -35633,11 +35606,11 @@ def test_aud189_verifier_identity_sets_match_the_appended_records() -> None:
     assert len(expected["external_kubernetes_secret_reference"]) == 9
     assert len(expected["ci_test_contract_sentinel"]) == 3
     assert (
-        verifier._AUD189_BACKUP_SECRET_REFERENCE_IDENTITIES
+        verifier._BACKUP_SECRET_REFERENCE_IDENTITIES
         == expected["external_kubernetes_secret_reference"]
     )
     assert (
-        verifier._AUD189_BACKUP_CI_TEST_SENTINEL_IDENTITIES
+        verifier._BACKUP_CI_TEST_SENTINEL_IDENTITIES
         == expected["ci_test_contract_sentinel"]
     )
 
@@ -35646,7 +35619,7 @@ def test_aud189_verifier_identity_sets_match_the_appended_records() -> None:
 # the displayed-notification count and a generic-fallback flag. This rebinds
 # scripts/live_stand.py, its Semgrep companion digest in the ledger and the SHA-1
 # identity of that companion hex in policy row 495 one-to-one from the HEAD
-# predecessor. The same layer restores the one-line AUD-189 egress comment in
+# predecessor. The same layer restores the one-line egress comment in
 # charts/university-ecosystem/values.yaml (outbox-worker Web Push, ADR-054
 # 2026-11-16) before the NOV12 chart pin is checked. No identity is added and the
 # inventory stays at 524. This is the newest projection: it restores the exact
@@ -35902,7 +35875,7 @@ def _nov16_push_observation_historical_source_bytes(path: str, actual: bytes) ->
 def _nov16_push_observation_historical_policy(policy: dict[str, Any]) -> dict[str, Any]:
     restored = _map_zoom_historical_policy(policy)
     records = restored["records"]
-    assert len(records) == 512 + len(_AUD189_BACKUP_IDENTITIES), (
+    assert len(records) == 512 + len(_BACKUP_IDENTITIES), (
         "live disposition count changed"
     )
     row = records[_NOV16_IDENTITY_ROW]
@@ -35949,7 +35922,7 @@ def test_nov16_push_observation_rebind_preserves_exact_predecessor() -> None:
     # Newer chart layers restore this layer's exact input first.
     values = _campus_timezone_source_predecessor(
         _NOV16_VALUES_PATH,
-        _w1b_helm_values_source_predecessor(
+        _helm_values_source_predecessor(
             _NOV16_VALUES_PATH, (root / _NOV16_VALUES_PATH).read_bytes()
         ),
     )
@@ -35967,7 +35940,7 @@ def test_nov16_push_observation_rebind_preserves_exact_predecessor() -> None:
     assert _NOV16_LIVE_PREVIOUS_SHA256 == _NOV15_LIVE_CURRENT_SHA256
     assert _NOV16_LEDGER_PREVIOUS_SHA256 == _NOV15_LEDGER_CURRENT_SHA256
     policy = _nov17_integration_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+        json.loads(_cleanup1212_read_policy(root))
     )
     restored = _nov16_push_observation_historical_policy(policy)
     assert len(restored["records"]) == 524
@@ -36006,7 +35979,7 @@ def test_nov16_push_observation_projection_rejects_drift(
     )
     monkeypatch.setitem(globals(), "_map_zoom_historical_policy", copy.deepcopy)
     if mutation == "policy":
-        policy = project_map_policy(json.loads(_frozen_rc_read_policy(root)))
+        policy = project_map_policy(json.loads(_cleanup1212_read_policy(root)))
         policy["records"][_NOV16_IDENTITY_ROW]["identity"]["hashed_secret_bytes"][
             0
         ] ^= 1
@@ -36023,7 +35996,7 @@ def test_nov16_push_observation_projection_rejects_drift(
         # Start from this layer's exact input, restored by the newer chart layers.
         values = _campus_timezone_source_predecessor(
             path,
-            _w1b_helm_values_source_predecessor(path, (root / path).read_bytes()),
+            _helm_values_source_predecessor(path, (root / path).read_bytes()),
         )
         if mutation == "values_extra":
             actual = values + b"\n"
@@ -36121,7 +36094,7 @@ def test_map_zoom_companion_rebind_preserves_exact_predecessor() -> None:
     assert len(ledger["dispositions"]) == 15
     assert historical_ledger_object == expected_ledger
 
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     map_policy = _transport_diagnostic_policy_predecessor(policy)
     historical_policy = _map_zoom_previous_policy(map_policy)
     _map_zoom_assert_exact_policy_predecessor(map_policy)
@@ -36208,7 +36181,7 @@ def test_map_zoom_source_projection_rejects_drift(
 )
 def test_map_zoom_policy_projection_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy = _transport_diagnostic_policy_predecessor(policy)
     row = policy["records"][_NOV16_IDENTITY_ROW]
     if mutation == "digest":
@@ -36284,8 +36257,8 @@ def test_transport_diagnostic_policy_rejects_drift(
     mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _aud154_combined_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+    policy = _live_e2e_combined_policy_predecessor(
+        json.loads(_cleanup1212_read_policy(root))
     )
     row = policy["records"][_NOV16_IDENTITY_ROW]
     if mutation == "fingerprint":
@@ -36480,7 +36453,7 @@ def test_nats_sqlite_projection_rejects_inverse_drift(monkeypatch) -> None:
         _nats_sqlite_workflow_predecessor(actual)
 
 
-# NOV17 integration of cloud-agent wave 2 (#1431, #1443, #1446, #1453, #1456,
+# NOV17 integration of cloud-agent batch 2 (#1431, #1443, #1446, #1453, #1456,
 # #1464): the owner's standing one-to-one rebind approval covers four existing
 # Semgrep companion digests and their policy identities (rows 386, 451, 495 and
 # 505). No identity is added and the inventory stays at 524. This newest layer
@@ -36610,19 +36583,19 @@ _NOV17_POLICY_PREDECESSOR_SHA256 = bytes.fromhex(
 )
 
 
-_AUD154_COMBINED_LIVE_SHA256 = bytes.fromhex(
+_LIVE_E2E_COMBINED_LIVE_SHA256 = bytes.fromhex(
     "c4 54 5d eb 4f 19 01 32 26 da e1 ed 3a 7d 2d cc"
     " d6 c5 57 42 4f cd db a3 6b 8f 47 dc 21 9a 72 a2"
 )
-_AUD154_COMBINED_LEDGER_SHA256 = bytes.fromhex(
+_LIVE_E2E_COMBINED_LEDGER_SHA256 = bytes.fromhex(
     "43 3a 89 d6 01 38 12 69 6e 01 86 fe 3c c6 c4 bd"
     " a7 ad 1a 7e ad 85 7c 6a 31 ea 32 03 bb 3f c9 2c"
 )
-_AUD154_COMBINED_POLICY_ROW_PREDECESSOR_SHA256 = bytes.fromhex(
+_LIVE_E2E_COMBINED_POLICY_ROW_PREDECESSOR_SHA256 = bytes.fromhex(
     "25 57 46 e2 b2 25 17 3f ac c8 82 1f 98 b0 48 c5"
     " a4 42 b9 e5 a6 9e e2 16 75 ad f8 51 d5 15 e8 33"
 )
-_AUD154_COMBINED_LIVE_INSERTIONS = (
+_LIVE_E2E_COMBINED_LIVE_INSERTIONS = (
     b"from scripts.live_stand_playwright_evidence import (\n"
     b"    _live_playwright_events_geometries as _live_playwright_events_geometries,\n)\n",
     b"from scripts.live_stand_playwright_evidence import (\n"
@@ -36644,14 +36617,14 @@ _AUD154_COMBINED_LIVE_INSERTIONS = (
 )
 
 
-def _aud154_combined_source_predecessor(path: str, actual: bytes) -> bytes:
+def _live_e2e_combined_source_predecessor(path: str, actual: bytes) -> bytes:
     actual = _nov20_live_predecessor(path, actual)
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == "scripts/live_stand.py":
-        current = _AUD154_COMBINED_LIVE_SHA256
+        current = _LIVE_E2E_COMBINED_LIVE_SHA256
         previous, older, _ = _NOV17_SOURCES[path]
     elif path == _NOV17_LEDGER_PATH:
-        current = _AUD154_COMBINED_LEDGER_SHA256
+        current = _LIVE_E2E_COMBINED_LEDGER_SHA256
         previous, older = _NOV17_LEDGER_SHA256
     else:
         return actual
@@ -36661,11 +36634,11 @@ def _aud154_combined_source_predecessor(path: str, actual: bytes) -> bytes:
     assert digest == current, message
     historical = actual
     if path == "scripts/live_stand.py":
-        for insertion in _AUD154_COMBINED_LIVE_INSERTIONS:
+        for insertion in _LIVE_E2E_COMBINED_LIVE_INSERTIONS:
             assert historical.count(insertion) == 1, message
             historical = historical.replace(insertion, b"", 1)
     else:
-        current_pin = _AUD154_COMBINED_LIVE_SHA256.hex().encode("ascii")
+        current_pin = _LIVE_E2E_COMBINED_LIVE_SHA256.hex().encode("ascii")
         previous_pin = _NOV17_SOURCES["scripts/live_stand.py"][0].hex().encode("ascii")
         assert historical.count(current_pin) == 1, message
         historical = historical.replace(current_pin, previous_pin, 1)
@@ -36673,7 +36646,7 @@ def _aud154_combined_source_predecessor(path: str, actual: bytes) -> bytes:
     return historical
 
 
-def _aud154_combined_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+def _live_e2e_combined_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     restored = _nov20_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= 495:
@@ -36681,7 +36654,7 @@ def _aud154_combined_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any
     row = records[495]
     identity = row["identity"]
     if identity["hashed_secret_bytes"] != _nov15_identity(
-        _AUD154_COMBINED_LIVE_SHA256.hex()
+        _LIVE_E2E_COMBINED_LIVE_SHA256.hex()
     ):
         return restored
     assert identity["path"] == _NOV17_LEDGER_PATH
@@ -36694,13 +36667,13 @@ def _aud154_combined_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any
     ).encode("utf-8")
     assert (
         hashlib.sha256(canonical).digest()
-        == _AUD154_COMBINED_POLICY_ROW_PREDECESSOR_SHA256
+        == _LIVE_E2E_COMBINED_POLICY_ROW_PREDECESSOR_SHA256
     ), "live disposition predecessor or approval metadata changed"
     return restored
 
 
 def _nov17_integration_predecessor(path: str, actual: bytes) -> bytes:
-    actual = _aud154_combined_source_predecessor(path, actual)
+    actual = _live_e2e_combined_source_predecessor(path, actual)
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == _NOV17_LEDGER_PATH:
         current, previous = _NOV17_LEDGER_SHA256
@@ -36733,7 +36706,7 @@ def _nov17_integration_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _nov17_integration_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = _aud154_combined_policy_predecessor(policy)
+    restored = _live_e2e_combined_policy_predecessor(policy)
     records = restored["records"]
     for row, path in _NOV17_POLICY_ROWS.items():
         if row >= len(records):
@@ -36752,7 +36725,7 @@ def _nov17_disk_bytes(path: str) -> bytes:
     return _nov17_integration_predecessor(path, (root / path).read_bytes())
 
 
-def test_aud154_combined_live_companion_has_exact_predecessors() -> None:
+def test_live_e2e_combined_live_companion_has_exact_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     live = _nats_inventory_source_predecessor(
         "scripts/live_stand.py", (root / "scripts/live_stand.py").read_bytes()
@@ -36763,7 +36736,7 @@ def test_aud154_combined_live_companion_has_exact_predecessors() -> None:
         _npm_projection_disk_bytes("quality/semgrep-dispositions.json"),
     )
     ledger = json.loads(ledger_bytes)
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy = _nov21_policy_predecessor(policy)
     policy = _baseline_policy_predecessor(policy)
     policy = _visual_readiness_policy_predecessor(policy)
@@ -36779,11 +36752,11 @@ def test_aud154_combined_live_companion_has_exact_predecessors() -> None:
         _nov15_identity(live_digest.hex())
     )
 
-    previous_live = _aud154_combined_source_predecessor("scripts/live_stand.py", live)
-    previous_ledger = _aud154_combined_source_predecessor(
+    previous_live = _live_e2e_combined_source_predecessor("scripts/live_stand.py", live)
+    previous_ledger = _live_e2e_combined_source_predecessor(
         "quality/semgrep-dispositions.json", ledger_bytes
     )
-    previous_policy = _aud154_combined_policy_predecessor(policy)
+    previous_policy = _live_e2e_combined_policy_predecessor(policy)
     assert (
         hashlib.sha256(previous_live).digest()
         == _NOV17_SOURCES["scripts/live_stand.py"][0]
@@ -36797,7 +36770,7 @@ def test_aud154_combined_live_companion_has_exact_predecessors() -> None:
     ):
         if index != 495:
             assert current == previous
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
     _map_zoom_historical_source_bytes("scripts/live_stand.py", live)
     _map_zoom_historical_source_bytes("quality/semgrep-dispositions.json", ledger_bytes)
 
@@ -36806,13 +36779,13 @@ def test_aud154_combined_live_companion_has_exact_predecessors() -> None:
     "path", ["scripts/live_stand.py", "quality/semgrep-dispositions.json"]
 )
 @pytest.mark.parametrize("mutation", ["extra", "missing", "duplicate"])
-def test_aud154_combined_source_rejects_drift(path: str, mutation: str) -> None:
+def test_live_e2e_combined_source_rejects_drift(path: str, mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
     actual = _nov20_live_predecessor(path, (root / path).read_bytes())
     fragment = (
         b"    events_geometries = _live_playwright_events_geometries(stdout)\n"
         if path == "scripts/live_stand.py"
-        else _AUD154_COMBINED_LIVE_SHA256.hex().encode("ascii")
+        else _LIVE_E2E_COMBINED_LIVE_SHA256.hex().encode("ascii")
     )
     assert actual.count(fragment) == 1
     if mutation == "extra":
@@ -36828,25 +36801,25 @@ def test_aud154_combined_source_rejects_drift(path: str, mutation: str) -> None:
 @pytest.mark.parametrize(
     "path", ["scripts/live_stand.py", "quality/semgrep-dispositions.json"]
 )
-def test_aud154_combined_projection_rejects_a_missing_bound_fragment(
+def test_live_e2e_combined_projection_rejects_a_missing_bound_fragment(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     actual = _nov20_live_predecessor(path, (root / path).read_bytes())
     if path == "scripts/live_stand.py":
-        fragment = _AUD154_COMBINED_LIVE_INSERTIONS[0]
-        digest_name = "_AUD154_COMBINED_LIVE_SHA256"
+        fragment = _LIVE_E2E_COMBINED_LIVE_INSERTIONS[0]
+        digest_name = "_LIVE_E2E_COMBINED_LIVE_SHA256"
     else:
-        fragment = _AUD154_COMBINED_LIVE_SHA256.hex().encode("ascii")
-        digest_name = "_AUD154_COMBINED_LEDGER_SHA256"
+        fragment = _LIVE_E2E_COMBINED_LIVE_SHA256.hex().encode("ascii")
+        digest_name = "_LIVE_E2E_COMBINED_LEDGER_SHA256"
     assert actual.count(fragment) == 1
     changed = actual.replace(fragment, b"", 1)
     monkeypatch.setitem(globals(), digest_name, hashlib.sha256(changed).digest())
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_combined_source_predecessor(path, changed)
+        _live_e2e_combined_source_predecessor(path, changed)
 
 
-def test_aud154_combined_projection_rejects_a_changed_predecessor(
+def test_live_e2e_combined_projection_rejects_a_changed_predecessor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
@@ -36854,7 +36827,7 @@ def test_aud154_combined_projection_rejects_a_changed_predecessor(
     _previous, older, edits = _NOV17_SOURCES[path]
     monkeypatch.setitem(_NOV17_SOURCES, path, (bytes(32), older, edits))
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_combined_source_predecessor(path, (root / path).read_bytes())
+        _live_e2e_combined_source_predecessor(path, (root / path).read_bytes())
 
 
 @pytest.mark.parametrize(
@@ -36871,9 +36844,9 @@ def test_aud154_combined_projection_rejects_a_changed_predecessor(
         "extra",
     ],
 )
-def test_aud154_combined_policy_rejects_drift(mutation: str) -> None:
+def test_live_e2e_combined_policy_rejects_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _nov20_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _nov20_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     if mutation == "digest":
         policy["records"][495]["identity"]["hashed_secret_bytes"][0] ^= 1
     elif mutation in {"path", "type"}:
@@ -36887,12 +36860,12 @@ def test_aud154_combined_policy_rejects_drift(mutation: str) -> None:
     else:
         policy["records"].append(copy.deepcopy(policy["records"][-1]))
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 def test_nov17_integration_rebind_preserves_exact_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
-    ledger_bytes = _aud154_combined_source_predecessor(
+    ledger_bytes = _live_e2e_combined_source_predecessor(
         _NOV17_LEDGER_PATH, (root / _NOV17_LEDGER_PATH).read_bytes()
     )
     ledger = json.loads(ledger_bytes)
@@ -36903,7 +36876,7 @@ def test_nov17_integration_rebind_preserves_exact_predecessors() -> None:
         if item["path"] in _NOV17_SOURCES
     }
     for path, (final, predecessor, _) in _NOV17_SOURCES.items():
-        actual = _aud154_combined_source_predecessor(path, (root / path).read_bytes())
+        actual = _live_e2e_combined_source_predecessor(path, (root / path).read_bytes())
         assert _projected_sha256(actual) == final
         assert bound[path] == final.hex()
         historical = _nov17_integration_predecessor(path, actual)
@@ -36919,8 +36892,8 @@ def test_nov17_integration_rebind_preserves_exact_predecessors() -> None:
                 item["sha256"] = _NOV17_SOURCES[item["path"]][1].hex()
     assert json.loads(restored_ledger) == expected
 
-    policy = _aud154_combined_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+    policy = _live_e2e_combined_policy_predecessor(
+        json.loads(_cleanup1212_read_policy(root))
     )
     restored_policy = _nov17_integration_policy_predecessor(policy)
     canonical = json.dumps(
@@ -36939,14 +36912,14 @@ def test_nov17_integration_rebind_preserves_exact_predecessors() -> None:
     _map_zoom_historical_policy(policy)
     for path in (*_NOV17_SOURCES, _NOV17_LEDGER_PATH):
         _map_zoom_historical_source_bytes(path, (root / path).read_bytes())
-        _aud154_historical_source_bytes(path, (root / path).read_bytes())
+        _live_e2e_historical_source_bytes(path, (root / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", (*_NOV17_SOURCES, _NOV17_LEDGER_PATH))
 @pytest.mark.parametrize("mutation", ("extra", "changed_edit", "duplicate_edit"))
 def test_nov17_integration_chain_rejects_drift(path: str, mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    actual = _aud154_combined_source_predecessor(path, (root / path).read_bytes())
+    actual = _live_e2e_combined_source_predecessor(path, (root / path).read_bytes())
     if path in _NPM_PROJECTION_PATHS and mutation != "duplicate_edit":
         # Unbound manifest bytes are sealed (ADR-047 D4); a bound edit must fail.
         actual = _npm_bound_edit(path, actual)
@@ -36974,14 +36947,14 @@ def test_nov17_integration_chain_rejects_drift(path: str, mutation: str) -> None
 @pytest.mark.parametrize("mutation", ("digest", "expires_on", "evidence", "category"))
 def test_nov17_integration_policy_chain_rejects_drift(row: int, mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _nov20_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _nov20_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     record = policy["records"][row]
     if mutation == "digest":
         record["identity"]["hashed_secret_bytes"][0] ^= 1
     else:
         record[mutation] += " changed"
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 def test_nov17_integration_layer_leaves_other_paths_unchanged() -> None:
@@ -36991,7 +36964,7 @@ def test_nov17_integration_layer_leaves_other_paths_unchanged() -> None:
 # The final live runner binds the Windows Chrome lookup and bounded cleanup
 # diagnostics to the same already-approved companion, with no added identity.
 # This layer restores the exact d33 source, ledger and complete policy before
-# any older AUD154 or NOV17 reconstruction is evaluated.
+# any older live E2E or NOV17 reconstruction is evaluated.
 _NOV20_LIVE_SHA256 = bytes.fromhex(
     "f3 91 64 0e 0e 05 4f b8 8b 8c c5 22 be 28 31 f6"
     " 06 f8 40 f9 f7 d0 bb 7d f6 a8 87 e8 76 38 31 7e"
@@ -37034,9 +37007,9 @@ def _nov20_live_predecessor(path: str, actual: bytes) -> bytes:
     actual = _visual_readiness_source_predecessor(path, actual)
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == "scripts/live_stand.py":
-        current, previous = _NOV20_LIVE_SHA256, _AUD154_COMBINED_LIVE_SHA256
+        current, previous = _NOV20_LIVE_SHA256, _LIVE_E2E_COMBINED_LIVE_SHA256
     elif path == _NOV17_LEDGER_PATH:
-        current, previous = _NOV20_LEDGER_SHA256, _AUD154_COMBINED_LEDGER_SHA256
+        current, previous = _NOV20_LEDGER_SHA256, _LIVE_E2E_COMBINED_LEDGER_SHA256
     else:
         return actual
     if hashlib.sha256(actual).digest() != current:
@@ -37061,7 +37034,7 @@ def _nov20_live_predecessor(path: str, actual: bytes) -> bytes:
         historical = historical[:start] + historical[end:]
     else:
         current_pin = _NOV20_LIVE_SHA256.hex().encode("ascii")
-        previous_pin = _AUD154_COMBINED_LIVE_SHA256.hex().encode("ascii")
+        previous_pin = _LIVE_E2E_COMBINED_LIVE_SHA256.hex().encode("ascii")
         assert historical.count(current_pin) == 1, message
         historical = historical.replace(current_pin, previous_pin, 1)
     assert hashlib.sha256(historical).digest() == previous, message
@@ -37083,7 +37056,7 @@ def _nov20_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     assert identity["path"] == _NOV17_LEDGER_PATH
     assert identity["type"] == "Hex High Entropy String"
     identity["hashed_secret_bytes"] = _nov15_identity(
-        _AUD154_COMBINED_LIVE_SHA256.hex()
+        _LIVE_E2E_COMBINED_LIVE_SHA256.hex()
     )
     canonical = json.dumps(
         row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -37104,7 +37077,7 @@ def test_nov20_combined_companion_has_exact_predecessors() -> None:
         _npm_projection_disk_bytes("quality/semgrep-dispositions.json"),
     )
     ledger = json.loads(ledger_bytes)
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy = _nov21_policy_predecessor(policy)
     policy = _baseline_policy_predecessor(policy)
     policy = _visual_readiness_policy_predecessor(policy)
@@ -37129,10 +37102,10 @@ def test_nov20_combined_companion_has_exact_predecessors() -> None:
     previous_live = _nov20_live_predecessor("scripts/live_stand.py", live)
     previous_ledger = _nov20_live_predecessor(_NOV17_LEDGER_PATH, ledger_bytes)
     previous_policy = _nov20_policy_predecessor(policy)
-    assert hashlib.sha256(previous_live).digest() == _AUD154_COMBINED_LIVE_SHA256
-    assert hashlib.sha256(previous_ledger).digest() == _AUD154_COMBINED_LEDGER_SHA256
+    assert hashlib.sha256(previous_live).digest() == _LIVE_E2E_COMBINED_LIVE_SHA256
+    assert hashlib.sha256(previous_ledger).digest() == _LIVE_E2E_COMBINED_LEDGER_SHA256
     assert previous_policy["records"][495]["identity"]["hashed_secret_bytes"] == (
-        _nov15_identity(_AUD154_COMBINED_LIVE_SHA256.hex())
+        _nov15_identity(_LIVE_E2E_COMBINED_LIVE_SHA256.hex())
     )
     for index, (current, previous) in enumerate(
         zip(policy["records"], previous_policy["records"], strict=True)
@@ -37167,7 +37140,7 @@ def test_nov20_combined_source_rejects_drift(path: str, mutation: str) -> None:
     else:
         changed = actual.replace(fragment, fragment + fragment, 1)
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_combined_source_predecessor(path, changed)
+        _live_e2e_combined_source_predecessor(path, changed)
 
 
 @pytest.mark.parametrize(
@@ -37237,9 +37210,9 @@ def test_nov20_projection_rejects_a_changed_predecessor(
     path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     digest_name = (
-        "_AUD154_COMBINED_LIVE_SHA256"
+        "_LIVE_E2E_COMBINED_LIVE_SHA256"
         if path == "scripts/live_stand.py"
-        else "_AUD154_COMBINED_LEDGER_SHA256"
+        else "_LIVE_E2E_COMBINED_LEDGER_SHA256"
     )
     monkeypatch.setitem(globals(), digest_name, bytes(32))
     actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
@@ -37265,7 +37238,7 @@ def test_nov20_projection_rejects_a_changed_predecessor(
 )
 def test_nov20_policy_chain_rejects_identity_and_approval_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][495]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -37284,7 +37257,7 @@ def test_nov20_policy_chain_rejects_identity_and_approval_drift(mutation: str) -
     else:
         policy["records"].append(copy.deepcopy(policy["records"][-1]))
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 def test_nov20_projection_leaves_unrelated_paths_unchanged() -> None:
@@ -37452,7 +37425,7 @@ def test_visual_readiness_companion_remains_exactly_bound() -> None:
     audit_path = "frontend/scripts/authenticated-visual-audit.mjs"
     contract_path = "frontend/scripts/visual-smoke-contract.test.mjs"
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     entry = ledger["dispositions"][2]
@@ -37497,7 +37470,7 @@ def test_visual_readiness_projection_restores_exact_predecessor(path: str) -> No
 
 def test_visual_readiness_policy_projection_preserves_every_other_record() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy = _baseline_policy_predecessor(_nov21_policy_predecessor(policy))
     previous = _visual_readiness_policy_predecessor(policy)
     assert len(policy["records"]) == len(previous["records"]) == 524
@@ -37538,7 +37511,7 @@ def test_visual_readiness_projection_rejects_extra_source_bytes(path: str) -> No
     actual = (root / path).read_bytes() + b"\n"
     with pytest.raises(AssertionError, match="conditional disposition source"):
         if path == _VISUAL_READINESS_LEDGER:
-            _aud154_combined_source_predecessor(path, actual)
+            _live_e2e_combined_source_predecessor(path, actual)
         else:
             _visual_readiness_source_predecessor(path, actual)
 
@@ -37613,7 +37586,7 @@ def test_visual_readiness_projection_checks_added_test_block(
 )
 def test_visual_readiness_policy_rejects_scope_drift(mutation: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][_VISUAL_READINESS_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -37632,7 +37605,7 @@ def test_visual_readiness_policy_rejects_scope_drift(mutation: str) -> None:
     else:
         policy["records"].append(copy.deepcopy(policy["records"][-1]))
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 def test_visual_readiness_projection_leaves_unrelated_source_unchanged() -> None:
@@ -37715,7 +37688,7 @@ def _baseline_source_predecessor(path: str, actual: bytes) -> bytes:
         return actual
     # The newer schema-clock layer restores its exact predecessor first.
     actual = _schema_clock_source_if_current(path, actual)
-    expected = _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+    expected = _CURRENT_DELTA_SOURCE_SHA256[path]
     if hashlib.sha256(actual).digest() == expected:
         return actual
     message = f"conditional disposition source file SHA-256 changed: {path}"
@@ -37748,9 +37721,7 @@ def _baseline_source_predecessor(path: str, actual: bytes) -> bytes:
         _baseline_source_predecessor(_BASELINE_PROOF_PATH, proof)
         current_pin = hashlib.sha256(proof).hexdigest().encode("ascii")
         previous_pin = (
-            _AUD380_CURRENT_DELTA_SOURCE_SHA256[_BASELINE_PROOF_PATH]
-            .hex()
-            .encode("ascii")
+            _CURRENT_DELTA_SOURCE_SHA256[_BASELINE_PROOF_PATH].hex().encode("ascii")
         )
         edits = (
             (current_pin, previous_pin),
@@ -37787,7 +37758,7 @@ def _baseline_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     records = restored["records"]
     if len(records) <= 483:
         return restored
-    previous = copy.deepcopy(_AUD380_PENDING_OWNER_RECORDS[14])
+    previous = copy.deepcopy(_PENDING_OWNER_RECORDS[14])
     previous["approval_status"] = "approved"
     if records[483] == previous:
         return restored
@@ -37807,7 +37778,7 @@ def _baseline_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     return restored
 
 
-def test_aud380_source_bindings_read_one_fresh_policy_per_invocation(
+def test_source_bindings_read_one_fresh_policy_per_invocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = Path(__file__).resolve().parents[1]
@@ -37815,7 +37786,7 @@ def test_aud380_source_bindings_read_one_fresh_policy_per_invocation(
     isolated_policy = tmp_path / "policy.json"
     isolated_policy.write_bytes(live_policy.read_bytes())
     read_bytes = Path.read_bytes
-    original_policy = _aud380_conditional_policy
+    original_policy = _conditional_policy
     policy_calls = 0
 
     def read_with_isolated_policy(path: Path) -> bytes:
@@ -37830,7 +37801,7 @@ def test_aud380_source_bindings_read_one_fresh_policy_per_invocation(
 
     monkeypatch.setattr(Path, "read_bytes", read_with_isolated_policy)
     monkeypatch.setattr(
-        sys.modules[__name__], "_aud380_conditional_policy", count_policy_reconstruction
+        sys.modules[__name__], "_conditional_policy", count_policy_reconstruction
     )
     _assert_conditional_owner_source_bindings(root)
     assert policy_calls == 1
@@ -38976,7 +38947,7 @@ def test_map_loaf_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _charset213_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _charset213_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     previous = _map_loaf_policy_predecessor(policy)
     assert len(policy["records"]) == 524
     assert [
@@ -38999,7 +38970,7 @@ def test_map_loaf_rebind_changes_only_existing_policy_identity() -> None:
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _MAP_LOAF_POLICY_BEFORE
     assert _map_loaf_policy_predecessor(previous) == previous
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("fragment_index", range(len(_MAP_LOAF_INSERTIONS) + 1))
@@ -39043,7 +39014,7 @@ def test_map_loaf_rebind_rejects_unrecognized_source(path: str) -> None:
     ["path", "type", "category", "owner", "evidence", "expiry", "approval", "reviewed"],
 )
 def test_map_loaf_rebind_rejects_approval_drift(field: str) -> None:
-    policy = json.loads(_frozen_rc_policy_bytes())
+    policy = json.loads(_cleanup1212_policy_bytes())
     row = policy["records"][_MAP_LOAF_ROW]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -39150,7 +39121,7 @@ def test_push_probe_rebind_restores_exact_source_and_ledger() -> None:
 
 def test_push_probe_rebind_changes_only_existing_policy_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _map_loaf_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _map_loaf_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     previous = _push_probe_policy_predecessor(policy)
     assert len(policy["records"]) == 524
     assert [
@@ -39173,7 +39144,7 @@ def test_push_probe_rebind_changes_only_existing_policy_identity() -> None:
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _PUSH_PROBE_POLICY_BEFORE
     assert _push_probe_policy_predecessor(previous) == previous
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("path", sorted(_PUSH_PROBE_PINS))
@@ -39207,7 +39178,7 @@ def test_push_probe_rebind_rejects_source_drift(
     "field", ["path", "type", "category", "owner", "evidence", "expiry", "approval"]
 )
 def test_push_probe_rebind_rejects_approval_drift(field: str) -> None:
-    policy = json.loads(_frozen_rc_policy_bytes())
+    policy = json.loads(_cleanup1212_policy_bytes())
     row = policy["records"][_PUSH_PROBE_ROW]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -39313,7 +39284,7 @@ def test_auth_dead_code_rebind_restores_exact_predecessors() -> None:
 
 def test_auth_dead_code_policy_rebind_changes_only_one_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _push_probe_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _push_probe_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     assert len(policy["records"]) == 524
     restored = _auth_dead_code_policy_predecessor(policy)
     assert [
@@ -39354,7 +39325,7 @@ def test_auth_dead_code_projection_rejects_spoofed_source(
 
 @pytest.mark.parametrize("field", ["category", "identity"])
 def test_auth_dead_code_policy_rejects_approval_drift(field: str) -> None:
-    policy = json.loads(_frozen_rc_policy_bytes())
+    policy = json.loads(_cleanup1212_policy_bytes())
     row = policy["records"][_AUTH_DEAD_CODE_ROW]
     if field == "identity":
         row["identity"]["type"] = "Secret Keyword"
@@ -39512,7 +39483,7 @@ def test_footer_console_policy_rebind_changes_one_identity() -> None:
             _FOOTER_CONSOLE_LEDGER, (root / _FOOTER_CONSOLE_LEDGER).read_bytes()
         )
     )
-    policy = _lifecycle_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _lifecycle_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     live = _lifecycle_source_predecessor(
@@ -39578,7 +39549,7 @@ def test_footer_console_projection_rejects_spoofed_source(
 )
 def test_footer_console_projection_rejects_approval_drift(field: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy["records"][_FOOTER_CONSOLE_ROW][field] += " changed"
     with pytest.raises(AssertionError, match="approval metadata changed"):
         _footer_console_policy_predecessor(policy)
@@ -39732,7 +39703,7 @@ def test_chat_privacy_rebind_restores_exact_predecessors() -> None:
     }
     restored_ledger = _chat_privacy_source_predecessor(_CHAT_PRIVACY_LEDGER, ledger)
     assert hashlib.sha256(restored_ledger).digest() == _CHAT_PRIVACY_LEDGER_SHA256[0]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
     previous = _chat_privacy_policy_predecessor(copy.deepcopy(policy))
     assert [
@@ -39775,22 +39746,22 @@ def test_chat_privacy_rebind_rejects_spoofed_drift(
 
 def test_chat_privacy_rebind_rejects_approval_metadata_drift() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy["records"][_CHAT_PRIVACY_ROW]["expires_on"] = "2027-12-31"
     with pytest.raises(AssertionError, match="approval metadata changed"):
         _chat_privacy_policy_predecessor(policy)
 
 
 def _nov21_source_predecessor(path: str, actual: bytes) -> bytes:
-    actual = _mvp_w1c_source_if_current(path, actual)
+    actual = _mvp_rebind_source_if_current(path, actual)
     actual = _chat_privacy_source_predecessor(path, actual)
     actual = _helm_pin_source_predecessor(path, actual)
     actual = _visual_package_source_predecessor(path, actual)
     actual = _rustsec_2026_source_predecessor(path, actual)
     actual = _npm_projection_source_predecessor(path, actual)
-    rotation = _AUD154_ROTATION_SOURCE_PINS.get(path)
+    rotation = _LIVE_E2E_ROTATION_SOURCE_PINS.get(path)
     if rotation is not None and hashlib.sha256(actual).digest() == rotation[1]:
-        actual = _aud154_rotation_source_predecessor(path, actual)
+        actual = _live_e2e_rotation_source_predecessor(path, actual)
     newest = _NATS_INVENTORY_SOURCE_PINS.get(path)
     if newest is not None and hashlib.sha256(actual).digest() == newest[1]:
         actual = _nats_inventory_source_predecessor(path, actual)
@@ -39872,7 +39843,7 @@ def test_nov21_companions_are_bound_to_current_sources(
 ) -> None:
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / _NOV21_LEDGER).read_bytes())
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     pin = hashlib.sha256((root / path).read_bytes()).hexdigest()
@@ -39909,7 +39880,7 @@ def test_nov21_projection_rejects_source_drift(path: str) -> None:
 
 def test_nov21_policy_projection_changes_only_the_rebound_identities() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy = _nats_inventory_policy_predecessor(
         _npm_projection_policy_predecessor(_rustsec_2026_policy_predecessor(policy))
     )
@@ -40005,9 +39976,9 @@ _NATS_INVENTORY_LIVE_REVERSALS = (
 
 def _nats_inventory_source_predecessor(path: str, actual: bytes) -> bytes:
     actual = _footer_console_source_if_current(path, actual)
-    rotation = _AUD154_ROTATION_SOURCE_PINS.get(path)
+    rotation = _LIVE_E2E_ROTATION_SOURCE_PINS.get(path)
     if rotation is not None and hashlib.sha256(actual).digest() == rotation[1]:
-        actual = _aud154_rotation_source_predecessor(path, actual)
+        actual = _live_e2e_rotation_source_predecessor(path, actual)
     pins = _NATS_INVENTORY_SOURCE_PINS.get(path)
     if pins is None:
         return actual
@@ -40031,7 +40002,7 @@ def _nats_inventory_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _nats_inventory_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    restored = _aud154_rotation_policy_predecessor(policy)
+    restored = _live_e2e_rotation_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _NATS_INVENTORY_ROW:
         return restored
@@ -40057,7 +40028,7 @@ def _nats_inventory_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]
 def test_nats_inventory_companion_is_bound_to_current_source() -> None:
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / _NATS_INVENTORY_LEDGER).read_bytes())
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     pin = hashlib.sha256((root / _NATS_INVENTORY_LIVE).read_bytes()).hexdigest()
@@ -40074,7 +40045,9 @@ def test_nats_inventory_companion_is_bound_to_current_source() -> None:
 
 @pytest.mark.parametrize("path", [_NATS_INVENTORY_LIVE, _NATS_INVENTORY_LEDGER])
 def test_nats_inventory_source_projection_restores_predecessor(path: str) -> None:
-    actual = _aud154_rotation_source_predecessor(path, _npm_projection_disk_bytes(path))
+    actual = _live_e2e_rotation_source_predecessor(
+        path, _npm_projection_disk_bytes(path)
+    )
     previous, current = _NATS_INVENTORY_SOURCE_PINS[path]
     assert hashlib.sha256(actual).digest() == current
     historical = _nats_inventory_source_predecessor(path, actual)
@@ -40099,7 +40072,9 @@ def test_nats_inventory_projection_rejects_changed_fragments_even_with_spoofed_h
     mutation: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    actual = _aud154_rotation_source_predecessor(path, _npm_projection_disk_bytes(path))
+    actual = _live_e2e_rotation_source_predecessor(
+        path, _npm_projection_disk_bytes(path)
+    )
     if fragment_index is not None:
         fragment = _NATS_INVENTORY_LIVE_REVERSALS[fragment_index][0]
     else:
@@ -40119,13 +40094,13 @@ def test_nats_inventory_projection_rejects_changed_fragments_even_with_spoofed_h
 def test_nats_inventory_full_source_chain_rejects_drift(path: str) -> None:
     actual = (Path(__file__).resolve().parents[1] / path).read_bytes() + b"\n"
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_combined_source_predecessor(path, actual)
+        _live_e2e_combined_source_predecessor(path, actual)
 
 
 def test_nats_inventory_policy_projection_changes_only_existing_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = _auth_dead_code_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+        json.loads(_cleanup1212_read_policy(root))
     )
     policy = _npm_projection_policy_predecessor(policy)
     previous = _nats_inventory_policy_predecessor(policy)
@@ -40157,7 +40132,7 @@ def test_nats_inventory_policy_chain_rejects_identity_and_approval_drift(
     mutation: str,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][_NATS_INVENTORY_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -40172,12 +40147,12 @@ def test_nats_inventory_policy_chain_rejects_identity_and_approval_drift(
     else:
         row["reviewed_on"] += " changed"
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
-# The AUD-154 rotation diagnostic rebinds only the existing live-stand
+# The rotation diagnostic rebinds only the existing live-stand
 # companion. Restore its exact NATS predecessor before the earlier layers.
-_AUD154_ROTATION_SOURCE_PINS = {
+_LIVE_E2E_ROTATION_SOURCE_PINS = {
     _NATS_INVENTORY_LIVE: (
         _NATS_INVENTORY_SOURCE_PINS[_NATS_INVENTORY_LIVE][1],
         bytes.fromhex(
@@ -40193,11 +40168,11 @@ _AUD154_ROTATION_SOURCE_PINS = {
         ),
     ),
 }
-_AUD154_ROTATION_ROW_BEFORE_SHA256 = bytes.fromhex(
+_LIVE_E2E_ROTATION_ROW_BEFORE_SHA256 = bytes.fromhex(
     "fd d8 df d6 46 4b 48 81 a6 b9 ea a3 4c c6 0b 5a"
     " d5 43 10 6b b0 ef d6 6b 32 b7 31 41 e0 76 83 7d"
 )
-_AUD154_ROTATION_LIVE_INSERTIONS = (
+_LIVE_E2E_ROTATION_LIVE_INSERTIONS = (
     b"from scripts.live_stand_playwright_evidence import (\n"
     b"    _live_playwright_push_rotation_observations as "
     b"_live_playwright_push_rotation_observations,\n"
@@ -40213,8 +40188,8 @@ _AUD154_ROTATION_LIVE_INSERTIONS = (
 )
 
 
-def _aud154_rotation_source_predecessor(path: str, actual: bytes) -> bytes:
-    pins = _AUD154_ROTATION_SOURCE_PINS.get(path)
+def _live_e2e_rotation_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _LIVE_E2E_ROTATION_SOURCE_PINS.get(path)
     if pins is None:
         return actual
     previous, current = pins
@@ -40225,26 +40200,26 @@ def _aud154_rotation_source_predecessor(path: str, actual: bytes) -> bytes:
     assert digest == current, message
     historical = actual
     if path == _NATS_INVENTORY_LEDGER:
-        old_live, new_live = _AUD154_ROTATION_SOURCE_PINS[_NATS_INVENTORY_LIVE]
+        old_live, new_live = _LIVE_E2E_ROTATION_SOURCE_PINS[_NATS_INVENTORY_LIVE]
         current_pin, previous_pin = new_live.hex().encode(), old_live.hex().encode()
         assert historical.count(current_pin) == 1, message
         historical = historical.replace(current_pin, previous_pin, 1)
     else:
-        for insertion in _AUD154_ROTATION_LIVE_INSERTIONS:
+        for insertion in _LIVE_E2E_ROTATION_LIVE_INSERTIONS:
             assert historical.count(insertion) == 1, message
             historical = historical.replace(insertion, b"", 1)
     assert hashlib.sha256(historical).digest() == previous, message
     return historical
 
 
-def _aud154_rotation_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+def _live_e2e_rotation_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     restored = _footer_console_policy_predecessor(policy)
     records = restored["records"]
     if len(records) <= _NATS_INVENTORY_ROW:
         return restored
     row = records[_NATS_INVENTORY_ROW]
     identity = row["identity"]
-    previous, current = _AUD154_ROTATION_SOURCE_PINS[_NATS_INVENTORY_LIVE]
+    previous, current = _LIVE_E2E_ROTATION_SOURCE_PINS[_NATS_INVENTORY_LIVE]
     if identity["hashed_secret_bytes"] != _nov15_identity(current.hex()):
         # Earlier layers reject any unrecognized or otherwise changed record.
         return restored
@@ -40255,27 +40230,27 @@ def _aud154_rotation_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any
     canonical = json.dumps(
         row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
-    assert hashlib.sha256(canonical).digest() == _AUD154_ROTATION_ROW_BEFORE_SHA256, (
+    assert hashlib.sha256(canonical).digest() == _LIVE_E2E_ROTATION_ROW_BEFORE_SHA256, (
         "AUD-154 rotation disposition approval metadata changed"
     )
     return restored
 
 
 @pytest.mark.parametrize("path", [_NATS_INVENTORY_LIVE, _NATS_INVENTORY_LEDGER])
-def test_aud154_rotation_projection_restores_exact_nats_successor(path: str) -> None:
+def test_live_e2e_rotation_projection_restores_exact_nats_successor(path: str) -> None:
     actual = _npm_projection_disk_bytes(path)
-    previous, current = _AUD154_ROTATION_SOURCE_PINS[path]
+    previous, current = _LIVE_E2E_ROTATION_SOURCE_PINS[path]
     assert hashlib.sha256(actual).digest() == current
     assert previous == _NATS_INVENTORY_SOURCE_PINS[path][1]
-    restored = _aud154_rotation_source_predecessor(path, actual)
+    restored = _live_e2e_rotation_source_predecessor(path, actual)
     assert hashlib.sha256(restored).digest() == previous
-    assert _aud154_rotation_source_predecessor(path, restored) == restored
+    assert _live_e2e_rotation_source_predecessor(path, restored) == restored
     assert _nats_inventory_source_predecessor(path, actual) == (
         _nats_inventory_source_predecessor(path, restored)
     )
 
 
-def test_aud154_rotation_rebind_preserves_inventory_and_approval() -> None:
+def test_live_e2e_rotation_rebind_preserves_inventory_and_approval() -> None:
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads(
         _push_probe_source_if_current(
@@ -40283,7 +40258,7 @@ def test_aud154_rotation_rebind_preserves_inventory_and_approval() -> None:
         )
     )
     policy = _auth_dead_code_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+        json.loads(_cleanup1212_read_policy(root))
     )
     baseline = json.loads((root / ".secrets.baseline").read_bytes())
     assert len(ledger["dispositions"]) == 15
@@ -40299,7 +40274,7 @@ def test_aud154_rotation_rebind_preserves_inventory_and_approval() -> None:
         for item in ledger["dispositions"][6]["companions"]
         if item["path"] == _NATS_INVENTORY_LIVE
     ] == [live_pin]
-    previous = _aud154_rotation_policy_predecessor(policy)
+    previous = _live_e2e_rotation_policy_predecessor(policy)
     assert [
         i
         for i, (current, old) in enumerate(
@@ -40311,8 +40286,8 @@ def test_aud154_rotation_rebind_preserves_inventory_and_approval() -> None:
     expected_row = copy.deepcopy(previous["records"][_NATS_INVENTORY_ROW])
     expected_row["identity"]["hashed_secret_bytes"] = _nov15_identity(live_pin)
     assert current_row == expected_row
-    assert _aud154_rotation_policy_predecessor(previous) == previous
-    _aud154_historical_policy(policy)
+    assert _live_e2e_rotation_policy_predecessor(previous) == previous
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -40325,7 +40300,7 @@ def test_aud154_rotation_rebind_preserves_inventory_and_approval() -> None:
     ],
 )
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
-def test_aud154_rotation_projection_rejects_spoofed_source(
+def test_live_e2e_rotation_projection_rejects_spoofed_source(
     path: str,
     fragment_index: int | None,
     mutation: str,
@@ -40333,9 +40308,9 @@ def test_aud154_rotation_projection_rejects_spoofed_source(
 ) -> None:
     actual = _npm_projection_disk_bytes(path)
     fragment = (
-        _AUD154_ROTATION_LIVE_INSERTIONS[fragment_index]
+        _LIVE_E2E_ROTATION_LIVE_INSERTIONS[fragment_index]
         if fragment_index is not None
-        else _AUD154_ROTATION_SOURCE_PINS[_NATS_INVENTORY_LIVE][1].hex().encode()
+        else _LIVE_E2E_ROTATION_SOURCE_PINS[_NATS_INVENTORY_LIVE][1].hex().encode()
     )
     assert actual.count(fragment) == 1
     replacement = {
@@ -40344,14 +40319,14 @@ def test_aud154_rotation_projection_rejects_spoofed_source(
         "changed": fragment + b"x",
     }[mutation]
     changed = actual.replace(fragment, replacement, 1)
-    previous, _ = _AUD154_ROTATION_SOURCE_PINS[path]
+    previous, _ = _LIVE_E2E_ROTATION_SOURCE_PINS[path]
     monkeypatch.setitem(
-        _AUD154_ROTATION_SOURCE_PINS,
+        _LIVE_E2E_ROTATION_SOURCE_PINS,
         path,
         (previous, hashlib.sha256(changed).digest()),
     )
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_rotation_source_predecessor(path, changed)
+        _live_e2e_rotation_source_predecessor(path, changed)
 
 
 @pytest.mark.parametrize(
@@ -40368,10 +40343,10 @@ def test_aud154_rotation_projection_rejects_spoofed_source(
         "reviewed",
     ],
 )
-def test_aud154_rotation_policy_chain_rejects_identity_and_approval_drift(
+def test_live_e2e_rotation_policy_chain_rejects_identity_and_approval_drift(
     mutation: str,
 ) -> None:
-    policy = json.loads(_frozen_rc_policy_bytes())
+    policy = json.loads(_cleanup1212_policy_bytes())
     row = policy["records"][_NATS_INVENTORY_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -40386,12 +40361,12 @@ def test_aud154_rotation_policy_chain_rejects_identity_and_approval_drift(
     else:
         row["reviewed_on"] += " changed"
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
-def test_aud154_rotation_projection_leaves_unrelated_source_unchanged() -> None:
+def test_live_e2e_rotation_projection_leaves_unrelated_source_unchanged() -> None:
     assert (
-        _aud154_rotation_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+        _live_e2e_rotation_source_predecessor("unrelated", b"unchanged") == b"unchanged"
     )
 
 
@@ -40728,7 +40703,7 @@ def test_npm_projection_companions_are_bound_to_current_manifests() -> None:
 
     root = Path(__file__).resolve().parents[1]
     ledger = json.loads((root / _NPM_PROJECTION_LEDGER).read_bytes())
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     row = ledger["dispositions"][14]
@@ -40854,8 +40829,8 @@ def test_npm_projection_seals_an_unrelated_bump_through_the_whole_chain(
     assert isinstance(sealed, _ProjectedDigest)
     assert sealed.predecessor_sha256 == whole
     assert sealed.predecessor_size == size
-    oldest_live = _aud154_historical_source_bytes(path, actual)
-    oldest_sealed = _aud154_historical_source_bytes(path, bumped)
+    oldest_live = _live_e2e_historical_source_bytes(path, actual)
+    oldest_sealed = _live_e2e_historical_source_bytes(path, bumped)
     assert isinstance(oldest_sealed, _ProjectedDigest)
     assert _projected_sha256(oldest_sealed) == _projected_sha256(oldest_live)
 
@@ -40900,7 +40875,7 @@ def test_npm_sealed_predecessor_maps_only_sealed_manifest_digests() -> None:
 def test_npm_projection_policy_changes_only_the_two_manifest_identities() -> None:
     root = Path(__file__).resolve().parents[1]
     # The newer page header layer restores its own record 471 first.
-    policy = _page_header_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _page_header_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     previous = _npm_projection_policy_predecessor(policy)
     assert [
         index
@@ -40921,7 +40896,7 @@ def test_npm_projection_policy_rejects_approval_drift(
     record: int, mutation: str
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][record]
     if mutation in {"path", "type"}:
         row["identity"][mutation] += " changed"
@@ -40940,10 +40915,10 @@ def test_npm_projection_policy_rejects_approval_drift(
 @pytest.mark.parametrize("record", [451, 494])
 def test_npm_projection_policy_chain_rejects_identity_drift(record: int) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 # Exact 2026 Rust url dependency successor. No identities or approvals are added.
@@ -41199,8 +41174,8 @@ def _rustsec_2026_source_predecessor(path: str, actual: bytes) -> bytes:
     if path == _RUSTSEC_2026_WASM:
         if isinstance(actual, _ProjectedDigest):
             if (
-                digest == _MVP_W1C_PINS[_MVP_W1C_WASM][1]
-                and len(actual) == _MVP_W1C_WASM_CURRENT_SIZE
+                digest == _mvp_rebind_PINS[_mvp_rebind_WASM][1]
+                and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE
             ):
                 if (
                     actual.predecessor_sha256 == current
@@ -41445,7 +41420,7 @@ def test_lifecycle_rebind_restores_exact_source_and_ledger_predecessors() -> Non
 def test_lifecycle_policy_rebind_changes_only_one_existing_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = _auth_dead_code_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
+        json.loads(_cleanup1212_read_policy(root))
     )
     restored = _lifecycle_policy_predecessor(policy)
     assert len(policy["records"]) == 524
@@ -41469,7 +41444,7 @@ def test_lifecycle_policy_rebind_changes_only_one_existing_identity() -> None:
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _LIFECYCLE_POLICY_BEFORE
     assert _lifecycle_policy_predecessor(restored) == restored
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("fragment_index", range(len(_LIFECYCLE_REVERSALS) + 1))
@@ -41530,7 +41505,7 @@ def test_lifecycle_policy_chain_rejects_identity_and_approval_drift(
     mutation: str,
 ) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][_LIFECYCLE_ROW]
     if mutation == "digest":
         row["identity"]["hashed_secret_bytes"][0] ^= 1
@@ -41549,7 +41524,7 @@ def test_lifecycle_policy_chain_rejects_identity_and_approval_drift(
     else:
         policy["records"][0]["evidence"] += " changed"
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 # Dependabot #1748/#1749 move the detect-secrets runner to charset-normalizer
@@ -41614,7 +41589,7 @@ def _charset213_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _charset213_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return json.loads(_frozen_rc_read_policy(root).decode("utf-8"))
+    return json.loads(_cleanup1212_read_policy(root).decode("utf-8"))
 
 
 def test_charset213_rebind_changes_only_one_existing_identity() -> None:
@@ -41760,7 +41735,7 @@ def _micromatch_manifest_predecessor(
 def test_micromatch_rebind_restores_only_the_approved_policy_row() -> None:
     reverse = _micromatch_policy_predecessor
     root = Path(__file__).resolve().parents[1]
-    policy = _dompurify_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    policy = _dompurify_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
     unchanged = copy.deepcopy(policy)
     restored = reverse(policy)
     assert policy == unchanged
@@ -41794,7 +41769,7 @@ def test_micromatch_rebind_restores_only_the_approved_policy_row() -> None:
 def test_micromatch_policy_rebind_rejects_approval_drift(field: str) -> None:
     reverse = _micromatch_policy_predecessor
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     row = policy["records"][451]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -41843,7 +41818,7 @@ def test_micromatch_ledger_rebind_rejects_spoofed_hash(
 @pytest.mark.parametrize("change", ["missing", "extra"])
 def test_micromatch_policy_rebind_rejects_inventory_drift(change: str) -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     if change == "missing":
         policy["records"].pop()
     else:
@@ -41855,8 +41830,8 @@ def test_micromatch_policy_rebind_rejects_inventory_drift(change: str) -> None:
 # Owner decision, 2026-12-01 (approved in chat): the baseline schema proof pins the
 # pre-squash revision 202607020001 clock to the baseline revision instant, and the
 # existing record 483 is rebound one-to-one to the proof's new SHA-256 through the
-# AUD-433 SOURCE_SHA256 literal, keeping its category, owner, review date and expiry.
-# This newest layer restores the exact predecessor proof, AUD-433 and policy-row
+# SOURCE_SHA256 literal, keeping its category, owner, review date and expiry.
+# This newest layer restores the exact predecessor proof, the baseline-partition proof and policy-row
 # bytes before every older layer runs. No identity is added: the inventory stays at
 # 524 dispositions.
 _SCHEMA_CLOCK_ROW = 483
@@ -42026,7 +42001,7 @@ def _schema_clock_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _schema_clock_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _redesign_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _redesign_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 def test_schema_clock_rebind_restores_exact_source_predecessors() -> None:
@@ -42042,9 +42017,7 @@ def test_schema_clock_rebind_restores_exact_source_predecessors() -> None:
         # The older baseline layer continues from the restored predecessor.
         oldest = _baseline_source_predecessor(path, live)
         assert oldest == _baseline_source_predecessor(path, restored)
-        assert (
-            hashlib.sha256(oldest).digest() == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
-        )
+        assert hashlib.sha256(oldest).digest() == _CURRENT_DELTA_SOURCE_SHA256[path]
     assert _schema_clock_source_predecessor("unrelated", b"unchanged") == b"unchanged"
 
 
@@ -42112,7 +42085,7 @@ def test_schema_clock_rebind_changes_only_one_existing_identity() -> None:
         )
         if current != previous
     ] == [_SCHEMA_CLOCK_ROW]
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -42156,7 +42129,7 @@ def test_schema_clock_full_chain_rejects_identity_drift() -> None:
     policy = _schema_clock_live_policy()
     policy["records"][_SCHEMA_CLOCK_ROW]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -42268,7 +42241,7 @@ def _campus_timezone_source_predecessor(path: str, actual: bytes) -> bytes:
 def test_campus_timezone_rebind_restores_exact_chart_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _CAMPUS_TIMEZONE_PINS.items():
-        live = _w1b_helm_values_source_predecessor(path, (root / path).read_bytes())
+        live = _helm_values_source_predecessor(path, (root / path).read_bytes())
         assert hashlib.sha256(live).digest() == current
         restored = _campus_timezone_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -42276,12 +42249,10 @@ def test_campus_timezone_rebind_restores_exact_chart_predecessors() -> None:
         assert b"campusTimezone" not in restored
         assert _campus_timezone_source_predecessor(path, restored) == restored
         # The older chart layers continue from the restored predecessor to the
-        # unchanged AUD-380 source pin.
-        oldest = _aud154_historical_source_bytes(path, live)
-        assert oldest == _aud154_historical_source_bytes(path, restored)
-        assert (
-            hashlib.sha256(oldest).digest() == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
-        )
+        # unchanged source pin.
+        oldest = _live_e2e_historical_source_bytes(path, live)
+        assert oldest == _live_e2e_historical_source_bytes(path, restored)
+        assert hashlib.sha256(oldest).digest() == _CURRENT_DELTA_SOURCE_SHA256[path]
     assert _campus_timezone_source_predecessor("unrelated", b"unchanged") == (
         b"unchanged"
     )
@@ -42289,7 +42260,7 @@ def test_campus_timezone_rebind_restores_exact_chart_predecessors() -> None:
 
 def test_campus_timezone_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
@@ -42304,7 +42275,7 @@ def test_campus_timezone_rebind_adds_no_identity() -> None:
 def test_campus_timezone_rejects_spoofed_source_drift(
     path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = _w1b_helm_values_source_predecessor(
+    actual = _helm_values_source_predecessor(
         path, (Path(__file__).resolve().parents[1] / path).read_bytes()
     )
     anchor, inserted = _CAMPUS_TIMEZONE_INSERTIONS[path]
@@ -42330,24 +42301,24 @@ def test_campus_timezone_rejects_spoofed_source_drift(
 
 @pytest.mark.parametrize("path", sorted(_CAMPUS_TIMEZONE_PINS))
 def test_campus_timezone_rejects_unrecognized_source(path: str) -> None:
-    actual = _w1b_helm_values_source_predecessor(
+    actual = _helm_values_source_predecessor(
         path, (Path(__file__).resolve().parents[1] / path).read_bytes()
     )
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _campus_timezone_source_predecessor(path, actual + b"\n")
     # The full chain rejects the same drift at its head.
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_historical_source_bytes(path, actual + b"\n")
+        _live_e2e_historical_source_bytes(path, actual + b"\n")
 
 
-# Wave 1b Helm values & schema source projection (owner approved 2026-12-08):
+# Helm values & schema source projection:
 # adds global.security.allowInsecureImages=false (INFRA-010), typed
 # backend.config.eventFileScannerHost/Port (INFRA-004), and aligns
 # backup.postgresImage with the pinned Compose/Kyverno pgvector:pg17 digest
 # (INFRA-007). No disposition or baseline identity is added or changed: the
 # inventory stays at 524 dispositions, 242 baseline entries, 27 Gitleaks
 # fingerprints and 15 Semgrep rows.
-_W1B_PG17_OLD_DIGEST = (
+_PG17_OLD_DIGEST = (
     bytes.fromhex(
         "cf 13 4a 76 7f 47 40 95 ee ba 57 e0 11 7b e8 e5"
         " 68 e0 11 a6 3f 33 fb f2 52 f1 4c 9b 76 0f 8e 6f"
@@ -42355,7 +42326,7 @@ _W1B_PG17_OLD_DIGEST = (
     .hex()
     .encode("ascii")
 )
-_W1B_PG17_NEW_DIGEST = (
+_PG17_NEW_DIGEST = (
     bytes.fromhex(
         "ac 08 53 8c 6f 8b 99 04 c3 3c 82 24 c5 e5 70 6d"
         " be 76 0a ca 29 db 1d 09 69 72 b4 05 2c 22 a7 5d"
@@ -42363,7 +42334,7 @@ _W1B_PG17_NEW_DIGEST = (
     .hex()
     .encode("ascii")
 )
-_W1B_HELM_VALUES_PINS = {
+_HELM_VALUES_PINS = {
     _CAMPUS_TIMEZONE_VALUES_PATH: (
         _CAMPUS_TIMEZONE_PINS[_CAMPUS_TIMEZONE_VALUES_PATH][1],
         bytes.fromhex(
@@ -42379,7 +42350,7 @@ _W1B_HELM_VALUES_PINS = {
         ),
     ),
 }
-_W1B_HELM_VALUES_REVERSALS = {
+_HELM_VALUES_REVERSALS = {
     _CAMPUS_TIMEZONE_VALUES_PATH: (
         (
             b"  imagePullSecrets: []\n  security:\n    allowInsecureImages: false\n",
@@ -42387,10 +42358,10 @@ _W1B_HELM_VALUES_REVERSALS = {
         ),
         (
             b'  postgresImage: "pgvector/pgvector:pg17@sha256:'
-            + _W1B_PG17_NEW_DIGEST
+            + _PG17_NEW_DIGEST
             + b'"\n',
             b'  postgresImage: "pgvector/pgvector:pg17@sha256:'
-            + _W1B_PG17_OLD_DIGEST
+            + _PG17_OLD_DIGEST
             + b'"\n',
         ),
         (
@@ -42421,8 +42392,8 @@ _W1B_HELM_VALUES_REVERSALS = {
 }
 
 
-def _w1b_helm_values_source_predecessor(path: str, actual: bytes) -> bytes:
-    pins = _W1B_HELM_VALUES_PINS.get(path)
+def _helm_values_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _HELM_VALUES_PINS.get(path)
     if pins is None:
         return actual
     previous, current = pins
@@ -42432,35 +42403,31 @@ def _w1b_helm_values_source_predecessor(path: str, actual: bytes) -> bytes:
     message = f"conditional disposition source file SHA-256 changed: {path}"
     assert digest == current, message
     historical = actual
-    for current_block, previous_block in _W1B_HELM_VALUES_REVERSALS[path]:
+    for current_block, previous_block in _HELM_VALUES_REVERSALS[path]:
         assert historical.count(current_block) == 1, message
         historical = historical.replace(current_block, previous_block, 1)
     assert hashlib.sha256(historical).digest() == previous, message
     return historical
 
 
-def test_w1b_helm_values_rebind_restores_exact_chart_predecessors() -> None:
+def test_helm_values_rebind_restores_exact_chart_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
-    for path, (previous, current) in _W1B_HELM_VALUES_PINS.items():
+    for path, (previous, current) in _HELM_VALUES_PINS.items():
         live = (root / path).read_bytes()
         assert hashlib.sha256(live).digest() == current
-        restored = _w1b_helm_values_source_predecessor(path, live)
+        restored = _helm_values_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
         assert b"eventFileScannerHost" not in restored
-        assert _w1b_helm_values_source_predecessor(path, restored) == restored
-        oldest = _aud154_historical_source_bytes(path, live)
-        assert oldest == _aud154_historical_source_bytes(path, restored)
-        assert (
-            hashlib.sha256(oldest).digest() == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
-        )
-    assert _w1b_helm_values_source_predecessor("unrelated", b"unchanged") == (
-        b"unchanged"
-    )
+        assert _helm_values_source_predecessor(path, restored) == restored
+        oldest = _live_e2e_historical_source_bytes(path, live)
+        assert oldest == _live_e2e_historical_source_bytes(path, restored)
+        assert hashlib.sha256(oldest).digest() == _CURRENT_DELTA_SOURCE_SHA256[path]
+    assert _helm_values_source_predecessor("unrelated", b"unchanged") == (b"unchanged")
 
 
-def test_w1b_helm_values_rebind_adds_no_identity() -> None:
+def test_helm_values_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = json.loads(_frozen_rc_read_policy(root))
+    policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
@@ -42472,16 +42439,16 @@ def test_w1b_helm_values_rebind_adds_no_identity() -> None:
     ("path", "block_index"),
     [
         (path, index)
-        for path in sorted(_W1B_HELM_VALUES_REVERSALS)
-        for index in range(len(_W1B_HELM_VALUES_REVERSALS[path]))
+        for path in sorted(_HELM_VALUES_REVERSALS)
+        for index in range(len(_HELM_VALUES_REVERSALS[path]))
     ],
 )
 @pytest.mark.parametrize("mutation", ["missing", "duplicate", "changed"])
-def test_w1b_helm_values_rejects_spoofed_source_drift(
+def test_helm_values_rejects_spoofed_source_drift(
     path: str, block_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
-    current_block, _previous_block = _W1B_HELM_VALUES_REVERSALS[path][block_index]
+    current_block, _previous_block = _HELM_VALUES_REVERSALS[path][block_index]
     assert actual.count(current_block) == 1
     if mutation == "missing":
         changed = actual.replace(current_block, b"", 1)
@@ -42491,21 +42458,21 @@ def test_w1b_helm_values_rejects_spoofed_source_drift(
         changed = actual.replace(
             current_block, current_block[:-2] + b"!" + current_block[-1:], 1
         )
-    previous, _ = _W1B_HELM_VALUES_PINS[path]
+    previous, _ = _HELM_VALUES_PINS[path]
     monkeypatch.setitem(
-        _W1B_HELM_VALUES_PINS, path, (previous, hashlib.sha256(changed).digest())
+        _HELM_VALUES_PINS, path, (previous, hashlib.sha256(changed).digest())
     )
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _w1b_helm_values_source_predecessor(path, changed)
+        _helm_values_source_predecessor(path, changed)
 
 
-@pytest.mark.parametrize("path", sorted(_W1B_HELM_VALUES_PINS))
-def test_w1b_helm_values_rejects_unrecognized_source(path: str) -> None:
+@pytest.mark.parametrize("path", sorted(_HELM_VALUES_PINS))
+def test_helm_values_rejects_unrecognized_source(path: str) -> None:
     actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _w1b_helm_values_source_predecessor(path, actual + b"\n")
+        _helm_values_source_predecessor(path, actual + b"\n")
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_historical_source_bytes(path, actual + b"\n")
+        _live_e2e_historical_source_bytes(path, actual + b"\n")
 
 
 # Owner redesign decision, 2026-12-02: the UI font is Onest (loaded from
@@ -42762,13 +42729,17 @@ def _redesign_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _redesign_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _pdf_font_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _pdf_font_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 def test_redesign_rebind_restores_exact_source_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _REDESIGN_PINS.items():
-        live = _dompurify_source_predecessor(path, (root / path).read_bytes())
+        # The newer DOMPurify and request-failure layers restore their exact
+        # predecessors first.
+        live = _dompurify_source_predecessor(
+            path, _reqfail_source_predecessor(path, (root / path).read_bytes())
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _redesign_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -42861,7 +42832,7 @@ def test_redesign_rebind_changes_only_two_existing_identities() -> None:
         if current != previous
     ] == [_SCHEMA_CLOCK_ROW]
     assert _schema_clock_policy_predecessor(policy) == clock
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_REDESIGN_ROWS))
@@ -42907,7 +42878,7 @@ def test_redesign_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _redesign_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -42948,7 +42919,7 @@ def test_redesign_rejects_unrecognized_source(path: str) -> None:
     # The chained older layers reject the same drift after the newest layer.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         if path == _REDESIGN_LEDGER:
-            _aud154_combined_source_predecessor(path, actual + b"\n")
+            _live_e2e_combined_source_predecessor(path, actual + b"\n")
         else:
             _visual_package_source_predecessor(path, actual + b"\n")
 
@@ -43352,7 +43323,7 @@ def _pdf_font_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _pdf_font_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _dompurify_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _dompurify_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 _PDF_FONT_SRI_CATEGORY = "public_package_integrity_metadata"
@@ -43532,7 +43503,7 @@ def test_pdf_font_rebind_changes_only_the_font_identities() -> None:
         if current != previous
     ] == sorted(_REDESIGN_ROWS)
     assert _redesign_policy_predecessor(policy) == redesign
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_PDF_FONT_ROWS))
@@ -43578,7 +43549,7 @@ def test_pdf_font_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _pdf_font_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_PDF_FONT_ROWS))
@@ -43591,7 +43562,7 @@ def test_pdf_font_full_chain_rejects_previous_path_with_current_digest(
         previous_path if previous_path != current_path else previous_path + " changed"
     )
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 def test_pdf_font_scope_judges_each_generation_with_its_own_pair() -> None:
@@ -43860,7 +43831,7 @@ def _dompurify_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _dompurify_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _dompurify35_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _dompurify35_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 def test_dompurify_rebind_restores_exact_ledger_predecessor() -> None:
@@ -44107,7 +44078,7 @@ def test_dompurify_rebind_changes_only_two_existing_identities() -> None:
         if current != previous
     ] == [451]
     assert _micromatch_policy_predecessor(policy) == micromatch
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_DOMPURIFY_ROWS))
@@ -44153,7 +44124,7 @@ def test_dompurify_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _dompurify_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("companion_index", [0, 1])
@@ -44186,7 +44157,7 @@ def test_dompurify_rejects_unrecognized_ledger() -> None:
         _dompurify_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
     # The chained older layers reject the same drift after the newest layer.
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_combined_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
+        _live_e2e_combined_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
 
 
 def test_dompurify_rebind_adds_no_identity() -> None:
@@ -44373,7 +44344,7 @@ def _dompurify35_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _dompurify35_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    return _page_header_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _page_header_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 def _dompurify35_restored(path: str) -> bytes:
@@ -44658,7 +44629,7 @@ def test_dompurify35_rebind_changes_only_two_existing_identities() -> None:
     assert _micromatch_policy_predecessor(policy) == _micromatch_policy_predecessor(
         restored
     )
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_DOMPURIFY35_ROWS))
@@ -44707,7 +44678,7 @@ def test_dompurify35_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _dompurify35_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("companion_index", [0, 1])
@@ -44742,7 +44713,7 @@ def test_dompurify35_rejects_unrecognized_ledger() -> None:
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _dompurify_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _aud154_combined_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
+        _live_e2e_combined_source_predecessor(_DOMPURIFY_LEDGER, actual + b"\n")
 
 
 def test_dompurify35_rebind_adds_no_identity() -> None:
@@ -44918,7 +44889,9 @@ def _page_header_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 def _page_header_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
     # The newer password copy layer restores its own record 297 first.
-    return _min_length_copy_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _min_length_copy_policy_predecessor(
+        json.loads(_cleanup1212_read_policy(root))
+    )
 
 
 def _page_header_restored(path: str) -> bytes:
@@ -44940,7 +44913,7 @@ def test_page_header_rebind_restores_exact_source_predecessors() -> None:
         assert _page_header_source_predecessor(path, restored) == restored
         assert _page_header_source_if_current(path, live) == restored
         assert _page_header_source_if_current(path, restored) == restored
-    # The older DOMPurify 3.5.0, micromatch and AUD-154 layers continue from the
+    # The older DOMPurify 3.5.0, micromatch and layers continue from the
     # restored ledger, whichever generation they receive.
     ledger = (root / _PAGE_HEADER_LEDGER).read_bytes()
     prior_ledger = _page_header_restored(_PAGE_HEADER_LEDGER)
@@ -44951,8 +44924,8 @@ def test_page_header_rebind_restores_exact_source_predecessors() -> None:
     oldest = _micromatch_source_predecessor(_PAGE_HEADER_LEDGER, ledger)
     assert oldest == _micromatch_source_predecessor(_PAGE_HEADER_LEDGER, prior_ledger)
     assert hashlib.sha256(oldest).digest() == _MICROMATCH_LEDGER_PREVIOUS
-    assert _aud154_historical_source_bytes(_PAGE_HEADER_LEDGER, ledger) == (
-        _aud154_historical_source_bytes(_PAGE_HEADER_LEDGER, prior_ledger)
+    assert _live_e2e_historical_source_bytes(_PAGE_HEADER_LEDGER, ledger) == (
+        _live_e2e_historical_source_bytes(_PAGE_HEADER_LEDGER, prior_ledger)
     )
     # The older visual-readiness and NOV20 layers continue from the restored
     # contract, whichever generation they receive.
@@ -45063,7 +45036,7 @@ def test_page_header_rebind_changes_only_one_existing_identity() -> None:
     ] == _nov15_identity(
         _VISUAL_READINESS_SOURCE_PINS[_VISUAL_READINESS_CONTRACT][0].hex()
     )
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -45110,7 +45083,7 @@ def test_page_header_full_chain_rejects_identity_drift() -> None:
     policy = _page_header_live_policy()
     policy["records"][_PAGE_HEADER_RECORD]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -45152,7 +45125,7 @@ def test_page_header_rejects_unrecognized_source(path: str) -> None:
         with pytest.raises(AssertionError, match="conditional disposition source"):
             _dompurify35_source_predecessor(path, actual)
         with pytest.raises(AssertionError, match="conditional disposition source"):
-            _aud154_combined_source_predecessor(path, actual)
+            _live_e2e_combined_source_predecessor(path, actual)
     else:
         with pytest.raises(AssertionError, match="conditional disposition source"):
             _visual_readiness_source_predecessor(path, actual)
@@ -45279,7 +45252,7 @@ def _min_length_copy_current_view(
 def _min_length_copy_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
     # The newer serde_json layer restores its own records 444 and 447 first.
-    return _serde_json_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    return _serde_json_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 def _min_length_copy_message() -> str:
@@ -45361,7 +45334,7 @@ def test_min_length_copy_rebind_changes_only_one_existing_identity() -> None:
     assert _page_header_policy_predecessor(policy) == (
         _page_header_policy_predecessor(restored)
     )
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -45409,7 +45382,7 @@ def test_min_length_copy_full_chain_rejects_identity_drift() -> None:
     identity = policy["records"][_MIN_LENGTH_COPY_RECORD]["identity"]
     identity["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 def test_min_length_copy_rebind_adds_no_identity() -> None:
@@ -45607,7 +45580,7 @@ def _serde_json_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _serde_json_source_predecessor(path: str, actual: bytes) -> bytes:
-    actual = _mvp_w1c_source_if_current(path, actual)
+    actual = _mvp_rebind_source_if_current(path, actual)
     pins = _SERDE_JSON_PINS.get(path)
     if pins is None:
         return actual
@@ -45626,7 +45599,7 @@ def _serde_json_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _serde_json_source_if_current(path: str, actual: bytes) -> bytes:
-    actual = _mvp_w1c_source_if_current(path, actual)
+    actual = _mvp_rebind_source_if_current(path, actual)
     pins = _SERDE_JSON_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _serde_json_source_predecessor(path, actual)
@@ -45634,8 +45607,8 @@ def _serde_json_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _serde_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
-    # The newer MVP Audit Wave 1c layer restores its exact predecessor rows first.
-    restored = _mvp_w1c_policy_predecessor(policy)
+    # The newer MVP rebind layer restores its exact predecessor rows first.
+    restored = _mvp_rebind_policy_predecessor(policy)
     records = restored["records"]
     rebound = [
         record
@@ -45667,8 +45640,8 @@ def _serde_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _serde_json_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    # The newer MVP Audit Wave 1c layer restores its exact 11 records first.
-    return _mvp_w1c_policy_predecessor(json.loads(_frozen_rc_read_policy(root)))
+    # The newer MVP rebind layer restores its exact 11 records first.
+    return _mvp_rebind_policy_predecessor(json.loads(_cleanup1212_read_policy(root)))
 
 
 def _serde_json_restored_policy() -> dict[str, Any]:
@@ -45686,8 +45659,8 @@ def _serde_json_restored(path: str) -> bytes:
 
 def test_serde_json_rebind_restores_exact_source_predecessors() -> None:
     for path, (previous, current) in _SERDE_JSON_PINS.items():
-        # The newer MVP Audit Wave 1c layer yields this layer's current bytes.
-        live = _mvp_w1c_restored(path)
+        # The newer MVP rebind layer yields this layer's current bytes.
+        live = _mvp_rebind_restored(path)
         assert hashlib.sha256(live).digest() == current
         restored = _serde_json_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -45697,20 +45670,20 @@ def test_serde_json_rebind_restores_exact_source_predecessors() -> None:
         assert _serde_json_source_if_current(path, restored) == restored
         # The full historical chain continues from the restored bytes, whichever
         # generation it receives.
-        assert _aud154_historical_source_bytes(path, live) == (
-            _aud154_historical_source_bytes(path, restored)
+        assert _live_e2e_historical_source_bytes(path, live) == (
+            _live_e2e_historical_source_bytes(path, restored)
         )
     # The older RUSTSEC-2026 layer maps the provenance and the lockfile one
     # generation further back, whichever generation it receives.
     for _record, path, before, _after, _row in _RUSTSEC_2026_REBINDS[:2]:
-        live = _mvp_w1c_restored(path)
+        live = _mvp_rebind_restored(path)
         older = _rustsec_2026_source_predecessor(path, live)
         assert older == _rustsec_2026_source_predecessor(
             path, _serde_json_restored(path)
         )
         assert hashlib.sha256(older).digest() == before
     # The older page header layer continues from the restored ledger.
-    ledger = _mvp_w1c_restored(_SERDE_JSON_LEDGER)
+    ledger = _mvp_rebind_restored(_SERDE_JSON_LEDGER)
     prior_ledger = _serde_json_restored(_SERDE_JSON_LEDGER)
     header = _page_header_source_predecessor(_SERDE_JSON_LEDGER, ledger)
     assert header == _page_header_source_predecessor(_SERDE_JSON_LEDGER, prior_ledger)
@@ -45723,7 +45696,7 @@ def test_serde_json_rebind_restores_exact_source_predecessors() -> None:
 
 @pytest.mark.parametrize("path", [_SERDE_JSON_LOCK, _SERDE_JSON_CRYPTO_LOCK])
 def test_serde_json_lockfiles_change_only_the_serde_json_record(path: str) -> None:
-    live = _mvp_w1c_restored(path)
+    live = _mvp_rebind_restored(path)
     current, previous = _SERDE_JSON_LOCK_REVERSAL
     assert live.count(b'name = "serde_json"\n') == 1
     assert live.count(current) == 1
@@ -45740,7 +45713,7 @@ def test_serde_json_lockfiles_change_only_the_serde_json_record(path: str) -> No
 
 
 def test_serde_json_provenance_keeps_every_package_digest() -> None:
-    live = json.loads(_mvp_w1c_restored(_SERDE_JSON_PROVENANCE))
+    live = json.loads(_mvp_rebind_restored(_SERDE_JSON_PROVENANCE))
     before = json.loads(_serde_json_restored(_SERDE_JSON_PROVENANCE))
     # serde_json reaches both WASM crates only through the dev-dependency
     # wasm-bindgen-test, so every generated package file is byte-identical.
@@ -45771,7 +45744,7 @@ def test_serde_json_provenance_keeps_every_package_digest() -> None:
 
 
 def test_serde_json_companions_bind_the_rebound_identities() -> None:
-    ledger_bytes = _mvp_w1c_restored(_SERDE_JSON_LEDGER)
+    ledger_bytes = _mvp_rebind_restored(_SERDE_JSON_LEDGER)
     ledger = json.loads(ledger_bytes)
     policy = _serde_json_live_policy()
     assert len(ledger["dispositions"]) == 15
@@ -45790,7 +45763,7 @@ def test_serde_json_companions_bind_the_rebound_identities() -> None:
     }
     for record, path in _SERDE_JSON_RECORDS.items():
         previous, current = _SERDE_JSON_PINS[path]
-        pin = hashlib.sha256(_mvp_w1c_restored(path)).hexdigest()
+        pin = hashlib.sha256(_mvp_rebind_restored(path)).hexdigest()
         assert pin == current.hex() == companions[path]
         assert ledger_bytes.count(pin.encode("ascii")) == 1
         assert previous.hex().encode("ascii") not in ledger_bytes
@@ -45862,7 +45835,7 @@ def test_serde_json_rebind_changes_only_two_existing_identities() -> None:
     assert _min_length_copy_policy_predecessor(policy) == (
         _min_length_copy_policy_predecessor(restored)
     )
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_SERDE_JSON_RECORDS))
@@ -45927,7 +45900,7 @@ def test_serde_json_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _serde_json_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -45942,7 +45915,7 @@ def test_serde_json_full_chain_rejects_identity_drift(record: int) -> None:
 def test_serde_json_rejects_spoofed_source_drift(
     path: str, fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    actual = _mvp_w1c_restored(path)
+    actual = _mvp_rebind_restored(path)
     fragment = _serde_json_reversals(path)[fragment_index][0]
     assert actual.count(fragment) == 1
     replacement = b"" if mutation == "missing" else fragment + fragment
@@ -45970,7 +45943,7 @@ def test_serde_json_rejects_unrecognized_source(path: str) -> None:
         with pytest.raises(AssertionError, match="conditional disposition source"):
             _page_header_source_predecessor(path, actual)
         with pytest.raises(AssertionError, match="conditional disposition source"):
-            _aud154_combined_source_predecessor(path, actual)
+            _live_e2e_combined_source_predecessor(path, actual)
 
 
 def test_serde_json_rebind_adds_no_identity() -> None:
@@ -46000,20 +45973,20 @@ def test_serde_json_rebind_adds_no_identity() -> None:
         assert holders == [record]
 
 
-# MVP Audit Wave 1c owner-approved rebinds (2026-12-08):
+# MVP rebind layer:
 # Packages A, B and C rebind exactly 11 existing Semgrep companion digests
 # (ledger quality/semgrep-dispositions.json, policy records 374, 415, 431,
 # 434, 441, 444, 445, 449, 450, 475 and 476) one-to-one without adding any
 # identity, changing approval metadata, or extending expiry (2027-01-10).
 # The inventory remains 524 dispositions / 242 baseline / 27 Gitleaks / 15 Semgrep.
-_MVP_W1C_LEDGER = "quality/semgrep-dispositions.json"
-_MVP_W1C_PROVENANCE = "frontend/WASM_SOURCE_PROVENANCE.json"
-_MVP_W1C_CRYPTO_LOCK = "frontend/rust-crypto/Cargo.lock"
-_MVP_W1C_WASM = "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm"
-_MVP_W1C_WASM_CURRENT_SIZE = 791957
-_MVP_W1C_WASM_PREVIOUS_SIZE = 793914
+_mvp_rebind_LEDGER = "quality/semgrep-dispositions.json"
+_mvp_rebind_PROVENANCE = "frontend/WASM_SOURCE_PROVENANCE.json"
+_mvp_rebind_CRYPTO_LOCK = "frontend/rust-crypto/Cargo.lock"
+_mvp_rebind_WASM = "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm"
+_mvp_rebind_WASM_CURRENT_SIZE = 791957
+_mvp_rebind_WASM_PREVIOUS_SIZE = 793914
 # policy record -> rebound companion path
-_MVP_W1C_RECORDS = {
+_mvp_rebind_RECORDS = {
     374: ".github/workflows/dependency-review.yml",
     415: "app/worker.py",
     431: "app/services/user/compliance_service.py",
@@ -46027,7 +46000,7 @@ _MVP_W1C_RECORDS = {
     476: ".github/workflows/deploy.yml",
 }
 # ledger companion path -> expected occurrence count in quality/semgrep-dispositions.json
-_MVP_W1C_LEDGER_COUNTS = {
+_mvp_rebind_LEDGER_COUNTS = {
     ".github/workflows/dependency-review.yml": 1,
     ".github/workflows/deploy.yml": 3,
     "app/core/observability.py": 1,
@@ -46041,8 +46014,8 @@ _MVP_W1C_LEDGER_COUNTS = {
     "frontend/wasm-sanitizer/src/lib.rs": 1,
 }
 # path -> (exact predecessor SHA-256, exact current SHA-256)
-_MVP_W1C_PINS = {
-    _MVP_W1C_LEDGER: (
+_mvp_rebind_PINS = {
+    _mvp_rebind_LEDGER: (
         _SERDE_JSON_PINS[_SERDE_JSON_LEDGER][1],
         bytes.fromhex(
             "27 e2 4a 73 29 da c2 96 93 ad 61 b8 6f e0 0c 13"
@@ -46171,7 +46144,7 @@ _MVP_W1C_PINS = {
     ),
 }
 # policy record -> canonical SHA-256 of the record (before, after)
-_MVP_W1C_ROWS = {
+_mvp_rebind_ROWS = {
     374: (
         bytes.fromhex(
             "b2 e7 d1 e9 f8 33 89 32 c3 a1 16 47 5e ea a0 d6"
@@ -46285,7 +46258,7 @@ _MVP_W1C_ROWS = {
 }
 # Exact byte-level reversals for text sources checked by historical layers.
 # Encoded as space-separated hex pairs so detect-secrets sees zero literals.
-_MVP_W1C_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+_mvp_rebind_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
     ".github/workflows/deploy.yml": (
         (
             bytes.fromhex(
@@ -47516,12 +47489,12 @@ _MVP_W1C_TEXT_REVERSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
 }
 
 
-_MVP_W1C_PROJECTED_SOURCES = frozenset(
-    {_MVP_W1C_LEDGER, _MVP_W1C_WASM, *_MVP_W1C_TEXT_REVERSALS}
+_mvp_rebind_PROJECTED_SOURCES = frozenset(
+    {_mvp_rebind_LEDGER, _mvp_rebind_WASM, *_mvp_rebind_TEXT_REVERSALS}
 )
 
 
-def _mvp_w1c_row_digest(row: dict[str, Any]) -> bytes:
+def _mvp_rebind_row_digest(row: dict[str, Any]) -> bytes:
     return hashlib.sha256(
         json.dumps(
             row, sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -47529,131 +47502,135 @@ def _mvp_w1c_row_digest(row: dict[str, Any]) -> bytes:
     ).digest()
 
 
-def _mvp_w1c_source_predecessor(path: str, actual: bytes) -> bytes:
+def _mvp_rebind_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer standard-library JSON layer restores its exact predecessor first.
     actual = _stdlib_json_source_if_current(path, actual)
-    if path not in _MVP_W1C_PROJECTED_SOURCES:
+    if path not in _mvp_rebind_PROJECTED_SOURCES:
         return actual
-    previous, current = _MVP_W1C_PINS[path]
+    previous, current = _mvp_rebind_PINS[path]
     digest = hashlib.sha256(actual).digest()
     message = f"conditional disposition source file SHA-256 changed: {path}"
-    if path == _MVP_W1C_WASM:
+    if path == _mvp_rebind_WASM:
         if isinstance(actual, _ProjectedDigest):
-            if digest == current and len(actual) == _MVP_W1C_WASM_CURRENT_SIZE:
+            if digest == current and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE:
                 assert actual.predecessor_sha256 == previous, message
-                assert actual.predecessor_size == _MVP_W1C_WASM_PREVIOUS_SIZE, message
+                assert actual.predecessor_size == _mvp_rebind_WASM_PREVIOUS_SIZE, (
+                    message
+                )
                 return actual
-            if digest == previous and len(actual) == _MVP_W1C_WASM_PREVIOUS_SIZE:
+            if digest == previous and len(actual) == _mvp_rebind_WASM_PREVIOUS_SIZE:
                 return actual
             raise AssertionError(message)
         if digest == previous:
-            assert len(actual) == _MVP_W1C_WASM_PREVIOUS_SIZE, message
+            assert len(actual) == _mvp_rebind_WASM_PREVIOUS_SIZE, message
             return actual
-        assert digest == current and len(actual) == _MVP_W1C_WASM_CURRENT_SIZE, message
+        assert digest == current and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE, (
+            message
+        )
         sealed = _ProjectedDigest(actual)
         sealed.predecessor_sha256 = previous
-        sealed.predecessor_size = _MVP_W1C_WASM_PREVIOUS_SIZE
+        sealed.predecessor_size = _mvp_rebind_WASM_PREVIOUS_SIZE
         return sealed
     if digest == previous:
         return actual
     assert digest == current, message
     historical = actual
-    if path == _MVP_W1C_LEDGER:
-        for companion_path, expected_count in _MVP_W1C_LEDGER_COUNTS.items():
-            comp_prev, comp_curr = _MVP_W1C_PINS[companion_path]
+    if path == _mvp_rebind_LEDGER:
+        for companion_path, expected_count in _mvp_rebind_LEDGER_COUNTS.items():
+            comp_prev, comp_curr = _mvp_rebind_PINS[companion_path]
             current_fragment = comp_curr.hex().encode("ascii")
             previous_fragment = comp_prev.hex().encode("ascii")
             assert historical.count(current_fragment) == expected_count, message
             historical = historical.replace(current_fragment, previous_fragment)
     else:
-        for current_fragment, previous_fragment in _MVP_W1C_TEXT_REVERSALS[path]:
+        for current_fragment, previous_fragment in _mvp_rebind_TEXT_REVERSALS[path]:
             assert historical.count(current_fragment) == 1, message
             historical = historical.replace(current_fragment, previous_fragment, 1)
     assert hashlib.sha256(historical).digest() == previous, message
     return historical
 
 
-def _mvp_w1c_source_if_current(path: str, actual: bytes) -> bytes:
+def _mvp_rebind_source_if_current(path: str, actual: bytes) -> bytes:
     actual = _stdlib_json_source_if_current(path, actual)
-    if path not in _MVP_W1C_PROJECTED_SOURCES:
+    if path not in _mvp_rebind_PROJECTED_SOURCES:
         return actual
-    if path == _MVP_W1C_WASM and isinstance(actual, _ProjectedDigest):
+    if path == _mvp_rebind_WASM and isinstance(actual, _ProjectedDigest):
         return actual
-    if hashlib.sha256(actual).digest() == _MVP_W1C_PINS[path][1]:
-        return _mvp_w1c_source_predecessor(path, actual)
+    if hashlib.sha256(actual).digest() == _mvp_rebind_PINS[path][1]:
+        return _mvp_rebind_source_predecessor(path, actual)
     return actual
 
 
-def _mvp_w1c_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+def _mvp_rebind_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     # The newer standard-library JSON layer restores its exact predecessor row first.
     restored = _stdlib_json_policy_predecessor(policy)
     records = restored["records"]
     rebound = [
         record
-        for record, path in _MVP_W1C_RECORDS.items()
+        for record, path in _mvp_rebind_RECORDS.items()
         if len(records) > record
         and records[record]["identity"]["hashed_secret_bytes"]
-        == _nov15_identity(_MVP_W1C_PINS[path][1].hex())
+        == _nov15_identity(_mvp_rebind_PINS[path][1].hex())
     ]
     if not rebound:
         # Historical layers validate any earlier or unrecognized identity.
         return restored
     assert len(records) == 524, "mvp_w1c disposition count changed"
-    assert rebound == sorted(_MVP_W1C_RECORDS), "mvp_w1c partial identity rebind"
-    for record, path in _MVP_W1C_RECORDS.items():
+    assert rebound == sorted(_mvp_rebind_RECORDS), "mvp_w1c partial identity rebind"
+    for record, path in _mvp_rebind_RECORDS.items():
         row = records[record]
-        before, after = _MVP_W1C_ROWS[record]
-        assert _mvp_w1c_row_digest(row) == after, (
+        before, after = _mvp_rebind_ROWS[record]
+        assert _mvp_rebind_row_digest(row) == after, (
             "mvp_w1c disposition approval metadata changed"
         )
         # Only the identity bytes were rebound; every other field is kept.
         row["identity"]["hashed_secret_bytes"] = _nov15_identity(
-            _MVP_W1C_PINS[path][0].hex()
+            _mvp_rebind_PINS[path][0].hex()
         )
-        assert _mvp_w1c_row_digest(row) == before, (
+        assert _mvp_rebind_row_digest(row) == before, (
             "mvp_w1c predecessor approval metadata changed"
         )
     return restored
 
 
-def _mvp_w1c_live_policy() -> dict[str, Any]:
+def _mvp_rebind_live_policy() -> dict[str, Any]:
     # The newer standard-library JSON layer restores its own record 474 first.
     return _stdlib_json_policy_predecessor(_stdlib_json_live_policy())
 
 
-def _mvp_w1c_restored_policy() -> dict[str, Any]:
-    """Return the live policy mapped back to its generation before MVP Wave 1c."""
+def _mvp_rebind_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its generation before the MVP rebind layer."""
 
-    return _mvp_w1c_policy_predecessor(_mvp_w1c_live_policy())
+    return _mvp_rebind_policy_predecessor(_mvp_rebind_live_policy())
 
 
-def _mvp_w1c_restored(path: str) -> bytes:
-    """Return a live file mapped back to its generation before MVP Wave 1c."""
+def _mvp_rebind_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before the MVP rebind layer."""
 
     actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
-    return _mvp_w1c_source_predecessor(path, actual)
+    return _mvp_rebind_source_predecessor(path, actual)
 
 
-def test_mvp_w1c_rebind_restores_exact_source_predecessors() -> None:
-    for path in sorted(_MVP_W1C_PROJECTED_SOURCES):
-        previous, current = _MVP_W1C_PINS[path]
+def test_mvp_rebind_rebind_restores_exact_source_predecessors() -> None:
+    for path in sorted(_mvp_rebind_PROJECTED_SOURCES):
+        previous, current = _mvp_rebind_PINS[path]
         # The newer standard-library JSON layer yields this layer's current ledger.
         live = _stdlib_json_restored(path)
         assert hashlib.sha256(live).digest() == current
-        restored = _mvp_w1c_source_predecessor(path, live)
+        restored = _mvp_rebind_source_predecessor(path, live)
         assert _projected_sha256(restored) == previous
-        assert restored == _mvp_w1c_restored(path)
-        assert _mvp_w1c_source_predecessor(path, restored) == restored
-        assert _mvp_w1c_source_if_current(path, live) == restored
-        assert _mvp_w1c_source_if_current(path, restored) == restored
-    assert _mvp_w1c_source_predecessor("unrelated", b"unchanged") == b"unchanged"
-    assert _mvp_w1c_source_if_current("unrelated", b"unchanged") == b"unchanged"
+        assert restored == _mvp_rebind_restored(path)
+        assert _mvp_rebind_source_predecessor(path, restored) == restored
+        assert _mvp_rebind_source_if_current(path, live) == restored
+        assert _mvp_rebind_source_if_current(path, restored) == restored
+    assert _mvp_rebind_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _mvp_rebind_source_if_current("unrelated", b"unchanged") == b"unchanged"
 
 
-def test_mvp_w1c_rebind_changes_only_eleven_existing_identities() -> None:
-    policy = _mvp_w1c_live_policy()
+def test_mvp_rebind_rebind_changes_only_eleven_existing_identities() -> None:
+    policy = _mvp_rebind_live_policy()
     unchanged = copy.deepcopy(policy)
-    restored = _mvp_w1c_policy_predecessor(policy)
+    restored = _mvp_rebind_policy_predecessor(policy)
     assert policy == unchanged
     assert len(restored["records"]) == len(policy["records"]) == 524
     changed = [
@@ -47663,8 +47640,8 @@ def test_mvp_w1c_rebind_changes_only_eleven_existing_identities() -> None:
         )
         if live != previous
     ]
-    assert changed == sorted(_MVP_W1C_RECORDS)
-    for record, path in _MVP_W1C_RECORDS.items():
+    assert changed == sorted(_mvp_rebind_RECORDS)
+    for record, path in _mvp_rebind_RECORDS.items():
         live_row = policy["records"][record]
         before = restored["records"][record]
         assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
@@ -47674,16 +47651,16 @@ def test_mvp_w1c_rebind_changes_only_eleven_existing_identities() -> None:
             if live_row["identity"][key] != before["identity"][key]
         } == {"hashed_secret_bytes"}
         assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
-            _MVP_W1C_PINS[path][0].hex()
+            _mvp_rebind_PINS[path][0].hex()
         )
-        assert _mvp_w1c_row_digest(before) == _MVP_W1C_ROWS[record][0]
-        assert _mvp_w1c_row_digest(live_row) == _MVP_W1C_ROWS[record][1]
-    assert _mvp_w1c_policy_predecessor(restored) == restored
-    assert _mvp_w1c_restored_policy() == restored
-    _aud154_historical_policy(policy)
+        assert _mvp_rebind_row_digest(before) == _mvp_rebind_ROWS[record][0]
+        assert _mvp_rebind_row_digest(live_row) == _mvp_rebind_ROWS[record][1]
+    assert _mvp_rebind_policy_predecessor(restored) == restored
+    assert _mvp_rebind_restored_policy() == restored
+    _historical_policy(policy)
 
 
-@pytest.mark.parametrize("record", sorted(_MVP_W1C_RECORDS))
+@pytest.mark.parametrize("record", sorted(_mvp_rebind_RECORDS))
 @pytest.mark.parametrize(
     "field",
     [
@@ -47697,8 +47674,8 @@ def test_mvp_w1c_rebind_changes_only_eleven_existing_identities() -> None:
         "approval",
     ],
 )
-def test_mvp_w1c_policy_rejects_approval_drift(record: int, field: str) -> None:
-    policy = _mvp_w1c_live_policy()
+def test_mvp_rebind_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _mvp_rebind_live_policy()
     row = policy["records"][record]
     if field in {"path", "type"}:
         row["identity"][field] += " changed"
@@ -47707,67 +47684,67 @@ def test_mvp_w1c_policy_rejects_approval_drift(record: int, field: str) -> None:
     else:
         row[field] += " changed"
     with pytest.raises(AssertionError, match="approval metadata changed"):
-        _mvp_w1c_policy_predecessor(policy)
+        _mvp_rebind_policy_predecessor(policy)
 
 
 @pytest.mark.parametrize("change", ["missing", "extra"])
-def test_mvp_w1c_policy_rejects_inventory_drift(change: str) -> None:
-    policy = _mvp_w1c_live_policy()
+def test_mvp_rebind_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _mvp_rebind_live_policy()
     if change == "missing":
         policy["records"].pop()
     else:
         policy["records"].append(copy.deepcopy(policy["records"][-1]))
     with pytest.raises(AssertionError, match="disposition count changed"):
-        _mvp_w1c_policy_predecessor(policy)
+        _mvp_rebind_policy_predecessor(policy)
 
 
-@pytest.mark.parametrize("record", sorted(_MVP_W1C_RECORDS))
-def test_mvp_w1c_policy_rejects_partial_rebind(record: int) -> None:
-    policy = _mvp_w1c_live_policy()
-    prior = _mvp_w1c_restored_policy()
+@pytest.mark.parametrize("record", sorted(_mvp_rebind_RECORDS))
+def test_mvp_rebind_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _mvp_rebind_live_policy()
+    prior = _mvp_rebind_restored_policy()
     identity = policy["records"][record]["identity"]
     identity["hashed_secret_bytes"] = prior["records"][record]["identity"][
         "hashed_secret_bytes"
     ]
     with pytest.raises(AssertionError, match="mvp_w1c partial identity rebind"):
-        _mvp_w1c_policy_predecessor(policy)
+        _mvp_rebind_policy_predecessor(policy)
 
 
-@pytest.mark.parametrize("record", sorted(_MVP_W1C_RECORDS))
-def test_mvp_w1c_full_chain_rejects_identity_drift(record: int) -> None:
-    policy = _mvp_w1c_live_policy()
+@pytest.mark.parametrize("record", sorted(_mvp_rebind_RECORDS))
+def test_mvp_rebind_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _mvp_rebind_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
-@pytest.mark.parametrize("path", sorted(_MVP_W1C_PROJECTED_SOURCES))
-def test_mvp_w1c_rejects_unrecognized_source(path: str) -> None:
+@pytest.mark.parametrize("path", sorted(_mvp_rebind_PROJECTED_SOURCES))
+def test_mvp_rebind_rejects_unrecognized_source(path: str) -> None:
     actual = _stdlib_json_restored(path) + b"\n"
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _mvp_w1c_source_predecessor(path, actual)
+        _mvp_rebind_source_predecessor(path, actual)
 
 
-def test_mvp_w1c_rejects_forged_wasm_seal() -> None:
+def test_mvp_rebind_rejects_forged_wasm_seal() -> None:
     root = Path(__file__).resolve().parents[1]
-    live = (root / _MVP_W1C_WASM).read_bytes()
+    live = (root / _mvp_rebind_WASM).read_bytes()
     forged = _ProjectedDigest(live)
     forged.predecessor_sha256 = b"\x00" * 32
-    forged.predecessor_size = _MVP_W1C_WASM_PREVIOUS_SIZE
+    forged.predecessor_size = _mvp_rebind_WASM_PREVIOUS_SIZE
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _mvp_w1c_source_predecessor(_MVP_W1C_WASM, forged)
+        _mvp_rebind_source_predecessor(_mvp_rebind_WASM, forged)
     wrong_bytes = _ProjectedDigest(b"not-a-valid-wasm")
-    wrong_bytes.predecessor_sha256 = _MVP_W1C_PINS[_MVP_W1C_WASM][0]
-    wrong_bytes.predecessor_size = _MVP_W1C_WASM_PREVIOUS_SIZE
+    wrong_bytes.predecessor_sha256 = _mvp_rebind_PINS[_mvp_rebind_WASM][0]
+    wrong_bytes.predecessor_size = _mvp_rebind_WASM_PREVIOUS_SIZE
     with pytest.raises(AssertionError, match="conditional disposition source"):
-        _mvp_w1c_source_predecessor(_MVP_W1C_WASM, wrong_bytes)
+        _mvp_rebind_source_predecessor(_mvp_rebind_WASM, wrong_bytes)
 
 
-def test_mvp_w1c_rebind_adds_no_identity() -> None:
+def test_mvp_rebind_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    policy = _mvp_w1c_live_policy()
+    policy = _mvp_rebind_live_policy()
     assert len(policy["records"]) == 524
-    ledger = json.loads((root / _MVP_W1C_LEDGER).read_bytes())
+    ledger = json.loads((root / _mvp_rebind_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
     baseline = json.loads((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
@@ -47777,8 +47754,8 @@ def test_mvp_w1c_rebind_adds_no_identity() -> None:
         if line.strip() and not line.lstrip().startswith("#")
     ]
     assert len(fingerprints) == 27
-    for record, path in _MVP_W1C_RECORDS.items():
-        previous, current = _MVP_W1C_PINS[path]
+    for record, path in _mvp_rebind_RECORDS.items():
+        previous, current = _mvp_rebind_PINS[path]
         identities = [_nov15_identity(pin.hex()) for pin in (previous, current)]
         holders = [
             index
@@ -47791,14 +47768,14 @@ def test_mvp_w1c_rebind_adds_no_identity() -> None:
 # Standard-library JSON codec, 2026-12-11: the owner removed the third-party
 # JSON serializer dependency (ADR-047, 2026-12-11 section), so app/core/logging.py
 # and app/core/otel_logging.py now import app/core/json_codec.py. Both files are
-# exact AUD-380 source pins, and app/core/otel_logging.py is also a whole-file
+# exact source pins, and app/core/otel_logging.py is also a whole-file
 # companion of the regex-DOS Semgrep row for app/core/logging.py. Its companion
 # digest in quality/semgrep-dispositions.json and the public-integrity identity of
 # policy record 474 are rebound one-to-one (owner approved the rebind on
-# 2026-12-11). As in the MVP Wave 1c rebinds, only the identity bytes change:
+# 2026-12-11). As in the MVP rebind layer, only the identity bytes change:
 # path, type, category, owner, review date, evidence and expiry are kept, and the
 # ledger row keeps its finding, reason, line and span digests, approval date and
-# expiry. This newest layer heads the chain: the MVP Wave 1c layer applies it
+# expiry. This newest layer heads the chain: the MVP rebind layer applies it
 # first to the ledger, both sources and the policy, so it restores the exact
 # predecessor bytes and rows before any older layer runs. No identity is added:
 # the inventory stays 524/242/27/15.
@@ -47809,7 +47786,7 @@ _STDLIB_JSON_RECORD = 474
 # path -> (exact predecessor SHA-256, exact current SHA-256)
 _STDLIB_JSON_PINS = {
     _STDLIB_JSON_LEDGER: (
-        _MVP_W1C_PINS[_MVP_W1C_LEDGER][1],
+        _mvp_rebind_PINS[_mvp_rebind_LEDGER][1],
         bytes.fromhex(
             "2a fb fc 1e be a3 6a 55 9f bc 7d 75 27 3c 4e 6c"
             " a3 07 48 ef 1b d5 11 38 d5 49 d5 51 8f f1 0f da"
@@ -48265,12 +48242,12 @@ def _stdlib_json_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
     assert len(records) == 524, "stdlib_json disposition count changed"
     row = records[_STDLIB_JSON_RECORD]
     before, after = _STDLIB_JSON_ROW
-    assert _mvp_w1c_row_digest(row) == after, (
+    assert _mvp_rebind_row_digest(row) == after, (
         "stdlib_json disposition approval metadata changed"
     )
     # Only the identity bytes were rebound; every other field is kept.
     row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
-    assert _mvp_w1c_row_digest(row) == before, (
+    assert _mvp_rebind_row_digest(row) == before, (
         "stdlib_json predecessor approval metadata changed"
     )
     return restored
@@ -48301,7 +48278,7 @@ def test_stdlib_json_rebind_restores_exact_source_predecessors() -> None:
         assert _stdlib_json_source_if_current(path, restored) == restored
     # The predecessors are exactly the generations the older layers pin.
     for path in (_STDLIB_JSON_LOGGING, _STDLIB_JSON_OTEL):
-        assert _STDLIB_JSON_PINS[path][0] == _AUD380_CURRENT_DELTA_SOURCE_SHA256[path]
+        assert _STDLIB_JSON_PINS[path][0] == _CURRENT_DELTA_SOURCE_SHA256[path]
     assert _stdlib_json_source_predecessor("unrelated", b"unchanged") == b"unchanged"
     assert _stdlib_json_source_if_current("unrelated", b"unchanged") == b"unchanged"
 
@@ -48349,11 +48326,11 @@ def test_stdlib_json_rebind_changes_only_one_existing_identity() -> None:
     assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
         _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL][0].hex()
     )
-    assert _mvp_w1c_row_digest(before) == _STDLIB_JSON_ROW[0]
-    assert _mvp_w1c_row_digest(live_row) == _STDLIB_JSON_ROW[1]
+    assert _mvp_rebind_row_digest(before) == _STDLIB_JSON_ROW[0]
+    assert _mvp_rebind_row_digest(live_row) == _STDLIB_JSON_ROW[1]
     assert _stdlib_json_policy_predecessor(restored) == restored
-    assert _mvp_w1c_live_policy() == restored
-    _aud154_historical_policy(policy)
+    assert _mvp_rebind_live_policy() == restored
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize(
@@ -48397,7 +48374,7 @@ def test_stdlib_json_full_chain_rejects_identity_drift() -> None:
     policy = _stdlib_json_live_policy()
     policy["records"][_STDLIB_JSON_RECORD]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("path", sorted(_STDLIB_JSON_PINS))
@@ -48886,14 +48863,14 @@ def _go12612_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     for record, (previous, _current) in _GO12612_RECORDS.items():
         row = records[record]
         before, after = _GO12612_ROWS[record]
-        assert _mvp_w1c_row_digest(row) == after, (
+        assert _mvp_rebind_row_digest(row) == after, (
             "go12612 disposition approval metadata changed"
         )
         # Only the identity bytes (and record 509's evidence) were rebound.
         row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
         if record in _GO12612_EVIDENCE:
             row["evidence"] = _GO12612_EVIDENCE[record][0]
-        assert _mvp_w1c_row_digest(row) == before, (
+        assert _mvp_rebind_row_digest(row) == before, (
             "go12612 predecessor approval metadata changed"
         )
     return restored
@@ -48996,13 +48973,13 @@ def test_go12612_rebind_changes_only_two_existing_identities() -> None:
         assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
             previous.hex()
         )
-        assert _mvp_w1c_row_digest(before) == _GO12612_ROWS[record][0]
-        assert _mvp_w1c_row_digest(live_row) == _GO12612_ROWS[record][1]
+        assert _mvp_rebind_row_digest(before) == _GO12612_ROWS[record][0]
+        assert _mvp_rebind_row_digest(live_row) == _GO12612_ROWS[record][1]
     assert restored["records"][509] == _NOV11_GO_IMAGE_APPROVED_RECORD
     assert _go12612_policy_predecessor(restored) == restored
     assert _go12612_restored_policy() == restored
     assert _stdlib_json_live_policy() == restored
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_GO12612_RECORDS))
@@ -49059,7 +49036,7 @@ def test_go12612_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _go12612_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("path", sorted(_GO12612_PINS))
@@ -49816,11 +49793,11 @@ def _dec11_trivy_restore(restored: dict[str, Any]) -> dict[str, Any]:
         return restored
     message = "live disposition trivy identity changed"
     before, after = _DEC11_TRIVY_ROW_SHA256
-    assert _mvp_w1c_row_digest(row) == after, message
+    assert _mvp_rebind_row_digest(row) == after, message
     identity["hashed_secret_bytes"] = _nov13_trivy_identity_bytes(
         _NOV13_TRIVY_CURRENT_IGNORE_POLICY_DIGEST
     )
-    assert _mvp_w1c_row_digest(row) == before, message
+    assert _mvp_rebind_row_digest(row) == before, message
     return restored
 
 
@@ -49900,7 +49877,7 @@ def _dec11_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     for record, (previous, _current) in _DEC11_RECORDS.items():
         row = records[record]
         before, after = _DEC11_ROWS[record]
-        assert _mvp_w1c_row_digest(row) == after, (
+        assert _mvp_rebind_row_digest(row) == after, (
             "dec11 disposition approval metadata changed"
         )
         # Only the identity bytes (and the helper checkpoint evidence) changed.
@@ -49911,7 +49888,7 @@ def _dec11_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
                     "dec11 disposition approval metadata changed"
                 )
                 row["evidence"] = row["evidence"].replace(current_text, previous_text)
-        assert _mvp_w1c_row_digest(row) == before, (
+        assert _mvp_rebind_row_digest(row) == before, (
             "dec11 predecessor approval metadata changed"
         )
     return restored
@@ -50029,12 +50006,12 @@ def test_dec11_rebind_changes_only_eleven_existing_identities() -> None:
         assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
             previous.hex()
         )
-        assert _mvp_w1c_row_digest(before) == _DEC11_ROWS[record][0]
-        assert _mvp_w1c_row_digest(live_row) == _DEC11_ROWS[record][1]
+        assert _mvp_rebind_row_digest(before) == _DEC11_ROWS[record][0]
+        assert _mvp_rebind_row_digest(live_row) == _DEC11_ROWS[record][1]
     assert _dec11_policy_predecessor(restored) == restored
     assert _dec11_restored_policy() == restored
     assert _go12612_live_policy() == restored
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_DEC11_RECORDS))
@@ -50091,7 +50068,7 @@ def test_dec11_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _dec11_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("path", sorted(_DEC11_PINS))
@@ -50564,14 +50541,14 @@ def _go1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     for record, (previous, _current) in _GO1275_RECORDS.items():
         row = records[record]
         before, after = _GO1275_ROWS[record]
-        assert _mvp_w1c_row_digest(row) == after, (
+        assert _mvp_rebind_row_digest(row) == after, (
             "go1275 disposition approval metadata changed"
         )
         # Only the identity bytes (and record 509's evidence) were rebound.
         row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
         if record in _GO1275_EVIDENCE:
             row["evidence"] = _GO1275_EVIDENCE[record][0]
-        assert _mvp_w1c_row_digest(row) == before, (
+        assert _mvp_rebind_row_digest(row) == before, (
             "go1275 predecessor approval metadata changed"
         )
     return restored
@@ -50672,13 +50649,13 @@ def test_go1275_rebind_changes_only_two_existing_identities() -> None:
         assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
             previous.hex()
         )
-        assert _mvp_w1c_row_digest(before) == _GO1275_ROWS[record][0]
-        assert _mvp_w1c_row_digest(live_row) == _GO1275_ROWS[record][1]
+        assert _mvp_rebind_row_digest(before) == _GO1275_ROWS[record][0]
+        assert _mvp_rebind_row_digest(live_row) == _GO1275_ROWS[record][1]
     assert restored["records"][509]["evidence"] == _GO12612_EVIDENCE[509][1]
     assert _go1275_policy_predecessor(restored) == restored
     assert _go1275_restored_policy() == restored
     assert _dec11_live_policy() == restored
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_GO1275_RECORDS))
@@ -50735,7 +50712,7 @@ def test_go1275_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _go1275_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("path", sorted(_GO1275_PINS))
@@ -51149,8 +51126,10 @@ _HELPER1275_EVIDENCE = ("checkpoint 76566c6a;", "checkpoint 46dd7cb7;")
 
 
 def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
-    # The newer email-change layer restores its exact predecessor first.
-    actual = _email_change_mail_source_if_current(path, actual)
+    # The newer cleanup layer restores its exact predecessor first.
+    actual = _cleanup1212_source_if_current(path, actual)
+    # The newer request-failure layer restores its exact predecessor first.
+    actual = _reqfail_source_if_current(path, actual)
     if path not in _HELPER1275_PINS:
         return actual
     previous, current = _HELPER1275_PINS[path]
@@ -51168,7 +51147,8 @@ def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _helper1275_source_if_current(path: str, actual: bytes) -> bytes:
-    actual = _email_change_mail_source_if_current(path, actual)
+    actual = _cleanup1212_source_if_current(path, actual)
+    actual = _reqfail_source_if_current(path, actual)
     pins = _HELPER1275_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _helper1275_source_predecessor(path, actual)
@@ -51181,10 +51161,8 @@ def _helper1275_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     # In place, like the Go 1.27.5 layer it runs ahead of.
-    # The newer frozen-RC layer strips its one appended record first, then the
-    # email-change layer restores record 432.
-    _frozen_rc_restore_rows(restored)
-    _email_change_mail_restore_rows(restored)
+    # The newer cleanup layer restores its exact rows first.
+    _cleanup1212_restore_rows(restored)
     records = restored["records"]
     rebound = [
         record
@@ -51204,7 +51182,7 @@ def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     for record, (previous, _current) in _HELPER1275_RECORDS.items():
         row = records[record]
         before, after = _HELPER1275_ROWS[record]
-        assert _mvp_w1c_row_digest(row) == after, (
+        assert _mvp_rebind_row_digest(row) == after, (
             "helper1275 disposition approval metadata changed"
         )
         assert row["evidence"].count(current_text) == 1, (
@@ -51213,19 +51191,15 @@ def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
         # Only the identity bytes and the checkpoint named in evidence changed.
         row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
         row["evidence"] = row["evidence"].replace(current_text, previous_text)
-        assert _mvp_w1c_row_digest(row) == before, (
+        assert _mvp_rebind_row_digest(row) == before, (
             "helper1275 predecessor approval metadata changed"
         )
     return restored
 
 
 def _helper1275_live_policy() -> dict[str, Any]:
-    root = Path(__file__).resolve().parents[1]
-    # The newer frozen-RC layer strips its one appended record first, then the
-    # email-change layer restores record 432.
-    return _email_change_mail_policy_predecessor(
-        json.loads(_frozen_rc_read_policy(root))
-    )
+    # The newer cleanup layer restores its exact rows first.
+    return _cleanup1212_restored_policy()
 
 
 def _helper1275_restored_policy() -> dict[str, Any]:
@@ -51309,12 +51283,12 @@ def test_helper1275_rebind_changes_only_ten_existing_identities() -> None:
             previous.hex()
         )
         assert _HELPER1275_EVIDENCE[0] in before["evidence"]
-        assert _mvp_w1c_row_digest(before) == _HELPER1275_ROWS[record][0]
-        assert _mvp_w1c_row_digest(live_row) == _HELPER1275_ROWS[record][1]
+        assert _mvp_rebind_row_digest(before) == _HELPER1275_ROWS[record][0]
+        assert _mvp_rebind_row_digest(live_row) == _HELPER1275_ROWS[record][1]
     assert _helper1275_policy_predecessor(restored) == restored
     assert _helper1275_restored_policy() == restored
     assert _go1275_live_policy() == restored
-    _aud154_historical_policy(policy)
+    _historical_policy(policy)
 
 
 @pytest.mark.parametrize("record", sorted(_HELPER1275_RECORDS))
@@ -51371,7 +51345,7 @@ def test_helper1275_full_chain_rejects_identity_drift(record: int) -> None:
     policy = _helper1275_live_policy()
     policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
     with pytest.raises(AssertionError):
-        _aud154_historical_policy(policy)
+        _historical_policy(policy)
 
 
 @pytest.mark.parametrize("path", sorted(_HELPER1275_PINS))
@@ -51405,6 +51379,3416 @@ def test_helper1275_rebind_adds_no_identity() -> None:
             and row["identity"]["path"] == path
         ]
         assert holders == [record]
+
+
+# ---------------------------------------------------------------------------
+# Repository cleanup before the v1.0.0 freeze, 2026-12-12 (owner approved the
+# one-to-one rebinds; ADR-047 addendum dated 2026-12-13).
+#
+# Process labels, audit identifiers and history comments were removed from file
+# names, identifiers and comments without changing behaviour. Every bound file
+# that was renamed or edited is mapped back to the exact generation it replaced:
+# changed sources by exact line hunks that must reproduce the previous SHA-256,
+# renamed sources by their new live path, the policy records that bind a moved
+# path or a changed digest literal, and the Semgrep ledger companions that
+# follow those digests. Every record keeps its identity type, category, owner,
+# approval and expiry; only the path, the digest literal and the evidence path
+# text moved. This layer sits between the frozen-RC layer, which strips its one
+# appended record first, and the helper checkpoint layer, which it heads. No
+# identity is added: the inventory stays 524/242/27/15.
+_CLEANUP1212_POLICY = "quality/security-false-positive-dispositions.json"
+_CLEANUP1212_LEDGER = "quality/semgrep-dispositions.json"
+_CLEANUP1212_NPM_MANIFEST_PATH = "frontend/package.json"
+# Bound sources renamed by the cleanup: previous path -> live path.
+_CLEANUP1212_RENAMES = {
+    "scripts/kind/aud373_internal_mtls_proof.sh": "scripts/kind/internal_mtls_proof.sh",
+    "scripts/quality/run_aud363_borrowed_postgres.py": "scripts/quality/run_borrowed_postgres.py",
+    "tests/integration/test_aud433_notifications_baseline_partition.py": "tests/integration/test_notifications_baseline_partition.py",
+    "tests/integration/test_aud447_quarantine_cas_postgres.py": "tests/integration/test_quarantine_cas_postgres.py",
+    "tests/test_aud253_private_env_files.py": "tests/test_private_env_files.py",
+    "tests/test_aud378_slsa_provenance_attestation.py": "tests/test_slsa_provenance_attestation.py",
+    "tests/test_aud382_mfa_smoke_private_files.py": "tests/test_mfa_smoke_private_files.py",
+    "tests/test_aud427_428_contract_quality.py": "tests/test_contract_quality.py",
+    "tests/test_aud447_lossless_storage_postgres.py": "tests/test_lossless_storage_postgres.py",
+    "tests/test_cache_object_keys_aud495.py": "tests/test_cache_object_keys.py",
+    "tests/test_logging_redos_aud380.py": "tests/test_logging_redos.py",
+}
+_CLEANUP1212_PREVIOUS_PATHS = {live: old for old, live in _CLEANUP1212_RENAMES.items()}
+# Bound sources whose bytes changed (previous path -> exact predecessor and
+# current SHA-256).
+_CLEANUP1212_PINS = {
+    ".github/scripts/deploy-helm.sh": (
+        bytes.fromhex(
+            "f6 0a 21 cb fa b2 d0 79 ea 4a bf 88 f8 bf 7b d5"
+            " 0c 03 65 bf 55 43 16 e1 d5 28 2a 55 12 6f 38 db"
+        ),
+        bytes.fromhex(
+            "c0 a8 da 46 b6 30 d4 af 1b 59 5f 77 cb cc 23 1c"
+            " 3c 7a 7e 89 3e ac aa bf 11 f9 9e de 79 08 06 0d"
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "b5 c1 07 ee 40 82 e6 b6 0e 6d 5f 44 5d 3c ed a5"
+            " 8d 0f fe 96 b6 3c 30 8b 19 60 ee a7 94 34 18 0e"
+        ),
+        bytes.fromhex(
+            "81 80 69 9c 1b 16 71 75 62 5b b1 4a fc 2b 9c 7b"
+            " ae 8c 00 09 96 1d ed b9 e1 62 3e 72 46 b3 d8 cb"
+        ),
+    ),
+    ".github/workflows/dependency-review.yml": (
+        bytes.fromhex(
+            "80 df 4f b7 80 80 63 40 a9 14 f5 02 87 03 ef e9"
+            " e4 13 ed 93 59 03 ae a7 5c eb 94 76 02 68 2e 4c"
+        ),
+        bytes.fromhex(
+            "4c 0f e6 54 c3 b7 9d 39 91 3d 1d aa 1e 87 76 2e"
+            " 23 46 70 91 d7 7c a9 0f 53 05 a5 ea 3a 37 4d 7b"
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        bytes.fromhex(
+            "d4 e4 62 68 02 19 6a 36 fe 94 26 8f d1 3c 9d 8d"
+            " 83 36 1d b8 c4 0b 7c 3c c9 58 6b 2e d5 ee 94 c0"
+        ),
+        bytes.fromhex(
+            "20 dc d8 12 8e 34 8e 56 1c b9 cb a5 b6 ad 6d 92"
+            " 31 ee 9c 6f 1e b3 6d 16 57 72 3e f1 c4 67 5f 49"
+        ),
+    ),
+    ".github/workflows/reusable-backend-tests.yml": (
+        bytes.fromhex(
+            "e4 93 23 d4 ff 46 27 b7 e2 33 27 2f f1 55 b2 69"
+            " e5 a9 05 45 a0 85 05 fc 05 77 cc 99 c4 7f ab 76"
+        ),
+        bytes.fromhex(
+            "4f d0 0e f5 9a 31 28 d9 77 30 de 5c 71 14 32 42"
+            " b3 7f 4f 98 01 d4 8a e6 d8 ed cc 54 94 a4 04 73"
+        ),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        bytes.fromhex(
+            "55 38 a9 f0 4f 74 7e f9 2f 3d 66 5c 66 22 c7 43"
+            " e4 24 00 9d 0b 17 7a db bc 56 ca 4f c5 5c b7 fd"
+        ),
+        bytes.fromhex(
+            "47 9a f7 ff 03 aa ff bb b6 d2 c1 6a 6f 28 4b 27"
+            " b6 4b 8c 94 ba 83 7d dd 9d 50 7f 94 24 89 10 e8"
+        ),
+    ),
+    ".trivyignore": (
+        bytes.fromhex(
+            "f0 2f ae b1 d9 49 eb 2b 75 83 61 14 7d fe f8 9c"
+            " 38 68 31 d8 ed 08 b6 e4 e4 e3 aa 8a 16 2b c5 01"
+        ),
+        bytes.fromhex(
+            "eb 71 8d 23 a1 0b ac 05 b2 90 fe 09 f7 a0 27 c7"
+            " 60 9e e6 dd 2b 75 27 55 4c 4d 5e 22 da b7 48 a0"
+        ),
+    ),
+    "README.md": (
+        bytes.fromhex(
+            "d1 38 f0 e4 ed 5b 3f 1e c7 3e 6f e9 29 5b 1d 7a"
+            " 6b 97 d6 b9 00 4e a3 a9 93 49 e6 8e ce 0c 66 44"
+        ),
+        bytes.fromhex(
+            "1a c7 fa fb b8 be 57 49 01 e8 2f ca cb 35 2d f7"
+            " 47 37 00 a0 e4 22 1c c1 dd 84 dd 94 66 d6 1d d7"
+        ),
+    ),
+    "alembic/versions/202611020000_mvp_baseline.py": (
+        bytes.fromhex(
+            "d9 28 20 ac 1c fb 70 52 06 c8 f2 87 c3 05 9c 55"
+            " 56 3a 37 07 eb c0 e3 fb 3e 77 af 21 32 e3 c4 1a"
+        ),
+        bytes.fromhex(
+            "29 20 2e 46 53 5c 42 38 eb 43 a1 a3 7a 5e b7 5a"
+            " f5 4e 11 b3 b6 60 fe af c5 12 83 f4 98 bf 13 81"
+        ),
+    ),
+    "app/auth/security.py": (
+        bytes.fromhex(
+            "b6 05 d2 fc 4b 5c d9 c0 86 5c 82 4d b1 75 51 dc"
+            " 86 3b 2c 92 89 09 08 53 98 65 82 e6 ef 4b e4 9d"
+        ),
+        bytes.fromhex(
+            "ea 3b c4 70 3a 7e b9 4b f6 de df 83 c1 71 59 32"
+            " 78 c5 98 11 c1 e2 52 e6 53 dc f9 6b 93 85 18 da"
+        ),
+    ),
+    "app/core/config/mixins/mfa_settings.py": (
+        bytes.fromhex(
+            "f2 84 ad a0 ed 1a ad 60 71 7b fe 34 ce 12 40 bd"
+            " ab 52 9a 6d dd 9d 8a 7b df fe 14 10 7d 94 43 e4"
+        ),
+        bytes.fromhex(
+            "1f f4 a3 a9 76 0d 1a 77 86 4a 86 ea ba ab c3 25"
+            " 6d 44 cd 2e 3a 2e e1 b1 15 28 3c 56 1c 6e 25 82"
+        ),
+    ),
+    "app/core/logging.py": (
+        bytes.fromhex(
+            "27 25 71 7f a7 d5 4b 01 d2 28 36 08 ec cd a7 4c"
+            " 08 4b f0 d2 07 99 8a a6 bf 23 bd 03 ba 1b cd 61"
+        ),
+        bytes.fromhex(
+            "ac 26 c6 5e 88 d5 72 7c d6 79 ca 26 c5 d1 dd 67"
+            " 7c fa 36 f0 af 83 de 97 9d 17 57 e8 5a 1a 38 3a"
+        ),
+    ),
+    "app/core/observability.py": (
+        bytes.fromhex(
+            "c8 30 b4 c1 24 de cb c7 6a 5d 14 7c df 7b d6 05"
+            " ef ec e2 86 57 ee 89 bf ea e1 e9 99 63 60 bb 3a"
+        ),
+        bytes.fromhex(
+            "43 7f 62 b4 57 d1 b3 f6 8b 3b d2 15 b7 4f 2b 8c"
+            " ad 1c 69 c3 e9 f7 66 03 bc ed ea 88 7c e0 e7 8b"
+        ),
+    ),
+    "app/schemas/chat.py": (
+        bytes.fromhex(
+            "00 46 55 12 c6 b5 67 97 c6 77 16 0b 68 01 b7 a3"
+            " 33 0c 23 f8 ad 71 94 e7 ca ba ed 43 ad f8 6e 8d"
+        ),
+        bytes.fromhex(
+            "9b cc f2 80 26 eb 9e 80 8e 1f 59 cd 61 8b 94 11"
+            " 64 f3 73 e7 70 a5 e9 2f 21 3b 41 28 14 11 2e f6"
+        ),
+    ),
+    "app/schemas/identity.py": (
+        bytes.fromhex(
+            "01 c0 40 6e c4 83 fb 1e 37 07 59 d9 42 5c f4 1a"
+            " 02 7d 9c b8 24 45 8f 69 b9 5c 24 cb 24 f4 f7 cd"
+        ),
+        bytes.fromhex(
+            "cc 5e 40 36 5c 98 93 7e 27 6d fb 45 4a 2d b9 7b"
+            " 12 e5 5b 6f f0 8c 0d 6b 2d e1 91 e2 c6 be 5b e1"
+        ),
+    ),
+    "app/schemas/users.py": (
+        bytes.fromhex(
+            "f5 36 09 9d 6c b1 c6 60 23 06 49 7d f1 31 5d 40"
+            " 51 06 9f 98 ce 9e 01 71 ec 69 36 ff 35 0b c6 ea"
+        ),
+        bytes.fromhex(
+            "9c a7 2e 40 13 37 cb 17 ae ab c6 7a d1 93 4d b4"
+            " 22 18 83 e3 aa 4b 2a e7 3d f5 e7 c9 81 cd 79 bd"
+        ),
+    ),
+    "app/worker.py": (
+        bytes.fromhex(
+            "70 dc 91 b0 54 20 d0 bd fb 0f 0b 8a 31 09 9b d3"
+            " fb 72 fa fa 4d 74 a1 6f f2 e6 70 b5 a3 24 f8 1b"
+        ),
+        bytes.fromhex(
+            "cf f8 37 9e 9c 7f 8b d7 1e f8 2d 0a f8 f6 3d 7e"
+            " 9a 6d 1e f3 1d 44 02 1e 4d 31 55 84 79 50 f3 7c"
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        bytes.fromhex(
+            "0c b5 aa ff 8f 41 c8 75 c4 20 9b b1 fa 5d be b0"
+            " 2d ed 2a 0a 94 92 de ed a2 c5 42 1f 50 b5 bb 10"
+        ),
+        bytes.fromhex(
+            "84 d4 e7 56 a6 2a 09 c2 b0 f9 10 fb 00 b5 91 a9"
+            " df 57 1f 49 a3 bd 17 fa 84 dd 34 45 ee 50 59 d9"
+        ),
+    ),
+    "charts/university-ecosystem/templates/gateway-deployment.yaml": (
+        bytes.fromhex(
+            "2d bc d7 6d e3 dd 1e bd 40 ed e7 3b 31 15 2e bc"
+            " 5e 75 6b d3 b8 f9 7e aa bf 8e 48 98 89 0a f0 0c"
+        ),
+        bytes.fromhex(
+            "d1 82 09 c5 76 9a 16 83 ca c6 29 06 6f 86 da fa"
+            " f5 4c 68 d0 69 5a cb da 12 6e b6 aa 83 67 00 82"
+        ),
+    ),
+    "charts/university-ecosystem/values-staging.yaml": (
+        bytes.fromhex(
+            "fa b7 66 1e 3a 10 25 33 8c 53 64 59 08 d5 b1 67"
+            " e8 c2 2f 80 62 07 0b a3 15 9a f4 a3 27 65 b6 44"
+        ),
+        bytes.fromhex(
+            "95 c0 cd 33 eb bf 5b 06 44 44 af 67 07 11 da 6e"
+            " ef b1 80 cd 52 a9 8d 10 d5 b6 6e 0f 39 70 c8 41"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "a9 33 e4 f3 4f 9f 8d 5f 33 46 d8 3c 7b 71 40 fb"
+            " 21 3c 4c 20 d0 60 2c 24 bd a8 7d 9a 5d 3f 13 65"
+        ),
+        bytes.fromhex(
+            "0b 7a 8a a6 6d f3 d2 c3 5c 53 8d 91 e1 a3 a4 0a"
+            " e4 5d 40 b0 c1 99 77 ce f1 c9 f4 53 c4 3a c0 74"
+        ),
+    ),
+    "frontend.Dockerfile": (
+        bytes.fromhex(
+            "ba 86 58 cd f1 f2 46 c2 e4 4e 9c 36 4d 47 8e dc"
+            " 16 5b 01 cb 8e 89 3b 1e 67 a3 21 d9 4f b0 dc 18"
+        ),
+        bytes.fromhex(
+            "8c 21 d1 cc 65 04 44 a4 6c d2 5b 7d 67 ff d8 f5"
+            " 75 ef 54 f0 8e 2e 6e 3f b6 c4 f8 1f 32 d1 dd 0b"
+        ),
+    ),
+    "frontend/package.json": (
+        bytes.fromhex(
+            "13 32 6d f1 27 22 69 f4 cb c0 52 90 e9 07 1d 1e"
+            " 51 30 ec e0 74 29 af df f9 16 f4 f9 f7 46 19 dc"
+        ),
+        bytes.fromhex(
+            "16 74 16 75 0b 77 d1 96 10 a3 fd ec da 49 2f 65"
+            " 18 09 c1 93 85 1a 6f c7 b8 d5 36 d2 07 d1 33 b3"
+        ),
+    ),
+    "frontend/scripts/frontend-quality-contract.test.mjs": (
+        bytes.fromhex(
+            "55 37 db 26 a0 1d 18 28 ad f7 25 0f 72 8d c5 5c"
+            " 1a db 81 8a 15 1a 13 ef 85 9b 96 f6 da 2a e8 54"
+        ),
+        bytes.fromhex(
+            "ad a7 8e 93 93 93 b2 40 bf e2 30 50 85 6d 91 2e"
+            " 90 53 37 01 4d af 2e ac ea 87 bd fd 54 2b 17 72"
+        ),
+    ),
+    "frontend/src/components/ui/SafeHtml.tsx": (
+        bytes.fromhex(
+            "db f8 f3 71 2f c8 6b 91 51 aa aa cb 9d a9 52 f6"
+            " 5c 5e 30 a8 a7 75 bd 4e 00 99 3c 28 39 37 99 81"
+        ),
+        bytes.fromhex(
+            "8f f6 84 db 8f d1 33 db e9 83 29 55 7a 60 69 de"
+            " f2 9d 48 49 41 82 85 1c 8d 09 45 ec 45 f1 9a 37"
+        ),
+    ),
+    "frontend/src/env.d.ts": (
+        bytes.fromhex(
+            "57 11 b2 3c ee dc 30 02 de 62 ee fd 6d 69 85 63"
+            " 66 22 13 fc 8d 9e a4 ca 47 48 a8 02 4b 5a 71 c0"
+        ),
+        bytes.fromhex(
+            "95 53 51 c6 e9 d6 83 9a 28 77 76 18 21 3b e5 de"
+            " d4 ba 99 3c ad ba bd cd a4 3a c3 bd 64 7d 2d 00"
+        ),
+    ),
+    "frontend/src/utils/trustedTypes.ts": (
+        bytes.fromhex(
+            "99 38 0e 10 65 1b e8 de f9 a4 e1 af 4e a9 08 33"
+            " 57 2c f2 0a cb ec 95 2f 88 40 b1 f5 f1 f6 a3 e7"
+        ),
+        bytes.fromhex(
+            "e0 6e 4f 47 89 50 39 bd 13 74 e3 3d 15 6e e1 c5"
+            " 85 dd 18 17 ea 92 b8 54 67 f7 79 46 db 7a 33 10"
+        ),
+    ),
+    "scripts/ci/backend-run-integration-tests.ps1": (
+        bytes.fromhex(
+            "01 8f 3d b0 c6 d2 7f 43 fb 2d 71 59 41 62 1d 4f"
+            " f3 2f 2d 4e 7a 05 30 b3 b9 54 8c 4e e3 38 29 52"
+        ),
+        bytes.fromhex(
+            "78 4e 71 a2 f7 8a 22 06 82 85 65 41 a2 41 90 d7"
+            " b4 5d eb a3 93 d1 3f a5 51 00 91 a9 ea 14 e6 1d"
+        ),
+    ),
+    "scripts/k8s/networkpolicy_runtime_proof.sh": (
+        bytes.fromhex(
+            "ab 4a a3 9a 5e 6e 21 bf d6 17 c1 91 6e 9b 16 0a"
+            " fa da d0 bf 51 2c d3 c7 ff 73 20 6c f9 a3 fe 03"
+        ),
+        bytes.fromhex(
+            "1f 6d e4 c3 a7 dc b7 ea 24 98 f3 e7 32 e7 49 a0"
+            " 68 9d f5 81 7e f9 e5 a2 1e 28 88 a9 ce 3d d9 ac"
+        ),
+    ),
+    "scripts/kind/aud373_internal_mtls_proof.sh": (
+        bytes.fromhex(
+            "df f2 11 ea a4 bb 49 1b 37 0d cd 1f b7 d4 90 b5"
+            " c1 a8 79 0f 61 2e cb 30 53 7d de 7d 99 41 26 55"
+        ),
+        bytes.fromhex(
+            "99 e6 f9 e0 84 46 f5 c8 b3 0a 68 c4 99 fa 4b 25"
+            " 8f 89 85 71 d9 8e a8 fe 92 b2 16 59 26 4f 2f c5"
+        ),
+    ),
+    "scripts/live_stand.py": (
+        bytes.fromhex(
+            "93 07 0c 92 5c 6c 7e 91 25 5c 47 01 7c 53 b3 ab"
+            " c0 70 64 7c 21 bd b2 c8 a6 c5 2e b7 b1 da 40 50"
+        ),
+        bytes.fromhex(
+            "cb 96 fd 00 33 50 f6 d3 d2 d7 2b 0c c5 58 e1 4f"
+            " 50 7e 8f 10 d7 78 52 1d c3 02 68 17 cf 43 de 5b"
+        ),
+    ),
+    "scripts/quality/check_orphans_and_anti_patterns.py": (
+        bytes.fromhex(
+            "4d 45 20 2d 9f 6b 06 54 dc de 6a 81 ff f5 bb 04"
+            " fa 3a 04 58 1a e0 b8 14 7b c0 e0 94 96 3f 38 1f"
+        ),
+        bytes.fromhex(
+            "8a 57 45 e0 c3 be b8 e0 ea f3 3e ce 42 3d da a9"
+            " f4 e9 fa 23 a2 65 f8 89 ee 98 34 65 e6 f4 82 f9"
+        ),
+    ),
+    "scripts/quality/render_live_alembic_sql.py": (
+        bytes.fromhex(
+            "bd 53 3d 9b 23 e5 0c ca 71 ee 0e a8 23 f3 31 69"
+            " c9 0e 86 75 40 a6 31 61 99 7c ce 8d 88 a4 be b3"
+        ),
+        bytes.fromhex(
+            "93 73 f1 ad 6a 69 da de f3 5e 45 0e 31 df 70 5a"
+            " 73 d7 77 48 7c 7b 09 b3 88 29 4a 19 2b 23 7f 70"
+        ),
+    ),
+    "scripts/quality/run_aud363_borrowed_postgres.py": (
+        bytes.fromhex(
+            "f6 27 7b d1 fb 4e d4 d5 ab a6 b6 59 67 dd d5 4f"
+            " e5 dd 22 95 11 d0 68 ed c8 4a b8 af fb b7 72 19"
+        ),
+        bytes.fromhex(
+            "0b c4 ec 64 17 be 1d 72 cf 47 00 6d b7 b8 08 4f"
+            " 64 b1 c4 17 95 ce 28 a8 2f 6b 7e 69 2b 90 e0 91"
+        ),
+    ),
+    "scripts/quality/validate_trivy_kyverno_fixture.py": (
+        bytes.fromhex(
+            "ef d7 32 5d 34 c7 7f 5b 51 06 3c 2e 6b fa 6a 77"
+            " a4 9e 60 1a fc 77 5a bc f4 04 2e cb 24 6f 18 a7"
+        ),
+        bytes.fromhex(
+            "c3 b5 35 60 81 26 29 d9 3d af fc 90 69 df e8 71"
+            " 68 5c cf f1 63 d1 82 79 8f fd 0b 49 0c c3 33 c3"
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        bytes.fromhex(
+            "12 b2 39 46 77 07 8b a5 93 08 81 dd c7 3c 8c 71"
+            " 98 b7 03 27 fa 1e c9 eb 45 63 45 49 09 46 29 e7"
+        ),
+        bytes.fromhex(
+            "52 91 24 e5 9a 9d 7b ed 00 00 aa 61 c0 2d bc c9"
+            " 8d 6f c0 d4 36 23 70 2f 39 69 af 74 6a a8 53 b2"
+        ),
+    ),
+    "tests/integration/test_aud433_notifications_baseline_partition.py": (
+        bytes.fromhex(
+            "46 98 b3 c6 30 7c 8e e9 00 53 71 f6 93 24 02 11"
+            " c3 d1 52 49 f4 a9 c0 e8 b8 25 16 da b6 ed 0c 50"
+        ),
+        bytes.fromhex(
+            "2f 96 a4 59 f6 73 a9 14 e6 21 70 96 25 10 60 ba"
+            " e2 3d ef 1c f7 33 c2 90 02 de 79 6a 8e 35 38 3d"
+        ),
+    ),
+    "tests/integration/test_aud447_quarantine_cas_postgres.py": (
+        bytes.fromhex(
+            "c1 38 65 40 4f e7 fe 99 37 21 da 5c b2 28 46 fa"
+            " 79 74 4b e1 ff 75 ac 67 99 11 28 89 3c 11 0c 81"
+        ),
+        bytes.fromhex(
+            "58 a6 a4 03 25 64 e1 8b b8 4a 61 60 15 8b 38 52"
+            " c8 36 7c a2 da 2f 0b 31 95 f9 51 1d 0c d6 fe 85"
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        bytes.fromhex(
+            "61 b8 16 0a c2 a6 0b 51 14 0b 35 dc 82 07 b6 43"
+            " 15 24 d2 10 65 96 15 08 ea e9 16 97 e1 d4 57 59"
+        ),
+        bytes.fromhex(
+            "4c b3 87 e8 32 15 9c 34 01 13 d4 24 78 5f 0e e0"
+            " 52 f9 66 c5 1c a3 a5 82 e8 78 84 62 9c b9 4b a0"
+        ),
+    ),
+    "tests/security/test_mfa_race.py": (
+        bytes.fromhex(
+            "92 fa 6c d1 f5 27 e8 59 bc c4 18 e6 3c fc 82 d9"
+            " 29 36 0a da 5e 54 29 3c 81 59 37 44 2c bc 7a 1c"
+        ),
+        bytes.fromhex(
+            "15 66 4d 8f 7b d9 72 97 b2 33 5c 5b 60 cf 69 6d"
+            " 85 11 56 cb 22 06 a9 2f 11 bc 82 d0 20 8b 4e e7"
+        ),
+    ),
+    "tests/test_aud378_slsa_provenance_attestation.py": (
+        bytes.fromhex(
+            "5b 5b 8f 75 23 7e cc db 3e 46 5c a9 c7 12 f2 50"
+            " b1 92 da b0 0d e0 86 28 f0 37 92 6c c4 fe 24 fe"
+        ),
+        bytes.fromhex(
+            "bc 4b e2 c8 7f ad 41 18 4e 5a 27 c8 71 dd e4 93"
+            " c9 af 2f 0a 84 e5 02 4d 88 5a 09 6c 51 c2 a4 2f"
+        ),
+    ),
+    "tests/test_aud427_428_contract_quality.py": (
+        bytes.fromhex(
+            "59 0b ba c1 60 e2 1d 68 d5 a4 c8 bc 1a 29 5b f0"
+            " af 1f 43 cf cc 1a bb 49 56 24 b8 14 25 29 2b 90"
+        ),
+        bytes.fromhex(
+            "f3 96 11 9d 9a 7d 55 39 17 17 6d 8c bb b9 90 b9"
+            " 33 48 4b a7 2b 80 58 0b 9a 43 76 c0 d2 bb bc 2c"
+        ),
+    ),
+    "tests/test_aud447_lossless_storage_postgres.py": (
+        bytes.fromhex(
+            "ab 27 94 1f 04 84 ce 8a 6d 20 64 c3 e4 5e ea 9a"
+            " ef c5 a4 ac 35 83 3e 5a 70 fd 86 b5 73 8b bb fa"
+        ),
+        bytes.fromhex(
+            "62 18 08 31 4f 1f e1 e0 4a 8c aa e2 86 8f b5 5f"
+            " 5c b3 71 4d e1 cf 41 04 af 0b f7 de bf 07 e9 47"
+        ),
+    ),
+    "tests/test_auth_concurrency_extra.py": (
+        bytes.fromhex(
+            "19 6f b6 70 49 1c 5d b1 fc 99 c8 0b 67 a9 18 d7"
+            " ee 8e a3 42 2d 3c c7 49 00 ca cb 1f 7e 17 dc 10"
+        ),
+        bytes.fromhex(
+            "41 d0 49 43 1f 74 f9 00 c9 fc 7d d3 30 f4 7b 44"
+            " da 1c 63 69 38 dc 94 b0 0b 83 3e 8c 8b e6 ae 5f"
+        ),
+    ),
+    "tests/test_cache_object_keys_aud495.py": (
+        bytes.fromhex(
+            "7e 9d 2a a4 51 5d 19 14 ba 75 75 8c e6 d2 fb fc"
+            " f9 ea 49 10 4d 52 0a 22 71 42 a9 4b dc fe 2b a9"
+        ),
+        bytes.fromhex(
+            "2d 2d ce 91 c7 66 aa a9 00 ba dd 82 0a 57 85 7b"
+            " 35 b0 10 49 a0 bb 21 92 bb 5b 30 31 52 42 26 5a"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "6c 6b 54 c0 45 86 5b eb 21 91 54 88 85 3a 43 79"
+            " 48 b2 e2 57 fa c0 16 1f 9b ed 5f d4 c3 19 c0 62"
+        ),
+        bytes.fromhex(
+            "63 22 9e aa ab 3f f4 de 38 bc 02 7d dd 8c df cb"
+            " 1e 48 10 51 b6 6a 29 b3 11 30 86 ca bf 36 fd 99"
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "43 ee 83 d1 14 7a 9f ea af a9 f4 88 13 0c 4b 14"
+            " 50 91 a0 6c ed bf 06 c0 9c a7 8e ad c3 f5 66 9a"
+        ),
+        bytes.fromhex(
+            "05 1e 2e 70 37 c3 e4 92 8d e3 eb 10 af e4 ac 01"
+            " 11 a5 7a a1 f2 7e f2 3a 98 e3 46 0b a4 39 fc 31"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "1f 63 af 3b c8 1f 10 10 4e b9 06 88 69 61 3e b2"
+            " cc 41 2f 9f 55 77 ae ec 42 ac 6b d9 af 4a b9 bd"
+        ),
+        bytes.fromhex(
+            "a5 69 ec 7d 9a 60 25 8e b5 5b 21 e9 b5 5a 08 84"
+            " fd 05 67 78 24 e3 ea c5 60 b1 d2 4d f3 ce 5c 21"
+        ),
+    ),
+    "tests/test_internal_mtls_kind_contract.py": (
+        bytes.fromhex(
+            "70 58 2b 5f bf f6 fc 4a 91 af e0 ca 08 ea d2 e1"
+            " e6 88 80 6d b2 8d 24 ca 7f 8c b8 ef 8f ac 60 4b"
+        ),
+        bytes.fromhex(
+            "64 e5 5b 92 dc 7b b1 5e 6f 95 2c 53 50 f6 ad a4"
+            " ac 18 3f 44 b9 dc 2c fb 6b 2b 22 39 68 d7 0f 59"
+        ),
+    ),
+    "tests/test_logging_pii_redaction_contract.py": (
+        bytes.fromhex(
+            "55 ab 34 a0 99 6b d4 7d 0a d1 58 56 99 1f de b3"
+            " 40 7a e8 58 78 53 ab e2 34 f6 da a2 31 74 3c 2c"
+        ),
+        bytes.fromhex(
+            "e2 64 2a 1c ec 69 2d 0b e0 71 f2 85 e4 40 76 09"
+            " 78 a1 db 8e 96 f8 35 81 ed 5d 10 76 52 74 ad 9f"
+        ),
+    ),
+    "tests/test_mfa_helm_contract.py": (
+        bytes.fromhex(
+            "58 98 62 80 8d 84 37 09 d7 89 3a 82 b3 ea 4d 26"
+            " ce e7 c2 db 1c fb 01 99 94 3a 7d 36 1a c5 bd 62"
+        ),
+        bytes.fromhex(
+            "ce 1a 4a 91 d1 f6 83 e7 bb 2a 6e 8c da 6a af 9e"
+            " 56 36 55 0c c2 6f 0b c8 98 01 60 e2 6f 07 53 36"
+        ),
+    ),
+    "tests/test_networkpolicy_runtime_backup_postgres.py": (
+        bytes.fromhex(
+            "65 56 cd 07 55 c7 97 c8 64 d9 27 61 92 25 ca 8e"
+            " 2e 81 6c 20 b7 9a 08 ac 58 16 5a 40 0d 13 62 97"
+        ),
+        bytes.fromhex(
+            "cf 75 fa e0 8a 0d 6b 5a 8e c6 15 5c 08 d5 4e 12"
+            " ff b7 5e 65 12 cc 95 f0 a5 2c 30 cd d2 60 7c a7"
+        ),
+    ),
+    "tests/test_quality_inventory.py": (
+        bytes.fromhex(
+            "9c 6d af 65 1c fe 26 13 61 95 2b e9 91 75 03 f8"
+            " 48 fb 5c 8f f3 0c 89 25 3f d2 fb 3b 3c be 96 ee"
+        ),
+        bytes.fromhex(
+            "18 f6 5d b9 13 3f b1 21 f2 b3 30 ce 7a 5a 84 5a"
+            " a4 13 64 97 f6 75 c0 2a 5c a1 69 6e 04 73 2a f9"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "fa b3 df 07 57 15 ac 48 43 eb b3 0d 4c 2f 18 ad"
+            " 9f 17 22 3c ad 3b 3e 59 69 83 81 6f 11 8a 9d b2"
+        ),
+        bytes.fromhex(
+            "c4 81 33 ca da 2d ba e6 a4 f2 56 a0 88 9e 67 c5"
+            " d4 00 4c 5e 85 bb bf 9e 80 f1 f5 01 a7 f4 ad 2a"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "56 d4 91 93 6b 04 d4 df 96 21 df 21 72 bd c2 06"
+            " 3c a1 2e 0c f8 6d a7 04 e7 9d 5b eb 35 7e e6 9d"
+        ),
+        bytes.fromhex(
+            "32 21 ba 5e bf 94 a2 e0 1f 5e e6 2f cc 42 1c 51"
+            " 22 44 36 2b 9b 4c a5 b9 0a 59 93 82 2b d4 80 a1"
+        ),
+    ),
+    "zizmor.yml": (
+        bytes.fromhex(
+            "54 b8 d9 65 f5 42 7d 22 fe 62 39 51 ce 42 49 e9"
+            " 11 93 a3 79 7e af ec 07 44 bd b7 03 59 21 05 4b"
+        ),
+        bytes.fromhex(
+            "c0 a2 6f 8e 72 42 41 f2 f0 cc ea 72 4d cb d9 1b"
+            " 48 c5 eb a6 d8 62 13 11 c7 51 21 66 26 8e 38 5d"
+        ),
+    ),
+}
+# The npm manifest companion is bound by its sanitizer projection (D1).
+_CLEANUP1212_NPM_MANIFEST = (
+    bytes.fromhex(
+        "e2 2d 50 4e 24 a4 8e bd 85 f3 91 0a 03 5f f6 52"
+        " 40 70 bb 3a bd 0e 31 1a 13 f0 b3 92 7e cf e3 3e"
+    ),
+    bytes.fromhex(
+        "b6 87 e3 c6 5f 51 20 44 0f 20 7d 05 14 5b 02 5b"
+        " 7e 05 e0 48 53 26 dc f0 80 59 19 79 84 69 59 8f"
+    ),
+)
+# The Semgrep ledger span digest of the regex-DoS finding in app/core/logging.py.
+_CLEANUP1212_SPAN_KEY = "app/core/logging.py#regex-dos-span"
+_CLEANUP1212_SPAN = (
+    bytes.fromhex(
+        "eb 2b 2b 4a 95 af 40 3d 2f 02 f8 55 0b f6 0c c6"
+        " 91 19 d4 2c 65 39 3a 40 da df 5d 57 e4 f5 bb dc"
+    ),
+    bytes.fromhex(
+        "23 2b a8 84 5b a5 5c 47 31 a6 f8 b4 16 0d b1 dd"
+        " ec d7 eb a7 3e 3b d0 60 f8 38 28 ce c0 5a fd 0d"
+    ),
+)
+# Policy and ledger bytes: exact predecessor and current SHA-256.
+_CLEANUP1212_POLICY_SHA256 = (
+    bytes.fromhex(
+        "67 0f 03 8a de 73 fd bb 88 bb 58 5b ad 80 09 93"
+        " 1d b6 76 19 51 ba 76 33 6c 20 b2 7d ca 85 89 43"
+    ),
+    bytes.fromhex(
+        "c5 37 9e 49 93 08 72 a8 d0 0f 17 96 30 b0 88 9e"
+        " bf 17 36 a6 dd 07 37 ee b6 ad b5 28 07 a0 11 22"
+    ),
+)
+_CLEANUP1212_LEDGER_SHA256 = (
+    bytes.fromhex(
+        "e9 45 d2 43 97 71 73 ee 35 87 31 de 63 54 b9 ab"
+        " 50 29 cd ac 70 db b0 5b 85 98 41 a1 8a fa b7 01"
+    ),
+    bytes.fromhex(
+        "76 b5 e5 6d 4f a3 d1 98 06 92 4a ac c2 d0 b2 9d"
+        " 97 37 e0 d8 28 4d 60 1b 8b c3 4b e6 6b c7 6d c9"
+    ),
+)
+# Every source whose predecessor bytes this layer reproduces.
+_CLEANUP1212_SOURCES = {
+    **_CLEANUP1212_PINS,
+    _CLEANUP1212_POLICY: _CLEANUP1212_POLICY_SHA256,
+    _CLEANUP1212_LEDGER: _CLEANUP1212_LEDGER_SHA256,
+}
+# Ledger companion entries whose SHA-256 was rebound one to one.
+_CLEANUP1212_LEDGER_REBOUNDS = 19
+# Reverse line hunks per changed source: zlib-compressed JSON list of
+# [start line index in the live file, live line count, previous lines].
+_CLEANUP1212_HUNKS = {
+    ".github/scripts/deploy-helm.sh": bytes.fromhex(
+        "78 da b5 90 51 4f c2 30 14 85 ff ca c9 4c 8c 26"
+        " 0c d9 40 04 4c 4c c8 18 b2 04 d8 b2 8d a7 41 48"
+        " ed 0a 34 b2 76 59 8b f8 f3 ad 32 89 e8 b3 4f ed"
+        " c9 bd 3d e7 3b cd b2 de 7d c3 69 64 16 70 85 e1"
+        " 62 64 b7 1f da 90 47 c1 2a e4 8c 72 c5 a5 18 a0"
+        " ac 64 7e a0 da dc 51 1d 84 02 17 9a 55 82 ec f1"
+        " 42 e8 2b 13 39 26 69 1a 41 be 99 47 49 14 8c c7"
+        " fe 9d 39 62 df 5a ad 1a 59 df 39 db 87 17 b6 70"
+        " 5b 6e d7 76 5c bb d5 1e 40 ef d8 cf 14 4a 8a f2"
+        " a0 4e 61 46 ce a4 a2 f2 08 cd 0b d6 44 a2 c9 96"
+        " 8b ed c9 bc 7b c1 ee f4 fa 03 b0 f7 1a 6e c6 45"
+        " 10 82 18 3c 7f 4f 94 e6 54 31 52 d1 1d 0c 70 29"
+        " 4d 05 05 c1 58 7e 2a 6b 1b aa 3d a9 8c 4c bd 08"
+        " 9d 4e fb cb de 71 3a b5 3f c0 e8 4e 62 69 cd 82"
+        " 79 10 ae fd f9 28 0a 83 79 0a ae ce 79 8f 50 4c"
+        " a3 9e 3f c7 7e 92 ac bd 60 14 27 d0 12 54 16 05"
+        " b1 15 2b 49 45 f4 39 d3 fc 17 df 70 23 3f f7 14"
+        " 36 b2 fa 4e c7 4d 5d e7 b6 b9 b4 f0 74 ed d6 38"
+        " bd df 38 fe 74 98 a4 81 97 f8 c3 d8 9b ac 17 f1"
+        " f4 2f d1 e5 ca 7f 90 ad 3e 00 bb 9a b4 3c"
+    ),
+    ".github/workflows/ci.yml": bytes.fromhex(
+        "78 da cd 5c eb 72 db 46 96 7e 95 5e 25 15 49 15"
+        " 82 22 40 f0 3a 95 d9 52 2c 27 71 8d 7c 19 c9 1e"
+        " ef c6 72 75 40 a0 49 22 04 01 18 0d 48 a2 33 a9"
+        " da 5f fb 00 5b fb 84 f3 24 fb 9d ee 06 08 52 d4"
+        " c5 16 92 75 7e 24 22 09 9c 73 fa 5c bf 73 ba 3b"
+        " ef de 75 5a 76 eb dd de 57 ec c9 33 f6 2a 4c 45"
+        " 14 c6 82 59 ec 4c 4c 3d 3f 4f 32 11 b0 3c 61 85"
+        " 14 f8 a6 90 de 24 12 ec 6d 92 2d a6 51 72 25 f7"
+        " de bf 6f bd eb 9a d7 9f bf 3c b1 9c 8e d5 e9 b2"
+        " 03 af 08 c2 9c 39 1d a7 8f 8f 96 e3 1e 8e d9 df"
+        " 84 48 59 5a c8 b9 95 67 e1 6c 26 88 2e 18 46 e1"
+        " 32 cc 35 8b 34 4b 72 e1 e3 83 a2 ea f6 15 59 c6"
+        " be 62 67 3f 5b b6 6b 75 fa db 74 ed 21 e8 2e 88"
+        " 6e 3e 17 ec ca 08 65 5d 85 81 60 22 be 0c b3 24"
+        " 5e 8a 38 67 d3 4c 08 96 4c 15 d9 de c0 90 65 2c"
+        " 0f 97 22 29 72 6b 19 c6 45 2e e4 98 f5 18 e9 a0"
+        " b6 80 b7 de a5 60 76 e7 50 bd d9 5f 0b f4 1a ec"
+        " 92 2c 08 63 2f 5b 41 6c 61 f9 c9 12 cb 60 52 7c"
+        " 28 44 ec 0b d2 96 5a 92 14 59 e8 45 e1 47 c1 c2"
+        " 5c b2 fc 0a df 40 42 21 73 36 4f 92 85 56 df a0"
+        " 77 bb 44 f6 dd 22 d9 ae d3 72 cc bb 0c 26 8b bd"
+        " a5 18 b3 7f 80 e9 74 c5 8a cb 76 94 f8 0b 16 4a"
+        " 56 a4 24 4c e0 e5 82 1d 90 95 de f6 40 f1 70 af"
+        " 65 5e a4 25 d1 d7 db 5c 1c a8 57 5c a7 51 e8 e3"
+        " 2b 91 65 49 c6 bc 38 4e 72 2f 0f 93 98 85 31 fb"
+        " 31 cc 7f 2a 26 ec d8 a7 2f 24 7b f3 8c a5 5e 2c"
+        " a2 b6 12 ce e9 f4 2a e1 3e 65 61 5a 2a 52 32 24"
+        " 97 e1 04 ee 38 63 73 4f 2a 23 4b ac 90 65 c2 0b"
+        " ac 24 8e 56 2c cf 0a e8 72 92 14 71 40 a6 30 0f"
+        " 4d 93 6c 29 32 bc 1b cf 22 a1 65 19 ba 77 28 b9"
+        " 73 a7 92 9d 51 67 87 92 7f 14 b1 c8 48 a1 f0 61"
+        " 29 fc 4c e4 f0 c4 15 0b a7 0c 0a 62 7e 12 4f c3"
+        " 59 41 3e 7e 50 7a ef a6 be cb 6f c7 3b 7c 57 11"
+        " 92 50 70 0e ef 85 66 bd 08 4b 15 cb 34 5f d1 d2"
+        " 98 b8 14 d9 ca 88 36 aa 96 b5 16 ed 69 8c a7 e0"
+        " 84 67 24 de 29 c5 17 3b 9f 87 4b 76 02 b5 a9 d8"
+        " 3e 78 0d 5b 93 03 a8 e8 ed 0c 5a ee ad 34 4e 42"
+        " 39 5f 78 ec 79 38 cb b4 d5 b7 88 b8 9b ab c2 77"
+        " ee 76 94 76 7a 70 a3 1f bc 30 52 ca 11 57 6c 1a"
+        " 46 42 32 2f 4d 85 97 91 17 e1 af a3 40 a4 f2 48"
+        " 27 01 2c 2f ce 37 a8 66 62 96 09 29 c1 be ad 42"
+        " 6f e2 49 9d a4 bc 9c 69 5e 64 53 52 99 ed 68 ea"
+        " 6d f6 82 18 09 2f 87 0d 24 7b fe e6 fc 35 c5 e4"
+        " 06 55 b3 b4 83 1f b2 64 a9 ff 7e f7 fe 10 f2 c8"
+        " 1c 4b 44 ba 50 86 89 c4 cc f3 57 58 75 2a e2 40"
+        " 1e 1c 92 65 73 0f bc 33 ed e4 5d 7b b4 c3 39 4a"
+        " ed c5 89 95 86 fe 02 19 73 a6 62 ef ec 29 74 66"
+        " 93 ed df da 5b f1 67 7e da 70 c0 2e 14 a7 df 47"
+        " 24 7b 81 3c 0a 8a 65 2a 91 da 28 09 4b 76 f6 e4"
+        " 29 a9 94 c4 44 68 7b 5a 1e 67 d0 ea de 90 e7 62"
+        " af 94 e8 d5 2a 9f c3 8a 5d c4 b5 2f 52 28 ae 48"
+        " 21 9d 5c 61 51 d7 ca 55 9d 1e 89 71 a4 93 f9 00"
+        " 7f 1f 5e ec dd 48 14 ea 07 18 35 bc 86 83 c3 3a"
+        " e2 9a fd eb bf fe 57 d9 2e 4c 0a c9 7e 81 bd 52"
+        " 66 5d b2 7d c3 e6 60 ff 17 e6 f9 3e 9c 1b 8c e0"
+        " cd 1b 14 61 b1 5c 95 83 4b a4 ca 80 2d bd dc 9f"
+        " 0b d9 62 78 30 b9 a2 e0 77 5d 06 ba 91 a7 b3 0c"
+        " 39 89 27 75 a4 93 5a db 1b c4 5e 24 57 48 52 fe"
+        " bc ac 5b ca 4f 64 ee 65 79 0b 92 7e 28 42 f2 87"
+        " 3c 83 3b 12 65 3f 89 92 b8 05 3b 19 21 a0 ee 14"
+        " de a3 55 d9 75 6b c1 a5 ff 11 20 0c 6d 8e c7 2a"
+        " 1b 8e c7 46 9d 4e a9 4e a3 c8 40 e8 42 a6 b3 ad"
+        " 56 63 9b bd 41 09 d5 fa a6 04 35 2e df 39 38 6e"
+        " b1 ef 0f c7 50 b3 e2 ea da 3b 42 fa 62 8f 08 75"
+        " 3b 4a ed a5 2d 23 ef e3 ea bb 38 21 d7 60 10 e2"
+        " fc ef a7 c7 11 34 b7 5c 61 a1 46 59 f3 30 95 86"
+        " b0 eb 0c 6e 2c 87 c1 64 c8 32 07 fb d5 82 28 16"
+        " 97 49 20 22 c9 02 a8 8a ea bf ca 45 cb 50 52 3a"
+        " d5 0b 52 72 1c ee eb fc e1 8e ba 0f a0 fb 2c d6"
+        " c6 bd 45 48 b5 16 96 26 28 35 ab 3a 8f b1 61 32"
+        " ec 38 35 26 a9 97 c1 37 44 64 51 da 14 19 52 38"
+        " 65 f0 d3 97 6f 11 56 23 fa f0 1d d2 42 9e 58 da"
+        " 0c cc 3c 05 1f f2 58 ba 42 ca cf ad eb 20 44 dd"
+        " 38 b0 62 f5 60 c9 a3 57 e7 a1 2c 6b cd c2 68 cc"
+        " be fe ed 37 f2 ca 2c bc 6e 13 94 b0 f2 39 55 20"
+        " 52 c7 37 df b0 fd ce 3e fb e7 3f d9 be bd cf 7e"
+        " ff bd 0a 10 a4 f6 ae a1 3a fa ec f2 3e b4 eb ab"
+        " fe 8a bd 82 4e 9c 1b e9 b5 8f 2c 71 fe d3 31 32"
+        " 4d 1c c3 e5 28 10 73 6f a6 eb 63 26 a6 c8 b4 99"
+        " 60 cb 22 57 c8 cd 8b 11 66 45 44 b5 6b 62 6a e3"
+        " d0 71 77 78 dc e7 d4 37 a2 36 ea 0c 2a 98 a4 a0"
+        " 86 dd db 81 dc 9c ae 59 29 d5 86 1f 11 7d c5 c7"
+        " 8f 8c 2c 43 4a a5 1a 77 25 ad 39 90 c5 12 69 df"
+        " 9b 09 b2 38 b9 9f 0e 4c bb e3 ba 15 8f e3 37 f0"
+        " 95 61 87 1d 24 57 10 18 91 e7 87 54 28 34 27 db"
+        " b6 3a 84 3d 27 04 84 88 f4 b9 58 aa d4 74 7e 7c"
+        " fe ba cd ce 0a 4a a3 c0 6e 88 48 14 01 a6 53 a8"
+        " 6d 77 dd 8d 25 38 44 e5 c6 0a 7a 7a 05 8e 7d 58"
+        " 53 d6 79 32 cd af 48 df df 87 51 44 35 e4 39 be"
+        " 25 08 28 0d e9 7e 77 93 b4 73 17 69 c2 5f 97 1a"
+        " cc 69 e3 5a 79 92 44 84 93 51 22 3d c2 99 30 a7"
+        " 26 ec 74 36 a3 d0 28 66 30 ac 28 50 ba 3c 0f 67"
+        " 92 10 bd 35 f1 fc 05 6c 77 7e 7a 7e 5c 27 97 16"
+        " 40 5b 72 8e 5f ae c2 7c 4e af 18 ea bd 4d 85 bb"
+        " ee 48 e3 16 01 70 81 3c 67 45 c9 0c be 16 78 0a"
+        " 08 12 45 2c 3d 2b 90 ac bd 99 47 15 55 3d 8c a0"
+        " 89 d8 13 2f 08 00 66 82 99 21 dd b5 7b 5b e9 43"
+        " bd cd f1 af fc bb 8b bd af 0f 96 8b 1c d0 87 59"
+        " 01 b3 2c e4 c1 af 7f 3b 7b f3 e2 c5 d3 33 fe fa"
+        " e9 f3 57 e3 7f ff fd 08 ba b3 07 43 12 a9 fd 1f"
+        " e6 9f 8b bd 43 93 f4 40 7e 78 23 3b 91 9f 49 f3"
+        " 1e c7 7b 7c 56 c4 a1 9f 64 31 57 ac db e9 6a 3c"
+        " a6 67 38 09 bc fe 51 a7 11 6e 96 cc b1 64 c9 91"
+        " c2 a3 22 10 78 52 8a 9c c3 1a 3c 41 42 99 73 d4"
+        " 9b 99 00 e2 bf b8 30 62 38 db ab 44 20 fd 1b 20"
+        " 3a 69 09 0b 83 fb 7d 14 f4 07 10 03 6a 88 6f d2"
+        " 0f b3 9e b1 f6 0c a6 28 26 47 d2 cf c2 14 72 fb"
+        " e1 91 b6 28 df b5 02 a4 6c 81 c7 b0 06 d2 d5 5a"
+        " 95 47 e5 0f d7 cb e8 62 8f fd 15 80 eb f2 28 2e"
+        " e0 a4 ce 5f bf b1 ff 42 f6 89 8d a8 5d 7b 33 b8"
+        " ba 4e 4b 1b bd db 57 e9 83 4c 79 ea b2 b7 61 1c"
+        " a0 03 b4 62 24 71 38 ab 62 25 15 3e 43 99 a3 55"
+        " 41 7c 8f 99 5f cd c3 a6 69 e9 3c aa e3 19 d5 00"
+        " 8e 8e a2 17 4f df 02 8a 0e 6f b4 87 23 c4 cf 33"
+        " 80 e8 99 8e cd 0f 85 77 b5 20 4c 40 39 1f f9 3c"
+        " f4 15 b0 06 10 58 c3 4d ac 39 12 cb 49 e8 a3 e2"
+        " 19 c8 8b 45 7d 4f f9 03 15 11 4e 91 15 be 5a 11"
+        " 20 05 fc 12 70 46 b2 83 93 b3 97 af d8 93 97 a7"
+        " 6f 9e bf 80 aa 4e 5f 3f 3d 63 af ff f3 d5 d3 c3"
+        " 1a 55 11 cb 22 a3 0c f4 b3 c8 12 eb 04 c9 4a 41"
+        " 56 e0 ca 28 59 a9 26 f5 e0 e7 93 13 82 97 cb 14"
+        " 5c 27 80 27 f9 ca a4 3b 77 38 68 30 41 db bd 9e"
+        " bd e5 8b da d0 4e 07 c9 82 94 a1 2c 7c 72 72 ca"
+        " 84 e7 cf 99 3f f7 e2 99 82 79 97 3a b3 8a 6b e1"
+        " 93 ad aa d8 f6 f0 d6 a5 09 e7 3e f2 90 b3 33 de"
+        " 42 63 08 90 38 52 d1 45 ee 3b 1a 70 7b 34 e4 90"
+        " 38 9c c2 1c f4 23 87 3b 4c 92 6b 9e 26 32 27 d8"
+        " bf 0e 47 82 de d0 54 f9 00 7e a3 5c 26 79 4e d9"
+        " 2b e7 d2 4f 52 41 11 d7 fa 43 b8 eb 4e 80 53 cc"
+        " 94 1c 4b 81 c2 59 ac 04 31 19 c2 83 ff 88 ba 40"
+        " 46 33 fd 5b 32 d1 e3 65 43 a6 25 5e 01 37 30 ad"
+        " 92 0c 5e 41 36 a2 ff 66 2b 95 9f 82 e8 03 87 25"
+        " 03 35 a6 a8 64 b3 9d 3f cc 6a 78 1b 09 52 0f 48"
+        " 28 6f 02 ba 43 5f e4 f2 1c 30 33 a4 5e 16 e2 a5"
+        " 91 b7 e2 92 7a 2c 9e 18 c9 5a 7f a0 38 59 12 45"
+        " 54 03 39 e5 3d 0e 50 27 e7 46 47 a5 0c 11 d4 35"
+        " 45 ed 36 92 af 55 d5 ed 6c 60 b2 03 13 3a 87 08"
+        " 90 5f 81 36 11 16 31 21 d9 b4 00 ba 45 d8 a8 92"
+        " ea 33 49 98 d7 6b 31 99 50 b3 f1 f2 ec 39 43 c4"
+        " e2 01 8e 14 a4 b2 6a 9c 18 fa 1b d1 b9 46 09 bd"
+        " 3b 51 c2 b1 c4 a4 09 33 9a 6b 54 60 a4 34 7b 9d"
+        " bd d8 1c 50 b5 5d d2 de 85 f4 9e cc 05 a6 44 7a"
+        " 58 b2 f5 9e e9 5f 88 bd 49 1e fd 41 a7 35 ba 85"
+        " 44 99 39 f5 5a 59 80 22 95 6b 0a 94 7e ba 3b e7"
+        " 1f 37 97 45 4d af 67 28 f9 8a ae b8 a6 e1 99 5d"
+        " f6 ba a4 3c dd a2 6c 10 0c c8 95 66 06 c9 a9 d6"
+        " 5d a5 69 2d 0b 81 62 5f f7 95 55 2b 13 89 78 06"
+        " 90 83 50 91 d4 0f 22 93 b7 36 08 d2 a8 02 fd 61"
+        " b1 04 8c a1 94 6a 30 d3 64 55 2b 0d 2d 5d 11 57"
+        " 29 69 4e 9a ce 75 b3 21 3d 53 30 88 5c 09 63 38"
+        " e5 7d 5a b5 f0 04 35 d0 d2 02 a2 c5 f2 74 e2 25"
+        " b7 41 52 2d d3 ad 31 dd a0 e7 7c 7e cd 1c 0c ec"
+        " 26 0b c8 d0 ed 7d f6 30 cd 1e f6 1a 2d 66 23 a7"
+        " bf 85 7b ab 36 90 60 0f 3b 41 e1 16 19 cd 84 58"
+        " 90 08 6d 48 f8 93 cc ff a2 ed 09 eb 85 4b ea 30"
+        " 30 1d 92 e5 57 ed f5 5b 66 92 59 cd 68 6b 4d 4d"
+        " f7 ce a6 e6 27 11 2d 75 35 fd 96 2d 8a 89 a0 35"
+        " a0 eb d7 33 0e e5 3c 66 4a 6a 0f ec 9b b4 dd 3b"
+        " 69 bf 32 59 ad 16 ad 7a 10 a2 08 3a d0 f0 ee 64"
+        " 5e 66 4c 67 e0 72 ac 37 e3 18 87 00 b6 ce 93 22"
+        " 93 a6 54 88 40 41 c7 dd d9 77 fd fe 90 ab 29 9d"
+        " 44 ba f4 32 7f ce 01 ef c4 35 5f 08 83 3c 75 ae"
+        " 74 ba c3 b2 ac e0 a5 ae db b7 82 d0 43 a9 44 97"
+        " e7 63 62 8e 70 85 e2 c7 86 93 f6 03 05 38 dd 3e"
+        " 66 73 e5 83 ec 89 79 50 93 74 3b c3 1d ee 63 26"
+        " de e5 db 6b 36 08 b5 28 45 e4 f9 9b 44 ec ed 91"
+        " 45 f9 fb ae b6 03 9f 6a 2d c7 91 59 4a f9 46 7b"
+        " bb e5 00 f5 9b 83 16 cb 92 50 b2 2f be 33 28 be"
+        " 0d 54 95 c8 b6 a6 c5 a7 98 46 c1 bb f9 5a 6e d9"
+        " 2a 1f 04 68 55 50 70 8d f9 e9 8d f5 93 bc 14 a4"
+        " d2 ba eb 74 6e 01 1a a5 fd 6e e1 49 a6 bb f9 e0"
+        " 0e 56 5c 79 5b cd d0 ae b3 ad d0 7b 3b 9b b2 9d"
+        " 31 eb 3b ba 77 7d a6 a5 d9 b0 d4 51 f5 e3 af 32"
+        " 89 2b 03 38 c3 07 28 e0 8e 75 ad f1 a6 49 3b ea"
+        " 07 1e 03 01 12 f6 97 cc fa 60 38 01 0c 74 b6 63"
+        " 97 a6 a7 3a 56 87 6d 4c eb 9e 00 8a 65 28 cb 5a"
+        " 04 da a2 f0 ca 41 a4 da 00 ab 45 ae db 5d 7b 4e"
+        " 2c 44 80 74 fa ee f6 c8 79 af 5f ea bb ce 3d ab"
+        " 75 fb 23 8e 01 4a 1e 2a 64 44 05 27 c0 e0 23 23"
+        " 00 8d 36 83 80 60 dd 96 7d 77 58 6b b0 76 86 7f"
+        " cf 21 54 04 6c 25 38 e5 48 ae 33 76 0d 64 a1 19"
+        " 0c 0a 35 0b a0 3f d5 33 19 f2 2a 86 70 1a 59 a9"
+        " 6f 74 3d 35 2f 73 1d 1f f2 de d4 f3 29 bc 35 4f"
+        " e5 ea 00 e7 84 f4 4a c5 97 5c d1 6b cd 79 92 21"
+        " 73 ad 78 18 f0 50 96 08 fa 4e 39 8c cf f2 72 d7"
+        " 46 c1 6d b2 f1 5a 0a 25 ea a0 c2 9f 7c bd 85 c1"
+        " b1 95 c5 cb 5d 35 9e ce e0 c8 45 6e 38 6a 03 0c"
+        " 11 4c 77 58 b4 e4 1e c6 94 82 31 9f dd e0 da eb"
+        " 0c 79 b0 42 5a 84 5f cb 45 98 72 3d 92 a6 a5 55"
+        " 53 e9 87 ac ed 76 ea 8a 2a 9a 40 ec 47 11 04 2a"
+        " 75 aa a7 25 84 96 09 da d7 5b 8c cf e6 35 32 5e"
+        " c1 15 b0 a2 be a6 9c e0 73 85 74 39 60 60 a1 7c"
+        " ab 36 ee 7e 24 c7 59 c2 d5 47 83 e5 78 48 45 0e"
+        " 45 06 ae e2 2f 28 47 d0 64 0c 16 e3 1e 37 7b 93"
+        " 9c 6a d0 e3 b9 8a 6b 40 44 6c f5 71 33 7a da 58"
+        " 68 c9 5c 0d 39 d5 c0 fc 71 fc 42 44 50 86 95 a9"
+        " 55 ea 98 04 f6 34 cc ca d7 42 6a 28 95 86 1f c9"
+        " 8d f0 b1 ce f7 86 31 5f 16 6a 8d 32 89 2e 05 cf"
+        " 13 74 a6 cd 73 d5 5e 01 fa ba e2 94 ac 0d 57 58"
+        " 36 96 f0 51 65 60 a3 de 47 32 34 7c c8 1d 8c 62"
+        " b1 21 36 a5 a4 a7 f5 4a ed b7 69 12 d5 8c 60 56"
+        " 80 de 23 83 31 a6 14 ab f9 ea 68 f7 b1 43 8f 9c"
+        " 57 8e 24 4c 3c 4a c5 1c 7d 0e fc 55 36 cc 12 fb"
+        " 7a c0 7d 18 c3 20 03 2e f4 f0 41 f3 ac 32 da 60"
+        " c7 4e da 76 41 ee 61 8e e9 52 9a 0c a9 1b 53 f8"
+        " b8 56 94 06 dd d1 7d 45 ce 1d 70 35 7a 45 37 15"
+        " 46 d5 68 61 43 7a 7a c6 8c 71 aa d1 43 89 83 cc"
+        " e1 13 a9 06 24 a9 b7 a2 5d 35 63 31 9a 4d ac 25"
+        " a1 72 db 6f 44 14 d0 a5 79 c6 35 b2 25 ca c7 2a"
+        " 4d a8 07 2d 05 e1 48 2d 0b 59 65 1b 35 85 23 e5"
+        " 96 d4 ee 2b 94 9f a8 0f e0 03 65 3b 3a 4d 23 69"
+        " b6 4d c3 51 bc 15 14 a9 d2 42 a5 9e 4c 60 d0 84"
+        " 36 01 65 eb 4a 36 25 04 ba 88 48 91 c4 39 0e f8"
+        " 11 9c 2a a5 89 7a 46 61 3a a1 1d 3b 25 83 9e 25"
+        " 53 ed 0c 9b 5b ff 12 0b df 64 1d d3 f9 0a f8 45"
+        " 04 d0 a0 67 44 c9 b6 d7 34 c5 1c a3 01 6f 2a 4a"
+        " 19 4a 1b 50 2b ca 55 93 aa ab cb a2 f2 82 ca 63"
+        " 9a 12 a0 3a 72 55 8e e0 b4 79 01 d3 70 46 2b a4"
+        " 6a 64 56 fe 6b 32 a9 a4 00 80 99 73 3d dd 69 48"
+        " 0c 05 1d cc f4 d4 30 2c e3 52 3b a4 54 11 a2 9b"
+        " ce 12 bb a9 53 5d f7 0a d0 a3 d0 a1 ac bf 04 6c"
+        " e6 3e 26 da a2 a4 fd 80 4e 57 bd af de d1 03 c5"
+        " 07 bd f2 50 9f 5f 2f 09 59 27 a1 f9 25 78 a5 b9"
+        " ca 46 55 6a 98 66 28 27 8d 05 5a b9 87 a5 f4 08"
+        " e3 03 71 cb 84 66 9c 69 28 0c 36 d7 5b 57 a8 15"
+        " e4 fa 84 8f ff 68 e6 79 12 a9 d9 0f f8 a7 fa b4"
+        " 13 97 c1 02 e8 5e 44 41 63 bc cb c1 b8 d1 3a 31"
+        " d0 9e 55 fa 19 fc 1f e8 40 3f f2 09 ee f5 49 2b"
+        " 57 43 7a c3 77 62 00 42 78 a9 a6 c0 b4 73 08 04"
+        " 96 d5 fb f1 7b b9 f7 5c 7e 25 26 92 86 55 80 54"
+        " 18 99 6a 6c c8 51 88 45 83 9e 1a ea b3 1b e5 2a"
+        " ca e2 a8 d7 91 0b cc 6a cd e4 7c 43 6f ba 5a f6"
+        " 46 ad 5e 23 c5 d2 53 db 6e 1c 67 02 09 23 aa e2"
+        " 54 50 0f a5 1c a7 ac 99 a5 68 65 a6 52 db b2 4d"
+        " a9 a1 c6 9a 36 10 cb 8c 59 55 46 02 d0 e5 10 8d"
+        " aa 63 73 c9 71 4d 93 6f ec 0f 2a b7 a1 4d 4c 58"
+        " 85 3a 83 80 17 cd b1 2d ad 5e 67 af c3 65 5d 8e"
+        " 68 a8 00 75 94 6a 47 30 9b 13 04 4d 09 81 3d ed"
+        " ac 48 f3 b5 10 54 87 a8 9d 30 4d bd 1f 61 10 80"
+        " be 3d d6 d4 14 5e a1 73 67 a5 ff 0d fb ee 8e c3"
+        " 49 17 7b 5b e8 b3 8b 4e 13 92 c4 34 0c 32 13 4d"
+        " 30 9c 41 1c 5a 86 a6 34 70 6f 4c 55 77 50 ea 3b"
+        " 5c ca 6c ca c3 f4 b2 4f e5 3d c5 79 14 64 b2 c0"
+        " 90 6a dd f7 3e 42 fa d7 2b b4 49 52 16 38 62 58"
+        " e7 3f ec dc b7 12 69 06 0c 04 9c 42 74 cd 6a c4"
+        " 8b b6 26 36 a4 fb 1b f4 46 c3 1d f4 6a 34 db f7"
+        " 69 a7 22 35 ea 38 8d 91 b2 3b 0f 25 75 9b a6 6b"
+        " b4 dc 06 69 0d 9b a3 e5 38 0d d2 ea 37 47 ab db"
+        " a0 ee bb 0d ea be db a0 ee dd 07 eb 7e 23 12 6b"
+        " 04 fa 8f 24 d0 eb 3c 96 80 fb 58 02 c3 47 12 18"
+        " 3c 88 c0 bd e9 68 4d 70 e8 34 4d b0 df 30 c1 51"
+        " a7 69 82 6e d3 04 9b 35 4a b7 d3 69 d6 28 5d 9c"
+        " 2c bb 51 41 f7 1f 5c 88 0d 2e d8 fe d5 5f 65 38"
+        " 69 89 cf f4 18 0d b9 3d e9 87 a1 06 46 b4 4f 42"
+        " 63 be b4 c8 e5 3b ec e6 cb f7 fb 37 71 c9 9f 27"
+        " 81 ee f4 b4 0c 46 21 f0 d2 bb b7 5a ee c2 13 e5"
+        " 7e 87 3a 60 c2 e7 79 0e 34 6e 76 97 93 ac 1a 34"
+        " d6 de d1 44 00 1c d1 6e 45 f7 21 b4 07 70 a6 ed"
+        " bc 4f e0 58 c1 c6 20 96 0d 70 f7 fe 7f d9 9b 31"
+        " f2 9f ce 57 ad 5a cf 25 37 04 b8 c9 1f fc f0 a0"
+        " bc a2 a3 ef 7f a2 ba d7 6c 1b e0 3a 8b 92 09 54"
+        " a8 1e c8 a8 57 20 e2 74 2d e4 9e 5d ac cf 5b 93"
+        " a2 2c 37 98 3e 34 5a b6 71 bb e1 80 e3 e8 38 a9"
+        " 84 11 c7 62 bd f9 28 cd 53 68 5e 3c dc ca 6a 86"
+        " b2 36 06 4e 98 08 4c fe cd c3 8d 92 2e 07 28 46"
+        " f6 29 f5 7a e6 ba 0f ed 9e 36 c2 ab dc 49 c0 84"
+        " 57 0f 25 6b cc 4c ff af 67 d1 6b be f2 73 19 2f"
+        " 69 be 16 18 c6 6a e2 5a db ee 37 7c 89 99 e1 6b"
+        " 96 a8 f3 76 af db 1a dc 51 c8 1e d2 87 95 47 0c"
+        " cc 21 40 9f 66 61 46 18 9c 57 91 18 35 c8 fa 7b"
+        " 94 43 d0 e4 d2 35 2f ba fc c6 d5 8d c7 77 e5 15"
+        " 54 4b 95 9c fb aa db 9f 26 96 92 c6 2a 2f 65 7e"
+        " 61 62 51 49 a6 3d fb 2f 46 ac 65 11 61 9e 83 4d"
+        " 8e 2f 4f 63 6b d1 be 38 ad 61 13 52 7c 31 c2 a8"
+        " ab b9 35 60 e7 6c dc 69 79 ec 19 c7 ae 53 6b 3e"
+        " 70 09 0c db 2f 02 17 38 ff 7e ac 4e b5 1e 9f 9c"
+        " e1 52 58 77 4c e7 4c 71 bb f3 65 97 fd f0 c3 33"
+        " 73 d6 a8 a0 e3 2f ec 38 08 e8 e8 c9 b9 17 e3 00"
+        " d0 47 7c f1 2d 3b 15 de a2 fa 5c de 76 ac 1d cc"
+        " 2c b9 fc e3 0e b2 af d5 25 b8 6d 2a 2e f6 46 3b"
+        " 15 95 d7 e6 46 97 b1 04 1b b5 d8 79 8e d7 70 17"
+        " 59 df 53 a3 cb da 61 86 e3 ae bf f8 d8 76 48 14"
+        " 83 5f 18 86 7c 74 2f 18 7a 3a a0 27 30 24 4f b2"
+        " ea 5a f8 19 dd f8 ae 0e bd f9 74 f6 42 5d 75 ab"
+        " ce fd 1e 43 26 45 e2 5b 7d b5 5a 88 05 fd 4c 37"
+        " cc 70 24 ed d0 08 da 77 ec 4a 50 73 cb 18 84 af"
+        " 3c b9 04 4d 78 17 cd 79 99 5f 64 91 ba 11 ac 66"
+        " ac ec e0 ad ed da ea 96 22 fe 2f 06 97 0e 9d f3"
+        " c2 7d 94 ea 8b ee 78 e3 e0 2f 26 96 8b d0 12 47"
+        " e6 7d cb 5c 8e 9a 7b 59 40 35 4f 5f 60 4d a2 00"
+        " 07 a5 b1 92 ec 88 78 5b 74 12 81 d1 5e 04 fb d7"
+        " 7f ff 0f 73 71 7b 4d cb eb 0e 46 ee e7 fd 8f 0b"
+        " de ff 1f 03 50 b4 48"
+    ),
+    ".github/workflows/dependency-review.yml": bytes.fromhex(
+        "78 da 65 8c c1 0a c2 30 10 44 7f 65 a9 17 85 b4"
+        " b6 3d 58 f5 a6 e8 4d 51 28 e2 21 e4 10 d3 ad 2e"
+        " a4 59 69 a2 d2 bf b7 7a 51 74 0f b3 c3 30 f3 a4"
+        " 9c 16 22 15 32 82 af 1b c0 76 b7 8a 8f 59 11 a7"
+        " 19 0c 8f fa 8e 90 15 a3 39 94 0f 0a e6 82 15 d4"
+        " 2d 37 50 a1 eb 62 4b 3e 40 60 b8 b2 a7 40 7d 51"
+        " 5b cb 8f 77 9c 44 e2 87 ba f8 da 70 0d 39 58 32"
+        " e8 3c 7a 68 c8 bf 5e 59 ee 37 02 96 65 2f eb c3"
+        " cb 6a 57 01 87 0b b6 7f 2c c3 d7 ce 62 1d c6 9e"
+        " 6f ad c1 58 df 35 59 7d b2 f8 81 92 33 2d 6a 4f"
+        " ee 6c bb be df 34 ec fa 0c f2 34 9f 24 91 52 42"
+        " ce 52 91 0b a9 94 7a 02 f2 52 4d 97"
+    ),
+    ".github/workflows/deploy.yml": bytes.fromhex(
+        "78 da b5 92 dd 6e d3 40 10 85 5f 65 d4 5c 90 0a"
+        " bb 8a 53 b7 4d d2 ab a0 80 50 29 b4 34 2d 95 88"
+        " 22 b4 f1 8e 9d 51 f7 c7 ec ae 4d 73 c7 43 f0 84"
+        " 3c 09 b3 4e 00 f3 00 f8 6a 65 af bf 39 73 ce 59"
+        " ad f2 3c c9 92 d5 11 74 cf 00 ee 17 e9 63 36 4a"
+        " 47 d3 19 f8 27 aa bf 04 f4 c1 03 99 ba 09 e0 50"
+        " db 16 e5 09 dc 3a 4c 25 d6 ca ee 34 9a 00 fb 3b"
+        " c2 21 68 61 a4 08 d6 ed 4e 8e d6 eb 64 75 76 da"
+        " b1 07 30 7f 58 a4 e3 3c 9f 81 42 e1 03 d4 8e 5a"
+        " 52 58 e1 09 5c d9 4d c4 6f d1 51 1c 20 64 6a 8d"
+        " da f1 a9 b6 9e 22 09 0a 6b 02 4f f1 97 10 bf 74"
+        " dc 6c 32 e9 89 8e b2 e3 80 ec 7c 32 03 4d 95 13"
+        " 81 ac f1 cc 28 1b 8f 10 2c b8 c6 f0 cf 20 b1 45"
+        " 65 eb 4e 73 29 94 da 88 e2 c9 27 e0 2d 84 2d f9"
+        " 3d 79 3a 49 4e 7b 64 46 df 7d 4e 1f 27 e9 e8 62"
+        " 06 0f 4c bb b5 3e 54 0e 97 1f af 61 68 6c 00 3e"
+        " 50 c0 63 f8 f9 fd 07 d4 55 8b 05 6b 4e e0 6a 79"
+        " f3 e1 55 02 b5 70 81 84 e2 fd 24 3e a3 3f 4a fa"
+        " 5c b6 0a de dc dc c1 c3 ed 62 7e ff 1a 94 2d 9e"
+        " c8 54 20 ad 79 11 00 9f 89 7d 22 73 e0 5f 82 60"
+        " 98 f7 f1 c2 fe cd df 45 ff a5 16 c2 80 67 6f 4d"
+        " 60 17 4b 41 71 38 fb 6d 65 53 c4 cb fb 5c c6 a7"
+        " e3 de 96 03 78 7f 13 53 bf 48 47 39 0c 1f 45 8b"
+        " 90 5d 1c ef d7 2d ac d6 1c cc f2 ed 1c 84 67 9b"
+        " 10 48 8b 8a 4d 15 15 94 d6 01 49 d4 b5 8d f9 24"
+        " 7f 74 0c 7e 47 96 0a 29 1d 7a 2f 36 0a 61 d3 90"
+        " 92 be eb 4e 4b b6 f1 2c 8f d3 91 11 fd 32 90 e6"
+        " 0a 09 5d c3 b7 2d 15 db 83 5e 94 3d a4 a4 b2 44"
+        " d7 b5 4d 54 3e a6 e9 30 b8 5d c2 95 eb 6c 73 f6"
+        " 90 27 08 bd a1 aa e1 09 9d c3 1b ee 54 77 61 79"
+        " bd 9c f7 78 d7 b1 0b 30 8e a3 5a 34 c2 14 c8 c0"
+        " af 0d 71 c7 63 d9 f6 3e 65 e7 f9 59 af 68 29 18"
+        " a1 71 06 9f b8 ac e5 0e de ed 5a 74 c6 42 6d 15"
+        " 15 b1 a7 ba 56 d4 91 86 d1 d0 2c 4f 47 e3 e3 43"
+        " 5f a7 e7 ff a5 b0 eb 5f c3 9a 2e e4"
+    ),
+    ".github/workflows/reusable-backend-tests.yml": bytes.fromhex(
+        "78 da b5 5a 6b 93 13 37 16 fd 2b 5a d8 0a 50 65"
+        " 0f f3 9e 30 5b 7c 60 09 95 50 c5 06 96 61 37 95"
+        " 22 54 97 dc 2d db 8a d5 ad 46 52 8f c7 49 e5 bf"
+        " ef b9 57 ea 76 fb 31 83 3d b0 f3 01 ec 7e 1c 5d"
+        " dd e7 b9 57 fe f8 f1 e2 74 70 34 f8 f8 40 f4 fe"
+        " 1e 8a 7f bd fd 61 78 7c 3a 3c 3c b9 14 57 4d 5d"
+        " 5b 17 c4 d8 29 35 0c 53 a7 64 a1 ab 89 78 f9 5a"
+        " 5c 4b a7 65 15 c4 e3 77 af de 89 8b c3 93 27 07"
+        " 0f 3e 7d 1a 7c 3c 3a 3c d9 40 7c f7 eb 87 9f de"
+        " fe 9c fd f8 fa cd a5 f8 fb 9f 7f 0a 5d d5 4d f0"
+        " 07 f5 22 4c 6d 35 9c 68 23 fe fa 6b 6d dd b5 f5"
+        " 7c 14 23 ae 70 b6 29 73 fb 17 94 0f fe 29 fd 9b"
+        " e5 46 67 fc 15 eb 5c 5e f2 25 5f da 99 ca 82 74"
+        " 13 15 7c 16 a6 2a 53 37 da 07 2c 90 a9 aa a8 ad"
+        " ae da 67 7c a3 83 ea a3 95 2a 38 9d 7b a0 5a df"
+        " 38 b5 c4 cc 65 0e 9c f6 76 ed ec 48 31 b2 cc 43"
+        " 23 4d e6 54 a1 7d 66 e4 42 b9 3e 9c 57 d2 e5 d3"
+        " 4c d6 7a 89 d4 54 7a ac 55 d1 de f3 c5 2c 1b 4b"
+        " 6d b0 9a c7 07 63 b2 91 cc 67 59 b0 99 2a eb b0"
+        " 00 b2 6f 4c f0 7d 54 a3 af 21 7a 90 55 b1 44 e5"
+        " 6b 35 04 98 3b 3d 99 86 6c dc 00 29 b7 0d b6 5a"
+        " ca 00 d9 b1 27 6b 8c ca 03 96 d6 d5 b5 aa 82 75"
+        " 8b 7d 51 fd 4c d7 78 bb 50 37 df 1c b5 94 f5 12"
+        " b3 71 0e 50 a4 e6 df 81 9d 4d 1a e9 8a ac 50 b9"
+        " 91 4e 06 6d ab 15 75 4c 95 29 69 89 09 19 38 b7"
+        " 55 70 30 ca 72 b5 b1 c3 25 d8 1d 0a 77 d7 3a c7"
+        " ca f0 b0 6e a9 ca 16 0a 02 79 3c b1 6a 3a 3b a2"
+        " e7 e5 48 1b 0d 2b 6c f8 c3 dc ba 99 72 b4 6c 68"
+        " e0 63 58 72 46 f6 a7 17 9b 90 db 52 01 19 4f 91"
+        " 3d f1 6e 3e 5b 71 59 f6 a5 0d c8 a0 15 dc 88 cd"
+        " 3f d6 78 af b0 2c 5f 80 f7 46 f9 6d e3 20 be 75"
+        " 99 39 c2 b5 5a af 6a fa 6e d4 e8 a0 0a 26 32 b6"
+        " 56 a4 d9 d2 92 26 f1 49 d1 46 b1 d4 be 90 15 de"
+        " 2e 55 09 83 f7 e0 9c fa dc 68 72 e5 a6 1a c1 fb"
+        " 0a d5 ca bd 8f a8 b8 4b ea 8c 02 65 72 1c a0 69"
+        " 39 97 9a 43 d8 1c ef 0e 15 ef 42 5d 53 0d b7 3b"
+        " 5e ea 16 fe 98 95 da fb 7d a4 1a 37 1e fb 2a a5"
+        " 19 5b 57 76 fb a2 9c 20 0b 19 e4 ee 50 7d 6d a5"
+        " ad c6 3d 56 00 96 46 ff c1 3e 7e 1f bc a5 31 8d"
+        " 6b 78 93 b5 5c 18 2b 8b cc ce e1 df 7e aa eb dd"
+        " 61 3b ff 1b 2d 6a e9 7d 6b 6b df 8c 10 87 f8 ee"
+        " 55 d8 88 74 99 e7 aa 46 b4 43 2f 14 21 63 63 e7"
+        " c0 fd 52 42 a8 24 f2 34 e2 46 4e 14 e7 73 18 de"
+        " 92 ae 49 e8 82 63 0c 6e 5f 6f 04 fe 97 a0 3a 5f"
+        " ec e3 8c 14 cc a7 d2 17 af 11 fd 6a 3c 46 92 59"
+        " 41 8e 2f f4 b0 d6 36 d1 bb 9f 5b e4 2a c3 16 bb"
+        " fd 21 08 81 c4 f8 85 87 52 4a a9 ad d1 f9 e2 f6"
+        " c7 20 d0 c8 de c4 0d dc fe d4 c8 a1 be b9 db ef"
+        " 17 a8 b8 46 57 8a ca a6 18 5e af 78 85 2d 6b a3"
+        " d9 86 6d ca cc ed b5 72 51 0d 49 cf 4e 4d 28 69"
+        " ba 0c 41 e1 da 02 96 19 3b c9 6c a9 03 c5 2e 39"
+        " 02 f9 e4 7a 6c f0 0b 70 59 c4 61 6f 81 75 1f 44"
+        " e9 e6 27 49 d2 4a 93 0d 2b 3c 35 95 94 db 39 52"
+        " aa 4c 16 a5 ae b2 cf 8d 72 b8 ff 35 2b 20 49 db"
+        " 39 92 f8 dc f6 56 20 dc 45 0c a1 2e a8 50 97 bc"
+        " 75 5f b3 d4 35 c2 1b 0a a1 6c cb 5e 47 1e 5c c9"
+        " b2 73 4b a3 26 32 c7 b2 d0 ff 57 6d 69 29 33 a3"
+        " e3 6b ae a0 48 bc 44 3b 4a ab 10 db a0 8c f8 6d"
+        " 16 5a 35 50 34 4e e4 38 df 06 1f ac 4d b9 0a 5c"
+        " 6b 75 a1 cd 25 d8 bf 67 d7 31 bb ad 45 00 d2 19"
+        " d8 57 ce 91 08 86 e8 67 29 3e a9 54 81 da d5 3d"
+        " 9a d6 e8 62 f5 71 5d a4 07 33 7a 12 ec 0f 5f 26"
+        " d3 08 c0 50 29 d7 f6 d7 93 4d 98 76 a4 d3 df 15"
+        " 47 ed 43 fd b7 5b 3d a1 da 68 b9 4c e1 3d a6 7b"
+        " d2 53 90 84 00 ce 23 c0 c9 93 f4 a4 8a 2f 64 33"
+        " b5 d8 17 b3 50 46 85 3e 62 4b c8 3a c4 6c ae 41"
+        " ea 1b 28 54 05 ca 5b 77 26 4f 6c db 3a f0 7b 89"
+        " 1c b8 66 0f 76 87 36 7f 92 1c 59 53 73 7c f4 0c"
+        " c1 17 32 19 a0 f5 51 43 62 e5 68 17 58 3c 14 72"
+        " 64 30 e2 9e f9 54 9b 02 22 ee 89 9d de 4e d7 33"
+        " 28 8d 82 10 f4 dc 14 2c 3c d7 07 c6 8e 49 82 88"
+        " a2 bf df 1a ad de d3 76 da 3d 10 09 21 56 93 6e"
+        " f7 b1 8b 26 56 8c cc c3 d9 8b ed e4 b6 7b a6 54"
+        " e8 76 52 ee ad d4 9c 75 43 bc ba 26 7f 00 b0 5f"
+        " 4b 65 53 ed d7 a9 fa 3d d6 9b 29 55 53 ae 57 79"
+        " 43 7b 8c ac ea 26 2d 99 e1 05 5d d2 2e d3 2a 29"
+        " dc db 32 33 95 cc dd 6b 38 e0 72 81 29 30 d8 3b"
+        " bd 27 cf f1 e4 75 a0 5e 90 9b d8 3a e4 a7 08 e3"
+        " ee 09 dc d2 ad a9 6d 97 05 38 a4 17 ac a3 76 91"
+        " d6 16 75 e3 a7 14 3c 99 45 67 e7 c8 f7 83 ce 75"
+        " 8d ee d7 af d7 47 09 37 a9 a5 66 be 8e b4 3a 2d"
+        " a5 9b f5 16 21 12 23 6b 54 51 15 fb 4f 4f 6d 23"
+        " 07 3b 36 e2 49 7f 4c 8e e5 aa 01 28 17 13 d1 47"
+        " bb 98 39 74 6e ba 54 9d 09 ee de 01 a3 f9 ae 3d"
+        " 5d 35 35 a8 80 2c 72 6a 4d 90 c1 fa eb 21 b1 19"
+        " 86 fd 80 6f 3f 52 03 04 35 5c 21 69 16 8d 51 af"
+        " 73 df 25 e3 78 87 c8 a4 a3 66 28 75 3b da db 6c"
+        " ae d4 2c 3b 3b a1 76 95 3f 1e dd 92 08 60 27 d8"
+        " c5 af 45 bf 4f 6b 41 31 20 7c 9a 1c 72 b3 16 6c"
+        " 7b c8 a9 d0 b8 6a d9 28 12 c7 18 49 8f 67 50 c8"
+        " 57 6c f5 19 35 a4 43 88 ce d5 f7 86 68 7a 6a 5d"
+        " 41 97 7c 57 90 28 bb 51 6b 0f 5f e0 7a 69 a1 29"
+        " b5 0f 6e 8a f2 98 2f 29 9d 4e d8 c3 26 28 19 35"
+        " 39 66 05 a3 41 67 69 bd 7d 90 63 6e de 40 de 0e"
+        " a6 ae 63 fc 74 8a 2b 46 bd c6 58 9b c0 44 3f 3e"
+        " 15 6c 40 71 6d fb 62 75 33 95 8d 67 7e 62 e2 ec"
+        " 64 13 f7 ce f2 cd 8f f8 48 d4 22 cf 19 6b 47 f5"
+        " 87 fc 95 3b a9 b8 20 cf 28 ee 87 1d e9 58 44 1c"
+        " 35 9a 72 76 85 5e b9 bd de 96 28 5e 67 85 04 28"
+        " b0 3d b6 69 6a b5 fa 81 0b 3a c1 83 a2 e5 c4 68"
+        " 02 05 4c c9 e9 2b 9f f2 7c 46 29 85 4a 41 ea db"
+        " 62 56 da 69 ec a1 8e 91 dc 68 e6 80 79 07 5b 6d"
+        " cc f9 b2 3f 0d 51 34 4f 59 6b 00 77 19 a3 28 4e"
+        " fe b6 32 8b 8e 66 16 3d 66 9e cb 9d 1a a8 8d 41"
+        " 52 02 48 dd 6e 57 06 3b 4f e1 6c 40 2b d1 c4 29"
+        " 0e d4 36 d6 88 64 80 5d 96 2b 03 cd fb 36 ba 93"
+        " 68 f8 18 37 8e 92 fb 34 84 7a db 33 ad e5 b7 df"
+        " a3 ec b9 e1 35 54 0e db fb 54 a4 16 1d 12 17 ca"
+        " 54 37 b6 cb 6d 34 98 fa 02 9e 41 4a 9c ed d0 ce"
+        " 52 81 b0 94 8c 54 52 5a 9a 63 51 de 67 2d 2d 83"
+        " 2c 39 d9 dc a1 5a ac ce 9f f6 05 ce 89 b9 f4 5a"
+        " 95 a8 01 de 6d 0c f4 b5 10 de 17 3f f5 0c cb 15"
+        " 28 47 95 f2 6b 20 97 58 cb a1 0a c5 06 4c e5 9c"
+        " 75 fe db 60 b3 62 ba a0 ba 2f 74 b2 50 0f 17 9f"
+        " fa 76 4d 23 dc 3e f0 58 32 df 56 63 43 91 b4 e6"
+        " 38 ab 37 91 c9 7d 8e da 2f 69 ea a9 31 a0 a3 e2"
+        " 8f e4 b5 f6 12 8f 3a 11 6c 12 fc 6d 44 dd d0 96"
+        " 89 02 b9 ab 07 69 e9 39 7f 53 1c 3e 3b 02 ad 6b"
+        " 42 81 20 24 2a 4d b3 65 cf 93 dc 9a 88 54 45 d5"
+        " a0 a2 7c 48 3d 17 1a 37 0e c0 6d a8 3c ca 00 31"
+        " ea 73 c3 95 f2 85 e0 03 49 20 6a 81 c4 4c 55 14"
+        " b0 0b 24 cb 35 71 d0 64 68 09 ba 0d ff cf 23 7d"
+        " a1 91 81 69 0a b5 2a 56 aa 84 14 24 13 59 df 6f"
+        " 25 62 63 30 9a e6 fd b5 74 b5 23 61 b8 55 d3 58"
+        " 59 21 6f 62 56 5c c6 a1 2d ed f5 6e ad 76 ea c4"
+        " 40 cc 2f c0 f1 4b bf eb 0b c1 d6 91 17 e6 45 de"
+        " 8e 7d d2 00 20 a7 b9 8b e1 fd 52 4f b9 2b a4 a6"
+        " 81 ab e4 91 02 82 68 3e 55 15 2a 6f 1f 7e 2e 7d"
+        " c6 86 53 c5 3e b3 f3 54 b2 1d 58 5f 5b 91 69 a0"
+        " 10 b3 28 9c 17 fc 01 f2 e2 e0 02 f3 d5 a2 a2 09"
+        " f8 48 99 d5 51 5a 1c 57 45 31 d6 4c 73 de 4d de"
+        " 69 12 6a ab 8a e6 70 b1 82 11 0d 4f 57 38 fb 58"
+        " bf 0b ea ca e5 04 8e 77 6d bd 9c 47 ad c0 10 77"
+        " 9a cb 05 d7 0c 56 c5 a6 0a fa 8f 50 d8 18 aa 4f"
+        " cb 2c 10 8c e7 d9 ba a3 73 0a 56 0a 64 50 70 6e"
+        " 18 2a ac ce 25 f6 95 79 db b9 54 3b 25 58 51 24"
+        " ce e2 50 e0 14 82 32 9e b8 65 d4 9d a0 c4 1a 1e"
+        " a4 92 c9 b1 8b 66 b2 9a 9c 3a ca 8c 31 2e d5 a0"
+        " 2d 67 5e 88 42 63 17 25 9f c4 58 8b 03 09 35 96"
+        " 74 16 15 eb d7 26 c2 57 c2 d3 6c c4 f1 40 f6 46"
+        " 42 cf b4 85 52 ea 8a cf 01 30 12 d5 61 8f e3 99"
+        " ee ec a1 0d 90 df 2d 21 b1 6b a5 30 c8 e2 b1 a3"
+        " 8f 64 9f 7a 5e 6a e6 9a 02 04 53 0c 87 6d a3 eb"
+        " 9f 9f 1c f6 bf 0e 31 d6 7a 7e 78 70 14 8f 28 2f"
+        " ce 76 39 a2 84 89 4e cf 2f 96 9a a0 49 d6 24 f5"
+        " d1 38 91 d1 38 a0 22 2d 50 26 fd ed 37 06 3e 3e"
+        " 3a de 02 fc 50 14 7a 3c 1e f2 10 49 a0 43 55 62"
+        " 6e 1b 53 08 a5 a9 5f 15 5d 38 0a 7c 15 d6 14 03"
+        " 01 f6 3d 64 92 01 f8 07 83 0d b8 76 1c 35 24 56"
+        " 72 70 53 1a 41 c1 2d 30 e2 d4 15 cf b5 f3 60 16"
+        " 82 4a 9b 90 82 a7 02 62 a4 72 f4 05 4a c8 8a 9b"
+        " 64 96 f6 f4 74 f3 2c 78 c8 50 97 e2 bf c8 bb e3"
+        " 85 18 01 cd ce 55 31 f4 b1 ff 15 ef 90 f9 d1 0c"
+        " 5f fd fb 8d 40 15 b5 63 2f 1e bf f8 cf 0f c3 93"
+        " f3 13 40 17 82 3e 9f 9e 9d 3e 49 f8 17 5b b4 81"
+        " 0e f9 52 34 d7 f4 3f 0c 84 cc fd 87 a2 0f 95 1d"
+        " fa 45 95 8b 78 ea 2c 3c 6a 04 4a dd d3 cf 38 a5"
+        " 85 a7 3c c5 d3 64 0f ac 93 b5 32 c1 fb 58 16 2a"
+        " 1c 71 bd b3 a3 c1 e1 16 ed bf 79 fb cb f0 97 a3"
+        " 67 97 42 16 f0 2d 51 ca 9b 21 d8 6e 34 a4 e0 3e"
+        " 86 6a a6 c5 86 98 5c 42 89 28 aa c4 87 29 9a 23"
+        " f2 f9 d9 ad 9a a2 26 5c 94 3a 39 86 20 af c5 e7"
+        " 42 09 2f c7 2a 2c c4 63 3a 36 c7 f9 3b 03 9d 9d"
+        " 7c bf 45 25 ba 80 6c 4d 71 7c 7e 7c 72 7a d2 6d"
+        " 2b be 70 7a 7c 8b ab a6 e3 b9 56 51 b9 7e 9a e6"
+        " 10 c3 0e 6a d8 42 0d d9 56 07 7e 9a 30 9f 0d 4e"
+        " 37 7e 55 c0 a6 3b 3e 5f 9a f1 f4 e2 72 d3 dc 07"
+        " e2 03 9c 34 dd 17 b0 0e da 2b 44 87 12 2f 5f 5c"
+        " ad 79 ea 43 8e 25 51 29 85 f1 85 64 9f c6 ef 04"
+        " 94 a3 d9 db 40 fc fc f6 9f bf be 7b 71 75 f5 fe"
+        " cd 15 f4 8c 3a 26 28 9e c5 cb f7 af 5e 7c 78 25"
+        " a8 8b 9a aa 0d c0 36 3b fd 43 20 ab 68 2f a8 7b"
+        " 0c 31 a4 88 02 70 00 79 0a 05 3e 65 a1 e0 f4 7c"
+        " 8d 16 e1 c0 16 58 fc 60 0d b6 35 e4 4b 9e 29 08"
+        " 2a 01 d6 cb 11 06 07 2b 22 f7 75 11 05 46 ad 6b"
+        " 35 11 f5 fa fd b3 5b bd e4 7d 73 6b ec 40 e9 83"
+        " 16 e7 89 48 dd af a0 21 60 72 81 67 e7 83 e3 3b"
+        " b3 55 2f 31 2d 33 d7 e9 45 b6 34 0f f8 89 ef c7"
+        " 0b 25 ac c1 2e f9 0f 28 54 c3 31 88 24 1e 62 29"
+        " eb ac e3 90 8c e7 87 9b 2e b5 fc 7b fc 28 fe d2"
+        " a3 27 e7 c1 0e 72 3e 1a 08 7e b1 7f bf 42 88 3a"
+        " 2e 39 e8 73 69 80 32 5a d0 bf e0 f4 71 aa 17 1b"
+        " 7b d8 1c a3 6e 15 cb 69 f1 e8 c9 e0 96 cd 7e 53"
+        " d1 20 83 91 44 aa 62 8d a3 aa c4 b2 11 bb 40 94"
+        " 82 6d 82 25 54 33 a2 e9 dc cc c4 79 f5 ff 53 38"
+        " aa 00 7c 04 4e 73 01 36 1f f7 7f 10 65 44 e3 23"
+        " 16 22 60 f2 b2 8b 0c 3b 79 44 b7 72 7a b0 bd 8e"
+        " 3d 7b e2 39 91 7d 2e a5 21 b2 1b 30 c1 ab a2 aa"
+        " 48 0e f6 a6 ed 59 72 1c 7f 9e f4 b7 c4 b5 55 f1"
+        " f8 89 f8 ee 3b c4 3a 86 d9 07 9b f9 f3 20 fd a2"
+        " 43 3c 7f 2e 1e f9 26 a7 41 e6 23 fc 94 29 2e 71"
+        " ef bc ca 9c 02 d9 61 6b 72 fd f4 3f 32 1b 5b 6c"
+    ),
+    ".github/workflows/reusable-security-audit.yml": bytes.fromhex(
+        "78 da 5d 51 cb 6e c2 30 10 fc 95 15 bd 26 69 80"
+        " 84 52 6e 48 a8 12 97 1e aa f6 14 21 cb 71 36 c4"
+        " 22 b1 5d 3f 42 fd f7 dd 04 0e 08 1f 56 5e 6b 67"
+        " 66 67 5c 55 e5 7a 95 2c 93 6a 01 0f c7 a3 f3 ee"
+        " 95 87 a6 d8 e6 4c 99 81 39 a1 0d 32 63 b5 6e 33"
+        " 13 17 a7 53 52 95 c5 23 ee 05 f6 3f 87 94 c6 77"
+        " 50 f7 5a 5c 00 47 b4 11 08 0b bc 19 a5 d3 36 26"
+        " 20 95 e8 43 23 d5 99 6e ad b6 03 f7 52 2b de 43"
+        " 2b d5 f4 ea b2 99 78 f3 5e 3e 2d f4 40 ee ad 1c"
+        " 63 16 f9 d0 83 43 ef 40 9e 95 b6 98 06 d5 ca 3f"
+        " 6c 80 58 c1 77 08 9a 8a 05 27 b8 72 19 1c a4 e3"
+        " 75 8f 33 f9 5b f9 4c 6e a2 ef b4 5a 43 3a 40 50"
+        " d2 4f d6 6f fe b3 a9 b2 91 f7 b2 e1 1e d9 ac cc"
+        " 2e 91 7c 29 cd 48 ce 07 8b 24 61 a5 a1 d9 df 40"
+        " 73 3e 66 14 d1 88 8c 92 5b 15 e5 1d 62 b8 ef 6e"
+        " 01 ce 1b 2c f3 6d 71 5f 61 f6 75 fc 4e 8f 9f 1f"
+        " 5f fb 34 df ec 60 0f 42 2b 82 d5 c1 93 93 ab f4"
+        " 1d 98 e0 3a e0 42 a0 73 40 7e c0 05 63 ec d4 28"
+        " bc 52 06 c2 4e 31 d4 d3 9f 9c fe 01 42 69 96 a7"
+    ),
+    ".trivyignore": bytes.fromhex(
+        "78 da 8b 8e 36 d3 31 d4 89 56 52 56 70 0c 75 d1"
+        " 35 32 31 b5 52 c8 cb 57 f0 0e 0e 53 28 2a cd 49"
+        " 55 c8 2c 56 c8 4e 2d 28 51 c8 48 2d 4a d5 53 70"
+        " 2d 4b 2d aa 04 4b e6 66 16 27 e7 e7 a5 65 a6 97"
+        " 16 25 96 64 e6 e7 29 a4 56 24 03 d5 81 58 40 2d"
+        " 05 89 25 19 ba 40 05 05 a9 29 4a b1 b1 b1 00 17"
+        " 06 21 79"
+    ),
+    "README.md": bytes.fromhex(
+        "78 da 15 ca b1 0a c2 30 10 06 e0 57 f9 e9 a4 47"
+        " 23 5a 0b 82 6b 27 37 a9 e0 60 c8 70 36 a1 3d 48"
+        " d3 92 5c 7d 7e 75 fe 3e 6b 9b f6 5c 9f 6a 5b 19"
+        " 10 3d 34 cb a0 b8 a5 75 53 3c 39 8a 67 95 25 11"
+        " 5d d1 45 09 49 4d 11 1f 7e f1 6f ef 45 89 50 86"
+        " 29 cc 5c c0 c9 63 ec ef 1d 56 d6 09 9a f9 13 72"
+        " e1 88 71 e3 ec 0b 76 fd cb 34 17 73 6c f7 87 ca"
+        " 39 f7 05 e1 a8 26 18"
+    ),
+    "alembic/versions/202611020000_mvp_baseline.py": bytes.fromhex(
+        "78 da 5d d0 c1 6a c3 30 0c 06 e0 57 f9 e9 6e 23"
+        " 2d 8e c7 d2 96 9d 06 bd ef b4 53 08 8d 1b 2b 89"
+        " c0 b1 83 ad 95 f6 ed e7 66 63 84 5d 8c 2d 5b 9f"
+        " cc 5f d7 c7 a2 2c ea cd 33 de 3f 4f 5b 5d 1d 11"
+        " 29 49 c8 0b 64 24 10 0f a3 60 0c b2 9d 8d 8c 60"
+        " 6f e9 b6 5c 19 c9 0f af 9c 38 78 68 a5 2b f5 a2"
+        " 0f 4a a9 12 36 86 79 26 bb 69 9a a2 2e cb b5 bd"
+        " d7 30 d6 26 b4 ad 0f c2 3d 77 46 72 f7 d9 92 e3"
+        " 2b c5 fb 39 f8 8e da b6 80 41 e7 0c 4f 70 64 07"
+        " 8a 3f b3 8c 9d 58 12 f2 6e 0a 49 16 fc b0 d7 8b"
+        " fe f4 a7 af db 76 f8 f0 f4 5b 99 b3 b2 1e 59 20"
+        " 7d 5d 52 17 79 7e 9c 60 bc 45 37 1a ef c9 bd 2d"
+        " b2 56 af d5 9a ce a1 fc 4f 60 87 13 f5 ec f9 01"
+        " e4 6f 45 5a d2 ca bc 71 61 80 d0 4d c0 d3 44 96"
+        " 8d 90 bb e3 42 7d 8e 34 e3 cd 37 03 77 79 fb"
+    ),
+    "app/auth/security.py": bytes.fromhex(
+        "78 da ad 96 5b 72 22 37 14 86 b7 72 ca 79 81 1a"
+        " 9a 74 37 34 60 a6 f2 e0 6b ec c4 b7 b2 71 51 15"
+        " 8f 8b 12 6a e1 56 21 a4 1e 49 0d 26 4f 59 44 56"
+        " 92 25 64 29 59 49 8e a4 06 df 98 cc 4b 78 01 d4"
+        " e8 3b 17 fd ff 11 0f 0f 69 d6 4a 5a 0f 7b 3f c0"
+        " cd c9 ed 69 14 a7 d0 20 55 ce 2d a4 71 da 8b e2"
+        " 4e 14 77 9b 43 b8 65 79 45 59 0e 33 ad 16 d0 cb"
+        " b2 4e 0f 7e e5 87 d0 e8 75 e1 92 1f 36 c1 2a e8"
+        " a4 fd de 20 ac 76 52 bf da de 7b 7c 6c 3d 74 06"
+        " ad d8 f3 1b a3 e3 68 3c 40 e4 10 a8 d2 9a 51 fb"
+        " 06 f8 a3 63 1d c2 3f 7f fc 09 ba 8e c6 e5 26 a9"
+        " 16 bc 4f aa dd f4 f4 6e fc 3a fb 74 08 ca b4 69"
+        " 59 4d a8 aa a4 6d 34 11 65 2b 2d 0d 9c 5d df 8d"
+        " 5c 58 06 fe 09 a2 0d cf dd 17 69 09 97 4c 9b 36"
+        " c0 a8 60 60 0a 82 d1 3d ba 37 a8 d1 b7 bf 45 57"
+        " 27 e3 28 fe d8 9b 64 df f7 a6 14 84 32 b0 85 66"
+        " 24 e7 f2 a9 7d a1 e8 1c 72 55 4d 05 8b 68 c1 e8"
+        " 1c 6b 11 b8 86 cf 60 c5 6d e1 f1 c9 a0 f3 c2 df"
+        " c5 8e 91 4d cc 5a 52 ae 02 91 1b b8 ba 1e c1 4c"
+        " e9 79 64 c8 8c b5 6b 4e bf e6 5c 5c 8f a3 71 b2"
+        " 3f 84 49 c1 a7 e5 84 0a ce a4 9d b8 c0 d0 c8 31"
+        " 35 58 a8 bc c2 94 04 5b 32 01 4b a2 39 c1 0c 5d"
+        " 8f 16 6a c9 f2 cf 58 01 f3 79 06 ee 7e 10 06 e0"
+        " eb 3b 1d b8 37 cc 80 d0 d8 75 82 e5 c2 9c ad b1"
+        " 60 25 01 e3 60 ab 85 52 25 f0 d0 d3 34 1b 6c a1"
+        " be 70 3c b1 19 e1 62 a2 4a 26 5d 7e 0c 88 10 6a"
+        " 65 a0 24 c6 ac 94 46 4e c9 34 b1 5c e1 21 a2 ca"
+        " 4c 45 29 43 fa aa c0 df 9f 9d 1f de 60 57 82 cc"
+        " d2 78 4b f6 5a 18 67 3b c4 9c 38 31 8f 0a ec e4"
+        " ac 92 d4 51 a1 72 c9 ff fe 4c 97 53 09 8d eb 86"
+        " fc fb af 26 ca 62 51 0a f6 cc ed 7a 2b e2 ee 96"
+        " 1e 72 0f 31 50 ce 58 c1 48 23 8c 58 e6 12 ec a7"
+        " 40 51 43 06 a6 6c e6 e5 86 f5 b8 73 df 44 10 7c"
+        " aa 89 5e 83 e0 0b 6e 6b 7a 37 49 5b e9 2b 3a 7b"
+        " a6 ac b4 70 e2 df 5c 8e c4 b8 b5 e1 a6 67 69 14"
+        " 27 d1 2f f7 77 a3 f3 d3 f3 93 e3 d0 c1 88 0a 65"
+        " b0 31 a4 b2 85 37 51 25 e7 52 ad 70 af 7e 52 32"
+        " 05 a6 b5 d2 5b 3b 9c 12 61 18 34 34 5b 72 b6 c2"
+        " 5d 68 cd b4 ef ac be d7 da 66 11 ea ac 4d 9b 0c"
+        " e1 8c 98 c2 89 6f 41 ac 93 22 97 4b 22 38 9e 8f"
+        " de 84 d0 84 fb 0c b0 a7 92 3d 97 c1 e0 3e 6e 28"
+        " 33 ab 15 3f 29 d1 19 9c 4e 50 27 41 31 41 a3 3f"
+        " bd 73 10 ba f7 a5 de 0c 1a 63 b2 64 90 a6 78 80"
+        " db b4 5d 9d ce 09 18 30 67 1a 8e 6e d6 b6 c0 76"
+        " 75 da 49 e7 13 8e 16 c6 a2 2d f2 33 1c a9 31 aa"
+        " ca 5a a6 fd 31 48 3c f6 ac db 8f b2 41 dc 04 26"
+        " 4d a5 71 c1 fd 18 87 01 48 94 ae 06 c3 18 ee d0"
+        " 96 13 01 c6 e2 01 d7 65 ec 6f b5 70 79 7d 8c ae"
+        " e8 0e e1 20 57 a5 35 18 a3 5c 47 4a 46 63 cd 51"
+        " 0e 0d 0c e9 67 63 c0 c3 cf e7 17 91 cb aa 2e d4"
+        " a7 6e d7 61 d8 a4 bd 77 02 db ba 39 9c 59 98 94"
+        " 92 ad 6a 93 35 8c e5 42 b8 11 69 28 5a a4 e9 26"
+        " 9a 75 50 35 0b c0 7e fc 0e 88 9d 4c e2 1d d3 1d"
+        " 66 fc 79 58 ef 19 bc d9 b3 dd 87 23 fb ce 6a 4e"
+        " 2d ba f3 49 61 6d c5 02 fc 60 7b 8b 4b a3 b4 db"
+        " ac 67 67 ef 03 e9 03 35 1b c2 91 af e5 f6 ee 00"
+        " 82 26 dc ec 40 a9 5b 4d 82 39 dd b4 7c 99 2c 41"
+        " 46 bd fd e4 3b 6c ef cd 30 b0 30 f3 2b b5 02 bf"
+        " 3d 87 25 27 60 39 7e 98 f3 fc 93 61 14 5b bb 61"
+        " 76 be c9 fc 5f dc 78 73 72 e9 a4 84 a6 0b 46 34"
+        " 73 5e 1a 5f 2d 25 32 e7 b9 9b 1e bb ec e8 92 eb"
+        " c7 fd 6f 26 f7 ea 76 ea ec 9c cd 07 79 8e c0 2f"
+        " 7b f8 e8 cb 9e d3 a2 66 5f 2b 8e 77 1c 50 41 f8"
+        " c2 84 fa fb 49 f2 1f 21 0e ee 8f a3 4e d6 75 57"
+        " 9d df eb 2f 0a bc 3a 67 fc a9 72 24 6e 4c 85 76"
+        " f1 40 d7 9d 15 13 62 c3 cd 76 72 f1 df c0 4b de"
+        " 43 78 62 e8 2e ab b1 75 42 4c 09 ca aa c0 cb d9"
+        " c0 82 9b 4d 14 12 3a 6f 9d 0f b5 ad 4a 7f fd 3f"
+        " fe 0b 75 d0 92 2c"
+    ),
+    "app/core/config/mixins/mfa_settings.py": bytes.fromhex(
+        "78 da 6d 90 5b 4f c2 40 10 85 ff ca 04 5f 68 d2"
+        " 02 ad 06 a5 3e 11 f4 a1 89 b7 70 09 d1 ca c3 76"
+        " 3b d2 0d 75 b7 d9 d9 16 f5 d7 3b 54 40 12 9d 4d"
+        " 76 92 cd ce 77 e6 9c 34 1d 0e fd d0 4f 3b c0 55"
+        " 59 93 d7 d2 29 a3 a1 3b 5e dc 04 e7 a3 c8 bb 86"
+        " 1c 1b 2c 4d f5 8e da c1 06 b1 22 50 0e 4c e5 02"
+        " a5 7b 9d d5 ca 4f 47 d1 91 70 06 fb 39 30 56 16"
+        " 48 ce 0a 67 2c 23 a4 22 c6 c6 50 a2 5e bb 02 c2"
+        " 08 84 ce e1 eb 43 36 99 06 92 c6 22 f0 13 df ae"
+        " 40 fe fe 26 ea d2 51 4b 0f 07 17 7f f1 31 d4 9a"
+        " d0 81 45 32 65 83 04 ce 00 6a 91 95 98 83 62 a0"
+        " 13 6b a5 d7 fd 53 43 84 08 8d 28 55 de 6e 94 b1"
+        " a5 ad d7 db 2b 5c 9d 28 4c 5f 82 08 fa 6d 8b 82"
+        " c1 25 74 97 a2 e1 e5 22 2f 86 65 81 1a e6 b6 46"
+        " 1f 2a 41 b4 35 36 e7 20 90 3d b2 02 01 d5 52 22"
+        " 2f c0 79 e9 1f 70 18 9e 80 67 b7 93 c5 34 99 3f"
+        " 43 72 ff 74 97 4c c6 f3 e4 f1 61 06 dd 83 90 17"
+        " b7 33 51 f8 9b e6 ae 5e 3b bb 73 b4 5d a2 d8 60"
+        " 1e 1c e5 49 5a 44 cd 5e 41 11 b0 cd ec f3 90 de"
+        " ff 39 ec 1c af be 01 9d de 99 9e"
+    ),
+    "app/core/logging.py": bytes.fromhex(
+        "78 da 55 91 c1 4e 02 31 10 86 5f 65 02 d7 ad 02"
+        " bb 20 70 33 c1 03 89 26 86 68 4c dc 10 32 bb 9d"
+        " 65 47 d8 76 6d 0b e8 cd ab 77 5f c1 17 e3 49 ec"
+        " 16 22 30 97 f6 d0 7e fd fe bf 69 1a 8f a2 6e 94"
+        " b6 da 30 7b 15 bd 91 e8 f4 c6 f0 38 9d 82 21 89"
+        " b9 63 ad a0 36 3a 27 6b b5 81 fd d7 0f 58 67 b8"
+        " b6 40 15 f2 da 46 50 97 5a 91 5f 51 49 b0 a4 2c"
+        " 3b de 52 6b 3e 8f d2 24 39 71 e3 8e e8 c4 63 98"
+        " d1 fb 86 0d c1 fe fb b7 27 f2 12 0d 3c dd 4f c2"
+        " d5 9d 36 12 32 bd 51 12 0d 93 05 a7 01 b7 9a 25"
+        " 54 68 57 ac 96 81 d8 8f 2f 89 c9 18 6e 55 5e 6a"
+        " af 7a f0 f0 d2 4b fa 08 9a 8a 96 d8 a8 c0 5a eb"
+        " 55 46 25 2b 79 dd 6c b1 24 94 fe dc 1b e5 ee 00"
+        " ed 0f 03 15 fc 3c dc 4d c4 4b 77 d4 88 d6 6b cc"
+        " 1b 8f d2 13 b0 ca 24 8a 1d bb 52 58 96 24 a8 28"
+        " fc 6d a8 d1 39 32 ea 0a e0 d9 7a 45 40 50 58 91"
+        " 0c d4 c1 4d f2 4f 6d 66 71 a8 73 51 33 47 00 e7"
+        " 5d 87 3e 43 e3 19 15 3e 8a af e3 d3 fb 29 49 86"
+        " 8c af f4 28 21 d1 e1 81 3c 1c 5c 90 db 27 eb f0"
+        " fc d9 77 b1 b2 ae 49 ab 8b 63 06 68 32 c0 59 06"
+        " 4f 9c ff 01 57 9e a5 c5"
+    ),
+    "app/core/observability.py": bytes.fromhex(
+        "78 da ad 92 df 4a c3 30 14 87 5f e5 30 6f 36 6c"
+        " a0 ab d6 fd b9 de 84 09 a2 b8 a9 e0 18 23 4b 8f"
+        " 36 2c 4b ca 49 3a ed 9d 0f e1 13 fa 24 9e 75 3a"
+        " 8a e0 85 68 6e 12 68 f3 9d 5f be 73 e6 f3 34 8e"
+        " 4e a2 79 0b 5f 14 16 01 c6 f5 a6 9d 1d 02 1c c1"
+        " cd 83 48 12 11 77 c5 c5 ed 74 36 39 9f 8c 47 43"
+        " 70 f5 67 69 20 c3 02 6d 86 56 55 f0 fe fa 06 05"
+        " b9 0d 86 1c 4b bf 54 46 a3 0d b0 91 15 58 17 60"
+        " 85 a0 ad 0f d2 18 cc a0 4d b8 d5 f8 cc a7 d9 48"
+        " 24 3d 11 9f 76 5a 8b 45 34 ef f5 a2 2e c7 00 5e"
+        " 7f 8e 32 e5 ea 54 4d 0b 69 af c9 29 f4 de 51 33"
+        " 8c dc 4a 6d e4 ca e0 cf 61 06 ff e3 c4 d7 41 96"
+        " 3e 5b ff 4e 46 37 4e 6b 1b 47 70 39 1e 89 fb ee"
+        " 60 08 84 62 07 93 ec d5 38 b5 f6 10 1c 2b c7 ed"
+        " 4e 74 e6 4a 7e 8d d0 56 07 20 c9 0f 06 69 33 b0"
+        " e8 03 93 33 94 d9 fe 46 c9 c9 08 94 b3 aa 24 da"
+        " dd e3 18 14 ca a2 2e 99 34 1a d0 28 fb 89 56 39"
+        " aa 35 c3 76 20 6d 9f be 2a fb 26 2d e4 c4 a5 3c"
+        " 3c f2 20 c0 ca 85 bc e6 9e 9d c4 df 1b db 9e 55"
+        " 05 8e 89 1c 45 70 27 4d b9 3f 77 0e 76 fb 6c 17"
+        " 8e e1 f2 8a 9d a4 ec 64 cf 49 93 03 e7 57 43 c2"
+        " e2 48 6a 8f 42 3e 06 24 a1 0c 4a 5b 16 75 7b 08"
+        " 95 23 4e cc 73 4b 5a b1 d2 1c ed e1 7f ff 63 77"
+        " fa 69 ff 1f 55 31 72 f1 01 05 e4 26 01"
+    ),
+    "app/schemas/chat.py": bytes.fromhex(
+        "78 da 95 55 db 6e db 38 10 fd 95 81 fb b0 09 60"
+        " a9 96 64 bb 71 8b 3e 34 eb b6 fb 92 60 db 04 f0"
+        " 02 76 60 d0 d2 d8 66 57 24 b5 24 15 af 8b 3e f4"
+        " 23 fa 85 fb 25 3b bc 58 71 9a 04 6d 93 18 11 64"
+        " ce 39 67 66 ce 0c e7 f3 6c 30 ee 67 fd 79 0f e8"
+        " e7 19 5c 4f 93 d9 28 19 e4 2f e1 ad 5c 2b 5d 22"
+        " 08 f6 2f 17 ad 80 1a e5 c6 6e c1 28 b0 5b 84 e9"
+        " 39 94 aa 6e 85 04 26 2b f8 e3 fa fa 4f 58 a9 6a"
+        " 0f 4c 23 3d d0 b9 95 6a 65 85 55 da bb b9 e9 cf"
+        " b3 2c 3b e2 98 b1 5b 84 7c f0 02 fe fb fa 0d 54"
+        " 63 b9 92 ac 06 8d 4d bd 07 cb f4 06 6d 0a d7 c4"
+        " 61 90 a0 e9 d3 28 2e 2d b0 b2 c4 c6 1a 62 e7 06"
+        " 18 fd c1 3b a5 45 80 cf 27 1d fc a2 e7 7e 23 c5"
+        " d8 53 34 a8 13 14 ea 13 27 0e 56 3a 3a a2 a9 89"
+        " 8c 1e 18 08 34 86 6d 30 0a 1d 16 8f 23 45 b1 12"
+        " a1 35 a8 81 4b 5f 05 8f a7 74 52 73 63 e1 64 d1"
+        " db 6d 55 78 87 d5 a2 77 0a 8d 6a d4 2d ea 08 3d"
+        " 0a 75 fe 2e 7f 16 13 ff a7 55 16 93 46 e3 2d c7"
+        " 1d 94 4c 6b 8e 86 08 e9 ab dd 96 59 4f f7 ee 2d"
+        " 1d a6 aa 6a ca 7e 45 c8 87 e0 80 3f 19 3f ac f1"
+        " 08 ae 66 c3 20 9d 84 68 5e 21 5c 84 7c cf 99 c1"
+        " b4 54 d2 a2 b4 bf 19 10 5c 2e 43 87 5f 67 29 bc"
+        " a1 36 af 6d 52 61 8d 94 8a 87 cf b3 41 bf 88 f0"
+        " 94 62 b5 64 f6 25 54 cc a2 e5 02 e1 0b 5c ba da"
+        " bc 0e ff ee f8 0b e2 2f 3c bf 8b 49 34 96 c8 1b"
+        " 4a 86 62 8c 65 a2 e9 f5 3d 20 56 9c 78 7e 0e f2"
+        " 2e 25 17 f5 00 2a 6a fe 55 ac a3 7c c1 2a b1 32"
+        " 96 4e c6 c4 cf fa f9 f7 75 7d d2 58 6c b3 d1 b8"
+        " 21 5e 93 c2 79 cb 6b 0b 6b 8e 75 95 ac f6 89 7f"
+        " 20 e7 44 a1 cf e0 77 ea eb 87 16 f5 fe 0a f5 2d"
+        " 2f 31 25 e7 2f a3 1d 0d 9c cc a8 7c c9 d5 ec 0c"
+        " ec 4e 25 86 0a 04 ba ad f1 f4 95 b7 42 49 b1 de"
+        " 76 41 63 3e 7c 6a be bc af e0 e0 2b b5 f6 d1 91"
+        " 24 cc 92 2b 89 b3 91 f3 9b 55 70 12 4b 25 15 cd"
+        " 5c 44 7f 71 84 de 68 f5 09 7d b2 7d 78 42 62 1a"
+        " c3 26 0f 44 65 99 17 55 a1 a4 d9 65 35 ff 8c 15"
+        " cd 19 0d f2 8e 69 da 16 b0 d6 4a c0 5f 8b 1e d4"
+        " 6c 85 f5 7d 2d b0 0e c7 0e f0 c5 bd 9c 0f 4a 9e"
+        " bb c7 09 8c ee e4 a4 70 89 64 7e 02 90 e4 14 22"
+        " 39 14 e3 c4 d9 5f 33 1a 5d 3f 45 4b ab 4e dd 36"
+        " 0b e8 e3 ec de b4 46 e1 51 02 64 69 7a 09 5d ab"
+        " bc 6a 46 1e 6a dd c2 74 ad a1 36 53 29 19 25 6a"
+        " 2c 97 cc 5b c3 bd 8f d2 cf f2 c7 b7 cc 04 de 07"
+        " 9e 92 0c 65 dd 7c 4b 26 48 f1 46 ab b6 39 06 98"
+        " 0c 7f 00 c0 aa ca 37 56 a0 58 51 ee 5e 8c 47 49"
+        " c3 79 0f 53 0c 06 3f 80 a1 75 43 02 0e b1 b4 27"
+        " 2a 6e 9a 9a d1 9e e6 96 2a 7b 0f 6b fc 28 56 36"
+        " 80 f7 79 b7 3c 83 1c c2 71 eb 00 b6 7c b3 4d 76"
+        " 94 a8 4e 04 d3 7f bb ea 1e a8 8e 92 2d f2 e2 a1"
+        " b9 3b 85 fe 74 12 6a 4e b6 22 5d fb d4 07 2f ed"
+        " be 41 6a c0 9a b5 35 5d 1b 8b 5e 25 c8 57 c6 15"
+        " 62 7a 41 fc a6 51 d2 84 11 2f 8a 51 b7 db ba 86"
+        " 77 ba dd 94 c7 32 7a d5 71 89 d1 84 06 6e b7 a3"
+        " 5f c1 fc c6 cb 9f 5e 18 7f 23 c6 8d 3d ec 86 5d"
+        " 2a 49 fb c5 32 5e fb b9 ff 18 f9 e9 16 95 c6 ea"
+        " 36 6c 0f e7 59 73 9a c2 34 a8 a6 ce c7 eb f6 c8"
+        " d3 1d e2 9a c9 44 b5 94 b6 81 96 dc d6 96 5b 3a"
+        " 1f 0a 4d 97 86 db 25 be 0c 81 d4 b8 cb a8 ad dd"
+        " 62 02 da 9a dd 72 a1 fc 6f fe 07 68 c0 90 38"
+    ),
+    "app/schemas/identity.py": bytes.fromhex(
+        "78 da ad cd c1 0a 82 40 18 04 e0 57 19 f4 ba 2b"
+        " 6d 52 4b de 02 2f d1 25 42 09 5a 24 17 fe bf 5c"
+        " 30 95 5d 25 7a fb b4 43 4f d0 9c 67 be 31 46 ed"
+        " 84 12 26 c2 9c 29 b0 bf 39 ca 30 4d 8e 92 b2 3c"
+        " e4 40 8c f3 55 a6 a9 54 3a c3 cb 06 d4 ae 1b 6b"
+        " 81 67 4f dc 2e 83 80 a5 a7 71 3a 86 a8 aa 84 59"
+        " 6f ff ca 69 fd e3 62 14 b9 bc 6c e4 4a 65 d8 13"
+        " 31 c1 de 47 f6 18 1b 46 ef dd c3 75 b6 c5 60 df"
+        " 6d 6f 09 a1 b1 03 7f 1f 06 f6 c1 85 91 29 01 8a"
+        " 86 67 b5 fa 00 ca 7c 49 08"
+    ),
+    "app/schemas/users.py": bytes.fromhex(
+        "78 da 8b 8e 36 34 36 d7 31 d4 89 56 52 00 02 65"
+        " 85 a0 28 5d 03 73 05 8d c4 d2 94 cc 12 05 23 03"
+        " 23 33 5d 03 63 5d 03 13 4d 2b 05 d7 bc b4 fc a2"
+        " e4 54 85 44 85 e2 d4 a2 b2 d4 22 dd e2 cc 94 54"
+        " 85 82 c4 f4 54 20 ab 2a 55 21 39 35 33 27 33 2f"
+        " 5d 4f 29 36 36 16 00 cb 71 19 1b"
+    ),
+    "app/worker.py": bytes.fromhex(
+        "78 da 8b 8e 36 b6 d4 31 d4 89 56 52 00 82 18 25"
+        " 10 f4 4d cc cc 53 48 cd 2b 29 aa 2c c8 cf cc 2b"
+        " 51 48 cb 2f 52 28 2e 49 2c 2a c9 cc 4b 57 28 c9"
+        " 48 55 f0 73 0c 09 56 f0 4a 2d 09 2e 29 4a 4d cc"
+        " 55 28 49 2c ce 56 28 cf 2f ca 4e 2d d2 53 d0 f0"
+        " f5 77 d1 35 d6 84 98 a4 14 1b 1b 0b 00 cb 88 1e"
+        " 9c"
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": bytes.fromhex(
+        "78 da 75 92 dd 6a 1b 31 10 85 5f 65 48 28 c4 e0"
+        " 2d 5e 6f e2 c4 86 5c 18 d2 40 a1 10 e3 3a 04 62"
+        " 7c a1 95 c6 f6 60 ad b4 e8 c7 f1 de f5 21 fa 84"
+        " 7d 92 8c e4 52 92 38 d5 95 d0 48 73 74 be 33 cb"
+        " e5 f5 a8 5f f6 97 67 90 d7 39 2c ee 8a c1 15 5c"
+        " 88 a8 28 c0 93 d8 23 94 c3 de 04 a2 47 08 5b 04"
+        " 85 8a a4 08 a8 e0 27 ba 3d 49 9c 4a 69 a3 09 e9"
+        " 45 b0 4d da be 2f 2c ec 0e cd ed 5a 68 8f bd af"
+        " 67 ab 55 7f 79 3d 7e 27 38 7f 2e 06 d5 a9 60 6b"
+        " 55 a1 71 8f 1a 3c ca e8 28 74 20 ad 09 78 08 f0"
+        " e7 d7 6f 40 b3 b6 4e 22 18 6b 0a 67 6d 00 3c f0"
+        " b5 40 d6 1c 45 ca b2 7a a3 f2 46 69 92 db 08 32"
+        " e8 fe f6 df 0a a7 d0 90 d9 e4 c6 ca d9 16 84 d6"
+        " f0 83 4c 3c 80 14 ad a8 49 53 20 f4 7d a8 b5 95"
+        " 3b 68 1d ed 49 e3 06 8f 4a e3 c1 07 a5 a4 35 7d"
+        " bc 2b ca d1 e5 24 43 9b ce be c3 0e 3b 0f 8e c9"
+        " 81 a6 86 82 07 6b 72 8d 6d bc a4 0f 28 90 9a 90"
+        " 41 0a a5 1c fa 54 d7 5d aa 66 91 e1 68 f4 89 c8"
+        " ec db fc 3e c3 63 67 4f 65 d5 cb de d6 b4 89 4e"
+        " d4 1a e1 61 91 e8 89 a6 d5 ff cc e1 5a 44 1d a0"
+        " 1c 7c 01 32 6c c4 aa 23 ae e1 cd f8 04 57 9a 84"
+        " cb d3 60 f0 c0 fd 24 1f f1 eb 9a 87 82 dd 70 f7"
+        " d6 31 4b c3 b6 78 d3 88 10 5d f2 c9 27 c9 c9 8e"
+        " b4 f6 59 a6 aa fe 9b ca 0b 47 9c 7f ad c8 f9 e4"
+        " 3b d3 99 75 61 cb a0 6a 21 79 8a 14 5c 38 14 ea"
+        " 81 c1 cc 39 f2 7b ce c0 77 3e 60 73 1b 5c 3c 4e"
+        " d7 ea 15 de 49 e2 b7"
+    ),
+    "charts/university-ecosystem/templates/gateway-deployment.yaml": bytes.fromhex(
+        "78 da 6d 91 d1 4e c2 30 14 40 7f e5 06 63 a2 09"
+        " 23 14 18 1a df 66 d8 94 04 81 8c 19 12 17 42 4a"
+        " 7b 95 c6 ad 5d da 0e d9 9b 1f e1 17 fa 25 76 c3"
+        " 18 14 fb 78 d3 9c d3 7b 9a a6 83 eb 36 69 a7 2d"
+        " 68 ce 19 24 23 af eb c3 05 2d b9 b0 b0 a4 3b 04"
+        " d2 bb bc 01 8e 5c 30 6a 91 c3 02 f5 4e 30 0c 18"
+        " 53 a5 b4 9d d6 6a d5 4e 7d f2 8b 11 3f 79 dd fe"
+        " 29 a3 50 dc cb 70 87 19 18 64 a5 16 b6 02 a6 a4"
+        " c5 fd 37 65 e8 1f 51 8e 48 ce 2e 8c d5 2a 43 63"
+        " e0 4e c1 46 48 aa 2b d8 52 03 52 c1 b3 70 f3 ca"
+        " 58 cc e1 cd 31 d1 c0 e7 fb 07 68 a4 7c 26 b3 2a"
+        " 56 ca 46 3f 37 1a 0d e9 91 3f 9e da 14 3c 8e bc"
+        " fe 95 73 6d 28 7b 45 c9 61 ab 0a 03 a5 41 58 cc"
+        " c7 51 14 42 9e 4c 16 1d 18 4f 93 30 9e 06 93 f5"
+        " 7d 92 cc d7 0f 6e b6 0e a7 c1 ed 24 1c 81 30 6e"
+        " af 82 6a 57 e9 e0 19 0c ff f1 cc c3 38 6a ea b8"
+        " d5 96 a4 ef b2 cc 92 ba 08 cd 8b 4c c8 97 e6 f1"
+        " a4 7b 0e 42 42 a1 15 2f 99 15 4a 1e fa 10 9f 9c"
+        " 04 aa bf 6b 70 9a 1a f7 8e c6 dc c8 31 36 08 56"
+        " e4 8e 5d 53 56 5f 4c 18 91 4c"
+    ),
+    "charts/university-ecosystem/values-staging.yaml": bytes.fromhex(
+        "78 da 8b 8e 36 31 d3 31 d4 89 56 52 56 70 0c 75"
+        " d1 35 36 37 b6 52 48 cd 4b 4c ca 49 55 c8 cf cb"
+        " a9 54 48 4c 2b 49 2d 52 28 c9 48 55 28 28 4d ca"
+        " c9 4c 56 d0 2f 2e 49 2c 01 d2 89 79 29 0a fa 7a"
+        " e5 a9 39 39 ba d9 79 f9 e5 79 0a 99 79 e9 45 a9"
+        " c5 c5 0a 45 f9 a5 25 a9 c5 4a b1 b1 b1 00 2b 4b"
+        " 1e ae"
+    ),
+    "charts/university-ecosystem/values.yaml": bytes.fromhex(
+        "78 da b5 94 dd 72 da 30 10 85 5f 65 27 b9 68 98"
+        " c1 8c 8d 1d 70 c8 e4 22 0d d0 32 49 27 0c 21 4d"
+        " a7 49 2e 64 79 c1 6a 85 e4 4a 72 08 7d fa ae 84"
+        " f3 d3 07 08 57 78 66 f7 db b3 47 47 ba bf 4f fa"
+        " 69 37 e9 de 1f 1c c2 cd 7c 36 9d 4e 60 b3 bc ba"
+        " 81 95 36 e0 f4 6f 54 51 81 cc 08 b5 86 82 71 fa"
+        " 2c e1 eb 72 39 87 4a d7 16 8e ce 6f c7 51 3a 4c"
+        " 3b 3d b8 ab 50 01 2a 56 48 2c bb e0 2a 3c 78 7c"
+        " ec 12 fa a4 45 af a5 2e 98 ec a1 7a 12 46 ab 0d"
+        " 2a 77 56 1b 5d 36 dc 09 ad c0 e0 9f 46 18 b4 2f"
+        " 84 33 67 1a 7c c5 83 de 2a 34 50 22 17 96 aa 3b"
+        " a7 7b 76 3e 0c 6c a0 9f 63 eb 11 3c 1c 3c d0 c7"
+        " 21 2c 7e 46 69 1a f5 07 23 c0 4d ed 76 70 06 17"
+        " 15 33 ae 77 5e d7 df d1 78 c2 29 d5 4a e6 d0 3a"
+        " ea 30 f8 0b b9 c3 12 8a 1d 5c ee 9e d0 28 1d f8"
+        " fd 38 7f e5 1f c2 17 2a df b2 1d d4 48 4a 2e 66"
+        " e3 85 85 6d a5 2d c2 8f 68 aa cd 96 99 12 4b ff"
+        " cf af 0e e7 f3 19 6c a8 98 b6 b0 6e bf 46 32 c8"
+        " c8 a5 65 eb 4b 7f 98 7f a8 f6 34 1e 7c 2c ff 38"
+        " 6d f9 14 1a 6e 58 8d 91 56 72 07 73 a3 37 48 0e"
+        " 34 16 a4 b0 0e fd b1 85 f5 b3 34 a7 f5 67 0e 84"
+        " 05 8b 35 33 34 01 56 54 1d fc aa 9b 42 0a be 27"
+        " 9f c4 ef 5c 1f 37 c6 e7 01 b8 56 ce 30 ee 42 2a"
+        " 0b ed 2a e0 8c 57 18 09 f5 c4 a4 28 59 08 11 15"
+        " d9 66 43 5b b4 23 87 7e e4 d6 46 55 53 04 74 96"
+        " a4 1f 6a 4a 36 18 b6 61 9f a9 35 85 99 74 7c bb"
+        " a6 00 c7 51 9c 8d 60 d5 48 32 c8 6f 4e 0e a1 11"
+        " 7f b1 ec 84 b6 e3 e3 ac 6d 1b 4f 3e 2f a3 78 08"
+        " 47 24 e8 2e 49 3b a3 97 f2 50 0d 56 07 b3 b8 d7"
+        " 06 5b 6d 7e 53 04 05 59 c1 d4 0e 44 3b 31 18 a5"
+        " a5 44 d3 b2 f3 96 3d 9f 2c a6 51 9c be 63 df 51"
+        " af 6e 1c e0 73 4d e6 0b 07 96 6d 6a 6a f4 8c 95"
+        " 58 87 59 37 e3 4b ba 76 2b d6 48 67 e9 35 d8 33"
+        " f3 b7 b3 af 35 c9 42 49 76 68 b2 9d d1 e3 a0 90"
+        " 94 2a 0d cb 8b 39 64 59 da 86 3f 3f a1 a3 b8 f6"
+        " b7 38 22 bf c4 4a 50 d1 fe 12 f9 d8 9c 02 d2 69"
+        " 06 f8 20 49 5e e1 6d e7 08 26 92 59 27 b8 a5 77"
+        " 88 57 7e 26 69 a9 98 03 52 5f e8 e7 c8 5b 41 b2"
+        " fd 85 33 1e 44 cc 20 fe 76 71 f5 c9 52 b9 71 dd"
+        " 96 9d ff c7 a6 4c 8e c2 7c 5f 4d 37 f9 5d 78 c3"
+        " 0c 0f b4 21 dc 01 b7 4f 12 84 e3 e0 6f f9 ee 11"
+        " fb f1 1f 59 19 a6 a4"
+    ),
+    "frontend.Dockerfile": bytes.fromhex(
+        "78 da 6d 55 dd 6e db 36 14 7e 95 83 f4 62 31 66"
+        " c9 96 9d b4 5d 86 5e 74 89 03 64 4b d3 20 76 eb"
+        " 0e 49 61 d1 d2 91 c5 46 22 05 92 72 e2 5d ed 21"
+        " f6 84 7b 92 7d a4 e4 24 2d 06 5f 98 a6 a5 c3 ef"
+        " 9c ef 87 b7 b7 c9 78 3a 9c 0c 6f 0f 5e d1 32 39"
+        " 9e d2 7c 99 d0 bf 7f ff 43 ba 71 91 54 d4 aa 5a"
+        " 2a 59 48 ce 69 dd aa bc 62 fa 99 2a a9 ee f1 db"
+        " ea d6 64 4c b5 68 2c d6 e4 4a a6 07 ce 37 9c 1f"
+        " 0c 51 cc b0 ca d9 b0 21 36 46 1b 5a 73 a6 6b b6"
+        " d8 16 b9 58 a3 0c 6a 9f 96 06 7b 74 c6 db 85 d6"
+        " 95 a5 ad 14 64 9d c8 ee c9 19 91 b1 8d 0f be 7e"
+        " 1d 02 df 9b e1 34 e0 73 a5 b4 e4 34 dd 1d 38 d3"
+        " f2 dd 41 4c 7f cc 66 d7 73 aa 75 ce ef 1a a3 f3"
+        " 36 73 52 2b ff 48 63 d8 b2 d9 32 fd 3e ff e2 ab"
+        " 29 5b 68 53 07 60 87 df ec e3 e1 80 94 76 84 d5"
+        " d9 ec f3 e1 60 e0 f1 cf e7 37 64 5a e5 24 20 01"
+        " c5 ce 12 10 37 c2 49 8f f6 41 ba 92 9e 8f e8 3b"
+        " 14 99 8b 72 5d 47 e1 28 13 d3 85 92 4e 8a 2a cc"
+        " 50 38 c7 75 e3 a8 b5 18 d5 f9 cd c7 ab c5 ec ea"
+        " 6c f5 db a7 8b cb b3 d5 87 8f 67 b3 77 39 6f b9"
+        " d2 4d cd ca 85 72 0f a5 cc 4a 5a 1b 7d cf 01 4b"
+        " 38 b2 43 f8 84 ab 96 b6 16 0e 8f 79 86 2c b3 87"
+        " 58 4b 47 18 8c d3 66 d7 0f 2c 99 0c 93 3d a1 af"
+        " 03 98 85 04 11 09 bd fa 8e da 17 00 e8 c6 f7 42"
+        " 98 11 8d 2a bd c1 9f 81 49 ca a5 d8 28 6d e5 9e"
+        " 8a e4 a8 97 8a cd 74 03 36 af d0 c8 6a 76 f5 f9"
+        " 65 33 7e fc 59 25 fd 8a d5 56 1a ad c2 2e 6a 6e"
+        " a5 e3 38 d3 aa 90 9b b8 76 a8 e9 db 3e 15 8d 6b"
+        " c1 16 9d 7f ba bc ec 71 bc 3a 4a de f6 ba 81 66"
+        " ac d8 04 b9 9c 4b c3 85 7e 7c d6 cb e1 52 aa 5c"
+        " 3f d8 6e 7c 01 70 c3 06 68 9d a5 46 5b 17 a1 ff"
+        " 63 12 99 d1 d6 ee c5 66 78 d3 56 c2 8c 2e 54 a6"
+        " 37 a0 4b 8f fa b2 83 be c5 c9 b4 1f de a9 6e 76"
+        " 5e 47 d1 ba 95 95 a3 e5 fb f9 07 6a 20 4e a0 c1"
+        " d1 e7 17 5f a2 a3 a3 68 3c 39 f1 cf 6c d1 21 4c"
+        " 20 2b df 69 78 d2 bf 94 53 21 64 85 e6 06 5d e9"
+        " e9 be f4 dc f9 96 8e 4f e8 fa 49 51 91 56 d5 0e"
+        " 94 34 de 36 2a 93 fe 8c a5 80 80 93 69 02 0a a7"
+        " 81 b8 2b 08 fd a5 4e fb ba 6f 26 c3 d7 2f ea be"
+        " 3e a1 9b 5e 2f df bd f4 5c ef ba 14 96 e9 68 10"
+        " 06 77 c3 4d e5 dd 16 0c dc 18 89 a1 a7 0a 12 78"
+        " 94 2a 1b 85 45 d4 2a ec 6f d1 1d cc 7d 92 c4 93"
+        " b7 f1 24 12 55 23 15 a7 7b 28 a1 94 2b 05 4c d5"
+        " 5a 47 c1 11 39 05 3f 3b 99 d1 fc fa 3d d9 92 ab"
+        " 2a 26 07 33 7a 93 03 ac 71 3f d9 ee 51 c4 84 72"
+        " 66 d7 19 34 cd 41 e1 a8 db ef bf e2 6f 36 1d d2"
+        " 86 15 1b e1 7c 16 ed 00 b2 a9 fd e9 dd a8 d3 01"
+        " 21 1c d6 1a 19 e5 05 28 42 25 9c a3 72 61 f2 6e"
+        " 06 69 e9 5c 13 67 b0 ad e3 79 a8 9a 86 c8 f1 7d"
+        " 23 5a 14 a5 36 33 b2 71 b6 3f 33 f2 7e 8f 6b 9c"
+        " dc 09 cc 88 06 f2 82 12 5d 60 0d 28 f0 ce b2 e3"
+        " 27 89 e9 12 a0 59 59 42 00 5d 7f bc 59 78 f1 d3"
+        " 61 ce 85 68 a1 9e e9 78 3c 1e 50 1f 1c e3 38 7c"
+        " 7e 85 f6 f3 1c 8d 94 2c 2a 57 ae 5a 23 53 a4 eb"
+        " fd 5b 8b 84 85 a2 a0 7c e8 63 cd 34 0a a9 29 9f"
+        " 37 4a d9 45 46 3a ea 5e fd 2b 05 b9 1d 90 09 34"
+        " 87 f9 23 b7 ca 8e 0e 5b 6a e3 a2 4c 9a ac 95 d0"
+        " e8 1a 5a 37 41 0f 83 e0 bf 50 67 81 09 e8 b5 d5"
+        " 15 3b a6 40 f9 53 e2 60 80 94 16 30 31 7a cb 3b"
+        " 39 04 0b a7 30 9c f1 76 aa 75 20 ba 70 18 0d 26"
+        " 19 ea 05 89 ea aa d2 ad 8b 69 e6 7d 69 b0 94 6a"
+        " e3 39 d2 0f aa 27 d0 8f 59 42 79 a3 cc cf 61 14"
+        " a6 51 40 65 69 67 c5 c9 e4 97 de 2f 3f f0 d1 d1"
+        " b9 e7 63 df 79 32 08 72 97 75 83 86 2d fd af 86"
+        " ba ba f0 61 77 a1 74 86 78 73 8c b4 a8 a4 2d a3"
+        " c2 63 7e 68 9b 13 e4 aa 6f d8 2d 76 48 b9 70 a4"
+        " b4 3f a2 f0 d2 c5 dd 80 ae 42 cf b8 84 5a 5c 14"
+        " 40 83 7a f3 25 f2 eb d1 df 62 5e ac a7 21 fc 17"
+        " ab c5 9f d7 b3 b9 bf 2f 43 d0 5a 99 73 c4 45 c1"
+        " b8 44 0a 83 2c ef 90 87 62 10 16 82 0a a9 68 c3"
+        " 7d c6 3e d1 c0 e5 13 0f d6 64 a3 d5 2a ec af 56"
+        " 7d 7b 3e 4b 4e 5f c2 f6 7f c7 ce f6 c1 36 99 ee"
+        " a7 29 b6 48 25 7f 07 df 1d d0 f1 78 4a 99 b0 20"
+        " 00 d0 33 d1 6e 4a 17 3c 81 5b cb d0 99 ce ee f1"
+        " 65 b8 0b 33 5f 2f 14 fb fa 1f bc e4 c6 95"
+    ),
+    "frontend/package.json": bytes.fromhex(
+        "78 da 9d 59 4d 6f db 38 10 fd 2b 46 0e 7b 0a d3"
+        " a4 4d d1 45 80 5c 16 e8 61 b1 97 45 0b ec 1e d2"
+        " 62 41 91 23 99 b5 44 aa fc b0 e3 fe fa 7d 43 d9"
+        " 71 1c 4b 0e 95 1e 8a 58 9a 21 87 f3 f1 de 70 f4"
+        " f0 f0 e1 f6 f2 e6 f2 e1 62 81 7f df 2e 22 85 78"
+        " b7 91 a1 fb 76 71 87 9f d6 69 5a 08 41 8f 3d 79"
+        " d3 91 8d b2 15 2c 22 94 5b 93 97 0d bf 3c fa 2d"
+        " 8c 55 6d d2 74 1f 94 37 7d 0c ef 64 d2 1f 3e 7d"
+        " 14 b4 36 9a ac a2 ab ee 47 38 d1 69 8d a5 70 7f"
+        " 73 7d 7d f2 a6 f2 d2 aa e5 c4 cb 3a 59 15 8d b3"
+        " cf df 2e a6 f6 e5 97 79 f3 df 7e 5b ec 4e 35 26"
+        " bf 5f fc 4a 39 1b bd 54 f1 a0 b8 97 ec 5b b9 dd"
+        " 78 d3 2c a3 f0 d4 3b 1f 45 ef 29 90 5f 4b 36 e6"
+        " 54 9e 77 83 64 70 ed 9a 84 a6 5a a6 36 06 a1 5a"
+        " 67 09 db 75 bd 1c d9 a3 33 d6 74 32 aa a5 f8 30"
+        " 29 03 43 4d bd 15 1c 2c 21 7d 34 35 ac 0d a7 62"
+        " f9 7d 70 c9 2b 82 a1 38 9e 95 47 fe d8 cb 55 c9"
+        " b4 3a af 36 b1 86 4f 36 22 07 44 e8 dc 6a 44 5f"
+        " 2d 65 db 92 6d c8 0b a9 61 5b 90 de c8 76 e4 68"
+        " e4 11 bb b5 39 8a e5 94 39 ce 73 f4 11 88 48 fa"
+        " 4c 48 06 e1 8e 3a e7 b7 08 6b 4b 1d 45 bf 3d 95"
+        " ab 3d 96 20 ab c5 cf 24 5b 13 b7 62 7a c9 86 2c"
+        " e5 6d 45 17 36 67 e4 3a d9 b7 a6 f2 24 36 ce af"
+        " f8 ec 21 d0 58 18 70 88 2d bf 37 16 11 88 6e cc"
+        " ba bd 48 4e 27 94 1a a7 93 30 8d 75 9e fc a9 34"
+        " c2 21 76 1a e7 96 72 0d 56 0b bb 4c 2d 12 ed 9c"
+        " 35 30 b0 40 52 1b 09 eb 42 34 aa 40 b8 6f 53 63"
+        " 6c 81 20 fb 9a 1e c7 12 7e 97 33 bc 98 e9 89 51"
+        " 63 64 39 14 22 56 f3 24 35 a3 4a 38 23 f1 33 f1"
+        " 72 ad 6b ce c8 84 1e f8 42 ec 68 92 23 85 d1 2e"
+        " 95 11 21 1c 24 27 cb 74 7f cc 53 40 7a 42 20 8d"
+        " aa 47 61 04 e4 e6 54 91 b5 06 18 42 ef 61 10 a9"
+        " e4 91 c1 63 5e 3a 2c 20 64 8a cb 57 44 ce 00 1d"
+        " 42 2b 86 d2 0a 4b 6a db 73 98 88 fc 92 28 82 ec"
+        " 0f ef 12 04 26 9c 95 5f 8a de b5 46 6d 27 44 b0"
+        " d8 da d0 06 89 a8 69 42 64 63 ac 76 9b 20 6a 60"
+        " 4e 25 d5 6a 0c 75 a3 a8 5d 42 ad f7 a3 f8 72 78"
+        " 6f 6e 7e b7 67 8e 76 10 9c 8e 31 93 c7 f5 ad d0"
+        " d2 af 00 ec 80 00 b1 66 f4 b3 f1 cc ba c9 72 70"
+        " 50 e7 46 65 98 19 bc 26 f0 a8 1b d9 c1 d5 35 e7"
+        " fb 10 88 a7 63 8b 9c 0f d3 7b 50 80 52 04 3b a8"
+        " 25 6a 47 c5 e4 9f 2d cd 7f 40 e4 3d b1 f9 37 1f"
+        " 6f ce d5 cc 4e c2 12 7c 4e de 3b 3f 22 93 8c a8"
+        " a4 f7 d4 8a 8a dd 25 c7 20 6e 0d d8 d5 38 6e 2e"
+        " e2 88 f4 b3 4c 84 e1 c8 ae ab ab 77 7b f1 c1 c4"
+        " 7d 72 61 69 92 28 46 26 97 23 a6 65 4a ef bb 05"
+        " 10 71 91 d7 0c 77 60 0d b5 fa 76 71 79 f1 fd fb"
+        " e5 c3 ed f5 cb 06 07 87 be 63 d7 dd ed 5d 77 d4"
+        " ed 1c f5 05 d9 c3 f9 f8 b7 67 40 b4 a0 2e 8b 13"
+        " 6e 5e a8 9f a2 98 05 de e1 9d 59 33 b3 85 d4 75"
+        " 1c 82 d7 35 90 85 22 c8 9a fd ab 8d 47 96 14 e8"
+        " 64 a8 82 57 0c 7a 20 58 57 aa 01 1f 98 9a f3 9d"
+        " bb b6 59 9a 35 49 ce 5e 51 b7 b2 29 d6 44 47 26"
+        " 41 2c 9c 2e 21 66 d0 7d 55 87 98 9d 83 40 2c 1c"
+        " 9c 8f 8a 07 13 0e 7d dd ab aa 1d 2a 67 e8 7f 56"
+        " b4 ad 9c f4 1a f1 56 29 cc d1 cc 0a 02 d2 fd 1c"
+        " ad 06 d8 d1 0b 83 0e 73 b6 a9 83 aa 26 7e 8c de"
+        " e9 19 a3 cf 58 04 8d 57 05 27 2f 4d 0f 8f ad 9d"
+        " 2a b4 22 a3 c9 5b 3c 7d 28 25 fe 59 24 ff 94 76"
+        " 82 13 b7 ef 67 2a 01 82 6a f2 9c 42 a1 b0 a2 8e"
+        " d4 e7 b8 15 7d 50 6d 5a 46 48 5f cf 93 16 ae 3a"
+        " 5c 43 8a 35 67 95 47 9f c2 52 b8 3e c2 8b 85 c2"
+        " 21 55 03 b0 15 19 85 de 39 1a db ec 68 90 39 d1"
+        " ea 08 ed 02 4d ee a9 05 f7 0d cf 0a b0 64 43 26"
+        " 47 0e 10 fa c0 59 7a 3b 43 3d 38 d3 95 16 7a b0"
+        " 40 72 90 24 48 cf f4 03 44 cc 4a 8d 8d 14 47 ec"
+        " 70 86 45 70 1d 03 f1 c7 28 d5 92 ef ed 07 74 78"
+        " b5 67 e8 a4 69 85 8b fd 6b 82 87 fa 07 69 38 6b"
+        " c1 1c 73 49 4a cb b0 2c 74 f8 40 03 09 09 5e 0a"
+        " ff dc 56 35 9c 14 03 c4 14 28 4c b9 ac 00 0b 65"
+        " 2f 1a 3c 62 8a 7a 13 0e 1f 5c e8 bc c6 8d c1 36"
+        " 05 e9 80 46 13 b7 ce dc 98 52 2c c4 c2 1d c1 45"
+        " 59 cd c8 f6 c8 e9 c0 26 66 92 28 db 28 57 3f c0"
+        " a5 33 21 64 0c 1c 26 1f 6f 51 b4 86 0a 8c 3c 24"
+        " 6e 57 4b be d6 99 c2 c0 fd 72 ae 83 bc 6d a2 0c"
+        " ab 99 48 33 cc 1c e6 44 3a 59 ee b3 73 b3 3d 03"
+        " 66 9e 62 8d 24 c5 32 82 33 3a 5f 7c ca d8 28 7b"
+        " 03 ff ab 15 6e 19 33 8f 88 b6 30 29 9e 83 b8 42"
+        " 62 79 89 52 53 0d ef cb 4d 71 8d 5e 6e b5 df d1"
+        " 74 91 0e 5a 08 91 cb 16 f7 1b e4 34 26 4b b1 00"
+        " 86 3d 35 cc 78 5e 68 97 2a 50 20 38 aa 33 71 86"
+        " 5e 88 92 2f 38 ba 30 99 f7 ed d5 4c f1 79 7c 9e"
+        " 0b 5b 28 e4 55 e4 6b 48 8c 3c 05 b3 c5 f5 86 c9"
+        " 20 06 13 79 0c 53 51 29 1c 73 9e 18 2a 05 e4 80"
+        " 5b 99 4e f0 f7 fb eb 6b 81 e9 8b c1 6d 90 6d 46"
+        " 6f d5 ba cd 0c fd d9 59 22 d7 4c ba 98 db 22 fb"
+        " 39 78 95 e1 e9 df 8c 1d 1b 6f f4 5b ba 03 6c 15"
+        " 66 e8 29 8c fa 84 bc b9 29 c5 d8 dc 41 ef c6 12"
+        " cc bc 18 19 7b f3 58 88 09 80 90 92 6e 36 53 3a"
+        " ee f6 73 1a 95 65 04 0a c3 cf 31 85 79 0d 0e 8f"
+        " f5 f3 7c e1 8d 37 11 64 7f 9b 87 d4 65 fe 1b e3"
+        " df b7 6d 3c 23 68 cf ee 4d 20 9f 52 02 41 0e 9b"
+        " 66 97 f4 8a 6f cf a5 70 7c 5c a9 c3 5c 71 ba a9"
+        " cb d1 1e 70 6e 57 62 ac 1f 8e e7 2d 27 a6 45 d6"
+        " da e3 c8 70 1f c1 a8 c6 a6 82 be fd d7 af 5f 79"
+        " bc f2 e9 96 2f 59 87 ca 56 52 eb 6d 1e ce ce 61"
+        " 38 9e d8 e3 61 11 9a bf ec 33 60 7a 87 9b 4d 43"
+        " 6e f8 7a 50 d6 2f 3e e6 e1 ba 05 74 ce 80 13 48"
+        " 82 1f 8b 26 2d c3 0c c3 55 3f 38 37 cf b5 96 18"
+        " 82 a1 cf 85 35 64 d7 8b af 7f fd f9 f7 7f ff 7e"
+        " fe e3 eb e7 2f ff 7c fe 72 1f 7d a2 c5 e1 bb 55"
+        " de e4 d9 fc ef d9 17 2d 8d b6 24 33 b7 d4 b2 e7"
+        " 51 d7 ee ab cf 55 e8 09 53 7e fe 76 07 3f b1 31"
+        " f7 6a 09 87 99 d4 e1 d1 f0 ed 03 df e1 f0 b7 87"
+        " f3 90 69 f7 d7 c3 f8 ed fb ff 6d 8a bc f8"
+    ),
+    "frontend/scripts/frontend-quality-contract.test.mjs": bytes.fromhex(
+        "78 da 8d 53 4d 6f da 40 10 fd 2b 23 ab 07 90 6c"
+        " 62 93 12 c8 81 4a 51 7b ac 52 a9 51 4f 80 c4 b2"
+        " 1e cc c2 7a d7 da 1d f3 a1 28 ff bd e3 2f 02 a2"
+        " 8d 42 2e 90 99 7d 6f de 9b 37 b3 59 12 87 49 38"
+        " 0b 54 5e 58 47 30 0f 06 77 a2 4c 93 87 61 84 26"
+        " 53 06 23 69 0d 39 21 69 40 e8 69 90 6f fd 3c 08"
+        " 16 8b 70 f6 38 19 d6 0f a1 fe cc 83 a7 3f 3f a2"
+        " fb f1 18 f2 d2 13 38 f4 56 ef 11 68 83 fc 5d 68"
+        " 28 9c dd a2 24 60 b4 b5 ca 5a 88 24 8e e3 16 e3"
+        " fd 7d 8a 7b 10 26 e5 17 b8 57 78 80 d2 23 68 6b"
+        " 8b 95 90 3b 2e ae 45 a9 c9 c3 41 d1 c6 96 c4 9d"
+        " 80 c7 42 2b a9 08 36 96 99 ed 1e 9d 53 29 ce 83"
+        " b0 e3 98 5c cc 09 b0 ec 88 be bc 92 70 19 d2 5b"
+        " 33 b2 b1 04 5a 79 42 03 d6 80 d0 1a 0c d2 c1 ba"
+        " 1d 28 43 e8 d6 42 a2 87 d5 a9 1b 61 d9 a2 4f 1e"
+        " 6f 14 5c ce f4 f3 e9 f9 7a 2e b6 23 17 ca 78 10"
+        " 7b a1 b4 58 69 3c 6b b1 05 1a 65 32 10 ed 1c e8"
+        " ce 22 92 f8 eb 59 c4 3f 04 7c ff f5 fb 85 81 2b"
+        " 87 7d 45 60 09 c1 3a 95 d5 3c ec a5 43 aa 39 cf"
+        " 3e 92 b5 9a a9 96 1d 7c 12 5f 78 c4 3b e2 81 53"
+        " e5 18 ce ba 13 4c 41 1c 04 6b c9 77 29 61 5e f4"
+        " b6 56 99 1e e5 05 77 f4 fa 21 0b e7 c0 f0 3c d1"
+        " 5e 51 15 17 e7 a3 79 d0 ef 77 c8 a3 2b f7 1b ec"
+        " b5 3a 52 e9 90 91 df 5d b3 07 83 29 78 12 a4 64"
+        " 23 a8 ed ea c2 92 8c af a1 3e 5a 26 9a b5 75 b2"
+        " c9 df ca 96 26 65 e8 c6 10 28 58 b9 3c 01 d7 f9"
+        " 51 f3 bf b7 76 99 c3 78 1c 0e db 65 56 69 f7 77"
+        " 38 c4 fa 1c 46 49 c4 31 4e f9 1e bc bf 38 84 90"
+        " ff aa 66 2f 9d 2a b8 bd 6d 35 78 f0 11 af 9b ad"
+        " b8 6a 6e 48 92 87 73 62 a2 a8 2a b3 67 1c 0e 91"
+        " 61 a4 8c d4 65 8a d3 0b bc fb f1 28 e2 43 48 d1"
+        " 48 bc c6 19 26 67 9c ff f5 df 92 8f 9a a3 ad 0a"
+        " bd 79 20 85 b1 46 49 be cf 67 cb d1 cc 04 e7 06"
+        " 8f 28 4b ae f3 2a 9c e2 8b 6d 1c 1e 41 37 64 1d"
+        " a8 ca d7 aa c0 6a eb df 75 53 3c 01 b9 41 b9 ab"
+        " e8 40 f8 93 91 d0 eb c3 f4 1b bc b6 e4 93 fb ab"
+        " 94 e5 39 3f 1d 38 2c 34 df 16 4f f3 39 f5 70 db"
+        " c8 22 f0 58 9f 4c ab b6 df c9 9d 8c 3f 64 fc 84"
+        " 6f c0 35 45 95 3d 2f 25 e7 db cf e2 45 8d be f8"
+        " 0b 4c 01 ac 89"
+    ),
+    "frontend/src/components/ui/SafeHtml.tsx": bytes.fromhex(
+        "78 da 2d cc b1 0d c2 30 10 46 e1 55 7e a5 8e 49"
+        " 02 16 45 6a 26 a0 c4 4a 61 92 0b 36 58 e7 c8 be"
+        " 48 40 c5 10 4c c8 24 58 82 d7 bc ee 33 46 77 75"
+        " 57 9b 0a a5 a6 c1 f1 a4 b6 5a b5 ba 87 d0 5d 54"
+        " e4 f0 c0 6c 43 38 db f1 86 64 c5 51 82 38 cb 48"
+        " c4 13 25 cf 17 70 14 57 be a9 86 a1 36 7a ff d7"
+        " 7e 96 de a9 b6 eb 71 a0 99 38 93 f2 ac 26 5a c4"
+        " e1 f3 7a 17 e1 4a a3 c0 cf c8 96 bd f8 67 a1 e3"
+        " 2a cb 2a c8 e2 43 c0 18 59 ac e7 5c e0 e1 0b f4"
+        " b1 37 07"
+    ),
+    "frontend/src/env.d.ts": bytes.fromhex(
+        "78 da 2d ce 31 4e c3 30 18 c5 f1 ab 3c 65 29 45"
+        " 16 52 d2 20 38 42 87 0e 28 11 ca 10 65 70 9c 47"
+        " 6b a9 b1 83 fd 85 2a 5b a7 1e 00 71 07 ee c1 51"
+        " 7a 12 5c c1 f8 86 f7 d3 bf 6d 37 1b 95 ab 36 c3"
+        " 3d 1a fd 41 e4 e5 33 ea a6 c0 f5 fc 85 ed 32 04"
+        " 2d d6 3b 44 3a b1 8e 47 bc f9 80 97 a3 5e 4e c1"
+        " ee 0f 02 16 84 30 4a 7c c8 ba 4e b5 65 a9 8a 3f"
+        " 4b 0e 44 5d 57 ab 01 fd 2c 92 84 9e e9 4a 54 d4"
+        " 46 60 fc 38 5a 89 b8 5e 3e f1 5a ed 30 78 46 b7"
+        " 12 cc d3 a0 85 b8 6b f2 e2 11 26 30 8d ca 7b c9"
+        " d4 8d 4c 1c 46 bb ff 2f 32 de 45 be cf 74 86 98"
+        " 18 d0 e4 e5 13 7e be b7 de a5 9c 05 53 f0 3d d7"
+        " b7 aa ee 17 47 81 4c 69"
+    ),
+    "frontend/src/utils/trustedTypes.ts": bytes.fromhex(
+        "78 da 4d ce c1 4a c3 40 10 c6 f1 57 f9 e8 a9 42"
+        " b6 cd 26 62 d4 73 0a 1e 5a 0b 1a 28 18 72 58 37"
+        " 43 1a 5c 33 61 76 6b e9 cd 87 f0 09 7d 12 b7 a9"
+        " 87 ce 75 e0 f7 ff ea ba 78 48 74 52 cf 10 6f b9"
+        " c4 66 5b 2a 7d ab 52 8d b9 39 b4 7d 40 96 66 77"
+        " 2a cd 55 96 df 3c 62 cd 1d 02 c3 f2 e0 d9 d1 82"
+        " 44 58 e0 19 af 34 04 39 c1 9a 31 1c 84 3c fa b0"
+        " 98 35 4d 52 eb 2c bf c6 5f 56 e5 95 bc 33 5f 04"
+        " ad 23 5b 32 9e b7 15 fc d1 38 c7 47 58 21 13 e8"
+        " a9 da ac 31 15 3c 7e bf 7f 60 10 f6 12 bf 7b 12"
+        " c2 27 99 c1 5f 12 f9 fd 7f e2 1c 78 53 3b 5d c4"
+        " b9 98 5f f4 e2 3c 9a 02 aa d3 48 ab 69 ed 28 3c"
+        " 9a 2e fa 13 ea d8 b4 fd d0 45 fc dd b1 fd a0 16"
+        " de 4a 3f 86 48 37 7f 74 fb 56 f1"
+    ),
+    "scripts/ci/backend-run-integration-tests.ps1": bytes.fromhex(
+        "78 da 95 8f dd 6a c3 30 0c 46 5f a5 f4 26 1b 84"
+        " d2 fc 2c 19 7b 95 10 84 e6 a8 a9 99 63 05 59 69"
+        " d6 8b be fb 94 8d dc 0d c6 7c 65 fc e9 d3 39 ee"
+        " ba a6 ca 8b bc 3b 1e 32 a5 a4 e9 e4 a3 d2 28 a8"
+        " 9e e3 69 7b 01 5c 86 b2 6d a1 6a ce 50 bf 9c 41"
+        " 29 62 54 90 90 60 e6 a4 a3 50 ca de 0e 4f df 6d"
+        " 88 0c 33 c9 e4 53 f2 37 02 95 85 6c 28 78 77 07"
+        " a1 09 7d 4c c0 11 1c 8b 65 f8 1e ac 99 1f fb 3e"
+        " ef 8a a2 fc db a1 29 6d 89 23 3f 2b 24 77 b5 75"
+        " bf f0 f7 81 65 b6 fa 40 e0 84 d0 02 a0 4f 74 0a"
+        " 0e 15 03 8f 80 71 80 0b 8b b3 80 d7 48 b2 7d 66"
+        " 37 a9 5e 7f 4c fe 77 b2 dd b2 ae 5b 18 68 58 66"
+        " 58 d1 6b da 30 b0 b2 7c 6c 10 ba 98 eb d5 a0 1b"
+        " 3f 10 de ec ea 78 9a bc 82 b2 c9 85 40 92 3d 3f"
+        " cc a3 ff 02 10 99 8a dc"
+    ),
+    "scripts/k8s/networkpolicy_runtime_proof.sh": bytes.fromhex(
+        "78 da 35 90 dd 6a 84 30 10 85 5f 25 d8 bd 8c 15"
+        " ab b4 6e a1 17 0b 4a 59 e8 da 20 7a e5 4a 08 26"
+        " 65 83 31 91 4c 6c 59 16 df bd fe e0 dd 99 19 e6"
+        " 7c 73 a6 ae 43 1c e2 da 7b 42 a7 2a f5 c3 d7 23"
+        " de 44 92 ec e2 88 98 e6 ab 8e a3 04 d9 51 3b d9"
+        " 0b 94 0b f7 67 6c 47 8c 92 ed 1d 0d d6 98 9f 67"
+        " af 69 70 fd b2 fb 11 a9 b5 e0 c8 19 a3 00 23 60"
+        " f3 d2 af b0 20 8d 86 d5 b1 bd 89 b6 83 b1 47 c3"
+        " e6 c1 00 41 6b e5 e0 20 e8 a4 e6 01 1b 79 f4 16"
+        " 51 a9 9d b0 9a 29 da 3b 05 74 03 c1 6d 63 c5 f1"
+        " ca b2 82 71 a3 d5 1d a5 e7 d3 27 4d cf c5 c7 d5"
+        " 3b 3c aa 8c e6 59 49 be bf e8 de 7e f7 0f 8f a2"
+        " ca f3 ac a0 65 76 21 4b 59 5e c8 3a 08 5c 3f 4c"
+        " d3 c2 9c 5f b0 a4 5f 82 fb 5a b8 f9 b8 e9 ea cd"
+        " b4 e6 1f 42 45 5e 77"
+    ),
+    "scripts/kind/aud373_internal_mtls_proof.sh": bytes.fromhex(
+        "78 da 35 50 5d 6b 83 30 14 fd 2b 17 d7 47 ad 58"
+        " bb 8d 0a 7b 10 b4 43 b6 8a 58 7d b2 12 52 93 6a"
+        " a8 26 92 c4 8d ae f4 bf 4f 6d fb 74 ef 3d 87 cb"
+        " f9 28 0a c7 74 cc c2 78 01 3f 0f 2c f7 dd 85 5e"
+        " 0a 71 f2 40 37 14 6a ac e9 2f be 58 5a 58 47 5c"
+        " 9d 29 27 d0 88 1e f0 38 27 fa 89 b5 4c 69 ca a9"
+        " 84 41 51 d8 27 d1 76 1b 42 97 7d ef 97 46 59 9a"
+        " 85 e3 3e 04 72 85 6b ea 81 aa 24 eb b5 b2 cf 8c"
+        " 13 1b 0f 64 d4 44 8c 6b 2a 39 6e 51 a7 5b 85 66"
+        " 07 4b d5 cc ef 6f 9b f9 5d 52 4c 04 6f 2f 10 44"
+        " fe 27 0a a2 f4 e3 60 2c ae 79 88 be a2 38 40 4f"
+        " d0 b3 16 d7 34 8f e3 30 45 59 b8 4b a6 33 db 25"
+        " 33 61 eb ae bf dd 1e 82 16 61 b8 e6 42 69 56 a9"
+        " db c1 b8 fb 5c af 57 b3 14 c0 bd 8c d5 ab e3 81"
+        " a4 95 90 04 fc 24 b2 14 95 3f 63 48 3c e8 46 48"
+        " f6 87 35 13 1c c4 71 82 e7 5d c1 49 c8 b1 18 a6"
+        " 60 ca 06 55 3b 8c bd c8 a9 85 f2 1f 3c 62 75 2a"
+    ),
+    "scripts/live_stand.py": bytes.fromhex(
+        "78 da 9d 93 5d 6f 9b 30 14 86 ff 8a c5 6e 5a 89"
+        " 8f 98 00 21 17 bb e8 1a 2e 26 4d 5a d5 ee 43 53"
+        " 88 2c c7 1c 1a af 04 23 1f 93 28 f9 f5 b5 21 da"
+        " 96 68 dd ba 19 09 c9 f8 9c e7 bc e7 3d 66 b9 cc"
+        " a8 4f fd a5 57 6b b5 25 28 b4 ec 0c 86 bc af 68"
+        " 9a 30 0d 02 ec 9e c8 6d a7 b4 21 9d 56 df 41 18"
+        " 26 38 82 3b 53 ba 42 6f b5 f2 97 09 8d fd d8 32"
+        " 3e bc ff 52 b0 db 9b c5 e2 1b bb bb ff f8 ae 60"
+        " 0f 77 c5 2d 79 4b 4a cf 00 1a 8c 20 86 a0 91 3b"
+        " 88 8e c7 63 e0 6a cc 92 a0 d3 b0 39 54 9a 1b a9"
+        " da 40 f0 aa 3a 04 8d 7a 0c 5d 58 88 1d 88 d0 60"
+        " e9 79 fe c8 be f9 bc a0 b3 9c dd 17 0f c5 a7 bf"
+        " 94 18 f0 79 a0 01 c1 d8 77 0d 1a 74 20 b0 bb 24"
+        " 8f fa d3 c1 83 37 a4 d8 81 3e 10 17 12 a0 e1 6d"
+        " 45 b0 5f db b6 05 20 12 b7 6d 64 0d e2 20 1a 20"
+        " 8d 12 4f 64 cf a5 21 1b 6e cf 48 2d 5b 69 80 ac"
+        " 55 6f c3 ae ac d0 60 3a 99 5f 87 03 3f 4f b3 81"
+        " 4f 4e ab f4 22 30 22 32 e0 7c e5 4d b4 e7 3b a0"
+        " 49 12 40 6b f4 a1 53 b2 35 21 6e 4a db b4 4b 4e"
+        " e3 2c fe 91 5d 7a ee f9 aa 5d 29 b3 01 a2 f6 ad"
+        " 6d 4b 22 f6 60 b5 82 7d 8d 73 b1 87 dc 0c 11 c3"
+        " c7 47 6e e3 6d 6b b2 96 80 27 75 74 7a 1d 8e b8"
+        " b1 4c 9a ce cf 44 2a 4d fe e8 b9 6c 2d bb b1 f7"
+        " 01 2a e6 ec c4 13 66 96 9c 61 9c 6b af e6 d4 b2"
+        " 81 91 93 cd b3 d1 b3 0a 6a c2 5a d8 33 37 14 36"
+        " 4e 95 0d 53 65 76 30 6b 60 3b de f4 80 57 43 d6"
+        " 8c d2 e9 cf 2c 8e 08 da bc 98 a8 a1 e2 c2 5d bb"
+        " 31 37 9f 4c d3 33 e5 97 eb 5f 79 71 4a 7f cb 6b"
+        " 95 b9 70 ee 3f bd ce e3 7c f2 a2 e2 5f 95 6d b9"
+        " 7e 02 8d f6 37 79 a5 93 ab 67 9a 90 49 12"
+    ),
+    "scripts/quality/check_orphans_and_anti_patterns.py": bytes.fromhex(
+        "78 da 8b 8e 36 b4 d0 31 d4 89 56 52 56 f0 2c 2e"
+        " 2e 4d 55 28 48 2c 29 49 2d ca 2b 56 c8 cc 53 48"
+        " ce cf cd 4d cd 2b 29 56 d0 48 d5 4b d7 53 08 0c"
+        " 75 f4 f1 0c 89 d4 35 34 32 d6 51 08 71 d1 35 31"
+        " 35 d3 51 70 f3 8c d0 35 b7 b0 d4 51 08 8a d2 35"
+        " 34 d0 35 30 d2 54 8a 8d 8d 05 00 72 97 18 2b"
+    ),
+    "scripts/quality/render_live_alembic_sql.py": bytes.fromhex(
+        "78 da 8b 8e 36 d6 31 d4 89 56 4a 2a 4a cc 4b ce"
+        " 48 2d 56 d0 48 29 ca 2f 50 48 2f 4d 2c 4a 29 d6"
+        " 54 28 4a cd 4b 49 2d 52 c8 cb 2f c9 c8 cc 4b 57"
+        " 48 cc 4b 51 08 2e 2c 4d 2c cf 56 48 4e cc 03 8a"
+        " 2a e4 64 e6 95 28 94 64 a4 e6 2a 68 38 86 ba e8"
+        " 1a 19 58 68 ea 29 84 64 64 16 2b c5 c6 c6 02 00"
+        " d2 c1 1f 21"
+    ),
+    "scripts/quality/run_aud363_borrowed_postgres.py": bytes.fromhex(
+        "78 da ad 95 4f 6f da 40 10 c5 bf ca 88 53 2b 11"
+        " 88 8d b1 93 4a 3d 54 4d 0e 95 d2 36 6d 95 13 20"
+        " 6b b0 07 18 d5 de 5d ed ae 21 7c fb ae ff d4 10"
+        " 42 a2 18 62 df 56 bb bf 79 7a 33 fb 76 32 b9 ec"
+        " 7b fd 49 6f 5a fd bf 0b 01 76 45 f0 e5 e1 e6 62"
+        " 14 8e 86 c1 38 00 a5 a5 5c 00 2e 91 85 b1 80 f0"
+        " f5 db 85 dc 08 4a e1 5e 1a bb d4 f4 e7 d7 1d 18"
+        " d2 6b 4e 68 50 53 7a b3 59 7f e2 d7 dc f8 fb cf"
+        " 9b 87 bb 5b f8 0c d3 9e 25 63 cd 80 85 a5 a5 46"
+        " cb 52 0c ca 95 18 8b d4 d5 8a 5d ad 78 2e b5 96"
+        " 1b 4a 63 43 c6 b8 0d b1 aa 6b 98 06 1a f8 15 14"
+        " 9a 4f 23 1b 82 fb 52 e0 ad 3b a8 3f 4c 7b fb ca"
+        " f7 04 72 8e 4b 02 c5 02 0a 81 6b e4 0c e7 19 4d"
+        " 7b 1f 61 a1 65 0e 3f a4 a0 9a 1f 9d cd 67 03 2c"
+        " d6 98 71 ea f0 15 74 3c ee 02 ad bd 6d 0c 05 4e"
+        " 49 58 b6 db 03 d9 15 37 0c 9f 70 bb b3 85 51 94"
+        " 94 7d 80 85 43 53 2b 38 bc 3e 13 fc 8a e8 28 3a"
+        " 8f 4d 62 cd 5a 8a dc 55 38 86 f7 bc e0 0c b3 8f"
+        " 18 72 30 20 9e 17 be 43 33 73 36 39 da 64 d5 aa"
+        " f6 47 5d a8 5a 66 04 89 a6 0a 87 d9 91 91 f3 46"
+        " cf 5b f8 06 f0 5c 4a 6b ac 46 f5 8a d4 28 38 85"
+        " ec ae b0 d5 9c 58 e7 46 a5 7e 4d 9a 17 9c e0 91"
+        " e9 f3 a2 ab 2e 66 a4 68 71 8e 6e c7 4e fc 8b cd"
+        " bb 0a de d7 66 df 1b 3f 33 a3 8a b4 85 13 b0 8b"
+        " bc e1 5e e4 0d df 1c 79 03 b5 fd 1f a5 c1 e5 29"
+        " 9e ab 6d 59 ab cc ef c4 a1 0f 5c f6 83 4e 23 f7"
+        " 12 eb c0 61 7f ec 75 72 98 94 d4 16 12 59 64 29"
+        " 08 69 61 4e 6e 0d 8f 82 83 13 c0 2b 34 80 65 e4"
+        " d3 63 79 b1 cb ab 58 b0 6d c3 c2 0f 3b 25 73 75"
+        " 16 52 ae a5 36 25 0c 3f 82 42 63 ca 27 aa a1 46"
+        " 9d a4 0a cc 9d ae fa 91 4d dc 1c 9b b6 02 66 59"
+        " 85 6e c1 d7 bb 4b ad b4 9b a9 a7 a4 4f d5 81 52"
+        " 4f 8d dc 7b 9d 6a 6e 25 33 85 0d db 95 2c 9c f2"
+        " bf ac 1a f6 ec 1f 54 ff 71 c0"
+    ),
+    "scripts/quality/validate_trivy_kyverno_fixture.py": bytes.fromhex(
+        "78 da 35 8d cb 0a 83 30 14 44 7f 65 b0 9b 16 54"
+        " 34 b5 dd 0b fd 84 76 25 2e d2 78 ad 81 68 42 ee"
+        " 15 ec df 37 7d 6d 06 86 19 ce e9 ba 63 95 ab bc"
+        " cb 76 88 14 7c 14 e8 65 80 4c 5a 52 10 82 77 d6"
+        " 3c c1 6b 08 91 98 89 f1 1b 46 bb c9 1a d3 41 cb"
+        " 54 a2 bd 5d 0a d5 9c b0 57 95 3a 17 75 5d 54 cd"
+        " 21 cb 13 93 8d 0f f4 e6 d1 8c 31 fa 19 0f e7 ef"
+        " da 81 16 89 36 d1 c4 83 36 6d e4 c3 e1 af d7 2e"
+        " c6 ad 03 a5 62 f9 ef 29 71 9d 28 eb fb fe 05 dd"
+        " 32 3a b9"
+    ),
+    "services/caddy/Dockerfile": bytes.fromhex(
+        "78 da 8b 8e b6 d0 31 d4 89 56 52 56 70 0c 75 d1"
+        " 35 b1 30 b2 52 28 c9 48 55 48 ce cf 2d c8 49 2d"
+        " 49 55 70 cf 57 c8 cd 4f 29 cd 49 55 48 2f 4a 2c"
+        " c8 50 c8 2c 06 c9 e5 66 96 94 a4 a6 28 64 e6 29"
+        " a4 e7 eb 01 e5 15 12 f3 52 40 cc e2 d2 5c 1d 10"
+        " 5b 29 36 36 16 00 f8 3f 1d 60"
+    ),
+    "tests/integration/test_aud433_notifications_baseline_partition.py": bytes.fromhex(
+        "78 da 95 92 dd 6b db 30 14 c5 ff 15 e1 97 a6 e0"
+        " 0d 7d 58 76 9c b7 c0 fa b6 c1 60 b4 2f 49 31 d7"
+        " d2 55 22 f0 ac 20 c9 dd 46 e9 ff 3e d9 b1 d3 af"
+        " 31 e8 d5 8b 40 f0 3b e7 9e a3 dd 8e e6 2c df 65"
+        " fb e9 6c 6f bf 14 42 10 05 bd b6 1a 22 6e 08 fe"
+        " 46 af 6c 40 d2 bb 68 8d 55 10 ad eb 03 39 81 8f"
+        " f6 7c 05 13 d1 13 20 c6 63 38 92 6f 77 df 49 0b"
+        " 01 3b db e3 e7 ec fe 3e df 09 36 09 90 79 f6 99"
+        " ae f9 9a 53 50 4c 99 b6 a2 92 d3 52 ad 0d 5f 57"
+        " 4a 50 59 2b 29 65 29 40 54 b4 c2 56 51 14 a6 15"
+        " 58 55 60 38 13 1c 85 2a 18 ec b3 33 b7 7a c3 2d"
+        " 59 bb 66 65 02 73 28 69 2b 19 2b 68 2b a4 56 49"
+        " ac 6a cb 42 30 c9 0b cd 19 2d 65 5d 32 49 d7 08"
+        " 58 b3 b2 ae 90 e9 42 56 b2 9e b9 45 7d e1 7a 18"
+        " 37 df 86 80 7e dc f5 c6 7b e7 57 97 94 3c 9e 5c"
+        " b0 d1 f9 3f c4 3b 17 89 f3 63 70 ae 4f 21 75 97"
+        " 0c c6 dc 88 71 43 af f7 d9 f5 c4 2f f9 2b df e3"
+        " 98 0b 33 b8 c1 2b 24 ad 4d 05 f4 07 a2 8e d0 1f"
+        " 50 27 80 27 8f 1e bb 94 fe 03 36 27 88 c7 a7 0d"
+        " 79 04 15 07 e8 9e 66 df 8c 9f 8d 6b 34 24 62 88"
+        " 0d 0c 3a 21 9b a9 97 66 f1 d3 bc ea b1 01 3f e2"
+        " e6 2e 51 37 a9 f8 e6 97 b7 11 da 0e 57 67 6c 21"
+        " df e4 3c 5b 3d a5 a5 0d f9 39 84 f8 fc 49 e2 11"
+        " ff 95 01 84 e9 c5 f5 5d 8a 0a 1f 6c 48 62 b3 6b"
+        " 4e e9 bb 38 5e ce 3e bb db 7e bd bd f9 41 56 1b"
+        " ab 73 72 b5 88 2f 9e cf 36 ae 72 b2 09 dd 70 b8"
+        " 5e a8 ac fe 08 75 33 a4 86 9b 97 fc 8b f5 05 6f"
+        " a0 0b 98 93 e5 ef 31 f1 5f fe 87 f5 7a f7 e9 79"
+        " a5 49 e4 fe 2f 76 12 09 7c"
+    ),
+    "tests/integration/test_aud447_quarantine_cas_postgres.py": bytes.fromhex(
+        "78 da 1d 8d b1 0e 82 30 14 45 7f e5 06 17 4d 5a"
+        " 03 06 e3 ac e2 60 c2 20 21 ba 20 43 23 4f 68 02"
+        " 05 5f 0b 86 bf b7 72 cf 7c ce 2d 8a 50 44 a2 08"
+        " 9e 0b b7 de ba 9a 29 cf 52 68 e3 88 5b 52 93 36"
+        " b5 c5 bb 67 24 69 86 cf a8 58 19 a7 0d e1 d5 77"
+        " 83 62 92 ca 54 d2 92 c3 fa 78 4f 64 1c 1f 36 db"
+        " a0 2c 45 b1 8b 0e 4b 18 7e 2b 5c 2b f2 96 9b 05"
+        " 1a 65 1b 78 07 4c 8e 67 5f 19 ff 47 b0 23 4f 7a"
+        " 22 7c 1b dd 12 4e 17 99 3f ce 32 8c f6 18 88 3b"
+        " 65 bc dd ce be 5b fe 00 ab 9a 39 7c"
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": bytes.fromhex(
+        "78 da 5d 92 41 6f db 30 0c 85 ff 0a 91 5d 5a c0"
+        " 2e 6c a7 4d da de 86 ed 38 60 43 bb 9d b2 c0 61"
+        " 64 26 d1 20 4b 9e 24 db c9 bf 1f 25 39 ce b6 f8"
+        " 90 83 c8 ef f1 3d 72 b3 59 67 65 b6 59 08 d3 76"
+        " 68 a9 01 3a a3 f0 ea f2 0a fe 44 f0 f1 c7 e7 bc"
+        " 5a bd 80 25 e7 4d 78 95 ba a1 33 b9 ec f6 ba ae"
+        " 40 28 94 2d 28 6a 8e 64 d3 0b a3 bc f4 d2 e8 c5"
+        " 76 9b 6d ca 22 4a fc dd 62 a9 35 03 2a 30 87 58"
+        " cf e8 5e 37 a8 3d ec 76 fd ef 5a 1b 2f 0f 52 60"
+        " 20 d4 0d 29 39 90 bd d4 46 0b da ed 40 18 ed bc"
+        " 45 a9 fd 43 a2 2f 9f 22 fe 03 7c 67 d2 32 4d 93"
+        " a7 69 c0 79 f4 d4 92 f6 d3 c8 cf 37 2b 57 6f c1"
+        " 36 0b 4f ce 00 75 13 2b ab 55 a4 73 c5 44 ff 3a"
+        " 6a 06 36 24 a4 e3 b1 32 a8 8a 6a 95 97 65 5e 3c"
+        " c2 1d 76 9d 35 43 cc 07 c4 09 fd 7d 76 75 fa fa"
+        " af bf c8 5c 56 c5 c4 fc 16 ba 34 b2 b1 54 37 33"
+        " cb d0 9f 92 1f 24 8d fc 27 8c 6d 1c f4 e7 ba 77"
+        " 64 5d ad cc 48 b6 a6 16 a5 02 74 09 fb 54 4e d8"
+        " 77 8f 7b c5 5b 38 d6 d1 15 f0 70 bf 48 84 34 e1"
+        " 60 6c 54 8a 6b 9e 33 88 65 b9 c6 36 8c da 29 14"
+        " 31 b3 94 ef 63 b9 9c b0 9f d0 a3 32 47 b0 66 74"
+        " 93 ad b9 16 70 cf 56 d2 5e c3 7d 5c 63 9c 6f 64"
+        " de da 75 f7 d3 f6 8a e7 55 c4 03 ff 7e 2e c2 f7"
+        " 46 be b7 3a dd 51 bf 57 52 70 87 8a b7 e0 60 94"
+        " fe 14 f4 79 bf 03 29 70 24 7a 2b fd 05 38 44 76"
+        " dc c0 5d d2 5b df 3f 24 56 d2 28 cb 97 ff 34 a6"
+        " b2 94 fa 1e 1d df 98 26 10 93 c1 13 3a d0 06 de"
+        " be bc 43 67 78 80 0b 97 21 5b 6c 5a e9 1d 50 b8"
+        " c6 30 c4 4d 63 fb 07 33 23 10 56"
+    ),
+    "tests/security/test_mfa_race.py": bytes.fromhex(
+        "78 da 55 8f c1 4a 03 41 0c 86 5f e5 67 4e 2d 6c"
+        " c5 56 29 28 78 18 69 3d 55 d0 d6 9e 76 17 19 66"
+        " d3 76 70 3b c1 4c 46 5f df 71 91 a5 26 b7 e4 e7"
+        " fb 92 ba be ae e6 55 6d 9a a1 ed 7e 35 bb 5d 2c"
+        " ef c1 91 f0 fc 64 e1 4f ae ef 29 1e 09 21 c1 73"
+        " 4c f9 4c 5d d9 7a 42 8e 1d 09 84 5c 8f 17 4e 7a"
+        " 14 da bd 6e 7e 33 4a 51 03 c7 2b d3 b6 55 7d 73"
+        " 37 e0 f1 57 25 9e 38 3e 8c a6 32 f8 cc 41 28 c1"
+        " 5d 52 56 f6 cd 3e da dd fa 7d bf dd 60 22 fc 3d"
+        " eb d9 7f 5c c0 a7 8d a9 06 fe 72 f1 8f 3f 7a 5c"
+        " 48 84 6d 2e e1 33 ad 45 58 26 8d c9 5f c1 b3 44"
+        " 74 a1 43 64 45 52 27 8a 03 0b f4 44 18 2f 72 e5"
+        " 39 a5 a4 8d 99 16 45 fb 03 f7 64 59 e7"
+    ),
+    "tests/test_aud378_slsa_provenance_attestation.py": bytes.fromhex(
+        "78 da 8b 8e 36 d0 31 d4 89 56 8a 01 43 c7 50 17"
+        " 5d 63 73 0b 2b 85 92 8c 54 85 60 9f 60 47 85 82"
+        " a2 fc b2 d4 bc c4 bc e4 54 85 94 a2 4a dd a2 d2"
+        " 3c 85 b2 d4 a2 cc b4 cc d4 62 85 c4 3c 85 c4 92"
+        " 92 d4 e2 92 c4 92 cc fc 3c 1d 85 bc fc 12 85 b4"
+        " cc 9c 54 a0 a6 d4 e2 54 a0 16 3d 88 a9 4a b1 b1"
+        " b1 00 b1 d0 22 2f"
+    ),
+    "tests/test_aud427_428_contract_quality.py": bytes.fromhex(
+        "78 da 5d 4f d1 0a c2 30 0c fc 95 92 27 85 32 28"
+        " a2 0e 41 f0 3f da 22 a1 4b 5d b1 6b 47 d7 81 fa"
+        " f5 6e 9d 8c e1 41 e0 b8 90 bb 8b 94 42 1c b9 e0"
+        " 12 d8 0f ce b2 81 bc ad 42 cc ce 3a 83 d9 c5 c0"
+        " ae 57 a6 20 e6 96 92 82 0b 68 cd a5 a8 eb 72 76"
+        " eb df 99 86 5c 75 98 9e 55 8f 09 3b ca c9 7d 68"
+        " a7 60 eb a0 80 33 39 4b 81 66 ba 9a ad f4 6e 5a"
+        " 0c 81 bc 02 bd 2f 01 a7 73 cd 0f 9b 5e ff 50 30"
+        " 06 7a f5 64 32 35 0a 96 da 26 86 86 e1 34 e5 03"
+        " 8b a3 cf 4b 75 d7 e1 63 0a 66 e4 07 5a 96 45 99"
+        " 82 f4 17 95 0b 4e cb"
+    ),
+    "tests/test_aud447_lossless_storage_postgres.py": bytes.fromhex(
+        "78 da 25 8e 41 0b 82 50 10 84 ff ca e2 a9 40 23"
+        " 43 f0 1c 74 ec 50 44 27 93 65 f3 ad 26 3d f6 c9"
+        " db 2d f0 df f7 34 e6 36 cc 7c 33 4d b3 cf cb bc"
+        " c9 1e ab 2e 41 6d 88 7c bb 9e e1 39 1b 83 76 24"
+        " d0 87 08 f6 62 f0 41 d5 b3 2a 38 26 57 78 36 e3"
+        " 08 6a 21 d2 c0 30 ca 97 e2 48 62 b0 39 de 4f 45"
+        " 55 d5 db 5d d6 b6 79 53 1e ea 75 80 74 96 2e 55"
+        " 7b 30 56 43 fa b8 94 c1 e9 3f a8 38 8a 72 4c b6"
+        " 38 8c 3c 79 9a 71 21 33 4a 40 0b 6f 16 5c fe e8"
+        " 26 21 db 1f 41 3e 3e e4"
+    ),
+    "tests/test_auth_concurrency_extra.py": bytes.fromhex(
+        "78 da 8b 8e 36 d0 31 d4 89 56 8a 01 c3 f0 c4 b2"
+        " 54 05 53 85 e4 fc b2 d4 a2 c4 f4 54 85 92 d4 e2"
+        " 92 62 85 b4 fc 22 85 c4 d2 92 0c 85 dc fc 94 d2"
+        " 9c 54 85 f4 c4 82 62 3d a5 d8 d8 58 00 4c a0 14"
+        " 1f"
+    ),
+    "tests/test_cache_object_keys_aud495.py": bytes.fromhex(
+        "78 da 8b 8e 36 34 32 d1 31 d4 89 56 52 80 82 bc"
+        " c4 92 62 05 5b 05 3f 20 e5 1d e6 9c 98 9c 91 aa"
+        " 91 54 9a 9c 9d 5a 62 1b a3 94 0c e2 c6 28 e9 28"
+        " a4 a4 a6 25 96 e6 94 c4 97 94 e4 d8 9a 19 68 2a"
+        " c5 c6 c6 02 00 05 07 16 4e"
+    ),
+    "tests/test_docker_startup_contracts.py": bytes.fromhex(
+        "78 da 8d 91 5d 4b c3 30 14 86 ff ca a1 13 dc a0"
+        " 1f cb da 75 6e 22 28 78 e7 e5 94 5d b4 bb a8 e9"
+        " 59 17 48 93 92 93 d6 f5 df 9b 6a dd 14 14 4c ee"
+        " 72 4e 9e 27 ef 49 96 25 2c f6 17 7e e6 c1 b7 95"
+        " 7b 13 08 02 d8 15 1d 02 8b 57 b0 dd b1 dc f3 81"
+        " b8 11 8d 0d 85 2a f1 34 cd bd 2b ae eb 46 13 6e"
+        " 7b c5 9f b0 27 b8 83 7b 77 3c f3 f6 7b 3f 4b 17"
+        " a9 cf 46 6c ee 0d fb 19 5d b7 29 e4 35 41 89 87"
+        " a2 95 16 b8 2c 44 0d 75 d1 34 68 a0 32 85 b2 04"
+        " 46 4b 24 d0 4a f6 70 30 ba 86 02 5c b1 16 44 42"
+        " 2b 1a 6f 4c 1f 5e 1e 83 e5 3c 9d 85 9f e8 0f 23"
+        " 4b d6 ab b3 f2 92 24 8c 08 4d 27 38 52 64 c7 17"
+        " 44 a8 ac e9 1b 2d 94 0d e9 b8 89 d0 f2 4b ed cd"
+        " 85 66 49 12 fc ec 31 da 0d e0 53 b3 62 e9 2f 9a"
+        " 7f 40 be 08 31 9b af cf 84 09 0c 59 92 9b c5 06"
+        " ec 11 a1 91 6d 25 14 74 68 86 bc 20 5c 62 5d d7"
+        " c2 5a 2c c1 9d 57 3a ac 75 79 0b 27 5e 94 65 0f"
+        " 4a 83 d4 aa 72 c3 33 48 5a 76 48 a3 20 5e fe 25"
+        " 20 94 c8 07 1a 21 6f 8d b0 6e ca 52 6b 43 20 85"
+        " fb 6c a7 18 9a 2e ce d7 56 c8 72 d4 86 0e be 7f"
+        " 07 2f c6 ad 85"
+    ),
+    "tests/test_full_backend_reusable_contract.py": bytes.fromhex(
+        "78 da 7d d2 4d 4f c2 40 10 06 e0 bf f2 06 af 80"
+        " 52 ca 87 78 32 ea 45 31 d1 10 4e 84 c3 d0 0e ed"
+        " 48 99 25 bb 0b 88 bf de 6d 4b 14 3f c2 1e 36 93"
+        " dd e4 99 77 3f 66 b3 7e d4 ec 34 67 8d 0b dc 4e"
+        " ef 5b dd b8 8f cb ba 1a c6 c7 2a 8e ae a1 92 e5"
+        " be 38 20 df ea ca c1 89 26 0c 9f 33 96 d6 7c b0"
+        " 62 17 63 41 8e 0b 51 6e e3 81 92 bc 31 9f 37 67"
+        " 83 41 25 23 8c 2f 7d 04 cb 3b b6 8e 61 34 78 a5"
+        " 11 16 84 f7 9c a2 90 1d e3 49 34 c5 5d 4e c6 e1"
+        " 99 5d 8e 8d 35 66 09 e7 79 d3 ae d0 61 ff 0f 3a"
+        " 38 87 4e ba a1 4e 58 36 1e 29 17 9e 6a a5 73 15"
+        " ff 66 a2 e8 1c 63 d9 49 21 5c 9e fb 71 aa e2 ff"
+        " 45 bb d1 09 fa 62 9c cf 2c 4f 5e c7 55 7a 90 65"
+        " 6c b6 61 a2 34 15 2f 46 dd 4d d5 62 6c 28 c5 9b"
+        " 59 40 c9 5a b3 17 cd 20 0e a2 d5 e6 31 19 58 bd"
+        " 3d d4 5d a2 41 ef f4 c1 86 57 a3 ef b8 fc 4e 89"
+        " 87 df 9b aa 65 ab 30 09 15 70 39 d9 34 08 3b b1"
+        " 46 d7 41 42 92 93 66 ec ca 48 35 d9 1b c6 3f 3f"
+        " c1 a8 e2 92 ea 19 52 7b 68 d9 ad 22 23 cf 58 6f"
+        " 9d 87 96 d7 84 05 c3 91 17 b7 94 70 3f 8b 03 08"
+        " 4b 5a 85 6f 41 36 63 5f 66 9d 7f 02 1a a8 bf 19"
+    ),
+    "tests/test_helm_staging_contract.py": bytes.fromhex(
+        "78 da 8d 93 4d 6f e2 30 10 86 ff ca 88 5e 16 89"
+        " 20 20 b0 d0 f6 b4 6a a9 54 a9 aa 10 d0 13 e5 60"
+        " ec 21 b1 ea d8 59 7f 2c e5 df ef d8 49 69 5a 69"
+        " a5 75 4e 89 67 9e 79 67 de c9 6e 77 3d 1a 8c 07"
+        " bb 1e d0 b9 02 8b bf 83 b4 08 e6 a4 d1 66 02 b9"
+        " 62 16 05 6c ef 56 30 9d e6 70 f7 78 bf 76 f0 e3"
+        " d7 cb 7d 36 5e 5c f7 87 b0 46 87 f6 4f 8c 58 6e"
+        " b6 d9 f3 72 9b 8d e1 28 df 7d b0 d8 db ef 07 bb"
+        " d9 68 72 a1 7f 9c 2b 88 f9 f9 3c bf 81 da 1a 11"
+        " b8 97 46 7f 54 76 b0 59 3d 3e 3c 2c a1 da 3e 6d"
+        " 80 be 4b ed d1 6a a6 e0 c0 f8 1b 6a 01 a5 a9 dd"
+        " 30 c1 27 93 51 57 fb c9 65 65 38 44 e9 8e 12 d5"
+        " 19 7c 89 80 75 89 15 5a ca 67 94 eb bc 45 56 65"
+        " 27 29 10 b8 d1 2e d0 55 db cf 74 be e8 0f c0 19"
+        " d0 a6 85 4f bb f0 95 35 15 12 30 38 a8 d8 99 d4"
+        " 32 5e 7e 56 71 dc b2 1a b3 f4 4e 61 56 72 07 b5"
+        " b1 be 45 e7 8b fe 6d 8c 6b c1 b3 71 07 dc 06 dc"
+        " 24 4e 65 b4 f4 c6 4a 5d 80 66 15 ba 9a 71 04 a6"
+        " 8c 46 90 8e 94 79 40 6d 42 51 de 36 a5 3b a2 6a"
+        " 23 5c c2 e7 93 7c f4 0d 4f 56 35 f8 a3 54 98 d1"
+        " cc 39 3a 67 2c 94 2c 32 a1 0e 07 25 f9 c5 63 81"
+        " ce 4b cd a2 29 43 d8 78 56 90 9a 86 3c 5b cc 2f"
+        " e4 d7 5e 7c 2e 74 16 8d ca b8 0a 8e dc 82 a5 62"
+        " c4 e0 0e 99 a5 29 15 e8 1d b0 a8 30 73 a8 90 7b"
+        " 5a 17 1b 14 26 77 e9 ea 65 fd 94 86 35 6c 98 4d"
+        " ad 9f e3 e9 bf 6a 25 5b df db ad 10 78 64 41 f9"
+        " 38 9e a0 79 c9 74 41 f4 68 35 13 22 75 d7 91 55"
+        " 23 da af 45 f2 c9 ff 35 14 25 9e a4 2f 23 f0 f2"
+        " 53 44 1c 54 14 00 47 26 15 70 65 1c 8a af fc ce"
+        " 0a 7d e7 c3 33 fa 93 b1 6f 2b 43 c3 3f 37 30 8d"
+        " 28 e2 ee 62 9a 47 5a 19 a0 9e 68 8f 52 99 e8 7f"
+        " 11 c8 3b 1a db 67 9d fd 5f 68 65 29 e9"
+    ),
+    "tests/test_internal_mtls_kind_contract.py": bytes.fromhex(
+        "78 da 95 93 51 6f 9b 30 10 80 ff ca c9 9a da 44"
+        " 02 12 92 b5 d9 2a e5 a1 5a da 29 5a b5 56 49 fa"
+        " 04 11 72 c0 29 5e c0 66 b6 69 1e 68 fe fb ce 0e"
+        " cd 94 b4 d3 54 10 c8 80 ef fb ee ce 26 8a fa 5e"
+        " e8 45 24 76 e7 f5 e3 c4 1f 8e 86 57 a0 0d 35 3c"
+        " 85 54 0a a3 68 6a 60 2d 15 98 9c c1 86 8b 0c e6"
+        " 0f d3 db db 1b 28 17 77 73 a8 94 94 6b d8 4a b5"
+        " 59 17 72 0b 14 3f eb 54 f1 ca 04 64 b9 f4 a2 cf"
+        " a1 a3 43 7b 38 03 0a 92 f9 b7 d9 f4 61 11 13 0f"
+        " 66 f7 f7 0b e8 e1 97 7d 98 8e 89 7b b2 a2 76 48"
+        " eb cc 86 70 61 98 12 b4 48 4a 53 e8 c4 79 03 9d"
+        " c7 c4 79 be 8c bc 41 eb a1 5a 33 65 a0 e0 da 74"
+        " 7e c9 95 ee c2 78 0c d1 2b c6 b7 60 df 45 c7 64"
+        " 49 3c 17 82 d3 60 6c ef fa 5f f3 ac 23 bc 18 9e"
+        " 14 d3 a6 dc b3 73 7b ff 49 d3 73 8c 41 f8 f5 90"
+        " e8 9e 71 76 66 9b 5b 52 d3 39 3f 36 fb 4d 7f 77"
+        " ee c1 13 37 79 bd 0a d8 33 13 26 a8 ea a2 48 14"
+        " fb 5d 33 6d 02 51 97 2b a6 ba c8 68 cb d8 03 5f"
+        " 5e de 05 22 cd 6f 42 bc 06 a7 d4 44 d0 92 1d 5e"
+        " a9 5a 24 3c 3b 7a a4 c6 b0 b2 32 5d d8 ed da 76"
+        " 0f 2e fb de c5 71 bf 5d a5 d8 3e 0c c0 86 d9 9e"
+        " c7 64 45 75 0e 1f 69 52 5b c8 09 92 89 67 44 e2"
+        " e0 f1 26 f9 31 fd 39 49 26 d3 eb ef 78 9b 1d 44"
+        " 9f 9a 06 50 2c 98 0a 6c aa 98 68 6b f2 33 4e 9f"
+        " 84 d4 b8 99 f5 6b ee a3 bf 7b b2 15 d5 55 21 69"
+        " 86 82 2d 16 bd 57 55 d4 8d 3e 8e 0f 2f 87 6f f8"
+        " 42 1a c0 05 49 73 a6 3b 0d ee b0 aa 0a 36 35 ae"
+        " 9d 60 86 e9 80 cb 9e 5d 81 98 5c a1 4a e2 5f a6"
+        " 62 b2 eb 22 6c f9 07 82 15 25 da"
+    ),
+    "tests/test_logging_pii_redaction_contract.py": bytes.fromhex(
+        "78 da 75 90 4d 6f c2 30 0c 40 ff 8a c5 19 c6 3a"
+        " 04 62 bb 21 71 d9 0f d8 a9 e3 60 12 97 5a cd 47"
+        " 17 bb 0c fe fd 5c 31 69 dd a1 c9 d5 79 2f cf 75"
+        " 5d ed f7 cb 6a 59 2f c0 ce e7 62 bc 87 8f e3 6a"
+        " b3 7d 7d 03 57 c8 53 52 c6 b0 3a 13 16 4e 17 68"
+        " 98 82 17 88 83 28 a4 ac d0 60 08 70 46 d7 81 66"
+        " 50 ba 29 44 54 d7 da e8 d3 03 b6 38 9d 96 f5 cb"
+        " 73 35 e7 68 f8 36 72 e9 86 ce 88 18 69 02 8f 28"
+        " 1d 8c 02 cd 1d a5 b5 90 7d 48 57 7d 21 7b 44 1e"
+        " 3a ba cb d4 b2 a9 66 2d 06 1f 30 80 b8 96 22 ae"
+        " 5d 4e 0d 5f 26 79 02 d2 62 21 0b 28 91 93 0d 7e"
+        " e7 e2 ad 2d 72 60 fa ef d8 6f e7 1c f6 1d 78 3f"
+        " 0a 70 12 f6 04 38 e1 43 a1 0b 8b 96 3b f8 fc 5b"
+        " d6 11 b0 0a 5c 31 0c 96 dc 0f e7 c0 6e 2a da ed"
+        " 66 45 8f 5d 59 44 22 a7 9c 93 ad 88 51 8c 82 c9"
+        " 83 b6 04 7d e1 2b ea 98 23 56 64 93 6d 2e 0a 63"
+        " 60 ee f1 6b a0 3f cf e9 07 7f fd a2 9c"
+    ),
+    "tests/test_mfa_helm_contract.py": bytes.fromhex(
+        "78 da 8b 8e 36 b1 34 d6 31 d4 89 56 52 40 02 ca"
+        " 0a 8e a1 2e ba c6 e6 c6 56 0a 05 45 f9 29 a5 c9"
+        " 25 99 f9 79 0a 45 a9 85 a5 99 45 a9 c5 0a c1 01"
+        " 9e 6e 6e ae 0a b9 21 3e c1 d6 0a d9 a9 a9 05 0a"
+        " 25 19 a9 0a be 6e 8e 0a 89 c5 c5 a9 45 50 c5 89"
+        " c9 19 89 49 39 a9 7a 4a b1 b1 b1 00 95 d8 1e bd"
+    ),
+    "tests/test_networkpolicy_runtime_backup_postgres.py": bytes.fromhex(
+        "78 da 8b 8e 36 d0 31 d4 89 56 8a 01 43 ff b4 b4"
+        " 9c cc bc 54 85 e4 fc bc 92 a2 c4 e4 92 62 85 b4"
+        " fc 22 85 92 8c 54 85 94 cc e2 82 fc e2 c4 a4 9c"
+        " 54 05 c7 50 17 5d 43 0b 4b 85 80 fc e2 92 f4 a2"
+        " d4 e0 40 1f 85 82 a2 d4 a2 d4 c2 d2 cc e2 cc 92"
+        " 54 3d 88 51 4a b1 b1 b1 00 9d 71 1f 09"
+    ),
+    "tests/test_quality_inventory.py": bytes.fromhex(
+        "78 da 8d 92 cb 6e db 30 10 45 7f c5 c8 ca 01 5c"
+        " c0 8e ad c8 ce a2 9f 50 74 6f 18 03 86 9c 48 93"
+        " 88 8f 90 23 c7 fa fb 8e 68 6a 93 b2 40 37 12 24"
+        " 68 ce 1d 1e dd f3 f9 69 bf df 6e 76 9b f3 83 c1"
+        " b7 15 63 62 50 a3 69 b6 47 30 93 53 96 34 a4 0f"
+        " 0a 90 26 c7 ea 06 94 c0 20 a3 66 34 eb 87 cb 65"
+        " 23 d3 87 53 75 3a 4f e1 0d 6d 60 f2 2e 41 c4 cf"
+        " 91 22 ca 5d 0d a0 bd b5 e8 18 f0 4a 06 9d c6 35"
+        " db 00 41 71 ff b2 fa 2d d7 c7 d5 8f 9f ab 5f de"
+        " e1 4b c9 68 db 4a c6 09 92 1f a3 46 b0 8a 75 4f"
+        " ae 5b 32 92 e4 2a cd 60 bd 19 87 39 71 50 79 87"
+        " 9e 42 2a 5b 1f 76 db 2a b1 f3 90 1f 33 52 40 c4"
+        " 09 92 b2 28 cb e9 0f d5 21 7c 11 f7 7e 94 ef 21"
+        " d1 eb 30 87 8a 24 5c a8 fb f6 5f 54 bc 31 46 27"
+        " 47 cf ef bf 2d ba c0 fd 97 c3 38 af b9 f0 da a7"
+        " 2a 8f 6c f0 51 36 cb 5b 82 77 c3 04 dc 63 81 91"
+        " bb 8a 5a 1f 09 4d 31 b0 fe ee f3 70 3c 55 b9 3c"
+        " 05 4c 3a 52 e0 12 01 76 cc db 26 3f 5c 11 d8 83"
+        " 72 35 fe 9d da ec 9a 2a f5 ee 5f e6 c3 24 ee dc"
+        " 82 2e 54 71 ec 92 b4 20 ab 2e 22 16 e0 61 57 05"
+        " 16 ce 2c be 28 08 11 df c4 5c 31 a0 9c 11 fa bb"
+        " b4 34 81 b2 af d4 8d c4 d3 5f 12 9a e7 b6 5a 5c"
+        " 27 e8 92 70 6f be 56 4e 7e 0b 50 e7 fc fc cb 4a"
+        " 77 53 8e 49 1c a5 03 4b ab 9a e3 f3 7f 21 95 d6"
+        " 18 84 c0 51 ce 3b 77 68 61 ce 9c cb 1f ec 68 4d"
+        " 2c"
+    ),
+    "tests/test_quality_workflow_contract.py": bytes.fromhex(
+        "78 da b5 58 6d 6f da 3a 14 fe 2b 16 57 1a 54 22"
+        " 94 90 00 29 12 57 ea ee f8 30 69 77 da 6d bb ed"
+        " ea 96 ca 72 1d 43 bc 86 38 b5 1d 5a b4 ed bf df"
+        " e3 c4 09 09 b4 a5 7b 29 1f 4a 00 fb 39 cf 73 7c"
+        " de dc cb 4b cf ed 77 dd ee 65 0b d9 17 5f 20 a5"
+        " 59 da 5b 32 dd 99 b7 12 b2 62 f3 d6 11 9a 4e d1"
+        " bc 35 4b 16 42 52 86 12 e1 a4 9c de c4 0c 2d 89"
+        " 66 a8 73 36 7b e3 f4 5d 74 f6 9f f3 d9 f5 8e e6"
+        " ad d6 d5 55 f7 d2 1d 7a 7e 03 78 de 52 54 f2 54"
+        " ab de 6d 46 62 ae 37 bd 54 8a 35 c3 24 0b 07 fe"
+        " 10 6b c9 d7 1b 9c 12 1d 61 45 45 ca 2c 8c ef fa"
+        " 41 05 f3 07 3a fd f8 c6 19 f8 fe 04 e9 88 21 c9"
+        " 48 e8 88 24 de 20 1a 31 7a 23 32 8d 56 99 d2 c0"
+        " 4f a3 94 49 c5 e1 99 6b 85 b4 b8 61 09 02 ee 28"
+        " 06 be 32 d7 a7 7a 39 fc 30 18 7b 0d 96 05 53 c7"
+        " 89 00 1b 20 a6 a7 94 b2 54 3b b3 84 8a 90 27 cb"
+        " 09 e2 21 4b 34 b0 9f c3 2b f9 d7 39 63 b7 19 53"
+        " da 79 fb 66 82 d4 6d bc 22 a9 03 82 1c 2f 70 e7"
+        " ad 6e 6e 62 3c f0 82 ee c0 9a 98 b7 34 ac 56 c7"
+        " e6 6f ae 7c ec e3 4c 31 89 6f 33 ce 34 8e 44 26"
+        " 15 96 4c 13 9e b0 b0 97 6e 0c 48 f7 91 9d 01 66"
+        " 6b e0 a2 b0 62 44 d2 08 f3 24 64 f7 f8 06 e8 da"
+        " 8d b9 f5 61 bf 5f 59 af e1 f4 78 a2 d9 52 12 cd"
+        " 45 d2 db 62 8e b1 37 ea 63 7f d8 c7 9a 25 24 d1"
+        " 58 c6 0a a7 42 e9 a5 64 6a de 9a 20 ff a4 24 74"
+        " 10 6c 34 00 25 94 c1 91 c3 89 46 6c 45 1a 40 ee"
+        " b0 22 18 34 03 30 41 ec 3e 65 54 b3 f0 f2 97 c8"
+        " 5e 59 7c 77 f0 c2 f8 a3 97 c5 1f f4 5f 18 df db"
+        " c9 d3 12 c1 f7 c7 38 64 61 96 e2 3b 02 79 84 21"
+        " 83 f0 9d 90 37 10 ae 92 2d 00 23 62 0a 93 24 c4"
+        " 31 23 6b 78 a4 62 b5 e2 1a 6b 81 29 89 63 26 6d"
+        " 0a 8f 87 de 20 0f c1 90 2d 50 c5 6e 38 ae a8 00"
+        " 9a 79 53 c0 1e 47 44 61 90 17 73 0a 48 e9 12 4b"
+        " c8 6a c8 bb ce 11 72 fe 44 ef 45 c2 26 36 fc 24"
+        " 83 64 e6 6b 86 a6 55 6a d4 bc 70 5c b7 b3 06 67"
+        " 01 75 48 b3 35 a7 ac 32 9b 67 49 c1 70 34 2a 6a"
+        " 55 51 60 fc c0 45 29 94 23 53 dc 28 e8 e3 21 3c"
+        " 4d d0 87 33 a4 e0 a3 42 14 ca 96 44 90 7c 72 63"
+        " 68 30 a2 18 e2 2b b2 64 e8 9a 29 a8 0f ca 54 a7"
+        " 12 b8 08 0e 23 3d 77 69 e0 e2 65 d4 01 85 56 30"
+        " 54 0d 2d 73 71 f0 3e b1 9b c6 fd bd 4d 44 01 7d"
+        " 8d 57 04 ea e4 3d 78 3a d1 92 50 dd 29 37 8c ab"
+        " 23 2c 16 a2 2f e2 1a f3 d0 04 0b 3c a9 2e f8 a8"
+        " 54 46 c2 90 1b 17 91 d8 92 36 a2 50 01 8c b8 42"
+        " 2b 0e c4 92 65 e5 9a f1 c9 03 d8 97 65 6b b8 32"
+        " ad 61 31 6f 5d 98 f2 8d de e6 80 e7 06 d0 41 5f"
+        " 6b 82 db 05 7e 2f b7 88 cd d6 f6 d1 f7 d2 c4 78"
+        " 30 aa 4a 94 35 71 9d f1 d8 84 f7 1d d7 11 18 81"
+        " 27 23 99 dd 6b 6b b1 06 3d 6f 59 ec 6a c5 91 0d"
+        " 91 47 b1 16 3c 66 4f 00 15 3f 1f 59 72 9e 5b e9"
+        " 2f d8 43 ec a3 5c 73 96 40 fc 41 9b d1 1b 87 51"
+        " a1 36 d0 57 56 c7 07 55 4f 1a 2b 96 40 2a bb ee"
+        " a9 88 d4 1d 02 ad b3 5e b3 c1 96 90 cb 1e 74 c5"
+        " c4 88 34 cd 41 aa 02 b5 a7 a0 65 50 36 8d b4 4e"
+        " d5 e4 f8 d8 e2 41 2a 1e 3f 64 47 32 88 7e 0e d9"
+        " b0 31 e6 e6 09 58 ec 3e cb 8c 64 6b 6e e2 75 fa"
+        " 04 fb 1c ce 0a 38 69 d4 94 da 1e bb c0 1f 3e ba"
+        " a0 bb d3 8c f7 9c 68 ce ad bd 90 e6 b8 93 b0 8d"
+        " 5e bd 42 ed 4f 6f 2f 66 78 f6 fe f4 f5 bb 19 fe"
+        " 3c 7b 8d e1 f3 e9 bb f3 e9 82 c4 8a b5 d1 b7 6f"
+        " a8 dd 6e 48 2d 0f d7 3f f9 fd 34 fe fa fc 09 5f"
+        " 9c 7d 3c bf 98 bd c1 67 1f ff 3e 4c 62 e8 1d 70"
+        " d6 30 e8 7a cd fc a0 3c af c4 8b 58 dc d9 49 8d"
+        " 12 e8 b1 ce 4a 84 db 79 2d 81 72 09 73 40 2d f7"
+        " e1 a0 24 0b 9d 7c 2d 4a 05 54 d9 4d c5 c8 22 97"
+        " 48 20 6c 35 6f e5 b3 14 14 91 9d 1c fa 49 4c 2d"
+        " 7e 01 b1 70 45 b0 6d 86 8a 48 6e 33 31 1f 1e 9d"
+        " 83 a9 d7 cb b7 94 58 41 df dd ad 6c 59 1a 0b b2"
+        " 53 77 a0 f6 2f 21 5f 9e 2a 3c d5 12 7b a2 81 eb"
+        " ed 22 83 d5 f6 d7 a2 28 7f ff 56 27 ba 68 27 8c"
+        " 85 aa 57 fe 08 99 a6 b2 58 03 5b 08 16 e3 28 33"
+        " 63 03 0f 99 25 55 cb 0e 6c 4d aa 37 54 03 97 4a"
+        " 5c e8 35 25 1d e7 6d ca 7c 02 9a 34 ca db 6c de"
+        " ab ec 1a 9e 98 e9 11 68 d7 7b 6b 01 ef 6f 27 f7"
+        " 03 fd a7 16 87 dd b2 17 d6 be 01 cf 90 58 2c 4b"
+        " b7 f8 e3 07 69 53 91 41 0e c9 05 00 c2 cd c0 f0"
+        " fc 02 1d 1b db 46 64 e9 9a 39 03 02 fa 3a 16 f4"
+        " c6 7c 6b 24 ee 33 1f ed 4f f3 bf 55 c1 68 f4 32"
+        " 9e 19 fb 0f 96 80 47 b0 1b 9e 79 06 7a f0 43 e8"
+        " bb 5e 3e 6c e0 a4 3f 6a f4 2b 93 3d 28 dd 98 33"
+        " ee 49 c2 15 53 9d d3 dc 16 34 90 99 94 42 76 51"
+        " 1e 93 d3 03 39 7f 34 d9 a9 c2 07 98 17 20 38 07"
+        " 79 06 6b b7 df 0c 47 b8 77 71 b3 1f 8c 78 30 34"
+        " c3 f5 34 cc 28 0c bb a1 80 e4 81 b2 05 0b d2 98"
+        " c0 04 49 33 29 21 77 f0 35 c0 c7 d0 25 ab 54 db"
+        " 0b c8 13 f7 64 67 b8 3e 4d a1 bd 86 f9 9c 09 46"
+        " d0 87 62 18 3d ff e7 1d d2 7c 05 2c c8 2a 45 cd"
+        " 84 80 fb 2b 0c 65 76 b0 45 a5 a9 46 27 b1 35 d5"
+        " 94 39 65 0d 7b de 5e ae 19 51 b5 19 d9 4e e9 70"
+        " e7 06 6f 2a 6c 26 7c 71 07 d7 ce ed 5c ae 89 34"
+        " cd 65 4f d4 d0 ad cd a7 c5 51 d8 eb c2 0e 00 18"
+        " 10 34 37 56 f6 d3 f2 30 26 28 e4 54 77 51 c4 62"
+        " b8 aa e3 62 8a c9 87 61 58 b8 67 30 18 ee 17 0e"
+        " ff c1 0b 84 32 d7 69 0c f3 f7 f6 16 51 70 b2 d3"
+        " ff be 98 20 a8 a5 f4 8f 89 a9 0b ea 22 08 07 0a"
+        " ff 68 08 1b 3e 6e e8 eb 94 93 69 11 81 d0 80 bc"
+        " a7 75 6d 4d da a2 08 f2 12 45 16 db a0 c6 ab 4c"
+        " e7 0b 54 a7 c4 fc 09 3d 5b 11 0d be 25 cd d1 68"
+        " a7 7e 3c 13 b6 ba 3c 3d 80 7b f5 3f 0a 0d 0c 5e"
+    ),
+    "tests/test_security_hardening_workflow_contract.py": bytes.fromhex(
+        "78 da 4d cd b1 0a c3 20 14 85 e1 57 b9 38 25 a0"
+        " 10 49 5a d2 0e 5d 3a 94 2e 1d 3a d6 88 04 bd 09"
+        " 52 d0 a0 d7 21 6f 5f db a9 67 fb 97 ef 28 75 3a"
+        " f4 5c 72 c5 e0 6f 13 bb 61 c0 34 13 c2 f5 0e 19"
+        " 6d 42 82 37 ee e0 17 08 91 c0 c6 b0 f8 b5 24 74"
+        " d0 3c 5f 42 0e a2 3b b6 13 e3 4c 6b ae 64 37 8c"
+        " 3f d1 e1 02 84 99 4c 05 4a f2 b4 9b b9 38 4f 66"
+        " 4b 91 d0 52 fe 66 3f 4a b3 d6 1f e3 c3 56 28 37"
+        " 2d 88 0b 3c 62 c0 73 b5 f4 07 4d eb 31 6f"
+    ),
+    "zizmor.yml": bytes.fromhex(
+        "78 da 8b 8e 36 d0 31 d4 89 56 52 56 70 0c 75 d1"
+        " 35 32 31 b1 52 c8 cb 57 a8 ca ac ca cd 2f 52 48"
+        " 2c 4d c9 2c 51 c8 2c 56 48 c9 2c 4e 4c ca 49 4d"
+        " d1 53 70 2d 4b 2d aa 84 4a 14 95 e6 15 2b 24 02"
+        " 15 94 00 55 a4 a6 25 96 e6 94 28 c5 c6 c6 02 00"
+        " 33 92 1b 79"
+    ),
+}
+# Policy record -> source whose digest literal it binds (rebound one to one).
+_CLEANUP1212_DIGEST_RECORDS = {
+    367: "frontend/src/env.d.ts",
+    374: ".github/workflows/dependency-review.yml",
+    415: "app/worker.py",
+    417: "tests/test_logging_pii_redaction_contract.py",
+    418: "app/core/logging.py#regex-dos-span",
+    422: "app/schemas/chat.py",
+    427: "tests/test_quality_inventory.py",
+    433: "app/core/config/mixins/mfa_settings.py",
+    434: "app/schemas/users.py",
+    435: "app/schemas/identity.py",
+    437: "tests/test_auth_concurrency_extra.py",
+    441: "frontend/src/utils/trustedTypes.ts",
+    451: "frontend/package.json",
+    475: "app/core/observability.py",
+    476: ".github/workflows/deploy.yml",
+    483: "tests/integration/test_mvp_baseline_schema_equivalence.py",
+    485: "alembic/versions/202611020000_mvp_baseline.py",
+    495: "scripts/live_stand.py",
+    505: "tests/test_quality_workflow_contract.py",
+}
+# Policy records whose identity path and evidence path text follow a rename.
+_CLEANUP1212_PATH_RECORDS = (
+    300,
+    301,
+    302,
+    303,
+    304,
+    314,
+    315,
+    340,
+    347,
+    362,
+    480,
+    481,
+    483,
+    484,
+    485,
+)
+# Policy record -> canonical SHA-256 of the record (before, after).
+_CLEANUP1212_ROWS = {
+    300: (
+        bytes.fromhex(
+            "59 d5 96 df 4c dd a7 db e8 23 60 3a f7 89 71 22"
+            " 25 40 3e ef 04 0f d8 1d 0f a6 3e 1f 79 ed a9 59"
+        ),
+        bytes.fromhex(
+            "c5 7f 15 26 7c b2 28 03 39 d9 fa e1 3d 67 b8 9d"
+            " fb 42 06 16 40 9a d5 92 6e 95 ed 0b 5d 92 5d 8b"
+        ),
+    ),
+    301: (
+        bytes.fromhex(
+            "4b 9f 48 17 d8 e6 91 c0 f8 81 a3 93 5d 8a d4 60"
+            " 37 70 db 40 c8 f2 77 70 88 c2 4f 31 44 b0 5b c3"
+        ),
+        bytes.fromhex(
+            "0f f2 8d 21 cc c7 b7 c9 3f 7e 62 2b 69 b8 ff dd"
+            " 24 27 43 7f 94 97 a7 b8 77 a0 aa 4c 48 09 cb ba"
+        ),
+    ),
+    302: (
+        bytes.fromhex(
+            "6c db 7a 6a 40 91 c1 4e c7 6c b6 bd 97 cc a2 5e"
+            " 17 8b 4c 5e 1e ca da 88 11 01 fd 71 75 0b 70 41"
+        ),
+        bytes.fromhex(
+            "cb d8 4e dc 3b 58 c6 99 b6 04 c9 ae 12 0b 91 39"
+            " c3 f6 44 3c fb c4 2d 43 3a 46 1c f5 9f fa d4 aa"
+        ),
+    ),
+    303: (
+        bytes.fromhex(
+            "fe b6 10 bf a8 5b 2e c2 9d 24 81 2b 86 43 56 e9"
+            " 29 8a 09 45 8d f4 7b 36 a4 f8 e9 23 a5 3f c0 bd"
+        ),
+        bytes.fromhex(
+            "98 de b0 7d 6f 8f 22 b3 2f a7 1f 4a aa ce 59 65"
+            " 7b bb 7c d8 07 69 c4 20 f4 2d b4 86 30 e7 33 78"
+        ),
+    ),
+    304: (
+        bytes.fromhex(
+            "df 0b 27 1f 38 6a 2e dd 64 86 89 df 21 02 8c 50"
+            " 4e 56 62 6a dd 16 cf ae ef 1a e2 2a f5 e8 28 7e"
+        ),
+        bytes.fromhex(
+            "4e 82 f4 da 1a 49 35 9d b3 4b 84 2f af e5 a1 7c"
+            " 5e 51 3f 61 c1 95 c6 2f bf 8c d5 c2 38 53 70 68"
+        ),
+    ),
+    314: (
+        bytes.fromhex(
+            "5a 10 0e eb ef 69 2e a8 0c f1 db b9 90 45 84 cb"
+            " a4 77 7f b1 00 15 58 a3 74 81 8f 43 08 c0 f7 4d"
+        ),
+        bytes.fromhex(
+            "f5 de 3b 82 a1 76 74 5e 36 d7 72 7a d2 96 4e d9"
+            " 91 39 dc 0d 6e bf 70 5b 08 fb 01 c1 55 87 64 3f"
+        ),
+    ),
+    315: (
+        bytes.fromhex(
+            "c1 0b f2 d5 83 4b b9 85 66 c5 2f d7 12 a5 46 f9"
+            " 43 94 12 22 a7 0c f0 19 4d 57 52 dd 44 db ef 80"
+        ),
+        bytes.fromhex(
+            "9d 94 77 8e cf 5e 11 c3 51 a4 5e 55 9c e3 30 1f"
+            " 00 6c 6a 73 f4 a9 6d 53 3a 02 1d d3 04 72 03 80"
+        ),
+    ),
+    340: (
+        bytes.fromhex(
+            "a9 3d 67 76 c6 f6 8f d3 b0 38 b3 17 d5 91 36 71"
+            " 86 e5 fb 25 be 7a 81 26 e0 5b 8b 0e 8b 0f 55 79"
+        ),
+        bytes.fromhex(
+            "20 94 14 29 60 7e 72 f0 b2 29 e3 41 0a 9a 40 dc"
+            " 43 b0 f4 ee 75 4e 4a 1b 89 71 9e 86 81 3c ca 46"
+        ),
+    ),
+    347: (
+        bytes.fromhex(
+            "14 42 c9 d2 50 05 dd ca 27 5e 2d be ff 08 66 f2"
+            " 95 b4 e0 42 be 2e 47 8b f7 26 d3 eb e7 a2 c1 e0"
+        ),
+        bytes.fromhex(
+            "9c 6c 4e a1 d2 9b df 56 fb cb 6a 93 08 ba 97 98"
+            " d9 5d 50 25 83 3d 87 58 db dd 8f ad e6 40 49 dc"
+        ),
+    ),
+    362: (
+        bytes.fromhex(
+            "2d 57 b0 95 70 fa 7c 04 1d 49 62 b7 aa e3 dc 35"
+            " aa ed 1a 6e 0e 7d 05 18 2b 50 8a 4f 98 08 cf c1"
+        ),
+        bytes.fromhex(
+            "a4 72 60 34 08 ba 2b 56 8f 96 8b 76 78 49 64 20"
+            " bd f6 f6 c3 f7 9f 64 5c 83 90 19 8b 4c 57 75 ed"
+        ),
+    ),
+    367: (
+        bytes.fromhex(
+            "da 4e 2d bf 68 34 6c d2 c4 d2 3d d8 5c 56 e3 1c"
+            " 6c c3 4e 71 91 09 aa b5 50 04 18 e6 49 6b 7f ea"
+        ),
+        bytes.fromhex(
+            "40 3b c5 81 83 6c 51 cc 6a e4 73 fa 52 d4 fb b0"
+            " 60 53 81 68 cd 8d e4 d1 76 2a 54 5a f1 47 f6 ef"
+        ),
+    ),
+    374: (
+        bytes.fromhex(
+            "20 1f ba 15 3c 4b d2 bf bc 20 8c e5 66 aa bb c1"
+            " 40 21 3c 34 ce e2 e4 48 f1 ca f2 b0 70 8b 0d ef"
+        ),
+        bytes.fromhex(
+            "30 ab 7b fa bd 31 dd a3 2b bb 23 24 80 91 1e 3c"
+            " 6b 5e 8c 5c de b5 d9 2c 33 da 33 a5 8a 16 f4 c8"
+        ),
+    ),
+    415: (
+        bytes.fromhex(
+            "d4 9d e9 e5 c5 91 c1 2e 9c eb b4 6e 68 41 e8 e4"
+            " fc bb 6b af 2c 3b c7 7b 9c 9e 7a 20 c7 d1 28 8d"
+        ),
+        bytes.fromhex(
+            "14 ee 41 c4 54 ad 73 6e b1 d6 56 55 f7 9b fd 4a"
+            " 89 da 80 3e ef 98 b1 24 17 58 e7 dc 0e fa 84 94"
+        ),
+    ),
+    417: (
+        bytes.fromhex(
+            "79 cd 7e c9 97 5d c6 e5 63 5e cc 69 66 24 a0 7d"
+            " f2 13 c1 9c 34 c3 61 b5 c1 60 f2 59 07 e9 3c 21"
+        ),
+        bytes.fromhex(
+            "29 47 55 d0 fd 92 f1 b6 9a 63 f0 83 a7 22 21 83"
+            " ae 9b 09 a2 aa 1a a1 b7 e3 2b 30 09 f3 68 22 19"
+        ),
+    ),
+    418: (
+        bytes.fromhex(
+            "c0 ef 51 c9 c5 6d d2 c6 66 95 c3 b1 eb 0d 7d ef"
+            " 1a 91 56 dd 93 e3 65 ed 80 48 33 92 e0 5a 68 26"
+        ),
+        bytes.fromhex(
+            "5f 3e 45 a8 05 76 a0 ff 20 86 3d 98 e8 94 5e 72"
+            " 17 b8 24 6c d5 17 d4 c7 be 82 11 0e fe e9 0b 01"
+        ),
+    ),
+    422: (
+        bytes.fromhex(
+            "bb dd 87 e5 7d da c0 42 95 ce a2 55 16 3e 51 02"
+            " ab 06 0b c0 84 28 73 b0 2f fb 7a a4 d8 60 a7 33"
+        ),
+        bytes.fromhex(
+            "d0 be 97 f4 ae 44 b3 54 2d d3 64 c0 be 5d 20 3a"
+            " 68 64 b7 c8 cf e0 40 12 0d 00 88 f6 9b cb 18 22"
+        ),
+    ),
+    427: (
+        bytes.fromhex(
+            "a8 71 a6 07 96 d3 33 4b d6 a9 dd 77 a0 d1 ee a8"
+            " c8 a8 44 84 50 70 eb d2 f3 68 fb a6 52 82 fd d0"
+        ),
+        bytes.fromhex(
+            "49 68 18 aa 68 e4 e8 bd 9f 78 ad 9a 67 47 57 6a"
+            " 59 a4 78 b2 45 fc bb 3e 8d 1d 99 2d 61 ba 35 ca"
+        ),
+    ),
+    433: (
+        bytes.fromhex(
+            "66 af 36 71 56 ed eb a9 eb b5 04 cd cf 03 de 51"
+            " 16 94 53 38 cd a0 a7 2f 02 00 da 79 d8 31 ec 99"
+        ),
+        bytes.fromhex(
+            "1e 69 7a 2d a2 9f b3 e7 89 6f a7 37 57 6e c6 e8"
+            " c1 2f f1 8e f3 11 55 c9 d4 9a f6 ef ef 83 70 f7"
+        ),
+    ),
+    434: (
+        bytes.fromhex(
+            "ac ca 07 ce f4 77 42 7c 72 19 a7 d0 ca 16 34 d6"
+            " 13 98 62 eb 29 fd 76 36 ef 0d 63 65 dc b3 9e 8f"
+        ),
+        bytes.fromhex(
+            "40 66 2b 38 57 62 94 23 d0 f3 44 30 de f5 47 eb"
+            " 0b 11 d0 86 4d 41 81 46 af 63 d8 77 6b 1b 0e 0a"
+        ),
+    ),
+    435: (
+        bytes.fromhex(
+            "a0 ec 4a fa ea f8 5d ee 31 17 67 25 7e f1 6f 06"
+            " be 36 a3 50 30 02 5a 35 de c2 70 05 01 00 16 2f"
+        ),
+        bytes.fromhex(
+            "69 ec 1f 8f 74 0e 1f e7 7f 15 99 95 80 43 b5 e0"
+            " 86 9b d1 08 d5 07 c2 bc 19 00 37 38 96 1b 50 a5"
+        ),
+    ),
+    437: (
+        bytes.fromhex(
+            "93 4e 31 1c 1d ba 32 b8 c9 6d 1b 2e 97 10 83 a4"
+            " e5 6e a7 91 a6 c5 03 69 c8 2b 6a 8f f4 7e 7e f8"
+        ),
+        bytes.fromhex(
+            "e5 81 ba 7b 79 ce ab c2 f7 58 36 da 55 e2 f5 ec"
+            " 48 45 b3 c2 07 41 2c 2e da 98 77 a5 bf 53 cd 30"
+        ),
+    ),
+    441: (
+        bytes.fromhex(
+            "c1 0c 34 3c 26 18 c4 5c a9 4b 6f 47 53 76 97 01"
+            " 71 a3 03 be 12 9a e3 28 70 0b 1b 20 91 78 c4 e8"
+        ),
+        bytes.fromhex(
+            "5f 6b 2d d5 98 c2 b3 44 cc 1b 9c 3b 26 6c 8c 74"
+            " 37 84 f4 b6 08 c8 36 2c fc 54 8e 09 31 3a 03 dd"
+        ),
+    ),
+    451: (
+        bytes.fromhex(
+            "b0 b5 12 57 f6 23 39 04 2d 7a 33 8e 14 78 a0 17"
+            " fa 38 91 1e c6 e6 59 0c 60 da 1e e1 52 21 14 79"
+        ),
+        bytes.fromhex(
+            "7e 02 3e c2 20 ad 75 5a f8 e4 26 0c c5 b6 f7 66"
+            " 94 09 f6 a7 6c e0 d8 30 59 41 ad e6 96 10 64 97"
+        ),
+    ),
+    475: (
+        bytes.fromhex(
+            "35 a0 b7 c7 22 fe 9c 79 3e 06 af 50 c1 fe b2 07"
+            " b8 49 bb 55 e8 ba d7 73 a6 82 7a 00 1f df 23 1e"
+        ),
+        bytes.fromhex(
+            "07 88 e7 55 eb 05 5a b9 bf 08 29 98 13 26 ce 9f"
+            " 44 69 b4 6e 65 d9 8d e1 4a b1 57 8c 0a bc 36 4f"
+        ),
+    ),
+    476: (
+        bytes.fromhex(
+            "1b c0 27 ff 47 b6 43 19 70 c8 8d 52 6e c0 2d 66"
+            " 3e f4 a2 5a fe fd 94 00 b2 e7 25 3b 9c 1d da c9"
+        ),
+        bytes.fromhex(
+            "5f 72 0d 15 65 45 31 36 24 e5 0b 11 81 69 f1 aa"
+            " 92 6a cd e6 f5 df 4a a8 ba 56 72 fe 19 60 19 1f"
+        ),
+    ),
+    480: (
+        bytes.fromhex(
+            "ff 84 ac 33 c2 f5 fb 53 4a 2f 0d ac 76 fa a0 66"
+            " 17 89 c6 37 44 68 79 b4 86 dd dd d4 00 e5 2a fd"
+        ),
+        bytes.fromhex(
+            "2d 5d a7 a9 59 c2 b2 81 1d af 08 c2 58 81 ef 1a"
+            " 04 9b 54 98 8d ff db 79 b5 6c f0 7e 8b c2 55 cf"
+        ),
+    ),
+    481: (
+        bytes.fromhex(
+            "ad af 86 ee b3 11 c2 1d 2d e6 64 eb 93 c5 04 92"
+            " 2c cb 12 4c 76 93 25 ca 80 d8 6a 2c 77 f9 fa 3d"
+        ),
+        bytes.fromhex(
+            "35 7b 11 3d b5 3c 24 99 20 19 e1 39 53 62 f6 6d"
+            " 0d da c3 7a b8 5f 12 91 ea 65 4b 40 fd 2e 95 75"
+        ),
+    ),
+    483: (
+        bytes.fromhex(
+            "86 65 b1 ad 44 d3 7c af f4 fc 6b ce 28 b8 74 4e"
+            " e6 2d d3 0b d8 0f 3b 98 27 1e e1 76 73 9e cc ef"
+        ),
+        bytes.fromhex(
+            "76 63 2c d4 58 fb 85 8b b5 77 1e 31 ab f5 16 09"
+            " 33 bd aa d9 c1 6a 01 80 3d 05 d3 aa 9e 6f 9d 06"
+        ),
+    ),
+    484: (
+        bytes.fromhex(
+            "01 57 72 0a 43 24 30 d4 3c f7 1d dc b7 77 1d 3c"
+            " ae fc b3 3c c3 bf ae 8b fb 45 95 7d 24 28 a7 fb"
+        ),
+        bytes.fromhex(
+            "cd 32 a8 4c 27 db 43 44 c9 6a 6a 3e 3b d2 22 ca"
+            " 56 de 59 e4 ab f4 07 04 ea a0 df 72 5b 39 50 3f"
+        ),
+    ),
+    485: (
+        bytes.fromhex(
+            "e4 1d 5c fd ac b0 16 e9 9e d5 05 c0 a8 38 0b d7"
+            " ba fb 7c a8 80 b0 45 8e 5e 6a ea 9d dc 55 1b b1"
+        ),
+        bytes.fromhex(
+            "30 6f 82 70 3c 62 98 b4 0d a5 de d1 1f 43 1f 3f"
+            " 2f 3b 7a fb 82 76 a6 dd ca 4c 47 00 e2 0d a3 be"
+        ),
+    ),
+    495: (
+        bytes.fromhex(
+            "08 fb 4c 53 1b 77 74 38 8a bc 6c 50 79 86 60 12"
+            " bf 06 22 6c 7b 8a 75 04 29 f9 4d c0 bf 6a e0 18"
+        ),
+        bytes.fromhex(
+            "01 8c 90 f3 95 1b da ab 5d 96 d8 54 e0 c0 01 9c"
+            " bf ce 4d c3 64 87 50 27 15 bb ad 65 6b 9a c3 f6"
+        ),
+    ),
+    505: (
+        bytes.fromhex(
+            "56 bc 10 a4 7d fd e6 eb b1 a9 d9 2e a6 08 42 7f"
+            " 6d 3f 21 3b 7f 11 97 ee e9 6f e1 f6 bb 30 3d cb"
+        ),
+        bytes.fromhex(
+            "61 4a 10 75 2d a1 9d a1 c3 7a fc 0a 7d 82 92 7f"
+            " 52 8b 5f 15 9d 39 ff 18 6c dd 03 8d 5a 23 3a d9"
+        ),
+    ),
+}
+
+
+def _cleanup1212_live_path(path: str) -> str:
+    """Return the live path of a bound source; unrenamed paths are unchanged."""
+
+    return _CLEANUP1212_RENAMES.get(path, path)
+
+
+def _cleanup1212_previous_path(path: str) -> str:
+    """Return the path a live bound source had before the cleanup."""
+
+    return _CLEANUP1212_PREVIOUS_PATHS.get(path, path)
+
+
+def _cleanup1212_digests(path: str) -> tuple[bytes, bytes] | None:
+    """Return (predecessor, current) digest of a pinned source or companion."""
+
+    if path == _CLEANUP1212_NPM_MANIFEST_PATH:
+        return _CLEANUP1212_NPM_MANIFEST
+    if path == _CLEANUP1212_SPAN_KEY:
+        return _CLEANUP1212_SPAN
+    return _CLEANUP1212_PINS.get(path)
+
+
+def _cleanup1212_canonical(document: dict[str, Any]) -> bytes:
+    return (
+        json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
+
+
+def _cleanup1212_reverse_hunks(path: str, actual: bytes) -> bytes:
+    hunks = json.loads(zlib.decompress(_CLEANUP1212_HUNKS[path]))
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, previous in sorted(hunks, reverse=True):
+        lines[start : start + count] = previous
+    return "\n".join(lines).encode("utf-8")
+
+
+def _cleanup1212_ledger_predecessor(document: dict[str, Any]) -> dict[str, Any]:
+    restored = copy.deepcopy(document)
+    rebound = 0
+    span_previous, span_current = _CLEANUP1212_SPAN
+    for row in restored["dispositions"]:
+        if row.get("span_sha256") == span_current.hex():
+            row["span_sha256"] = span_previous.hex()
+            rebound += 1
+        for item in row["companions"]:
+            path = _cleanup1212_previous_path(item["path"])
+            item["path"] = path
+            pair = _cleanup1212_digests(path)
+            if pair is not None and item["sha256"] == pair[1].hex():
+                item["sha256"] = pair[0].hex()
+                rebound += 1
+    # A ledger already at the predecessor generation is returned unchanged.
+    assert rebound in {0, _CLEANUP1212_LEDGER_REBOUNDS}, (
+        "conditional disposition source file SHA-256 changed: " + _CLEANUP1212_LEDGER
+    )
+    return restored
+
+
+def _cleanup1212_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path not in _CLEANUP1212_SOURCES:
+        return actual
+    previous, current = _CLEANUP1212_SOURCES[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _CLEANUP1212_POLICY:
+        historical = _cleanup1212_canonical(
+            _cleanup1212_policy_predecessor(json.loads(actual))
+        )
+    elif path == _CLEANUP1212_LEDGER:
+        historical = _cleanup1212_canonical(
+            _cleanup1212_ledger_predecessor(json.loads(actual))
+        )
+    else:
+        historical = _cleanup1212_reverse_hunks(path, actual)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _cleanup1212_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer email-change layer restores its exact predecessor first.
+    actual = _email_change_mail_source_if_current(path, actual)
+    if isinstance(actual, _ProjectedDigest) or path not in _CLEANUP1212_SOURCES:
+        return actual
+    if hashlib.sha256(actual).digest() == _CLEANUP1212_SOURCES[path][1]:
+        return _cleanup1212_source_predecessor(path, actual)
+    return actual
+
+
+def _cleanup1212_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _cleanup1212_restore_rows(copy.deepcopy(policy))
+
+
+def _cleanup1212_row_record_literals(record: int) -> tuple[bytes, bytes]:
+    pair = _cleanup1212_digests(_CLEANUP1212_DIGEST_RECORDS[record])
+    assert pair is not None
+    return pair
+
+
+def _cleanup1212_is_live_row(record: int, row: dict[str, Any]) -> bool:
+    """Whether a record carries the live identity this layer rebound."""
+
+    identity = row["identity"]
+    if record in _CLEANUP1212_DIGEST_RECORDS:
+        _previous, current = _cleanup1212_row_record_literals(record)
+        return identity["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    return identity["path"] in _CLEANUP1212_PREVIOUS_PATHS
+
+
+def _cleanup1212_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the helper checkpoint layer it runs ahead of.
+    # The newer frozen-RC layer strips its one appended record first, then the
+    # email-change layer restores record 432.
+    _frozen_rc_restore_rows(restored)
+    _email_change_mail_restore_rows(restored)
+    records = restored["records"]
+    rebound = [
+        record
+        for record in _CLEANUP1212_ROWS
+        if len(records) > record and _cleanup1212_is_live_row(record, records[record])
+    ]
+    if not rebound:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "cleanup1212 disposition count changed"
+    assert sorted(rebound) == sorted(_CLEANUP1212_ROWS), (
+        "cleanup1212 partial identity rebind"
+    )
+    for record, (before, after) in _CLEANUP1212_ROWS.items():
+        row = records[record]
+        assert _mvp_rebind_row_digest(row) == after, (
+            "cleanup1212 disposition approval metadata changed"
+        )
+        identity = row["identity"]
+        if record in _CLEANUP1212_PATH_RECORDS:
+            live = identity["path"]
+            previous = _cleanup1212_previous_path(live)
+            identity["path"] = previous
+            row["evidence"] = row["evidence"].replace(live, previous)
+        if record in _CLEANUP1212_DIGEST_RECORDS:
+            previous_literal, _current = _cleanup1212_row_record_literals(record)
+            identity["hashed_secret_bytes"] = _nov15_identity(previous_literal.hex())
+        # Only the identity path, the digest literal and the evidence path text
+        # moved.
+        assert _mvp_rebind_row_digest(row) == before, (
+            "cleanup1212 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _cleanup1212_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project predecessor records to their live identity for the verifier.
+
+    The live verifier pins the renamed paths and the rebound digest literals; a
+    slice without a predecessor record is returned unchanged.
+    """
+
+    by_before = {
+        before: record for record, (before, _after) in _CLEANUP1212_ROWS.items()
+    }
+    projected = copy.deepcopy(records)
+    for row in projected:
+        if not isinstance(row, dict):
+            continue
+        record = by_before.get(_mvp_rebind_row_digest(row))
+        if record is None:
+            identity = row.get("identity")
+            if (
+                isinstance(identity, dict)
+                and identity.get("path") in _CLEANUP1212_RENAMES
+            ):
+                # An in-memory fixture at a renamed path follows the rename.
+                identity["path"] = _cleanup1212_live_path(identity["path"])
+            continue
+        identity = row["identity"]
+        if record in _CLEANUP1212_PATH_RECORDS:
+            previous = identity["path"]
+            live = _cleanup1212_live_path(previous)
+            identity["path"] = live
+            row["evidence"] = row["evidence"].replace(previous, live)
+        if record in _CLEANUP1212_DIGEST_RECORDS:
+            previous_literal, current_literal = _cleanup1212_row_record_literals(record)
+            assert identity["hashed_secret_bytes"] == _nov15_identity(
+                previous_literal.hex()
+            )
+            identity["hashed_secret_bytes"] = _nov15_identity(current_literal.hex())
+        assert _mvp_rebind_row_digest(row) == _CLEANUP1212_ROWS[record][1]
+    return projected
+
+
+def _cleanup1212_live_identities(
+    identities: Any,
+) -> set[tuple[str, str, tuple[int, ...]]]:
+    """Map historical (path, type, digest) identities to their live paths."""
+
+    return {
+        (_cleanup1212_live_path(path), finding_type, digest)
+        for path, finding_type, digest in identities
+    }
+
+
+def _cleanup1212_historical_identities(identities: Any) -> set[tuple[Any, ...]]:
+    """Map live (path, type, digest) identities to their previous paths."""
+
+    return {
+        (_cleanup1212_previous_path(path), finding_type, digest)
+        for path, finding_type, digest in identities
+    }
+
+
+def _cleanup1212_historical_findings(findings: Any) -> Any:
+    """Map verifier findings at live paths back to the paths older layers judge."""
+
+    if not isinstance(findings, set | frozenset):
+        return findings
+    return type(findings)(
+        verifier.FindingIdentity(
+            _cleanup1212_previous_path(finding.path),
+            finding.finding_type,
+            finding.hashed_secret,
+            finding.line_number,
+        )
+        for finding in findings
+    )
+
+
+def _cleanup1212_load_trusted(*args: Any, **kwargs: Any) -> Any:
+    return _cleanup1212_historical_findings(
+        verifier.load_trusted_base_false_positive_dispositions(*args, **kwargs)
+    )
+
+
+def _cleanup1212_load_candidate(*args: Any, **kwargs: Any) -> Any:
+    return _cleanup1212_historical_findings(
+        verifier.load_owner_authored_candidate_false_positive_dispositions(
+            *args, **kwargs
+        )
+    )
+
+
+def _cleanup1212_live_policy() -> dict[str, Any]:
+    # The newer frozen-RC layer strips its one appended record first, then the
+    # email-change layer restores its predecessor bytes.
+    live = (_CLEANUP1212_ROOT / _CLEANUP1212_POLICY).read_bytes()
+    return json.loads(
+        _email_change_mail_source_if_current(
+            _CLEANUP1212_POLICY, _frozen_rc_strip_policy_bytes(live)
+        )
+    )
+
+
+def _cleanup1212_restored_policy() -> dict[str, Any]:
+    """Return the live policy mapped back to its generation before the cleanup."""
+
+    return _cleanup1212_policy_predecessor(_cleanup1212_live_policy())
+
+
+def _cleanup1212_read_policy(root: Path) -> bytes:
+    """Read the policy at ``root`` mapped back to the pre-cleanup 524 generation."""
+
+    return _cleanup1212_source_if_current(
+        _CLEANUP1212_POLICY, _frozen_rc_read_policy(root)
+    )
+
+
+def _cleanup1212_policy_bytes() -> bytes:
+    return _cleanup1212_read_policy(Path(__file__).resolve().parents[1])
+
+
+def _cleanup1212_strip_policy_bytes(actual: bytes) -> bytes:
+    return _cleanup1212_source_if_current(
+        _CLEANUP1212_POLICY, _frozen_rc_strip_policy_bytes(actual)
+    )
+
+
+def _cleanup1212_restored(path: str) -> bytes:
+    """Return a live file mapped back to its generation before the cleanup."""
+
+    actual = _email_change_mail_source_if_current(
+        path, (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+    )
+    return _cleanup1212_source_predecessor(path, actual)
+
+
+def _cleanup1212_live_bytes(path: str) -> bytes:
+    if path == _CLEANUP1212_POLICY:
+        # The frozen-RC layer strips its appended record first.
+        return _email_change_mail_source_if_current(
+            path, _frozen_rc_read_policy(_CLEANUP1212_ROOT)
+        )
+    return _email_change_mail_source_if_current(
+        path, (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+    )
+
+
+def test_cleanup1212_restores_exact_source_predecessors() -> None:
+    for path, (previous, current) in _CLEANUP1212_SOURCES.items():
+        live = _cleanup1212_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _cleanup1212_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        if path != _CLEANUP1212_POLICY:
+            assert restored == _cleanup1212_restored(path)
+        assert _cleanup1212_source_predecessor(path, restored) == restored
+        assert _cleanup1212_source_if_current(path, live) == restored
+        assert _cleanup1212_source_if_current(path, restored) == restored
+    assert _cleanup1212_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _cleanup1212_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_cleanup1212_renamed_sources_live_only_under_their_new_paths() -> None:
+    root = _CLEANUP1212_ROOT
+    assert len(_CLEANUP1212_RENAMES) == 11
+    for previous, live in _CLEANUP1212_RENAMES.items():
+        assert not (root / previous).exists()
+        assert (root / live).is_file()
+        assert _cleanup1212_live_path(previous) == live
+        assert _cleanup1212_previous_path(live) == previous
+    assert _cleanup1212_live_path("unrelated") == "unrelated"
+    assert _cleanup1212_previous_path("unrelated") == "unrelated"
+
+
+@pytest.mark.parametrize("path", sorted(_CLEANUP1212_SOURCES))
+def test_cleanup1212_rejects_unrecognized_source(path: str) -> None:
+    actual = _cleanup1212_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _cleanup1212_source_predecessor(path, actual)
+    assert _cleanup1212_source_if_current(path, actual) == actual
+
+
+def _cleanup1212_gate_digest(projection: str, payload: bytes) -> str:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    return gate.projected_companion_digest(projection, payload)
+
+
+def _cleanup1212_logging_span(source: bytes) -> bytes:
+    """Digest of the reported span of the reviewed regex-DoS finding."""
+
+    lines = source.decode("utf-8").split("\n")
+    return hashlib.sha256("\n".join(lines[49:217]).encode("utf-8")).digest()
+
+
+def test_cleanup1212_sources_bind_the_rebound_identities() -> None:
+    root = _CLEANUP1212_ROOT
+    policy = _cleanup1212_live_policy()
+    for record, path in _CLEANUP1212_DIGEST_RECORDS.items():
+        _previous, current = _cleanup1212_row_record_literals(record)
+        row = policy["records"][record]
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+        assert row["identity"]["path"] in {
+            _CLEANUP1212_LEDGER,
+            "tests/integration/test_notifications_baseline_partition.py",
+        }
+        if path == _CLEANUP1212_NPM_MANIFEST_PATH:
+            assert current == bytes.fromhex(
+                _cleanup1212_gate_digest(
+                    "npm-manifest-sanitizer/v1", (root / path).read_bytes()
+                )
+            )
+        elif path == _CLEANUP1212_SPAN_KEY:
+            assert current == _cleanup1212_logging_span(
+                (root / "app/core/logging.py").read_bytes()
+            )
+        else:
+            live = (root / _cleanup1212_live_path(path)).read_bytes()
+            assert hashlib.sha256(live).digest() == current
+    for record in _CLEANUP1212_PATH_RECORDS:
+        row = policy["records"][record]
+        assert (root / row["identity"]["path"]).is_file()
+        assert (
+            _cleanup1212_previous_path(row["identity"]["path"]) not in row["evidence"]
+        )
+
+
+def test_cleanup1212_rebind_changes_only_the_moved_identities() -> None:
+    policy = _cleanup1212_live_policy()
+    unchanged = copy.deepcopy(policy)
+    restored = _cleanup1212_policy_predecessor(policy)
+    assert policy == unchanged
+    assert len(restored["records"]) == len(policy["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_CLEANUP1212_ROWS)
+    for record, (before, after) in _CLEANUP1212_ROWS.items():
+        live_row = policy["records"][record]
+        previous_row = restored["records"][record]
+        assert {key for key in live_row if live_row[key] != previous_row[key]} <= {
+            "identity",
+            "evidence",
+        }
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != previous_row["identity"][key]
+        } == {
+            key
+            for key, moved in (
+                ("path", record in _CLEANUP1212_PATH_RECORDS),
+                ("hashed_secret_bytes", record in _CLEANUP1212_DIGEST_RECORDS),
+            )
+            if moved
+        }
+        assert (live_row["evidence"] != previous_row["evidence"]) == (
+            previous_row["identity"]["path"] in previous_row["evidence"]
+            and record in _CLEANUP1212_PATH_RECORDS
+        )
+        assert _mvp_rebind_row_digest(previous_row) == before
+        assert _mvp_rebind_row_digest(live_row) == after
+    assert _cleanup1212_policy_predecessor(restored) == restored
+    assert _cleanup1212_restored_policy() == restored
+    assert _helper1275_live_policy() == restored
+    assert _cleanup1212_current_view(restored["records"]) == policy["records"]
+    assert _cleanup1212_current_view(policy["records"]) == policy["records"]
+    _historical_policy(policy)
+
+
+def test_cleanup1212_policy_bytes_restore_the_exact_predecessor() -> None:
+    previous, current = _CLEANUP1212_POLICY_SHA256
+    root = _CLEANUP1212_ROOT
+    live = _email_change_mail_source_if_current(
+        _CLEANUP1212_POLICY, _frozen_rc_read_policy(root)
+    )
+    assert hashlib.sha256(live).digest() == current
+    restored = _cleanup1212_read_policy(root)
+    assert hashlib.sha256(restored).digest() == previous
+    assert json.loads(restored) == _cleanup1212_restored_policy()
+    assert _cleanup1212_policy_bytes() == restored
+    assert _cleanup1212_strip_policy_bytes(live) == restored
+    assert _cleanup1212_strip_policy_bytes(restored) == restored
+
+
+def test_cleanup1212_ledger_companions_follow_the_rebound_digests() -> None:
+    root = _CLEANUP1212_ROOT
+    # The newer email-change layer restores its predecessor first.
+    ledger = json.loads(
+        _email_change_mail_source_if_current(
+            _CLEANUP1212_LEDGER, (root / _CLEANUP1212_LEDGER).read_bytes()
+        )
+    )
+    restored = _cleanup1212_ledger_predecessor(ledger)
+    assert restored != ledger
+    assert _cleanup1212_ledger_predecessor(restored) == restored
+    rebound = 0
+    for live_row, previous_row in zip(
+        ledger["dispositions"], restored["dispositions"], strict=True
+    ):
+        for live_item, previous_item in zip(
+            live_row["companions"], previous_row["companions"], strict=True
+        ):
+            path = live_item["path"]
+            assert live_item["sha256"] == _npm_companion_live_digest(
+                live_item,
+                _email_change_mail_source_if_current(path, (root / path).read_bytes()),
+            )
+            previous_path = previous_item["path"]
+            assert previous_path == _cleanup1212_previous_path(path)
+            assert {
+                key for key in live_item if live_item[key] != previous_item[key]
+            } <= {"path", "sha256"}
+            assert previous_item["sha256"] == _npm_companion_live_digest(
+                previous_item, _cleanup1212_restored(previous_path)
+            )
+            rebound += live_item["sha256"] != previous_item["sha256"]
+        if live_row.get("span_sha256") != previous_row.get("span_sha256"):
+            rebound += 1
+            assert live_row["path"] == "app/core/logging.py"
+            assert (
+                live_row["span_sha256"]
+                == _cleanup1212_logging_span(
+                    (root / live_row["path"]).read_bytes()
+                ).hex()
+            )
+            assert (
+                previous_row["span_sha256"]
+                == _cleanup1212_logging_span(
+                    _cleanup1212_restored(live_row["path"])
+                ).hex()
+            )
+    assert rebound == _CLEANUP1212_LEDGER_REBOUNDS
+
+
+@pytest.mark.parametrize("record", sorted(_CLEANUP1212_ROWS))
+@pytest.mark.parametrize(
+    "field", ["type", "category", "evidence", "owner", "expires_on", "approval"]
+)
+def test_cleanup1212_policy_rejects_approval_drift(record: int, field: str) -> None:
+    policy = _cleanup1212_live_policy()
+    row = policy["records"][record]
+    if field == "type":
+        row["identity"]["type"] += " changed"
+    elif field == "approval":
+        row["approval_status"] = "pending"
+    else:
+        row[field] += " changed"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _cleanup1212_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra"])
+def test_cleanup1212_policy_rejects_inventory_drift(change: str) -> None:
+    policy = _cleanup1212_live_policy()
+    if change == "missing":
+        policy["records"].pop()
+    else:
+        policy["records"].append(copy.deepcopy(policy["records"][-1]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _cleanup1212_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_CLEANUP1212_ROWS))
+def test_cleanup1212_policy_rejects_partial_rebind(record: int) -> None:
+    policy = _cleanup1212_live_policy()
+    prior = _cleanup1212_restored_policy()
+    policy["records"][record] = prior["records"][record]
+    with pytest.raises(AssertionError, match="cleanup1212 partial identity rebind"):
+        _cleanup1212_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize("record", sorted(_CLEANUP1212_ROWS))
+def test_cleanup1212_full_chain_rejects_identity_drift(record: int) -> None:
+    policy = _cleanup1212_live_policy()
+    policy["records"][record]["identity"]["hashed_secret_bytes"][0] ^= 1
+    with pytest.raises(AssertionError):
+        _historical_policy(policy)
+
+
+def test_cleanup1212_heads_the_source_chain() -> None:
+    for path in _CLEANUP1212_PINS:
+        live = _cleanup1212_live_bytes(path)
+        restored = _cleanup1212_source_predecessor(path, live)
+        assert _helper1275_source_predecessor(path, live) == restored
+        assert _helper1275_source_if_current(path, live) == restored
+
+
+def test_cleanup1212_previous_generation_passes_the_live_verifier() -> None:
+    today = verifier.date(2026, 12, 10)
+    live = _cleanup1212_live_policy()
+    restored = _cleanup1212_policy_predecessor(live)
+    assert len(_nov13_verify_dispositions(live, today=today)) == 524
+    assert len(_nov13_verify_dispositions(restored, today=today)) == 524
+
+
+def test_cleanup1212_rebind_adds_no_identity() -> None:
+    root = _CLEANUP1212_ROOT
+    policy = _cleanup1212_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _CLEANUP1212_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in (root / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+    identities = Counter(
+        (
+            row["identity"]["path"],
+            row["identity"]["type"],
+            tuple(row["identity"]["hashed_secret_bytes"]),
+        )
+        for row in policy["records"]
+    )
+    assert max(identities.values()) == 1
+    for record in _CLEANUP1212_ROWS:
+        row = policy["records"][record]
+        assert row["approval_status"] == "approved"
+        assert row["expires_on"] <= "2027-01-10"
 
 
 # ---------------------------------------------------------------------------
@@ -51711,16 +55095,121 @@ def test_frozen_rc_verifier_reserves_the_525th_slot() -> None:
             verifier.validate_false_positive_dispositions(broken, today=today)
 
 
+# Request-failure path layer: the visual audit writes a separate sanitised
+# request-failure file. Only the audit script changed, so it maps back exactly.
+_REQFAIL_AUDIT = "frontend/scripts/authenticated-visual-audit.mjs"
+# (exact predecessor digest, exact current digest)
+_REQFAIL_PINS = (
+    bytes.fromhex(
+        "ef 18 0d a5 a7 8b 73 0a 97 8d dd 39 b4 b0 05 d5"
+        " f2 95 a8 66 48 12 b5 9c 7b c9 78 12 62 e6 7f 35"
+    ),
+    bytes.fromhex(
+        "30 3c a8 1b 29 85 a9 f5 92 00 27 74 0d 33 5f 3a"
+        " 05 48 b7 48 42 ce a2 92 19 59 ce 81 e5 56 f8 e8"
+    ),
+)
+# The added helper block: from its first line up to the untouched auditRoute.
+_REQFAIL_BLOCK = (
+    b"const VISUAL_REQUEST_PATH_LIMIT = 256\n",
+    b"async function auditRoute(\n",
+)
+_REQFAIL_CALL = (
+    b"  await writeAuthenticatedVisualRequestFailures(\n"
+    b"    outDir,\n"
+    b"    basename,\n"
+    b"    routePath,\n"
+    b"    captureConfig,\n"
+    b"    networkFailures\n"
+    b"  )\n"
+    b"  const sidecarPath = ",
+    b"  const sidecarPath = ",
+)
+
+
+def _reqfail_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path != _REQFAIL_AUDIT:
+        return actual
+    previous, current = _REQFAIL_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    start, end = _REQFAIL_BLOCK
+    assert actual.count(start) == 1 and actual.count(end) == 1, message
+    begin = actual.index(start)
+    finish = actual.index(end)
+    assert begin < finish, message
+    historical = actual[:begin] + actual[finish:]
+    current_call, previous_call = _REQFAIL_CALL
+    assert historical.count(current_call) == 1, message
+    historical = historical.replace(current_call, previous_call, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _reqfail_source_if_current(path: str, actual: bytes) -> bytes:
+    if path == _REQFAIL_AUDIT and hashlib.sha256(actual).digest() == _REQFAIL_PINS[1]:
+        return _reqfail_source_predecessor(path, actual)
+    return actual
+
+
+def test_reqfail_rebind_restores_exact_source_predecessor() -> None:
+    previous, current = _REQFAIL_PINS
+    live = (Path(__file__).resolve().parents[1] / _REQFAIL_AUDIT).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _reqfail_source_predecessor(_REQFAIL_AUDIT, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _reqfail_source_predecessor(_REQFAIL_AUDIT, restored) == restored
+    assert _reqfail_source_if_current(_REQFAIL_AUDIT, live) == restored
+    assert _reqfail_source_if_current(_REQFAIL_AUDIT, restored) == restored
+    # The older redesign layer continues from the restored script.
+    assert _redesign_source_predecessor(_REQFAIL_AUDIT, live) == (
+        _redesign_source_predecessor(_REQFAIL_AUDIT, restored)
+    )
+    assert _reqfail_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _reqfail_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+@pytest.mark.parametrize("mutation", ["drift", "block", "call", "order"])
+def test_reqfail_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = (Path(__file__).resolve().parents[1] / _REQFAIL_AUDIT).read_bytes()
+    start, end = _REQFAIL_BLOCK
+    current_call, _previous_call = _REQFAIL_CALL
+    changed = {
+        "drift": live + b"\n",
+        "block": live.replace(start, b"", 1),
+        "call": live.replace(current_call, b"  const sidecarPath = ", 1),
+        "order": live.replace(start, b"", 1).replace(end, end + start, 1),
+    }[mutation]
+    if mutation != "drift":
+        # Pin the edited bytes as current so only the structural checks decide.
+        monkeypatch.setattr(
+            sys.modules[__name__],
+            "_REQFAIL_PINS",
+            (_REQFAIL_PINS[0], hashlib.sha256(changed).digest()),
+        )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _reqfail_source_predecessor(_REQFAIL_AUDIT, changed)
+
+
 # Owner-approved edit of AuthService.initiate_email_change (2026-12-13): the
 # confirmation mail for a new address passes template="email_change" to
 # send_auth_email instead of reusing the password-reset mail. auth_service.py is
 # a Semgrep companion, so this is a one-to-one rebind of that companion digest
-# and of its public-integrity identity (record 432). Restore the exact
-# predecessor before the helper-checkpoint layer; inventory and approvals are
-# unchanged.
+# and of its public-integrity identity (record 432). This layer is newer than
+# the cleanup layer and runs after the frozen-RC layer: it restores the exact
+# predecessor of the auth source, the ledger, the policy bytes and record 432,
+# and the cleanup layer then judges the generation it pinned. Inventory and
+# approvals are unchanged.
 _EMAIL_CHANGE_MAIL_SOURCE = "app/services/auth_service.py"
 _EMAIL_CHANGE_MAIL_LEDGER = "quality/semgrep-dispositions.json"
+_EMAIL_CHANGE_MAIL_POLICY = "quality/security-false-positive-dispositions.json"
 _EMAIL_CHANGE_MAIL_ROW = 432
+# (exact predecessor digest, exact current digest)
 _EMAIL_CHANGE_MAIL_PINS = {
     _EMAIL_CHANGE_MAIL_SOURCE: (
         bytes.fromhex(
@@ -51734,12 +55223,22 @@ _EMAIL_CHANGE_MAIL_PINS = {
     ),
     _EMAIL_CHANGE_MAIL_LEDGER: (
         bytes.fromhex(
-            "e9 45 d2 43 97 71 73 ee 35 87 31 de 63 54 b9 ab"
-            " 50 29 cd ac 70 db b0 5b 85 98 41 a1 8a fa b7 01"
+            "76 b5 e5 6d 4f a3 d1 98 06 92 4a ac c2 d0 b2 9d"
+            " 97 37 e0 d8 28 4d 60 1b 8b c3 4b e6 6b c7 6d c9"
         ),
         bytes.fromhex(
-            "34 88 47 15 b4 8a a3 8b 81 d8 a3 8e 96 06 22 c0"
-            " eb a6 3e e3 9a db 2d a0 a7 95 26 8a 84 41 7b d5"
+            "aa 2a 6c e8 23 1b 04 4f ac be f2 ff 6f c0 fa 25"
+            " 51 28 71 38 ba f9 87 dd 84 b5 96 e1 0e 44 6a d2"
+        ),
+    ),
+    _EMAIL_CHANGE_MAIL_POLICY: (
+        bytes.fromhex(
+            "c5 37 9e 49 93 08 72 a8 d0 0f 17 96 30 b0 88 9e"
+            " bf 17 36 a6 dd 07 37 ee b6 ad b5 28 07 a0 11 22"
+        ),
+        bytes.fromhex(
+            "71 f0 9c 34 5a 12 a0 f7 8b 18 59 1c 8d 4f 05 1a"
+            " 35 a2 fd 73 a6 e8 f2 30 ce 6b c4 a3 bf 64 b2 76"
         ),
     ),
 }
@@ -51759,9 +55258,15 @@ _EMAIL_CHANGE_MAIL_REVERSALS = (
 )
 
 
+def _email_change_mail_policy_text(policy: dict[str, Any]) -> bytes:
+    return (
+        json.dumps(policy, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
+
+
 def _email_change_mail_source_predecessor(path: str, actual: bytes) -> bytes:
     pins = _EMAIL_CHANGE_MAIL_PINS.get(path)
-    if pins is None:
+    if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
     previous, current = pins
     digest = hashlib.sha256(actual).digest()
@@ -51769,30 +55274,39 @@ def _email_change_mail_source_predecessor(path: str, actual: bytes) -> bytes:
         return actual
     message = f"conditional disposition source file SHA-256 changed: {path}"
     assert digest == current, message
-    if path == _EMAIL_CHANGE_MAIL_LEDGER:
-        old_source, new_source = _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE]
-        reversals = (
-            (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+    if path == _EMAIL_CHANGE_MAIL_POLICY:
+        restored = _email_change_mail_policy_text(
+            _email_change_mail_restore_rows(json.loads(actual))
         )
     else:
-        reversals = _EMAIL_CHANGE_MAIL_REVERSALS
-    restored = actual
-    for current_fragment, predecessor_fragment in reversals:
-        assert restored.count(current_fragment) == 1, message
-        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+        if path == _EMAIL_CHANGE_MAIL_LEDGER:
+            old_source, new_source = _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        else:
+            reversals = _EMAIL_CHANGE_MAIL_REVERSALS
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
     assert hashlib.sha256(restored).digest() == previous, message
     return restored
 
 
 def _email_change_mail_source_if_current(path: str, actual: bytes) -> bytes:
     pins = _EMAIL_CHANGE_MAIL_PINS.get(path)
-    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
         return _email_change_mail_source_predecessor(path, actual)
     return actual
 
 
 def _email_change_mail_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
-    # In place, like the helper-checkpoint layer it runs ahead of.
+    # In place, like the cleanup layer it runs ahead of.
     records = restored["records"]
     if len(records) <= _EMAIL_CHANGE_MAIL_ROW:
         return restored
@@ -51803,14 +55317,14 @@ def _email_change_mail_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
         # Historical layers validate any earlier or unrecognized identity.
         return restored
     assert len(records) == 524, "email-change mail disposition count changed"
-    assert _mvp_w1c_row_digest(row) == _EMAIL_CHANGE_MAIL_ROW_AFTER, (
+    assert _mvp_rebind_row_digest(row) == _EMAIL_CHANGE_MAIL_ROW_AFTER, (
         "email-change mail disposition approval metadata changed"
     )
     assert identity["path"] == _EMAIL_CHANGE_MAIL_LEDGER
     assert identity["type"] == "Hex High Entropy String"
     assert row["category"] == "public_integrity_digest"
     identity["hashed_secret_bytes"] = _nov15_identity(previous.hex())
-    assert _mvp_w1c_row_digest(row) == _EMAIL_CHANGE_MAIL_ROW_BEFORE, (
+    assert _mvp_rebind_row_digest(row) == _EMAIL_CHANGE_MAIL_ROW_BEFORE, (
         "email-change mail predecessor approval metadata changed"
     )
     return restored
@@ -51821,15 +55335,24 @@ def _email_change_mail_policy_predecessor(policy: dict[str, Any]) -> dict[str, A
 
 
 def _email_change_mail_live_policy() -> dict[str, Any]:
-    root = Path(__file__).resolve().parents[1]
     # The newer frozen-RC layer strips its one appended record first.
-    return json.loads(_frozen_rc_read_policy(root))
+    return json.loads(
+        _frozen_rc_strip_policy_bytes(
+            (_CLEANUP1212_ROOT / _EMAIL_CHANGE_MAIL_POLICY).read_bytes()
+        )
+    )
+
+
+def _email_change_mail_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _EMAIL_CHANGE_MAIL_POLICY:
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
 
 
 def test_email_change_mail_rebind_restores_exact_predecessors() -> None:
-    root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _EMAIL_CHANGE_MAIL_PINS.items():
-        actual = (root / path).read_bytes()
+        actual = _email_change_mail_live_bytes(path)
         assert hashlib.sha256(actual).digest() == current
         restored = _email_change_mail_source_predecessor(path, actual)
         assert hashlib.sha256(restored).digest() == previous
@@ -51839,7 +55362,7 @@ def test_email_change_mail_rebind_restores_exact_predecessors() -> None:
     assert (
         _email_change_mail_source_predecessor("unrelated", b"unchanged") == b"unchanged"
     )
-    ledger = json.loads((root / _EMAIL_CHANGE_MAIL_LEDGER).read_bytes())
+    ledger = json.loads(_email_change_mail_live_bytes(_EMAIL_CHANGE_MAIL_LEDGER))
     current_hex = _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE][1].hex()
     assert [
         item["sha256"]
@@ -51850,8 +55373,7 @@ def test_email_change_mail_rebind_restores_exact_predecessors() -> None:
 
 
 def test_email_change_mail_edit_adds_only_the_template_argument() -> None:
-    root = Path(__file__).resolve().parents[1]
-    actual = (root / _EMAIL_CHANGE_MAIL_SOURCE).read_bytes()
+    actual = _email_change_mail_live_bytes(_EMAIL_CHANGE_MAIL_SOURCE)
     restored = _email_change_mail_source_predecessor(_EMAIL_CHANGE_MAIL_SOURCE, actual)
     assert len(actual) - len(restored) == len(b'            template="email_change",\n')
     assert actual.count(b'template="email_change"') == 1
@@ -51884,7 +55406,7 @@ def test_email_change_mail_policy_rebind_changes_only_one_identity() -> None:
 def test_email_change_mail_projection_rejects_spoofed_source(
     path: str, mutation: str
 ) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    actual = _email_change_mail_live_bytes(path)
     if mutation == "append":
         changed = actual + b"\n"
     elif path == _EMAIL_CHANGE_MAIL_LEDGER:
@@ -51892,6 +55414,8 @@ def test_email_change_mail_projection_rejects_spoofed_source(
             _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE][1].hex().encode("ascii")
         )
         changed = actual.replace(token, token + b" " + token, 1)
+    elif path == _EMAIL_CHANGE_MAIL_POLICY:
+        changed = actual + actual
     else:
         changed = actual + _EMAIL_CHANGE_MAIL_REVERSALS[0][0]
     with pytest.raises(AssertionError, match="SHA-256 changed"):

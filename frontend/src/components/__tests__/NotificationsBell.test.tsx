@@ -119,7 +119,7 @@ vi.mock("framer-motion", () => {
     return Component as unknown as React.ComponentType<unknown>
   }
 
-  // Wave 124 SW1 — also expose `m` (LazyMotion minimal component) since
+  // Also expose `m` (LazyMotion minimal component) since
   // production code now uses `<m.X>` JSX after the framer-motion → m bulk
   // swap. Same proxy shape as `motion` so any tag works.
   const motionProxy = {

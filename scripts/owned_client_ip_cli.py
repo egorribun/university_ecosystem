@@ -1,4 +1,4 @@
-"""Run the fixed client-IP probe once against an owned Core stand (AUD-164/167).
+"""Run the fixed client-IP probe once against an owned Core stand.
 
 The caller holds the stand's lifecycle lock. Under it this module verifies the
 signed owner, Docker daemon and Compose resources, creates one no-mount probe

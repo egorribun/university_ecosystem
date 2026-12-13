@@ -209,6 +209,8 @@ test("route event capture emits classifications without changing runtime failure
         sidecars++
       },
     }
+    context.writeAuthenticatedVisualRequestFailures = (...args) =>
+      audit.writeAuthenticatedVisualRequestFailures(...args, { write: context.writeFile })
     const auditRoute = vm.runInNewContext(`(${source.slice(start, end).trim()})`, context)
     const page = {
       on: (event, listener) => listeners.set(event, listener),
@@ -471,6 +473,7 @@ test("public capture classifies only the exact unauthenticated profile probe as 
     const listeners = new Map()
     const sidecars = []
     const screenshots = []
+    const requestFailureFiles = []
     const context = {
       URL,
       path,
@@ -502,6 +505,14 @@ test("public capture classifies only the exact unauthenticated profile probe as 
         else screenshots.push([name, contents])
       },
     }
+    context.writeAuthenticatedVisualRequestFailures = (...args) =>
+      audit.writeAuthenticatedVisualRequestFailures(...args, {
+        expectedOrigin: "http://localhost",
+        write: async (name, contents) => {
+          if (options.requestFailureSinkThrows) throw new Error("private-marker")
+          requestFailureFiles.push([name, JSON.parse(contents)])
+        },
+      })
     const auditRoute = vm.runInNewContext(`(${source.slice(start, end).trim()})`, context)
     let urlReadCount = 0
     let screenshotComplete = false
@@ -539,6 +550,15 @@ test("public capture classifies only the exact unauthenticated profile probe as 
             request: () => request,
             status: () => status,
           })
+        }
+        if (options.requestFailure) {
+          const aborted = {
+            method: () => "GET",
+            url: () => "http://localhost/api/v1/events/42?token=private-marker#private-marker",
+            failure: () => ({ errorText: "net::ERR_ABORTED private-marker" }),
+          }
+          listeners.get("request")(aborted)
+          listeners.get("requestfailed")(aborted)
         }
         if (consoleStatus !== 200) {
           listeners.get("console")({
@@ -599,7 +619,7 @@ test("public capture classifies only the exact unauthenticated profile probe as 
     )
     assert.equal(listeners.size, 0)
     assert.equal(sidecars.length, 1)
-    return { result, sidecar: sidecars[0][1], screenshots }
+    return { result, sidecar: sidecars[0][1], screenshots, requestFailureFiles }
   }
   const expected = await run("http://localhost/api/v1/users/me")
   assert.equal(expected.result.redirectedToLogin, false)
@@ -610,6 +630,43 @@ test("public capture classifies only the exact unauthenticated profile probe as 
   assert.equal(expected.sidecar.networkRequests[0].status, 401)
   assert.equal(expected.sidecar.capturePhase, "pre-login")
   assert.equal(expected.sidecar.captureMode, "authenticated-live-matrix")
+  assert.deepEqual(expected.requestFailureFiles, [])
+  const aborted = await run("http://localhost/api/v1/users/me", 401, "/login", {
+    requestFailure: true,
+  })
+  assert.equal(aborted.result.failedNetworkRequestCount, 1)
+  assert.equal(classifyAuthenticatedAuditSummaries([aborted.result]).runtimeIssues.length, 1)
+  assert.deepEqual(aborted.requestFailureFiles, [
+    [
+      path.join("/private", "login_en_light_w1440.request-failures.json"),
+      {
+        schema: 1,
+        route: "other",
+        locale: "en",
+        theme: "light",
+        width: 1440,
+        failureCount: 1,
+        capped: false,
+        failures: [
+          {
+            method: "GET",
+            reason: "aborted",
+            origin: "same_origin",
+            endpoint: "api",
+            path: "/api/v1/events/:id",
+          },
+        ],
+      },
+    ],
+  ])
+  assert.doesNotMatch(JSON.stringify(aborted.requestFailureFiles), /private-marker|token|#/)
+  const abortedWithFailedSink = await run("http://localhost/api/v1/users/me", 401, "/login", {
+    requestFailure: true,
+    requestFailureSinkThrows: true,
+  })
+  assert.deepEqual(abortedWithFailedSink.requestFailureFiles, [])
+  assert.equal(JSON.stringify(abortedWithFailedSink.result), JSON.stringify(aborted.result))
+  assert.equal(JSON.stringify(abortedWithFailedSink.sidecar), JSON.stringify(aborted.sidecar))
   for (const [url, status] of [
     ["http://localhost/api/v1/users/me?x=1", 401],
     ["http://localhost/api/v1/users/me", 403],
@@ -1009,4 +1066,192 @@ test("capture summary labels the recorded authentication phase", async () => {
       new RegExp(`^${route}\\s+200\\s+${label}\\b`)
     )
   }
+})
+
+test("request-failure paths keep only a templated same-origin path or an external origin", () => {
+  const origin = "https://stand.invalid"
+  const sanitize = (url) => audit.sanitizeAuthenticatedVisualRequestPath(url, origin)
+  assert.equal(
+    sanitize(`${origin}/api/v1/events?token=private-marker#private-marker`),
+    "/api/v1/events"
+  )
+  assert.equal(sanitize(`${origin}/api/v1/events/42`), "/api/v1/events/:id")
+  assert.equal(
+    sanitize(`${origin}/api/v1/events/018f1234-5678-7123-8123-123456789ABC/attendees`),
+    "/api/v1/events/:id/attendees"
+  )
+  assert.equal(sanitize(`${origin}/api/v1/files/a1b2c3d4e5f6a7b8c9d0`), "/api/v1/files/:id")
+  assert.equal(
+    sanitize(`${origin}/assets/index-a1b2c3d4e5f6a7b8.js`),
+    "/assets/index-a1b2c3d4e5f6a7b8.js"
+  )
+  assert.equal(sanitize(`${origin}/api/v1/events/upcoming/`), "/api/v1/events/upcoming/")
+  assert.equal(sanitize(`${origin}/`), "/")
+  assert.equal(sanitize(`${origin}/api/v1/%E2%80%AEprivate/x\u0001y`), "/api/v1/:segment/:segment")
+  assert.equal(sanitize(`${origin}/api/v1/${"a".repeat(65)}`), "/api/v1/:segment")
+  const long = sanitize(`${origin}/${Array.from({ length: 80 }, () => "abcd").join("/")}`)
+  assert.equal(long.length, 256)
+  assert.ok(long.startsWith("/abcd/abcd/"))
+  // Userinfo is assembled at runtime so the fixture holds no credential-shaped literal.
+  const userinfo = ["user", "marker"].join(":")
+  assert.equal(
+    sanitize(`https://${userinfo}@cdn.invalid:8443/private/path?token=x`),
+    "https://cdn.invalid:8443"
+  )
+  assert.equal(sanitize("http://[::1]:9000/private"), null)
+  assert.equal(sanitize("data:text/plain,private-marker"), null)
+  assert.equal(sanitize("[invalid-url]"), null)
+  assert.equal(sanitize(undefined), null)
+})
+
+test("request-failure record projects closed keys and bounds the failure list", () => {
+  const origin = "https://stand.invalid"
+  const record = audit.createAuthenticatedVisualRequestFailureRecord(
+    "/events",
+    { locale: "en", theme: "light", width: 390, height: 900 },
+    [
+      {
+        method: "GET",
+        url: `${origin}/api/v1/events/7?cursor=private-marker`,
+        errorText: "net::ERR_ABORTED private-marker",
+        headers: { cookie: "private-marker" },
+      },
+      { method: "BREW", url: "https://cdn.invalid/font.woff2", errorText: "net::ERR_TIMED_OUT" },
+      { method: "GET", url: "[invalid-url]", errorText: "" },
+      null,
+    ],
+    origin
+  )
+  assert.deepEqual(record, {
+    schema: 1,
+    route: "/events",
+    locale: "en",
+    theme: "light",
+    width: 390,
+    failureCount: 4,
+    capped: false,
+    failures: [
+      {
+        method: "GET",
+        reason: "aborted",
+        origin: "same_origin",
+        endpoint: "api",
+        path: "/api/v1/events/:id",
+      },
+      {
+        method: "other",
+        reason: "timeout",
+        origin: "external",
+        endpoint: "static_asset",
+        path: "https://cdn.invalid",
+      },
+      { method: "GET", reason: "unknown", origin: "invalid", endpoint: "other", path: null },
+      { method: "other", reason: "unknown", origin: "invalid", endpoint: "other", path: null },
+    ],
+  })
+  assert.doesNotMatch(JSON.stringify(record), /private-marker|cursor|cookie|headers/)
+
+  const unsupported = audit.createAuthenticatedVisualRequestFailureRecord(
+    "/private-route",
+    { locale: "de", theme: "sepia", width: 391 },
+    [{ method: "GET", url: `${origin}/x`, errorText: "net::ERR_ABORTED" }],
+    origin
+  )
+  assert.equal(unsupported.route, "other")
+  assert.equal(unsupported.locale, "other")
+  assert.equal(unsupported.theme, "other")
+  assert.equal(unsupported.width, 0)
+
+  const saturated = audit.createAuthenticatedVisualRequestFailureRecord(
+    "/events",
+    { locale: "ru", theme: "dark", width: 1440 },
+    Array.from({ length: 10_000 }, () => ({
+      method: "GET",
+      url: `${origin}/api/v1/events`,
+      errorText: "net::ERR_ABORTED",
+    })),
+    origin
+  )
+  assert.equal(saturated.failureCount, 9999)
+  assert.equal(saturated.capped, true)
+  assert.equal(saturated.failures.length, 9999)
+
+  for (const [config, failures] of [
+    [null, [{ url: `${origin}/x` }]],
+    [{ locale: "en", theme: "light", width: 390 }, []],
+    [{ locale: "en", theme: "light", width: 390 }, undefined],
+  ]) {
+    assert.equal(
+      audit.createAuthenticatedVisualRequestFailureRecord("/events", config, failures, origin),
+      null
+    )
+  }
+})
+
+test("request-failure writer emits one sibling file and never throws or writes when empty", async () => {
+  const origin = "https://stand.invalid"
+  const config = { locale: "en", theme: "light", width: 390, height: 900 }
+  const writes = []
+  const write = async (name, contents) => writes.push([name, contents])
+  const failure = { method: "GET", url: `${origin}/api/v1/events/9`, errorText: "net::ERR_ABORTED" }
+
+  assert.equal(
+    await audit.writeAuthenticatedVisualRequestFailures(
+      "/out",
+      "events_en_light_w390",
+      "/events",
+      config,
+      [],
+      {
+        expectedOrigin: origin,
+        write,
+      }
+    ),
+    null
+  )
+  assert.equal(
+    await audit.writeAuthenticatedVisualRequestFailures(
+      "/out",
+      "events",
+      "/events",
+      null,
+      [failure],
+      {
+        expectedOrigin: origin,
+        write,
+      }
+    ),
+    null
+  )
+  assert.deepEqual(writes, [])
+
+  const written = await audit.writeAuthenticatedVisualRequestFailures(
+    "/out",
+    "events_en_light_w390",
+    "/events",
+    config,
+    [failure],
+    { expectedOrigin: origin, write }
+  )
+  assert.equal(written, path.join("/out", "events_en_light_w390.request-failures.json"))
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0][0], written)
+  assert.equal(JSON.parse(writes[0][1]).failures[0].path, "/api/v1/events/:id")
+
+  assert.equal(
+    await audit.writeAuthenticatedVisualRequestFailures(
+      "/out",
+      "events",
+      "/events",
+      config,
+      [failure],
+      {
+        expectedOrigin: origin,
+        write: async () => {
+          throw new Error("private-marker")
+        },
+      }
+    ),
+    null
+  )
 })

@@ -33,7 +33,7 @@ def _rate_settings(**overrides: object) -> SimpleNamespace:
         "rate_limit_graphql": "",
         "rate_limit_websocket": "",
     }
-    values.update(overrides)
+    values.update({"rate_limit_chat_typing": "", **overrides})
     return SimpleNamespace(**values)
 
 
@@ -174,6 +174,20 @@ def test_rate_limiting_contract_uses_fallbacks_and_endpoint_limits():
     )
 
 
+def test_typing_pings_get_their_own_bucket_ahead_of_the_chat_prefix():
+    app = MagicMock()
+
+    setup._configure_rate_limiting(
+        app, _rate_settings(rate_limit_chat_typing="9/minute")
+    )
+
+    assert app.add_middleware.call_args.kwargs["endpoint_limits"] == (
+        EndpointRateLimit("/api/v1/news", 10, 60),
+        EndpointRateLimit("/api/v1/chats/", 9, 60, "/typing"),
+        EndpointRateLimit("/api/v1/chat", 5, 1),
+    )
+
+
 def test_rate_limiting_disabled_is_a_strict_noop():
     app = MagicMock()
 
@@ -214,6 +228,7 @@ def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
         trusted_proxies_list=["10.0.0.0/8"],
         allowed_hosts_list=["example.test"],
         max_upload_body_bytes=12345,
+        max_json_body_bytes=678,
     )
 
     with (
@@ -232,7 +247,8 @@ def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
     cors.assert_called_once_with(app, settings)
     assert app.add_middleware.call_args_list == [
         call(setup.BrotliMiddleware, minimum_size=512, gzip_fallback=True, quality=5),
-        call(ContentSizeLimitMiddleware, max_bytes=12345),
+        call(setup.NulCharacterGuardMiddleware),
+        call(ContentSizeLimitMiddleware, max_bytes=12345, max_json_bytes=678),
         call(setup.TrustedHostMiddleware, allowed_hosts=["example.test"]),
         call(ResponseHardeningMiddleware),
         call(SecurityHeadersMiddleware, settings=settings),
@@ -248,6 +264,7 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
         trusted_proxies_list=[],
         allowed_hosts_list=None,
         max_upload_body_bytes=50,
+        max_json_body_bytes=10,
     )
 
     with (
@@ -264,6 +281,7 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
     assert setup.ProxyHeadersMiddleware not in registered
     assert setup.TrustedHostMiddleware not in registered
     assert registered == [
+        setup.NulCharacterGuardMiddleware,
         ContentSizeLimitMiddleware,
         ResponseHardeningMiddleware,
         SecurityHeadersMiddleware,

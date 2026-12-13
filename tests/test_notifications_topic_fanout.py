@@ -1,4 +1,4 @@
-"""R88: each notification source persists and dispatches its canonical topic."""
+"""Each notification source persists and dispatches its canonical topic."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from app.workers import outbox
 async def test_topic_fanout_persists_and_dispatches(
     source, topic, notification_type, db_session, user_factory, monkeypatch
 ) -> None:
-    group = models.Group(name="R88 fanout")
+    group = models.Group(name="topic fanout")
     db_session.add(group)
     await db_session.flush()
     group_id = group.id
@@ -49,7 +49,7 @@ async def test_topic_fanout_persists_and_dispatches(
     users = [first.id, second.id]
     subscribed_users = list(users)
     if source == "schedule":
-        other_group = models.Group(name="R88 other group")
+        other_group = models.Group(name="other topic fanout group")
         db_session.add(other_group)
         await db_session.flush()
         outsider = await user_factory(group_id=other_group.id)

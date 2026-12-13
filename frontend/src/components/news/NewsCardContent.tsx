@@ -75,7 +75,7 @@ const NewsCardContent = ({
 
   return (
     <div className="flex flex-1 flex-col gap-3 p-5">
-      {/* Title — Wave 116 SW3: h2 keeps heading-order sequential under page h1.
+      {/* Title —: h2 keeps heading-order sequential under page h1.
           The clamped heading would clip the link's focus ring, so the card
           draws it (NewsCardView: has-[a:focus-visible]). */}
       <h2 className="font-semibold leading-snug text-text-primary text-base line-clamp-2 wrap-break-word">
@@ -129,7 +129,7 @@ const NewsCardContent = ({
             <span className="text-xs font-medium tabular-nums">{commentsCount}</span>
           </div>
 
-          {/* Reading time (W59-10) */}
+          {/* Reading time */}
           {readingTime != null && (
             <div className="flex shrink-0 items-center gap-1 text-(--text-secondary)">
               <ClockIcon size={14} />

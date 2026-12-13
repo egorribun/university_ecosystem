@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { ScheduleCardSkeleton } from "./ScheduleCardSkeleton"
 
-// Wave 198 SW3 — ScheduleCardSkeleton Storybook fixture (shimmer; `items?`).
+// ScheduleCardSkeleton Storybook fixture (shimmer; `items?`).
 //
 // Loading placeholder for ScheduleCard (header + N lesson rows). `items` controls
 // the row count. Pure visual — Skeleton primitives + flat surface tokens;

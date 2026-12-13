@@ -39,7 +39,7 @@ outdated event or workflow SHA before updating the issue or sending Slack.
 Use the failed run and its logs in Actions; retrying the same obsolete source
 does not make it eligible to send an alert.
 
-## MIG-PASS-01 CI image preflight
+## Password migration CI image preflight
 
 The existing required `DB Migration Gate (Postgres)` context also verifies the
 password preflight after its migration round-trip. CI builds `backend.Dockerfile`
@@ -58,7 +58,7 @@ CLI's prefix predicate and is never passed to authentication code.
 This catalog entry proves the CI image and CLI wiring plus fail-closed behavior
 against disposable PostgreSQL. It does not use protected credentials or a
 deployed database and therefore does not satisfy the separate secret-backed
-deployment evidence still required by MIG-PASS-01.
+deployment evidence still required for the password migration.
 
 ## Metadata contract
 
@@ -275,7 +275,7 @@ adding a fan-out job.
 
 ### Full-backend mutation Helm dependency reuse
 
-After ADR-047 Q1, PR/main CI no longer runs full mutmut. The nightly
+Under ADR-047 Q1, PR/main CI does not run full mutmut. The nightly
 `nightly-full-gate.yml` and manually dispatched `manual-mutation-evidence.yml`
 full-backend callers both use `reusable-helm-dependencies.yml` to resolve the
 locked Redis and NATS Helm archives once. The producer publishes regular files

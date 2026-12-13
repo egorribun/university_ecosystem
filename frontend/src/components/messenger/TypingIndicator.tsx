@@ -10,8 +10,8 @@ interface TypingIndicatorProps {
    * "N people are typing...".
    *
    * Source: `useMessenger().getTypingUsersForChat(chatId)` exposes this
-   * via the existing WebSocket presence channel (W134+ MessengerContext);
-   * no backend changes needed for W181 SW4.
+   * via the existing WebSocket presence channel (MessengerContext);
+   * no backend changes needed.
    */
   users: { userId: string; userName: string }[]
 
@@ -26,7 +26,7 @@ interface TypingIndicatorProps {
 }
 
 /**
- * TypingIndicator — Wave 181 SW4. Renders a small bubble-styled chip
+ * TypingIndicator. Renders a small bubble-styled chip
  * showing who is currently typing in the open chat.
  *
  * a11y: `role="status"` + `aria-live="polite"` so screen readers announce
@@ -48,7 +48,7 @@ export function TypingIndicator({ users, prefersReducedMotion = false }: TypingI
   if (users.length === 0) return null
 
   // Compose label: single → name; multiple → count.
-  // i18n keys live in en/ru messenger.json (added W181 SW4). translationParity
+  // i18n keys live in en/ru messenger.json (added). translationParity
   // test guards key existence; no defaultValue: fallback needed (avoids the
   // anti-pattern that masks missing-key bugs from the parity walker).
   const firstUser = users[0]
@@ -60,9 +60,9 @@ export function TypingIndicator({ users, prefersReducedMotion = false }: TypingI
   return (
     <div className="px-4 py-1 shrink-0" aria-live="polite" role="status">
       <div className="inline-flex items-center gap-2 max-w-fit">
-        {/* Wave 202 SW4 — `aria-hidden` (was `aria-label={label}`): the visual
+        {/* `aria-hidden` (was `aria-label={label}`): the visual
             chip (animated dots / "Typing" short text) is decorative; the sr-only
-            span below is the SINGLE SR source. Pre-W202 both carried the label
+            span below is the SINGLE SR source. Previously both carried the label
             inside the role=status live region → doubled SR announcement. */}
         <div
           className="inline-flex items-center gap-1 rounded-2xl rounded-bl-sm border border-border-subtle bg-surface px-3 py-2"

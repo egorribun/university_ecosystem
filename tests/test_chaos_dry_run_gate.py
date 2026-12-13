@@ -1,4 +1,4 @@
-"""AUD-346 behavioural contract for the nightly chaos dry-run gate.
+"""Behavioural contract for the nightly chaos dry-run gate.
 
 A dry-run must never pass the recovery assertion. It applies no fault, sends no
 target traffic, reports recovery as NOT EVALUATED, and still fails on bad

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { ActivityHeatmap } from "./ActivityHeatmap"
 
-// Wave 194 SW1 — ActivityHeatmap Storybook fixture.
+// ActivityHeatmap Storybook fixture.
 //
 // CSS Grid 7×N calendar with 5-level emerald intensity via `--activity-heat-*`
 // tokens. Props: `data: Map<string,number>` (YYYY-MM-DD → count), `period`
@@ -13,8 +13,8 @@ import { ActivityHeatmap } from "./ActivityHeatmap"
 // Determinism note: the component builds its date grid from `new Date()`, so
 // data MUST be TODAY-relative to populate cells. The grid + month labels
 // therefore shift by calendar day; counts are deterministic per relative-day
-// offset (W184 SW2 jitter formula, no Math.random). Chromatic is collect-only
-// (W112 SW1), so the daily grid drift auto-accepts as a new baseline rather
+// offset (jitter formula, no Math.random). Chromatic is collect-only,
+// so the daily grid drift auto-accepts as a new baseline rather
 // than a CI diff. Uses `render` (not `args`) to pass the Map directly + avoid
 // Storybook arg-processing of a Map.
 //

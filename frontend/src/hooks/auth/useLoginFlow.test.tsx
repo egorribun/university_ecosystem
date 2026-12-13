@@ -179,7 +179,7 @@ describe("useMfaFlow post-login redirect", () => {
   )
 
   it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "preserves query and hash in search.redirect via href after %s verification (FE-CORE-001)",
+    "preserves query and hash in search.redirect via href after %s verification",
     async (method) => {
       mocks.pendingMfa = mfaLogin()
       mocks.routerSearch = { redirect: "/settings?tab=security#mfa" }
@@ -199,7 +199,7 @@ describe("useMfaFlow post-login redirect", () => {
   )
 
   it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "does not navigate when %s submitMfaChallenge returns false (aborted) (FE-CORE-003)",
+    "does not navigate when %s submitMfaChallenge returns false (aborted)",
     async (method) => {
       mocks.pendingMfa = mfaLogin()
       mocks.routerSearch = { redirect: "/events" }
@@ -255,7 +255,7 @@ describe("useLoginForm.onSubmit", () => {
     expect(mocks.navigate).toHaveBeenCalledWith({ href: "/events?tab=archive#list", replace: true })
   })
 
-  it("does not navigate or persist email when login aborts with null and no authenticated user (FE-CORE-003)", async () => {
+  it("does not navigate or persist email when login aborts with null and no authenticated user", async () => {
     mocks.login.mockResolvedValueOnce(null)
     mocks.routerSearch = { redirect: "/events" }
     const { result } = renderHook(() => useLoginForm())
@@ -648,6 +648,28 @@ describe("useMfaFlow.handleRecoveryVerify", () => {
     expect(result.current.mfaBusy).toBe(false)
   })
 
+  it("submits the recovery code with the rotated email challenge after a resend", async () => {
+    mocks.pendingMfa = pendingLoginWithMethods([
+      {
+        method: "email_otp",
+        challenge_token: "ct-email",
+        challenge_expires_at: "2026-08-25T16:00:00Z",
+        delivery_hint: "u***@example.com",
+        resend_available_at: "2020-01-01T00:00:00Z",
+      } as PendingMfaState["methods"][number],
+    ])
+    const { result } = renderHook(() => useMfaFlow())
+
+    await act(() => result.current.handleResendEmailOtp())
+    await act(() => result.current.handleRecoveryVerify("RECOVERY-123"))
+
+    expect(mocks.submitMfaChallenge).toHaveBeenCalledWith({
+      method: "recovery_code",
+      code: "RECOVERY-123",
+      challengeToken: "ct-email-rotated",
+    })
+  })
+
   it("routes a locked recovery challenge to the general banner", async () => {
     mocks.pendingMfa = mfaLogin()
     mocks.submitMfaChallenge.mockRejectedValue(new ChallengeLockedError("Recovery locked"))
@@ -707,7 +729,7 @@ describe("useMfaFlow.handleRecoveryVerify", () => {
     expect(result.current.mfaErrorSource).toBe("general")
   })
 
-  it("prefers Axios detail for a recovery error", async () => {
+  it("shows the localized message instead of an English recovery detail", async () => {
     mocks.pendingMfa = mfaLogin()
     const err = new AxiosError("bad")
     err.response = {
@@ -724,7 +746,7 @@ describe("useMfaFlow.handleRecoveryVerify", () => {
       await result.current.handleRecoveryVerify("BAD")
     })
 
-    expect(result.current.mfaError).toBe("Recovery code rejected")
+    expect(result.current.mfaError).toBe("auth:mfa.errors.generic")
     expect(result.current.mfaErrorSource).toBe("general")
   })
 
@@ -849,7 +871,7 @@ describe("useMfaFlow.handleOtpVerify", () => {
     expect(result.current.mfaErrorSource).toBe("totp")
   })
 
-  it("prefers axios detail for a totp error", async () => {
+  it("shows the localized message instead of an English totp detail", async () => {
     mocks.pendingMfa = mfaLogin()
     const err = new AxiosError("bad")
     err.response = {
@@ -864,7 +886,7 @@ describe("useMfaFlow.handleOtpVerify", () => {
     await act(async () => {
       await result.current.handleOtpVerify("111111")
     })
-    expect(result.current.mfaError).toBe("Code expired")
+    expect(result.current.mfaError).toBe("auth:mfa.errors.generic")
     expect(result.current.mfaErrorSource).toBe("totp")
   })
 
@@ -987,7 +1009,7 @@ describe("useMfaFlow email OTP", () => {
     expect(result.current.mfaBusy).toBe(false)
   })
 
-  it("prefers the API detail for an email-code error", async () => {
+  it("shows the localized message instead of an English email-code detail", async () => {
     mocks.pendingMfa = mfaLogin()
     const error = new AxiosError("bad")
     error.response = {
@@ -1002,7 +1024,7 @@ describe("useMfaFlow email OTP", () => {
 
     await act(() => result.current.handleEmailOtpVerify("000000"))
 
-    expect(result.current.mfaError).toBe("Email code expired")
+    expect(result.current.mfaError).toBe("auth:mfa.errors.generic")
     expect(result.current.mfaErrorSource).toBe("email_otp")
   })
 
@@ -1029,7 +1051,7 @@ describe("useMfaFlow email OTP", () => {
     expect(result.current.mfaErrorSource).toBe("email_otp")
   })
 
-  it("prefers the API detail when resend is rejected", async () => {
+  it("reports a rate-limited resend with the localized limit message", async () => {
     mocks.pendingMfa = mfaLogin()
     const error = new AxiosError("bad")
     error.response = {
@@ -1044,8 +1066,31 @@ describe("useMfaFlow email OTP", () => {
 
     await act(() => result.current.handleResendEmailOtp())
 
-    expect(result.current.mfaError).toBe("Resend cooldown active")
+    expect(result.current.mfaError).toBe("auth:messages.rateLimited")
     expect(result.current.mfaErrorSource).toBe("general")
+  })
+
+  it.each([
+    ["a server failure", { status: 503 }],
+    ["a missing response", undefined],
+  ])("reports the service as unavailable after %s", async (_name, response) => {
+    mocks.pendingMfa = mfaLogin()
+    const error = new AxiosError("bad")
+    if (response) {
+      error.response = {
+        status: response.status,
+        headers: {},
+        data: { detail: "MFA service unavailable" },
+        statusText: "",
+        config: {} as never,
+      }
+    }
+    mocks.submitMfaChallenge.mockRejectedValueOnce(error)
+    const { result } = renderHook(() => useMfaFlow())
+
+    await act(() => result.current.handleEmailOtpVerify("000000"))
+
+    expect(result.current.mfaError).toBe("auth:messages.serviceUnavailable")
   })
 
   it("uses the translated fallback for a non-Error resend rejection", async () => {

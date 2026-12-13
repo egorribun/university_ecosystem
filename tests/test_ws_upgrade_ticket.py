@@ -1,4 +1,4 @@
-"""Tests for the WebSocket upgrade ticket system (RZ-W14-01, Wave 14).
+"""Tests for the WebSocket upgrade ticket system.
 
 Covers:
 - POST /ws/ticket endpoint: auth, ticket generation, Redis storage
@@ -366,7 +366,7 @@ class TestWsAuthenticatorTicketPath:
 
         assert user is mock_user
         assert session_jti == jti
-        assert subproto is None  # subprotocol always None after RZ-W14-01
+        assert subproto is None  # subprotocol always None after
 
     @pytest.mark.asyncio
     async def test_cookie_fallback_when_no_ticket(self):

@@ -27,7 +27,7 @@ function stubClients(clients: unknown) {
   vi.stubGlobal("clients", { matchAll: vi.fn().mockResolvedValue(clients) })
 }
 
-describe("AUD-375: service worker asks a controlled window for replay credentials", () => {
+describe(": service worker asks a controlled window for replay credentials", () => {
   beforeEach(() => {
     vi.useRealTimers()
   })

@@ -8,7 +8,10 @@ from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 
 import app.api.dlq as dlq_module
-from app.api.deps import get_current_admin_user_from_dishka
+from app.api.deps import (
+    get_current_admin_user_from_dishka,
+    get_current_user_from_dishka,
+)
 from app.api.dlq import DLQReplayRequest, get_dlq_status, trigger_dlq_replay
 from app.core.database import get_db
 from app.core.events import event_bus
@@ -133,9 +136,11 @@ async def test_trigger_dlq_replay_rejects_unknown_target():
 def _build_dlq_http_app(db):
     test_app = build_dishka_app(dlq_module.router)
     test_app.dependency_overrides[get_db] = lambda: db
-    test_app.dependency_overrides[get_current_admin_user_from_dishka] = (
-        lambda: SimpleNamespace(id="admin")
-    )
+    admin = SimpleNamespace(id="admin")
+    # The locale dependency authenticates through the same user dependency as
+    # the admin gate, so both resolve to the one test administrator.
+    test_app.dependency_overrides[get_current_user_from_dishka] = lambda: admin
+    test_app.dependency_overrides[get_current_admin_user_from_dishka] = lambda: admin
     return test_app
 
 

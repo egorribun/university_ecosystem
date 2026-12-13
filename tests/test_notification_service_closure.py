@@ -26,7 +26,7 @@ async def test_send_security_notification_converts_uuid_and_integer_ids():
 
 
 def test_dispatch_helpers_are_removed_from_the_notification_service():
-    """AUD-198: the dispatch helpers dropped work on NATS failure and had no callers."""
+    """The dispatch helpers dropped work on NATS failure and had no callers."""
     assert not hasattr(NotificationService, "dispatch_event_created")
     assert not hasattr(NotificationService, "dispatch_news_created")
     assert not hasattr(NotificationService, "dispatch_comment_created")

@@ -12,14 +12,14 @@ import type { AuditLogList } from "@/types/Admin"
 
 /**
  * @fileoverview SSR-safe queryOptions factory for the /admin/audit page
- * (Wave 163 SW3). Closes W150 §Honesty #3 deferral for the audit page.
+ *. deferral for the audit page.
  *
- * Pre-W163: AdminAudit.tsx consumed `GET /admin/audit` via raw `api.get`
+ * Before: AdminAudit.tsx consumed `GET /admin/audit` via raw `api.get`
  * inside `useCallback fetchLogs` + `useState/useEffect`, with manual
  * loading state, manual pagination (page + rowsPerPage), manual filter
  * state (resource_type + action).
  *
- * Post-W163: page consumes `useAdminAuditLogsQuery(filters, pagination)`.
+ * After: page consumes `useAdminAuditLogsQuery(filters, pagination)`.
  * Filters + pagination are part of the cache key, so different filter or
  * pagination combinations populate distinct cache slots — pagination
  * round-trips don't refetch already-cached pages.
@@ -46,15 +46,15 @@ export const adminAuditLogsQueryKey = (
 
 export type AdminAuditLogsQueryKey = ReturnType<typeof adminAuditLogsQueryKey>
 
-/** W112 SW2 activity.ts pattern — staleTime + gcTime only; retry behaviour
- * delegated to QueryClient (matches pre-W163 inline useQuery defaults). */
+/** Activity.ts pattern — staleTime + gcTime only; retry behaviour
+ * delegated to QueryClient (matches previous inline useQuery defaults). */
 const QUERY_STALE_TIME_MS = 30_000
 const QUERY_GC_TIME_MS = 5 * 60_000
 
 /**
  * Pure factory for the `GET /admin/audit` query with filters + pagination.
  * Pagination is converted from `{page, rowsPerPage}` to `{limit, offset}`
- * (matches pre-W163 fetchLogs behaviour exactly).
+ * (matches previous fetchLogs behaviour exactly).
  */
 export const adminAuditLogsQueryOptions = (
   filters: AdminAuditFilters,

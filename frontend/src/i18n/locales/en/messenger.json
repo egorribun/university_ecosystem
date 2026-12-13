@@ -66,8 +66,7 @@
   },
   "connectionStatus": {
     "reconnecting": "Reconnecting…",
-    "lost": "Connection lost",
-    "lostHint": "Messages may not be delivered until the connection is restored."
+    "lost": "Connection lost"
   },
   "loading": {
     "contacts": "Loading conversations…",
@@ -93,7 +92,8 @@
     "failedToLoadUsersHint": "Check your connection and try again.",
     "retry": "Try again",
     "minMembers": "Select at least 2 people",
-    "sendFailed": "Couldn't send the message. Try again."
+    "sendFailed": "Couldn't send the message. Try again.",
+    "actionFailed": "Couldn't do that. Try again."
   },
   "reactions": {
     "add": "Add reaction",
@@ -159,5 +159,6 @@
     "messageRead": "Read by recipient",
     "connectionStatus": "Connection status",
     "jumpToLatest": "Jump to latest message"
-  }
+  },
+  "attachmentNotAllowed": "Can't attach. Allowed: images, MP4/MOV, PDF and text, {{count}} files of {{limit}} MB."
 }

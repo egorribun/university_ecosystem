@@ -69,7 +69,7 @@ export type ActiveSessionOut = {
 /**
  * AddParticipant
  *
- * Wave 209 G1 — add one member to a group.
+ * Add one member to a group.
  */
 export type AddParticipant = {
   /**
@@ -1125,7 +1125,7 @@ export type GradeUpdate = {
 /**
  * GroupChatCreate
  *
- * Wave 209 G1 — create a named group chat.
+ * Create a named group chat.
  *
  * participant_ids are the *other* members (the creator is added automatically).
  * min_length=1 is necessary-not-sufficient: the service enforces the real
@@ -2148,7 +2148,7 @@ export type PushTopicsResponse = {
 /**
  * ReactionAggregate
  *
- * Wave 206 — per-emoji reaction tally on a message.
+ * Per-emoji reaction tally on a message.
  *
  * `reacted_by_me` is computed server-side for the requesting user on the REST
  * path (the aggregation in ChatQueryService knows current_user). On the WS
@@ -2173,7 +2173,7 @@ export type ReactionAggregate = {
 /**
  * ReactorOut
  *
- * Wave 207 — one user in the reactor-list ("who reacted") popover.
+ * One user in the reactor-list ("who reacted") popover.
  *
  * Built by ChatQueryService.get_reactors from the User rows the repository joins
  * via message_reactions. ``user_id`` is remapped explicitly in the service (the
@@ -2198,7 +2198,7 @@ export type ReactorOut = {
 /**
  * ReadReceiptInfo
  *
- * Wave 210 G2 — one member's read high-water-mark for a group chat.
+ * One member's read high-water-mark for a group chat.
  *
  * Service-computed (NOT a ChatDTO field) from ChatRepository.get_read_receipts.
  * The FE folds these + live `read` frames into a per-member "seen by N" map.
@@ -2272,7 +2272,7 @@ export type ReleaseAnnouncementResponse = {
 /**
  * RenameChat
  *
- * Wave 209 G1 — rename a group's display title.
+ * Rename a group's display title.
  */
 export type RenameChat = {
   /**
@@ -3558,11 +3558,44 @@ export type ListAuditLogsAdminAuditGetData = {
     /**
      * Resource Type
      */
-    resource_type?: string | null
+    resource_type?:
+      "chat" | "event" | "file" | "news" | "notification" | "profile" | "semester" | "session"
     /**
      * Action
      */
-    action?: string | null
+    action?:
+      | "access.denied"
+      | "access.rate_limit"
+      | "admin.role.change"
+      | "admin.user.create"
+      | "admin.user.delete"
+      | "admin.user.modify"
+      | "auth.login.failure"
+      | "auth.login.success"
+      | "auth.logout"
+      | "auth.logout.revoked"
+      | "auth.register"
+      | "auth.token.refresh"
+      | "data.delete"
+      | "data.export"
+      | "data.modify"
+      | "data.view"
+      | "delete"
+      | "export"
+      | "mfa.disable"
+      | "mfa.enroll.complete"
+      | "mfa.enroll.start"
+      | "mfa.recovery_code.used"
+      | "mfa.verify.failure"
+      | "mfa.verify.success"
+      | "password.change"
+      | "password.reset.complete"
+      | "password.reset.request"
+      | "read"
+      | "users.avatar.upload"
+      | "users.delete"
+      | "users.email.change"
+      | "users.profile.update"
   }
   url: "/admin/audit"
 }
@@ -3698,11 +3731,44 @@ export type ListAuditLogsApiV1AdminAuditGetData = {
     /**
      * Resource Type
      */
-    resource_type?: string | null
+    resource_type?:
+      "chat" | "event" | "file" | "news" | "notification" | "profile" | "semester" | "session"
     /**
      * Action
      */
-    action?: string | null
+    action?:
+      | "access.denied"
+      | "access.rate_limit"
+      | "admin.role.change"
+      | "admin.user.create"
+      | "admin.user.delete"
+      | "admin.user.modify"
+      | "auth.login.failure"
+      | "auth.login.success"
+      | "auth.logout"
+      | "auth.logout.revoked"
+      | "auth.register"
+      | "auth.token.refresh"
+      | "data.delete"
+      | "data.export"
+      | "data.modify"
+      | "data.view"
+      | "delete"
+      | "export"
+      | "mfa.disable"
+      | "mfa.enroll.complete"
+      | "mfa.enroll.start"
+      | "mfa.recovery_code.used"
+      | "mfa.verify.failure"
+      | "mfa.verify.success"
+      | "password.change"
+      | "password.reset.complete"
+      | "password.reset.request"
+      | "read"
+      | "users.avatar.upload"
+      | "users.delete"
+      | "users.email.change"
+      | "users.profile.update"
   }
   url: "/api/v1/admin/audit"
 }
@@ -6073,6 +6139,10 @@ export type NewsListApiV1NewsGetData = {
 }
 
 export type NewsListApiV1NewsGetErrors = {
+  /**
+   * Invalid pagination cursor
+   */
+  400: unknown
   /**
    * Validation Error
    */

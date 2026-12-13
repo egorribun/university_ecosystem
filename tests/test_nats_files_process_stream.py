@@ -3,8 +3,8 @@
 NatsTaskBroker.connect() provisions the TASK_QUEUE, FILES_PROCESS, application
 event, outbox, and cache-invalidation streams consumed by workers and services.
 
-Pre-W140: only TASK_QUEUE was created; file-processor crashed at startup
-with `nats: no stream matches subject` (W139 §Honesty #6).
+: only TASK_QUEUE was created; file-processor crashed at startup
+with `nats: no stream matches subject`.
 
 This test mocks the JetStream + NATS client surfaces and asserts that
 connect() provisions the required file-backed streams with the expected

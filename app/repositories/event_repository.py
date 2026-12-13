@@ -135,7 +135,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         after_id: uuid.UUID | None = None,
     ) -> list[EventDTO]:
         """Search events by title (case-insensitive) using keyset pagination."""
-        # CRIT-01 (audit 2026-03-11): Escape LIKE wildcards before embedding.
+        # Escape LIKE wildcards before embedding.
         safe_query = self._escape_like(query.strip().lower())
         pattern = f"%{safe_query}%"
 
@@ -198,7 +198,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             )
 
         if location:
-            # CRIT-01 (audit 2026-03-11): Escape ILIKE wildcards before embedding.
+            # Escape ILIKE wildcards before embedding.
             safe_loc = self._escape_like(location)
             conditions.append(
                 or_(
@@ -273,7 +273,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
 
         if cursor:
             last_starts_at, raw_id = cursor[:2]
-            last_id = self._cast_id(raw_id)
+            last_id = self._cast_cursor_id(raw_id)
             if order == "starts_at_desc":
                 after_time = or_(
                     Event.starts_at < last_starts_at,
@@ -300,7 +300,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             else:
                 conditions.append(after_time)
 
-        # PERF-W10-02: Replaced the global aggregating CTE with a correlated
+        # Replaced the global aggregating CTE with a correlated
         # scalar subquery.  The CTE scanned the entire event_attendance table
         # in a single HashAggregate before the main query's LIMIT could apply —
         # O(total_attendance_rows) memory on the DB server.  With a composite
@@ -513,10 +513,10 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> list[tuple[Event, models.EventAttendance, int]]:
         """Fetch one bounded page after applying owner and display filters.
 
-        The owner attendance predicate and all user-visible predicates run in
-        SQL before LIMIT. The unique ``(user_id, event_id)`` constraint keeps
-        the join one-row-per-event, and no attendance/files collection is
-        eagerly loaded. Popularity uses the same correlated count strategy as
+        The owner attendance predicate and all user-visible predicates (a hidden
+        event is excluded, like in search) run in SQL before LIMIT. The unique
+        ``(user_id, event_id)`` constraint keeps the join one-row-per-event, and
+        no attendance/files collection is eagerly loaded. Popularity uses the same correlated count strategy as
         ``search_events`` so the page order does not aggregate the whole table.
         """
         if (
@@ -558,7 +558,12 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                 models.EventAttendance,
                 models.EventAttendance.event_id == Event.id,
             )
-            .where(models.EventAttendance.user_id == user_id)
+            .where(
+                models.EventAttendance.user_id == user_id,
+                # A hidden event is missing for detail and ticket, so its card
+                # must not be listed either.
+                Event.is_active.is_(True),
+            )
         )
         if category is not None:
             ordered_patterns = list(self._EVENT_CATEGORY_PATTERNS.items())

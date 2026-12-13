@@ -63,7 +63,7 @@ const authValue: AuthContextValue = {
   authOperation: false,
 }
 
-// Wave 115 SW2 closed SW1-remainder: Wave 76 replaced the "Load more" button
+// Replaced the "Load more" button
 // with IntersectionObserver-driven infinite scroll. The original assertion
 // (`findByRole("button", { name: /load more/i })`) therefore always failed.
 // Rewriting the test to verify the initial page renders correctly via the

@@ -1,4 +1,4 @@
-"""AUD-313: the owned-stand seed gate verifies an owner-issued record, not env alone."""
+"""The owned-stand seed gate verifies an owner-issued record, not env alone."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def test_matching_owner_record_accepts_the_owned_stand(
     _write_record(stand_environment, _record())
 
     assert seed_target.require_owned_live_stand_target() == PROJECT
-    # The hosted AUD-313 evidence line the focused live workflow counts.
+    # The hosted evidence line the focused live workflow counts.
     assert capsys.readouterr().out == (
         f"AUD-313 seed target verified for {PROJECT}: "
         "owner record is one exact read-only mount\n"

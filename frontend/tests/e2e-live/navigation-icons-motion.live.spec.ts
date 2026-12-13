@@ -7,7 +7,7 @@ import {
   type LiveLocale,
 } from "./live-preferences"
 
-// R85 (§6 «Анимации и ресурсы: качественные, легковесные SVG-иконки и плавные
+// («Анимации и ресурсы: качественные, легковесные SVG-иконки и плавные
 // микровзаимодействия»), at 390 and 1440, RU and EN, light and dark. The traceability row
 // had no automated check; these bounds turn the review into browser measurements:
 //

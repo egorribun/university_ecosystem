@@ -215,7 +215,7 @@ async def test_cleanup_completed_jobs(dlq, mock_session):
 async def test_add_failed_job_reopens_finished_row_for_new_failure(
     dlq, mock_session, terminal_status
 ):
-    """AUD-040: a new failure of an already finished job is recorded, not dropped."""
+    """A new failure of an already finished job is recorded, not dropped."""
     earlier = MagicMock()
     earlier.status = terminal_status
     earlier.retry_count = 3

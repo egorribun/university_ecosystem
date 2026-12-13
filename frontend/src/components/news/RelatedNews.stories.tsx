@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { NewsItem } from "@/api/news"
 import { RelatedNews } from "./RelatedNews"
 
-// Wave 197 SW1 — RelatedNews Storybook fixture (CONTEXT-tier, cheap/ambient).
+// RelatedNews Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // 3-column grid of related articles. Takes an `items: NewsItem[]` prop directly
 // (no internal useQuery — the upstream page hook reads the cache; the component is

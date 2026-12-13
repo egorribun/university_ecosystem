@@ -174,7 +174,7 @@ func TestInternalAPIAuthClient_CanJoinRoom(t *testing.T) {
 	})
 }
 
-// AUD-182: a backend or breaker failure denies the request but is not a cacheable
+// a backend or breaker failure denies the request but is not a cacheable
 // decision, so the next call must reach a recovered backend instead of a stale denial.
 func TestInternalAPIAuthClient_CanJoinRoom_DoesNotCacheBackendFailures(t *testing.T) {
 	userID := "550e8400-e29b-41d4-a716-446655440000"

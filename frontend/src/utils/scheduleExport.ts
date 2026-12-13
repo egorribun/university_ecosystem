@@ -1,10 +1,10 @@
 /**
  * scheduleExport.ts — Multi-format export utilities for schedule.
- * Wave 66 (Idea #9). Supports PDF, PNG, Google Calendar.
+ * (Idea #9). Supports PDF, PNG, Google Calendar.
  *
- * FIX-67-EXPORT: Replaced html2canvas with html-to-image.
+ * EXPORT: Replaced html2canvas with html-to-image.
  * html2canvas can't parse CSS Color Level 4 `color()` function
- * (used by Tailwind v4). html-to-image uses SVG foreignObject —
+ * (used by Tailwind v4). html-to-image uses SVG foreignObject
  * the browser renders CSS natively, no parser issues.
  */
 import { logError } from "@/app/logger"
@@ -18,7 +18,7 @@ export interface ExportResult {
 
 const IMAGE_LOAD_TIMEOUT_MS = 10_000
 
-/** Load an image from dataUrl with a timeout to prevent hangs (FIX-68-01). */
+/** Load an image from dataUrl with a timeout to prevent hangs. */
 function loadImageWithTimeout(
   src: string,
   timeoutMs = IMAGE_LOAD_TIMEOUT_MS
@@ -79,7 +79,7 @@ export async function exportScheduleAsPdf(
 
     const dataUrl = await toPng(gridElement, { pixelRatio: 2, skipFonts: true })
 
-    // Load image with timeout to prevent hangs (FIX-68-01)
+    // Load image with timeout to prevent hangs
     const img = await loadImageWithTimeout(dataUrl)
 
     // A4 landscape for wide schedule grids

@@ -3,7 +3,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { EventAdminActions } from "./EventAdminActions"
 
-// Wave 199 SW1 — EventAdminActions Storybook fixture (CONTEXT-tier, no infra).
+// EventAdminActions Storybook fixture (CONTEXT-tier, no infra).
 //
 // The admin "⋮" menu overlaid on an event card, whose wrapper places it at
 // top-3 right-3 (the button itself is not positioned). No

@@ -163,7 +163,7 @@ class TestRedisClusterCache:
 
     @pytest.mark.asyncio
     async def test_invalidate_exact_keys(self, cluster_cache):
-        """BE-CORE-010: Invalidate deletes exact keys per-key to avoid CROSSSLOT."""
+        """Invalidate deletes exact keys per-key to avoid CROSSSLOT."""
         fake_client = AsyncMock()
         fake_client.delete = AsyncMock()
         cluster_cache._client = fake_client
@@ -176,7 +176,7 @@ class TestRedisClusterCache:
 
     @pytest.mark.asyncio
     async def test_invalidate_patterns_via_scan_iter_per_key(self, cluster_cache):
-        """BE-CORE-010: Cluster pattern invalidation uses scan_iter and deletes per-key."""
+        """Cluster pattern invalidation uses scan_iter and deletes per-key."""
 
         async def _fake_scan_iter(*, match: str, count: int):
             assert match == "key:*"
@@ -198,7 +198,7 @@ class TestRedisClusterCache:
 
     @pytest.mark.asyncio
     async def test_get_miss_records_redis_command_success(self, cluster_cache):
-        """PERF-011: Cluster cache miss must not count as a Redis command error."""
+        """Cluster cache miss must not count as a Redis command error."""
         fake_client = AsyncMock()
         fake_client.get = AsyncMock(return_value=None)
         cluster_cache._client = fake_client
@@ -426,7 +426,7 @@ class TestTieredCacheEdgeCases:
 
     @pytest.mark.asyncio
     async def test_tiered_set_clamps_l1_ttl_and_normalizes_once(self):
-        """PERF-011: TieredCache.set clamps L1 TTL and avoids double normalization."""
+        """TieredCache.set clamps L1 TTL and avoids double normalization."""
         from app.deps import cache as cache_mod
 
         l1 = MemoryCache(default_ttl=60)
@@ -459,7 +459,7 @@ class TestTieredCacheEdgeCases:
 
     @pytest.mark.asyncio
     async def test_cached_decorator_l1_ttl_zero_skips_l1(self):
-        """PERF-011: @cached(..., _l1_ttl=0) writes to L2 only and skips L1."""
+        """@cached(..., _l1_ttl=0) writes to L2 only and skips L1."""
         l1 = MemoryCache(default_ttl=60)
         l2 = MemoryCache(default_ttl=300)
         tiered = TieredCache(l1, l2)
@@ -610,7 +610,7 @@ class TestRedisCacheErrors:
 
     @pytest.mark.asyncio
     async def test_get_miss_records_redis_command_success(self):
-        """PERF-011: RedisCache miss must not increment redis_command_errors_total."""
+        """RedisCache miss must not increment redis_command_errors_total."""
         fake = AsyncMock()
         fake.get = AsyncMock(return_value=None)
         cache = RedisCache(url="redis://localhost:6379/0", default_ttl=60)

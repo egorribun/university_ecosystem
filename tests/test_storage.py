@@ -95,7 +95,7 @@ def mock_s3_client():
 def s3_storage(mock_s3_client):
     """S3Storage injected with an async mock client.
 
-    PERF-7 (audit 2026-03-05): S3Storage._build_aioboto3_client() returns an
+    S3Storage._build_aioboto3_client returns an
     async context manager when self._injected_client is set, so we pass it here.
     """
     return S3Storage(
@@ -357,7 +357,7 @@ def test_get_storage_backend_static(tmp_path):
 def test_get_storage_backend_s3():
     """Test factory returns S3Storage when configured.
 
-    PERF-7 note: aioboto3 Session is lazy — no network call at construction
+    Aioboto3 Session is lazy — no network call at construction
     time, so no patch needed. The session is only used inside async with.
     """
     mock_settings = MagicMock()

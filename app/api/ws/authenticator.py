@@ -29,7 +29,7 @@ def _get_allowed_ws_origins() -> frozenset[str]:
     )
 
 
-# LOW-W19: _ALLOWED_WS_ORIGINS is intentionally computed once at import time.
+# _ALLOWED_WS_ORIGINS is intentionally computed once at import time.
 # settings.frontend_origins_list is read from the environment before the first request
 # and never changes at runtime, so eager evaluation is safe and avoids the
 # per-request overhead of re-reading the setting.  If dynamic reconfiguration
@@ -59,7 +59,7 @@ class WsAuthenticator:
         user = None
         session_jti = None
 
-        # RZ-W14-01 (audit 2026-03-23 Wave 14): Sec-WebSocket-Protocol JWT path
+        # Sec-WebSocket-Protocol JWT path
         # permanently removed.  JWTs in protocol headers are written verbatim to
         # proxy access logs (nginx/Caddy), stored in Grafana Loki / ELK, and
         # visible in browser devtools — a silent credential leak.

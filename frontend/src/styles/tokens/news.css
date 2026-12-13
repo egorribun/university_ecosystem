@@ -9,9 +9,9 @@
     --fs-news-subtitle: clamp(0.9375rem, 1vw, 1.125rem);
     --fs-news-card-title: clamp(1.05rem, 1.8vw, 1.25rem);
 
-    /* Category badge colors moved to semantics.css :root (Wave 121 SW4) */
+    /* Category badge colors moved to semantics.css :root */
 
-    /* ── Editorial typography (Wave 57) ────────────────── */
+    /* ── Editorial typography ────────────────── */
     --fs-news-dropcap: 3.5em;
     --news-body-max-width: 65ch;
     --news-paragraph-spacing: 1.75em;
@@ -19,11 +19,11 @@
     --news-pullquote-fs: clamp(1.125rem, 1.6vw, 1.375rem);
   }
 
-  /* Category badge colors (dark) live in semantics.css .dark (Wave 121 SW4).
+  /* Category badge colors (dark) live in semantics.css .dark.
      Code blocks and tables use the shared surface tokens in both themes. */
 
   /* ═══════════════════════════════════════════════════════
-     EDITORIAL TYPOGRAPHY (Wave 57)
+     EDITORIAL TYPOGRAPHY
      ═══════════════════════════════════════════════════════ */
 
   /* Article body — optimal reading width + premium typography */
@@ -55,7 +55,7 @@
   }
 
   /* ═══════════════════════════════════════════════════════
-     MARKDOWN EDITORIAL TYPOGRAPHY (Wave 58)
+     MARKDOWN EDITORIAL TYPOGRAPHY
      Styles for marked-rendered HTML within .news-article-body
      ═══════════════════════════════════════════════════════ */
 
@@ -214,7 +214,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   READING PROGRESS INDICATOR (Wave 58)
+   READING PROGRESS INDICATOR
    CSS scroll-driven animation — zero JS, GPU-composited.
    ═══════════════════════════════════════════════════════ */
 
@@ -244,7 +244,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   VIEW TRANSITIONS — NEWS CARDS (Wave 57 + 58)
+   VIEW TRANSITIONS — NEWS CARDS
    ═══════════════════════════════════════════════════════ */
 
 /* Morph news card hero → detail page hero.
@@ -278,7 +278,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   CONTAINER QUERIES — NEWS CARDS (Wave 58)
+   CONTAINER QUERIES — NEWS CARDS
    ═══════════════════════════════════════════════════════ */
 
 .news-card-container {
@@ -315,7 +315,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   HEART CELEBRATE — like pulse (Wave 59, W59-07)
+   HEART CELEBRATE — like pulse
    ═══════════════════════════════════════════════════════ */
 
 @keyframes news-heart-celebrate {
@@ -338,7 +338,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   FIREFOX SCROLL-DRIVEN FALLBACK (Wave 59, W59-19)
+   FIREFOX SCROLL-DRIVEN FALLBACK
    ═══════════════════════════════════════════════════════ */
 
 @supports not (animation-timeline: scroll()) {
@@ -349,7 +349,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   PRINT STYLESHEET (Wave 58)
+   PRINT STYLESHEET
    ═══════════════════════════════════════════════════════ */
 
 /* Page geometry — standalone at-rule (not nested in @media print) */
@@ -360,10 +360,10 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   PRINT (W189 SW1 — FIX-72-04 doubled-class specificity
+   PRINT (doubled-class specificity
    per CLAUDE.md convention; mirrors admin.css:366-396 +
    dashboard.css:143-154).
-   Pre-W189 the rules used !important × 9. Replaced with
+   Previously the rules used !important × 9. Replaced with
    `.news-theme.news-theme` (specificity 0-2-0) which wins
    the cascade against single-class non-print rules
    without resorting to !important.
@@ -419,7 +419,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   REDUCED MOTION (Wave 57 + 58)
+   REDUCED MOTION
    ═══════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {

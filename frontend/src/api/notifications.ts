@@ -311,7 +311,7 @@ const adminTopicsSchema = v.object({
 })
 
 export async function fetchAdminUserTopics(userId: string): Promise<AdminUserTopicsResponse> {
-  // RZ-14-03: user_id is a UUID string — backend path param is now uuid.UUID, not int.
+  // User_id is a UUID string — backend path param is now uuid.UUID, not int.
   const { data } = await adminGetUserTopicsApiV1PushAdminTopicsUserIdGet({
     path: { user_id: userId },
     throwOnError: true,
@@ -323,7 +323,7 @@ export async function updateAdminUserTopics(
   userId: string,
   topics: string[]
 ): Promise<AdminUserTopicsResponse> {
-  // RZ-14-03: user_id is a UUID string — backend path param is now uuid.UUID, not int.
+  // User_id is a UUID string — backend path param is now uuid.UUID, not int.
   const { data } = await adminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut({
     path: { user_id: userId },
     body: { topics },

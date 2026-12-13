@@ -1,4 +1,4 @@
-"""MOD-22-03 (Wave 22): GraphQL adversarial query test suite.
+"""GraphQL adversarial query test suite.
 
 Tests cover:
   - Deep nesting that triggers QueryDepthLimiter
@@ -23,7 +23,7 @@ from app.graphql.extensions import (
 )
 
 # ---------------------------------------------------------------------------
-# Cost visitor unit tests (MOD-22-03)
+# Cost visitor unit tests
 # ---------------------------------------------------------------------------
 
 
@@ -57,7 +57,7 @@ class TestCostVisitor:
 
 
 # ---------------------------------------------------------------------------
-# Alias amplification (MOD-22-03)
+# Alias amplification
 # ---------------------------------------------------------------------------
 
 
@@ -80,7 +80,7 @@ class TestAliasAmplification:
 
 
 # ---------------------------------------------------------------------------
-# Fragment spread injection (MOD-22-03)
+# Fragment spread injection
 # ---------------------------------------------------------------------------
 
 
@@ -122,7 +122,7 @@ class TestFragmentSpreadInjection:
 
 
 # ---------------------------------------------------------------------------
-# Deep nesting detection (MOD-22-03)
+# Deep nesting detection
 # ---------------------------------------------------------------------------
 
 
@@ -144,7 +144,7 @@ class TestDeepNestingDetection:
 
 
 # ---------------------------------------------------------------------------
-# Persisted query bypass (MOD-22-03)
+# Persisted query bypass
 # ---------------------------------------------------------------------------
 
 
@@ -196,7 +196,7 @@ class TestPersistedQueryBypass:
 
 
 class TestAPQRequirementR1:
-    """Requirement R1 APQ test suite covering strict production & development modes."""
+    """APQ test suite covering strict production & development modes."""
 
     @pytest.mark.asyncio
     async def test_prod_missing_or_empty_manifest_raises(self) -> None:
@@ -319,12 +319,12 @@ class TestAPQRequirementR1:
 
 
 # ---------------------------------------------------------------------------
-# Requirements R2 & R3 Test Suites
+# DataLoader costing and token bucket test suites
 # ---------------------------------------------------------------------------
 
 
 class TestDataLoaderCosting:
-    """Requirement R2: DataLoader AST costing multiplier unit tests."""
+    """DataLoader AST costing multiplier unit tests."""
 
     def test_dataloader_fields_cost_5x(self) -> None:
         """Fields invoking DataLoaders (users, news, events, author, organizer) cost 5 each."""
@@ -346,7 +346,7 @@ class TestDataLoaderCosting:
 
 
 class TestTokenBucketRateLimiting:
-    """Requirement R3: Predictive Redis Token Bucket rate limiting tests."""
+    """Predictive Redis Token Bucket rate limiting tests."""
 
     @pytest.mark.asyncio
     async def test_token_bucket_key_authenticated_user(self) -> None:

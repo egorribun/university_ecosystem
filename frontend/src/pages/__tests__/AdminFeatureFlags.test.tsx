@@ -133,7 +133,7 @@ describe("AdminFeatureFlags page", () => {
     const table = screen.getByRole("table", { name: /Feature flags/i })
     expect(table).toBeInTheDocument()
 
-    // All <th> have scope="col" (W150 SW2 a11y batch)
+    // All <th> have scope="col" (a11y batch)
     const columnHeaders = within(table).getAllByRole("columnheader")
     expect(columnHeaders.length).toBe(4)
     for (const header of columnHeaders) {

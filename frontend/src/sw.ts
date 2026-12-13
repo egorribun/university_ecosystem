@@ -100,7 +100,7 @@ self.addEventListener("message", (event) => {
   if (!event.data || typeof event.data !== "object") return
   if (!event.source || !("url" in event.source)) return
 
-  // RED-03 (audit Wave 11): Use event.origin (browser-enforced per HTML §8.7.3)
+  // Use event.origin (browser-enforced per HTML)
   // instead of deriving origin from WindowClient.url.
   // WindowClient.url is a mutable JS property that a compromised page or extension
   // could potentially spoof; event.origin is set by the browser from the sender's

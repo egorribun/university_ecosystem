@@ -6,7 +6,7 @@ BEFORE the general `handle /ws/*` block:
 
 1. `handle /ws/ticket { reverse_proxy gateway:8080 }`.
    /ws/ticket is an HTTP POST endpoint on backend (issues OTT for
-   WS upgrade per RZ-W14-01 + app/api/ws/ticket.py), NOT a WS upgrade.
+   WS upgrade per RZ--01 + app/api/ws/ticket.py), NOT a WS upgrade.
    ws-hub Go service has no /ticket route. Without this exception,
    POST /ws/ticket → ws-hub:8081 → 404 → chat WS flow breaks.
 
@@ -56,7 +56,7 @@ def _line_of(content: str, pattern: str) -> int:
 
 
 def test_ws_ticket_handle_exists_and_routes_to_gateway() -> None:
-    """W173 SW1 Fix A: handle /ws/ticket → gateway:8080 must exist."""
+    """Fix A: handle /ws/ticket → gateway:8080 must exist."""
     content = _read_caddyfile()
     assert re.search(
         r"handle\s+/ws/ticket\s*\{[^}]*reverse_proxy\s+gateway:8080",
@@ -66,7 +66,7 @@ def test_ws_ticket_handle_exists_and_routes_to_gateway() -> None:
 
 
 def test_ws_chat_handle_exists_with_rewrite_to_ws_hub() -> None:
-    """W173 polish-v1 Fix A: handle /ws/chat* { rewrite * /ws; reverse_proxy ws-hub:8081 }."""
+    """A: handle /ws/chat* { rewrite * /ws; reverse_proxy ws-hub:8081 }."""
     content = _read_caddyfile()
     # Use DOTALL so . matches newlines inside the handle block
     assert re.search(
@@ -79,7 +79,7 @@ def test_ws_chat_handle_exists_with_rewrite_to_ws_hub() -> None:
 
 
 def test_well_known_handle_exists_and_routes_to_backend() -> None:
-    """W173 polish-v1 Fix C: handle /.well-known/* → backend:8000."""
+    """C: handle /.well-known/* → backend:8000."""
     content = _read_caddyfile()
     assert re.search(
         r"handle\s+/\.well-known/\*\s*\{[^}]*reverse_proxy\s+backend:8000",
@@ -118,7 +118,10 @@ def test_s3_proxy_allows_only_public_media_prefixes() -> None:
             r"/storage/uploads/tmp/event_images/\*\s*\}\s*\}\s*"
             r"route\s*\{\s*respond\s+@non_public_storage\s+404\s*"
             r"uri\s+strip_prefix\s+/storage\s*"
-            r"reverse_proxy\s+minio:9000\s*\}\s*\}",
+            # The upstream carries only the empty-by-default production TLS hook.
+            r"reverse_proxy\s+minio:9000\s*\{\s*"
+            r"transport\s+http\s*\{\s*\{\$STORAGE_UPSTREAM_TLS\}\s*\}\s*\}"
+            r"\s*\}\s*\}",
             content,
         ), f"Public S3 allowlist must precede proxy in {relative_path}"
 
@@ -283,7 +286,7 @@ def test_tls_edge_sets_the_shared_browser_security_headers() -> None:
 def test_edges_reject_trace_track_and_connect_before_any_route(
     relative_path: str,
 ) -> None:
-    """AUD-381: no route may echo TRACE requests or reach Node SSR with them.
+    """No route may echo TRACE requests or reach Node SSR with them.
 
     Fetch cannot represent CONNECT, TRACE or TRACK, so Node SSR answered 500,
     and a TRACE echo through the proxy chain discloses the proxies (ZAP 40025).
@@ -318,7 +321,7 @@ def test_edges_reject_trace_track_and_connect_before_any_route(
 def test_edges_do_not_fingerprint_the_proxy(
     relative_path: str, patterns: tuple[str, str]
 ) -> None:
-    """AUD-381: responses carry neither Server nor the Via header Caddy adds."""
+    """Responses carry neither Server nor the Via header Caddy adds."""
     content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
     for pattern in patterns:
         assert re.search(pattern, content, re.MULTILINE), (
@@ -327,7 +330,7 @@ def test_edges_do_not_fingerprint_the_proxy(
 
 
 def test_ws_ticket_precedes_general_ws_block() -> None:
-    """W173 SW1 critical invariant: /ws/ticket exception MUST appear BEFORE /ws/*.
+    """Critical invariant: /ws/ticket exception MUST appear BEFORE /ws/*.
 
     Caddy matches handle blocks in declaration order; if /ws/* came
     first, /ws/ticket would never match (routed to ws-hub → 404).
@@ -342,7 +345,7 @@ def test_ws_ticket_precedes_general_ws_block() -> None:
 
 
 def test_ws_chat_precedes_general_ws_block() -> None:
-    """W173 polish-v1 invariant: /ws/chat* must appear BEFORE /ws/*."""
+    """/ws/chat* must appear BEFORE /ws/*."""
     content = _read_caddyfile()
     chat_line = _line_of(content, r"handle\s+/ws/chat\*")
     general_ws_line = _line_of(content, r"handle\s+/ws/\*")
@@ -387,7 +390,7 @@ def _squashed_caddyfile(relative_path: str) -> str:
 
 
 def test_oauth_callback_uri_redacts_code_and_state_in_access_logs() -> None:
-    """AUD-449: OAuth callback code and state never persist as URI diagnostics."""
+    """OAuth callback code and state never persist as URI diagnostics."""
     from uuid import uuid4
 
     marker = f"oauth-redaction-{uuid4().hex}"
@@ -412,7 +415,7 @@ def test_oauth_callback_uri_redacts_code_and_state_in_access_logs() -> None:
 
 
 def test_legacy_reset_links_redirect_to_fragment_form_before_any_document() -> None:
-    """AUD-178: legacy-only fragments preserve edge privacy and client cleanup."""
+    """Legacy-only fragments preserve edge privacy and client cleanup."""
     for relative_path in EDGE_CADDYFILES:
         squashed = _squashed_caddyfile(relative_path)
         assert (
@@ -470,7 +473,7 @@ def test_rewrite_debug_uri_uses_the_same_bounded_redaction_as_request_uri() -> N
 
 
 def test_access_logs_drop_headers_that_can_carry_a_reset_token() -> None:
-    """AUD-178: Referer and Location are never persisted by either edge's logs.
+    """Referer and Location are never persisted by either edge's logs.
 
     The access log records request and response headers. A reset page reached with
     the token in its URL would otherwise copy that URL into Referer, and the edge
@@ -504,14 +507,14 @@ def test_static_bundle_access_rows_are_the_only_skipped_access_logs() -> None:
 
 
 def test_infrastructure_edge_keeps_certificate_management_for_internal_jwks() -> None:
-    """AUD-506: the :80 edge disables redirects only, so caddy:8443 gets its local cert."""
+    """The:80 edge disables redirects only, so caddy:8443 gets its local cert."""
     squashed = _squashed_caddyfile("infrastructure/Caddyfile")
     assert "auto_https disable_redirects" in squashed
     assert "auto_https off" not in squashed
 
 
 def test_temporal_jwks_listener_is_internal_tls_and_serves_only_jwks() -> None:
-    """AUD-506: Temporal fetches its JWKS over TLS from an internal-only listener."""
+    """Temporal fetches its JWKS over TLS from an internal-only listener."""
     for relative_path in EDGE_CADDYFILES:
         squashed = _squashed_caddyfile(relative_path)
         assert (
@@ -536,7 +539,7 @@ def test_ws_upgrade_rate_limit_matches_connection_header_case_insensitively() ->
 
 
 def test_edges_enable_zstd_and_gzip_response_compression() -> None:
-    """PERF-018: Both Caddy edge configs must enable zstd/gzip compression."""
+    """Both Caddy edge configs must enable zstd/gzip compression."""
     for relative_path in EDGE_CADDYFILES:
         content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
         assert re.search(r"^\s*encode\s+zstd\s+gzip\s*$", content, re.MULTILINE), (

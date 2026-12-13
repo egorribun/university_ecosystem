@@ -274,7 +274,10 @@ describe("useSessionManagement — single-session revoke", () => {
       await result.current.handleRevokeSession("session-1", { skipStepUp: true })
     })
 
-    expect(setSnackbar).toHaveBeenCalledWith({ text: "step-up", severity: "error" })
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: "settings:sessions.snackbar.failed",
+      severity: "error",
+    })
   })
 })
 
@@ -382,7 +385,10 @@ describe("useSessionManagement — revoke all and formatting", () => {
       await result.current.handleRevokeAllSessions({ skipStepUp: true })
     })
     expect(openStepUpFor).not.toHaveBeenCalled()
-    expect(setSnackbar).toHaveBeenLastCalledWith({ text: "step-up", severity: "error" })
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: "settings:sessions.snackbar.revokeAllFailed",
+      severity: "error",
+    })
   })
 
   it("reports revoke-all failures and formats missing/invalid timestamps safely", async () => {
@@ -636,8 +642,12 @@ it.each(["single", "all"] as const)(
 
     expect(actionFailure).toBeUndefined()
     expect(openStepUpFor).not.toHaveBeenCalled()
+    // The transport message is untranslated and names nothing the user can act on.
     expect(setSnackbar).toHaveBeenCalledWith({
-      text: "network unavailable",
+      text:
+        kind === "single"
+          ? "settings:sessions.snackbar.failed"
+          : "settings:sessions.snackbar.revokeAllFailed",
       severity: "error",
     })
   }

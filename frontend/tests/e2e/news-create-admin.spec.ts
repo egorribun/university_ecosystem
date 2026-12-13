@@ -1,12 +1,12 @@
 /**
- * Wave 11 — E2E: News feed & admin routes smoke test.
+ * E2E: News feed & admin routes smoke test.
  *
  * WHY: News and admin routes rely on router startup and authentication guards.
  * These tests act as a fast canary for broken entry routes and redirects.
  */
 import { test, expect, type Page } from "./test"
-import { pageErrorsThroughReady } from "./aud151-readiness.mjs"
-import { collectNewsStartupErrors } from "./aud151-news-errors.mjs"
+import { pageErrorsThroughReady } from "./page-error-readiness.mjs"
+import { collectNewsStartupErrors } from "./news-error-states.mjs"
 
 /**
  * Answer the anonymous startup requests the way the backend does.
@@ -72,7 +72,7 @@ async function expectLoginReady(page: Page) {
   await expect(page).toHaveURL((url) => url.pathname === "/login")
 }
 
-test.describe("News & Admin — Wave 11", () => {
+test.describe("News & Admin — ", () => {
   test.beforeEach(async ({ page }) => {
     await routeAnonymousBackend(page)
   })
@@ -121,8 +121,8 @@ test.describe("News & Admin — Wave 11", () => {
       window.addEventListener(
         "ue:app-hydrated",
         () => {
-          console.error("AUD-151 hydration console control")
-          throw new Error("AUD-151 hydration page error control")
+          console.error("hydration console control")
+          throw new Error("hydration page error control")
         },
         { once: true }
       )
@@ -130,7 +130,7 @@ test.describe("News & Admin — Wave 11", () => {
     const { consoleErrors, pageErrors } = await collectNewsStartupErrors(page, () =>
       expectLoginReady(page)
     )
-    expect(consoleErrors).toContain("AUD-151 hydration console control")
-    expect(pageErrors).toContain("AUD-151 hydration page error control")
+    expect(consoleErrors).toContain("hydration console control")
+    expect(pageErrors).toContain("hydration page error control")
   })
 })

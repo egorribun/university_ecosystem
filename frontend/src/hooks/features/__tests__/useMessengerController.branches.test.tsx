@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { ReactNode } from "react"
 import { createIDBPersister, persistOptions } from "@/app/queryClient"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { AxiosError } from "axios"
 import type { ChatsListResponse, MessagesListResponse } from "@/api/chat"
 
 /**
@@ -2783,7 +2784,7 @@ describe("useMessengerController — branch top-up", () => {
     })
   })
 
-  describe("AUD-156 — failed edit draft recovery", () => {
+  describe("failed edit draft recovery", () => {
     beforeEach(() => {
       mocks.chatApi.editMessage.mockReset().mockResolvedValue({ status: "ok" })
     })
@@ -2934,7 +2935,7 @@ describe("useMessengerController — branch top-up", () => {
       getMessagePage(queryClient).items.find((message) => message.id === "msg-1")?.content
 
     it.each(["older first", "newer first"])(
-      "AUD-155: preserves independent updates when overlapping edits fail (%s)",
+      ": preserves independent updates when overlapping edits fail (%s)",
       async (failureOrder) => {
         const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
         const second = startNextEdit("second optimistic edit")
@@ -3006,7 +3007,7 @@ describe("useMessengerController — branch top-up", () => {
     )
 
     it.each(["distinct", "ABA"])(
-      "AUD-155: preserves the latest %s edit through same-tick overlap",
+      ": preserves the latest %s edit through same-tick overlap",
       async (variant) => {
         vi.useFakeTimers({ toFake: ["Date"] })
         vi.setSystemTime(new Date("2026-10-27T12:10:00Z"))
@@ -3045,7 +3046,7 @@ describe("useMessengerController — branch top-up", () => {
           }
           expect(persisted.clientState.mutations).toHaveLength(3)
           expect(() => JSON.stringify(persisted)).not.toThrow()
-          const persister = createIDBPersister(`aud155-edit-receipts-${variant}`)
+          const persister = createIDBPersister(`edit-receipts-${variant}`)
           try {
             await persister.persistClient(persisted)
             const restored = await persister.restoreClient()
@@ -3078,7 +3079,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: keeps an identical newer edit visible while an older failure is delayed", async () => {
+    it(": keeps an identical newer edit visible while an older failure is delayed", async () => {
       vi.useFakeTimers({ toFake: ["Date"] })
       vi.setSystemTime(new Date("2026-10-27T12:10:00Z"))
       try {
@@ -3140,7 +3141,7 @@ describe("useMessengerController — branch top-up", () => {
     })
 
     it.each(["edit", "tombstone"])(
-      "AUD-155: does not roll back an authoritative target %s",
+      ": does not roll back an authoritative target %s",
       async (kind) => {
         const { queryClient, failEdit } = await startPendingEdit()
         const page = getMessagePage(queryClient)
@@ -3172,7 +3173,7 @@ describe("useMessengerController — branch top-up", () => {
     )
 
     it.each(["query", "target"])(
-      "AUD-155: does not recreate an absent %s after edit failure",
+      ": does not recreate an absent %s after edit failure",
       async (removed) => {
         const { queryClient, unmount, failEdit } = await startPendingEdit()
         const page = getMessagePage(queryClient)
@@ -3199,7 +3200,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: does not modify a recreated same-key query with identical edit fields", async () => {
+    it(": does not modify a recreated same-key query with identical edit fields", async () => {
       const { queryClient, result, draft, rerender, failEdit } = await startPendingEdit()
       const retiredQuery = queryClient
         .getQueryCache()
@@ -3237,7 +3238,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(queryClient.getQueryData(messageQueryKey)).toEqual(replacement)
     })
 
-    it("AUD-155: keeps a newer successful edit after its mutation cache entry is removed", async () => {
+    it(": keeps a newer successful edit after its mutation cache entry is removed", async () => {
       const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
       const second = startNextEdit("successful later edit")
 
@@ -3275,7 +3276,7 @@ describe("useMessengerController — branch top-up", () => {
     })
 
     it.each(["content", "timestamp"])(
-      "AUD-155: starts a new rollback lineage after an authoritative %s change",
+      ": starts a new rollback lineage after an authoritative %s change",
       async (changedField) => {
         const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
         const pendingPage = getMessagePage(queryClient)
@@ -3315,7 +3316,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: preserves a completed edit as the baseline for a later failed edit", async () => {
+    it(": preserves a completed edit as the baseline for a later failed edit", async () => {
       const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
       const second = startNextEdit("completed second edit")
       await waitFor(() => {
@@ -3353,7 +3354,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(queryClient.getQueryData(messageQueryKey)).toEqual(completedPage)
     })
 
-    it("AUD-155: keeps overlapping edits to different messages independent", async () => {
+    it(": keeps overlapping edits to different messages independent", async () => {
       const { queryClient, result, failEdit, startNextEdit } = await startPendingEdit()
       const second = startNextEdit("optimistic edit of the other message", "msg-2")
       await waitFor(() => {
@@ -3380,7 +3381,7 @@ describe("useMessengerController — branch top-up", () => {
     })
 
     it.each(["missing", "deleted"])(
-      "AUD-155: does not optimistically edit an initially %s target",
+      ": does not optimistically edit an initially %s target",
       async (state) => {
         const { queryClient, failEdit, startNextEdit } = await startPendingEdit()
         const pendingPage = getMessagePage(queryClient)
@@ -3409,7 +3410,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     )
 
-    it("AUD-155: does not recreate a query removed while a new edit awaits cancellation", async () => {
+    it(": does not recreate a query removed while a new edit awaits cancellation", async () => {
       const { queryClient, unmount, failEdit, startNextEdit } = await startPendingEdit()
       let release!: () => void
       const cancellationGate = new Promise<void>((resolve) => {
@@ -3443,7 +3444,7 @@ describe("useMessengerController — branch top-up", () => {
       }
     })
 
-    it("AUD-155: does not refill a reset query owned by the same Query object", async () => {
+    it(": does not refill a reset query owned by the same Query object", async () => {
       const { queryClient, unmount, failEdit } = await startPendingEdit()
       const owner = queryClient.getQueryCache().find({ queryKey: messageQueryKey, exact: true })
       act(() => unmount())
@@ -3461,7 +3462,7 @@ describe("useMessengerController — branch top-up", () => {
       expect(queryClient.getQueryData(messageQueryKey)).toBeUndefined()
     })
 
-    it("AUD-155: starts a fresh edit lineage in a replacement Query incarnation", async () => {
+    it(": starts a fresh edit lineage in a replacement Query incarnation", async () => {
       const { queryClient, result, rerender, failEdit, startNextEdit } = await startPendingEdit()
       const oldOwner = queryClient.getQueryCache().find({ queryKey: messageQueryKey, exact: true })
       const pendingPage = getMessagePage(queryClient)
@@ -3721,5 +3722,247 @@ describe("useMessengerController — uncovered arms of the messenger projection"
 
     await waitFor(() => expect(result.current.messages).toHaveLength(3))
     expect(result.current.messages.map((item) => item.id)).toEqual(["msg-a", "msg-b", "msg-z"])
+  })
+})
+
+const failure = (status: number) =>
+  Object.assign(new AxiosError("Request failed"), { response: { status, data: {} } })
+
+describe("useMessengerController — group receipts, notifications and failures", () => {
+  const seedGroupWithReceipts = (
+    listed: { user_id: string; last_read_at: string }[] | undefined,
+    detail: { user_id: string; last_read_at: string }[] | undefined
+  ) => {
+    mocks.paramsRef.current = { chatId: "group-1" }
+    const base = {
+      id: "group-1",
+      chat_type: "group",
+      name: "Project Alpha",
+      created_by: "current-user-id",
+      participants: [{ id: "current-user-id" }, { id: "peer-a" }, { id: "peer-b" }],
+      unread_count: 0,
+    }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [{ ...base, read_receipts: listed }],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getChat.mockResolvedValue({ ...base, read_receipts: detail })
+  }
+
+  it("restores a listed group's persisted read receipts from its detail", async () => {
+    seedGroupWithReceipts(
+      [
+        { user_id: "peer-a", last_read_at: "2026-12-13T10:00:00Z" },
+        { user_id: "peer-c", last_read_at: "2026-12-13T08:00:00Z" },
+      ],
+      [
+        { user_id: "peer-a", last_read_at: "2026-12-13T09:00:00Z" },
+        { user_id: "peer-b", last_read_at: "2026-12-13T11:00:00Z" },
+        { user_id: "peer-c", last_read_at: "2026-12-13T12:00:00Z" },
+      ]
+    )
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    await waitFor(() => expect(result.current.activeChat?.read_receipts).toHaveLength(3))
+
+    expect(mocks.chatApi.getChat).toHaveBeenCalledWith("group-1", expect.anything())
+    expect(
+      Object.fromEntries(
+        result.current.activeChat!.read_receipts!.map((receipt) => [
+          receipt.user_id,
+          receipt.last_read_at,
+        ])
+      )
+    ).toEqual({
+      "peer-a": "2026-12-13T10:00:00Z",
+      "peer-b": "2026-12-13T11:00:00Z",
+      "peer-c": "2026-12-13T12:00:00Z",
+    })
+  })
+
+  it("restores receipts for a group whose list entry has none", async () => {
+    seedGroupWithReceipts(undefined, [{ user_id: "peer-a", last_read_at: "2026-12-13T09:00:00Z" }])
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    await waitFor(() => expect(result.current.activeChat?.read_receipts).toHaveLength(1))
+  })
+
+  it("keeps the listed group while its detail is still loading", async () => {
+    seedGroupWithReceipts([{ user_id: "peer-a", last_read_at: "2026-12-13T10:00:00Z" }], undefined)
+    mocks.chatApi.getChat.mockReturnValue(new Promise(() => undefined))
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    await waitFor(() => expect(result.current.activeChat?.id).toBe("group-1"))
+
+    expect(result.current.activeChat?.read_receipts).toEqual([
+      { user_id: "peer-a", last_read_at: "2026-12-13T10:00:00Z" },
+    ])
+  })
+
+  it("keeps a listed direct chat's own entry even when its detail was fetched first", async () => {
+    seedChat("chat-1", { chat_type: "dm" })
+    mocks.chatApi.getChat.mockResolvedValue({
+      id: "chat-1",
+      chat_type: "dm",
+      participants: [{ id: "current-user-id" }, { id: "peer" }],
+      unread_count: 0,
+      read_receipts: [{ user_id: "peer", last_read_at: "2026-12-13T10:00:00Z" }],
+    })
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
+    await waitFor(() => expect(mocks.chatApi.getChat).toHaveBeenCalled())
+
+    expect(result.current.activeChat?.read_receipts).toBeUndefined()
+  })
+
+  it("refreshes the notifications bell once a chat is marked read", async () => {
+    seedChat("chat-1")
+    const { queryClient, HookWrapper } = createQueryHarness()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
+    )
+  })
+
+  it.each([
+    [400, "messenger:error.actionFailed"],
+    [429, "auth:messages.rateLimited"],
+  ])(
+    "explains a %s when starting a chat and clears it once the dialog closes",
+    async (status, message) => {
+      mocks.chatApi.createChat.mockRejectedValueOnce(failure(status))
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      expect(result.current.chatError).toBeNull()
+
+      act(() => result.current.setIsNewChatModalOpen(true))
+      await act(async () => {
+        result.current.handleCreateChat("peer-id")
+      })
+      await waitFor(() => expect(result.current.chatError).toBe(message))
+
+      act(() => result.current.setIsNewChatModalOpen(false))
+      await waitFor(() => expect(result.current.chatError).toBeNull())
+    }
+  )
+
+  it.each([
+    [400, "messenger:error.actionFailed"],
+    [429, "auth:messages.rateLimited"],
+  ])("explains a %s when creating a group", async (status, message) => {
+    mocks.chatApi.createGroup.mockRejectedValueOnce(failure(status))
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    act(() => result.current.setIsNewChatModalOpen(true))
+    await act(async () => {
+      result.current.handleCreateGroup("Team", ["a", "b"])
+    })
+    await waitFor(() => expect(result.current.groupError).toBe(message))
+
+    act(() => result.current.setIsNewChatModalOpen(false))
+    await waitFor(() => expect(result.current.groupError).toBeNull())
+  })
+
+  it("explains a failed forward and clears it when the picker closes", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [{ id: "chat-1", participants: [{ id: "current-user-id" }], unread_count: 0 }],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValue({
+      items: [
+        {
+          id: "msg-fwd",
+          chat_id: "chat-1",
+          sender_id: "peer",
+          content: "forward me",
+          created_at: new Date().toISOString(),
+          read_status: false,
+        },
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.forwardMessages.mockRejectedValueOnce(failure(413))
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+    await waitFor(() => expect(result.current.messages.some((m) => m.id === "msg-fwd")).toBe(true))
+    expect(result.current.forwardError).toBeNull()
+
+    act(() => result.current.handleStartForward("msg-fwd"))
+    await act(async () => {
+      result.current.handleForwardToChat("dest-chat")
+    })
+    await waitFor(() => expect(result.current.forwardError).toBe("messenger:error.actionFailed"))
+
+    act(() => result.current.handleCancelForward())
+    await waitFor(() => expect(result.current.forwardError).toBeNull())
+  })
+
+  it.each([
+    [
+      "rename",
+      () => mocks.chatApi.renameChat,
+      (r: { current: ReturnType<typeof useMessengerController> }) =>
+        r.current.handleRenameGroup("New"),
+    ],
+    [
+      "add",
+      () => mocks.chatApi.addParticipant,
+      (r: { current: ReturnType<typeof useMessengerController> }) =>
+        r.current.handleAddMember("new-member"),
+    ],
+    [
+      "remove",
+      () => mocks.chatApi.removeParticipant,
+      (r: { current: ReturnType<typeof useMessengerController> }) => {
+        r.current.handleRemoveMember("peer-a")
+        r.current.confirmDialog?.onConfirm()
+      },
+    ],
+  ])(
+    "explains a failed %s of a group member and clears it when the panel closes",
+    async (_name, api, act1) => {
+      seedGroup()
+      api().mockRejectedValueOnce(failure(429))
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.activeChat?.id).toBe("group-1"))
+      expect(result.current.groupActionError).toBeNull()
+
+      act(() => result.current.setShowGroupInfo(true))
+      await act(async () => {
+        act1(result)
+      })
+      if (_name === "remove") {
+        await act(async () => {
+          result.current.confirmDialog?.onConfirm()
+        })
+      }
+      await waitFor(() => expect(result.current.groupActionError).toBe("auth:messages.rateLimited"))
+
+      act(() => result.current.setShowGroupInfo(false))
+      await waitFor(() => expect(result.current.groupActionError).toBeNull())
+    }
+  )
+
+  it("explains a failed group update with the action's own copy", async () => {
+    seedGroup()
+    mocks.chatApi.renameChat.mockRejectedValueOnce(failure(500))
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+    await waitFor(() => expect(result.current.activeChat?.id).toBe("group-1"))
+
+    act(() => result.current.setShowGroupInfo(true))
+    await act(async () => {
+      result.current.handleRenameGroup("New")
+    })
+
+    await waitFor(() =>
+      expect(result.current.groupActionError).toBe("messenger:error.actionFailed")
+    )
   })
 })

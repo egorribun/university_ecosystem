@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import NotificationsBell from "./NotificationsBell"
 
-// Wave 198 SW4 — NotificationsBell Storybook fixture (navbar action).
+// NotificationsBell Storybook fixture (navbar action).
 //
 // Zero-prop bell button. Drives state from useNotifications() (ambient QueryClient);
 // with no backend the list query fails silently (retry:false) → empty bell. The

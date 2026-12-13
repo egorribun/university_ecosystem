@@ -11,17 +11,17 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.localization import (  # LOW-W19: moved from deferred inline import
+from app.core.localization import (  # Moved from deferred inline import
     translate,
     translate_lesson_type,
 )
 from app.cqrs.base import Query, QueryHandler
 from app.deps.cache import BaseCache, etag_matches, format_etag
 from app.repositories.schedule_repository import (
-    ScheduleRepository,  # LOW-W19: moved from deferred inline import
+    ScheduleRepository,  # Moved from deferred inline import
 )
 from app.schemas import schemas
-from app.services import stats_cache  # LOW-W19: moved from deferred inline import
+from app.services import stats_cache  # Moved from deferred inline import
 from app.services.stats_fill_fence import StatsFillFence, reservation_ttl
 
 
@@ -99,9 +99,7 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
 
 @dataclass
 class GetStatsQuery(Query):
-    kind: Literal[
-        "attendance", "grades", "participation"
-    ]  # LOW-W19: constrained from bare str
+    kind: Literal["attendance", "grades", "participation"]  # Constrained from bare str
     user_id: uuid.UUID | str
     period_key: str
     period_days: int
@@ -335,7 +333,7 @@ class GetStatsHandler(QueryHandler[GetStatsQuery, QueryResult]):
     def _enrich_stats(
         self, stats: dict[str, Any], query: GetStatsQuery
     ) -> dict[str, Any]:
-        # LOW-W19: translate import moved to top-level
+        # Translate import moved to top-level
         label = translate(
             f"stats.period.{query.period_key}",
             locale=query.locale,

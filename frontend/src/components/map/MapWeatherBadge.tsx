@@ -1,7 +1,7 @@
 /**
  * MapWeatherBadge.tsx — Compact weather indicator with expandable panel.
  * Click to expand → MapWeatherPanel with detailed forecast.
- * Wave 106; Wave 108 — click-to-expand panel.
+ * Click-to-expand panel.
  */
 
 import { useRef, useState } from "react"

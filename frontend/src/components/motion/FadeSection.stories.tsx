@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import FadeSection from "./FadeSection"
 
-// Wave 198 SW2 — FadeSection Storybook fixture (motion/ family, pure wrapper).
+// FadeSection Storybook fixture (motion/ family, pure wrapper).
 //
 // Thin `<div data-fade style={{ --fade-delay }}>` wrapper around children — no
 // framer-motion, no opacity gate (the data-fade hook has no opacity:0 CSS rule),

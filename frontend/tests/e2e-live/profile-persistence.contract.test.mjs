@@ -263,7 +263,7 @@ for (const [defect, before, after] of [
   })
 }
 
-test("the R33 live save proves an in-place update without a reload or profile refetch", async () => {
+test("the live save proves an in-place update without a reload or profile refetch", async () => {
   const [spec, profileForm, settingsPage, mainLayout] = await Promise.all([
     readFile(specUrl, "utf8"),
     readFile(profilePageUrl, "utf8"),

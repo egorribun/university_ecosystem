@@ -254,7 +254,7 @@ async def test_outbox_heartbeat_writes_with_ascii_encoding(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_outbox_heartbeat_offloads_write_via_to_thread(monkeypatch) -> None:
-    """PERF-001: _heartbeat_loop must offload blocking disk I/O via asyncio.to_thread."""
+    """_heartbeat_loop must offload blocking disk I/O via asyncio.to_thread."""
     heartbeat_path = MagicMock()
     worker = outbox.OutboxWorker(heartbeat_path=heartbeat_path)
     worker._is_running = True

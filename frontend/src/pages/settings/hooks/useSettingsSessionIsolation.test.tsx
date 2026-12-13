@@ -28,6 +28,9 @@ const mocks = vi.hoisted(() => ({
   deleteTotpEnrollment: vi.fn(),
   deletePendingTotpEnrollment: vi.fn(),
 }))
+// Quiet hours report the browser zone on their own request; these cases pin the
+// requests the settings actions themselves make.
+vi.mock("@/utils/browserTimeZone", () => ({ getBrowserTimeZone: () => null }))
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: mocks.user, loading: mocks.loading, setUser: mocks.setUser }),
 }))

@@ -48,13 +48,13 @@ export function ProfileModal({ user, loading = false, error = null, onClose }: P
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
   const isOpen = Boolean(user || loading || error)
-  // Wave 181 SW4 — useReducedMotion guards on dialog entrance + close button
+  // UseReducedMotion guards on dialog entrance + close button
   // rotate. Framer rotation is the most disorienting interaction for users
   // with vestibular sensitivities; explicit gate ensures the X button just
   // scales rather than rotating under reduced motion preference.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  // Wave 175 SW3 — focus trap activates whenever modal is open (any of
+  // Focus trap activates whenever modal is open (any of
   // user/loading/error truthy). returnFocus restores focus to the element
   // that opened the modal (chat header avatar, typically).
   const containerRef = useFocusTrap<HTMLDivElement>({
@@ -97,7 +97,7 @@ export function ProfileModal({ user, loading = false, error = null, onClose }: P
                 <h3 id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
                   {user?.full_name || t("messenger:profile")}
                 </h3>
-                {/* Wave 183 SW4 — removed `rotate: 90` from whileHover.
+                {/* Removed `rotate: 90` from whileHover.
                   Rotation animations on icon buttons are disorienting for
                   users with vestibular sensitivities (WCAG 2.3.3 Level AAA
                   + axe-core accessibility heuristics). useReducedMotion guard

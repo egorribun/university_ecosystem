@@ -1,4 +1,4 @@
-# MOD-03 (audit Wave 11): Spectral OpenAPI contract validation.
+# Spectral OpenAPI contract validation.
 #
 # Validates that the FastAPI-generated OpenAPI spec passes the project's
 # Spectral ruleset (.spectral.yml).  Findings are uploaded as SARIF to
@@ -274,9 +274,9 @@ jobs:
             exit 1
           fi
 
-  # Wave 2 / Task 2.3 — openapi-diff backward-compatibility gate.
-  # Compares the generated spec against the event's immutable baseline snapshot
-  # to prevent accidental breaking changes (removed paths, required fields, etc.).
+  # openapi-diff backward-compatibility gate. Compares the generated spec
+  # against the event's immutable baseline snapshot to prevent accidental
+  # breaking changes (removed paths, required fields, etc.).
   openapi-diff:
     name: OpenAPI Backward Compatibility Check
     runs-on: ubuntu-24.04
@@ -469,9 +469,8 @@ jobs:
 
       - name: Check for schema-drift / uncommitted changes
         run: |
-          # Restrict the gate to files produced by the two generation steps.
-          # A repository-wide diff previously mislabeled an unrelated uv.lock
-          # update as TypeScript/OpenAPI drift on main.
+          # Restrict the gate to files produced by the two generation steps so
+          # unrelated changes (for example uv.lock) are not reported as drift.
           git diff --exit-code -- \
             frontend/openapi.json \
             frontend/src/api/generated/ \

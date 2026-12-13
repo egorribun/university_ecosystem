@@ -1,4 +1,4 @@
-"""BE-04 request session ownership regressions.
+"""Request session ownership regressions.
 
 The probe uses real SQLite async engines so a passing identity assertion cannot
 be produced by equal mock return values.  The route dependency assertion is

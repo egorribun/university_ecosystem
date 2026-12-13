@@ -1,8 +1,8 @@
 """Regression tests for central producer-side outbox capture.
 
-The W205 SW-A fix (`app/core/events.py`) closed a systemic gap that broke the
+The fix (`app/core/events.py`) closed a systemic gap that broke the
 ENTIRE domain-event/outbox subsystem (new_message, notifications, embeddings,
-attachment-cleanup) — `stored_events` was empty for ALL aggregate types in W204.
+attachment-cleanup) — `stored_events` was empty for ALL aggregate types in.
 
 Root cause: an aggregate flushed BEFORE its ``record_event`` call (the real
 trigger: ``repository.create_message()`` flushes the Message, THEN
@@ -54,13 +54,13 @@ async def test_event_recorded_after_flush_is_captured_at_commit(db_session) -> N
     Reproduces the exact production trigger end-to-end (flush, then
     ``record_event``, then commit with NO further flush) through the real
     ``record_event`` ``_event_emitters`` tracking + the ``before_commit``
-    listener + real StoredEvent persistence. Without ALL THREE of the SW-A
-    additions, NO StoredEvent is produced — the W204 systemic gap.
+    listener + real StoredEvent persistence. Without ALL THREE of the
+    additions, NO StoredEvent is produced — the systemic gap.
 
     ``News`` is the minimal constructable ``EventEmitterMixin`` aggregate; the
     capture listener is model-agnostic, so it stands in for the ``Message`` that
     triggered the real bug. The recorded ``MessageSent`` is the exact event whose
-    ``chat.message_sent`` outbox row was being dropped (closing the W204 §Honesty
+    ``chat.message_sent`` outbox row was being dropped (closing the §Honesty
     new_message-live gap).
     """
     await register_event_listeners()  # idempotent — ensures the 3 listeners are wired
@@ -90,13 +90,13 @@ async def test_event_recorded_after_flush_is_captured_at_commit(db_session) -> N
 async def test_register_event_listeners_wires_all_three_capture_listeners() -> None:
     """Wiring guard: dropping the ``before_commit`` registration (or either
     ``after_flush`` listener) would silently re-break the outbox — this fails if
-    any of the three SW-A capture listeners is unwired on the base ``Session``.
+    any of the three capture listeners is unwired on the base ``Session``.
     """
     await register_event_listeners()
 
     assert sa_event.contains(Session, "after_flush", capture_domain_events)
     assert sa_event.contains(Session, "after_flush_postexec", _persist_captured_events)
-    # The W205 SW-A catch-all — the one that closed the systemic gap.
+    # The catch-all — the one that closed the systemic gap.
     assert sa_event.contains(Session, "before_commit", capture_on_commit)
 
 
@@ -104,7 +104,7 @@ def test_capture_on_commit_idempotent_with_prior_after_flush() -> None:
     """``capture_on_commit`` reuses collect+persist; ``clear_events()`` empties the
     emitter after the first pass, so an ``after_flush`` capture followed by the
     ``before_commit`` catch-all produces exactly ONE StoredEvent — no duplicate
-    (safe even with the x2 listener init the SW-A commit message calls out).
+    (safe even with the x2 listener init the commit message calls out).
     """
 
     class _FakeEmitter:

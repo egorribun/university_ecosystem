@@ -1,13 +1,13 @@
 """JWKS cryptographic round-trip contract tests.
 
-W142 (z) #10 surfaced: Temporal Server rejects file-processor's RS256-signed
+ (z) #10 surfaced: Temporal Server rejects file-processor's RS256-signed
 JWT with `crypto/rsa: verification error` despite Python `cryptography` lib
 verifying the SAME signature against the SAME JWKS pub key. The audit
 attributed this to a possible JWKS payload structural mismatch — Python's
 `numbers.n.to_bytes(...)` byte encoding vs the expectations of the
 verifier-side library that reconstructs `*rsa.PublicKey` from `n`+`e`.
 
-Phase 1 Explore (W143 SW2) identified the actual library chain:
+Phase 1 Explore identified the actual library chain:
 - Temporal Server uses `github.com/go-jose/go-jose/v4` for JWKS parsing
 - `github.com/golang-jwt/jwt/v4` v4.5.2 for the verify call
 - The error message comes from Go stdlib `crypto/rsa.ErrVerification`,
@@ -23,15 +23,15 @@ This test reproduces the verifier-side path entirely in Python:
 
 If both paths succeed: our JWKS endpoint produces a byte-identical
 representation of the pub key — the (z) #10 root cause is NOT in our JWKS
-shape. SW3 then focuses on Temporal-specific config (claim mapper,
+shape. then focuses on Temporal-specific config (claim mapper,
 audience, internal-frontend service, JWKS cache timing).
 
 If path A fails while path B succeeds: our JWKS endpoint has an encoding
 issue (e.g., leading-zero padding, base64url char set mismatch, missing
-field). SW3 then focuses on fixing well_known.py byte encoding.
+field). then focuses on fixing well_known.py byte encoding.
 
-Per W141 anti-pattern #2: this test is necessary but NOT sufficient for
-closure — runtime swap (W143 SW3 docker-compose + grep "Connected to
+Per anti-pattern #2: this test is necessary but NOT sufficient for
+closure — runtime swap (docker-compose + grep "Connected to
 Temporal" log) IS the closure step.
 """
 
@@ -76,7 +76,7 @@ def _generate_rsa_pem() -> tuple[str, RSAPublicKey]:
 
 
 class TestJwksCryptographicRoundtrip:
-    """W143 SW2 — (z) #10 diagnostic: JWKS pub key reconstruction round-trip."""
+    """(z) #10 diagnostic: JWKS pub key reconstruction round-trip."""
 
     async def test_jwks_pub_key_reconstructs_to_matching_modulus(
         self, root_client
@@ -136,7 +136,7 @@ class TestJwksCryptographicRoundtrip:
                 "aud": "temporal",
                 "iat": 1778500000,
                 "exp": 1810000000,
-                "jti": "wave143-sw2-roundtrip-test",
+                "jti": "jwks-roundtrip-test",
             },
             key=pem,
             algorithm="RS256",
@@ -169,7 +169,7 @@ class TestJwksCryptographicRoundtrip:
         )
         assert decoded["sub"] == "file-processor-service"
         assert decoded["aud"] == "temporal"
-        assert decoded["jti"] == "wave143-sw2-roundtrip-test"
+        assert decoded["jti"] == "jwks-roundtrip-test"
 
     async def test_jwks_modulus_byte_length_is_canonical(self, root_client) -> None:
         """JWKS modulus `n` must be exactly ceil(key_size_bits / 8) bytes — no leading zeros.

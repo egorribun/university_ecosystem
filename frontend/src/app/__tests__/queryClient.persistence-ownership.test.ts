@@ -1,4 +1,5 @@
 type _MockedModuleType1 = typeof import("idb-keyval")
+type _MockedModuleType2 = typeof import("@/db/purge")
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CancelledError, dehydrate, hydrate, type QueryKey } from "@tanstack/react-query"
 import {
@@ -56,6 +57,13 @@ vi.mock("idb-keyval", async (importOriginal) => {
   }
 })
 
+vi.mock("@/db/purge", async (importOriginal) => {
+  const actual = await importOriginal<_MockedModuleType2>()
+  return { ...actual, purgeOfflineDatabase: vi.fn(actual.purgeOfflineDatabase) }
+})
+
+import { purgeOfflineDatabase } from "@/db/purge"
+import { withExpectedConsole } from "@/tests/strictConsole"
 import {
   createQueryClient,
   getQueryCacheIdentity,
@@ -1269,9 +1277,6 @@ describe("asynchronous persistence ownership", () => {
   it("removes the captured account if identity changes while legacy deletion is pending", async () => {
     publishAccount("A")
     await idbPersister.persistClient(snapshot("A"))
-    publishAccount("B")
-    await idbPersister.persistClient(snapshot("B"))
-    publishAccount("A")
     const legacyDeletion = pause()
     io.beforeDelete = async (key) => {
       if (key === "reactQuery") await legacyDeletion.hold()
@@ -1280,6 +1285,7 @@ describe("asynchronous persistence ownership", () => {
     try {
       await vi.waitFor(() => expect(legacyDeletion.entered()).toBe(true))
       publishAccount("B")
+      await idbPersister.persistClient(snapshot("B"))
       legacyDeletion.release()
       await removing
       expect(await get(accountKey("A"))).toBeUndefined()
@@ -1300,6 +1306,125 @@ describe("asynchronous persistence ownership", () => {
       expect(await keys()).toEqual([accountKey(owner)])
     }
   )
+})
+
+describe("offline data left at rest by an account", () => {
+  const leftAtRest = async () => (await keys()).sort()
+
+  it("removes the persisted snapshot and purges the offline database on sign-out", async () => {
+    publishAccount("A")
+    await idbPersister.persistClient(snapshot("A"))
+    expect(await leftAtRest()).toEqual([accountKey("A")])
+
+    publishAccount(null)
+
+    await vi.waitFor(async () => expect(await leftAtRest()).toEqual([]))
+    expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+  })
+
+  it("drops the previous account's snapshot on an account switch and keeps the incoming one", async () => {
+    publishAccount("A")
+    await idbPersister.persistClient(snapshot("A"))
+    await set(accountKey("B"), snapshot("B"))
+    await set("unrelated", "kept")
+
+    publishAccount("B")
+
+    await vi.waitFor(async () => expect(await leftAtRest()).toEqual([accountKey("B"), "unrelated"]))
+    expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+  })
+
+  it("drops recent searches on sign-out and keeps only the incoming account's on a switch", async () => {
+    localStorage.setItem("ue:recent-searches", JSON.stringify(["shared"]))
+    localStorage.setItem("ue:recent-searches:A", JSON.stringify(["a query"]))
+    localStorage.setItem("ue:recent-searches:B", JSON.stringify(["b query"]))
+    publishAccount("A")
+
+    publishAccount("B")
+    expect(localStorage.getItem("ue:recent-searches")).toBeNull()
+    expect(localStorage.getItem("ue:recent-searches:A")).toBeNull()
+    expect(localStorage.getItem("ue:recent-searches:B")).not.toBeNull()
+
+    publishAccount(null)
+    expect(localStorage.getItem("ue:recent-searches:B")).toBeNull()
+  })
+
+  it("leaves a snapshot alone when an account signs in from a signed-out state", async () => {
+    await set(accountKey("A"), snapshot("A"))
+
+    publishAccount("A")
+    await idbPersister.persistClient(snapshot("A"))
+
+    expect(await leftAtRest()).toEqual([accountKey("A")])
+    expect(purgeOfflineDatabase).not.toHaveBeenCalled()
+  })
+
+  it("sweeps every snapshot when a visit settles signed out", async () => {
+    await set(accountKey("A"), snapshot("A"))
+    await set(accountKey("B"), snapshot("B"))
+    await set("reactQuery", snapshot("A"))
+    await set("unrelated", "kept")
+
+    useAuthStore.setState({ user: null, loading: true })
+    useAuthStore.setState({ user: null, loading: false })
+
+    await vi.waitFor(async () => expect(await leftAtRest()).toEqual(["unrelated"]))
+    expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+  })
+
+  it("does not let a snapshot write that finishes after sign-out survive", async () => {
+    publishAccount("A")
+    const write = pause()
+    io.afterWrite = write.hold
+    const persisting = idbPersister.persistClient(snapshot("A"))
+    try {
+      await vi.waitFor(() => expect(write.entered()).toBe(true))
+      publishAccount(null)
+    } finally {
+      write.release()
+      await persisting
+    }
+
+    await vi.waitFor(async () => expect(await leftAtRest()).toEqual([]))
+  })
+
+  it("logs a snapshot removal that fails and keeps the persistence queue usable", async () => {
+    publishAccount("A")
+    await idbPersister.persistClient(snapshot("A"))
+    io.beforeDelete = async (key) => {
+      if (key === accountKey("A")) throw new Error("delete failed")
+    }
+    let logged = false
+
+    await withExpectedConsole(
+      "error",
+      ([message]) => {
+        logged = String(message).includes("Removing the persisted query snapshots failed")
+        return logged
+      },
+      async () => {
+        publishAccount(null)
+        await vi.waitFor(() => expect(logged).toBe(true))
+      }
+    )
+
+    io.beforeDelete = undefined
+    publishAccount("B")
+    await idbPersister.persistClient(snapshot("B"))
+    expect(await get(accountKey("B"))).toBeDefined()
+  })
+
+  it("does nothing where the browser has no IndexedDB", () => {
+    vi.stubGlobal("indexedDB", undefined)
+    try {
+      publishAccount("A")
+      publishAccount(null)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    expect(purgeOfflineDatabase).not.toHaveBeenCalled()
+  })
 })
 
 describe("request-hydrated cache during auth bootstrap", () => {
@@ -1486,7 +1611,7 @@ describe("request-hydrated cache during auth bootstrap", () => {
   })
 })
 
-describe("AUD-472 release-scoped persistence", () => {
+describe("release-scoped persistence", () => {
   it.each([
     {
       label: "discards a prior release even when the legacy version stays unchanged",
@@ -1529,8 +1654,8 @@ describe("AUD-472 release-scoped persistence", () => {
       restored: true,
     },
   ])("$label", async ({ initialRelease, nextRelease, initialVersion, nextVersion, restored }) => {
-    const storageKey = "aud472:release-cache"
-    const queryKey = ["aud472", "persisted-release-data"] as const
+    const storageKey = "persistence:release-cache"
+    const queryKey = ["persistence", "persisted-release-data"] as const
     const data = { title: "Snapshot from the first build" }
     const clients: ReturnType<typeof createQueryClient>[] = []
     const loadBuild = async (release: string, version: string) => {

@@ -13,7 +13,7 @@ async def test_delete_event_file_atomicity_vulnerability_fix(
     db_session, user_factory, monkeypatch
 ):
     """
-    RZ-003 Verification:
+    Verification:
     Ensures that storage deletion happens BEFORE DB commit.
     We mock storage deletion to fail, and verify that the DB record
     still exists (was not committed then orphaned).

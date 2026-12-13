@@ -51,6 +51,7 @@
   "now": "Сейчас",
   "next": "Далее",
   "noClasses": "Сегодня занятий не запланировано",
+  "scheduleInFullView": "Ваши занятия — в полном расписании",
   "lessonMeta": "{{teacher}} · ауд. {{room}}",
   "news": {
     "heading": "Новости",

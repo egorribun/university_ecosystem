@@ -283,7 +283,7 @@ async def test_vary_wrapper_keeps_non_vary_headers_and_does_not_duplicate_token(
 
 @pytest.mark.asyncio
 async def test_denied_internal_websocket_closes_without_sending_http_response():
-    """BE-CORE-006: denied WebSocket scopes must emit websocket.close, not HTTP JSON."""
+    """Denied WebSocket scopes must emit websocket.close, not HTTP JSON."""
     app = AsyncMock()
     sent: list[dict] = []
 

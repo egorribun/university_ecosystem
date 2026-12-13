@@ -614,7 +614,7 @@ function holdObservabilityIdle() {
   }
 }
 
-describe("AUD-097 provider-commit bootstrap timing", () => {
+describe("provider-commit bootstrap timing", () => {
   it.each([
     { label: "hydration before telemetry", hydrationFirst: true, duplicate: false },
     { label: "telemetry before hydration", hydrationFirst: false, duplicate: false },

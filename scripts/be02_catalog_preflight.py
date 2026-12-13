@@ -1,4 +1,4 @@
-"""Retired BE-02 phase preflight entrypoint and read-only inspection helpers.
+"""Retired phase preflight entrypoint and read-only inspection helpers.
 
 ADR-051 replaced phases 1/3/4 with a fresh-only irreversible MVP baseline.
 The CLI refuses retired operations; it does not inspect or migrate a database.
@@ -79,7 +79,7 @@ def _target_relation_kind(connection: Any, schema: str, table: str) -> str | Non
 
 
 def inspect_catalog(connection: Any, migration: ModuleType) -> list[ColumnResult]:
-    """Validate every BE-02 target column; ``pending`` means the ALTER will run."""
+    """Validate every target column; ``pending`` means the ALTER will run."""
 
     phase = getattr(migration, "BE02_PHASE", 4)
     if isinstance(phase, bool) or phase not in MIGRATION_PATHS:

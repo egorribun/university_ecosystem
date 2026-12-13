@@ -39,8 +39,8 @@ def _mock_chat(
     chat.id = uuid.uuid4()
     chat.created_at = datetime.now(UTC)
     chat.updated_at = datetime.now(UTC)
-    # Wave 209 G1 — explicit so the MagicMock auto-attr isn't fed into the
-    # ChatResponse str/UUID fields (the W203-SW8 / W207 replied_to trap → 500).
+    # Explicit so the MagicMock auto-attr isn't fed into the
+    # ChatResponse str/UUID fields (the / replied_to trap → 500).
     chat.chat_type = chat_type
     chat.name = name
     chat.created_by = created_by
@@ -65,15 +65,13 @@ def _mock_message(chat_id: uuid.UUID, sender_id: uuid.UUID):
     msg.content = "Test message"
     msg.created_at = datetime.now(UTC)
     msg.read_status = False
-    msg.read_at = (
-        None  # Wave 203 — explicit so MagicMock auto-attr doesn't break MessageResponse
-    )
-    # Wave 211 — explicit so the MagicMock auto-attr isn't a non-str stand-in that
+    msg.read_at = None  # Explicit so MagicMock auto-attr doesn't break MessageResponse
+    # Explicit so the MagicMock auto-attr isn't a non-str stand-in that
     # MessageResponse.forwarded_from_name (str | None) rejects.
     msg.forwarded_from_name = None
     msg.sender = None
     msg.attachments = []
-    # Wave 207 — explicit so the auto-MagicMock attr isn't a truthy stand-in that
+    # Explicit so the auto-MagicMock attr isn't a truthy stand-in that
     # ReplyPreview.from_message would try to build a quote preview from.
     msg.replied_to = None
     return msg
@@ -210,9 +208,13 @@ class TestGetChatDetails:
         chat = _mock_chat(user.id)
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(
+            return_value={user.id: ("Profile Name", "/static/avatar.png")}
+        )
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=3)
         repo.get_last_message = AsyncMock(return_value=None)
+        repo.get_user_display_names = AsyncMock()
 
         session = AsyncMock()
         svc = ChatQueryService(session, repo)
@@ -226,13 +228,18 @@ class TestGetChatDetails:
 
         assert result.id == chat.id
         assert result.unread_count == 3
+        repo.get_message_sender_profiles.assert_awaited_once_with([user.id])
+        assert [p.avatar_url for p in result.participants] == ["/static/avatar.png"]
         repo.get_unread_count.assert_awaited_once_with(chat.id, user.id, chat.chat_type)
         repo.get_last_message.assert_awaited_once_with(chat.id, user_id=user.id)
+        # Names and avatars come from the one profile query.
+        repo.get_user_display_names.assert_not_awaited()
+        assert [p.full_name for p in result.participants] == ["Profile Name"]
 
     @pytest.mark.asyncio
     async def test_returns_group_identity(self):
-        # Wave 209 G1 — get_chat_details must surface chat_type/name/created_by
-        # (the W203-SW8 5-site fan-out: a missed site silently renders a group as
+        # Get_chat_details must surface chat_type/name/created_by
+        # (the 5-site fan-out: a missed site silently renders a group as
         # a nameless DM with no error).
         user = _mock_user()
         created_by = uuid.uuid4()
@@ -241,10 +248,11 @@ class TestGetChatDetails:
         )
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
         repo.get_last_message = AsyncMock(return_value=None)
-        # Wave 210 G2 — a group detail-fetch queries per-member read receipts.
+        # A group detail-fetch queries per-member read receipts.
         repo.get_read_receipts = AsyncMock(return_value=[])
 
         svc = ChatQueryService(AsyncMock(), repo)
@@ -263,7 +271,7 @@ class TestGetChatDetails:
 
     @pytest.mark.asyncio
     async def test_group_populates_read_receipts(self):
-        # Wave 210 G2 — get_chat_details folds the repo's per-member read receipts
+        # Get_chat_details folds the repo's per-member read receipts
         # into ChatResponse.read_receipts (the FE "seen by N" source).
         user = _mock_user()
         reader = uuid.uuid4()
@@ -271,6 +279,7 @@ class TestGetChatDetails:
         chat = _mock_chat(user.id, chat_type="group", name="Team", created_by=user.id)
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
         repo.get_last_message = AsyncMock(return_value=None)
@@ -435,7 +444,7 @@ class TestGetMessages:
 
     @pytest.mark.asyncio
     async def test_get_messages_surfaces_read_at(self):
-        # Wave 203 SW8 regression — get_messages constructs MessageResponse
+        # Regression — get_messages constructs MessageResponse
         # field-by-field and originally OMITTED read_at, so it defaulted to None
         # even when the DB row had a timestamp (the seen-marker never showed on
         # refetch). This asserts read_at now flows through.

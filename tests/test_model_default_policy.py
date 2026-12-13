@@ -11,7 +11,7 @@ POLICY_PATH = ROOT / "quality" / "model-default-policy.json"
 
 
 def test_dual_defaults_inventory_and_exceptions_are_recorded() -> None:
-    """BE-02 must have a durable measured inventory before any DDL rewrite."""
+    """Must have a durable measured inventory before any DDL rewrite."""
 
     adr_path = ROOT / "docs/adr/ADR-036-sqlalchemy-dual-default-migration-policy.md"
     index_path = ROOT / "docs/adr/README.md"
@@ -66,7 +66,7 @@ def test_effective_metadata_inventory_matches_adr_snapshot() -> None:
             elif has_server_default:
                 counts["server_only"] += 1
 
-    # The expected numbers come from the policy.  They move with every BE-02
+    # The expected numbers come from the policy.  They move with every
     # phase, so a private copy here either has to be edited in lockstep or
     # silently contradicts the policy this test exists to protect.
     expected = json.loads(POLICY_PATH.read_text(encoding="utf-8"))["expected"]

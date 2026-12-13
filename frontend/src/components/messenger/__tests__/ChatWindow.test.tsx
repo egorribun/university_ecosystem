@@ -8,21 +8,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { Message } from "@/components/messenger/types"
 
 /**
- * Wave 185 SW2 (Path F1) — ChatWindow unit tests for W184 SW1-SW3 render paths.
+ * ChatWindow unit tests for render paths.
  *
- * Closes W184 §Honesty test coverage deferral. W183 SW8-SW13 baseline coverage
+ * test coverage deferral. Baseline coverage
  * (~80 tests across 6 messenger test files) covered the existing render
- * surface BEFORE W184 added 3 new render paths (search-filter + skeleton +
+ * surface BEFORE added 3 new render paths (search-filter + skeleton +
  * error-state). This file fills that gap.
  *
  * In-scope:
- *  - W184 SW1 search-filter (4 tests): filteredMessages substring filter,
+ *  search-filter (4 tests): filteredMessages substring filter,
  *    debounce via useDebounced "search" preset 200ms, search-empty render
  *    with SearchX + Clear-search CTA, search query interpolation.
- *  - W184 SW2 loading skeleton (3 tests): 6 alternating left/right bubbles,
+ *  loading skeleton (3 tests): 6 alternating left/right bubbles,
  *    deterministic width-jitter `45 + ((idx * 13) % 35)`, skeleton NOT
  *    renders when isLoading=false.
- *  - W184 SW3 error-state (3 tests): TriangleAlert + Retry CTA + role=alert,
+ *  error-state (3 tests): TriangleAlert + Retry CTA + role=alert,
  *    Retry callback fires, branch order (error BEFORE no-messages-yet).
  *  - Branch order priority (2 tests): isError takes priority over isLoading
  *    + isLoading takes priority over no-messages-yet.
@@ -104,7 +104,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   default: hookMocks.useMediaQuery,
 }))
 
-// Wave 185 SW2 — mock useDebounced to be a pass-through so search-filter
+// Mock useDebounced to be a pass-through so search-filter
 // tests don't need fake timers + 200ms advance to trigger the debounce
 // boundary. ChatWindow's filteredMessages useMemo depends on the debounced
 // value, not the raw searchQuery, so mocking the hook to return value
@@ -113,7 +113,7 @@ vi.mock("@/hooks/useDebounced", () => ({
   useDebounced: hookMocks.useDebounced,
 }))
 
-// Wave 185 SW2 — mock useVirtualizer to render all rows. In jsdom the
+// Mock useVirtualizer to render all rows. In jsdom the
 // container has scrollHeight=0 (no real layout), so the real virtualizer
 // returns empty virtualItems → message text doesn't render → text-content
 // assertions fail. Mock returns all rows as if container had unlimited
@@ -463,7 +463,7 @@ describe("ChatWindow — stable end-anchored virtualization", () => {
   })
 })
 
-describe("ChatWindow — W184 SW1 search-filter render path", () => {
+describe("ChatWindow — search-filter render path", () => {
   it("passes the exact reduced-motion query and search debounce preset to shared hooks", () => {
     render(<ChatWindow messages={mockMessages} searchQuery="Hello" />, { wrapper })
 
@@ -533,11 +533,11 @@ describe("ChatWindow — W184 SW1 search-filter render path", () => {
   })
 })
 
-describe("ChatWindow — W184 SW2 loading skeleton render path", () => {
+describe("ChatWindow — loading skeleton render path", () => {
   it("renders 6 alternating left/right skeleton bubbles when isLoading=true", () => {
     const { container } = render(<ChatWindow messages={[]} isLoading />, { wrapper })
 
-    // role="status" + aria-live="polite" on skeleton wrapper (W184 SW2)
+    // role="status" + aria-live="polite" on skeleton wrapper
     const statusEl = container.querySelector('[role="status"][aria-live="polite"]')
     expect(statusEl).toBeTruthy()
 
@@ -572,14 +572,14 @@ describe("ChatWindow — W184 SW2 loading skeleton render path", () => {
     const statusEl = container.querySelector('[role="status"][aria-live="polite"]')
     expect(statusEl).toBeFalsy()
 
-    // Falls through to W183 SW5 no-messages-yet branch (MessageCircleHeart icon
+    // Falls through to no-messages-yet branch (MessageCircleHeart icon
     // + noMessages.title key)
     expect(screen.getByText("messenger:noMessages.title")).toBeTruthy()
     expect(screen.getByText("messenger:noMessages.description")).toBeTruthy()
   })
 })
 
-describe("ChatWindow — W184 SW3 error-state render path", () => {
+describe("ChatWindow — error-state render path", () => {
   it("renders TriangleAlert + Retry CTA + role=alert when isError=true", () => {
     const onRetry = vi.fn()
     const { container } = render(<ChatWindow messages={mockMessages} isError onRetry={onRetry} />, {
@@ -658,7 +658,7 @@ describe("ChatWindow — baseline ARIA shape", () => {
     expect(logEl?.getAttribute("aria-label")).toBe("messenger:aria.messageList")
   })
 
-  it("no-messages-yet branch also has role='log' (W183 SW5 baseline)", () => {
+  it("no-messages-yet branch also has role='log' (baseline)", () => {
     const { container } = render(<ChatWindow messages={[]} />, { wrapper })
 
     const logEl = container.querySelector('[role="log"]')
@@ -667,7 +667,7 @@ describe("ChatWindow — baseline ARIA shape", () => {
   })
 })
 
-describe("ChatWindow — W203 read-receipt seen marker", () => {
+describe("ChatWindow — read-receipt seen marker", () => {
   it("renders the 'Seen · HH:MM' marker on the last read sent message", () => {
     const messages: Message[] = [
       makeMessage({ id: "1", text: "Hi", isMe: false }),
@@ -738,12 +738,12 @@ describe("ChatWindow — W203 read-receipt seen marker", () => {
       }),
     ]
     render(<ChatWindow messages={messages} />, { wrapper })
-    // W183 SW6 status-icon wrapper — unchanged by W203's marker addition.
+    // Status-icon wrapper — unchanged the marker addition.
     expect(screen.getByRole("img", { name: "messenger:aria.messageRead" })).toBeTruthy()
   })
 })
 
-describe("ChatWindow — W205 SW6 edit/delete affordance + tombstone + inline editor", () => {
+describe("ChatWindow — edit/delete affordance + tombstone + inline editor", () => {
   const makeOwn = (overrides: Partial<Message> = {}): Message =>
     makeMessage({ id: "m1", text: "my message", isMe: true, ...overrides })
 
@@ -971,7 +971,7 @@ describe("ChatWindow — messenger controls meet the 44px hit-area contract", ()
   })
 })
 
-describe("ChatWindow — W206 reactions (pills + +react picker)", () => {
+describe("ChatWindow — reactions (pills + +react picker)", () => {
   const withReactions = (
     reactions: Message["reactions"],
     overrides: Partial<Message> = {}
@@ -1140,7 +1140,7 @@ describe("ChatWindow — W206 reactions (pills + +react picker)", () => {
   })
 })
 
-describe("ChatWindow — W208 SW5 date dividers + sender grouping render", () => {
+describe("ChatWindow — date dividers + sender grouping render", () => {
   it("renders the date-divider label above a message flagged showDateDivider", () => {
     render(
       <ChatWindow

@@ -8,10 +8,9 @@ import (
 )
 
 func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
-	// W188 polish-v2 — use t.Setenv (Go 1.17+) for auto-restore at test end,
-	// eliminating manual backup/restore boilerplate + errcheck violations on
-	// the prior `os.Setenv` pattern (.golangci.yml errcheck.check-blank: true
-	// per MOD-05 Wave 10 audit). t.Setenv saves the original value (or unset
+	// Use t.Setenv (Go 1.17+) for auto-restore at test end (the errcheck
+	// configuration in .golangci.yml also flags blank-assigned os.Setenv
+	// errors). t.Setenv saves the original value (or unset
 	// state) before setting, and restores it via t.Cleanup automatically.
 	//
 	// For env vars that we want to start UNSET (not preserved), we still need
@@ -38,7 +37,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	cfg, err := LoadConfig()
 	require.NoError(t, err)
 	require.Equal(t, "8081", cfg.Port)
-	// AUD-438: metrics are scrape-only and bind to loopback unless the
+	// metrics are scrape-only and bind to loopback unless the
 	// deployment explicitly opts in to a pod-network listener.
 	require.Equal(t, "127.0.0.1:9108", cfg.MetricsAddr)
 	require.Equal(t, "nats://nats:4222", cfg.NatsURL)

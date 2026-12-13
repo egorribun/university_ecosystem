@@ -22,6 +22,17 @@ _AUTH_EMAIL_KEY_CONTEXT = b"university-ecosystem:auth-email-delivery:v1"
 _AUTH_EMAIL_LEGACY_KIND = "auth-email-legacy-v1"
 
 
+class EmailDeliveryError(RuntimeError):
+    """A queued email was not delivered, so the broker must retry or dead-letter it.
+
+    The message names neither the recipient nor a link: the broker, the dead-letter
+    queue and error reporters record it as is.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Email delivery failed")
+
+
 class AuthEmailPayloadError(ValueError):
     """An auth task cannot be protected without changing its delivery semantics."""
 
@@ -151,7 +162,14 @@ async def _deliver_email_message(
     fallback_fields: dict[str, object] | None = None,
     error_fields: dict[str, object] | None = None,
 ) -> None:
-    """Send email without leaving blocking SMTP work past task cancellation."""
+    """Send email without leaving blocking SMTP work past task cancellation.
+
+    A delivery that did not happen raises :class:`EmailDeliveryError`: an SMTP
+    failure, an insecure authenticated transport, or missing SMTP settings outside
+    development. Returning normally would ack the task, and the broker's retry and
+    dead-letter path only ever sees raised errors. Development without SMTP
+    settings only logs the message instead.
+    """
     from app.core.config import settings
 
     host = settings.smtp_host or ""
@@ -172,9 +190,16 @@ async def _deliver_email_message(
                 "environment": settings.environment,
             },
         )
-        return
+        raise EmailDeliveryError
 
     if not host or not port:
+        if not settings.is_development:
+            email_utils._log_event(
+                logging.ERROR,
+                error_event,
+                extra={"email": to_email, "error_type": "SmtpNotConfigured"},
+            )
+            raise EmailDeliveryError
         extra: dict[str, object] = {"email": to_email}
         if fallback_fields:
             extra.update(fallback_fields)
@@ -223,6 +248,7 @@ async def _deliver_email_message(
         if isinstance(exc, aiosmtplib.SMTPResponseException):
             extra["smtp_status"] = exc.code
         email_utils._log_event(logging.ERROR, error_event, extra=extra, exc_info=False)
+        raise EmailDeliveryError from None
 
 
 async def _deliver_auth_email(
@@ -305,13 +331,10 @@ async def send_auth_email(
         raise RuntimeError("Authentication email delivery failed") from None
 
 
-@broker.task()
-async def send_lockout_alert(
-    to_email: str,
-    full_name: str = "",
-    locale: str | None = None,
-) -> None:
-    """Distributed task for sending lockout alert emails."""
+async def _deliver_lockout_alert(
+    to_email: str, full_name: str, locale: str | None
+) -> Literal["sent", "failed"]:
+    """Keep the recipient out of the traceback frames reported by the worker."""
     from app.core.config import settings
 
     message = EmailMessage()
@@ -323,10 +346,33 @@ async def send_lockout_alert(
     message["To"] = to_email
     message.set_content(plain)
     message.add_alternative(html, subtype="html")
-    await _deliver_email_message(
-        to_email=to_email,
-        message=message,
-        insecure_event="auth.lockout_email.insecure_smtp",
-        fallback_event="auth.lockout_email.fallback",
-        error_event="auth.lockout_email.error",
-    )
+    try:
+        await _deliver_email_message(
+            to_email=to_email,
+            message=message,
+            insecure_event="auth.lockout_email.insecure_smtp",
+            fallback_event="auth.lockout_email.fallback",
+            error_event="auth.lockout_email.error",
+        )
+    except EmailDeliveryError:
+        return "failed"
+    return "sent"
+
+
+@broker.task()
+async def send_lockout_alert(
+    to_email: str,
+    full_name: str = "",
+    locale: str | None = None,
+) -> None:
+    """Distributed task for sending lockout alert emails."""
+    try:
+        outcome = await _deliver_lockout_alert(to_email, full_name, locale)
+    finally:
+        # Observability captures frame locals even when PII defaults are off.
+        to_email = ""
+        full_name = ""
+        locale = None
+    # Raise only after the helper returned, from a frame that holds no recipient.
+    if outcome == "failed":
+        raise EmailDeliveryError

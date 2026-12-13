@@ -130,6 +130,26 @@ describe("AchievementsEditor", () => {
     )
   })
 
+  it("refuses text that would take the stored records past the server's limit", () => {
+    const filler = "x".repeat(2048 - "A|".length)
+    render(<Harness initial={`A|${filler}`} />)
+    expect(stored()).toHaveLength(2048)
+
+    const record = records()[0]!
+    fireEvent.change(
+      within(record).getByRole("textbox", { name: "profile:form.achievementName" }),
+      {
+        target: { value: "AB" },
+      }
+    )
+
+    expect(stored()).toHaveLength(2048)
+    expect(stored()).toBe(`A|${filler}`)
+    expect(
+      within(record).getByRole("textbox", { name: "profile:form.achievementName" })
+    ).toHaveValue("A")
+  })
+
   it("stores a month only together with a full year and says so", () => {
     render(<Harness initial="Award" />)
     const record = records()[0]!

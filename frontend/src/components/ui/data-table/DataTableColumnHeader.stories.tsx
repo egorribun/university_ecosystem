@@ -3,7 +3,7 @@ import { useTable } from "@tanstack/react-table"
 import { DataTableColumnHeader } from "./DataTableColumnHeader"
 import { dataTableFeatures, type DataTableColumnDef } from "./dataTableFeatures"
 
-// Wave 196 SW3 — DataTableColumnHeader Storybook fixture (LEAF tier batch 2).
+// DataTableColumnHeader Storybook fixture (LEAF tier batch 2).
 //
 // Sortable column-header cell for the generic DataTable. It consumes a TanStack
 // `Column<TData>` (calls getCanSort / getIsSorted / toggleSorting), so the story

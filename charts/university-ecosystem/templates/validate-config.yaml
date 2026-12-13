@@ -2,15 +2,15 @@
 {{- if not (has $environment (list "development" "staging" "production")) -}}
   {{- fail "global.environment must be one of: development, staging, production" -}}
 {{- end -}}
-{{- /* AUD-373 owner decision: production runs internal backend hops over SPIFFE/SPIRE mTLS. Staging stays opt-in. */ -}}
+{{- /* Production runs internal backend hops over SPIFFE/SPIRE mTLS. Staging stays opt-in. */ -}}
 {{- if and (eq $environment "production") (not .Values.internalHttpMTLS.enabled) -}}
-  {{- fail "internalHttpMTLS.enabled=true is required in production: internal backend HTTP carries tokens and must use SPIFFE mTLS (AUD-373)" -}}
+  {{- fail "internalHttpMTLS.enabled=true is required in production: internal backend HTTP carries tokens and must use SPIFFE mTLS" -}}
 {{- end -}}
 {{- /* The migration Job runs DDL as the schema owner; runtime workloads must never receive that URL. */ -}}
 {{- if eq (toString .Values.connections.databaseURLKey) (toString .Values.connections.migrationDatabaseURLKey) -}}
   {{- fail "connections.migrationDatabaseURLKey must differ from connections.databaseURLKey" -}}
 {{- end -}}
-{{- /* AUD-373: the backend listener requires client certificates, so every backend client must present an SVID.
+{{- /* The backend listener requires client certificates, so every backend client must present an SVID.
        A public ingress path that still targets the backend Service would reach it without one and fail. */ -}}
 {{- if .Values.internalHttpMTLS.enabled -}}
   {{- if not .Values.internalHttpMTLS.trustDomain -}}
@@ -60,7 +60,7 @@
   {{- if gt $replayWindowSeconds 604800 -}}
     {{- fail (printf "wsHub.config.revocationReplayWindowSeconds (%d) must not exceed the 604800-second CACHE_INVALIDATIONS stream retention" $replayWindowSeconds) -}}
   {{- end -}}
-  {{- /* AUD-478: the durable cache-invalidation consumer contract must match ws-hub's validated range. */ -}}
+  {{- /* The durable cache-invalidation consumer contract must match ws-hub's validated range. */ -}}
   {{- $consumer := .Values.wsHub.config.natsConsumer -}}
   {{- if ne (toString $consumer.ackPolicy) "explicit" -}}
     {{- fail "wsHub.config.natsConsumer.ackPolicy must be \"explicit\"" -}}
@@ -219,7 +219,7 @@
   {{- if not .Values.backend.config.mfaTotpActiveEncryptionKeyId -}}
     {{- fail "backend.config.mfaTotpActiveEncryptionKeyId must be set in staging/production" -}}
   {{- end -}}
-  {{- /* AUD-164: an empty list shares the API's login, register, MFA and reset buckets across clients. The helper fails closed on an empty, loopback-only, or over-broad list. */ -}}
+  {{- /* An empty list shares the API's login, register, MFA and reset buckets across clients. The helper fails closed on an empty, loopback-only, or over-broad list. */ -}}
   {{- $_ := include "university-ecosystem.requireIngressProxyPeers" (dict "fieldPath" "backend.config.trustedProxies" "proxies" .Values.backend.config.trustedProxies) -}}
   {{- if or (gt (len .Values.backend.env) 0) (gt (len .Values.outboxWorker.env) 0) -}}
     {{- fail "backend.env and outboxWorker.env must be empty in staging/production; use explicit chart configuration or Secret references so inline values do not enter Helm release state" -}}

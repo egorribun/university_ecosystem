@@ -173,7 +173,7 @@ async def test_record_failure_without_optional_queue_metrics():
 
 
 def test_enqueue_wrappers_are_removed_from_the_queue_module():
-    """AUD-198: live notifications come from the durable outbox; NATS wrappers that dropped work are gone."""
+    """Live notifications come from the durable outbox; NATS wrappers that dropped work are gone."""
     for name in (
         "enqueue_event_notification",
         "enqueue_news_notification",

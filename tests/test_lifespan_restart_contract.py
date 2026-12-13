@@ -128,7 +128,7 @@ async def test_lifespan_recreates_closed_dishka_container() -> None:
 async def test_lifespan_resets_shutdown_flag_and_cleans_up_on_partial_startup_failure() -> (
     None
 ):
-    """BE-CORE-013: lifespan resets shutdown flag and tears down on mid-startup error."""
+    """Lifespan resets shutdown flag and tears down on mid-startup error."""
     app = FastAPI()
     app.state.dishka_container = MagicMock()
 
@@ -155,7 +155,7 @@ async def test_lifespan_resets_shutdown_flag_and_cleans_up_on_partial_startup_fa
 
 @pytest.mark.asyncio
 async def test_lifespan_binds_nats_app_and_disposes_pools_in_production() -> None:
-    """BE-CORE-013 & BE-CORE-014: bind nats_broker.set_app(app) and dispose pools on shutdown."""
+    """Bind nats_broker.set_app(app) and dispose pools on shutdown."""
     from app.core import nats_broker
     from app.core.lifespan import _startup_database_and_di
 
@@ -211,7 +211,7 @@ async def test_lifespan_binds_nats_app_and_disposes_pools_in_production() -> Non
 
 @pytest.mark.asyncio
 async def test_shutdown_subsystems_handles_missing_dishka_container():
-    """BE-CORE-013: _shutdown_subsystems succeeds even if DI setup failed before setting container."""
+    """_shutdown_subsystems succeeds even if DI setup failed before setting container."""
     app = FastAPI()
 
     with (

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
+import { AxiosError } from "axios"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -80,8 +81,20 @@ describe("SettingsSessions", () => {
     expect(mocks.state.handleRevokeAllSessions).toHaveBeenCalledOnce()
   })
 
+  const axiosFailure = (status: number | undefined, data?: unknown) => {
+    const error = new AxiosError("Request failed with status code")
+    if (status !== undefined) {
+      error.response = { status, data } as AxiosError["response"]
+    }
+    return error
+  }
+
   it.each([
-    [{ response: { data: { detail: ["expired", "reauthenticate"] } } }, "expired,reauthenticate"],
+    [axiosFailure(401, { detail: "Sign in again" }), "Sign in again"],
+    [axiosFailure(502, "<html>Bad Gateway</html>"), "settings:sessions.error"],
+    [axiosFailure(undefined), "settings:sessions.error"],
+    [axiosFailure(400, { detail: ["expired", "reauthenticate"] }), "settings:sessions.error"],
+    [axiosFailure(400, { detail: { code: "expired" } }), "settings:sessions.error"],
     [new Error("Sessions offline"), "Sessions offline"],
     [{}, "settings:sessions.error"],
   ])("normalizes a session error [case %#]", (sessionsError, expected) => {

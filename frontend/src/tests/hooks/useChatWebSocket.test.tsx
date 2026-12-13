@@ -124,7 +124,7 @@ class MockWebSocket {
   }
 }
 
-// Wave 113 -> Session 15: un-skipped. The hook fetches the upgrade ticket via
+// > Session 15: un-skipped. The hook fetches the upgrade ticket via
 // axios (api.post("/ws/ticket", null, { baseURL: "" })), NOT global fetch — the
 // old vi.stubGlobal("fetch") stub never intercepted it, so the presence test
 // timed out. A bare /ws/ticket MSW handler (src/tests/mocks/handlers.ts) now
@@ -286,6 +286,59 @@ describe("useChatWebSocket", () => {
       })
     })
     expect(onRead).toHaveBeenCalledWith(CHAT_ID, USER_B, "2026-01-15T11:00:00Z")
+    const cached = queryClient.getQueryData<MessagesListResponse>(["messages", CHAT_ID])
+    expect(cached?.items[0]?.read_status).toBe(true)
+    unmount()
+  })
+
+  it.each([
+    ["the chat list", ["chats"], { items: [{ id: CHAT_ID, chat_type: "group" }] }],
+    ["the chat detail", ["chats", CHAT_ID], { id: CHAT_ID, chat_type: "group" }],
+  ])(
+    "records a member's read of a group known from %s without marking messages read",
+    async (_source, key, cached) => {
+      const onRead = vi.fn()
+      const queryClient = new QueryClient()
+      queryClient.setQueryData(key, cached)
+      queryClient.setQueryData(
+        ["messages", CHAT_ID],
+        makeList([makeMessage({ sender_id: USER_A, read_status: false })])
+      )
+      const { socket, unmount } = await mountAndOpen(
+        { enabled: true, currentUserId: USER_A, onRead },
+        queryClient
+      )
+      act(() => {
+        socket.receive({
+          type: "read",
+          chat_id: CHAT_ID,
+          user_id: USER_B,
+          read_at: "2026-01-15T11:00:00Z",
+        })
+      })
+      expect(onRead).toHaveBeenCalledWith(CHAT_ID, USER_B, "2026-01-15T11:00:00Z")
+      const cached2 = queryClient.getQueryData<MessagesListResponse>(["messages", CHAT_ID])
+      expect(cached2?.items[0]?.read_status).toBe(false)
+      unmount()
+    }
+  )
+
+  it("still marks a direct chat's messages read when the list knows it as a direct chat", async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(["chats"], { items: [{ id: CHAT_ID, chat_type: "dm" }] })
+    queryClient.setQueryData(["messages", CHAT_ID], makeList([makeMessage({ sender_id: USER_A })]))
+    const { socket, unmount } = await mountAndOpen(
+      { enabled: true, currentUserId: USER_A },
+      queryClient
+    )
+    act(() => {
+      socket.receive({
+        type: "read",
+        chat_id: CHAT_ID,
+        user_id: USER_B,
+        read_at: "2026-01-15T11:00:00Z",
+      })
+    })
     const cached = queryClient.getQueryData<MessagesListResponse>(["messages", CHAT_ID])
     expect(cached?.items[0]?.read_status).toBe(true)
     unmount()

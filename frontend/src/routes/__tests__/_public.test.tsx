@@ -1,5 +1,5 @@
 /**
- * Wave 178 SW1 — Approach 1 extension regression test (closes W177 §Honesty #2).
+ * Approach 1 extension regression test.
  *
  * Verifies the reactive `useEffect` in `_public.tsx`'s `PublicLayout`
  * redirects authed users away from ALL child routes under /_public/ via a
@@ -22,7 +22,7 @@
  *
  * `afterEach` resets `useAuthStore` to its initial shape to match the
  * cross-test pollution discipline established in Login.test.tsx:65-70
- * (W177 SW2 pattern).
+ * (pattern).
  *
  * Negative case: unauth user stays on /forgot-password (useEffect's
  * `if (user)` branch is false → no navigate).
@@ -372,11 +372,11 @@ async function renderPublicChild(initialPath: string) {
   }
 }
 
-describe("PublicLayout reactive redirect (W178 SW1, W177 §Honesty #2)", () => {
+describe("PublicLayout reactive redirect", () => {
   afterEach(() => {
-    // Wave 177 SW2 pattern (Login.test.tsx:65-70) — reset useAuthStore
+    // Pattern (Login.test.tsx:65-70) — reset useAuthStore
     // between tests so prior-test user state doesn't bleed into the next
-    // test's render and fire the W178 useEffect on mount. Match the
+    // test's render and fire the useEffect on mount. Match the
     // initial state from useAuthStore.ts:22-26 (loading:true optimistic).
     useAuthStore.setState({
       user: null,
@@ -416,7 +416,7 @@ describe("PublicLayout reactive redirect (W178 SW1, W177 §Honesty #2)", () => {
     expect(screen.queryByText("Welcome!")).not.toBeInTheDocument()
   })
 
-  it("preserves query params and hash when PublicLayout redirects (FE-CORE-001)", async () => {
+  it("preserves query params and hash when PublicLayout redirects", async () => {
     const { router } = await renderPublicChild(
       "/forgot-password?redirect=%2Fsettings%3Ftab%3Dsecurity%23mfa"
     )

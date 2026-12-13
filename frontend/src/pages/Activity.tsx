@@ -5,7 +5,7 @@ import { FeatureErrorBoundary } from "@/components/error/FeatureErrorBoundary"
 import { ActivityFeature } from "@/features/activity"
 
 /**
- * Activity page — Wave 112 SW2 thin wrapper.
+ * Activity page — thin wrapper.
  *
  * Mirror of `pages/Events.tsx` and `pages/News.tsx`: the page owns SEO + the
  * <PageLayout> chrome, the feature owns content + state. FeatureErrorBoundary

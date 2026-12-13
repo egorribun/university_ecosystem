@@ -33,7 +33,7 @@ type ScheduleDesktopTableProps = Pick<
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
-  /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional — default empty Map at source */
+  /** Lesson note indicators.: non-optional — default empty Map at source */
   notesMap: Map<string, boolean>
 }
 
@@ -78,7 +78,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   const colCount = visibleDays.length + 1
   const isEmpty = tableRows.length === 0
 
-  // RESP-70-02: detect horizontal overflow for scroll indicator
+  // Detect horizontal overflow for scroll indicator
   const containerRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const checkOverflow = useCallback(() => {
@@ -88,7 +88,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
     const overflows = el.scrollWidth > el.clientWidth
     container.toggleAttribute("data-overflows", overflows)
   }, [])
-  // PERF-71-02: removed direct checkOverflow() call — ResizeObserver fires immediately on .observe()
+  // Removed direct checkOverflow() call — ResizeObserver fires immediately on .observe()
   useEffect(() => {
     const el = scrollRef.current!
     const ro = new ResizeObserver(checkOverflow)
@@ -116,7 +116,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
           }}
         >
           {/* ── Header row ────────────────────────────────────────────────
-              Wave 120 SW3 (a11y/ARIA): wrapped header cells + each data
+               (a11y/ARIA): wrapped header cells + each data
               row in `role="row"` containers with `display: contents` so
               CSS Grid layout is preserved (row is "transparent" to grid)
               while satisfying ARIA grid spec — `role="grid"` requires
@@ -181,7 +181,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
           {/* ── Empty state ─────────────────────────────────────────────
               Wrapped in `role="row"` + `role="gridcell"` (spanning all cols)
               so the grid still satisfies aria-required-children when no
-              data rows exist (Wave 120 SW3).
+              data rows exist.
           */}
           {isEmpty && (
             <div role="row" aria-rowindex={2} style={{ display: "contents" }}>

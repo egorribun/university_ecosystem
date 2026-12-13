@@ -1,4 +1,4 @@
-"""RZ-W16-08 / RZ-W17-01: Tests for SSRF blocklist validation."""
+"""Tests for SSRF blocklist validation."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class TestSSRFBlocklist:
             validate_url_not_internal("not-a-url")
 
     def test_dns_failure_is_fail_closed(self) -> None:
-        """RZ-W17-01: DNS failure MUST raise ValueError (fail-closed).
+        """DNS failure MUST raise ValueError (fail-closed).
 
         Previously this was fail-open (silently returned), allowing SSRF when
         an attacker controlled a hostname with intermittent DNS responses.
@@ -118,7 +118,7 @@ class TestSSRFBlocklist:
 
 
 class TestValidateAndResolve:
-    """RZ-W17-01: Tests for DNS-rebinding-safe resolve function."""
+    """Tests for DNS-rebinding-safe resolve function."""
 
     def test_returns_resolved_addrs_for_ip_literal(self) -> None:
         addrs = validate_and_resolve("https://93.184.216.34:443/path")
@@ -160,7 +160,7 @@ class TestValidateAndResolve:
 
 
 class TestAsyncSSRFValidation:
-    """PERF-W17-01: Tests for async SSRF validation."""
+    """Tests for async SSRF validation."""
 
     @pytest.mark.asyncio
     async def test_blocks_internal_ips(self) -> None:

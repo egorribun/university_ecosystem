@@ -1,5 +1,5 @@
-# MOD-05 (audit Wave 10): golangci-lint CI for all Go services.
-# MOD-08 (audit Wave 10): per-service Go SBOM generation (SPDX-JSON via Syft).
+# golangci-lint CI for all Go services and per-service Go SBOM generation
+# (SPDX-JSON via Syft).
 # Runs on pushes to main and manual workflow_dispatch (PR linting runs in reusable-go-tests.yml).
 name: Go Lint & SBOM
 
@@ -67,7 +67,7 @@ jobs:
           # golangci-lint JSON-schema host either.
           verify: false
 
-  # ── MOD-08: SBOM generation for each Go service ────────────────────────────
+  # ── SBOM generation for each Go service ───────────────────────────────────
   go-sbom:
     name: SBOM — ${{ matrix.service }}
     runs-on: ubuntu-24.04
@@ -88,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # MOD-08: Install Syft for Go-aware SBOM generation.
+      # Install Syft for Go-aware SBOM generation.
       # Syft understands go.mod / go.sum and emits accurate component lists.
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4

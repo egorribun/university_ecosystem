@@ -158,7 +158,7 @@ test("Messenger dialog supports keyboard access, restores scroll, and meets hit-
     .toBe(overflowBeforeDialog)
 })
 
-// R62 (§12 / §2 «200% zoom»). The traceability gap asks to "execute the current-source
+// («200% zoom»). The traceability gap asks to "execute the current-source
 // Messenger group-dialog check, add EN" at 720x450 in RU and EN, light: the
 // 200%-equivalent CSS viewport of a 1440x900 desktop, run by both projects here.
 const GROUP_DIALOG_REFLOW_LABELS = {

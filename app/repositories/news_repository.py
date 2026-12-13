@@ -182,7 +182,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         self, query: str, *, skip: int = 0, limit: int = 20
     ) -> list[NewsDTO]:
         """Search news by title (case-insensitive)."""
-        # CRIT-01 (audit 2026-03-11): Escape LIKE wildcards before embedding.
+        # Escape LIKE wildcards before embedding.
         safe_query = self._escape_like(query.strip().lower())
         pattern = f"%{safe_query}%"
         result = await self.db.execute(
@@ -240,7 +240,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
 
         if cursor:
             last_created_at, raw_id = cursor[:2]
-            last_id = self._cast_id(raw_id)
+            last_id = self._cast_cursor_id(raw_id)
             after_time = or_(
                 News.created_at < last_created_at,
                 and_(News.created_at == last_created_at, News.id < last_id),
@@ -311,7 +311,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             .group_by(models.NewsComment.news_id)
         )
 
-        # RZ-W19-04: AsyncSession is NOT concurrency-safe — sequential queries required
+        # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_res = await self.db.execute(likes_stmt)
         comments_res = await self.db.execute(comments_stmt)
 
@@ -360,7 +360,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             else select(func.false())
         )
 
-        # RZ-W19-04: AsyncSession is NOT concurrency-safe — sequential queries required
+        # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_result = await self.db.execute(likes_stmt)
         is_liked_result = await self.db.execute(is_liked_stmt)
 
@@ -371,7 +371,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
 
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """Atomic toggle like operation using dialect-aware ON CONFLICT DO NOTHING."""
-        # RZ-004 Fix: Avoid SELECT ... FOR UPDATE on non-existent rows.
+        # Avoid SELECT... FOR UPDATE on non-existent rows.
         # Use INSERT ON CONFLICT DO NOTHING for atomic seat-taking.
         stmt: Any
         get_bind = getattr(self.db, "get_bind", None)
@@ -494,7 +494,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             models.NewsComment.news_id == news_id
         )
 
-        # RZ-W19-04: AsyncSession is NOT concurrency-safe — sequential queries required
+        # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_res = await self.db.execute(likes_stmt)
         comments_res = await self.db.execute(comments_stmt)
         total_res = await self.db.execute(total_comments_stmt)
@@ -531,7 +531,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         self, start_date: datetime | None = None, end_date: datetime | None = None
     ) -> tuple[Sequence[Any], Sequence[str]]:
         """Fetch raw news data for high-performance Polars analytics."""
-        # PERF-032: Pre-aggregate likes and comments in independent subqueries
+        # Pre-aggregate likes and comments in independent subqueries
         # to eliminate the NewsLike x NewsComment cartesian join explosion.
         likes_subq = (
             select(

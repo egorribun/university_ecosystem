@@ -1,5 +1,5 @@
 /**
- * Wave 126 Phase 3 SW3 — unit tests for cookie parser + JWT validation
+ * Phase 3 — unit tests for cookie parser + JWT validation
  * stubs in ssrAuth.ts. Real JWKS verification happens in dev/prod via the
  * jose library; here we use the test seam (`_setJwtVerifyOverrideForTests`)
  * to bypass network access.

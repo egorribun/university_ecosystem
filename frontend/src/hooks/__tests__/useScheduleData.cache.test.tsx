@@ -22,7 +22,7 @@ import {
 } from "@/components/schedule/dialogs/EditLessonDialog"
 
 /**
- * Wave 130 polish — closes §Honesty probe #4 (vitest count delta from
+ * Closes (vitest count delta from
  * useScheduleData refactor = 0).
  *
  * Asserts the SSR-loader integration path end-to-end:
@@ -137,7 +137,7 @@ function campusBoundaryClient(groupId: string): QueryClient {
   return client
 }
 
-describe("useScheduleData (Wave 130 SW1 factory integration)", () => {
+describe("useScheduleData (factory integration)", () => {
   beforeEach(() => {
     apiGetMock.mockReset()
     useAuthMock.mockReset()
@@ -466,6 +466,7 @@ describe("useScheduleData (Wave 130 SW1 factory integration)", () => {
     await waitFor(() => {
       expect(result.current.selectedGroup).toBe("group-2")
     })
+    expect(result.current.isOwnGroupSelected).toBe(true)
 
     // Schedule query for the user's group should have fired.
     await waitFor(() => {
@@ -497,6 +498,40 @@ describe("useScheduleData (Wave 130 SW1 factory integration)", () => {
       // Auto-select falls back to groups[0] since user.group_id doesn't exist.
       expect(result.current.selectedGroup).toBe("group-1")
     })
+    // That stand-in group is not the student's own.
+    expect(result.current.isOwnGroupSelected).toBe(false)
+  })
+
+  it.each([
+    ["a teacher", { id: "u-teacher", role: "teacher", group_id: null }],
+    ["an admin", { id: "u-admin", role: "admin", group_id: "group-1" }],
+    ["a student without a group", { id: "u-nogroup", role: "student", group_id: null }],
+  ])("does not treat the group %s browses as their own", async (_who, user) => {
+    const client = newClient()
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-1", name: "Group 1" }])
+    setAuthFixture(user as UserState)
+    apiGetMock.mockResolvedValueOnce({ data: [], status: 200 })
+
+    const { result } = renderHook(() => useScheduleData(), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.selectedGroup).toBe("group-1"))
+    expect(result.current.isOwnGroupSelected).toBe(false)
+  })
+
+  it("is not own-group for a student who switched to another group", async () => {
+    const client = newClient()
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [
+      { id: "group-1", name: "Group 1" },
+      { id: "group-2", name: "Group 2" },
+    ])
+    setAuthFixture({ id: "u1", role: "student", group_id: "group-2" } as UserState)
+    apiGetMock.mockResolvedValue({ data: [], status: 200 })
+    const { result } = renderHook(() => useScheduleData(), { wrapper: wrapper(client) })
+    await waitFor(() => expect(result.current.isOwnGroupSelected).toBe(true))
+
+    act(() => result.current.setSelectedGroup("group-1"))
+
+    expect(result.current.isOwnGroupSelected).toBe(false)
   })
 
   it("does not select a group while the available group list is empty", async () => {
@@ -649,7 +684,7 @@ describe("useScheduleData (Wave 130 SW1 factory integration)", () => {
   })
 
   /**
-   * Wave 133 SW3 — full-SSR loader integration test. Asserts the cache-
+   * Full-SSR loader integration test. Asserts the cache-
    * identity invariant for the new sequential prefetch chain:
    *   Loader: ensureQueryData(currentUserQueryOptions())
    *         + ensureQueryData(scheduleGroupsQueryOptions())
@@ -657,7 +692,7 @@ describe("useScheduleData (Wave 130 SW1 factory integration)", () => {
    * Pre-populating all three cache slots BEFORE useScheduleData renders
    * should yield zero network calls — full SSR-rendered schedule.
    */
-  it("Wave 133 SW3 — reads SSR-prefetched lessons cache for user's group without re-fetching network", async () => {
+  it("reads SSR-prefetched lessons cache for user's group without re-fetching network", async () => {
     const groups: ScheduleGroup[] = [
       { id: "group-A", name: "Group A" },
       { id: "group-B", name: "Group B" },

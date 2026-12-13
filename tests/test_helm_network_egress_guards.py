@@ -1,4 +1,4 @@
-"""Render contracts for file-processor and outbox-worker external egress (AUD-189).
+"""Render contracts for file-processor and outbox-worker external egress.
 
 The guards fail chart rendering when an external MinIO or Elasticsearch endpoint
 has no owner-declared TCP 443 CIDRs, and they reject broad CIDR prefixes. The
@@ -294,7 +294,7 @@ def test_embedding_guard_only_applies_when_embeddings_would_run(
             "--set-json",
             f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{TEST_NET_CIDR}"]',
         )
-        _assert_fails(result, "must use TCP 443 (AUD-189)")
+        _assert_fails(result, "must use TCP 443")
     else:
         _rendered(*arguments)
 

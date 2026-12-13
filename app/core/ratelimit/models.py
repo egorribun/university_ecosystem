@@ -28,3 +28,11 @@ class EndpointRateLimit:
     pattern: str  # Path prefix pattern
     limit: int
     window_seconds: int
+    # When set, only paths that also end with it match, and the bucket is separate
+    # from the one of the bare prefix.
+    suffix: str = ""
+
+    @property
+    def bucket(self) -> str:
+        """Key that keeps this entry's counter apart from other entries."""
+        return f"{self.pattern}*{self.suffix}" if self.suffix else self.pattern

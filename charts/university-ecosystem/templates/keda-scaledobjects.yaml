@@ -175,7 +175,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-frontend
-  # AUD-088: the off-peak trigger is the only source of zero. The daytime
+  # the off-peak trigger is the only source of zero. The daytime
   # complement keeps minReplicasDay whenever the off-peak window is inactive.
   minReplicaCount: 0
   maxReplicaCount: {{ .Values.hibernation.workloads.frontend.maxReplicasDay }}
@@ -209,7 +209,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-gateway
-  # AUD-088: the off-peak trigger is the only source of zero. The daytime
+  # the off-peak trigger is the only source of zero. The daytime
   # complement keeps minReplicasDay whenever the off-peak window is inactive.
   minReplicaCount: 0
   maxReplicaCount: {{ .Values.hibernation.workloads.gateway.maxReplicasDay }}

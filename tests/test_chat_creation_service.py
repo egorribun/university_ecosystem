@@ -1,4 +1,4 @@
-"""Wave 209 G1 — ChatCreationService.create_group (mocked repo/uow/cache).
+"""ChatCreationService.create_group (mocked repo/uow/cache).
 
 Validation + happy-path orchestration. The repository's create_group is mocked
 here (it is real-DB-tested in test_chat_repository_groups); presence hydration +
@@ -26,6 +26,7 @@ def _mock_user(uid: uuid.UUID | None = None):
 def _mock_uow():
     uow = MagicMock()
     uow.chats = MagicMock()
+    uow.chats.get_message_sender_profiles = AsyncMock(return_value={})
     uow.commit = AsyncMock()
     uow.__aenter__ = AsyncMock(return_value=uow)
     uow.__aexit__ = AsyncMock(return_value=False)

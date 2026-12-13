@@ -28,7 +28,7 @@ class JobStatus(StrEnum):
 class DeadLetterJob(Base):
     """Model for storing failed jobs in the dead letter queue.
 
-    RZ-011 (audit 2026-03-04): migrated from legacy Column() API to
+    Migrated from legacy Column API to
     SQLAlchemy 2.x Mapped[T] = mapped_column() for full type-safety.
     """
 

@@ -1,7 +1,7 @@
 # ADR-010: Kyverno Admission Control Policies
 
 ## Status
-Accepted — initial ClusterPolicies switched from Audit to Enforce mode (Wave 13, 2026-03-17); current ValidatingPolicy implementation is documented below.
+Accepted — initial ClusterPolicies switched from Audit to Enforce mode (2026-03-17); current ValidatingPolicy implementation is documented below.
 
 ## Context
 
@@ -15,7 +15,7 @@ While `securityContext` was set in Helm chart templates, there was no cluster-le
 
 ## Decision
 
-The initial Wave 13 deployment (2026-03-17) recorded **5 ClusterPolicies**:
+The initial deployment (2026-03-17) recorded **5 ClusterPolicies**:
 
 1. **`disallow-privilege-escalation`** — Rejects any container with `allowPrivilegeEscalation: true`.
 2. **`require-non-root`** — Requires `runAsNonRoot: true` in pod security context.
@@ -27,8 +27,8 @@ This five-policy list is the dated initial design and deployment record, not the
 current policy resource inventory.
 
 **Policy mode progression:**
-- Wave 13 initial: all 5 policies deployed in `Audit` mode (violations logged, not blocked)
-- Wave 13 final: confirmed zero violations over 48h monitoring window → switched all to `Enforce` mode
+- Initial: all 5 policies deployed in `Audit` mode (violations logged, not blocked)
+- Final: confirmed zero violations over 48h monitoring window → switched all to `Enforce` mode
 
 ## Consequences
 

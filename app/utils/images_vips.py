@@ -94,7 +94,7 @@ def optimize_image_vips(
 
         return bytes(buffer), "image/webp"
 
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts pyvips errors to ValueError (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts pyvips errors to ValueError
         from app.utils.images import ImagePixelLimitError
 
         if isinstance(exc, ImagePixelLimitError):

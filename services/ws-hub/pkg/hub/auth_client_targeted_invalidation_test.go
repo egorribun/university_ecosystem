@@ -346,7 +346,7 @@ func TestInvalidationBarrierRejectsNonCanonicalUUIDEncodings(t *testing.T) {
 		require.True(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom))
 		require.False(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom2))
 	})
-	// GO-008: non-canonical UUID aliases (uppercase, 32-hex, braced, urn:uuid:)
+	// non-canonical UUID aliases (uppercase, 32-hex, braced, urn:uuid:)
 	// are rejected before cache lookup/invalidation to prevent key aliasing.
 	for _, invalid := range []string{
 		"",

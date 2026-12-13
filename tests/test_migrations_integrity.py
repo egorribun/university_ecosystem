@@ -1,4 +1,4 @@
-"""W21 migration integrity tests for explicit downgrade contracts."""
+"""Migration integrity tests for explicit downgrade contracts."""
 
 from __future__ import annotations
 

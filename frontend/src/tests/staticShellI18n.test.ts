@@ -151,7 +151,7 @@ describe("static shell i18n integration", () => {
   })
 })
 
-describe("AUD-101 prepaint theme selection", () => {
+describe("prepaint theme selection", () => {
   it.each([
     ["system follows dark media", "system", true, true],
     ["system follows light media", "system", false, false],

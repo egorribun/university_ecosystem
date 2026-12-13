@@ -1,6 +1,6 @@
-"""W136 SW2 — User deactivation publishes session revocations to gateway.
+"""User deactivation publishes session revocations to gateway.
 
-Closes immediate-effect part of W135 §Honesty #2. anonymize_user_data flow now
+Closes immediate-effect part of §Honesty #2. anonymize_user_data flow now
 revokes all active sessions via revoke_sessions_matching which:
 
 - Marks session.revoked_at=now in DB
@@ -9,7 +9,7 @@ revokes all active sessions via revoke_sessions_matching which:
 - SETs revoked:jti:{jti} in Redis with TTL (gateway L2 cache hit)
 - Rotates signing_key
 
-Without this SW2, delete_sensitive_data DELETEs the ActiveSession rows but
+Without this, delete_sensitive_data DELETEs the ActiveSession rows but
 gateway's L1 cache still reports the JTI as not-revoked for up to 30s
 (default TTL) — deactivated user keeps access until cache expires.
 """

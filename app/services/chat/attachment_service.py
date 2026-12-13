@@ -17,7 +17,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from io import BytesIO
-from typing import TYPE_CHECKING  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from fastapi import UploadFile
@@ -63,7 +63,7 @@ def _is_managed_url(backend: StorageBackend, url: str) -> bool:
 
 
 class ChatAttachmentService:
-    """Handles file uploads and cleanups for the chat service. (TD-1)"""
+    """Handles file uploads and cleanups for the chat service."""
 
     async def cleanup_files(self, urls: list[str], *, durable: bool = False) -> None:
         """Delete files, requiring verified absence for outbox delivery.

@@ -132,11 +132,10 @@ def test_is_user_in_quiet_hours_uses_user_timezone(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(notifications_core.dt, "datetime", _FixedDatetime)
     assert is_user_in_quiet_hours(user) is True
 
-    monkeypatch.setattr(webpush_module, "datetime", _FixedDatetime)
-    assert webpush_module._is_user_in_quiet_hours(user) is True
 
-
-def test_is_user_in_quiet_hours_defaults_to_utc(monkeypatch: pytest.MonkeyPatch):
+def test_is_user_in_quiet_hours_defaults_to_campus_zone(
+    monkeypatch: pytest.MonkeyPatch,
+):
     from app.models.users import UserPreferences
 
     user = User(
@@ -160,9 +159,6 @@ def test_is_user_in_quiet_hours_defaults_to_utc(monkeypatch: pytest.MonkeyPatch)
 
     user.preferences.timezone = "Invalid/Zone"
     assert is_user_in_quiet_hours(user) is True
-
-    monkeypatch.setattr(webpush_module, "datetime", _UtcDatetime)
-    assert webpush_module._is_user_in_quiet_hours(user) is True
 
 
 def test_prepare_push_payload_applies_silent_mode():
@@ -397,7 +393,7 @@ async def test_create_notifications_records_skip_without_credentials(
     deliveries = (
         (await db_session.execute(select(NotificationDelivery))).scalars().all()
     )
-    # DEBT-06 audit (2026-03-15): Delivery rows are no longer created when push is unconfigured.
+    # Audit (2026-03-15): Delivery rows are no longer created when push is unconfigured.
     assert len(deliveries) == 0
     _reset_vapid_cache()
 

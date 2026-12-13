@@ -44,7 +44,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("AUD-375 News offline mutations", () => {
+describe("News offline mutations", () => {
   it.each(["like", "create", "edit", "delete"] as const)(
     "does not persist pending %s interaction data",
     async (operation) => {

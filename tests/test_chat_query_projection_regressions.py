@@ -79,6 +79,61 @@ async def test_chat_list_projects_persisted_participant_avatars(
 
 
 @pytest.mark.asyncio
+async def test_chat_details_project_persisted_participant_names(
+    db_session, user_factory
+):
+    owner = await user_factory(full_name="Owner Name")
+    peer = await user_factory(full_name="Peer Name")
+    no_profile = await user_factory()
+    await db_session.execute(
+        delete(UserProfile).where(UserProfile.user_id == no_profile.id)
+    )
+    group = Chat(
+        chat_type="group",
+        name="Project team",
+        created_by=owner.id,
+        participants=[owner, peer, no_profile],
+        created_at=_NOW,
+        updated_at=_NOW,
+    )
+    db_session.add(group)
+    await db_session.commit()
+    group_id = group.id
+    expected = {owner.id: "Owner Name", peer.id: "Peer Name", no_profile.id: None}
+    db_session.expunge_all()
+    repository = ChatRepository(db_session)
+    service = ChatQueryService(db_session, repository)
+    with (
+        patch(
+            "app.services.chat.query_service.build_presence_map",
+            new=AsyncMock(return_value={}),
+        ),
+        patch.object(
+            repository,
+            "get_message_sender_profiles",
+            wraps=repository.get_message_sender_profiles,
+        ) as profile_lookup,
+        patch.object(
+            repository,
+            "get_user_display_names",
+            wraps=repository.get_user_display_names,
+        ) as display_name_lookup,
+    ):
+        response = await service.get_chat_details(group_id, owner, "en")
+
+    # Names and avatars share one profile query over the participant ids.
+    profile_lookup.assert_awaited_once()
+    display_name_lookup.assert_not_awaited()
+    assert response.id == group_id
+    assert {
+        participant.id: participant.full_name for participant in response.participants
+    } == expected
+    assert all(
+        participant.model_dump()["email"] == "" for participant in response.participants
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("deleted", [False, True], ids=["live", "tombstone"])
 async def test_chat_list_resolves_uuid_last_message_without_coercion(
     db_session, user_factory, deleted

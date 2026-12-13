@@ -157,7 +157,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe("AUD-260 My Events integration", () => {
+describe("My Events integration", () => {
   it("loads one page at a time and supports first, next and previous without a false total", async () => {
     const requests: URL[] = []
     installPages(requests)

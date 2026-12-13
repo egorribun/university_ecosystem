@@ -1,5 +1,5 @@
-# MOD-07 (audit 2026-03-16 Wave 10): Consumer-Driven Contract Tests for the
-# Python backend → ws-hub NATS message boundary.
+# Consumer-Driven Contract Tests for the Python backend → ws-hub NATS message
+# boundary.
 #
 # Three-stage pipeline:
 #   1. consumer — Python pytest generates Pact files and ws-hub wire messages.
@@ -35,7 +35,7 @@ on:
       - "app/main.py"
       - "services/ws-hub/pkg/hub/hub.go"
       - "services/ws-hub/pkg/hub/**"
-      - "services/ws-hub/pkg/hub/aud320_python_contract_test.go"
+      - "services/ws-hub/pkg/hub/python_contract_test.go"
       - "services/ws-hub/go.mod"
       - "services/ws-hub/go.sum"
       - "tests/contracts/conftest.py"
@@ -75,7 +75,7 @@ on:
       - "app/main.py"
       - "services/ws-hub/pkg/hub/hub.go"
       - "services/ws-hub/pkg/hub/**"
-      - "services/ws-hub/pkg/hub/aud320_python_contract_test.go"
+      - "services/ws-hub/pkg/hub/python_contract_test.go"
       - "services/ws-hub/go.mod"
       - "services/ws-hub/go.sum"
       - "tests/contracts/conftest.py"
@@ -292,7 +292,7 @@ jobs:
           LD_LIBRARY_PATH: /usr/local/lib
           PACT_DO_NOT_TRACK: "true"
 
-      # ── W20 (audit 2026-07-07): Gateway contract tests ─────────────────────
+      # ── Gateway contract tests ───────────────────────────
       # Run the gateway HTTP contract tests (internal/contracts) in the same job
       # so failures are visible alongside the ws-hub pact verification.
       # These tests use net/http/httptest (no CGO, no Pact FFI required) and
@@ -305,7 +305,7 @@ jobs:
         run: go test ./internal/contracts/... -v -count=1
         working-directory: services/gateway
 
-  # Phase 6.1: HTTP provider replay against the real FastAPI application.
+  # HTTP provider replay against the real FastAPI application.
   # The job deliberately starts app.main:app and uses pact-python's Verifier;
   # an in-process hand-written response cannot make this job pass.
   pact-provider-verify:

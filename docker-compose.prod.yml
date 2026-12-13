@@ -39,6 +39,10 @@
 #     service_net subnet>
 #   PUBLIC_HOSTNAME=<public host name that Caddy serves, without scheme or port;
 #     the API host check accepts it alongside the internal service names>
+#   GATEWAY_TRUSTED_PROXIES=<Caddy's address on the public network, for example
+#     the public subnet UE_PUBLIC_NET_SUBNET (default 10.210.12.0/24); the gateway
+#     takes the client address from Caddy's forwarded headers only for these peers>
+#   WS_HUB_TRUSTED_PROXIES=<the same Caddy address for the ws-hub upgrade limiter>
 # Every path above is required. Only VAPID private, Spotify client, and Spotify
 # OAuth-state sources may be empty regular files, and only while their respective
 # integrations are disabled. Spotify requires a client ID, client secret, and
@@ -105,7 +109,7 @@ secrets:
     file: ${NOTIFICATIONS_DATABASE_URL_SOURCE_FILE:?Set NOTIFICATIONS_DATABASE_URL_SOURCE_FILE for production}
   nats_auth_token:
     file: ${NATS_AUTH_TOKEN_SOURCE_FILE:?Set NATS_AUTH_TOKEN_SOURCE_FILE for production}
-  # AUD-191: both Redis URLs embed the Redis password, so they are file-backed.
+  # both Redis URLs embed the Redis password, so they are file-backed.
   cache_redis_url:
     file: ${CACHE_REDIS_URL_SOURCE_FILE:?Set CACHE_REDIS_URL_SOURCE_FILE for production}
   revocation_redis_url:
@@ -148,7 +152,7 @@ secrets:
     file: ${TOKEN_HMAC_SECRET_SOURCE_FILE:?Set TOKEN_HMAC_SECRET_SOURCE_FILE for production}
   ws_hub_internal_secret:
     file: ${WS_HUB_INTERNAL_SECRET_SOURCE_FILE:?Set WS_HUB_INTERNAL_SECRET_SOURCE_FILE for production}
-  # AUD-490: every staging/production process refuses to start without the HMAC key
+  # every staging/production process refuses to start without the HMAC key
   # that signs idempotency keys. It is file-backed like the other application keys.
   idempotency_hmac_secret:
     file: ${IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE:?Set IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE for production}
@@ -168,9 +172,9 @@ services:
   backend:
     profiles: ["prod"]
     env_file: !reset []
-    # RZ-05: secret files replace plain env vars so sensitive values never appear
+    # secret files replace plain env vars so sensitive values never appear
     # in `docker inspect` or the process environment.
-    # MOD-14-06: DATABASE_URL_FILE must contain a URL with host=pgbouncer (not
+    # DATABASE_URL_FILE must contain a URL with host=pgbouncer (not
     # postgres) so connections go through PgBouncer in transaction pooling mode.
     # Example: postgresql+asyncpg://ue_app:<pass>@pgbouncer:5432/university
     secrets:
@@ -226,7 +230,7 @@ services:
       SPOTIFY_CLIENT_SECRET_FILE: /run/secrets/spotify_client_secret
       SPOTIFY_OAUTH_STATE_SECRET_FILE: /run/secrets/spotify_oauth_state_secret
       SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
-      # AUD-164: the API keys rate limits on the forwarded client address only for
+      # the API keys rate limits on the forwarded client address only for
       # peers listed here. Name the Caddy and gateway CIDRs; the API refuses to start
       # with an empty list in production.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES to the Caddy and gateway CIDRs for production}
@@ -287,7 +291,7 @@ services:
     depends_on:
       pgbouncer:
         condition: service_healthy
-    # RZ-W13-05: container hardening — defence-in-depth on top of K8s securityContext.
+    # container hardening — defence-in-depth on top of K8s securityContext.
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -296,7 +300,7 @@ services:
       - /app/cache:size=256m,nosuid
     cap_drop:
       - ALL
-    # PERF-W15-05 (audit 2026-03-23 Wave 15): Health check enables depends_on
+    # Health check enables depends_on
     # conditions in downstream services (e.g. nginx) and surfaces startup failures
     # in `docker ps` / `docker compose ps` without needing to tail logs.
     # Uses Python stdlib urllib so no extra packages needed.
@@ -665,11 +669,25 @@ services:
       - ue_spicedb_db_password
       - ue_temporal_db_password
 
+  # Gateway and ws-hub read their mode from VITE_ENVIRONMENT (the file-processor
+  # from FP_ENVIRONMENT, set in docker-compose.prod-tls.yml); the base file and
+  # the Go overlay default it to development. Production mode makes the gateway
+  # refuse to start without the TLS settings of docker-compose.prod-tls.yml, so
+  # omitting that overlay fails loudly instead of running unprotected.
+  # Without a trusted proxy the gateway and the hub would treat Caddy's address as
+  # every client's address, so all users would share one rate-limit bucket.
+  gateway:
+    environment:
+      VITE_ENVIRONMENT: production
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
+
   # The hub matches the WebSocket Origin header exactly against ALLOWED_ORIGINS
   # and otherwise falls back to localhost-only defaults, which reject every
   # browser on the public site. Allow the same frontend origins as the API.
   ws-hub:
     environment:
+      VITE_ENVIRONMENT: production
+      TRUSTED_PROXIES: ${WS_HUB_TRUSTED_PROXIES:?Set WS_HUB_TRUSTED_PROXIES to the Caddy address on the public network for production}
       ALLOWED_ORIGINS: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production},${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
 
   # Preserve client login identity: no forced user, auth_user or bootstrap secret.

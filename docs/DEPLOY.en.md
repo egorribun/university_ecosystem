@@ -31,9 +31,13 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - Keep the three database credentials separate: `DATABASE_URL_SOURCE_FILE` supplies the backend/outbox `ue_app` login, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` supplies the notifications `ue_worker` login, and `MIGRATION_DATABASE_URL_SOURCE_FILE` supplies the `ue_migrator` login only to migrations. The corresponding `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, and `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` must match their URL credentials: URL-encode passwords in connection URLs, but keep the original passwords in the role-password files. Bootstrap also requires the separate `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` and `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Set the non-secret `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` directly. The TOTP ring and active ID are delivered to backend and migrations; non-auth workers stay keyless.
   - Also set directly the non-secret `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`, and `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` (each names an entry of its file-backed ring) and the outbound mail settings `SMTP_HOST`, `SMTP_USER`, and `MAIL_FROM` (`SMTP_PORT` defaults to 587, `SMTP_SECURITY` to `starttls`). The backend receives the CSRF key, all three MFA rings, and SMTP; the outbox worker receives only the email delivery ring and SMTP, because it sends MFA email.
+  - Provide the RS256 signing key as `./.secrets/jwt_rs256.pem` (mounted at `/app/.secrets/jwt_rs256.pem`; the gateway, ws-hub, and file-processor read the matching `./.secrets/jwt_rs256.pub.pem`). The backend runs as UID 10001, so the private key must be readable by that user (for example owner `10001` with mode `0400`). In production the backend stops at startup with `Failed to load JWT_PRIVATE_KEY_PATH` when the file is missing or unreadable, and `/health/ready` reports 503 while the signing key is unavailable.
   - Provide the bootstrap PostgreSQL password file through `POSTGRES_PASSWORD_SOURCE_FILE`. Runtime URL secrets use `pgbouncer:5432`; the migration URL uses `postgres:5432` directly, never the transaction pooler. Never give runtime services the migrator or bootstrap credentials.
   - Set `PUBLIC_HOSTNAME` to the public host name (no scheme or port). Caddy serves it, and the backend host check (`ALLOWED_HOSTS`) accepts it together with the internal names `backend`, `caddy`, `localhost`, and `127.0.0.1`; Caddy and the gateway forward the public `Host` header, so any other public name gets 400.
-  - Then run `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml up -d` with `FRONTEND_ORIGIN` and `FRONTEND_ORIGINS` set explicitly; the Go overlay is required because Caddy routes API and WebSocket traffic through gateway/ws-hub.
+  - Set `GATEWAY_TRUSTED_PROXIES` and `WS_HUB_TRUSTED_PROXIES` to Caddy's address on the `public` network (for example the `public` subnet `UE_PUBLIC_NET_SUBNET`, default `10.210.12.0/24`, or Caddy's own `/32` if you pin it). Without them the gateway and ws-hub would take Caddy for every client, so all users would share one rate-limit bucket (100 requests/s at the gateway, 120 WebSocket upgrades/minute at ws-hub). Rendering fails while either is unset. `TRUSTED_PROXIES` is the separate list for the backend.
+  - Generate the internal TLS material and set `INTERNAL_TLS_SOURCE_DIR` (see [Internal TLS for production Compose](#internal-tls-for-production-compose)).
+  - Then run `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d` with `FRONTEND_ORIGIN` and `FRONTEND_ORIGINS` set explicitly; the Go overlay is required because Caddy routes API and WebSocket traffic through gateway/ws-hub, and the TLS overlay is required because those services run in production mode (see [ADR-058](adr/ADR-058-production-internal-tls.md)).
+  - The Compose file order matters: Docker Compose 5.6 ignores `!reset` in the third and later `-f` file, so `docker-compose.prod-tls.yml` restates the Go services' environment with `!override` instead of removing variables.
 - The Helm chart reads connections from the pre-created `university-connections` Secret (all required keys are documented in `charts/university-ecosystem/values.yaml`). The TOTP ring is an application Secret key used by backend and migration; its active key ID is a direct non-secret chart value. The two non-auth workers receive neither TOTP setting. In production, set `applicationSecrets.existingSecret`; it must contain the listed JWT/RSA keys, independent HMAC/integration secrets, S3 credentials (the `minio-access-key`/`minio-secret-key` keys), and Temporal API key. Production rendering rejects plaintext S3, Temporal, gRPC, and OTLP so unsafe configuration never reaches the cluster or Helm release state.
 
 In Kubernetes, the chart delivers Secret values to the backend, outbox worker,
@@ -160,6 +164,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   the new binding-generation rules and no late result from an older process can
   still write. Compose's `migrations` service and Helm's enabled migration Job
   provide the schema step; draining existing processes is an operator step.
+- For databases already at `202611200001`, apply `202612130001` before starting
+  the updated application, with application writers stopped: it locks 18 tables
+  `ACCESS EXCLUSIVE` and fails after 10 seconds instead of waiting. It adds the
+  length and domain CHECK constraints the models declare (ADR-036). A preflight
+  names any row that violates one and changes nothing; correct those rows and
+  rerun. Downgrade drops only these constraints.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -182,7 +192,7 @@ reconciliation proof, and an explicit rollout applies the new values.
   # Base Compose stand:
   docker compose run --rm migrations
   # Production stand:
-  docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml run --rm migrations
+  docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml run --rm migrations
   ```
 
   Do not run migrations in `backend`: its `ue_app` login has runtime DML
@@ -212,6 +222,17 @@ reconciliation proof, and an explicit rollout applies the new values.
   `tsvector` type with a GIN index and, while `SEMANTIC_SEARCH_ENABLED` is on
   (the default), blends in pgvector cosine similarity when a query embedding is
   available. There is no SQLite fallback: run search against PostgreSQL.
+
+### Search indices
+
+- `GET /api/v1/search` reads the Elasticsearch indices `news` and `events`. The
+  workers create them with the Russian and English analyzer mappings (and the
+  `title.suggest` field) when they first index a document, so a fresh deployment
+  needs no manual step.
+- Content that exists before its first indexing, such as a restored database, and
+  every later change to the mappings need one rebuild in a maintenance window with
+  content writes paused: `python -m app.cli search reindex` (it requires
+  `MVP_TENANT_ID`).
 
 ### Background task metrics
 
@@ -346,6 +367,42 @@ PY
 - `AUDIT_LOG_SECRET` signs audit log entries (HMAC-SHA256) and should be distinct from `SECRET_KEY`.
 - `AUDIT_LOG_SECRET` accepts comma-separated keys: the first signs new entries and configured keys verify existing supported signatures. No supported migration is provided for both audit logs and `StoredEvent` chains. Do not retire a key required by retained records until a reviewed migration and verification account for every affected record; do not put a compromised historical key in the serving configuration. See the [MVP master plan](superpowers/plans/MVP_MASTER_PLAN.md) for inventory and legacy-signature limitations.
 
+## Internal TLS for production Compose
+
+In production the Go services run with `VITE_ENVIRONMENT=production` (gateway and ws-hub) and `FP_ENVIRONMENT=production` (file-processor). Production mode refuses plaintext, so `docker-compose.prod-tls.yml` serves every hop they use over TLS from one private CA ([ADR-058](adr/ADR-058-production-internal-tls.md)):
+
+| Hop | Server certificate | Client identity |
+|---|---|---|
+| gateway to file-processor (gRPC) | `file-processor-grpc-server`, SAN `file-processor` | `gateway-grpc-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/gateway` |
+| file-processor health probe | same server | `file-processor-health-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/file-processor-health` |
+| file-processor to Temporal frontend | `temporal-frontend`, SAN `temporal` | none; the Temporal JWT authorizes |
+| gateway, ws-hub, file-processor, backend to Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | none |
+| file-processor and Caddy to the S3 object store | `object-storage`, SAN `minio` (and `localhost` for the health probe) | none |
+
+The file-processor accepts exactly the two client URI SANs above; a certificate from the same CA with another identity is refused.
+
+Operator steps:
+
+1. Create the certificates on a trusted machine. The CA key stays in `--ca-dir`, outside the directory Compose reads; keep it offline and back it up:
+
+   ```bash
+   uv run --frozen python scripts/generate_internal_tls.py \
+     --output-dir /etc/university/tls --ca-dir /root/university-internal-ca
+   ```
+
+   The tool writes thirteen files into `--output-dir` (the CA certificate plus a certificate and key for each service). Leaves are valid for 180 days (`--leaf-days`), the CA for five years (`--ca-days`).
+2. Set `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose mounts the files as file secrets and does not remap uid, gid or mode, so grant read access to each key for the identity that reads it: `gateway-grpc-client.key`, `file-processor-grpc-server.key` and `file-processor-health-client.key` to the gateway and file-processor identities (UID 65532 in the shipped images; the health client key only to file-processor), `temporal-frontend.key` to Temporal (UID 1000), `tempo-otlp.key` to Tempo (UID 10001), `object-storage.key` to the object store (root). Certificates are public. Do not make keys world-readable.
+3. Start with the four-file command above. The gateway, ws-hub and file-processor fail at startup, with the missing variable named, if any production requirement is absent; `docker compose ps` shows the file-processor healthy only after its TLS health probe passes.
+4. Renew before the leaves expire: run the same command again with the same `--ca-dir` and `--force`, then restart the affected services (they load certificates once). To replace the CA itself, create a new `--ca-dir`, issue new leaves, and restart everything together.
+
+The containers of the Go services trust only the internal CA (`SSL_CERT_FILE` points at it). A service that must reach a public HTTPS endpoint, for example a Sentry DSN on the gateway, needs a bundle that also carries the public roots.
+
+Plaintext remains in two places and is not part of this decision: gateway and ws-hub to the backend (`http://backend:8000`, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) and the NATS, Redis and PostgreSQL connections. The development, test and live stacks (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) stay explicitly non-production and plaintext.
+
+### One source for the internal HMAC secret
+
+`INTERNAL_HMAC_SECRET` signs the identity headers the gateway adds and the file-processing capability proofs. In the production stack the backend, the gateway (`INTERNAL_HMAC_SECRET_FILE`, `FILE_PROCESSING_CAPABILITY_SECRET_FILE`) and the file-processor (`FP_PROCESSING_CAPABILITY_SECRET_FILE`) all read the one Compose secret `internal_hmac_secret`, so their values cannot diverge. Helm does the same through the `internal-hmac-secret` key of the application Secret. A missing, empty or weak value stops each Go service at startup in production mode.
+
 ## Docker image
 
 - `frontend.Dockerfile` uses separate stages for Rust/WASM compilation, build/runtime dependency installation, and the TanStack Start SSR build. The final image uses the digest-pinned `node:24.21.0-alpine` reference, runs as the unprivileged `app` user (UID `10001`), and contains only production dependencies, WASM packages, `dist/`, and the SSR launcher.
@@ -394,7 +451,10 @@ for the backend and outbox worker. Development, CI and staging keep `UTC`. For
 other local Compose stacks set it in `.env.docker`; in Helm use
 `backend.config.campusTimezone`, because staging and production reject
 `backend.env`. The server calculates lesson dates in the campus timezone, and
-the browser formats the resulting instants for display.
+the browser formats the resulting instants for display. Quiet hours are wall-clock
+times in the zone the user's browser reports with the notification preferences
+(`preferences.timezone`, validated as an IANA key); an account that has not
+reported one is evaluated in `CAMPUS_TIMEZONE`.
 
 ## Client-IP rate-limit configuration
 

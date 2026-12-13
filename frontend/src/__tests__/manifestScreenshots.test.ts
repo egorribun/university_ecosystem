@@ -1,10 +1,10 @@
 /**
  * @vitest-environment node
  *
- * Wave 175 SW9 — regression test for W174 SW3 PWA manifest screenshots
+ * Regression test for PWA manifest screenshots
  * removal.
  *
- * W174 SW3 deleted the `screenshots` array from
+ * Deleted the `screenshots` array from
  * `frontend/public/manifest.source.json` after empirical verification
  * via chrome-devtools-mcp that the production frontend served the
  * manifest with `screenshots: [{"src": "/screenshots/schedule-wide.png",
@@ -21,7 +21,7 @@
  * This test guards against re-introduction by reading the SOURCE JSON
  * + ALL generated locale variants + asserting no `screenshots` key.
  *
- * Closes W174 §Honesty #5 ("no automated regression test added for the
+ *  ("no automated regression test added for the
  * manifest screenshots removal — fix verified empirically via
  * chrome-devtools-mcp + curl + manifest.webmanifest grep").
  */
@@ -40,7 +40,7 @@ const PUBLIC_DIR = resolve(FRONTEND_DIR, "public")
 // is the Russian locale (per generate-manifests.mjs default).
 const MANIFEST_FILES = ["manifest.source.json", "manifest.webmanifest", "manifest.en.webmanifest"]
 
-describe("W174 SW3 — PWA manifest screenshots removal regression guard", () => {
+describe("PWA manifest screenshots removal regression guard", () => {
   it.each(MANIFEST_FILES)("%s does NOT contain screenshots key", (filename) => {
     const path = resolve(PUBLIC_DIR, filename)
     const raw = readFileSync(path, "utf-8")
@@ -71,6 +71,6 @@ describe("W174 SW3 — PWA manifest screenshots removal regression guard", () =>
     expect((defaultGen.icons as unknown[]).length).toBeGreaterThan(0)
 
     // source.json uses different shape (nested `base.{...}` config) — only
-    // verify screenshots absence (the W174 SW3 invariant), not field shape.
+    // verify screenshots absence (the invariant), not field shape.
   })
 })

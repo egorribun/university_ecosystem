@@ -1,4 +1,4 @@
-"""WS upgrade ticket endpoint (RZ-W14-01, audit 2026-03-23 Wave 14).
+"""WS upgrade ticket endpoint.
 
 Issues short-lived (15s), single-use upgrade tickets for WebSocket connections.
 Eliminates JWT exposure in Sec-WebSocket-Protocol proxy-visible headers and logs.
@@ -40,10 +40,10 @@ from app.models import ActiveSession, User
 logger = get_logger(__name__)
 
 
-# LOW-W19: replaced os.environ.get() with settings.ws_ticket_ttl_seconds so the
+# Replaced os.environ.get with settings.ws_ticket_ttl_seconds so the
 # value is validated at startup, visible in .env docs, and overridable in tests
 # via Settings overrides rather than os.environ patches.
-# MOD-W17-06 (Wave 17): configurable; default 15 s.  On slow networks (mobile,
+# Configurable; default 15 s.  On slow networks (mobile,
 # CDN multi-hop) consider 30-60 s.  On high-security deployments keep at 15 s.
 def _get_ticket_ttl() -> int:
     return settings.ws_ticket_ttl_seconds
@@ -77,7 +77,7 @@ async def issue_ws_upgrade_ticket(
     request: Request,
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> WsTicketResponse:
-    """RZ-W14-01: issue a one-time-use WebSocket upgrade ticket.
+    """Issue a one-time-use WebSocket upgrade ticket.
 
     Extracts user_id + jti from the caller's JWT (Bearer or cookie), stores them
     under a random ticket key in Redis, and returns the ticket to the client.
@@ -120,7 +120,7 @@ async def issue_ws_upgrade_ticket(
     ttl = _get_ticket_ttl()
 
     try:
-        # SEC-001: store one-time WS upgrade tickets in the isolated, durable
+        # Store one-time WS upgrade tickets in the isolated, durable
         # revocation Redis (noeviction + AOF) rather than evictable cache Redis.
         redis = await get_revocation_redis_client()
         await redis.set(

@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 
 /**
- * Wave 183 SW9 — useChatWebSocket unit tests.
+ * UseChatWebSocket unit tests.
  *
- * Covers W183 SW3 regression guards + hook public API shape + WebSocketStore
+ * Covers regression guards + hook public API shape + WebSocketStore
  * primitive. Full reconnect E2E + ws.onmessage frame handling deferred to
- * SW14 (Docker chain authed visual smoke with real ws-hub).
+ * (Docker chain authed visual smoke with real ws-hub).
  *
  * In-scope (testable without full WebSocket mocking):
  *  - Hook returns expected shape ({isConnected, sendTyping,
@@ -17,13 +17,13 @@ import type { ReactNode } from "react"
  *  - WebSocketStore class (subscribe/getSnapshot/setConnected) — primitive
  *    that backs useSyncExternalStore wiring.
  *  - sendTyping is a no-op when WS is not open (TOCTOU race
- *    guard — W183 SW3 safety).
+ *    guard — safety).
  *  - getTypingUsersForChat returns empty array when no typing state.
  *
- * Deferred to W184+ (would require MockWebSocket + fake timers):
- *  - Reconnect backoff with MAX_RECONNECT_ATTEMPTS cap (W183 SW3).
- *  - TYPING_INDICATOR_TIMEOUT_MS firing after timeout (W183 SW3).
- *  - parseWsMessage invalid-frame logError path (W183 SW3).
+ * Deferred to (would require MockWebSocket + fake timers):
+ *  - Reconnect backoff with MAX_RECONNECT_ATTEMPTS cap.
+ *  - TYPING_INDICATOR_TIMEOUT_MS firing after timeout.
+ *  - parseWsMessage invalid-frame logError path.
  *  - ws.onmessage handling for typing/read/new_message/presence frames.
  *  - Ticket fetch error handling (auth vs transient).
  */
@@ -1967,7 +1967,7 @@ describe("useChatWebSocket", () => {
     })
   })
 
-  describe("send methods are no-ops when WS not open (W183 SW3 TOCTOU guard)", () => {
+  describe("send methods are no-ops when WS not open (TOCTOU guard)", () => {
     it("sendTyping is a no-op when wsRef is null (not connected)", () => {
       const { result } = renderHook(() => useChatWebSocket({ enabled: false }), { wrapper })
 
@@ -2010,9 +2010,9 @@ describe("useChatWebSocket", () => {
   })
 })
 
-// ---------- Wave 203 SW5: applyReadFrame (chat-level read receipt cache flip) ----------
+// ----------: applyReadFrame (chat-level read receipt cache flip) ----------
 
-describe("applyReadFrame (Wave 203 SW5)", () => {
+describe("applyReadFrame", () => {
   const reader = "11111111-1111-1111-1111-111111111111" // the OTHER participant
   const me = "22222222-2222-2222-2222-222222222222" // the current user (sender)
   const readAt = "2026-05-30T14:32:00+00:00"

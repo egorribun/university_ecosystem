@@ -1,4 +1,4 @@
-"""Integration tests for NATS JetStream message delivery (Wave 12.2).
+"""Integration tests for NATS JetStream message delivery.
 
 Uses AsyncMock to simulate the NATS broker so these tests can run in CI
 without a live NATS server.  The tests verify:

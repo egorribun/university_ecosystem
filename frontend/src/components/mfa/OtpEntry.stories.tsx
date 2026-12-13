@@ -1,13 +1,13 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { OtpEntry } from "./OtpEntry"
 
-// Wave 196 SW2 — OtpEntry Storybook fixture (LEAF tier batch 2).
+// OtpEntry Storybook fixture (LEAF tier batch 2).
 //
 // Six-digit TOTP authenticator-code entry (paste-aware, keyboard nav, auto-submit
 // on 6 digits). Renders from props alone (loading/error/helperText/onSubmit);
 // labels come from the global I18nextProvider. No framer-motion (CSS-only
 // animations) → no LazyMotion; no theme scope (global brand tokens). `Auth/`
-// group matches the W194 MfaChallengeView precedent.
+// group matches the MfaChallengeView precedent.
 //
 // Variants: Default (empty) / Loading (spinner) / Error (shake banner) / WithHelper.
 

@@ -8,7 +8,7 @@ import { AuthProvider, currentUserQueryKey, useAuth } from "@/contexts/AuthConte
 import { testUser } from "@/tests/mocks/handlers"
 import type { AuthContextType } from "@/types/Auth"
 
-// R33 (§7 «оптимизировать перерисовку… при обновлении данных»). The traceability gap asks to
+// («оптимизировать перерисовку… при обновлении данных»). The traceability gap asks to
 // "count profile re-renders during an update with a React profiler hook in a test build".
 // The real AuthProvider is rendered with an auth consumer and an unrelated query consumer,
 // each inside its own <Profiler>, and the commits caused by one profile update are counted.

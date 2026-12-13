@@ -1021,3 +1021,44 @@ async def test_totp_reenrollment_after_reset(async_client, user_factory, db_sess
 
     assert user.mfa_default_method == mfa.MFA_METHOD_TOTP
     assert user.mfa_required is True
+
+
+def _fresh_password() -> str:
+    return f"Aa1!{uuid4().hex}"
+
+
+@pytest.mark.asyncio
+async def test_totp_enrollment_errors_follow_the_request_locale(
+    async_client, user_factory
+):
+    password = _fresh_password()
+    user = await user_factory(
+        email="mfa-totp-locale@example.com",
+        hashed_password=await get_password_hash(password),
+    )
+
+    token = await _login_for_token(async_client, user.email, password)
+    headers = {"Authorization": f"Bearer {token}", "Accept-Language": "ru"}
+
+    first_start = await async_client.post("/auth/mfa/totp/start", headers=headers)
+    assert first_start.status_code == status.HTTP_200_OK, first_start.text
+    enrollment_id = first_start.json()["enrollment"]["id"]
+
+    second_start = await async_client.post("/auth/mfa/totp/start", headers=headers)
+    assert second_start.status_code == status.HTTP_400_BAD_REQUEST
+    assert second_start.json()["detail"] == translate(
+        "errors.mfa.totp_enrollment_pending", locale="ru"
+    )
+
+    wrong_code = await async_client.post(
+        "/auth/mfa/totp/confirm",
+        headers=headers,
+        json={"enrollment_id": enrollment_id, "code": "000000"},
+    )
+    assert wrong_code.status_code == status.HTTP_400_BAD_REQUEST
+    assert wrong_code.json()["detail"] == translate(
+        "errors.mfa.invalid_code", locale="ru"
+    )
+    assert translate("errors.mfa.invalid_code", locale="ru") != translate(
+        "errors.mfa.invalid_code", locale="en"
+    )

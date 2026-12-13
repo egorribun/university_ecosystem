@@ -39,7 +39,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	// MOD-02 (audit Wave 10): semconv v1.27.0 for standardised OTel attributes.
+	// semconv v1.27.0 for standardised OTel attributes.
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
@@ -81,7 +81,10 @@ var (
 		return prometheus.Register(collector)
 	}
 	newRevocationRedisClientFunc = newHealthyRedisClient
-	optionalAuthHandlerFunc      = func(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
+	// redisReconnectPolicy paces the background retries for a Redis that was down
+	// at startup; tests shorten it.
+	redisReconnectPolicy    = middleware.DefaultReconnectPolicy
+	optionalAuthHandlerFunc = func(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
 		return jwtMiddleware.Optional(ctx)
 	}
 	newOTLPTraceExporterFunc = func(ctx context.Context, opts ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
@@ -318,15 +321,62 @@ func newHealthyRedisClient(ctx context.Context, redisURL string) (*redis.Client,
 // Close is synchronous and idempotent so main cannot exit before Redis pools
 // and the rate-limiter cleanup worker have stopped.
 type routerLifecycle struct {
-	once                  sync.Once
-	jwtMiddleware         *middleware.JWTMiddleware
-	rateLimiter           *middleware.RateLimiter
+	once          sync.Once
+	jwtMiddleware *middleware.JWTMiddleware
+	rateLimiter   *middleware.RateLimiter
+	// revocationMu guards revocationRedisClient and the reconnect goroutine's
+	// handle: the client is set at startup or, when Redis was down then, by the
+	// reconnect goroutine.
+	revocationMu          sync.Mutex
 	revocationRedisClient *redis.Client
+	stopReconnect         context.CancelFunc
+	reconnectWG           sync.WaitGroup
 	err                   error
+}
+
+func (lifecycle *routerLifecycle) setRevocationClient(client *redis.Client) {
+	lifecycle.revocationMu.Lock()
+	defer lifecycle.revocationMu.Unlock()
+	lifecycle.revocationRedisClient = client
+}
+
+// reconnectRevocationRedis keeps trying to reach the revocation Redis that was
+// down at startup and installs it into the JWT middleware once it answers, so
+// authenticated routes stop failing closed without a restart.
+func (lifecycle *routerLifecycle) reconnectRevocationRedis(
+	ctx context.Context,
+	logger *slog.Logger,
+	redisURL string,
+	policy middleware.ReconnectPolicy,
+) {
+	reconnectCtx, cancel := context.WithCancel(ctx)
+	lifecycle.revocationMu.Lock()
+	lifecycle.stopReconnect = cancel
+	lifecycle.reconnectWG.Add(1)
+	lifecycle.revocationMu.Unlock()
+
+	go func() {
+		defer lifecycle.reconnectWG.Done()
+		middleware.ReconnectRedis(reconnectCtx, logger, "revocation", policy,
+			func(dialCtx context.Context) (*redis.Client, error) {
+				return callNewRevocationRedisClient(dialCtx, redisURL)
+			},
+			func(client *redis.Client) {
+				lifecycle.setRevocationClient(client)
+				lifecycle.jwtMiddleware.InstallRevocationClient(reconnectCtx, client)
+			})
+	}()
 }
 
 func (lifecycle *routerLifecycle) Close() error {
 	lifecycle.once.Do(func() {
+		lifecycle.revocationMu.Lock()
+		stopReconnect := lifecycle.stopReconnect
+		lifecycle.revocationMu.Unlock()
+		if stopReconnect != nil {
+			stopReconnect()
+		}
+		lifecycle.reconnectWG.Wait()
 		if lifecycle.jwtMiddleware != nil {
 			lifecycle.jwtMiddleware.Wait()
 		}
@@ -336,8 +386,11 @@ func (lifecycle *routerLifecycle) Close() error {
 				closeErrors = append(closeErrors, fmt.Errorf("close rate limiter: %w", err))
 			}
 		}
-		if lifecycle.revocationRedisClient != nil {
-			if err := callCloseRevocationRedisClient(lifecycle.revocationRedisClient); err != nil {
+		lifecycle.revocationMu.Lock()
+		revocationClient := lifecycle.revocationRedisClient
+		lifecycle.revocationMu.Unlock()
+		if revocationClient != nil {
+			if err := callCloseRevocationRedisClient(revocationClient); err != nil {
 				closeErrors = append(closeErrors, fmt.Errorf("close revocation Redis: %w", err))
 			}
 		}
@@ -354,7 +407,7 @@ func main() {
 
 func run() error {
 	// 1. Initialize Logger
-	// TD-W17-02 (Wave 17): Migrated from uber-go/zap to log/slog, matching
+	// Migrated from uber-go/zap to log/slog, matching
 	// ws-hub and file-processor. Eliminates the EINVAL-on-Sync workaround
 	// and unifies structured logging across all three Go services.
 	logger := initLogger()
@@ -453,7 +506,7 @@ func initSentry(cfg *config.Config, logger *slog.Logger) {
 		Dsn:         cfg.SentryDSN,
 		Environment: cfg.Environment,
 		Release:     cfg.AppVersion,
-		// RZ-33-02: Configurable via SENTRY_TRACES_SAMPLE_RATE env var.
+		// Configurable via SENTRY_TRACES_SAMPLE_RATE env var.
 		// Default 1.0 (100%) for dev; recommend 0.1 (10%) for production.
 		TracesSampleRate: cfg.SentryTracesSampleRate,
 	})
@@ -495,10 +548,10 @@ func initGRPC(cfg *config.Config, logger *slog.Logger, spiffeClients ...*spiffe.
 		grpcCreds = grpc.WithTransportCredentials(insecure.NewCredentials())
 	}
 
-	// RZ-31-05: Set a default 30s per-RPC timeout via service config.  grpc.NewClient
+	// Set a default 30s per-RPC timeout via service config.  grpc.NewClient
 	// is lazy (no blocking dial), but RPCs without a deadline can hang indefinitely if
 	// file-processor is unresponsive.  30s matches the gateway ResponseHeaderTimeout.
-	// GO-016: Propagate outbound W3C traceparent/baggage to file-processor gRPC spans.
+	// Propagate outbound W3C traceparent/baggage to file-processor gRPC spans.
 	grpcConn, err := callNewGRPCClient(cfg.FileProcessorAddr, grpcCreds,
 		grpc.WithUnaryInterceptor(otelGRPCUnaryClientInterceptor()),
 		grpc.WithDefaultServiceConfig(`{"methodConfig":[{"name":[{}],"timeout":"30s"}]}`),
@@ -599,7 +652,7 @@ func isPublicCSPReportRoute(subPath, method string) bool {
 }
 
 // isPublicReadRoute matches only backend-verified anonymous GET/HEAD endpoints
-// (ARCH-001) without weakening any protected sibling or mutation route.
+// without weakening any protected sibling or mutation route.
 func isPublicReadRoute(subPath, method string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
@@ -688,10 +741,11 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
 
-	// TD-W17-02: Replace ginzap with gin.Recovery + otelgin.
+	// Replace ginzap with gin.Recovery + otelgin.
 	// gin.Recovery provides panic recovery; otelgin provides trace-correlated
 	// request logging via OpenTelemetry. This eliminates the uber-go/zap dependency.
 	router.Use(gin.Recovery())
+	router.Use(middleware.BodyReadDeadline(middleware.DefaultBodyReadPolicy, logger))
 
 	if cfg.SentryDSN != "" {
 		router.Use(sentrygin.New(sentrygin.Options{Repanic: true}))
@@ -774,22 +828,27 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	// Rate Limiter
 	rateLimitRedisURL := strings.TrimSpace(cfg.RedisURL)
 	rateLimiter, err := middleware.NewRateLimiter(ctx, rateLimitRedisURL, cfg.RateLimitRPS, cfg.RateLimitBurst)
-	var rateLimitRedisClient *redis.Client
+	registerRateLimitMetrics := func(client *redis.Client) {
+		collector := redisprometheus.NewCollector("gateway", "redis", client)
+		if err := callRegisterPrometheusCollector(collector); err != nil {
+			logger.WarnContext(ctx, "Failed to register Redis metrics collector", "err", err)
+		}
+	}
 	if err != nil {
 		rateLimiter = middleware.NewFallbackRateLimiter()
 		logger.WarnContext(
 			ctx,
-			"Rate-limit Redis unavailable; using bounded in-memory rate limiting",
+			"Rate-limit Redis unavailable; using bounded in-memory rate limiting until it reconnects",
 			"err", err,
 			"fallback_limit", 3,
 			"fallback_window_seconds", 60,
 		)
-	} else {
-		rateLimitRedisClient = rateLimiter.GetClient()
-		collector := redisprometheus.NewCollector("gateway", "redis", rateLimitRedisClient)
-		if err := callRegisterPrometheusCollector(collector); err != nil {
-			logger.WarnContext(ctx, "Failed to register Redis metrics collector", "err", err)
+		if recoverErr := rateLimiter.RecoverRedis(ctx, logger, rateLimitRedisURL, cfg.RateLimitRPS, cfg.RateLimitBurst, redisReconnectPolicy, registerRateLimitMetrics); recoverErr != nil {
+			logger.ErrorContext(ctx, "Rate-limit Redis URL is invalid; the in-memory fallback stays in force",
+				"error_type", fmt.Sprintf("%T", recoverErr))
 		}
+	} else {
+		registerRateLimitMetrics(rateLimiter.GetClient())
 	}
 	lifecycle.rateLimiter = rateLimiter
 	router.Use(rateLimiter.Middleware(ctx))
@@ -808,25 +867,35 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	public := router.Group("/")
 	public.GET("/health", handlers.HealthHandler)
 	public.GET("/health/live", handlers.HealthHandler)
+	// A gateway that started while Redis was down keeps serving, but only
+	// throttled (rate limiting) or fail-closed (authentication). Readiness
+	// reports that until the background reconnect succeeds.
+	readinessChecks := []handlers.ReadinessCheck{
+		{Name: "rate_limit_redis", Ready: func() bool { return !rateLimiter.Degraded() }},
+		{Name: "revocation_redis", Ready: func() bool {
+			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.RevocationStoreAvailable()
+		}},
+	}
 	if grpcConn == nil {
-		public.GET("/health/ready", handlers.ReadinessHandler(nil, 2*time.Second))
+		public.GET("/health/ready", handlers.ReadinessHandler(nil, 2*time.Second, readinessChecks...))
 	} else {
-		public.GET("/health/ready", handlers.ReadinessHandler(grpc_health_v1.NewHealthClient(grpcConn), 2*time.Second))
+		public.GET("/health/ready", handlers.ReadinessHandler(grpc_health_v1.NewHealthClient(grpcConn), 2*time.Second, readinessChecks...))
 	}
 
 	// JWT. Revocation always gets its own client, even when an operator points
 	// both URLs at the same Redis endpoint. Authentication never owns or reuses
 	// the rate-limit pool.
 	revocationRedisClient, err := callNewRevocationRedisClient(ctx, revocationRedisURL)
-	if err != nil {
+	revocationUnavailable := err != nil
+	if revocationUnavailable {
 		revocationRedisClient = nil
 		logger.ErrorContext(
 			ctx,
-			"Session revocation Redis unavailable; protected authentication will fail closed",
+			"Session revocation Redis unavailable; protected authentication fails closed until it reconnects",
 			"err", err,
 		)
 	} else {
-		lifecycle.revocationRedisClient = revocationRedisClient
+		lifecycle.setRevocationClient(revocationRedisClient)
 	}
 	jwtAudience := strings.TrimSpace(cfg.JWTAudience)
 	if jwtAudience == "" {
@@ -842,10 +911,13 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 	jwtMiddleware := middleware.NewJWTMiddlewareWithConfigAndIssuer(cfg.JWTSecret, cfg.JWKSPublicKeyPEM, revocationRedisClient, middleware.DefaultL1CacheConfig(), jwtAudience, jwtIssuer)
 	lifecycle.jwtMiddleware = jwtMiddleware
-	// PERF-W17-02: Pre-populate L1 cache from Redis to avoid cold-start thundering herd.
+	// Pre-populate L1 cache from Redis to avoid cold-start thundering herd.
 	jwtMiddleware.WarmL1Cache(ctx)
 	jwtMiddleware.ListenForRevocations(ctx)
-	// MOD-W17-03: Start JWKS hot-reload if endpoint is configured.
+	if revocationUnavailable {
+		lifecycle.reconnectRevocationRedis(ctx, logger, revocationRedisURL, redisReconnectPolicy)
+	}
+	// Start JWKS hot-reload if endpoint is configured.
 	configureJWKSBackendTLS(jwtMiddleware, cfg, backendMTLSTLS)
 	if cfg.JWKSEndpoint != "" {
 		interval := time.Duration(cfg.JWKSRefreshInterval) * time.Second
@@ -1145,13 +1217,17 @@ func shutdownManagedServers(shutdownCtx context.Context, logger *slog.Logger, sr
 	}
 }
 
-func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, signalChannels ...chan os.Signal) error {
-	addr := ":" + cfg.Port
-	srv := &http.Server{
+// newAPIServer builds the public listener. ReadTimeout stays zero on purpose:
+// it would bound the whole request, so a 15 s value turned slow uplinks into 502s
+// for 15 MB chat attachments. middleware.BodyReadDeadline sets the body deadline
+// per request from the declared length, and ReadHeaderTimeout bounds the header
+// phase.
+func newAPIServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
 		Addr:              addr,
-		Handler:           router,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
+		ReadTimeout:       0,
 		// FIX-WS-01: WriteTimeout must be 0 (disabled) because this gateway proxies
 		// long-lived WebSocket connections. A non-zero WriteTimeout causes net/http to
 		// close the underlying TCP connection once the deadline fires, immediately
@@ -1162,12 +1238,17 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 		IdleTimeout:    120 * time.Second,
 		MaxHeaderBytes: 1 << 13,
 	}
+}
+
+func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, signalChannels ...chan os.Signal) error {
+	addr := ":" + cfg.Port
+	srv := newAPIServer(addr, router)
 
 	var serverWG sync.WaitGroup
 	metricsSrv := startMetricsServer(&serverWG, logger)
 	h3Server := startH3Server(&serverWG, cfg, router, logger)
 
-	// RZ-31-01: Replace os.Exit(1) with channel-based error propagation so that
+	// Replace os.Exit(1) with channel-based error propagation so that
 	// all defers in main() execute (OTEL flush, gRPC close, Sentry drain).
 	// os.Exit bypasses defers in ALL goroutines — traces and error reports are lost.
 	serverErr := make(chan error, 1)
@@ -1224,7 +1305,7 @@ func prepareTLSConfig(cfg *config.Config, logger *slog.Logger) (*tls.Config, err
 }
 
 func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvider, error) {
-	// RZ-02 (audit 2026-03-15 Wave 7): reuse cfg.GrpcUseTLS (already used for
+	// reuse cfg.GrpcUseTLS (already used for
 	// file-processor gRPC) so the same env variable (GRPC_USE_TLS=false) switches
 	// both connections to insecure mode for local dev.  Production default is TLS
 	// because config.go:52 makes GrpcUseTLS=true when GRPC_USE_TLS is absent.
@@ -1258,7 +1339,7 @@ func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 		sdktrace.WithResource(res),
 	)
 	otel.SetTracerProvider(tp)
-	// MOD-31-02: Register composite propagator so W3C Baggage headers (user_id,
+	// Register composite propagator so W3C Baggage headers (user_id,
 	// request_id) propagate alongside TraceContext across service boundaries.
 	otel.SetTextMapPropagator(
 		propagation.NewCompositeTextMapPropagator(

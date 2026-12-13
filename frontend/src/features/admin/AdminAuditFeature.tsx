@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react"
+import { memo, useMemo, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
@@ -17,10 +17,11 @@ import {
 } from "lucide-react"
 import { useAdminAuditLogsQuery } from "@/api/hooks/adminAudit"
 import { cn } from "@/utils/cn"
-import { SectionCard, TextField, Button } from "@/components/settings"
+import { SectionCard, Button } from "@/components/settings"
+import { Select } from "@/components/ui/Select"
 import { AuditLog } from "@/types/Admin"
-import { useDebounced } from "@/hooks/useDebounced"
 import { AdminTableScroll } from "./components/AdminTableScroll"
+import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "./auditFilterOptions"
 
 type SignatureState =
   | "canonicalVerified"
@@ -329,19 +330,28 @@ const Row = memo(function Row({ log, locale }: { log: AuditLog; locale: string }
 export function AdminAuditFeature() {
   const [page, setPage] = useState(0)
   const rowsPerPage = 50
-  const [rawResourceType, setRawResourceType] = useState("")
-  const [rawAction, setRawAction] = useState("")
   const [filters, setFilters] = useState({ resource_type: "", action: "" })
 
-  const debouncedResourceType = useDebounced(rawResourceType, "search")
-  const debouncedAction = useDebounced(rawAction, "search")
-
-  useEffect(() => {
-    setFilters({ resource_type: debouncedResourceType, action: debouncedAction })
-    setPage(0)
-  }, [debouncedResourceType, debouncedAction])
-
   const { t, i18n } = useTranslation("admin")
+  // Only values the API accepts can be chosen: it answers anything else with 400.
+  const resourceTypeOptions = useMemo(
+    () => [
+      { value: "", label: t("audit.filters.all") },
+      ...AUDIT_RESOURCE_TYPES.map((value) => ({ value, label: value })),
+    ],
+    [t]
+  )
+  const actionOptions = useMemo(
+    () => [
+      { value: "", label: t("audit.filters.all") },
+      ...AUDIT_ACTIONS.map((value) => ({ value, label: value.replace(/\./g, " ") })),
+    ],
+    [t]
+  )
+  const changeFilter = (name: "resource_type" | "action") => (value: string) => {
+    setFilters((current) => ({ ...current, [name]: value }))
+    setPage(0)
+  }
   const locale = i18n?.language?.startsWith("ru") ? "ru-RU" : "en-US"
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
@@ -373,20 +383,38 @@ export function AdminAuditFeature() {
 
         {/* Filters */}
         <SectionCard className="mb-6 flex-row flex-wrap items-end gap-4">
-          <TextField
-            id="resource-type-filter"
-            label={t("audit.filters.resourceType")}
-            value={rawResourceType}
-            onChange={(event) => setRawResourceType(event.target.value)}
-            className="min-w-(--min-w-column) flex-1"
-          />
-          <TextField
-            id="action-filter"
-            label={t("audit.filters.action")}
-            value={rawAction}
-            onChange={(event) => setRawAction(event.target.value)}
-            className="min-w-(--min-w-column) flex-1"
-          />
+          <div className="min-w-(--min-w-column) flex-1">
+            <label
+              id="resource-type-filter-label"
+              htmlFor="resource-type-filter-trigger"
+              className="mb-2 block text-sm font-medium text-text-primary"
+            >
+              {t("audit.filters.resourceType")}
+            </label>
+            <Select
+              id="resource-type-filter"
+              aria-labelledby="resource-type-filter-label"
+              value={filters.resource_type}
+              onValueChange={changeFilter("resource_type")}
+              options={resourceTypeOptions}
+            />
+          </div>
+          <div className="min-w-(--min-w-column) flex-1">
+            <label
+              id="action-filter-label"
+              htmlFor="action-filter-trigger"
+              className="mb-2 block text-sm font-medium text-text-primary"
+            >
+              {t("audit.filters.action")}
+            </label>
+            <Select
+              id="action-filter"
+              aria-labelledby="action-filter-label"
+              value={filters.action}
+              onValueChange={changeFilter("action")}
+              options={actionOptions}
+            />
+          </div>
         </SectionCard>
 
         <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">

@@ -283,7 +283,7 @@ async def test_process_batch_successful_dispatch(worker: OutboxWorker):
 async def test_process_batch_skips_persist_when_row_already_finalized(
     worker: OutboxWorker,
 ):
-    """PERF-001: Concurrent finalization by another pod is a safe no-op in Tx 2."""
+    """Concurrent finalization by another pod is a safe no-op in Tx 2."""
     se = make_stored_event("Evt")
 
     mock_db = AsyncMock()
@@ -654,7 +654,7 @@ async def test_run_forever_retry_marker_isolated_from_overlapping_task(
 async def test_process_batch_releases_db_session_before_external_dispatch(
     db_session, monkeypatch
 ):
-    """PERF-001: Only the per-event claim lock, not the batch read, spans dispatch."""
+    """Only the per-event claim lock, not the batch read, spans dispatch."""
     import contextlib
 
     from app.models.domain_events import StoredEvent
@@ -710,7 +710,7 @@ async def test_process_batch_releases_db_session_before_external_dispatch(
 
 @pytest.mark.asyncio
 async def test_process_batch_commits_each_event_independently(db_session, monkeypatch):
-    """PERF-001: Commit failure on event #2 must not lose committed progress for event #1."""
+    """Commit failure on event #2 must not lose committed progress for event #1."""
     import contextlib
 
     from app.models.domain_events import StoredEvent
@@ -763,7 +763,7 @@ async def test_process_batch_commits_each_event_independently(db_session, monkey
 
 @pytest.mark.asyncio
 async def test_process_batch_throttles_backlog_count_query(db_session, monkeypatch):
-    """PERF-001: Idle rapid polls must not run COUNT(*) on every cycle."""
+    """Idle rapid polls must not run COUNT(*) on every cycle."""
     import contextlib
 
     @contextlib.asynccontextmanager
@@ -802,7 +802,7 @@ async def test_process_batch_throttles_backlog_count_query(db_session, monkeypat
 async def test_process_batch_excludes_in_flight_events_from_concurrent_worker(
     db_session, monkeypatch
 ):
-    """PERF-001: Concurrent worker skips in-flight head and its successor while picking unrelated."""
+    """Concurrent worker skips in-flight head and its successor while picking unrelated."""
     import contextlib
     from datetime import UTC, datetime, timedelta
 

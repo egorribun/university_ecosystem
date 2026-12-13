@@ -1,4 +1,4 @@
-"""Fail-closed tests for the per-check Scorecard floor gate (AUD-381)."""
+"""Fail-closed tests for the per-check Scorecard floor gate."""
 
 from __future__ import annotations
 

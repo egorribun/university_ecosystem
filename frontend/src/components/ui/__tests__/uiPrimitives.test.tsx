@@ -55,7 +55,7 @@ describe("Badge", () => {
   it("renders as a custom element with outline + primary variants", () => {
     // `as` selects the rendered element; the polymorphic generic pins extra
     // DOM props to the default ("span"), so href is intentionally omitted here
-    // (the W163 "as-prop is type-unreachable" gotcha) — the branch under test is
+    // (the "as-prop is type-unreachable" gotcha) — the branch under test is
     // the `as ?? "span"` element selection, not attribute forwarding.
     render(
       <Badge as="a" variant="outline" tone="primary" shape="circle" size="md">

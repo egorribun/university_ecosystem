@@ -11,7 +11,7 @@ const FOOTER_PATHS = [
   "/settings?tab=general",
 ] as const
 
-// R13: check the rendered icon geometry and each unified navigation link.
+// Check the rendered icon geometry and each unified navigation link.
 // This does not establish the provenance of the inline Telegram artwork.
 for (const language of ["ru", "en"] as const) {
   test(`footer links and Telegram SVG render at phone and desktop widths in ${language}`, async ({

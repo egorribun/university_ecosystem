@@ -71,7 +71,7 @@ class AuthRepository(
         )
         active_tokens = list(result.scalars())
 
-        # PERF-5: Bulk UPDATE stale tokens in one round-trip instead of N individual
+        # Bulk UPDATE stale tokens in one round-trip instead of N individual
         # attribute assignments that each emit their own UPDATE statement.
         if len(active_tokens) > max_active:
             stale_ids = [t.id for t in active_tokens[max_active:]]
@@ -89,7 +89,7 @@ class AuthRepository(
             target.expires_at = expires_at
             target.used = False
             target.created_at = datetime.now(UTC)
-            # HIGH-W19: flush recycled token mutations so DB sees the changes
+            # Flush recycled token mutations so DB sees the changes
             # within this transaction, matching the create path below
             await self.db.flush()
             return self._to_dto(target)
@@ -111,7 +111,7 @@ class AuthRepository(
         """
         Get a valid (unused, non-expired) password reset token by hash.
 
-        RZ-NEW-02 (audit 2026-03): expires_at filter added — previously a
+        Expires_at filter added — previously a
         consumed-but-not-yet-GCed token with a past expiry could be accepted
         by callers that only checked ``used=False`` without re-validating the
         timestamp themselves.
@@ -162,7 +162,7 @@ class AuthRepository(
         """
         Create an email change token, invalidating previous unused ones.
 
-        RZ-NEW-03 (audit 2026-03): SELECT FOR UPDATE added before the
+        SELECT FOR UPDATE added before the
         invalidation UPDATE so that two concurrent email-change requests for
         the same user serialise here instead of both passing the "no active
         token" check and inserting duplicate rows (TOCTOU fix, mirrors the
@@ -222,10 +222,10 @@ class AuthRepository(
     ) -> EmailChangeTokenDTO | None:
         """Get a valid (unused, non-expired) email change token by hash.
 
-        RZ-F-01 (audit 2026-03-07): Added used=False and expires_at > now
-        filters — without them, consumed or expired tokens could be replayed
-        for account takeover. Mirrors the fix in get_valid_password_reset_token
-        (RZ-NEW-02, audit 2026-03-06 wave 3).
+                Added used=False and expires_at > now
+                filters — without them, consumed or expired tokens could be replayed
+                for account takeover. Mirrors the fix in get_valid_password_reset_token
+        .
         """
         now = datetime.now(UTC)
         stmt = select(models.EmailChangeToken).where(

@@ -3,6 +3,13 @@ import { m, AnimatePresence } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { CHAT_MESSAGE_MAX_LENGTH } from "@/api/schemas/messageLimits"
+import {
+  CHAT_ATTACHMENT_ALLOWED_EXTENSIONS,
+  CHAT_ATTACHMENT_ALLOWED_MIME_TYPES,
+  CHAT_ATTACHMENT_MAX_FILE_BYTES,
+  CHAT_ATTACHMENT_MAX_FILES,
+  CHAT_ATTACHMENT_MAX_TOTAL_BYTES,
+} from "@/api/schemas/chatAttachmentLimits"
 import { useTranslation } from "react-i18next"
 import { X, FileText, Image as ImageIcon, File, Paperclip, Send } from "lucide-react"
 import { cn } from "@/utils/cn"
@@ -12,20 +19,20 @@ interface MessageInputProps {
   // A returned promise settles with the send outcome: false keeps the draft and
   // attachments for a retry. Synchronous senders keep the draft cleared at once.
   onSend: (text: string, files: File[]) => void | Promise<boolean>
-  // Wave 207 — reply/quote compose chip. When set, a "Replying to {name}" chip
+  // Reply/quote compose chip. When set, a "Replying to {name}" chip
   // + snippet + cancel-X renders above the input row. senderName + isMe resolve
   // the author label ("You" vs name); onCancelReply clears the reply context.
   // Optional so MessageInput renders standalone in tests/storybook.
   replyingTo?: { senderName: string | null; isMe: boolean; text: string } | null
   onCancelReply?: () => void
-  // Wave 207 — fire-and-forget typing signal, called on each keystroke. The hook
+  // Fire-and-forget typing signal, called on each keystroke. The hook
   // throttles it to 500ms before POSTing /chats/{id}/typing. Optional so MessageInput
   // renders standalone in tests/storybook.
   onTyping?: () => void
 }
 
-// Wave 183 SW7 — extended selectedFiles tuple from {id, file} to
-// {id, file, previewUrl}. Pre-W183 the JSX called `URL.createObjectURL(file)`
+// Extended selectedFiles tuple from {id, file} to
+// {id, file, previewUrl}. Previously the JSX called `URL.createObjectURL(file)`
 // INLINE in the SmartImage `srcRaw` prop, which created a NEW Blob URL on
 // every parent re-render (user typing in textarea triggers parent setState
 // → re-render → new URL per attachment). Each created URL persisted in the
@@ -41,7 +48,7 @@ interface SelectedFile {
   previewUrl: string
 }
 
-// Wave 202 SW1 — hoisted from an inline render-time literal to a module-level
+// Hoisted from an inline render-time literal to a module-level
 // const so the array isn't reallocated each render (React Compiler memoizes the
 // component, but a stable module const is the codebase convention + removes the
 // per-render allocation). Labels stay i18n-driven via t(item.labelKey) at the
@@ -69,6 +76,48 @@ const ATTACH_MENU_ITEMS = [
 
 const NOOP_TYPING_HANDLER = () => undefined
 
+// What each picker offers comes from the server's attachment policy, so the
+// dialog never lists a type the server then rejects.
+const PICKER_ACCEPT = {
+  photo: CHAT_ATTACHMENT_ALLOWED_MIME_TYPES.filter((type) => type.startsWith("image/")).join(","),
+  document: CHAT_ATTACHMENT_ALLOWED_EXTENSIONS.filter(
+    (extension) => extension === ".pdf" || extension === ".txt"
+  ).join(","),
+  file: [...CHAT_ATTACHMENT_ALLOWED_EXTENSIONS, ...CHAT_ATTACHMENT_ALLOWED_MIME_TYPES].join(","),
+} as const
+
+const BYTES_PER_MB = 1024 * 1024
+
+const hasAllowedExtension = (fileName: string): boolean => {
+  const dot = fileName.lastIndexOf(".")
+  const extension = dot < 0 ? "" : fileName.slice(dot).toLowerCase()
+  return CHAT_ATTACHMENT_ALLOWED_EXTENSIONS.some((allowed) => allowed === extension)
+}
+
+/**
+ * The files of a pick the server would take, given those already chosen, and
+ * whether any file was refused: by type, size, count or total.
+ */
+export const screenAttachments = (
+  chosen: readonly File[],
+  picked: readonly File[]
+): { accepted: File[]; refused: boolean } => {
+  const accepted: File[] = []
+  let total = chosen.reduce((sum, file) => sum + file.size, 0)
+  for (const file of picked) {
+    const fits =
+      hasAllowedExtension(file.name) &&
+      file.size <= CHAT_ATTACHMENT_MAX_FILE_BYTES &&
+      chosen.length + accepted.length < CHAT_ATTACHMENT_MAX_FILES &&
+      total + file.size <= CHAT_ATTACHMENT_MAX_TOTAL_BYTES
+    if (fits) {
+      accepted.push(file)
+      total += file.size
+    }
+  }
+  return { accepted, refused: accepted.length < picked.length }
+}
+
 /**
  * Normalise the browser's nullable FileList boundary once.  The input can
  * legally report null when a picker is cancelled, so the rest of the handler
@@ -88,16 +137,17 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   const { t } = useTranslation(["messenger", "common"])
   const [text, setText] = useState("")
   const [showAttachMenu, setShowAttachMenu] = useState(false)
-  // Wave 182 SW2 — selectedFiles tracks each File with a stable UUID
+  // SelectedFiles tracks each File with a stable UUID
   // (was File[]; composite key `${name}-${size}-${index}` collided when
   // the user added two copies of the same file). UUIDs make removal +
   // React reconciliation deterministic regardless of duplicates.
-  // Wave 183 SW7 — extended with `previewUrl` for Blob URL lifetime mgmt.
+  // Extended with `previewUrl` for Blob URL lifetime mgmt.
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([])
-  const [svgRejected, setSvgRejected] = useState(false)
+  // Why a pick was refused; it clears itself after a moment.
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null)
   // A refused or failed send keeps the draft; this says why it is still there.
   const [sendFailed, setSendFailed] = useState(false)
-  const svgRejectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const attachMenuRef = useRef<HTMLDivElement>(null)
@@ -115,9 +165,9 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   useEffect(() => {
     const previewUrls = previewUrlsRef.current
     return () => {
-      if (svgRejectionTimerRef.current !== null) {
-        clearTimeout(svgRejectionTimerRef.current)
-        svgRejectionTimerRef.current = null
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current)
+        noticeTimerRef.current = null
       }
       previewUrls.forEach((url) => URL.revokeObjectURL(url))
       previewUrls.clear()
@@ -153,10 +203,13 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     }
   }, [showAttachMenu])
 
-  // Wave 181 SW3 — useReducedMotion guard for attach + send button micro-interactions.
+  // UseReducedMotion guard for attach + send button micro-interactions.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const attachHoverAnim = prefersReducedMotion ? undefined : { scale: 1.1 }
   const attachTapAnim = prefersReducedMotion ? undefined : { scale: 0.9 }
+  // A touch keyboard has no Shift+Enter, so Enter there starts a new line and the
+  // send button sends.
+  const isCoarsePointer = useMediaQuery("(pointer: coarse)")
   const sendCanFire = text.trim().length > 0 || selectedFiles.length > 0
   const sendHoverAnim = prefersReducedMotion || !sendCanFire ? undefined : { scale: 1.08 }
   const sendTapAnim = prefersReducedMotion || !sendCanFire ? undefined : { scale: 0.92 }
@@ -169,7 +222,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     const sentFiles = selectedFiles
     // Clear only what is still the sent draft: the user may keep typing while a send is pending.
     const clearDraft = () => {
-      // Wave 183 SW7 — revoke Blob URLs once the files are delivered; the
+      // Revoke Blob URLs once the files are delivered; the
       // controller owns its own optimistic-message URLs.
       sentFiles.forEach((entry) => releasePreview(entry.previewUrl))
       setText((current) => (current === sentText ? "" : current))
@@ -200,7 +253,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !isCoarsePointer) {
       // Enter also commits an IME composition (isComposing / keyCode 229); that
       // keystroke must not send the unfinished text.
       const isComposing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
@@ -221,17 +274,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   const handleAttachmentClick = (type: "photo" | "file" | "document") => {
     setShowAttachMenu(false)
     const input = fileInputRef.current!
-    switch (type) {
-      case "photo":
-        input.accept = "image/png,image/jpeg,image/gif,image/webp"
-        break
-      case "document":
-        input.accept = ".pdf,.doc,.docx,.txt"
-        break
-      case "file":
-        input.accept = "*"
-        break
-    }
+    input.accept = PICKER_ACCEPT[type]
     input.click()
   }
 
@@ -263,16 +306,28 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     // File inspection can finish after this composer has left the tree.
     if (fileInputRef.current !== input) return
     const validFiles = filteredFiles.filter((file): file is File => !!file)
-    const rejectedCount = filteredFiles.length - validFiles.length
-    if (rejectedCount > 0) {
-      setSvgRejected(true)
-      if (svgRejectionTimerRef.current !== null) clearTimeout(svgRejectionTimerRef.current)
-      svgRejectionTimerRef.current = setTimeout(() => {
-        svgRejectionTimerRef.current = null
-        setSvgRejected(false)
+    const svgRejected = validFiles.length < filteredFiles.length
+    const screened = screenAttachments(
+      selectedFiles.map((entry) => entry.file),
+      validFiles
+    )
+    const notice = svgRejected
+      ? t("messenger:svgNotAllowed")
+      : screened.refused
+        ? t("messenger:attachmentNotAllowed", {
+            count: CHAT_ATTACHMENT_MAX_FILES,
+            limit: CHAT_ATTACHMENT_MAX_FILE_BYTES / BYTES_PER_MB,
+          })
+        : null
+    if (notice !== null) {
+      setAttachmentNotice(notice)
+      if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+      noticeTimerRef.current = setTimeout(() => {
+        noticeTimerRef.current = null
+        setAttachmentNotice(null)
       }, 3000)
     }
-    const additions = validFiles.map((file) => {
+    const additions = screened.accepted.map((file) => {
       const id = crypto.randomUUID()
       const previewUrl = URL.createObjectURL(file)
       previewUrlsRef.current.add(previewUrl)
@@ -291,7 +346,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   return (
     <div className="shrink-0 p-3 relative border-t border-border-subtle bg-surface">
       <AnimatePresence>
-        {svgRejected && (
+        {attachmentNotice !== null && (
           <m.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -300,7 +355,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             className="absolute -top-10 left-3 right-3 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-error-text shadow-xs"
             role="alert"
           >
-            {t("messenger:svgNotAllowed")}
+            {attachmentNotice}
           </m.div>
         )}
       </AnimatePresence>
@@ -311,7 +366,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
             return (
               <div key={id} className="relative shrink-0 group">
                 {file.type.startsWith("image/") ? (
-                  // Wave 183 SW7 — use pre-computed previewUrl from state
+                  // Use pre-computed previewUrl from state
                   // (created ONCE per file in handleFileSelect) instead of
                   // calling URL.createObjectURL inline per render. Prevents
                   // memory leak from re-renders triggered by user typing in
@@ -341,7 +396,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           })}
         </div>
       )}
-      {/* Wave 207 — reply/quote compose chip. Renders above the input row when
+      {/* Reply/quote compose chip. Renders above the input row when
           the user is replying. Author label is "You" (replyingTo.isMe) or the
           quoted sender name; the snippet is truncated. The X cancels (clears
           the controller's replyingTo state). */}
@@ -433,10 +488,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
 
           <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileSelect} />
         </div>
-        {/* Wave 183 SW4 — added explicit aria-label. Placeholder alone is
+        {/* Added explicit aria-label. Placeholder alone is
             insufficient for screen-reader announcement (A11Y-114-04 pattern;
             placeholder text disappears on focus + many SR engines treat it
-            as supplementary not primary label). Matches W116 SW3 pattern
+            as supplementary not primary label). Matches pattern
             for all textareas in messenger. */}
         {/* HTML maxLength counts UTF-16 code units, while the product contract
             counts Unicode code points. Use the maximum possible code-unit

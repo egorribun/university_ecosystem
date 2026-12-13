@@ -1,6 +1,6 @@
 package middleware
 
-// gateway_edge_cases_test.go — W17 edge-case coverage for gateway/middleware.
+// gateway_edge_cases_test.go — edge-case coverage for gateway/middleware.
 //
 // Three scenarios not exercised by the existing auth_test.go / auth_edge_test.go:
 //

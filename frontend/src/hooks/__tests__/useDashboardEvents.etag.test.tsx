@@ -23,10 +23,11 @@ const cloneEvents = (source: Event[], label: string, offset: number): Event[] =>
   }))
 
 const dashboardEvents = (events: Event[]) =>
-  events.map(({ id, title, starts_at, location }) => ({
+  events.map(({ id, title, starts_at, ends_at, location }) => ({
     id,
     title,
     starts_at,
+    ends_at,
     ...(location === undefined ? {} : { location }),
   }))
 

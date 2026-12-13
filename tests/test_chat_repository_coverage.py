@@ -75,7 +75,7 @@ async def _add_message(
 
 
 # --------------------------------------------------------------------------- #
-# get_user_display_names (W211) — batch profile-name resolution                #
+# get_user_display_names — batch profile-name resolution                #
 # --------------------------------------------------------------------------- #
 
 
@@ -769,7 +769,7 @@ async def test_delete_chat_commits_attachment_cleanup_for_persisted_attachments(
 
 @pytest.mark.asyncio
 async def test_find_existing_dm_ignores_two_member_group(db_session, user_factory):
-    """AUD-049: a two-member group is not the direct message for its pair."""
+    """A two-member group is not the direct message for its pair."""
     creator = await user_factory()
     member = await user_factory()
     repo = ChatRepository(db_session)

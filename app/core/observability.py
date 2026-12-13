@@ -48,7 +48,9 @@ try:
         Histogram,
         generate_latest,
     )
-except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — prometheus_client may not be installed (reviewed TD-27-04)
+except (
+    Exception
+):  # RZ-22-01-JUSTIFIED: optional dependency — prometheus_client may not be installed
     CONTENT_TYPE_LATEST = "text/plain; version=0.0.4; charset=utf-8"
     CollectorRegistry: Any = None  # type: ignore[no-redef]
     Counter: Any = None  # type: ignore[no-redef]
@@ -73,9 +75,11 @@ try:
         from sentry_sdk.integrations.opentelemetry import (
             SentrySpanProcessor,
         )
-    except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — SentrySpanProcessor may not be available (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — SentrySpanProcessor may not be available
         SentrySpanProcessor: Any = None  # type: ignore[no-redef]
-except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — sentry_sdk may not be installed (reviewed TD-27-04)
+except (
+    Exception
+):  # RZ-22-01-JUSTIFIED: optional dependency — sentry_sdk may not be installed
     sentry_init: Any = None  # type: ignore[no-redef]
     FastApiIntegration: Any = None  # type: ignore[no-redef]
     LoggingIntegration: Any = None  # type: ignore[no-redef]
@@ -99,7 +103,7 @@ _otel_logging_handler: LoggingHandler | None = None
 _notification_queue_metrics: NotificationQueueMetrics | None = None
 _periodic_task_metrics: dict[str, PeriodicTaskMetrics] = {}
 
-# MED-W19: re-entrant locks to prevent double-init races and nested deadlocks under concurrent startup
+# Re-entrant locks to prevent double-init races and nested deadlocks under concurrent startup
 _otel_lock = threading.RLock()
 _notification_queue_metrics_lock = threading.RLock()
 
@@ -271,7 +275,7 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
     # exporter workers that the rejected global registration cannot own.
     if _otel_shutdown:
         return None
-    # MED-W19: double-checked locking prevents concurrent threads from both
+    # Double-checked locking prevents concurrent threads from both
     # passing the first guard and registering providers more than once.
     with _otel_lock:
         if _otel_shutdown:
@@ -624,7 +628,7 @@ class PeriodicTaskRun:
 def _coerce_deleted_value(value: Any) -> int:
     try:
         number = int(value)
-    except (TypeError, ValueError):  # RZ-28-01 + MOD-25-04
+    except (TypeError, ValueError):
         return 0
     return number if number > 0 else 0
 
@@ -646,7 +650,7 @@ class PeriodicTaskMetrics:
             yield run
         except asyncio.CancelledError:
             raise
-        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — records metrics then re-raises (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — records metrics then re-raises
             elapsed = max(time.perf_counter() - start, 0.0)
             self.errors_total.inc()
             self.duration_seconds.observe(elapsed)
@@ -852,7 +856,7 @@ def get_notification_queue_metrics() -> NotificationQueueMetrics:
     """Return a singleton bundle of Prometheus metrics for the queue."""
 
     global _notification_queue_metrics
-    # MED-W19: double-checked locking prevents concurrent threads from
+    # Double-checked locking prevents concurrent threads from
     # registering duplicate Prometheus collectors at startup.
     if _notification_queue_metrics is None:
         with _notification_queue_metrics_lock:

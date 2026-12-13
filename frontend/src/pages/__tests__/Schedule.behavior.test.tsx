@@ -957,7 +957,7 @@ describe("Schedule page behavior", () => {
     expect(screen.getByTestId("mini-calendar")).toHaveAttribute("data-days", "7")
   })
 
-  it("acts on the keyboard-focused grid cell for e/Delete instead of stale selectedLesson (FE-UI-007)", async () => {
+  it("acts on the keyboard-focused grid cell for e/Delete instead of stale selectedLesson", async () => {
     const secondLesson = {
       ...baseLesson,
       id: "lesson-99",
