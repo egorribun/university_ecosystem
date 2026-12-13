@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, exists, func, select
 
 from app.core.database import Base
+from app.utils.pagination import InvalidCursorError
 
 # TD-W9-04: Explicit UUID format validation — replaces the fragile `len >= 32`
 # magic-number check that silently passed invalid strings to SQLAlchemy.
@@ -188,6 +189,18 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
                 return uuid.UUID(id_val)
             raise ValueError(f"Invalid UUID format: {id_val!r}")
         return id_val
+
+    def _cast_cursor_id(self, raw_id: Any) -> uuid.UUID | Any:
+        """Cast the keyset id of a client-supplied cursor.
+
+        ``_cast_id`` raises ``ValueError`` for an id that is not a UUID, which a
+        route would report as a 500. A cursor comes from the client, so the same
+        failure is reported as ``InvalidCursorError`` for the route to answer 400.
+        """
+        try:
+            return self._cast_id(raw_id)
+        except ValueError as exc:
+            raise InvalidCursorError("Invalid pagination cursor") from exc
 
     @staticmethod
     def _escape_like(value: str, escape_char: str = "\\") -> str:

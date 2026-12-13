@@ -28,6 +28,7 @@ PARTITIONED_TABLES = [
     ("notifications", "created_at"),
     ("notification_deliveries", "attempted_at"),
     ("data_access_logs", "created_at"),
+    ("failed_login_attempts", "attempted_at"),
 ]
 
 # Audit leaves must never be directly DML-able by the runtime role. The grant is

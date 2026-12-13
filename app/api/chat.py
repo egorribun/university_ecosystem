@@ -56,6 +56,7 @@ from app.schemas.chat import (
     ReactorOut,
     RenameChat,
 )
+from app.schemas.validators import NulFreeStr
 from app.services.chat.command_service import (
     ChatMaintenanceService,
     ChatMessageDispatcher,
@@ -324,7 +325,7 @@ async def send_message(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
     dispatcher: FromDishka[ChatMessageDispatcher],
     locale: Annotated[str, Depends(get_locale)],
-    content: str = Form("", max_length=CHAT_MAX_MESSAGE_LENGTH),
+    content: Annotated[NulFreeStr, Form(max_length=CHAT_MAX_MESSAGE_LENGTH)] = "",
     files: list[UploadFile] = File(default=[]),
     reply_to_message_id: uuid.UUID | None = Form(
         None,
@@ -405,7 +406,9 @@ async def edit_message(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
-    content: str = Form(..., min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH),
+    content: Annotated[
+        NulFreeStr, Form(min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH)
+    ],
 ) -> dict[str, str]:
     """Edit a message's content (author-only).  W174 auto-cookie covers PATCH CSRF."""
     await maintenance.edit_message(

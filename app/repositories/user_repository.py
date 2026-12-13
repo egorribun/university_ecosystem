@@ -239,9 +239,13 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         _MAX_PAGE_SIZE = 200
         capped_limit = min(filters.limit, _MAX_PAGE_SIZE)
 
-        # Strictly enforce cursor-based pagination to prevent O(N) sequential scans
+        # Keyset pagination on the primary key avoids O(N) sequential scans;
+        # ``offset`` only skips rows after the cursor, so page deep with after_id.
         after_id_val = filters.after_id or uuid.UUID(int=0)
-        stmt = stmt.where(User.id > after_id_val).order_by(User.id).limit(capped_limit)
+        stmt = stmt.where(User.id > after_id_val).order_by(User.id)
+        if filters.offset:
+            stmt = stmt.offset(filters.offset)
+        stmt = stmt.limit(capped_limit)
 
         result = await self.db.execute(stmt)
         # unique() is required after contains_eager to deduplicate rows produced

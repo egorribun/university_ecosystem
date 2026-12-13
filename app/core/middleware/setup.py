@@ -18,6 +18,7 @@ from app.core.ratelimit import EndpointRateLimit, RateLimitMiddleware, parse_rat
 from app.core.security_headers import SecurityHeadersMiddleware
 
 from .content_size import ContentSizeLimitMiddleware
+from .input_guard import NulCharacterGuardMiddleware
 from .request_id import RequestIDMiddleware
 from .response_hardening import ResponseHardeningMiddleware
 from .tenant import TenantContextMiddleware
@@ -169,7 +170,8 @@ def configure_middleware(app: FastAPI, settings: Settings) -> None:
 
     ProxyHeaders -> RequestID -> PrometheusMetrics -> SecurityHeaders
     -> ResponseHardening -> CORS -> TrustedHost -> ContentSizeLimit
-    -> RateLimit -> InternalAccess -> CSRF -> Brotli -> TenantContext -> Router.
+    -> NulCharacterGuard -> RateLimit -> InternalAccess -> CSRF -> Brotli
+    -> TenantContext -> Router.
     """
     # 1. Innermost: Tenant context propagation
     _configure_tenant_middleware(app, settings)
@@ -189,10 +191,15 @@ def configure_middleware(app: FastAPI, settings: Settings) -> None:
     # 5. Rate Limiting
     _configure_rate_limiting(app, settings)
 
+    # 5b. Reject NUL in query strings and urlencoded forms (inside the size guard,
+    # so the form bodies it buffers are already bounded)
+    app.add_middleware(NulCharacterGuardMiddleware)
+
     # 6. Request body size guard
     app.add_middleware(
         ContentSizeLimitMiddleware,
-        max_bytes=getattr(settings, "max_upload_body_bytes", 50 * 1024 * 1024),
+        max_bytes=settings.max_upload_body_bytes,
+        max_json_bytes=settings.max_json_body_bytes,
     )
 
     # 7. Host validation

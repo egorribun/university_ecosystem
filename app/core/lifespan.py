@@ -428,6 +428,7 @@ async def _periodic_scheduler_loop() -> None:
     from app.tasks.cleanups import (
         cleanup_dead_letter_jobs_task,
         cleanup_email_change_tokens_task,
+        cleanup_event_images_task,
         cleanup_mfa_challenges_task,
         cleanup_notifications_task,
         cleanup_password_reset_tokens_task,
@@ -491,6 +492,7 @@ async def _periodic_scheduler_loop() -> None:
                         cleanup_notifications_task,
                         cleanup_dead_letter_jobs_task,
                         cleanup_privacy_artifacts_task,
+                        cleanup_event_images_task,
                     ]
                 )
 

@@ -459,6 +459,8 @@ async def create_user(
     request: Request,
     service: FromDishka[UserComplianceService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
+    # After the admin gate, so a non-admin sees 403 rather than a step-up prompt.
+    _: None = Depends(require_fresh_mfa),
 ) -> schemas.UserOut:
     try:
         user_dto = await create_admin_user(
@@ -631,6 +633,7 @@ async def update_user_admin(
     request: Request,
     service: FromDishka[UserProfileService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
+    _: None = Depends(require_fresh_mfa),
 ) -> schemas.UserOut:
     user_dto = await service.admin_update_user(user_id, data, request, user)
     return schemas.UserOut.model_validate(user_dto)
@@ -643,6 +646,7 @@ async def delete_user_admin(
     request: Request,
     service: FromDishka[UserComplianceService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
+    _: None = Depends(require_fresh_mfa),
 ) -> dict[str, Any]:
     return await service.admin_delete_user(user_id, request, user)
 

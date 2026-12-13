@@ -74,7 +74,12 @@ async def test_creation_failure_logs_safe_diagnostics(
     tables = (
         ["notifications", "notification_deliveries"]
         if default
-        else ["notifications", "notification_deliveries", "data_access_logs"]
+        else [
+            "notifications",
+            "notification_deliveries",
+            "data_access_logs",
+            "failed_login_attempts",
+        ]
     )
     assert errors == [
         {

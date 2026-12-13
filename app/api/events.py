@@ -59,7 +59,6 @@ from app.services.content_media import (
 from app.services.event_service import (
     LEGACY_MY_EVENTS_LIMIT,
     EventService,
-    InvalidEventsCursor,
     InvalidMyEventsCursor,
     InvalidMyEventsQuery,
     MyEventsPaginationRequired,
@@ -77,6 +76,7 @@ from app.services.vector_service import (
     VectorService,
 )
 from app.utils.files import _get_storage_backend, delete_static_file, save_attachment
+from app.utils.pagination import InvalidCursorError
 
 logger = get_logger(__name__)
 
@@ -294,7 +294,7 @@ async def all_events(
             cursor=cursor,
             order=order,
         )
-    except InvalidEventsCursor as exc:
+    except InvalidCursorError as exc:
         raise HTTPException(status_code=400, detail="Invalid events cursor") from exc
 
     # TD-01 & PERF-02 (audit 2026-03): Delegated all ETag formatting, 304 Not Modified
@@ -726,10 +726,10 @@ async def upload_event_image(
 
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
 
-    # RZ-003: Upload to 'tmp/' prefix. A MinIO lifecycle policy will reap
-    # objects in this prefix that are older than 24h, mitigating storage DoS
-    # from abandoned uploads. A separate worker or client action must copy
-    # the file to permanent storage when the event is actually saved.
+    # The key stays under 'tmp/' even after the event references it, so no
+    # bucket lifecycle rule can reap this prefix. The daily event image cleanup
+    # (app/services/event_image_cleanup.py) deletes only objects that are old
+    # and referenced by no event.
     url = await save_upload(
         file, "tmp/event_images", f"event_{event_id}", locale=locale
     )

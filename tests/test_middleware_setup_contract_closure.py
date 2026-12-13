@@ -214,6 +214,7 @@ def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
         trusted_proxies_list=["10.0.0.0/8"],
         allowed_hosts_list=["example.test"],
         max_upload_body_bytes=12345,
+        max_json_body_bytes=678,
     )
 
     with (
@@ -232,7 +233,8 @@ def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
     cors.assert_called_once_with(app, settings)
     assert app.add_middleware.call_args_list == [
         call(setup.BrotliMiddleware, minimum_size=512, gzip_fallback=True, quality=5),
-        call(ContentSizeLimitMiddleware, max_bytes=12345),
+        call(setup.NulCharacterGuardMiddleware),
+        call(ContentSizeLimitMiddleware, max_bytes=12345, max_json_bytes=678),
         call(setup.TrustedHostMiddleware, allowed_hosts=["example.test"]),
         call(ResponseHardeningMiddleware),
         call(SecurityHeadersMiddleware, settings=settings),
@@ -248,6 +250,7 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
         trusted_proxies_list=[],
         allowed_hosts_list=None,
         max_upload_body_bytes=50,
+        max_json_body_bytes=10,
     )
 
     with (
@@ -264,6 +267,7 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
     assert setup.ProxyHeadersMiddleware not in registered
     assert setup.TrustedHostMiddleware not in registered
     assert registered == [
+        setup.NulCharacterGuardMiddleware,
         ContentSizeLimitMiddleware,
         ResponseHardeningMiddleware,
         SecurityHeadersMiddleware,

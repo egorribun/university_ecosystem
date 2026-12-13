@@ -273,7 +273,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
 
         if cursor:
             last_starts_at, raw_id = cursor[:2]
-            last_id = self._cast_id(raw_id)
+            last_id = self._cast_cursor_id(raw_id)
             if order == "starts_at_desc":
                 after_time = or_(
                     Event.starts_at < last_starts_at,

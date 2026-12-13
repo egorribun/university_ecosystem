@@ -12,6 +12,7 @@ from sqlalchemy.exc import NoSuchTableError, SQLAlchemyError
 
 from app.api import notifications as api
 from tests.conftest import call_injected
+from tests.helpers.schedule_lessons import lesson_starting_in
 
 
 def _user(*, group_id: uuid.UUID | None = None) -> SimpleNamespace:
@@ -633,8 +634,8 @@ async def test_check_schedule_without_group_delegates_to_list() -> None:
 async def test_check_schedule_skips_duplicate_and_creates_new() -> None:
     user = _user(group_id=uuid.uuid4())
     response = Response()
-    lesson_one = SimpleNamespace(id=uuid.uuid4())
-    lesson_two = SimpleNamespace(id=uuid.uuid4())
+    lesson_one = lesson_starting_in(5)
+    lesson_two = lesson_starting_in(6)
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson_one, lesson_two]
     existing_result = MagicMock()
@@ -680,7 +681,7 @@ async def test_check_schedule_skips_duplicate_and_creates_new() -> None:
 async def test_check_schedule_uses_scalar_one_legacy_count_fallback() -> None:
     user = _user(group_id=uuid.uuid4())
     response = Response()
-    lesson = SimpleNamespace(id=uuid.uuid4())
+    lesson = lesson_starting_in(5)
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson]
     existing_empty = MagicMock()
@@ -796,7 +797,7 @@ async def test_postgres_missing_column_fallback_recovers_transaction() -> None:
 async def test_check_schedule_commits_only_when_reminders_created() -> None:
     user = _user(group_id=uuid.uuid4())
     response = Response()
-    lesson = SimpleNamespace(id=uuid.uuid4())
+    lesson = lesson_starting_in(5)
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson]
     message = (
