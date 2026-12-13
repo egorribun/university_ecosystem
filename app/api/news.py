@@ -59,7 +59,11 @@ from app.services.vector_service import (
     SemanticSearchUnavailableError,
     VectorService,
 )
-from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
+from app.utils.pagination import (
+    InvalidCursorError,
+    decode_datetime_cursor,
+    encode_datetime_cursor,
+)
 
 logger = get_logger(__name__)
 
@@ -122,6 +126,7 @@ async def create_news(
     response_model=schemas.PaginatedNews,
     summary="List News",
     description="Get a paginated list of news articles.",
+    responses={400: {"description": "Invalid pagination cursor"}},
 )
 @cached_endpoint(
     version_resolver=news_cache_version,
@@ -149,15 +154,16 @@ async def news_list(
     locale = resolve_locale(request=request, user=user)
     normalized_locale = _normalized_cache_locale(locale)
 
-    results = await service.list_news(
-        limit=limit,
-        cursor=cursor,
-        current_user_id=user.id if user else None,
-        search=None,
-        locale=normalized_locale,
-    )
-
-    return results
+    try:
+        return await service.list_news(
+            limit=limit,
+            cursor=cursor,
+            current_user_id=user.id if user else None,
+            search=None,
+            locale=normalized_locale,
+        )
+    except InvalidCursorError:
+        raise_validation_error("errors.pagination.invalid_cursor", locale)
 
 
 @router.get(

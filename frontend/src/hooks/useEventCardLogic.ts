@@ -39,7 +39,7 @@ export function useEventCardLogic({
   starts_at = "",
   ends_at = "",
   participant_count = 0,
-  is_registered = false,
+  is_registered,
   my_qr_token,
   speaker = "",
   image_url = "",
@@ -126,7 +126,7 @@ export function useEventCardLogic({
   const registration = useEventRegistration({
     eventId: id,
     user,
-    initialRegistered: is_registered ?? false,
+    initialRegistered: is_registered ?? undefined,
     initialParticipantCount: participant_count,
     initialQrToken: my_qr_token ?? undefined,
     qrStorage,

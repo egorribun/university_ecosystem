@@ -79,6 +79,10 @@ if exists {
 ### 3.4. NATS JetStream Consumer Backoff
 - When processing NATS JetStream events, transient delivery failures must trigger `NakWithDelay(5 * time.Second)` to prevent cascading message redelivery storms.
 
+### 3.4.1. JetStream Consumer Recovery
+- The chat, notification, `cache.invalidate` and `cache.revoke` push consumers are ephemeral, so the server deletes one the replica stops listening to for longer than its inactivity threshold. After every NATS reconnect the recovery loop in `aud478_cache_admission.go` recreates all of them, and between reconnects `consumer_recovery.go` probes them every `consumerProbeInterval`. A lost consumer sets `staleConsumers`, which keeps `AdmissionClosed()` (and therefore `/health/ready` and WebSocket admission) closed until its replacement is live.
+- A recreated `cache.revoke` consumer replays the revocation window again, so admission also waits for that replay. If the chat stream itself was recreated, resume replay is switched off rather than served from meaningless positions.
+
 ### 3.5. WebSocket Routing & One-Time Tokens (OTT)
 - **Path**: Frontend clients connect to `/ws/chat`; Caddy rewrites the request path to `/ws`.
 - **Ticket Validation**: WebSocket connections require a one-time ticket (`ott:ws:<ticket>`) issued by the backend and validated against Redis using `REDIS_PASSWORD`.
@@ -97,6 +101,11 @@ if exists {
 - Once verified, the gateway signs the caller's identity claims into `X-Internal-Signature` via HMAC-SHA256 before proxying upstream to backend microservices.
 
 The global rate limiter checks the trusted-proxy-aware client IP before authentication. Routes using JWT `Validate` or `Optional` then apply a separate user bucket only when the verified claims and `user_id` agree; anonymous requests remain IP-limited. Keep both layers fail-closed. Authenticated requests may make two sequential Redis calls with the existing 50 ms deadline per call; both fallback buckets share the existing bounded in-memory store.
+
+### 4.2.1. Body Deadline, Redis Recovery and Readiness
+- `http.Server.ReadTimeout` stays `0`; `middleware.BodyReadDeadline` sets each request's read deadline from its declared `Content-Length` (15 s base plus one second per 64 KiB, capped at five minutes), so slow uplinks can finish 15 MB chat attachments while `ReadHeaderTimeout` (5 s) still bounds the header phase.
+- A rate-limit or revocation Redis that is down at startup no longer leaves the gateway degraded until a restart: `middleware.ReconnectRedis` retries with jittered backoff and installs the client when it answers. Until then `/health/ready` answers 503 with a `degraded` list (`rate_limit_redis`, `revocation_redis`).
+- The Compose stacks set `GATEWAY_H3_ENABLED=false`: UDP 8443 is not published, and Caddy advertises HTTP/3 on :443.
 
 ### 4.3. L1 Cache Stampede Prevention (XFetch)
 - In-memory L1 cache entries utilize XFetch probabilistic early refresh via `shouldRefreshProbabilistic()` (PERF-31-02).
@@ -136,6 +145,8 @@ The global rate limiter checks the trusted-proxy-aware client IP before authenti
 - The Go file-processor GraphQL engine enforces a maximum query depth limit of
   **10** and a hard **30s** request timeout middleware; it is independent of
   the retired FastAPI `/graphql` endpoint.
+- GraphQL introspection (`__schema`, `__type`) is answered only when `FP_ENVIRONMENT=development`. Every other environment rejects the query with a GraphQL error before execution (`RejectIntrospectionMiddleware`) and the schema itself withholds introspection.
+- Staging and production reject the development MinIO credential `minioadmin` for both the access key and the secret key.
 - Strict `gql.ID` scalar usage with `graph-gophers/graphql-go v1.9.0+`.
 - Escaped quotes must be handled correctly in `estimateQueryDepth`.
 

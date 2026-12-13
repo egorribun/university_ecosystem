@@ -1186,9 +1186,12 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 	// Enforce expanded field depth in the AST validator: lexical brace counts
 	// in the HTTP middleware cannot account for named fragment spreads.
 	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10)}
-	// TD-W16-02: Disable introspection in staging too — prevents schema leakage.
-	env := strings.ToLower(strings.TrimSpace(cfg.Environment))
-	if env == "production" || env == "staging" {
+	// Introspection is a development convenience only. Every other accepted
+	// environment, test and testing included, withholds the schema (here) and
+	// rejects the query outright (HTTP layer below), so a deployment can never
+	// leak its schema by default.
+	introspectionAllowed := strings.ToLower(strings.TrimSpace(cfg.Environment)) == "development"
+	if !introspectionAllowed {
 		schemaOpts = append(schemaOpts, graphql.RestrictIntrospection(denyGraphQLIntrospection))
 	}
 
@@ -1198,11 +1201,13 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 		return nil, parseErr
 	}
 	mux := http.NewServeMux()
+	var executor http.Handler = &relay.Handler{Schema: schema}
+	if !introspectionAllowed {
+		executor = middleware.RejectIntrospectionMiddleware(executor)
+	}
 	graphqlHandler := httpJWTMiddlewareWithOptions(cfg.JWTSecret, rsaPub, logger, authOptions,
 		middleware.RequestTimeoutMiddleware(30*time.Second,
-			middleware.MaxQueryDepthMiddleware(10,
-				&relay.Handler{Schema: schema},
-			),
+			middleware.MaxQueryDepthMiddleware(10, executor),
 		),
 	)
 	mux.Handle("/graphql", graphqlHandler)

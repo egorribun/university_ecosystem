@@ -201,6 +201,78 @@ describe("useNotifications — list query", () => {
     expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
   })
 
+  describe("after the schedule check", () => {
+    const checkReply = (items: NotificationEntry[]) => ({
+      ...checkScheduleSuccess,
+      data: { items, unread_count: items.length, has_more: false, next_cursor: null },
+    })
+
+    it("refetches the list when the check returned a reminder the list lacks", async () => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      generatedCheckSchedule.mockImplementationOnce(async () => {
+        await held
+        return checkReply([entry("reminder-1"), entry("1")])
+      })
+      vi.mocked(fetchNotificationsList)
+        .mockResolvedValueOnce(listResult([entry("1")]))
+        .mockResolvedValue(listResult([entry("reminder-1"), entry("1")]))
+      const { result } = setup()
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      expect(fetchNotificationsList).toHaveBeenCalledTimes(1)
+
+      release()
+
+      await waitFor(() =>
+        expect(result.current.data.map((item) => item.id)).toContain("reminder-1")
+      )
+      expect(fetchNotificationsList).toHaveBeenCalledTimes(2)
+    })
+
+    it("leaves the list alone when the check returned nothing new", async () => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      generatedCheckSchedule.mockImplementationOnce(async () => {
+        await held
+        return checkReply([entry("1")])
+      })
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+      const { result } = setup()
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      release()
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(fetchNotificationsList).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not refetch a list that is still loading", async () => {
+      let finishList!: (value: NotificationsListResult) => void
+      vi.mocked(fetchNotificationsList).mockReturnValue(
+        new Promise<NotificationsListResult>((resolve) => {
+          finishList = resolve
+        })
+      )
+      generatedCheckSchedule.mockResolvedValueOnce(checkReply([entry("reminder-1")]))
+      const { result } = setup()
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      finishList(listResult([entry("reminder-1")]))
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      expect(fetchNotificationsList).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it("contains and reports a fulfilled SDK schedule error through the real wrapper", async () => {
     const failure = {
       detail: [{ loc: ["query"], msg: "invalid", type: "validation" }],

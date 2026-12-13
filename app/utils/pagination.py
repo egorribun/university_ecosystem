@@ -14,6 +14,10 @@ if TYPE_CHECKING:
     pass
 
 
+class InvalidCursorError(ValueError):
+    """A cursor decoded, but its keyset id is not one the query can bind."""
+
+
 class CursorParams(BaseModel):
     """Pagination parameters for cursor-based pagination."""
 

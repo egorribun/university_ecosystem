@@ -20,7 +20,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.chat_constants import CHAT_MAX_MESSAGE_LENGTH
+from app.core.chat_constants import (
+    CHAT_ATTACHMENT_FILENAME_MAX_LENGTH,
+    CHAT_MAX_MESSAGE_LENGTH,
+)
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
 from app.models.constraints import max_length_check
@@ -292,13 +295,14 @@ class Attachment(Base, UUID7PrimaryKeyMixin):
         ),
         max_length_check("attachments", "url", 2048),
         max_length_check("attachments", "file_type", 255),
+        max_length_check(
+            "attachments", "filename", CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
+        ),
     )
 
     file_type: Mapped[str] = mapped_column(
         String(), nullable=False
     )  # 'image', 'video', 'file'
-    # The client chooses the file name and no upload route bounds it, so the
-    # column accepts whatever the multipart header carried.
     filename: Mapped[str] = mapped_column(String(), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

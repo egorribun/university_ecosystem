@@ -267,6 +267,87 @@ class TestSendMessageValidation:
         with pytest.raises(Exception):  # noqa: B017  # noqa: B017
             await dispatcher.send_message(chat.id, user, "With files", files, "en")
 
+    @pytest.mark.asyncio
+    async def test_attachment_file_name_over_255_characters_is_unprocessable(self):
+        from app.core.localization import translate
+
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        attachments = _mock_attachment_service()
+        dispatcher = ChatMessageDispatcher(
+            uow, attachments, _mock_notification_service()
+        )
+        upload = MagicMock()
+        upload.filename = "f" * 256
+
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+
+        assert refusal.value.status_code == 422
+        assert refusal.value.detail == translate(
+            "errors.files.filename_too_long", locale="en"
+        )
+        attachments.process_upload.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_attachment_file_name_of_255_characters_passes_the_name_check(
+        self, monkeypatch
+    ):
+        from app.core.config import settings
+        from app.core.localization import translate
+
+        # The next guard after the name check refuses the upload instead, which
+        # shows that 255 characters were accepted without sending a real file.
+        monkeypatch.setattr(settings, "chat_attachment_max_total_bytes", -1)
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        dispatcher = ChatMessageDispatcher(
+            uow, _mock_attachment_service(), _mock_notification_service()
+        )
+        upload = MagicMock()
+        upload.filename = "f" * 255
+        upload.size = 0
+
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+
+        assert refusal.value.detail == translate(
+            "errors.files.total_size_exceeded", locale="en"
+        )
+
+    @pytest.mark.asyncio
+    async def test_attachment_without_a_file_name_passes_the_name_check(
+        self, monkeypatch
+    ):
+        from app.core.config import settings
+        from app.core.localization import translate
+
+        monkeypatch.setattr(settings, "chat_attachment_max_total_bytes", -1)
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        dispatcher = ChatMessageDispatcher(
+            uow, _mock_attachment_service(), _mock_notification_service()
+        )
+        upload = MagicMock()
+        upload.filename = None
+        upload.size = 0
+
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+
+        assert refusal.value.detail == translate(
+            "errors.files.total_size_exceeded", locale="en"
+        )
+
 
 # ---------------------------------------------------------------------------
 # ChatMessageDispatcher.send_message — success paths

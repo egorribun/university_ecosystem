@@ -192,6 +192,95 @@ describe("EventsCard", () => {
     expectBaseUtility(link, "white-space", "nowrap")
   })
 
+  describe("events that span several days", () => {
+    const DAY = 24 * 3600 * 1000
+    const startOfToday = () => {
+      const now = new Date()
+      return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    }
+    const spanning = (
+      title: string,
+      startsAt: number,
+      endsAt: number | string | undefined
+    ): unknown => ({
+      id: title,
+      title,
+      starts_at: new Date(startsAt).toISOString(),
+      ...(endsAt === undefined
+        ? {}
+        : { ends_at: typeof endsAt === "string" ? endsAt : new Date(endsAt).toISOString() }),
+    })
+
+    beforeEach(() => {
+      campusZone.current = "UTC"
+    })
+
+    it("lists an event that started earlier and is still running today", () => {
+      const today = startOfToday()
+      eventsState.current = {
+        data: [
+          spanning(
+            "Running hackathon",
+            today - 2 * DAY + 10 * 3600_000,
+            today + 1 * DAY + 3600_000
+          ),
+          spanning("Finished yesterday", today - 3 * DAY, today - 3600_000),
+          spanning("Ended at midnight", today - 2 * DAY, today),
+          spanning("Starts tomorrow", today + DAY + 3600_000, today + 2 * DAY),
+        ],
+        isPending: false,
+        isLoading: false,
+        isFetching: false,
+      }
+      renderCard()
+
+      const list = screen.getByRole("list", { name: "dashboard:aria.eventsToday" })
+      expect(within(list).getAllByRole("button")).toHaveLength(1)
+      expect(within(list).getByText("Running hackathon")).toBeInTheDocument()
+    })
+
+    it("keeps an event on its start day when its end is missing, invalid or not after it", () => {
+      const today = startOfToday()
+      eventsState.current = {
+        data: [
+          spanning("No end", today + 3600_000, undefined),
+          spanning("Invalid end", today + 2 * 3600_000, "not-a-date"),
+          spanning("Ends before start", today + 3 * 3600_000, today + 3600_000),
+        ],
+        isPending: false,
+        isLoading: false,
+        isFetching: false,
+      }
+      renderCard()
+
+      const list = screen.getByRole("list", { name: "dashboard:aria.eventsToday" })
+      expect(within(list).getAllByRole("button")).toHaveLength(3)
+    })
+
+    it("lists a running event in the week scope and leaves out one that already ended", async () => {
+      const today = startOfToday()
+      eventsState.current = {
+        data: [
+          spanning("Running", today - 2 * DAY, today + 4 * DAY),
+          spanning("Starts in three days", today + 3 * DAY, today + 3 * DAY + 3600_000),
+          spanning("Ended yesterday", today - 5 * DAY, today - 3600_000),
+          spanning("Starts beyond the week", today + 9 * DAY, today + 10 * DAY),
+        ],
+        isPending: false,
+        isLoading: false,
+        isFetching: false,
+      }
+      const user = userEvent.setup()
+      renderCard()
+      await user.click(screen.getByRole("button", { name: "dashboard:scope.week" }))
+
+      const list = screen.getByRole("list", { name: "dashboard:aria.eventsWeek" })
+      expect(within(list).getAllByRole("button")).toHaveLength(2)
+      expect(within(list).getByText("Running")).toBeInTheDocument()
+      expect(within(list).getByText("Starts in three days")).toBeInTheDocument()
+    })
+  })
+
   it("shows an event after switching to the week scope", async () => {
     const user = userEvent.setup()
     renderCard()

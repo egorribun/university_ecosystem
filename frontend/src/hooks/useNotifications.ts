@@ -317,13 +317,24 @@ export function useNotifications() {
     meta: { persist: false },
   })
 
-  // Check for upcoming classes on mount to ensure notifications are generated
-  // even if the background worker is idle.
+  // Ask the server to generate reminders for classes about to start, in case
+  // the background worker is idle. The server matches lessons by weekday and
+  // time in the campus zone; nothing is compared on the client. The reply is the
+  // newest notifications: when it carries one the loaded list lacks, refetch.
   useEffect(() => {
-    void checkScheduleRequest().catch((error: unknown) => {
-      logWarning("Failed to generate schedule notifications", error)
-    })
-  }, [])
+    void checkScheduleRequest()
+      .then((reply) => {
+        const loaded = qc.getQueryData<NotificationPages>(NOTIFICATIONS_QUERY_KEY)
+        if (!loaded) return
+        const known = new Set(loaded.pages.flatMap((page) => page.items.map((item) => item.id)))
+        if (reply?.data?.items.some((item) => !known.has(String(item.id)))) {
+          void qc.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+        }
+      })
+      .catch((error: unknown) => {
+        logWarning("Failed to generate schedule notifications", error)
+      })
+  }, [qc])
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.serviceWorker) return

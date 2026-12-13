@@ -1,9 +1,11 @@
-import { useEffect, useState, type ChangeEvent, type FocusEvent } from "react"
+import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import api from "@/api/client"
+import { logWarning } from "@/app/logger"
+import { getBrowserTimeZone } from "@/utils/browserTimeZone"
 import { useAuth } from "@/contexts/AuthContext"
 import type { User } from "@/types/User"
 import type { SetSnackbar } from "@/pages/settings/types"
@@ -182,6 +184,29 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   useEffect(() => {
     setDraft(draftFromUser(user))
   }, [user])
+
+  // Quiet hours are wall-clock times: the server needs this browser's zone to
+  // know when they apply. It is reported on its own request, so a zone the
+  // server rejects can never block saving the range, and once per zone and
+  // account so a failure is not retried in a loop.
+  const reportedZonesRef = useRef(new Set<string>())
+  const userId = user?.id
+  const quietHoursOn = user?.preferences?.dnd_enabled === true
+  const storedZone = user?.preferences?.timezone
+  useEffect(() => {
+    const zone = getBrowserTimeZone()
+    if (!userId || !quietHoursOn || zone === null || zone === storedZone) return
+    const attempt = `${userId}:${zone}`
+    if (reportedZonesRef.current.has(attempt)) return
+    reportedZonesRef.current.add(attempt)
+    const isCurrent = captureOperation()
+    api.put<User>("/users/me", { preferences: { timezone: zone } }).then(
+      (response) => {
+        if (isCurrent() && response.data.id === userId) setUser(response.data)
+      },
+      (error: unknown) => logWarning("Failed to report the browser time zone", error)
+    )
+  }, [captureOperation, quietHoursOn, setUser, storedZone, userId])
 
   return {
     dndEnabled: draft.enabled,

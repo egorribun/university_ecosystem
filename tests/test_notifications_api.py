@@ -353,35 +353,29 @@ async def test_check_schedule_creates_notifications(
 
     headers = await _login(async_client, user.email, password)
 
-    # Create schedule
-    now = datetime.now(UTC)
-    start = now + timedelta(minutes=10)
-    end = start + timedelta(hours=1)
+    from unittest.mock import patch
 
-    _WEEKDAY_NAMES = (
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    )
-    lesson = Schedule(
-        group_id=group_id,
-        start_time=start,
-        end_time=end,
-        weekday=_WEEKDAY_NAMES[start.weekday()],
-        subject="Math",
-        teacher="Mr. Smith",
-        room="101",
-    )
-    db_session.add(lesson)
-    await db_session.commit()
+    from tests.helpers.schedule_lessons import reference_week_fields
 
-    response = await async_client.post(
-        "/notifications/check-schedule?lookahead_minutes=30", headers=headers
-    )
+    # The schedule editor stores a reference-week wall time in the campus zone,
+    # never a dated start; the reminder must still match the next occurrence.
+    with patch.object(settings, "campus_timezone", "Europe/Moscow"):
+        fields = reference_week_fields(datetime.now(UTC) + timedelta(minutes=10))
+        assert fields["start_time"].year == 1970
+        db_session.add(
+            Schedule(
+                group_id=group_id,
+                subject="Math",
+                teacher="Mr. Smith",
+                room="101",
+                **fields,
+            )
+        )
+        await db_session.commit()
+
+        response = await async_client.post(
+            "/notifications/check-schedule?lookahead_minutes=30", headers=headers
+        )
 
     assert response.status_code == 200
     data = response.json()

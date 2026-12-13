@@ -22,7 +22,7 @@ pytestmark = roundtrip.pytestmark
 ROOT = roundtrip.PROJECT_ROOT
 PREVIOUS = "202611200001"
 HEAD = "202612130001"
-NEW_CONSTRAINTS = 45
+NEW_CONSTRAINTS = 55
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -144,6 +144,24 @@ def _violating_rows(database: Scratch) -> None:
         "VALUES (:id, 'x', 'x', 'x', '{}', 'bogus')",
         id=uuid4(),
     )
+    user, message = _message(database)
+    database.execute(
+        "INSERT INTO attachments (id, message_id, url, file_type, filename, size) "
+        "VALUES (:id, :message, '/static/relative.png', 'image', :filename, 1)",
+        id=uuid4(),
+        message=message,
+        filename="f" * 256,
+    )
+    database.execute(
+        "INSERT INTO spotify_integrations (user_id, last_track_id) "
+        "VALUES (:user, :track)",
+        user=user,
+        track="t" * 65,
+    )
+
+
+def _message(database: Scratch) -> tuple[UUID, UUID]:
+    """Insert a user with a message; return their identifiers."""
     user, chat, message = uuid4(), uuid4(), uuid4()
     database.execute(
         "INSERT INTO users (id, email, hashed_password) "
@@ -158,12 +176,7 @@ def _violating_rows(database: Scratch) -> None:
         chat=chat,
         sender=user,
     )
-    database.execute(
-        "INSERT INTO attachments (id, message_id, url, file_type, filename, size) "
-        "VALUES (:id, :message, '/static/relative.png', 'image', 'relative.png', 1)",
-        id=uuid4(),
-        message=message,
-    )
+    return user, message
 
 
 def test_upgrade_refuses_existing_violations_and_changes_nothing(
@@ -177,6 +190,10 @@ def test_upgrade_refuses_existing_violations_and_changes_nothing(
     message = str(refusal.value)
     assert "text bound preflight: existing rows violate" in message
     assert "events.title holds 513 characters, limit 512" in message
+    assert "attachments.filename holds 256 characters, limit 255" in message
+    assert "spotify_integrations.last_track_id holds 65 characters, limit 64" in (
+        message
+    )
     assert "attachments has 1 rows that violate ck_attachment_url_scheme" in message
     assert "schedule has 1 rows that violate ck_schedule_weekday_valid" in message
     assert "stored_events has 1 rows that violate ck_stored_events_status_valid" in (
@@ -190,6 +207,8 @@ def test_upgrade_refuses_existing_violations_and_changes_nothing(
 def test_upgrade_succeeds_once_the_violations_are_corrected(scratch: Scratch) -> None:
     _violating_rows(scratch)
     scratch.execute("UPDATE events SET title = left(title, 512)")
+    scratch.execute("UPDATE attachments SET filename = left(filename, 255)")
+    scratch.execute("UPDATE spotify_integrations SET last_track_id = 'short'")
     scratch.execute("UPDATE schedule SET weekday = lower(weekday)")
     scratch.execute("UPDATE stored_events SET status = 'failed'")
     scratch.execute("UPDATE attachments SET url = 'https://example.invalid' || url")
@@ -233,6 +252,51 @@ def test_new_bounds_count_characters_and_leave_null_alone(scratch: Scratch) -> N
     with pytest.raises(sa.exc.IntegrityError, match="ck_events_title_max_length"):
         _event(scratch, "x" * 512 + " ")
     assert scratch.scalar("SELECT count(*) FROM events") == 2
+
+
+def _repeat_into_spotify(database: Scratch, column: str, count: int) -> None:
+    table = sa.table("spotify_integrations", sa.column(column))
+    with database.engine.begin() as connection:
+        connection.execute(
+            sa.update(table).values({column: sa.func.repeat("x", count)})
+        )
+
+
+def test_file_name_and_spotify_bounds_reject_longer_values(scratch: Scratch) -> None:
+    scratch.upgrade()
+    user, message = _message(scratch)
+    attach = (
+        "INSERT INTO attachments (id, message_id, url, file_type, filename, size) "
+        "VALUES (:id, :message, 'https://example.invalid/a', 'file', :filename, 1)"
+    )
+
+    scratch.execute(attach, id=uuid4(), message=message, filename="f" * 255)
+    with pytest.raises(sa.exc.IntegrityError, match="ck_attachments_filename_max"):
+        scratch.execute(attach, id=uuid4(), message=message, filename="f" * 256)
+
+    scratch.execute(
+        "INSERT INTO spotify_integrations (user_id, scope, display_name, "
+        "last_track_id, last_track_name, last_track_url) VALUES (:user, "
+        "repeat('s', 1024), repeat('d', 256), repeat('t', 64), repeat('n', 512), "
+        "repeat('u', 2048))",
+        user=user,
+    )
+    for column, limit in (
+        ("spotify_user_id", 128),
+        ("scope", 1024),
+        ("display_name", 256),
+        ("last_track_id", 64),
+        ("last_track_name", 512),
+        ("last_artist_name", 512),
+        ("last_album_name", 512),
+        ("last_track_url", 2048),
+        ("last_album_image_url", 2048),
+    ):
+        with pytest.raises(
+            sa.exc.IntegrityError, match=f"ck_spotify_integrations_{column}_max_length"
+        ):
+            _repeat_into_spotify(scratch, column, limit + 1)
+        _repeat_into_spotify(scratch, column, limit)
 
 
 def test_domain_checks_reject_values_outside_their_vocabulary(
