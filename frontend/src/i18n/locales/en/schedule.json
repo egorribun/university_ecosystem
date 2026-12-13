@@ -105,8 +105,7 @@
   },
   "aria": {
     "deleteLesson": "Delete lesson",
-    "addLesson": "Add lesson for {{day}}",
-    "currentProgress": "Progress of the current lesson"
+    "addLesson": "Add lesson for {{day}}"
   },
   "actions": {
     "addLesson": "Add lesson for {{day}}"
@@ -136,10 +135,7 @@
     "thisWeek": "This week",
     "goToToday": "Go to current week",
     "weekOffset": "Week {{offset}}",
-    "viewMode": "View mode",
     "week": "Week",
-    "day": "Day",
-    "list": "List",
     "export": "Export",
     "settings": "Settings",
     "today": "Today",
@@ -158,7 +154,6 @@
     "edit": "Edit lesson",
     "delete": "Delete lesson",
     "today": "Jump to today",
-    "nextLesson": "Next lesson",
     "help": "Show keyboard shortcuts",
     "escape": "Close / Deselect"
   },
@@ -233,43 +228,20 @@
     "typePrefix": "Type: {{type}}"
   },
   "notes": {
-    "title": "Notes",
-    "placeholder": "Add a note for this lesson...",
-    "hasNote": "Has a note",
-    "charCount": "{{count}} / {{max}}"
+    "hasNote": "Has a note"
   },
   "reminder": {
     "title": "Upcoming lesson",
-    "enable": "Remind me",
-    "timing": "Remind before",
-    "off": "Off",
-    "min5": "5 min",
-    "min10": "10 min",
-    "min15": "15 min",
-    "min30": "30 min",
     "body": "{{subject}} — in {{minutes}} min"
   },
   "error": {
     "loadFailed": "Failed to load schedule",
     "retry": "Retry"
   },
-  "stats": {
-    "lessons": "lessons",
-    "buildings": "buildings",
-    "hoursShort": "h",
-    "minutesShort": "min"
-  },
   "window": {
     "coffee": "Coffee break",
     "study": "Time to study",
     "long": "Long break"
-  },
-  "quickInfo": {
-    "timeUntil": "Starts in {{duration}}",
-    "buildingChange": "Move: {{from}} → {{to}} (~{{minutes}} min)",
-    "everyWeek": "Every week",
-    "oddOnly": "Odd weeks only",
-    "evenOnly": "Even weeks only"
   },
   "countdown": {
     "ariaLabel": "{{mins}} minutes {{secs}} seconds remaining",
@@ -279,8 +251,6 @@
     "unitSeconds": "seconds"
   },
   "drag": {
-    "moved": "Lesson moved",
-    "undo": "Undo",
     "handle": "Drag lesson"
   },
   "offline": {

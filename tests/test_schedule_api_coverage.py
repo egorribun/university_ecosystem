@@ -88,6 +88,7 @@ def mock_schedule_service():
     mock_created.parity = "both"
     mock_created.lesson_type = "lecture"
     mock_created.lesson_type_display = "Lecture"
+    mock_created.creator_id = None
     service.create_schedule.return_value = mock_created
 
     # Mock update
@@ -103,6 +104,7 @@ def mock_schedule_service():
     mock_updated.parity = "both"
     mock_updated.lesson_type = "lecture"
     mock_updated.lesson_type_display = "Lecture"
+    mock_updated.creator_id = None
     service.get_by_id.return_value = mock_updated
     service.update_schedule.return_value = mock_updated
 

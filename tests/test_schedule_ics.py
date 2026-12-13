@@ -205,7 +205,8 @@ async def test_schedule_endpoint_preserves_existing_vary_values(
     fresh_response = await async_client.get(f"/schedule/{group.id}", headers=headers)
     assert fresh_response.status_code == 200
     assert fresh_response.headers.get("Cache-Control") == _SCHEDULE_CACHE_CONTROL
-    assert fresh_response.headers.get("Expires")
+    assert _SCHEDULE_CACHE_CONTROL == "private, no-cache"
+    assert "Expires" not in fresh_response.headers
     fresh_vary_values = {
         value.strip()
         for value in fresh_response.headers.get("Vary", "").split(",")
@@ -222,7 +223,7 @@ async def test_schedule_endpoint_preserves_existing_vary_values(
     )
     assert cached_response.status_code == 304
     assert cached_response.headers.get("Cache-Control") == _SCHEDULE_CACHE_CONTROL
-    assert cached_response.headers.get("Expires")
+    assert "Expires" not in cached_response.headers
     cached_vary_values = {
         value.strip()
         for value in cached_response.headers.get("Vary", "").split(",")

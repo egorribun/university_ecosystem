@@ -25,6 +25,7 @@ const lessons: Lesson[] = weekdays.map((weekday, index) => ({
   room: "101",
   lesson_type: "lecture",
   group_id: "group-1",
+  creator_id: "teacher-1",
 }))
 const teacher: User = {
   id: "teacher-1",

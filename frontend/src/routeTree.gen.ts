@@ -34,6 +34,7 @@ import { Route as AuthEventsIdRouteImport } from "./routes/_auth/events.$id"
 import { Route as AuthMessengerChatIdRouteImport } from "./routes/_auth/messenger.$chatId"
 import { Route as AuthNewsIndexRouteImport } from "./routes/_auth/news.index"
 import { Route as AuthNewsIdRouteImport } from "./routes/_auth/news.$id"
+import { Route as AuthSettingsEmailConfirmRouteImport } from "./routes/_auth/settings_.email-confirm"
 import { Route as PublicResetPasswordTokenRouteImport } from "./routes/_public/reset-password.$token"
 
 const IndexRoute = IndexRouteImport.update({
@@ -158,6 +159,12 @@ const AuthNewsIdRoute = AuthNewsIdRouteImport.update({
   path: "/news/$id",
   getParentRoute: () => AuthRoute,
 } as any)
+const AuthSettingsEmailConfirmRoute =
+  AuthSettingsEmailConfirmRouteImport.update({
+    id: "/settings_/email-confirm",
+    path: "/settings/email-confirm",
+    getParentRoute: () => AuthRoute,
+  } as any)
 const PublicResetPasswordTokenRoute =
   PublicResetPasswordTokenRouteImport.update({
     id: "/$token",
@@ -186,6 +193,7 @@ export interface FileRoutesByFullPath {
   "/events/$id": typeof AuthEventsIdRoute
   "/messenger/$chatId": typeof AuthMessengerChatIdRoute
   "/news/$id": typeof AuthNewsIdRoute
+  "/settings/email-confirm": typeof AuthSettingsEmailConfirmRoute
   "/reset-password/$token": typeof PublicResetPasswordTokenRoute
   "/events/": typeof AuthEventsIndexRoute
   "/news/": typeof AuthNewsIndexRoute
@@ -211,6 +219,7 @@ export interface FileRoutesByTo {
   "/events/$id": typeof AuthEventsIdRoute
   "/messenger/$chatId": typeof AuthMessengerChatIdRoute
   "/news/$id": typeof AuthNewsIdRoute
+  "/settings/email-confirm": typeof AuthSettingsEmailConfirmRoute
   "/reset-password/$token": typeof PublicResetPasswordTokenRoute
   "/events": typeof AuthEventsIndexRoute
   "/news": typeof AuthNewsIndexRoute
@@ -240,6 +249,7 @@ export interface FileRoutesById {
   "/_auth/events/$id": typeof AuthEventsIdRoute
   "/_auth/messenger/$chatId": typeof AuthMessengerChatIdRoute
   "/_auth/news/$id": typeof AuthNewsIdRoute
+  "/_auth/settings_/email-confirm": typeof AuthSettingsEmailConfirmRoute
   "/_public/reset-password/$token": typeof PublicResetPasswordTokenRoute
   "/_auth/events/": typeof AuthEventsIndexRoute
   "/_auth/news/": typeof AuthNewsIndexRoute
@@ -267,6 +277,7 @@ export interface FileRouteTypes {
     | "/events/$id"
     | "/messenger/$chatId"
     | "/news/$id"
+    | "/settings/email-confirm"
     | "/reset-password/$token"
     | "/events/"
     | "/news/"
@@ -292,6 +303,7 @@ export interface FileRouteTypes {
     | "/events/$id"
     | "/messenger/$chatId"
     | "/news/$id"
+    | "/settings/email-confirm"
     | "/reset-password/$token"
     | "/events"
     | "/news"
@@ -320,6 +332,7 @@ export interface FileRouteTypes {
     | "/_auth/events/$id"
     | "/_auth/messenger/$chatId"
     | "/_auth/news/$id"
+    | "/_auth/settings_/email-confirm"
     | "/_public/reset-password/$token"
     | "/_auth/events/"
     | "/_auth/news/"
@@ -509,6 +522,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthNewsIdRouteImport
       parentRoute: typeof AuthRoute
     }
+    "/_auth/settings_/email-confirm": {
+      id: "/_auth/settings_/email-confirm"
+      path: "/settings/email-confirm"
+      fullPath: "/settings/email-confirm"
+      preLoaderRoute: typeof AuthSettingsEmailConfirmRouteImport
+      parentRoute: typeof AuthRoute
+    }
     "/_public/reset-password/$token": {
       id: "/_public/reset-password/$token"
       path: "/$token"
@@ -559,6 +579,7 @@ interface AuthRouteChildren {
   AuthSettingsRoute: typeof AuthSettingsRoute
   AuthEventsIdRoute: typeof AuthEventsIdRoute
   AuthNewsIdRoute: typeof AuthNewsIdRoute
+  AuthSettingsEmailConfirmRoute: typeof AuthSettingsEmailConfirmRoute
   AuthEventsIndexRoute: typeof AuthEventsIndexRoute
   AuthNewsIndexRoute: typeof AuthNewsIndexRoute
 }
@@ -573,6 +594,7 @@ const AuthRouteChildren: AuthRouteChildren = {
   AuthSettingsRoute: AuthSettingsRoute,
   AuthEventsIdRoute: AuthEventsIdRoute,
   AuthNewsIdRoute: AuthNewsIdRoute,
+  AuthSettingsEmailConfirmRoute: AuthSettingsEmailConfirmRoute,
   AuthEventsIndexRoute: AuthEventsIndexRoute,
   AuthNewsIndexRoute: AuthNewsIndexRoute,
 }

@@ -42,6 +42,7 @@ vi.mock("@/hooks/auth/useProfileSync", () => ({
 vi.mock("@/pages/settings/sections", () => ({
   EmailSection: () => null,
   PasswordSection: () => null,
+  RecoveryCodesSection: () => null,
 }))
 vi.mock("@/components/settings", () => ({
   Alert: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

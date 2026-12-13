@@ -127,6 +127,18 @@ describe("api/client — request interceptor: FormData", () => {
     const contentType = (headers.get("Content-Type") as string | null) ?? ""
     expect(contentType).not.toContain("application/json")
   })
+
+  it("dispatches an upload with the long timeout and a JSON call with the short one", async () => {
+    const { default: api } = await loadClient()
+    const seen = installAdapter(api)
+    const fd = new FormData()
+    fd.append("file", new Blob(["x"]), "x.txt")
+
+    await api.post("/files/upload", fd)
+    await api.post("/events", { title: "x" })
+
+    expect(seen.map((config) => config.timeout)).toEqual([120_000, 8000])
+  })
 })
 
 describe("api/client — request interceptor: idempotency dedup", () => {

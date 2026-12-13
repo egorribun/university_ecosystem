@@ -105,8 +105,7 @@
   },
   "aria": {
     "deleteLesson": "Удалить занятие",
-    "addLesson": "Добавить занятие на {{day}}",
-    "currentProgress": "Прогресс текущего занятия"
+    "addLesson": "Добавить занятие на {{day}}"
   },
   "actions": {
     "addLesson": "Добавить занятие на {{day}}"
@@ -136,10 +135,7 @@
     "thisWeek": "Эта неделя",
     "goToToday": "Перейти к текущей неделе",
     "weekOffset": "Неделя {{offset}}",
-    "viewMode": "Режим отображения",
     "week": "Неделя",
-    "day": "День",
-    "list": "Список",
     "export": "Экспорт",
     "settings": "Настройки",
     "today": "Сегодня",
@@ -158,7 +154,6 @@
     "edit": "Редактировать занятие",
     "delete": "Удалить занятие",
     "today": "Перейти к сегодня",
-    "nextLesson": "Следующее занятие",
     "help": "Показать горячие клавиши",
     "escape": "Закрыть / Снять выделение"
   },
@@ -233,20 +228,10 @@
     "typePrefix": "Тип: {{type}}"
   },
   "notes": {
-    "title": "Заметки",
-    "placeholder": "Добавить заметку к занятию...",
-    "hasNote": "Есть заметка",
-    "charCount": "{{count}} / {{max}}"
+    "hasNote": "Есть заметка"
   },
   "reminder": {
     "title": "Скоро пара",
-    "enable": "Напомнить",
-    "timing": "Напоминание до пары",
-    "off": "Выкл",
-    "min5": "5 мин",
-    "min10": "10 мин",
-    "min15": "15 мин",
-    "min30": "30 мин",
     "body": "{{subject}} — через {{minutes}} мин"
   },
   "error": {
@@ -260,27 +245,12 @@
     "tensOfSeconds": "десятки секунд",
     "unitSeconds": "секунды"
   },
-  "stats": {
-    "lessons": "пар",
-    "buildings": "корпуса",
-    "hoursShort": "ч",
-    "minutesShort": "мин"
-  },
   "window": {
     "coffee": "Кофе-брейк",
     "study": "Время для учёбы",
     "long": "Долгое окно"
   },
-  "quickInfo": {
-    "timeUntil": "Начало через {{duration}}",
-    "buildingChange": "Переход: {{from}} → {{to}} (~{{minutes}} мин)",
-    "everyWeek": "Каждую неделю",
-    "oddOnly": "Только нечётные",
-    "evenOnly": "Только чётные"
-  },
   "drag": {
-    "moved": "Занятие перемещено",
-    "undo": "Отменить",
     "handle": "Перетащить занятие"
   },
   "offline": {

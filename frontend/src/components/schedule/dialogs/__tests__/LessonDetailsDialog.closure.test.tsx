@@ -76,13 +76,18 @@ const createContext = (selectedLesson: unknown, activeDialog: string | null = "d
   openDialog: vi.fn(),
 })
 
-const renderDialog = (context: ReturnType<typeof createContext>, userRole?: string) => {
+const renderDialog = (
+  context: ReturnType<typeof createContext>,
+  userRole?: string,
+  userId?: string
+) => {
   mockUseSchedulePage.mockReturnValue(context)
   const getLessonTypeColor = vi.fn(() => "#123456")
   const getLessonTypeLabel = vi.fn((type?: string | null) => type ?? "Unknown")
   render(
     <LessonDetailsDialog
       userRole={userRole}
+      userId={userId}
       getLessonTypeColor={getLessonTypeColor}
       getLessonTypeLabel={getLessonTypeLabel}
     />
@@ -139,16 +144,27 @@ describe("LessonDetailsDialog closure", () => {
     expect(getLessonTypeLabel).toHaveBeenCalledWith("colloquium", "Коллоквиум")
   })
 
-  it("opens the edit dialog for an administrator and a teacher", () => {
+  it("opens the edit dialog for an administrator and for a teacher on their own lesson", () => {
     const adminContext = createContext(baseLesson)
-    renderDialog(adminContext, "admin")
+    renderDialog(adminContext, "admin", "admin-1")
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
     expect(adminContext.openDialog).toHaveBeenCalledWith("edit", baseLesson)
 
     cleanup()
-    const teacherContext = createContext(baseLesson)
-    renderDialog(teacherContext, "teacher")
+    const ownLesson = { ...baseLesson, creator_id: "teacher-1" }
+    const teacherContext = createContext(ownLesson)
+    renderDialog(teacherContext, "teacher", "teacher-1")
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
-    expect(teacherContext.openDialog).toHaveBeenCalledWith("edit", baseLesson)
+    expect(teacherContext.openDialog).toHaveBeenCalledWith("edit", ownLesson)
+  })
+
+  it("hides the edit action from a teacher on a lesson someone else created", () => {
+    renderDialog(createContext({ ...baseLesson, creator_id: "teacher-2" }), "teacher", "teacher-1")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
+
+    cleanup()
+    renderDialog(createContext({ ...baseLesson, creator_id: null }), "teacher", "teacher-1")
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
   })
 })
