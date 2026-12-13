@@ -23,9 +23,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import PushSubscription
+from app.services.notifications.quiet_hours import is_user_in_quiet_hours
 from app.services.webpush import (
     WebPushResult,
-    _is_user_in_quiet_hours,
     _normalize_payload,
     _prepare_actions,
     _resolve_ttl,
@@ -940,7 +940,7 @@ class TestQuietHours:
         user.preferences.dnd_end = time(7, 0)
 
         # 12:00 noon — outside DND
-        assert _is_user_in_quiet_hours(user, now_time=time(12, 0)) is False
+        assert is_user_in_quiet_hours(user, now_time=time(12, 0)) is False
 
     def test_in_quiet_hours_wrap_around(self):
         user = MagicMock()
@@ -950,23 +950,23 @@ class TestQuietHours:
         user.preferences.dnd_end = time(7, 0)
 
         # 2:00 AM — inside DND (wraps midnight)
-        assert _is_user_in_quiet_hours(user, now_time=time(2, 0)) is True
+        assert is_user_in_quiet_hours(user, now_time=time(2, 0)) is True
 
     def test_dnd_disabled(self):
         user = MagicMock()
         user.preferences = MagicMock()
         user.preferences.dnd_enabled = False
 
-        assert _is_user_in_quiet_hours(user, now_time=time(3, 0)) is False
+        assert is_user_in_quiet_hours(user, now_time=time(3, 0)) is False
 
     def test_no_preferences(self):
         user = MagicMock()
         user.preferences = None
 
-        assert _is_user_in_quiet_hours(user) is False
+        assert is_user_in_quiet_hours(user) is False
 
     def test_none_user(self):
-        assert _is_user_in_quiet_hours(None) is False
+        assert is_user_in_quiet_hours(None) is False
 
     def test_same_start_end(self):
         """DND start == end means always in DND when enabled."""
@@ -977,7 +977,7 @@ class TestQuietHours:
         user.preferences.dnd_end = time(0, 0)
 
         # When start==end the range is zero or 24h; implementation-dependent
-        result = _is_user_in_quiet_hours(user, now_time=time(12, 0))
+        result = is_user_in_quiet_hours(user, now_time=time(12, 0))
         assert isinstance(result, bool)  # just ensure no crash
 
 
