@@ -183,6 +183,14 @@ services:
       STORAGE_S3_ENDPOINT_URL: https://minio:9000
       AWS_CA_BUNDLE: /run/secrets/internal_tls_ca
 
+  # The notifications worker exports its own traces to the same Tempo receiver.
+  notifications-worker:
+    secrets:
+      - internal_tls_ca
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://tempo:4317
+      OTEL_EXPORTER_OTLP_CERTIFICATE: /run/secrets/internal_tls_ca
+
   # The outbox worker deletes uploaded files through the same object store.
   outbox-worker:
     secrets:

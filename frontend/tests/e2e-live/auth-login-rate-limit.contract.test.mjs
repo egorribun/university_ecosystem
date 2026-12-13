@@ -37,7 +37,7 @@ test("the decision rule is the owned live overlay's login budget", async () => {
   assert.deepEqual(liveLoginRateLimitRule(), { limit: 60, windowSeconds: 60 })
 
   const setup = await readFile(setupUrl, "utf8")
-  assert.match(setup, /"\/api\/v1\/auth\/login": settings\.rate_limit_auth_login/u)
+  assert.match(setup, /\("\/api\/v1\/auth\/login", "", settings\.rate_limit_auth_login\)/u)
 })
 
 test("rate limit settings parse into a positive budget and a known window", () => {
