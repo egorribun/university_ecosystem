@@ -403,6 +403,8 @@ def test_production_profile_renders_only_file_backed_secret_sources(
         "MVP_TENANT_ID",
         "MVP_TENANT_NAME",
         "MVP_TENANT_SLUG",
+        "GATEWAY_TRUSTED_PROXIES",
+        "WS_HUB_TRUSTED_PROXIES",
     ),
 )
 def test_production_render_fails_when_required_secret_path_or_key_id_is_missing(
@@ -463,13 +465,14 @@ def test_production_postgres_bootstrap_healthcheck_and_pgbouncer_dependencies(
 
 
 # The documented production command layers the Go overlay between the base and
-# production files. The production overlay resets the names-only env_file
+# production files and the internal TLS overlay after them. The production overlay resets the names-only env_file
 # allowlists, so each setting below must come from the overlay itself, either
 # directly or through its *_FILE secret mount.
 _DOCUMENTED_PRODUCTION_FILES = (
     "docker-compose.yml",
     "docker-compose.go.yml",
     "docker-compose.prod.yml",
+    "docker-compose.prod-tls.yml",
 )
 _SETTINGS_DROPPED_WITH_ENV_FILE = (
     "CSRF_HMAC_SECRET",

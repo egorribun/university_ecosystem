@@ -45,6 +45,10 @@
 #   MVP_TENANT_ID=<UUID of the one organization this deployment serves>
 #   MVP_TENANT_NAME=<display name of that organization>
 #   MVP_TENANT_SLUG=<lowercase slug of that organization>
+#   GATEWAY_TRUSTED_PROXIES=<Caddy's address on the public network, for example
+#     the public subnet UE_PUBLIC_NET_SUBNET (default 10.210.12.0/24); the gateway
+#     takes the client address from Caddy's forwarded headers only for these peers>
+#   WS_HUB_TRUSTED_PROXIES=<the same Caddy address for the ws-hub upgrade limiter>
 # Every path above is required. Only VAPID private, Spotify client, and Spotify
 # OAuth-state sources may be empty regular files, and only while their respective
 # integrations are disabled. Spotify requires a client ID, client secret, and
@@ -686,6 +690,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      # The first start runs initdb, the init scripts and a restart; without a grace
+      # period a slow disk exhausts the retries and `up -d` aborts with "postgres is
+      # unhealthy" while the server is still initializing.
+      start_period: 120s
     secrets:
       - postgres_password
   postgres-databases-init:
@@ -762,11 +770,25 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL to the certificate contact address for production}
       PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public host name for production}
 
+  # Gateway and ws-hub read their mode from VITE_ENVIRONMENT (the file-processor
+  # from FP_ENVIRONMENT, set in docker-compose.prod-tls.yml); the base file and
+  # the Go overlay default it to development. Production mode makes the gateway
+  # refuse to start without the TLS settings of docker-compose.prod-tls.yml, so
+  # omitting that overlay fails loudly instead of running unprotected.
+  # Without a trusted proxy the gateway and the hub would treat Caddy's address as
+  # every client's address, so all users would share one rate-limit bucket.
+  gateway:
+    environment:
+      VITE_ENVIRONMENT: production
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
+
   # The hub matches the WebSocket Origin header exactly against ALLOWED_ORIGINS
   # and otherwise falls back to localhost-only defaults, which reject every
   # browser on the public site. Allow the same frontend origins as the API.
   ws-hub:
     environment:
+      VITE_ENVIRONMENT: production
+      TRUSTED_PROXIES: ${WS_HUB_TRUSTED_PROXIES:?Set WS_HUB_TRUSTED_PROXIES to the Caddy address on the public network for production}
       ALLOWED_ORIGINS: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production},${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
 
   # Preserve client login identity: no forced user, auth_user or bootstrap secret.

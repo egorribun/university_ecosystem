@@ -63,13 +63,21 @@ def _documented_files(document: str) -> tuple[str, ...]:
 DOCUMENTED_FILES = _documented_files("DEPLOY.md")
 
 
+def _split_documented_files() -> tuple[str, list[str], str, list[str]]:
+    """The base file, the overlays before and after the production file, and it."""
+    production = DOCUMENTED_FILES.index("docker-compose.prod.yml")
+    return (
+        DOCUMENTED_FILES[0],
+        list(DOCUMENTED_FILES[1:production]),
+        DOCUMENTED_FILES[production],
+        list(DOCUMENTED_FILES[production + 1 :]),
+    )
+
+
 def _overlay_orders() -> list[tuple[str, ...]]:
-    """The documented order and every order that moves the production file earlier."""
-    orders = [DOCUMENTED_FILES]
-    base, *middle, production = DOCUMENTED_FILES
-    assert production == "docker-compose.prod.yml"
-    orders.append((base, production, *middle))
-    return orders
+    """The documented order and the one that moves the production file earlier."""
+    base, before, production, after = _split_documented_files()
+    return [DOCUMENTED_FILES, (base, production, *before, *after)]
 
 
 def _model(
@@ -89,8 +97,11 @@ def _model(
 
 def test_both_deploy_guides_document_the_same_command() -> None:
     assert _documented_files("DEPLOY.en.md") == DOCUMENTED_FILES
-    assert DOCUMENTED_FILES[0] == "docker-compose.yml"
-    assert DOCUMENTED_FILES[-1] == "docker-compose.prod.yml"
+    base, _, production, after = _split_documented_files()
+    assert base == "docker-compose.yml"
+    assert production == "docker-compose.prod.yml"
+    # The TLS overlay (ADR-058) is the only file that may follow the production file.
+    assert after == ["docker-compose.prod-tls.yml"]
 
 
 @pytest.mark.parametrize("files", _overlay_orders(), ids=" ".join)
@@ -109,7 +120,9 @@ def test_rendered_production_stack_keeps_no_plaintext_secret_or_insecure_spicedb
 
 def test_no_overlay_before_the_production_file_edits_the_backend_environment() -> None:
     """The Compose merge bug needs two files that both change `backend.environment`."""
-    for relative in DOCUMENTED_FILES[1:-1]:
+    _, before, _, _ = _split_documented_files()
+    assert before, "the Go overlay sits between the base and production files"
+    for relative in before:
         services = yaml.safe_load(
             (ROOT / relative)
             .read_text(encoding="utf-8")
@@ -192,7 +205,9 @@ def test_links_cors_and_storage_follow_the_public_host_name(tmp_path: Path) -> N
     for environment in (backend, outbox):
         assert environment["STORAGE_BACKEND"] == "minio"
         assert environment["STORAGE_S3_BUCKET"] == "uploads"
-        assert environment["STORAGE_S3_ENDPOINT_URL"] == "http://minio:9000"
+        # The TLS overlay serves the store over HTTPS and hands the services its CA.
+        assert environment["STORAGE_S3_ENDPOINT_URL"] == "https://minio:9000"
+        assert environment["AWS_CA_BUNDLE"] == "/run/secrets/internal_tls_ca"
         assert environment["STORAGE_S3_BASE_URL"] == f"https://{host}/api/v1/img"
         assert environment["STORAGE_S3_ACCESS_KEY_ID_FILE"] == (
             "/run/secrets/storage_s3_access_key_id"
@@ -204,10 +219,9 @@ def test_links_cors_and_storage_follow_the_public_host_name(tmp_path: Path) -> N
         "STORAGE_BACKEND"
         not in model["services"]["notifications-worker"]["environment"]
     )
-    assert model["services"]["caddy"]["environment"] == {
-        "ACME_EMAIL": overrides["ACME_EMAIL"],
-        "PUBLIC_HOSTNAME": host,
-    }
+    caddy = model["services"]["caddy"]["environment"]
+    assert caddy["ACME_EMAIL"] == overrides["ACME_EMAIL"]
+    assert caddy["PUBLIC_HOSTNAME"] == host
 
 
 def test_app_base_url_and_storage_base_url_can_be_overridden(tmp_path: Path) -> None:

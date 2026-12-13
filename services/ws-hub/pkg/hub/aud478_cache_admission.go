@@ -58,7 +58,7 @@ func (h *Hub) AdmissionClosed() bool {
 	if !h.authCacheTracked.Load() {
 		return false
 	}
-	if !h.natsConnectionUp() || h.authCacheAdmissionClosed.Load() {
+	if !h.natsConnectionUp() || h.authCacheAdmissionClosed.Load() || h.staleConsumers.Load() != 0 {
 		return true
 	}
 	reconnects := h.natsReconnects()
@@ -124,13 +124,24 @@ func (h *Hub) startAuthCacheAdmission(appCtx context.Context) {
 
 // runAuthCacheAdmission drives reconnect detection, resubscription and reset until the
 // context ends or the hub stops. It only ever opens admission after a successful reset.
+//
+// An ephemeral JetStream consumer is deleted by the server when the replica loses
+// interest for longer than its inactivity threshold, and the live subscription does
+// not notice. After every reconnect the loop therefore recreates every consumer the
+// hub owns, and between reconnects it probes them on consumerProbeInterval. A lost
+// consumer keeps admission and readiness closed until its replacement is live.
 func (h *Hub) runAuthCacheAdmission(ctx context.Context, resetDone bool) {
-	needSubscribe := false
+	pending := uint32(0)
 	needReset := !resetDone
 	pollInterval := h.revocationWatchdogInterval
 	if pollInterval <= 0 {
 		pollInterval = time.Second
 	}
+	probeInterval := h.consumerProbeInterval
+	if probeInterval <= 0 {
+		probeInterval = defaultConsumerProbeInterval
+	}
+	lastProbe := time.Now()
 	timer := time.NewTimer(pollInterval)
 	defer timer.Stop()
 	for {
@@ -144,7 +155,8 @@ func (h *Hub) runAuthCacheAdmission(ctx context.Context, resetDone bool) {
 		}
 		if live := h.natsReconnects(); live != h.observedNATSReconnects.Load() {
 			h.closeAndObserveNATSSession(live)
-			needSubscribe, needReset = true, true
+			pending = h.markConsumersStale(h.recreatableConsumers())
+			needReset = true
 			h.Logger.WarnContext(ctx, "NATS reconnected; WebSocket admission closed until the authorization cache is reset")
 		}
 		if !h.natsConnectionUp() {
@@ -153,13 +165,18 @@ func (h *Hub) runAuthCacheAdmission(ctx context.Context, resetDone bool) {
 			timer.Reset(revocationCatchUpPollInterval)
 			continue
 		}
-		if needSubscribe {
-			if err := h.resubscribeCacheInvalidation(ctx); err != nil {
-				h.Logger.WarnContext(ctx, "Cache invalidation resubscription failed; retrying", "err", err)
+		if pending == 0 && time.Since(lastProbe) >= probeInterval {
+			lastProbe = time.Now()
+			pending = h.probeAndMarkLostConsumers(ctx)
+		}
+		if pending != 0 {
+			remaining, err := h.resubscribeConsumers(ctx, pending)
+			pending = remaining
+			if err != nil {
+				h.Logger.WarnContext(ctx, "Consumer resubscription failed; retrying", "err", err)
 				timer.Reset(authCacheResetRetryInterval)
 				continue
 			}
-			needSubscribe = false
 		}
 		if needReset {
 			if err := h.completeAuthCacheReset(ctx); err != nil {

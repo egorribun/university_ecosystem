@@ -172,7 +172,8 @@ ownership.
 
 `docker-compose.prod.yml` stores uploads in the bundled S3-compatible `minio`
 service (SeaweedFS) with `STORAGE_BACKEND=minio`, bucket `uploads`, region
-`us-east-1`, endpoint `http://minio:9000` and public base URL
+`us-east-1`, endpoint `https://minio:9000` (verified against the internal CA of the
+TLS overlay, `docker-compose.prod-tls.yml`) and public base URL
 `https://<PUBLIC_HOSTNAME>/api/v1/img` (or `STORAGE_S3_BASE_URL` when set). That is
 the object source `snapshot` expects, so a paired snapshot of the production stack
 covers every upload. The `static-data` volume is not used for uploads in
@@ -182,7 +183,7 @@ production, and a first production start needs no copy from it.
    profile as the deployment:
 
    ```bash
-   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml \
+   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
      stop caddy frontend gateway ws-hub file-processor backend outbox-worker notifications-worker
    ```
 
@@ -195,7 +196,8 @@ production, and a first production start needs no copy from it.
    `MIGRATION_DATABASE_URL_SOURCE_FILE`, host replaced by the reachable address),
    `STORAGE_BACKEND=minio`, `STORAGE_S3_BUCKET=uploads`,
    `STORAGE_S3_REGION=us-east-1`, `STORAGE_S3_ENDPOINT_URL` for the reachable `minio`
-   address, `STORAGE_S3_BASE_URL` exactly as the backend uses it, the key pair from
+   address (the store serves HTTPS signed by the internal CA, so trust that CA with
+   `AWS_CA_BUNDLE`), `STORAGE_S3_BASE_URL` exactly as the backend uses it, the key pair from
    `STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE` and `STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE`,
    and the `BACKUP_S3_*` destination, then run
    `uv run python scripts/backup_db.py snapshot --confirm-source-quiesced`.
