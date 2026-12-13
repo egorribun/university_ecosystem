@@ -223,7 +223,9 @@ def validate_message_correlation(
         or payload.get("message_id") != http_message.message_id
         or payload.get("chat_id") != intent.chat_id
         or payload.get("sender_id") != intent.sender_id
-        or payload.get("content_preview") != intent.content[:50]
+        # The permanent outbox row never carries message text; the key stays in the
+        # payload for the ws-hub contract and must be empty.
+        or payload.get("content_preview") != ""
     ):
         return CorrelationVerdict.INVALID_EVENT
     return CorrelationVerdict.VALID
