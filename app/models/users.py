@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
+from app.models.constraints import max_length_check
 from app.models.enums import UserRole
 from app.models.mixins import UUID7PrimaryKeyMixin
 from app.models.spotify import SpotifyIntegration
@@ -50,8 +52,8 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
     # Argon2id hash format: $argon2id$v=19$m=32768,t=3,p=4$<salt>$<hash>
     # Max length: 97 bytes encoded (hex base64). Use 256 chars for safety margin.
-    hashed_password: Mapped[str] = mapped_column(String(256), nullable=False)
-    pending_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    hashed_password: Mapped[str] = mapped_column(String(), nullable=False)
+    pending_email: Mapped[str | None] = mapped_column(String(), nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
@@ -64,6 +66,10 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         # index. compliance_service maps this name to a duplicate-email conflict.
         Index("ux_users_lower_email", func.lower(email), unique=True),
         UniqueConstraint("demo_seed_key", name="uq_users_demo_seed_key"),
+        # An Argon2id hash is about 100 characters.
+        max_length_check("users", "hashed_password", 256),
+        # A pending address replaces users.email (254 characters) once confirmed.
+        max_length_check("users", "pending_email", 254),
     )
 
     role: Mapped[UserRole] = mapped_column(
@@ -432,9 +438,17 @@ class EducationPath(Base):
 
 class InviteCode(Base, UUID7PrimaryKeyMixin):
     __tablename__ = "invite_codes"
+    __table_args__ = (
+        # The role list also bounds the length of the column.
+        CheckConstraint(
+            "role IN ('student', 'teacher', 'admin')", name="ck_invite_codes_role_valid"
+        ),
+        # The CLI generates ten-character codes.
+        max_length_check("invite_codes", "code", 20),
+    )
 
-    code: Mapped[str] = mapped_column(String(20), unique=True, index=True)
-    role: Mapped[str] = mapped_column(String(50))  # LOW-W19: bounded String
+    code: Mapped[str] = mapped_column(String(), unique=True, index=True)
+    role: Mapped[str] = mapped_column(String())
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,

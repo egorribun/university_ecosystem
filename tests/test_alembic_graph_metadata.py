@@ -180,6 +180,7 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
     assert [path.name for path in paths] == [
         "202611020000_mvp_baseline.py",
         "202611200001_push_binding_version.py",
+        "202612130001_bound_text_columns_and_add_checks.py",
     ]
     sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
     expected: dict[str, tuple[str, ...]] = {}
@@ -214,6 +215,7 @@ def test_all_current_migrations_are_retained_in_the_metadata_graph() -> None:
     assert expected == {
         "202611020000": (),
         "202611200001": ("202611020000",),
+        "202612130001": ("202611200001",),
     }
     parent_ids = {parent for parents in expected.values() for parent in parents}
     assert parent_ids <= expected.keys()

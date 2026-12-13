@@ -94,6 +94,7 @@ def test_baseline_revision_remains_the_graph_root(
     assert [path.name for path in sorted(BASELINE_PATH.parent.glob("*.py"))] == [
         "202611020000_mvp_baseline.py",
         "202611200001_push_binding_version.py",
+        "202612130001_bound_text_columns_and_add_checks.py",
     ]
 
 
