@@ -6,13 +6,13 @@ import { MessengerContext } from "@/contexts/MessengerContext"
 import type { User } from "@/types/User"
 import { UserMenu } from "./UserMenu"
 
-// Wave 198 SW4 — UserMenu Storybook fixture (navbar family).
+// UserMenu Storybook fixture (navbar family).
 //
 // Renders MessengerButton + NotificationsBell + the account menu avatar trigger
 // (Account / Settings / Sign out, with the name and email above the items).
 // MessengerButton calls useMessenger() → decorator supplies a MessengerContext
-// stub (W197 SW7); NotificationsBell uses the ambient QueryClient (degrades). The
-// `t: (key)=>string` prop is supplied by a real-useTranslation harness (W195 SW4
+// stub; NotificationsBell uses the ambient QueryClient (degrades). The
+// `t: (key)=>string` prop is supplied by a real-useTranslation harness (
 // pattern, no fake cast). m.* subtree → LazyMotion.
 //
 // Variants: Default / Compact / Loading / DarkMode.

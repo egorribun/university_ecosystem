@@ -393,7 +393,7 @@ class DeadLetterQueue:
                 next_retry_at=row_retry_at,
             )
             self.session.add(job)
-        # TD-012 (audit 2026-03-04): commit removed — callers own the Unit of Work
+        # Commit removed — callers own the Unit of Work
         # boundary. Committing inside repository methods prevents batching multiple
         # operations atomically and violates the UoW pattern.
         # Callers MUST flush/commit after this method if persistence is required.
@@ -563,7 +563,7 @@ class DeadLetterQueue:
             (row.job_hash, row.payload) for row in result.all() if due(row.payload)
         ]
         quarantined = 0
-        # PERF-009: Batch CAS UPDATEs in chunks of 50 to eliminate 2N sequential
+        # Batch CAS UPDATEs in chunks of 50 to eliminate 2N sequential
         # SELECT+UPDATE roundtrips; fall back to single-row CAS only on contention.
         quarantine_values: dict[str, Any] = {
             "payload": _QUARANTINED_AUTH_PAYLOAD,
@@ -755,7 +755,7 @@ class DeadLetterQueue:
                                 if circuit_breaker:
                                     circuit_breaker.record_success(admission)
                             except AuthEmailPayloadError:
-                                # BE-SVC-015: Quarantined/expired auth payloads are
+                                # Quarantined/expired auth payloads are
                                 # permanently unreplayable; mark FAILED without tripping
                                 # the circuit breaker for healthy DLQ jobs.
                                 failed_count += 1

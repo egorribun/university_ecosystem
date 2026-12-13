@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { ProfileCardSkeleton } from "./ProfileCardSkeleton"
 
-// Wave 198 SW3 — ProfileCardSkeleton Storybook fixture (shimmer; `showCover?`).
+// ProfileCardSkeleton Storybook fixture (shimmer; `showCover?`).
 //
 // Loading placeholder for a profile card header (cover + avatar + name + bio + stats).
 // Pure visual — Skeleton primitives + global skeleton tokens; useTranslation drives

@@ -5,7 +5,7 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
-# PERF-03 (audit Wave 11, 2026-03-17): alert rule files.
+# alert rule files.
 rule_files:
   - "alerts/*.yaml"
 

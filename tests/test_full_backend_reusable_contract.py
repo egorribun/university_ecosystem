@@ -60,7 +60,7 @@ _REVIEWED_FROZEN_SYNC_REPLACEMENT = (
 )
 
 
-# AUD-346 / AUD-384 / AUD-429 nightly hunks since the frozen v4 baseline. Each
+# Nightly hunks since the frozen v4 baseline. Each
 # entry maps the reviewed current bytes back to the frozen v4 bytes; the count
 # is exact and the fixture itself stays untouched.
 _REVIEWED_NIGHTLY_HUNKS = (
@@ -75,7 +75,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
 """,
         "",
     ),
-    # AUD-346: reverse only the reviewed live Kind Chaos Mesh proof step.
+    # Reverse only the reviewed live Kind Chaos Mesh proof step.
     (
         """      - name: Run owned Kind Chaos Mesh fault and recovery proof
         timeout-minutes: 9
@@ -84,7 +84,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
 """,
         "",
     ),
-    # AUD-347: reverse only the reviewed S3 receipt delta.
+    # Reverse only the reviewed S3 receipt delta.
     (
         """          uv run pytest tests/chaos/ -v -m chaos --tb=short --junitxml="$RUNNER_TEMP/chaos-s3.xml"
           uv run python scripts/quality/validate_chaos_s3_junit.py "$RUNNER_TEMP/chaos-s3.xml"
@@ -102,7 +102,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
 
 """,
     ),
-    # AUD-322: reverse only the reviewed resilience JUnit receipt delta.
+    # Reverse only the reviewed resilience JUnit receipt delta.
     (
         """        run: |
           report="$RUNNER_TEMP/chaos-resilience.xml"
@@ -130,7 +130,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
 """,
     ),
     # ToxiProxy PostgreSQL latency proof. The listener line and the disposable
-    # PostgreSQL step are pure additions; the Load job narrowing is in the AUD-322 entry.
+    # PostgreSQL step are pure additions; the Load job narrowing is in the entry.
     (
         """          - 9004:9004
 """,
@@ -273,7 +273,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
 )
 
 
-# AUD-380: only the exact two step-local shard environment changes are
+# Only the exact two step-local shard environment changes are
 # normalized to the immutable v4 source. The original source and step digests
 # still cover every other byte and every original execution step.
 _REVIEWED_MUTATION_SHARD_HUNKS = {
@@ -2582,7 +2582,7 @@ def test_load_and_chaos_writes_and_validates_junit_even_on_failure() -> None:
     assert "retention-days" not in upload["with"]
 
 
-# AUD-346: the chaos dry-run gate must never be satisfied by a fake target.
+# The chaos dry-run gate must never be satisfied by a fake target.
 # These checks parse the job and assert behaviour instead of workflow bytes.
 _CHAOS_SCRIPT_MARKER = "run_chaos_loadtest.py"
 

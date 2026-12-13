@@ -82,7 +82,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
 
   const campusTimeZone = useCampusDisplayTimezone()
 
-  // Date group helpers — derived in campus timezone when available (FE-UI-045)
+  // Date group helpers — derived in campus timezone when available
   const { todayStr, yesterdayStr } = useMemo(() => {
     const now = new Date()
     const campusToday = getCampusDateKey(now, campusTimeZone)
@@ -149,7 +149,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
         {t("activity:timeline.title")}
       </h2>
 
-      {/* Wave 116 polish — removed `role="feed"` (requires children with
+      {/* removed `role="feed"` (requires children with
           `role="article"` per ARIA 1.2 `aria-required-children`). This is a
           static date-grouped history, not an infinite-scroll feed; the outer
           `<section aria-label>` preserves the accessible region semantics. */}

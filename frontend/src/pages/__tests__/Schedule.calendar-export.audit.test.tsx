@@ -181,7 +181,7 @@ function openExportMenu() {
   return within(dialog).getByRole("menuitem", { name: /Google Calendar/i })
 }
 
-describe("Schedule Google Calendar export — AUD-066", () => {
+describe("Schedule Google Calendar export — ", () => {
   beforeEach(() => {
     localStorage.clear()
     localStorage.setItem("ue:language", "en")

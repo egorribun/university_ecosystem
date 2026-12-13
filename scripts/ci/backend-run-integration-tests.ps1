@@ -61,7 +61,7 @@ expected = {'tests.integration.test_mvp_baseline_schema_equivalence': ('test_pro
                                                             'test_baseline_refuses_downgrade_and_keeps_its_revision',
                                                             'test_baseline_refuses_nonempty_schema_before_ddl',
                                                             'test_baseline_refuses_populated_pgx_namespace'),
- 'tests.integration.test_aud277_360_450_tenant_rls_postgres': ('test_no_permissive_true_policy_remains_on_core_tables',
+ 'tests.integration.test_tenant_rls_postgres': ('test_no_permissive_true_policy_remains_on_core_tables',
                                                                'test_event_image_cleanup_retains_rls_hidden_legacy_reference',
                                                                'test_room_membership_callback_obeys_parent_tenant_rls',
                                                                'test_schedule_query_ignores_shared_cache_across_tenant_rls',
@@ -110,7 +110,7 @@ expected = {'tests.integration.test_mvp_baseline_schema_equivalence': ('test_pro
                                                                'test_schedule_service_parent_ownership[unchanged-a]',
                                                                'test_schedule_service_parent_ownership[unchanged-b]',
                                                                'test_schedule_service_parent_ownership[unchanged-null]'),
- 'tests.integration.test_aud262_receipt_schema_postgres': ('test_receipt_upgrade_creates_exact_catalog_and_forces_owner_rls',
+ 'tests.integration.test_receipt_schema_postgres': ('test_receipt_upgrade_creates_exact_catalog_and_forces_owner_rls',
                                                            'test_receipt_rls_hides_other_owners_and_rejects_forged_writes[empty]',
                                                            'test_receipt_rls_hides_other_owners_and_rejects_forged_writes[peer]',
                                                            'test_receipt_rls_hides_other_owners_and_rejects_forged_writes[outsider]',
@@ -136,7 +136,7 @@ expected = {'tests.integration.test_mvp_baseline_schema_equivalence': ('test_pro
                                                             'test_mvp_group_http_anonymous_uses_configured_tenant',
                                                             'test_mvp_group_http_foreign_identity_rejected_before_session'),
  'tests.integration.test_dlq_retry_postgres': ('test_retry_completed_job_waits_for_worker_and_preserves_state',
-                                               'test_aud447_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller')}
+                                               'test_dedup_waits_for_worker_refreshes_and_leaves_commit_to_caller')}
 root = ElementTree.parse(sys.argv[1]).getroot()
 for classname, names in expected.items():
     cases = [

@@ -93,7 +93,7 @@ def sensitive_route_limit(
                 headers=headers,
             )
         except RateLimitStorageUnavailable:
-            # RZ-14-01: Propagate storage failure as 503 — do not silently allow.
+            # Propagate storage failure as 503 — do not silently allow.
             raise
 
     return dependency

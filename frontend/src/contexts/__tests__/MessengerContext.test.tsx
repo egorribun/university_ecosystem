@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useEffect, type ReactNode } from "react"
 
 /**
- * Wave 183 SW13 — MessengerContext unit tests.
+ * MessengerContext unit tests.
  *
  * Covers MessengerProvider behaviour + useMessenger hook contract.
  *

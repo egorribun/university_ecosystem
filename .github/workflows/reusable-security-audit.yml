@@ -530,7 +530,7 @@ jobs:
         run: |
           set -euo pipefail
           uv run --frozen --no-sync python -m pytest -q -o addopts= --no-cov -p no:cacheprovider \
-            tests/aud480_npm_scope_proof.py
+            tests/npm_scope_proof.py
 
       - name: Run npm audit with allowlist
         shell: pwsh
@@ -540,7 +540,7 @@ jobs:
             --allowlist security/audit-allowlist.yaml `
             --npm frontend
 
-      # AUD-480: block every npm advisory, including informational findings.
+      # Block every npm advisory, including informational findings.
       # Explicit includes keep production, development, optional and peer
       # dependencies in scope even when npm inherits an omit setting. This step
       # has no allowlist: fix or pin the advisory instead of adding an ignore.
@@ -693,7 +693,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:
-          # AUD-480: trivy.yaml sets ignore-unfixed for the other scans. Disable
+          # trivy.yaml sets ignore-unfixed for the other scans. Disable
           # it here (environment overrides the config file) so unfixed HIGH and
           # CRITICAL filesystem findings are reported and gated. Only exact,
           # owner-bounded dispositions in .trivyignore.yaml can suppress them.
@@ -753,7 +753,7 @@ jobs:
             --repo-root "$GITHUB_WORKSPACE" \
             --target "$fixture" \
             --report "$report"
-          python3 -m unittest tests.test_validate_trivy_kyverno_fixture scripts.quality.prove_aud245_trivy_path_scope
+          python3 -m unittest tests.test_validate_trivy_kyverno_fixture scripts.quality.prove_trivy_path_scope
 
       - name: Run Trivy configuration scanner (IaC)
         id: trivy_config
@@ -1082,7 +1082,7 @@ jobs:
           retention-days: 90
 
   # ── detect-secrets baseline integrity ─────────────────────────────────────
-  # AUDIT-INFRA-06: A contributor with push access can suppress new secrets by
+  # A contributor with push access can suppress new secrets by
   # updating .secrets.baseline. This job re-scans the repo and compares
   # finding-level identities, catching both newly detected findings and
   # suppressions added relative to the trusted pull-request base. Combined

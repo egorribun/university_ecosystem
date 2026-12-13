@@ -1,4 +1,4 @@
-"""Fail-closed tests for the ZAP findings gate (AUD-381)."""
+"""Fail-closed tests for the ZAP findings gate."""
 
 from __future__ import annotations
 

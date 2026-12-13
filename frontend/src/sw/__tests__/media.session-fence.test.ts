@@ -25,7 +25,7 @@ function createMemoryCaches() {
   }
 }
 
-describe("handleMediaRequest session suspension and null-scope fence (FE-CORE-010)", () => {
+describe("handleMediaRequest session suspension and null-scope fence", () => {
   const originalFetch = globalThis.fetch
   let cachesMock: ReturnType<typeof createMemoryCaches>
 

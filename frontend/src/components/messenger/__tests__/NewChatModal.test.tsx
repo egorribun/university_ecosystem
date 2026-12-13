@@ -10,16 +10,16 @@ import { AppShellProvider } from "@/contexts/AppShellContext"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 /**
- * Wave 183 SW10 — NewChatModal unit tests.
+ * NewChatModal unit tests.
  *
- * Covers W183 SW4 a11y batch regression guards + NewChatModal contract:
+ * Covers a11y batch regression guards + NewChatModal contract:
  *  - Renders nothing when open=false.
  *  - Renders dialog with role=dialog + aria-modal + aria-labelledby.
  *  - Close button has aria-label + min 44x44 touch target.
  *  - Escape key triggers onClose.
  *  - Overlay click triggers onClose.
- *  - Loading state has role=status + aria-live (W183 SW4).
- *  - User list has role=listbox + role=option (W183 SW4 ARIA APG).
+ *  - Loading state has role=status + aria-live.
+ *  User list has role=listbox + role=option (ARIA APG).
  *  - Search input has aria-label.
  *
  * Mocking strategy:
@@ -159,7 +159,7 @@ describe("NewChatModal", () => {
     }
   })
 
-  it("close button has aria-label + 44x44 touch target (W183 SW4)", () => {
+  it("close button has aria-label + 44x44 touch target", () => {
     render(<NewChatModal open={true} onClose={() => {}} onSelect={() => {}} />, { wrapper })
 
     const closeButton = screen.getByRole("button", { name: "common:buttons.close" })
@@ -277,7 +277,7 @@ describe("NewChatModal", () => {
     cancelSpy.mockRestore()
   })
 
-  it("user list container has role=listbox + aria-label (W183 SW4)", () => {
+  it("user list container has role=listbox + aria-label", () => {
     render(<NewChatModal open={true} onClose={() => {}} onSelect={() => {}} />, { wrapper })
 
     const listbox = screen.getByRole("listbox")
@@ -293,8 +293,8 @@ describe("NewChatModal", () => {
     expect(searchInputs.length).toBeGreaterThan(0)
   })
 
-  // ----- Wave 211 G4 — group-create mode -----
-  describe("group create mode (W211 G4)", () => {
+  // ----- group-create mode -----
+  describe("group create mode", () => {
     it("shows the DM/Group toggle only when onCreateGroup is provided", () => {
       const { rerender } = render(
         <NewChatModal open={true} onClose={() => {}} onSelect={() => {}} />,

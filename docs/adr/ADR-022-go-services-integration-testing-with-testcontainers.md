@@ -43,8 +43,8 @@ As of 2026-08-17 (original ADR date), the repository contained 18 `TestIntegrati
 
 The suite now contains **25 `TestIntegration_*` tests**:
 
-- **ws-hub (11):** adds AUD-478 admission-barrier replay integration tests
-  (`aud478_admission_barrier_integration_test.go`) and owned-stream cleanup
+- **ws-hub (11):** adds admission-barrier replay integration tests
+  (`admission_barrier_integration_test.go`) and owned-stream cleanup
   checks alongside the core NATS and JetStream tests.
 - **file-processor (7):** runs against S3-compatible **SeaweedFS** per
   [ADR-042](ADR-042-seaweedfs-default-object-storage.md) (instead of

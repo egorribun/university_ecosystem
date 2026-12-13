@@ -23,7 +23,7 @@ class SessionBackend(ABC):
     @abstractmethod
     async def register_session(
         self,
-        # LOW-W19: user_id is typed int | str because the rest of the codebase
+        # user_id is typed int | str because the rest of the codebase
         # uses UUID strings (str) as primary keys; int is kept for backwards
         # compatibility with any legacy integer-keyed callers.
         user_id: int | str,
@@ -118,7 +118,7 @@ async def get_session_backend() -> SessionBackend:
                 client,
                 revocation_redis_client=revocation_client,
             )
-        # RZ-25-02: Fail-closed in production — NullSessionBackend bypasses revocation.
+        # Fail-closed in production — NullSessionBackend bypasses revocation.
         from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 
         _env = getattr(settings, "environment", "production").lower()
@@ -130,7 +130,7 @@ async def get_session_backend() -> SessionBackend:
             )
 
     class NullSessionBackend(SessionBackend):
-        # LOW-W19: tracks whether the first-use warning has been emitted
+        # Tracks whether the first-use warning has been emitted
         # so we don't flood logs on every is_session_valid call.
         _warned: bool = False
 

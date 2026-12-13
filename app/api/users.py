@@ -94,7 +94,7 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     locale = resolve_locale(request=request)
     session = getattr(request.state, "active_session", None)
 
-    # RZ-08 (audit 2026-03-04): Extract and validate signing_key before use.
+    # Extract and validate signing_key before use.
     # The original code used str(getattr(session, "signing_key", "")) inside
     # hmac.new(), which silently coerces None→"None" or empty string→"" — both
     # produce a trivially guessable HMAC key. Guard here explicitly so mypy and
@@ -103,7 +103,7 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     if not signing_key:
         raise_validation_error("errors.sessions.signing_key_missing", locale)
 
-    # AUDIT-BE-04: bound header size before parsing to prevent memory amplification.
+    # Bound header size before parsing to prevent memory amplification.
     # json.loads on a 10 MB header allocates ~30 MB (Python JSON ~3x overhead) and
     # then runs HMAC over the whole payload — DoS at 50 concurrent requests.
     # 8 KiB is more than enough for any valid profile cache envelope.
@@ -546,7 +546,7 @@ async def get_users(
 
 @users_router.get(
     "/audit/export",
-    # RZ-03 (audit 2026-03-04): Rate-limit this endpoint — it triggers a
+    # Rate-limit this endpoint — it triggers a
     # potentially large DB query and CPU-intensive CSV serialization per call.
     # A compromised admin token could otherwise hammer this indefinitely.
     dependencies=[Depends(sensitive_route_limit())],
@@ -596,7 +596,7 @@ async def export_access_audit(
             },
         ) from exc
 
-    # RZ-03: Prevent multi-year queries from overloading the reader replica.
+    # Prevent multi-year queries from overloading the reader replica.
     if (end_at - start_at) > timedelta(days=31):
         raise HTTPException(
             status_code=400,

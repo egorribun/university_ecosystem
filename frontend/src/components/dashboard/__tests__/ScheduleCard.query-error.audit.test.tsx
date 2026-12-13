@@ -78,7 +78,7 @@ const time = new Date(2026, 6, 31, 10, 30)
 const renderCard = () =>
   render(<ScheduleCard time={time} userRole="student" userGroupId="group-1" />)
 
-describe("AUD-213 dashboard schedule query state", () => {
+describe("dashboard schedule query state", () => {
   beforeEach(() => {
     query.current = { data: undefined, isLoading: false, isFetching: false, isError: false }
   })

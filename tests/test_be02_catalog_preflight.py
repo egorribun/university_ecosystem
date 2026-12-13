@@ -1,4 +1,4 @@
-"""Retirement contracts and retained read-only BE-02 helper behavior."""
+"""Retirement contracts and retained read-only helper behavior."""
 
 from __future__ import annotations
 

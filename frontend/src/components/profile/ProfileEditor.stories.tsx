@@ -3,7 +3,7 @@ import { useState } from "react"
 import type { User } from "@/types/User"
 import { ProfileEditor } from "./ProfileEditor"
 
-// Wave 198 SW6 — ProfileEditor Storybook fixture (profile, pure-props).
+// ProfileEditor Storybook fixture (profile, pure-props).
 //
 // Controlled edit form — ~30 value+setter props. A local-useState harness makes
 // the inputs interactive without external state. The visible field set switches on

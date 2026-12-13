@@ -31,7 +31,7 @@ class CspSettingsMixin:
     security_csp_report_only: bool | None = None
     security_csp_report_uri: str = ""
     security_hsts_enabled: bool = True
-    # RZ-15 (audit 2026-03-05): When True, Python ASGI middleware suppresses HSTS
+    # When True, Python ASGI middleware suppresses HSTS
     # because the upstream reverse-proxy (Caddy/nginx) already emits it, preventing
     # duplicate Strict-Transport-Security headers.
     # Set SECURITY_HSTS_BEHIND_PROXY=true in your production .env.
@@ -56,7 +56,7 @@ class CspSettingsMixin:
     coep_value: str = "require-corp"
     enable_corp: bool = True
     corp_value: str = "same-site"
-    # Wave 131 SW6 — Phase 4 deploy infrastructure cookie SameSite migration.
+    # Phase 4 deploy infrastructure cookie SameSite migration.
     # Production default flipped from "strict" to "lax" so that direct-link
     # clicks from external referrers (search engines, email, social media)
     # carry the access_token_v2 / csrf_token cookies — Strict blocks the
@@ -64,7 +64,7 @@ class CspSettingsMixin:
     # the very flow that benefits most from it.
     #
     # SECURITY_COOKIE_SAMESITE_OVERRIDE provides an emergency rollback knob:
-    # set to "strict" to restore pre-W131 behavior without a code change.
+    # set to "strict" to restore behavior without a code change.
     # Empty string = use the dev/prod default below.
     #
     # CSRF compatibility: app/core/csrf.py CSRFMiddleware uses Signed
@@ -98,7 +98,7 @@ class CspSettingsMixin:
     @field_validator("security_cookie_samesite_override")
     @classmethod
     def _validate_cookie_samesite_override(cls, value: str) -> str:
-        # Wave 131 SW6 — RZ-131-01: validate the override at config-load
+        # Validate the override at config-load
         # time so a typo can never silently degrade to None / "" at runtime
         # (which would inadvertently fall through to the prod default).
         normalized = value.strip().lower()
@@ -122,12 +122,12 @@ class CspSettingsMixin:
 
     @property
     def cookie_samesite(self) -> str:
-        # Wave 131 SW6 — Phase 4 deploy infrastructure cookie migration.
-        # Pre-W131: dev returned "lax", prod returned "strict". Strict
+        # Phase 4 deploy infrastructure cookie migration.
+        # Dev returned "lax" while prod returned "strict". Strict
         # blocked the access_token_v2 / csrf_token cookies on cross-site GET
         # (e.g. direct link clicks from search engines, email, social media)
         # — defeating SSR auth-at-edge for the very flow that benefits most
-        # from it. Post-W131: both dev and prod default to "lax".
+        # from it.: both dev and prod default to "lax".
         # SECURITY_COOKIE_SAMESITE_OVERRIDE env var provides an emergency
         # rollback knob ("strict" / "lax" / "none"; "" = use default).
         # CSRF safety preserved via Signed Double-Submit + HMAC + X-CSRF-
@@ -228,7 +228,7 @@ class CspSettingsMixin:
             return False
         if not self.security_hsts_enabled:
             return False
-        # RZ-15 (audit 2026-03-05): When running behind a trusted proxy (Caddy, nginx)
+        # When running behind a trusted proxy (Caddy, nginx)
         # that already sends Strict-Transport-Security, suppress it from the ASGI layer
         # to avoid duplicate headers. Set SECURITY_HSTS_BEHIND_PROXY=true in production.
         if getattr(self, "security_hsts_behind_proxy", False):

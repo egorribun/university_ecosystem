@@ -150,9 +150,9 @@ export default function MobileBottomNav() {
     viewportStore.getServerSnapshot
   )
 
-  // Wave 128 SW3 — useIsomorphicLayoutEffect picks useEffect on SSR
+  // UseIsomorphicLayoutEffect picks useEffect on SSR
   // (avoids React's "useLayoutEffect does nothing on the server" warning
-  // surfaced by W128 plan exploration code-explorer audit). Behavior
+  // surfaced plan exploration code-explorer audit). Behavior
   // identical on client.
   useIsomorphicLayoutEffect(() => {
     let shouldRestoreScroll = false

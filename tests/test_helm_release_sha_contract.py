@@ -1,4 +1,4 @@
-"""AUD-493: preserve the canonical 40-hex release contract at both Helm gates.
+"""Preserve the canonical 40-hex release contract at both Helm gates.
 
 Schema bypass below is test-only boundary isolation, not a deployment mode.
 SHA-256 Git release support is not part of the current release contract.
@@ -111,7 +111,7 @@ def _render_release(
                 "cwv.rumEnabled=false",
                 "--set",
                 "cwv.exportOIDC.enabled=false",
-                # AUD-373: production requires SPIFFE mTLS on internal backend hops.
+                # Production requires SPIFFE mTLS on internal backend hops.
                 "--set",
                 "internalHttpMTLS.enabled=true",
             )

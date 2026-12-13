@@ -176,8 +176,8 @@ def test_pg_tenant_context_listener_postgresql() -> None:
     finally:
         set_current_tenant(None)
 
-    # 3. A bypass-scoped session writes nothing: the flag is not a database privilege
-    # (AUD-450), and privileged access comes only from ue_rls_bypass membership.
+    # 3. A bypass-scoped session writes nothing: the flag is not a database privilege,
+    # and privileged access comes only from ue_rls_bypass membership.
     mock_conn.reset_mock()
     set_bypass_rls(True)
     try:
@@ -188,7 +188,7 @@ def test_pg_tenant_context_listener_postgresql() -> None:
 
 
 def test_pg_tenant_context_listener_never_writes_the_bypass_guc() -> None:
-    """AUD-450: no scope, tenant or bypass, makes the listener set app.bypass_rls."""
+    """No scope, tenant or bypass, makes the listener set app.bypass_rls."""
     mock_conn = MagicMock()
     mock_conn.dialect.name = "postgresql"
     scopes = (

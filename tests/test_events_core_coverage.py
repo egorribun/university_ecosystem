@@ -1,4 +1,4 @@
-"""Wave 7 coverage tests: Core events, CSRF, middleware, DLQ, database config.
+"""Coverage tests: Core events, CSRF, middleware, DLQ, database config.
 
 Targets:
 - app/core/events.py: from_dict() on all domain event types

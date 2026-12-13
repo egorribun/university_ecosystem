@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest"
 import { resolveRedirectPath } from "../redirect"
 
 /**
- * Wave 179 SW4 — Unit tests for `resolveRedirectPath` (closes W177 §Honesty #3).
+ * Unit tests for `resolveRedirectPath`.
  *
  * Covers race-regression scenarios + security (cross-origin) + malformed-URL
  * fallback. Pairs with extended Login.test.tsx + _public.test.tsx integration
  * tests that exercise the full useLoginFlow → navigate chain.
  */
 
-describe("resolveRedirectPath (W179 SW4)", () => {
+describe("resolveRedirectPath", () => {
   it("returns absolute URL pathname for same-origin (writer-canonical case)", () => {
     // _auth.tsx:47 writes `redirect: location.href` = full URL like
     // "http://localhost/events"; helper extracts the pathname.
@@ -125,7 +125,7 @@ describe("resolveRedirectPath (W179 SW4)", () => {
     expect(resolveRedirectPath("http://localhost/")).toBe("/")
   })
 
-  it("rejects auth routes to prevent post-login self-redirect loops (FE-CORE-005)", () => {
+  it("rejects auth routes to prevent post-login self-redirect loops", () => {
     Object.defineProperty(window, "location", {
       configurable: true,
       value: { origin: "http://localhost" },

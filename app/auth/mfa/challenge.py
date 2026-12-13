@@ -89,7 +89,7 @@ async def _enforce_totp_attempt_budget(
     """Charge one account-scoped TOTP verification slot in each budget window.
 
     The short window bounds bursts. Alone it refills every cycle, so an hourly
-    window also caps sustained guessing (AUD-176).
+    window also caps sustained guessing.
     """
     limit = max(0, settings.mfa_totp_attempt_limit)
     window = max(0, settings.mfa_challenge_ttl_seconds)
@@ -172,7 +172,7 @@ def _extract_attempt_limit(
         return None
     try:
         resolved = int(limit)
-    except (TypeError, ValueError):  # RZ-28-01
+    except (TypeError, ValueError):
         return None
     if resolved <= 0:
         return None
@@ -332,7 +332,7 @@ async def _register_failed_attempt(
                 ),
                 else_=None,
             ),
-            # TD-W5-01: Keep explicit state in sync with locked_at.
+            # Keep explicit state in sync with locked_at.
             # PostgreSQL requires explicit CAST for enum-typed columns in
             # CASE expressions — bare text/varchar is rejected with
             # "column is of type challenge_state_enum but expression is of
@@ -476,9 +476,9 @@ async def get_challenge(
     session_id: UUID | None = None,
     consume: bool = False,
     locale: str = "en",
-    for_update: bool = False,  # MED-W19: only acquire row lock when actually needed
+    for_update: bool = False,  # Only acquire row lock when actually needed
 ) -> MfaChallenge:
-    # MED-W19: Apply with_for_update() only when consume=True (or explicitly
+    # Apply with_for_update only when consume=True (or explicitly
     # requested).  Unconditional SELECT FOR UPDATE on read-only lookups causes
     # unnecessary lock contention on the MfaChallenge table.
     _for_update = for_update or consume

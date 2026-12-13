@@ -54,7 +54,7 @@ const Layout = ({ children, className }: LayoutProps) => {
   // motion skips the entrance entirely.
   const animateEntrance = appHydrated && mountedByNavigation && !prefersReducedMotion && !isLhci
 
-  // Wave 120 SW3 (a11y/ARIA): switched `<m.main id="main">` to
+  // (a11y/ARIA): switched `<m.main id="main">` to
   // `<m.div>` to fix duplicate main landmark — MainLayout already
   // provides `<main id="main-content">` at the page level. The inner
   // `id="main"` was orphan in production (only `tests/accessibility/skipLink.test.tsx`

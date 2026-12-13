@@ -177,7 +177,7 @@ async function interceptDocument(page: Page, baseURL: string | undefined, remove
   return () => served
 }
 
-/** AUD-231: exercise the compiled SSR response and browser CSP enforcement. */
+/** Exercise the compiled SSR response and browser CSP enforcement. */
 test.describe("SSR document CSP in a browser", () => {
   test.use({ serviceWorkers: "block" })
 

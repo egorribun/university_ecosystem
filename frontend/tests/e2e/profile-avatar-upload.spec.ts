@@ -3,7 +3,7 @@ import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
 
 /**
- * Profile avatar upload specs — W24.
+ * Profile avatar upload specs.
  *
  * The profile now lives in the Settings "Account" tab. Tests the avatar
  * image upload flow there:

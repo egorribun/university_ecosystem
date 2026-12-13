@@ -1,4 +1,4 @@
-"""AUD-164: verified identities separate traffic, never auth attack budgets.
+"""Verified identities separate traffic, never auth attack budgets.
 
 Bucketing-only semantics: the rate-limit key is derived from a signature-checked
 access token, but no revocation, session or account state is consulted. A token

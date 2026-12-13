@@ -4376,7 +4376,7 @@ def test_live_playwright_failure_source_allowlist_matches_tracked_full_suite(
         and path.endswith(".live.spec.ts")
     )
     audit_sources = (
-        "tests/e2e/audit375-service-worker.spec.ts",
+        "tests/e2e/sw-offline-replay.spec.ts",
         "tests/e2e/rate-limit-ux.spec.ts",
     )
     declared_sources = (*tracked_sources, *audit_sources)
@@ -7763,7 +7763,7 @@ def test_in_place_compose_override_does_not_store_secret_contents(
         {
             "type": "bind",
             "source": (temporal_root / "entrypoint.sh").as_posix(),
-            "target": "/etc/temporal/wave144-entrypoint.sh",
+            "target": "/etc/temporal/entrypoint.sh",
             "read_only": True,
             "bind": {"create_host_path": False},
         },
@@ -10933,7 +10933,7 @@ def test_compose_resource_wrapper_keeps_generic_error_when_diagnostic_write_fail
     assert "hidden-sentinel" not in attempted_diagnostics[0]
 
 
-def _aud174_access_log_row(
+def _access_log_row(
     uri: str,
     *,
     method: str = "GET",
@@ -10956,7 +10956,7 @@ def _aud174_access_log_row(
     )
 
 
-def _aud174_docker_read_context(
+def _docker_read_context(
     tmp_path: Path,
 ) -> live_stand._LiveDockerReadContext:
     executable = str(Path(sys.executable).resolve(strict=True))
@@ -10979,7 +10979,7 @@ def test_live_caddy_probe_accepts_distinct_project_correlations_and_successful_g
         "mobile": "2" * 32,
     }
     assert correlations["desktop"] != correlations["mobile"]
-    owner, directory, pin, completed_at, context = _aud174_diagnostic_verifier_inputs(
+    owner, directory, pin, completed_at, context = _diagnostic_verifier_inputs(
         monkeypatch,
         tmp_path,
         password_nonce=nonce,
@@ -11033,9 +11033,7 @@ def test_live_caddy_probe_rejects_incomplete_or_nonmatching_rows(
     observed_correlation = "3" * 32 if wrong_uri else correlation_id
     redacted_uri = f"/login?probe={observed_correlation}&password=REDACTED"
     output = (
-        _aud174_access_log_row(
-            redacted_uri, method=method, logger=logger, status=status
-        )
+        _access_log_row(redacted_uri, method=method, logger=logger, status=status)
         * rows
     )
 
@@ -11056,7 +11054,7 @@ def test_live_caddy_probe_rejects_unredacted_value_without_echoing_it() -> None:
     nonce = "0123456789abcdef" * 2
     correlation_id = "1" * 32
     raw_uri = f"/login?probe={correlation_id}&password={nonce}-desktop"
-    output = _aud174_access_log_row(raw_uri)
+    output = _access_log_row(raw_uri)
 
     with pytest.raises(live_stand.StandError) as error:
         live_stand._assert_live_caddy_probe_redaction(
@@ -11075,7 +11073,7 @@ def test_live_caddy_probe_rejects_duplicate_correlations_across_streams() -> Non
     nonce = "0123456789abcdef" * 2
     correlation_id = "1" * 32
     redacted_uri = f"/login?probe={correlation_id}&password=REDACTED"
-    row = _aud174_access_log_row(redacted_uri)
+    row = _access_log_row(redacted_uri)
 
     with pytest.raises(
         live_stand.StandError,
@@ -11101,7 +11099,7 @@ def test_live_caddy_probe_rejects_password_nonce_in_stderr() -> None:
     ):
         live_stand._assert_live_caddy_probe_redaction(
             b"",
-            stderr=_aud174_access_log_row(raw_uri),
+            stderr=_access_log_row(raw_uri),
             password_nonce=nonce,
             correlation_id=correlation_id,
             project="desktop",
@@ -11120,7 +11118,7 @@ def test_live_caddy_probe_rejects_combined_stdout_and_stderr_over_capture_limit(
         match="Caddy access-log redaction proof failed",
     ):
         live_stand._assert_live_caddy_probe_redaction(
-            _aud174_access_log_row(redacted_uri),
+            _access_log_row(redacted_uri),
             stderr=b" " * live_stand._LIVE_CADDY_PROBE_MAX_BYTES,
             password_nonce=nonce,
             correlation_id=correlation_id,
@@ -11132,7 +11130,7 @@ def test_live_caddy_probe_rejects_invalid_tokens_and_oversized_log_capture() -> 
     nonce = "0123456789abcdef" * 2
     correlation_id = "1" * 32
     redacted_uri = f"/login?probe={correlation_id}&password=REDACTED"
-    output = _aud174_access_log_row(redacted_uri)
+    output = _access_log_row(redacted_uri)
 
     for invalid_nonce, invalid_correlation in (
         ("not-a-random-marker", correlation_id),
@@ -11359,11 +11357,11 @@ def test_live_caddy_probe_marker_deadline_expires_during_read_and_cleans_up(
     assert list(tmp_path.glob("aud174-caddy-probe-*.json")) == []
 
 
-def _aud174_two_project_rows(
+def _two_project_rows(
     completed_at_ms: Mapping[str, int], correlation_ids: Mapping[str, str]
 ) -> bytes:
     return b"".join(
-        _aud174_access_log_row(
+        _access_log_row(
             f"/login?probe={correlation_ids[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(
                 completed_at_ms[project]
@@ -11373,7 +11371,7 @@ def _aud174_two_project_rows(
     )
 
 
-def _aud174_read_project_logs(
+def _read_project_logs(
     owner: object,
     *,
     container_pin: tuple[str, str],
@@ -11405,7 +11403,7 @@ def test_live_caddy_probe_reads_one_union_window_from_reverified_pinned_containe
     completed = subprocess.CompletedProcess(
         ["docker", "logs"],
         0,
-        stdout=_aud174_two_project_rows(completed_at, correlations),
+        stdout=_two_project_rows(completed_at, correlations),
         stderr=b"",
     )
     calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
@@ -11440,7 +11438,7 @@ def test_live_caddy_probe_reads_one_union_window_from_reverified_pinned_containe
         calls.append((args, kwargs))
         return completed
 
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     monkeypatch.setattr(live_stand, "_run_live_bounded_read", fake_read)
     monkeypatch.setattr(live_stand, "_assert_live_caddy_probe_redaction", record_parser)
     monkeypatch.setattr(
@@ -11449,7 +11447,7 @@ def test_live_caddy_probe_reads_one_union_window_from_reverified_pinned_containe
         lambda _owner, pin, **_kwargs: pin_checks.append(pin),
     )
 
-    _aud174_read_project_logs(
+    _read_project_logs(
         owner,
         container_pin=container_pin,
         completed_at_ms=completed_at,
@@ -11510,10 +11508,10 @@ def test_live_caddy_probe_accepts_timestamped_project_rows_on_stderr(
         ["docker", "logs"],
         0,
         stdout=b"",
-        stderr=_aud174_two_project_rows(completed_at, correlations),
+        stderr=_two_project_rows(completed_at, correlations),
     )
     expected_stderr = completed.stderr
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     parser_calls: list[tuple[bytes, bytes, str, str, int | None, int | None]] = []
     original_parser = live_stand._assert_live_caddy_probe_redaction
 
@@ -11552,7 +11550,7 @@ def test_live_caddy_probe_accepts_timestamped_project_rows_on_stderr(
         lambda *_args, **_kwargs: None,
     )
 
-    _aud174_read_project_logs(
+    _read_project_logs(
         owner,
         container_pin=container_pin,
         completed_at_ms=completed_at,
@@ -11613,14 +11611,14 @@ def test_live_caddy_probe_accepts_timestamped_project_rows_on_stderr(
         ),
         pytest.param(
             0,
-            _aud174_access_log_row(
+            _access_log_row(
                 "/unrelated", level="error", message="Caddy log read failed"
             ),
             id="structured-error-diagnostic",
         ),
         pytest.param(
             0,
-            _aud174_access_log_row("/unrelated").replace(
+            _access_log_row("/unrelated").replace(
                 b'"status": 200', b'"status": 500, "status": 200'
             ),
             id="duplicate-json-field",
@@ -11641,7 +11639,7 @@ def test_live_caddy_probe_rejects_error_diagnostics_on_stderr(
     completed = subprocess.CompletedProcess(
         ["docker", "logs"],
         returncode,
-        stdout=_aud174_two_project_rows(completed_at, correlations),
+        stdout=_two_project_rows(completed_at, correlations),
         stderr=stderr,
     )
     monkeypatch.setattr(
@@ -11664,14 +11662,14 @@ def test_live_caddy_probe_rejects_error_diagnostics_on_stderr(
         live_stand.StandError,
         match="Caddy access-log redaction proof failed",
     ) as error:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=container_pin,
             completed_at_ms=completed_at,
             password_nonce=password_nonce,
             correlation_ids=correlations,
             deadline=live_stand.time.monotonic() + 30,
-            docker_context=_aud174_docker_read_context(tmp_path),
+            docker_context=_docker_read_context(tmp_path),
         )
 
     assert "Docker daemon error" not in str(error.value)
@@ -11692,7 +11690,7 @@ def test_live_caddy_probe_rejects_nonzero_docker_logs_with_valid_project_rows(
         ["docker", "logs"],
         1,
         stdout=b"",
-        stderr=_aud174_two_project_rows(completed_at, correlations),
+        stderr=_two_project_rows(completed_at, correlations),
     )
     monkeypatch.setattr(
         live_stand,
@@ -11709,14 +11707,14 @@ def test_live_caddy_probe_rejects_nonzero_docker_logs_with_valid_project_rows(
         live_stand.StandError,
         match="Caddy access-log redaction proof failed",
     ):
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=container_pin,
             completed_at_ms=completed_at,
             password_nonce=password_nonce,
             correlation_ids=correlations,
             deadline=live_stand.time.monotonic() + 30,
-            docker_context=_aud174_docker_read_context(tmp_path),
+            docker_context=_docker_read_context(tmp_path),
         )
 
 
@@ -11731,15 +11729,15 @@ def test_live_caddy_probe_rejects_project_row_outside_its_window_inside_union(
     between_windows = live_stand._caddy_probe_timestamp_argument(
         completed_at["desktop"] + 10_000
     )
-    desktop_payload = _aud174_access_log_row(
+    desktop_payload = _access_log_row(
         f"/login?probe={correlations['desktop']}&password=REDACTED"
     ).split(b" ", 1)[1]
-    mobile_row = _aud174_access_log_row(
+    mobile_row = _access_log_row(
         f"/login?probe={correlations['mobile']}&password=REDACTED",
         timestamp=live_stand._caddy_probe_timestamp_argument(completed_at["mobile"]),
     )
     output = between_windows.encode("ascii") + b" " + desktop_payload + mobile_row
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     monkeypatch.setattr(
         live_stand,
         "_run_live_bounded_read",
@@ -11757,7 +11755,7 @@ def test_live_caddy_probe_rejects_project_row_outside_its_window_inside_union(
         live_stand.StandError,
         match="Caddy access-log redaction proof failed",
     ):
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=container_pin,
             completed_at_ms=completed_at,
@@ -11794,14 +11792,14 @@ def test_live_caddy_probe_does_not_query_logs_after_container_pin_changes(
         live_stand, "_assert_live_caddy_container_pin", fail_on_pin_change
     )
     with pytest.raises(live_stand.StandError) as error:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=container_pin,
             completed_at_ms={"desktop": 1_798_000_000_000, "mobile": 1_798_000_000_100},
             password_nonce="f" * 32,
             correlation_ids={"desktop": "1" * 32, "mobile": "2" * 32},
             deadline=live_stand.time.monotonic() + 30,
-            docker_context=_aud174_docker_read_context(tmp_path),
+            docker_context=_docker_read_context(tmp_path),
         )
     assert str(error.value) == "Caddy access-log redaction proof failed"
     assert calls == []
@@ -11828,14 +11826,14 @@ def test_live_caddy_probe_hides_docker_timeout_diagnostics(
 
     monkeypatch.setattr(live_stand, "_run_live_bounded_read", timeout)
     with pytest.raises(live_stand.StandError) as error:
-        _aud174_read_project_logs(
+        _read_project_logs(
             object(),
             container_pin=container_pin,
             completed_at_ms={"desktop": 1_798_000_000_000, "mobile": 1_798_000_000_100},
             password_nonce="f" * 32,
             correlation_ids={"desktop": "1" * 32, "mobile": "2" * 32},
             deadline=live_stand.time.monotonic() + 30,
-            docker_context=_aud174_docker_read_context(tmp_path),
+            docker_context=_docker_read_context(tmp_path),
         )
     assert str(error.value) == "Caddy access-log redaction proof failed"
     assert "private URI" not in str(error.value)
@@ -11848,7 +11846,7 @@ def test_live_caddy_probe_deadline_covers_final_container_recheck(
     tmp_path: Path,
 ) -> None:
     now = [100.0]
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     observed_deadlines: list[float] = []
     pin_deadlines: list[float | None] = []
     log_deadlines: list[float] = []
@@ -11856,7 +11854,7 @@ def test_live_caddy_probe_deadline_covers_final_container_recheck(
     completed_reads: list[subprocess.CompletedProcess[bytes]] = []
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     completed_at = {"desktop": 15, "mobile": 16}
-    rows = _aud174_two_project_rows(completed_at, correlations)
+    rows = _two_project_rows(completed_at, correlations)
 
     def read_markers(
         _directory: Path,
@@ -11925,7 +11923,7 @@ def test_live_caddy_probe_deadline_covers_final_container_recheck(
     assert capsys.readouterr().out == ""
 
 
-def _aud174_diagnostic_verifier_inputs(
+def _diagnostic_verifier_inputs(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     *,
@@ -11947,10 +11945,10 @@ def _aud174_diagnostic_verifier_inputs(
     output_directory.mkdir()
     container_pin = ("a" * 64, "b" * 64)
     completed_at = {"desktop": 1_798_000_000_000, "mobile": 1_798_000_000_100}
-    context = docker_context or _aud174_docker_read_context(tmp_path)
+    context = docker_context or _docker_read_context(tmp_path)
 
     def valid_rows() -> bytes:
-        return _aud174_two_project_rows(completed_at, correlations)
+        return _two_project_rows(completed_at, correlations)
 
     monkeypatch.setattr(
         live_stand,
@@ -12010,9 +12008,7 @@ def test_live_caddy_probe_emits_only_fixed_stage_code_on_failure(
     output_directory.mkdir()
     container_pin = ("a" * 64, "b" * 64)
     completed_at = {"desktop": 1_798_000_000_000, "mobile": 1_798_000_000_100}
-    context: live_stand._LiveDockerReadContext | None = _aud174_docker_read_context(
-        tmp_path
-    )
+    context: live_stand._LiveDockerReadContext | None = _docker_read_context(tmp_path)
     pin_calls = 0
 
     def read_markers(*_args: object, **_kwargs: object) -> Mapping[str, int]:
@@ -12025,7 +12021,7 @@ def test_live_caddy_probe_emits_only_fixed_stage_code_on_failure(
     ) -> subprocess.CompletedProcess[bytes]:
         if failure == "log-read":
             raise subprocess.TimeoutExpired(["docker", "logs"], 10, output=secret_text)
-        rows = _aud174_two_project_rows(completed_at, correlations)
+        rows = _two_project_rows(completed_at, correlations)
         if failure == "log-size":
             rows = b"x" * (live_stand._LIVE_CADDY_PROBE_MAX_BYTES + 1)
         if failure == "nonce":
@@ -12034,7 +12030,7 @@ def test_live_caddy_probe_emits_only_fixed_stage_code_on_failure(
         if failure == "stderr":
             stderr = b"unstructured " + secret_text.encode("ascii") + b"\n"
         if failure == "correlation":
-            rows = _aud174_access_log_row(
+            rows = _access_log_row(
                 f"/login?probe={correlations['desktop']}&password=REDACTED",
                 timestamp=live_stand._caddy_probe_timestamp_argument(
                     completed_at["desktop"]
@@ -12042,7 +12038,7 @@ def test_live_caddy_probe_emits_only_fixed_stage_code_on_failure(
             )
         if failure == "project-row":
             rows = b"".join(
-                _aud174_access_log_row(
+                _access_log_row(
                     f"/login?probe={correlations[project]}&password=REDACTED",
                     status=500 if project == "desktop" else 200,
                     timestamp=live_stand._caddy_probe_timestamp_argument(
@@ -12111,8 +12107,8 @@ def test_live_caddy_probe_emits_only_fixed_stage_code_on_failure(
     assert captured.out == ""
     expected_diagnostics = f"live_caddy_probe_failure_stage={expected_stage}\n"
     if failure == "log-size":
-        expected_diagnostics += _aud174_capture_budget_line(
-            _aud174_capture_budget_metadata(overflow_origin="returned_size")
+        expected_diagnostics += _capture_budget_line(
+            _capture_budget_metadata(overflow_origin="returned_size")
         )
     assert captured.err == expected_diagnostics
     assert secret_text not in captured.err
@@ -12129,7 +12125,7 @@ def test_live_caddy_probe_success_emits_no_failure_stage(
     correlations = {
         project: uuid4().hex for project in live_stand.LIVE_CADDY_PROBE_PROJECTS
     }
-    owner, directory, pin, _completed_at, context = _aud174_diagnostic_verifier_inputs(
+    owner, directory, pin, _completed_at, context = _diagnostic_verifier_inputs(
         monkeypatch,
         tmp_path,
         password_nonce=password_nonce,
@@ -12156,7 +12152,7 @@ def test_live_caddy_probe_success_emits_no_failure_stage(
 def test_live_bounded_reader_caps_flood_and_reaps_its_direct_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     real_start = live_stand.fast_preflight._start_process
     started: list[subprocess.Popen[bytes]] = []
 
@@ -12191,7 +12187,7 @@ def test_live_bounded_reader_caps_flood_and_reaps_its_direct_child(
 def test_live_bounded_reader_times_out_and_reaps_its_direct_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     real_start = live_stand.fast_preflight._start_process
     started: list[subprocess.Popen[bytes]] = []
 
@@ -12222,7 +12218,7 @@ def test_live_bounded_reader_times_out_and_reaps_its_direct_child(
 def test_live_bounded_reader_reaps_child_after_its_pipes_close(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     real_start = live_stand.fast_preflight._start_process
     started: list[subprocess.Popen[bytes]] = []
 
@@ -12287,7 +12283,7 @@ def test_live_caddy_probe_rejects_malformed_or_nonregular_observations(
         )
 
 
-def _aud174_full_probe_setup(
+def _full_probe_setup(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> tuple[
@@ -12338,7 +12334,7 @@ def _aud174_full_probe_setup(
         service_roots=evidence.service_roots,
         selected_services=evidence.selected_services,
     )
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     caddy_id = _batched_inspect_test_id(8101)
     backend_id = _batched_inspect_test_id(8102)
     stopped_frontend_id = _batched_inspect_test_id(8103)
@@ -12545,7 +12541,7 @@ def test_batched_docker_projection_retains_compose_oneoff_label() -> None:
 def test_live_full_caddy_pin_accepts_declared_mounts_and_stopped_other_service(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     expected_identity = live_stand._core_container_record_from_inspect(
         state["caddy_id"], owner, evidence, state["raw_caddy"]
     ).identity
@@ -12621,7 +12617,7 @@ def test_live_full_caddy_inspect_mounts_match_verified_compose_contract(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     mounts = state["raw_caddy"]["Mounts"]
     if mutation == "foreign-bind-source":
         mounts[0]["Source"] = str(tmp_path / "foreign-Caddyfile")
@@ -12680,7 +12676,7 @@ def test_live_full_caddy_inventory_rejects_unowned_or_ambiguous_rows(
     tmp_path: Path,
     case: str,
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     caddy_id = state["caddy_id"]
     caddy_row = state["rows"][caddy_id]
     if case == "foreign-project":
@@ -12733,7 +12729,7 @@ def test_live_full_caddy_inventory_rejects_unowned_or_ambiguous_rows(
 def test_live_full_caddy_inventory_rejects_too_many_captured_ids_before_inspect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     state["ids"] = [_batched_inspect_test_id(value) for value in range(8_100, 8_165)]
     monkeypatch.setattr(live_stand.time, "monotonic", lambda: state["clock"][0])
 
@@ -12761,7 +12757,7 @@ def test_live_full_caddy_inventory_stops_on_expired_deadline(
     tmp_path: Path,
     expire_after: str,
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     state["expire_after"] = expire_after
     monkeypatch.setattr(live_stand.time, "monotonic", lambda: state["clock"][0])
 
@@ -12815,7 +12811,7 @@ def test_live_full_caddy_inventory_stops_on_expired_deadline(
 def test_live_full_caddy_inventory_rechecks_owner_daemon_and_resources(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     owner_drift = replace(owner, project_name="ue-live-fedcba9876543210")
     state["owner_after_first"] = owner_drift
     monkeypatch.setattr(live_stand.time, "monotonic", lambda: state["clock"][0])
@@ -12841,7 +12837,7 @@ def test_live_full_caddy_inventory_rechecks_owner_daemon_and_resources(
 def test_live_full_caddy_inventory_rechecks_daemon_after_captured_inventory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     state["daemon_fingerprints"] = [
         owner.daemon_fingerprint,
         hashlib.sha256(b"drifted-daemon").hexdigest(),
@@ -12866,7 +12862,7 @@ def test_live_full_caddy_inventory_rechecks_daemon_after_captured_inventory(
 def test_live_full_caddy_inventory_rechecks_mount_evidence_after_capture(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     state["evidence_after_first"] = replace(
         evidence,
         service_mounts=(
@@ -12897,7 +12893,7 @@ def test_live_full_caddy_inventory_rechecks_mount_evidence_after_capture(
 def test_live_full_caddy_inventory_rejects_project_id_change_after_capture(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     state["ps_outputs"] = [
         list(state["ids"]),
         [*state["ids"], _batched_inspect_test_id(8104)],
@@ -12922,7 +12918,7 @@ def test_live_full_caddy_inventory_rejects_project_id_change_after_capture(
 def test_live_full_caddy_inventory_rejects_daemon_mismatch_before_project_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     state["daemon_fingerprint"] = hashlib.sha256(b"other-daemon").hexdigest()
     monkeypatch.setattr(live_stand.time, "monotonic", lambda: state["clock"][0])
 
@@ -12942,7 +12938,7 @@ def test_live_full_caddy_inventory_rejects_daemon_mismatch_before_project_read(
 def test_live_full_caddy_inventory_does_not_accept_owner_without_daemon_pin(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, _evidence, context, state = _aud174_full_probe_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
     unsigned_legacy_owner = replace(
         owner,
         schema_version=live_stand.PREVIOUS_OWNER_SCHEMA_VERSION,
@@ -12979,7 +12975,7 @@ def test_live_caddy_pin_dispatch_preserves_core_verifier(
         service_roots=live_stand.LIVE_CORE_SERVICE_ROOTS,
         selected_services=live_stand.LIVE_CORE_EXPECTED_SERVICES,
     )
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     expected = (_batched_inspect_test_id(8200), "2" * 64)
     calls: list[tuple[live_stand.StandOwner, float | None, object | None]] = []
 
@@ -13016,7 +13012,7 @@ _LIVE_CORE_CADDY_MOUNT_FIELDS = (
 )
 
 
-def _aud174_core_caddy_raw_record(
+def _core_caddy_raw_record(
     owner: live_stand.StandOwner, service: str, index: int
 ) -> dict[str, Any]:
     container_id = f"{index:064x}"
@@ -13069,7 +13065,7 @@ def _aud174_core_caddy_raw_record(
     }
 
 
-def _aud174_core_caddy_wire_record(record: dict[str, Any]) -> dict[str, Any]:
+def _core_caddy_wire_record(record: dict[str, Any]) -> dict[str, Any]:
     state = record["State"]
     health = state["Health"]
     return {
@@ -13087,10 +13083,10 @@ def _aud174_core_caddy_wire_record(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _aud174_core_caddy_normalized_record(
+def _core_caddy_normalized_record(
     record: dict[str, Any],
 ) -> dict[str, Any]:
-    wire = _aud174_core_caddy_wire_record(record)
+    wire = _core_caddy_wire_record(record)
     state = wire["State"]
     return {
         "Id": wire["Id"],
@@ -13105,7 +13101,7 @@ def _aud174_core_caddy_normalized_record(
     }
 
 
-def _aud174_core_caddy_setup(
+def _core_caddy_setup(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     *,
@@ -13134,11 +13130,11 @@ def _aud174_core_caddy_setup(
         selected_services=services,
     )
     evidence = _projection_expected(core=True)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     deadline = 100.5
     now = [100.0]
     raw_records = {
-        f"{index:064x}": _aud174_core_caddy_raw_record(owner, service, index)
+        f"{index:064x}": _core_caddy_raw_record(owner, service, index)
         for index, service in enumerate(services, start=1)
     }
     container_ids = tuple(raw_records)
@@ -13224,13 +13220,13 @@ def _aud174_core_caddy_setup(
         assert arguments[5:] == container_ids
         lines = [
             json.dumps(
-                _aud174_core_caddy_wire_record(raw_records[container_id]),
+                _core_caddy_wire_record(raw_records[container_id]),
                 separators=(",", ":"),
             )
             for container_id in container_ids
         ]
         if response_kind == "foreign":
-            foreign = _aud174_core_caddy_wire_record(raw_records[container_ids[0]])
+            foreign = _core_caddy_wire_record(raw_records[container_ids[0]])
             foreign["Id"] = "f" * 64
             lines[0] = json.dumps(foreign, separators=(",", ":"))
         elif response_kind == "missing":
@@ -13268,11 +13264,11 @@ def _aud174_core_caddy_setup(
 def test_live_core_caddy_projection_preserves_identity_inputs_and_missing_mount_fields(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, evidence, context, state = _aud174_core_caddy_setup(monkeypatch, tmp_path)
+    owner, evidence, context, state = _core_caddy_setup(monkeypatch, tmp_path)
     expected_records = tuple(state["raw_records"].values())
     encoded = (
         "\n".join(
-            json.dumps(_aud174_core_caddy_wire_record(record), separators=(",", ":"))
+            json.dumps(_core_caddy_wire_record(record), separators=(",", ":"))
             for record in expected_records
         )
         + "\n"
@@ -13281,7 +13277,7 @@ def test_live_core_caddy_projection_preserves_identity_inputs_and_missing_mount_
     projected = live_stand._parse_live_core_caddy_inspect_batch(encoded, state["ids"])
 
     for actual, expected in zip(projected, expected_records, strict=True):
-        normalized_expected = _aud174_core_caddy_normalized_record(expected)
+        normalized_expected = _core_caddy_normalized_record(expected)
         assert actual == normalized_expected
         actual_record = live_stand._core_container_record_from_inspect(
             expected["Id"], owner, evidence, actual
@@ -13302,7 +13298,7 @@ def test_live_core_caddy_batched_pin_rejects_nonbijective_or_malformed_responses
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    owner, _evidence, context, state = _aud174_core_caddy_setup(
+    owner, _evidence, context, state = _core_caddy_setup(
         monkeypatch, tmp_path, response_kind=response_kind
     )
 
@@ -13324,7 +13320,7 @@ def test_live_core_caddy_batched_pin_rejects_nonbijective_or_malformed_responses
 def test_live_core_caddy_batched_pin_returns_the_existing_container_identity(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, evidence, context, state = _aud174_core_caddy_setup(monkeypatch, tmp_path)
+    owner, evidence, context, state = _core_caddy_setup(monkeypatch, tmp_path)
     caddy_id = next(
         container_id
         for container_id, raw in state["raw_records"].items()
@@ -13357,7 +13353,7 @@ def test_live_core_caddy_batched_pin_stops_after_a_command_expires_deadline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    owner, _evidence, context, state = _aud174_core_caddy_setup(
+    owner, _evidence, context, state = _core_caddy_setup(
         monkeypatch, tmp_path, expire_after=expired_command
     )
 
@@ -13383,7 +13379,7 @@ def test_live_core_caddy_inspect_command_rejects_more_than_sixty_four_ids() -> N
 def test_live_core_caddy_projection_ignores_future_mount_fields_outside_identity(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, evidence, _context, state = _aud174_core_caddy_setup(monkeypatch, tmp_path)
+    owner, evidence, _context, state = _core_caddy_setup(monkeypatch, tmp_path)
     caddy_id, caddy_raw = next(
         (container_id, raw)
         for container_id, raw in state["raw_records"].items()
@@ -13399,7 +13395,7 @@ def test_live_core_caddy_projection_ignores_future_mount_fields_outside_identity
     encoded = (
         "\n".join(
             json.dumps(
-                _aud174_core_caddy_wire_record(raw),
+                _core_caddy_wire_record(raw),
                 separators=(",", ":"),
             )
             for raw in state["raw_records"].values()
@@ -13410,8 +13406,7 @@ def test_live_core_caddy_projection_ignores_future_mount_fields_outside_identity
     parsed = live_stand._parse_live_core_caddy_inspect_batch(encoded, state["ids"])
 
     assert parsed == tuple(
-        _aud174_core_caddy_normalized_record(raw)
-        for raw in state["raw_records"].values()
+        _core_caddy_normalized_record(raw) for raw in state["raw_records"].values()
     )
     caddy_index = state["ids"].index(caddy_id)
     assert "FutureMetadata" not in parsed[caddy_index]["Mounts"][0]
@@ -13432,7 +13427,7 @@ def test_live_core_caddy_template_uses_safe_health_map_lookup() -> None:
 def test_live_core_caddy_pin_requires_deadline_and_context_before_any_read(
     missing: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    owner, _evidence, context, state = _aud174_core_caddy_setup(monkeypatch, tmp_path)
+    owner, _evidence, context, state = _core_caddy_setup(monkeypatch, tmp_path)
 
     with pytest.raises(
         live_stand.StandError, match="Caddy access-log redaction proof failed"
@@ -13472,13 +13467,13 @@ def test_live_caddy_probe_brackets_one_union_read_within_the_shared_deadline(
         )
 
     rows = b"".join(
-        _aud174_access_log_row(
+        _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp_ms),
         )
         for project, timestamp_ms in completed_at.items()
     )
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     now = [100.0]
     events: list[str] = []
     log_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
@@ -13584,7 +13579,7 @@ def test_live_caddy_real_reader_failure_diagnostics_and_final_pin_precedence(
     post_pin_failure: bool,
 ) -> None:
     owner = object()
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     output_directory = tmp_path / "output"
     output_directory.mkdir()
     container_pin = ("a" * 64, "b" * 64)
@@ -13711,8 +13706,8 @@ def test_live_caddy_real_reader_failure_diagnostics_and_final_pin_precedence(
     assert captured.out == ""
     expected_diagnostics = f"live_caddy_probe_failure_stage={stage}\n"
     if stage == "log_size":
-        expected_diagnostics += _aud174_capture_budget_line(
-            _aud174_capture_budget_metadata(overflow_origin="reader_limit")
+        expected_diagnostics += _capture_budget_line(
+            _capture_budget_metadata(overflow_origin="reader_limit")
         )
     assert captured.err == expected_diagnostics
     if failure == "wait":
@@ -13732,7 +13727,7 @@ def test_live_bounded_reader_accepts_exact_combined_cap_and_preserves_exit_statu
     tmp_path: Path,
     exit_code: int,
 ) -> None:
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     cap = live_stand._LIVE_CADDY_PROBE_MAX_BYTES
     first = cap // 2
     second = cap - first
@@ -14055,7 +14050,7 @@ def test_live_reset_registration_v3_runner_uses_failure_stdout_only(
     assert private not in captured.out
 
 
-def _aud174_install_window_log_selector(
+def _install_window_log_selector(
     monkeypatch: pytest.MonkeyPatch,
     *,
     owner: object,
@@ -14127,14 +14122,14 @@ def test_live_caddy_probe_excludes_oversized_gap_between_project_windows(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     records = [
         (
             timestamp,
-            _aud174_access_log_row(
+            _access_log_row(
                 f"/login?probe={correlations[project]}&password=REDACTED",
                 timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
             ),
@@ -14143,7 +14138,7 @@ def test_live_caddy_probe_excludes_oversized_gap_between_project_windows(
         for project, timestamp in observed.items()
     ]
     gap_timestamp = base + 60_000
-    gap_row = _aud174_access_log_row(
+    gap_row = _access_log_row(
         "/health",
         timestamp=live_stand._caddy_probe_timestamp_argument(gap_timestamp),
     )
@@ -14151,7 +14146,7 @@ def test_live_caddy_probe_excludes_oversized_gap_between_project_windows(
     gap_rows = gap_row * (cap // len(gap_row) + 1)
     assert len(gap_rows) > cap
     records.append((gap_timestamp, gap_rows, b""))
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14159,7 +14154,7 @@ def test_live_caddy_probe_excludes_oversized_gap_between_project_windows(
         records=records,
     )
 
-    _aud174_read_project_logs(
+    _read_project_logs(
         owner,
         container_pin=pin,
         completed_at_ms=observed,
@@ -14185,7 +14180,7 @@ def test_live_caddy_probe_windows_fit_observed_e2e_access_log_volume(
     """
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 60_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
@@ -14197,7 +14192,7 @@ def test_live_caddy_probe_windows_fit_observed_e2e_access_log_volume(
                 (
                     timestamp,
                     b"",
-                    _aud174_access_log_row(
+                    _access_log_row(
                         "/static/" + "a" * 1_300,
                         timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
                     ),
@@ -14207,13 +14202,13 @@ def test_live_caddy_probe_windows_fit_observed_e2e_access_log_volume(
             (
                 completed,
                 b"",
-                _aud174_access_log_row(
+                _access_log_row(
                     f"/login?probe={correlations[project]}&password=REDACTED",
                     timestamp=live_stand._caddy_probe_timestamp_argument(completed),
                 ),
             )
         )
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14221,7 +14216,7 @@ def test_live_caddy_probe_windows_fit_observed_e2e_access_log_volume(
         records=records,
     )
 
-    _aud174_read_project_logs(
+    _read_project_logs(
         owner,
         container_pin=pin,
         completed_at_ms=observed,
@@ -14253,14 +14248,14 @@ def test_live_caddy_probe_coalesces_only_overlapping_or_touching_windows(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + mobile_offset}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     records = [
         (
             timestamp,
-            _aud174_access_log_row(
+            _access_log_row(
                 f"/login?probe={correlations[project]}&password=REDACTED",
                 timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
             ),
@@ -14268,7 +14263,7 @@ def test_live_caddy_probe_coalesces_only_overlapping_or_touching_windows(
         )
         for project, timestamp in observed.items()
     ]
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14276,7 +14271,7 @@ def test_live_caddy_probe_coalesces_only_overlapping_or_touching_windows(
         records=records,
     )
 
-    _aud174_read_project_logs(
+    _read_project_logs(
         owner,
         container_pin=pin,
         completed_at_ms=observed,
@@ -14302,22 +14297,22 @@ def test_live_caddy_probe_disjoint_reads_share_bytes_and_capture_time(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     rows = {
-        project: _aud174_access_log_row(
+        project: _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
         )
         for project, timestamp in observed.items()
     }
-    benign_stderr = _aud174_access_log_row(
+    benign_stderr = _access_log_row(
         "/health", timestamp=live_stand._caddy_probe_timestamp_argument(base)
     )
     now = [100.0]
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14330,7 +14325,7 @@ def test_live_caddy_probe_disjoint_reads_share_bytes_and_capture_time(
         read_durations=(3.0, 1.0),
     )
 
-    _aud174_read_project_logs(
+    _read_project_logs(
         owner,
         container_pin=pin,
         completed_at_ms=observed,
@@ -14369,13 +14364,13 @@ def test_live_caddy_probe_disjoint_captures_keep_cross_window_validation(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     nonce = "0" * 32
     rows = {
-        project: _aud174_access_log_row(
+        project: _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
         )
@@ -14385,19 +14380,19 @@ def test_live_caddy_probe_disjoint_captures_keep_cross_window_validation(
     second_stderr = b""
     second_timestamp = live_stand._caddy_probe_timestamp_argument(observed["mobile"])
     if failure == "duplicate":
-        second_stdout += _aud174_access_log_row(
+        second_stdout += _access_log_row(
             f"/login?probe={correlations['desktop']}&password=REDACTED",
             timestamp=second_timestamp,
         )
     elif failure == "nonce":
-        second_stderr = _aud174_access_log_row(
+        second_stderr = _access_log_row(
             "/health", timestamp=second_timestamp, message=nonce
         )
     else:
-        second_stderr = _aud174_access_log_row(
+        second_stderr = _access_log_row(
             "/health", timestamp=second_timestamp, level="error"
         )
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14409,7 +14404,7 @@ def test_live_caddy_probe_disjoint_captures_keep_cross_window_validation(
     )
 
     with pytest.raises(live_stand._LiveCaddyProbeStageFailure) as caught:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=pin,
             completed_at_ms=observed,
@@ -14424,7 +14419,7 @@ def test_live_caddy_probe_disjoint_captures_keep_cross_window_validation(
     assert all(result.stdout == result.stderr == b"" for result in state["completed"])
 
 
-def _aud174_install_real_window_children(
+def _install_real_window_children(
     monkeypatch: pytest.MonkeyPatch,
     *,
     owner: object,
@@ -14499,22 +14494,22 @@ def test_live_caddy_disjoint_real_reads_enforce_aggregate_cap(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     rows = {
-        project: _aud174_access_log_row(
+        project: _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
         )
         for project, timestamp in observed.items()
     }
     cap = live_stand._LIVE_CADDY_PROBE_MAX_BYTES
-    first_stderr = _aud174_access_log_row(
+    first_stderr = _access_log_row(
         "/health", timestamp=live_stand._caddy_probe_timestamp_argument(base)
     )
-    padding_row = _aud174_access_log_row(
+    padding_row = _access_log_row(
         "/health",
         timestamp=live_stand._caddy_probe_timestamp_argument(observed["mobile"]),
         message="",
@@ -14543,7 +14538,7 @@ def test_live_caddy_disjoint_real_reads_enforce_aggregate_cap(
     )
     if extra_stream is not None:
         second_script += f"sys.{extra_stream}.buffer.write(b'\\n'); "
-    state = _aud174_install_real_window_children(
+    state = _install_real_window_children(
         monkeypatch,
         owner=owner,
         pin=pin,
@@ -14552,7 +14547,7 @@ def test_live_caddy_disjoint_real_reads_enforce_aggregate_cap(
     )
 
     def read_project_logs() -> None:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=pin,
             completed_at_ms=observed,
@@ -14594,12 +14589,12 @@ def test_live_caddy_disjoint_reads_preserve_record_boundaries(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     rows = {
-        project: _aud174_access_log_row(
+        project: _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
         )
@@ -14619,7 +14614,7 @@ def test_live_caddy_disjoint_reads_preserve_record_boundaries(
             (base, desktop[:-1] + b"\r\n", b""),
             (observed["mobile"], b"", mobile[:-1] + b"\r\n"),
         ]
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14628,7 +14623,7 @@ def test_live_caddy_disjoint_reads_preserve_record_boundaries(
     )
 
     def read_project_logs() -> None:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=pin,
             completed_at_ms=observed,
@@ -14664,12 +14659,12 @@ def test_live_caddy_disjoint_capture_deadline_prevents_second_read(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": "1" * 32, "mobile": "2" * 32}
     rows = {
-        project: _aud174_access_log_row(
+        project: _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
         )
@@ -14679,7 +14674,7 @@ def test_live_caddy_disjoint_capture_deadline_prevents_second_read(
         (timestamp, rows[project], b"") for project, timestamp in observed.items()
     ]
     now = [100.0]
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14690,7 +14685,7 @@ def test_live_caddy_disjoint_capture_deadline_prevents_second_read(
     )
 
     with pytest.raises(live_stand._LiveCaddyProbeStageFailure) as caught:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=pin,
             completed_at_ms=observed,
@@ -14726,12 +14721,12 @@ def test_live_caddy_disjoint_second_read_failure_preserves_cleanup(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     base = 1_798_000_000_000
     observed = {"desktop": base, "mobile": base + 120_000}
     correlations = {"desktop": uuid4().hex, "mobile": uuid4().hex}
     rows = {
-        project: _aud174_access_log_row(
+        project: _access_log_row(
             f"/login?probe={correlations[project]}&password=REDACTED",
             timestamp=live_stand._caddy_probe_timestamp_argument(timestamp),
         )
@@ -14753,7 +14748,7 @@ def test_live_caddy_disjoint_second_read_failure_preserves_cleanup(
     ]
     if failure == "exit":
         scripts[1] += f"sys.stderr.write({canary!r}); sys.exit(7); "
-    state = _aud174_install_real_window_children(
+    state = _install_real_window_children(
         monkeypatch, owner=owner, pin=pin, context=context, scripts=scripts
     )
     wait_attempts: list[float | None] = []
@@ -14847,7 +14842,7 @@ def test_live_caddy_disjoint_second_read_failure_preserves_cleanup(
 
     monkeypatch.setattr(live_stand, "_assert_live_caddy_container_pin", check_final_pin)
     with pytest.raises(live_stand._LiveCaddyProbeStageFailure) as caught:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=pin,
             completed_at_ms=observed,
@@ -14882,10 +14877,10 @@ def test_live_caddy_capture_deadline_cannot_be_rebased_during_reader_admission(
 ) -> None:
     owner = object()
     pin = ("a" * 64, "b" * 64)
-    context = _aud174_docker_read_context(tmp_path)
+    context = _docker_read_context(tmp_path)
     real_read = live_stand._run_live_bounded_read
     now = [100.0]
-    state = _aud174_install_window_log_selector(
+    state = _install_window_log_selector(
         monkeypatch,
         owner=owner,
         container_pin=pin,
@@ -14911,7 +14906,7 @@ def test_live_caddy_capture_deadline_cannot_be_rebased_during_reader_admission(
     monkeypatch.setattr(live_stand.fast_preflight, "_start_process", forbid_start)
     monkeypatch.setattr(live_stand, "_run_live_bounded_read", delayed_admission)
     with pytest.raises(live_stand._LiveCaddyProbeStageFailure) as caught:
-        _aud174_read_project_logs(
+        _read_project_logs(
             owner,
             container_pin=pin,
             completed_at_ms={
@@ -15321,7 +15316,7 @@ def test_live_reset_url_runner_emits_failure_stdout_only_and_preserves_exit(
     assert private not in captured.out
 
 
-def _aud174_capture_budget_metadata(
+def _capture_budget_metadata(
     *,
     window_count: int = 1,
     capture_ordinal: int = 1,
@@ -15339,7 +15334,7 @@ def _aud174_capture_budget_metadata(
     }
 
 
-def _aud174_capture_budget_line(metadata: Mapping[str, object]) -> str:
+def _capture_budget_line(metadata: Mapping[str, object]) -> str:
     encoded = json.dumps(dict(metadata), sort_keys=True, separators=(",", ":"))
     return f"live_caddy_probe_capture_budget={encoded}\n"
 
@@ -15360,7 +15355,7 @@ def test_live_caddy_capture_budget_emits_only_valid_closed_metadata(
     previous_bytes: int,
     origin: str,
 ) -> None:
-    metadata = _aud174_capture_budget_metadata(
+    metadata = _capture_budget_metadata(
         window_count=window_count,
         capture_ordinal=capture_ordinal,
         previous_capture_bytes=previous_bytes,
@@ -15369,7 +15364,7 @@ def test_live_caddy_capture_budget_emits_only_valid_closed_metadata(
     live_stand._emit_live_caddy_probe_budget(metadata)
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == _aud174_capture_budget_line(metadata)
+    assert captured.err == _capture_budget_line(metadata)
     assert len(captured.err) < 256
 
 
@@ -15386,7 +15381,7 @@ def test_live_caddy_capture_budget_emits_only_valid_closed_metadata(
 def test_live_caddy_capture_budget_rejects_coercible_numeric_types(
     capsys: pytest.CaptureFixture[str], field: str, kind: str
 ) -> None:
-    metadata = _aud174_capture_budget_metadata()
+    metadata = _capture_budget_metadata()
     canary = uuid4().hex
     metadata[field] = {"boolean": True, "string": canary, "float": 1.0}[kind]
     live_stand._emit_live_caddy_probe_budget(metadata)
@@ -15413,7 +15408,7 @@ def test_live_caddy_capture_budget_rejects_coercible_numeric_types(
 def test_live_caddy_capture_budget_rejects_ranges_and_inconsistent_budget(
     capsys: pytest.CaptureFixture[str], field: str, value: object
 ) -> None:
-    metadata = _aud174_capture_budget_metadata()
+    metadata = _capture_budget_metadata()
     metadata[field] = value
     live_stand._emit_live_caddy_probe_budget(metadata)
     captured = capsys.readouterr()
@@ -15427,7 +15422,7 @@ def test_live_caddy_capture_budget_rejects_unknown_shape_without_echo(
     capsys: pytest.CaptureFixture[str], mutation: str
 ) -> None:
     canary = uuid4().hex
-    metadata: object = _aud174_capture_budget_metadata()
+    metadata: object = _capture_budget_metadata()
     assert isinstance(metadata, dict)
     if mutation == "not-dict":
         metadata = [canary]
@@ -15473,7 +15468,7 @@ def test_live_caddy_probe_overflow_reports_only_current_capture_budget(
                 raise live_stand._LiveBoundedReadFailure("output_limit")
             stdout = b"x" * kwargs["maximum_bytes"] + canary.encode("ascii")
         else:
-            stdout = _aud174_access_log_row(
+            stdout = _access_log_row(
                 f"/login?probe={correlations['desktop']}&password=REDACTED",
                 timestamp=live_stand._caddy_probe_timestamp_argument(
                     completed_at["desktop"]
@@ -15484,7 +15479,7 @@ def test_live_caddy_probe_overflow_reports_only_current_capture_budget(
         returned.append(completed)
         return completed
 
-    owner, directory, pin, completed_at, context = _aud174_diagnostic_verifier_inputs(
+    owner, directory, pin, completed_at, context = _diagnostic_verifier_inputs(
         monkeypatch,
         tmp_path,
         password_nonce=password_nonce,
@@ -15505,7 +15500,7 @@ def test_live_caddy_probe_overflow_reports_only_current_capture_budget(
             container_pin=pin,
             docker_context=context,
         )
-    expected = _aud174_capture_budget_metadata(
+    expected = _capture_budget_metadata(
         window_count=window_count,
         capture_ordinal=capture_ordinal,
         previous_capture_bytes=previous_bytes,
@@ -15515,8 +15510,7 @@ def test_live_caddy_probe_overflow_reports_only_current_capture_budget(
     assert str(caught.value) == live_stand._LIVE_CADDY_PROBE_FAILURE
     assert captured.out == ""
     expected_diagnostics = (
-        "live_caddy_probe_failure_stage=log_size\n"
-        + _aud174_capture_budget_line(expected)
+        "live_caddy_probe_failure_stage=log_size\n" + _capture_budget_line(expected)
     )
     if capture_ordinal == 2:
         first_summary = {
@@ -15565,7 +15559,7 @@ def test_live_caddy_probe_exact_capture_cap_emits_no_budget_diagnostic(
             else (("desktop",) if ordinal == 1 else ("mobile",))
         )
         rows = b"".join(
-            _aud174_access_log_row(
+            _access_log_row(
                 f"/login?probe={correlations[project]}&password=REDACTED",
                 timestamp=live_stand._caddy_probe_timestamp_argument(
                     completed_at[project]
@@ -15575,7 +15569,7 @@ def test_live_caddy_probe_exact_capture_cap_emits_no_budget_diagnostic(
         )
         padding = b""
         if ordinal == window_count:
-            padding = _aud174_access_log_row(
+            padding = _access_log_row(
                 "/health",
                 message="",
                 timestamp=live_stand._caddy_probe_timestamp_argument(
@@ -15593,7 +15587,7 @@ def test_live_caddy_probe_exact_capture_cap_emits_no_budget_diagnostic(
         returned.append(completed)
         return completed
 
-    owner, directory, pin, completed_at, context = _aud174_diagnostic_verifier_inputs(
+    owner, directory, pin, completed_at, context = _diagnostic_verifier_inputs(
         monkeypatch,
         tmp_path,
         password_nonce=password_nonce,
@@ -15735,7 +15729,7 @@ def test_live_caddy_first_capture_summary_preserves_failure(
         returned.append(result)
         return result
 
-    owner, directory, pin, completed_at, context = _aud174_diagnostic_verifier_inputs(
+    owner, directory, pin, completed_at, context = _diagnostic_verifier_inputs(
         monkeypatch,
         tmp_path,
         password_nonce=password_nonce,
@@ -15814,8 +15808,8 @@ def test_live_caddy_first_capture_summary_preserves_failure(
         stage = "post_pin"
     expected = f"live_caddy_probe_failure_stage={stage}\n"
     if stage == "log_size":
-        expected += _aud174_capture_budget_line(
-            _aud174_capture_budget_metadata(
+        expected += _capture_budget_line(
+            _capture_budget_metadata(
                 window_count=2,
                 capture_ordinal=1 if first_failed else 2,
                 previous_capture_bytes=(
@@ -16325,7 +16319,7 @@ def test_live_forgot_sink_literal_domains_match_validation_guards() -> None:
 
 def test_live_e2e_selection_rejects_non_live_specs_for_live_runner() -> None:
     non_live_specs = (
-        "tests/e2e/audit375-service-worker.spec.ts",
+        "tests/e2e/sw-offline-replay.spec.ts",
         "tests/e2e/rate-limit-ux.spec.ts",
     )
     declared = live_stand._PLAYWRIGHT_FAILURE_DECLARATION_SOURCES

@@ -86,9 +86,9 @@ rules:
   # configured; do not grant their permissions to this default deployment.
   # With KubeletFineGrainedAuthz the kubelet authorizes GET /pods as
   # nodes/pods get, so the broad nodes/proxy grant (which also authorizes
-  # WebSocket exec on other kubelet endpoints) is no longer granted (AUD-251).
+  # WebSocket exec on other kubelet endpoints) is no longer granted.
   # Every kubelet this agent runs on must have KubeletFineGrainedAuthz enabled.
-  # The AUD-373 kind job exercises SVID issuance under this grant.
+  # The internal mTLS kind job exercises SVID issuance under this grant.
   # A ClusterRole cannot pin node names for a DaemonSet, so the grant is cluster-wide
   # but limited to the get verb on the nodes/pods subresource.
   - apiGroups: [""]

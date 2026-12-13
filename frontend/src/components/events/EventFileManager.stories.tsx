@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { Event } from "@/types/Event"
 import { EventFileManager } from "./EventFileManager"
 
-// Wave 199 SW1 — EventFileManager Storybook fixture (CONTEXT-tier, no infra).
+// EventFileManager Storybook fixture (CONTEXT-tier, no infra).
 //
 // Renders inline (no portal). Upload/delete are fire-and-forget try/catch
 // (api.post/api.delete) wired to no-op callbacks; useActionState + useOptimistic

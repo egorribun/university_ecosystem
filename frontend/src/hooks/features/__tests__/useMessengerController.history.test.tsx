@@ -282,7 +282,7 @@ it("orders hydrated history and live-only messages chronologically, with stable 
   )
 })
 
-it("preserves exhausted older pagination across reconnect page-1 refetch (FE-CORE-012)", async () => {
+it("preserves exhausted older pagination across reconnect page-1 refetch", async () => {
   const older = message("m-older", { created_at: "2026-08-25T08:00:00Z" })
   const latest = message("m-latest", { created_at: "2026-08-25T10:00:00Z" })
   const arrived = message("m-arrived", { created_at: "2026-08-25T11:00:00Z" })

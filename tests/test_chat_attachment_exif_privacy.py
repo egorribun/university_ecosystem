@@ -19,7 +19,7 @@ from app.services.storage import StaticFSStorage
 from app.utils import files, images
 from app.utils.images import ImagePixelLimitError
 
-TEST_ICC_PROFILE = b"synthetic aud240 color profile"
+TEST_ICC_PROFILE = b"synthetic  color profile"
 
 
 def _gps_exif() -> Image.Exif:
@@ -49,8 +49,8 @@ def _jpeg_with_gps() -> bytes:
         payload,
         format="JPEG",
         exif=_gps_exif(),
-        xmp=b"aud240-xmp-sentinel",
-        comment=b"aud240-comment-sentinel",
+        xmp=b"xmp-sentinel",
+        comment=b"comment-sentinel",
         icc_profile=TEST_ICC_PROFILE,
     )
     return payload.getvalue()
@@ -100,8 +100,8 @@ async def test_chat_jpeg_scan_preserves_original_and_storage_strips_gps_orientat
         assert ExifTags.Base.Orientation not in sanitized.getexif()
         assert sanitized.info.get("icc_profile") == TEST_ICC_PROFILE
         assert not {"exif", "xmp", "comment"}.intersection(sanitized.info)
-    assert b"aud240-xmp-sentinel" not in stored
-    assert b"aud240-comment-sentinel" not in stored
+    assert b"xmp-sentinel" not in stored
+    assert b"comment-sentinel" not in stored
 
 
 @pytest.mark.asyncio
@@ -228,8 +228,8 @@ async def test_generic_image_attachment_keeps_legacy_byte_preservation_by_defaul
 def test_png_metadata_stripping_applies_orientation_and_removes_exif() -> None:
     original_buffer = BytesIO()
     pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text("XML:com.adobe.xmp", "aud240-png-xmp-sentinel")
-    pnginfo.add_text("Comment", "aud240-png-comment-sentinel")
+    pnginfo.add_text("XML:com.adobe.xmp", "png-xmp-sentinel")
+    pnginfo.add_text("Comment", "png-comment-sentinel")
     Image.new("RGB", (2, 3), color=(90, 120, 150)).save(
         original_buffer,
         format="PNG",
@@ -254,8 +254,8 @@ def test_png_metadata_stripping_applies_orientation_and_removes_exif() -> None:
         assert not {"exif", "xmp", "XML:com.adobe.xmp", "Comment"}.intersection(
             sanitized.info
         )
-    assert b"aud240-png-xmp-sentinel" not in sanitized_data
-    assert b"aud240-png-comment-sentinel" not in sanitized_data
+    assert b"png-xmp-sentinel" not in sanitized_data
+    assert b"png-comment-sentinel" not in sanitized_data
 
 
 def test_metadata_stripping_rejects_mime_mismatch_and_pixel_budget_overflow() -> None:
@@ -417,7 +417,7 @@ def test_gif_metadata_stripping_preserves_frames_across_disposal_modes() -> None
         disposal=[2, 2, 3, 1],
         loop=3,
         optimize=False,
-        comment=b"aud240-gif-disposal-comment",
+        comment=b"gif-disposal-comment",
     )
     original = original_buffer.getvalue()
 
@@ -456,7 +456,7 @@ def test_gif_metadata_stripping_preserves_frames_across_disposal_modes() -> None
 
     assert actual_durations == original_durations == durations
     assert actual_disposals == [2, 2, 2, 2]
-    assert b"aud240-gif-disposal-comment" not in sanitized_data
+    assert b"gif-disposal-comment" not in sanitized_data
 
 
 @pytest.mark.parametrize("default_image", [False, True])
@@ -479,8 +479,8 @@ def test_apng_metadata_stripping_preserves_composited_animation(
     animation_frames = [red_frame, blue_frame, green_frame]
     payload = BytesIO()
     pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text("XML:com.adobe.xmp", "aud240-xmp-sentinel")
-    pnginfo.add_text("Comment", "aud240-comment-sentinel")
+    pnginfo.add_text("XML:com.adobe.xmp", "xmp-sentinel")
+    pnginfo.add_text("Comment", "comment-sentinel")
 
     durations = [70, 130, 190] if default_image else [40, 70, 130, 190]
     disposal = [0, disposal_mode, 0] if default_image else [0, 0, disposal_mode, 0]
@@ -554,8 +554,8 @@ def test_apng_metadata_stripping_preserves_composited_animation(
         assert "xmp" not in sanitized.info
         assert "XML:com.adobe.xmp" not in sanitized.info
         assert "Comment" not in sanitized.info
-    assert b"aud240-xmp-sentinel" not in sanitized_data
-    assert b"aud240-comment-sentinel" not in sanitized_data
+    assert b"xmp-sentinel" not in sanitized_data
+    assert b"comment-sentinel" not in sanitized_data
 
 
 @pytest.mark.asyncio
@@ -582,7 +582,7 @@ async def test_chat_gif_fallback_detection_preserves_animation_without_comment(
         append_images=[second],
         duration=[40, 80],
         loop=2,
-        comment=b"aud240-gif-comment-sentinel",
+        comment=b"gif-comment-sentinel",
         disposal=[2, 1],
     )
     original = payload.getvalue()
@@ -606,7 +606,7 @@ async def test_chat_gif_fallback_detection_preserves_animation_without_comment(
     assert result["file_type"] == "image"
     assert result["size"] == len(stored)
     assert str(result["url"]).endswith(".gif")
-    assert b"aud240-gif-comment-sentinel" not in stored
+    assert b"gif-comment-sentinel" not in stored
     with Image.open(BytesIO(stored)) as sanitized:
         assert sanitized.format == "GIF"
         assert sanitized.n_frames == 2

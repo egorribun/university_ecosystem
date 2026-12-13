@@ -4,7 +4,7 @@ import type { User } from "@/types/User"
 import { DocumentTheme } from "../../../.storybook/DocumentTheme"
 import { ProfileModal } from "./ProfileModal"
 
-// Wave 197 SW3 — ProfileModal Storybook fixture (CONTEXT-tier, cheap/ambient).
+// ProfileModal Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // Messenger profile dialog: avatar + name + status. Opens when any of
 // user/loading/error is truthy (`fixed inset-0` overlay portalled to <body> in

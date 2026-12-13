@@ -106,7 +106,7 @@ const withStrictCspNonce = (): PluginOption => ({
   name: "strict-csp-nonce",
   enforce: "post",
   transformIndexHtml(html) {
-    // PERF-W16-02: Added dotAll (s) flag to handle multiline script attributes.
+    // Added dotAll (s) flag to handle multiline script attributes.
     return html.replace(/<script\b(?![^>]*\bnonce=)[^>]*>/gis, (tag) => {
       const insertion = tag.indexOf("<script") + "<script".length
       const before = tag.slice(0, insertion)
@@ -223,7 +223,7 @@ export default defineConfig(({ mode }) => {
     withGeneratedManifests(),
     mapLibreWorkerAssets(),
     react(),
-    // MOD-W5-08: React Compiler via @rolldown/plugin-babel (plugin-react v6 uses Oxc,
+    // React Compiler via @rolldown/plugin-babel (plugin-react v6 uses Oxc,
     // no longer bundles Babel). Stable mode — compiler validates React rules and
     // auto-memoizes; build fails on rule violations rather than silently skipping.
     babel({
@@ -258,7 +258,7 @@ export default defineConfig(({ mode }) => {
         type: "module",
       },
     }),
-    // DEBT-05 (audit 2026-03-06): CSP nonce always applied. Disabling enforcement
+    // CSP nonce always applied. Disabling enforcement
     // in LHCI mode creates a precedent for bypassing security headers in any mode.
     // If LHCI tests fail: use --chrome-flags='--disable-web-security' in lhci config.
     withStrictCspNonce(),
@@ -336,7 +336,7 @@ export default defineConfig(({ mode }) => {
     build: {
       // Unminified diagnostics keep production mode for SSR runtime compatibility.
       minify: isUnminified ? false : mode === "production",
-      // P0-05 (audit 2026-03-06): "hidden" generates .map files for Sentry
+      // P0-05: "hidden" generates .map files for Sentry
       // symbolication but does NOT add //# sourceMappingURL= to .js bundles,
       // so browsers and attackers cannot download the full TypeScript source.
       sourcemap: isUnminified ? true : mode === "production" ? "hidden" : true,
@@ -438,7 +438,7 @@ export default defineConfig(({ mode }) => {
             )
               return "vendor-ui"
             if (id.includes("node_modules/@tanstack/react-query")) return "vendor-query"
-            // PERF-05: Sentry isolated from i18n — release bump won't re-download i18n.
+            // Sentry isolated from i18n — release bump won't re-download i18n.
             if (
               id.includes("node_modules/@sentry/react") ||
               id.includes("node_modules/@sentry/core")

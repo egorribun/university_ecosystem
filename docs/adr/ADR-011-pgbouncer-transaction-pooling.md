@@ -1,7 +1,7 @@
 # ADR-011: PgBouncer in Transaction-Mode Pooling
 
 ## Status
-Accepted (MOD-W14-06, 2026-03-18)
+Accepted (2026-03-18)
 
 ## Context
 

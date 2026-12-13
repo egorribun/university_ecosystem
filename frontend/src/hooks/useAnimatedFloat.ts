@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import useMediaQuery from "@/hooks/useMediaQuery"
 
-// Wave 124 SW1 — Shared rAF-based numeric animation helper. Replaces
+// Shared rAF-based numeric animation helper. Replaces
 // framer-motion useMotionValue + useSpring + animate (which require domMax
 // and pull ~5-7 KB of motion-values runtime). Used by AnimatedRing,
 // AttendanceCard, and any other component that needs to smoothly transition
@@ -11,15 +11,15 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 // `[0.16, 1, 0.3, 1]` (EASE_OUT_EXPO) UX-equivalently. Single rAF loop +
 // one re-render per frame — no MotionValue runtime needed.
 //
-// Wave 190 SW4 — migrated from framer-motion's `useReducedMotion()` (jsdom-
-// incompat per W184 SW6 Gotcha — framer-motion's `initPrefersReducedMotion`
+// Migrated from framer-motion's `useReducedMotion()` (jsdom-
+// incompat Gotcha — framer-motion's `initPrefersReducedMotion`
 // touches `window.matchMedia(...).addEventListener` through a code path
 // jsdom's polyfill doesn't fully cover, producing TypeError as vitest
 // unhandled errors in components that mount useAnimatedFloat consumers like
 // AnimatedRing + AttendanceCard) to project's `useMediaQuery` DEFAULT export
 // (jsdom-safe via setupTests.ts matchMedia polyfill + typeof-check fallback
 // at useMediaQuery.ts:50-53). Behavior identical: both return a reactive
-// boolean. The W124 SW1 note about "useReducedMotion remains in domAnimation
+// boolean. The note about "useReducedMotion remains in domAnimation
 // set" is now superseded.
 export const easeOutExpo = (t: number): number => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t))
 

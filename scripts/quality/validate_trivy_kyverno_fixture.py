@@ -28,8 +28,8 @@ MAX_IGNORE_DAYS = 90
 EXPECTED_REPORT_TARGET = "host-access.yaml"
 
 # These are the only KSV identities that occur in this fixture's unfiltered
-# report and that the policy suppresses at the fixture path. AUD-245 (2026-11-04)
-# scoped them from global entries to exact paths that include this fixture. The
+# report and that the policy suppresses at the fixture path. The policy
+# scopes them from global entries to exact paths that include this fixture. The
 # policy-file digest below binds those path-scoped entries and the KSV-0008 and
 # KSV-0024 fixture entries.
 EXISTING_FIXTURE_SCOPED_IGNORE_IDS = frozenset(

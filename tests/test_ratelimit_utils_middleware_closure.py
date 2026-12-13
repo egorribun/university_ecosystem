@@ -334,7 +334,7 @@ async def test_rotating_unverified_credentials_cannot_bypass_ip_limit():
 def test_resolve_client_ip_reads_rfc7239_node_ports_behind_trusted_gateway(
     monkeypatch,
 ):
-    """AUD-164: gateways emit `ip:port` and `[ipv6]:port` node values.
+    """Gateways emit `ip:port` and `[ipv6]:port` node values.
 
     Dropping those hops made every client behind the gateway share the
     gateway's own rate-limit bucket.

@@ -61,7 +61,7 @@ function DataTableInner<TData extends RowData>({ columns, data }: DataTableProps
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
-                  // Wave 120 polish-v2 — `aria-sort` belongs on the
+                  // `aria-sort` belongs on the
                   // `<th>` (TableHead) per ARIA spec, NOT the inner div.
                   // axe-core `aria-allowed-attr` flagged the prior placement
                   // on /admin/users. Compute here from column sort state.

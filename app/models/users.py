@@ -41,7 +41,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         nullable=True,
         index=True,
     )
-    # DEBT-01 (RZ-W13): RFC 5321 §4.5.3.1.1 limits local-part to 64 chars and
+    # RFC 5321 §4.5.3.1.1 limits local-part to 64 chars and
     # domain to 255 chars → total max 320; we use 254 (RFC 5321 §4.5.3.1 total).
     # Prevents storage-amplification via unbounded email payloads.
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
@@ -62,7 +62,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
 
     __table_args__ = (
-        # AUD-269: restored by the MVP baseline and the only unique lower(email)
+        # Restored by the MVP baseline and the only unique lower(email)
         # index. compliance_service maps this name to a duplicate-email conflict.
         Index("ux_users_lower_email", func.lower(email), unique=True),
         UniqueConstraint("demo_seed_key", name="uq_users_demo_seed_key"),
@@ -140,7 +140,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         uselist=False,
         cascade="all, delete-orphan",
         passive_deletes=True,
-        # PERF-NEW-002: Replaced selectin with noload to fix N+1 during bulk loads
+        # Replaced selectin with noload to fix N+1 during bulk loads
         lazy="noload",
     )
 
@@ -154,12 +154,10 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         lazy="noload",
     )
 
-    group = (
-        relationship(  # LOW-W19: add lazy="noload" to prevent N+1 on user list loads
-            "Group", back_populates="users", passive_deletes=True, lazy="noload"
-        )
+    group = relationship(  # Add lazy="noload" to prevent N+1 on user list loads
+        "Group", back_populates="users", passive_deletes=True, lazy="noload"
     )
-    # PERF-1: Changed from lazy="selectin" to lazy="noload".
+    # Changed from lazy="selectin" to lazy="noload".
     # lazy="selectin" was firing an extra SELECT on EVERY User load, including
     # the hot path in auth-check deps (every HTTP request). At 100 rps this
     # caused 100 extra DB round-trips per second with no benefit outside the
@@ -172,7 +170,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         passive_deletes=True,
         lazy="noload",
     )
-    # PERF-1: Changed from lazy="selectin" to lazy="noload" for the same
+    # Changed from lazy="selectin" to lazy="noload" for the same
     # reason as notifications above — avoids SELECT on every User load.
     # Load with selectinload(User.push_subscriptions) only in the push
     # notification service where subscription data is actually consumed.
@@ -188,7 +186,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         cascade="all, delete-orphan",
         passive_deletes=True,
         uselist=False,
-        # TD-5 (audit 2026-02-26): Changed from lazy="select" to lazy="noload" to
+        # Changed from lazy="select" to lazy="noload" to
         # prevent an N+1 when loading lists of users (e.g. admin user list, event
         # attendees). Load with selectinload(User.push_topic_preferences) only in
         # endpoints that actually render push preferences.
@@ -206,7 +204,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         back_populates="user",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        # RZ-W19-15: changed from selectin to noload to prevent MissingGreenlet
+        # Changed from selectin to noload to prevent MissingGreenlet
         # in async context. Use explicit selectinload() via USER_MFA_LOAD_OPTIONS
         # when MFA data is actually needed.
         lazy="noload",
@@ -239,7 +237,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         passive_deletes=True,
         lazy="noload",
     )
-    # PERF-3: order_by on a relationship triggers a full-scan sort every time
+    # order_by on a relationship triggers a full-scan sort every time
     # the collection is accessed.  Use lazy="noload" and load explicitly with
     # an ordered query when login history is actually needed.
     login_history = relationship(
@@ -292,7 +290,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         *,
         email: str,
         hashed_password: str,
-        role: UserRole = UserRole.STUDENT,  # LOW-W19: use UserRole enum, not bare str
+        role: UserRole = UserRole.STUDENT,  # Use UserRole enum, not bare str
         is_active: bool = True,
         preferences: UserPreferences | dict[str, Any] | None = None,
         profile: UserProfile | dict[str, Any] | None = None,
@@ -317,7 +315,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
                     "when 'spotify' is None (relationship uses lazy='noload'); "
                     "load or upsert SpotifyIntegration explicitly."
                 )
-            # LOW-W19: pass user_id so the new SpotifyIntegration is not an orphan
+            # Pass user_id so the new SpotifyIntegration is not an orphan
             self.spotify = SpotifyIntegration(user_id=self.id)
         return self.spotify
 
@@ -360,7 +358,7 @@ class UserPreferences(Base):
     dnd_end: Mapped[time | None] = mapped_column(Time(timezone=False), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
-    user = relationship("User", back_populates="preferences", lazy="noload")  # RZ-33-06
+    user = relationship("User", back_populates="preferences", lazy="noload")
 
     def __repr__(self) -> str:
         return f"<UserPreferences(user_id={self.user_id}, dnd={self.dnd_enabled})>"
@@ -375,7 +373,7 @@ class UserProfile(Base):
         primary_key=True,
     )
 
-    # PERF-4 (audit 2026-02-26): All String columns were unbounded (TEXT in Postgres).
+    # All String columns were unbounded (TEXT in Postgres).
     # Without a column-level constraint a bug or attacker can store multi-MB values,
     # causing OOM on bulk user list queries.  Bounds reflect real-world field semantics.
     # Migration required: ALTER COLUMN ... TYPE VARCHAR(N)
@@ -389,7 +387,7 @@ class UserProfile(Base):
     position: Mapped[str | None] = mapped_column(String(256), nullable=True)
     department: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
-    # AUD-269: hot-path name search indexes restored by the MVP baseline.
+    # Hot-path name search indexes restored by the MVP baseline.
     __table_args__ = (
         Index(
             "ix_user_profiles_full_name_lower",
@@ -406,7 +404,7 @@ class UserProfile(Base):
         ),
     )
 
-    user = relationship("User", back_populates="profile", lazy="noload")  # RZ-33-06
+    user = relationship("User", back_populates="profile", lazy="noload")
 
     def __repr__(self) -> str:
         return f"<UserProfile(user_id={self.user_id})>"
@@ -420,7 +418,7 @@ class EducationPath(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    # PERF-4 (audit 2026-02-26): Add length bounds — see UserProfile above.
+    # Add length bounds — see UserProfile above.
     institute: Mapped[str | None] = mapped_column(String(512), nullable=True)
     course: Mapped[str | None] = mapped_column(String(64), nullable=True)
     education_level: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -428,9 +426,7 @@ class EducationPath(Base):
     program: Mapped[str | None] = mapped_column(String(512), nullable=True)
     record_book_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
-    user = relationship(
-        "User", back_populates="education_path", lazy="noload"
-    )  # RZ-33-06
+    user = relationship("User", back_populates="education_path", lazy="noload")
 
     def __repr__(self) -> str:
         return f"<EducationPath(user_id={self.user_id}, program='{self.program}')>"

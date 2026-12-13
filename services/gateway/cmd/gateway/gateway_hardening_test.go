@@ -22,7 +22,7 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
-func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemoval(t *testing.T) {
+func TestGatewayProxyOTelTransportAndWebTransportRemoval(t *testing.T) {
 	t.Run("outbound HTTP proxy propagates child W3C traceparent", func(t *testing.T) {
 		prevTP := otel.GetTracerProvider()
 		prevProp := otel.GetTextMapPropagator()
@@ -52,7 +52,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 			WsHubURL:           backend.URL,
 			RedisURL:           "redis://" + mr.Addr() + "/3",
 			RevocationRedisURL: "redis://" + mr.Addr() + "/0",
-			JWTSecret:          "wave2-gateway-otel-test-secret-at-least-32-bytes",
+			JWTSecret:          "gateway-otel-test-secret-at-least-32-bytes",
 			AllowedOrigins:     []string{"*"},
 			Environment:        "testing",
 		}
@@ -74,7 +74,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 		assert.NotEqual(t, incomingParent, backendTraceparent, "otel proxy transport must emit gateway child span parent, not pass raw parent untouched")
 	})
 
-	t.Run("ARCH-012 /webtransport is not routed to ws-hub", func(t *testing.T) {
+	t.Run("/webtransport is not routed to ws-hub", func(t *testing.T) {
 		wsHubHit := false
 		wsHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			wsHubHit = true
@@ -94,7 +94,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 			WsHubURL:           wsHub.URL,
 			RedisURL:           "redis://" + mr.Addr() + "/3",
 			RevocationRedisURL: "redis://" + mr.Addr() + "/0",
-			JWTSecret:          "wave2-gateway-wt-test-secret-at-least-32-bytes",
+			JWTSecret:          "gateway-wt-test-secret-at-least-32-bytes",
 			AllowedOrigins:     []string{"*"},
 			Environment:        "testing",
 		}
@@ -113,7 +113,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 		assert.False(t, wsHubHit, "gateway must not proxy /webtransport over HTTP/1.1 to ws-hub")
 	})
 
-	t.Run("GO-017 wsProxy uses separate transport and WsHubSpiffeID when https+SPIFFE", func(t *testing.T) {
+	t.Run("wsProxy uses separate transport and WsHubSpiffeID when https+SPIFFE", func(t *testing.T) {
 		var mu sync.Mutex
 		var requestedSpiffeIDs []string
 
@@ -147,7 +147,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 			WsHubSpiffeID:      "spiffe://university.ecosystem/ns/default/sa/ws-hub",
 			RedisURL:           "redis://" + mr.Addr() + "/3",
 			RevocationRedisURL: "redis://" + mr.Addr() + "/0",
-			JWTSecret:          "wave2-gateway-spiffe-test-secret-at-least-32-bytes",
+			JWTSecret:          "gateway-spiffe-test-secret-at-least-32-bytes",
 			AllowedOrigins:     []string{"*"},
 			Environment:        "testing",
 		}
@@ -160,7 +160,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 		assert.Contains(t, requestedSpiffeIDs, "spiffe://university.ecosystem/ns/default/sa/ws-hub")
 	})
 
-	t.Run("GO-017 wsProxy SPIFFE TLS failure fails closed", func(t *testing.T) {
+	t.Run("wsProxy SPIFFE TLS failure fails closed", func(t *testing.T) {
 		hooksMu.Lock()
 		oldSpiffeTLS := newSpiffeClientTLSConfigFunc
 		newSpiffeClientTLSConfigFunc = func(_ *spiffe.Client, expectedServerID string) (*tls.Config, error) {
@@ -186,7 +186,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 			WsHubSpiffeID:      "spiffe://university.ecosystem/ns/default/sa/ws-hub",
 			RedisURL:           "redis://" + mr.Addr() + "/3",
 			RevocationRedisURL: "redis://" + mr.Addr() + "/0",
-			JWTSecret:          "wave2-gateway-spiffe-err-test-secret-at-least-32-bytes",
+			JWTSecret:          "gateway-spiffe-err-test-secret-at-least-32-bytes",
 			AllowedOrigins:     []string{"*"},
 			Environment:        "testing",
 		}
@@ -194,7 +194,7 @@ func TestWave2_GO016_GO017_ARCH012_GatewayProxyOTelTransportAndWebTransportRemov
 		require.ErrorContains(t, err, "ws-hub spiffe tls failure")
 	})
 
-	t.Run("GO-016 outbound gRPC client attaches OTel unary interceptor", func(t *testing.T) {
+	t.Run("outbound gRPC client attaches OTel unary interceptor", func(t *testing.T) {
 		prevTP := otel.GetTracerProvider()
 		prevProp := otel.GetTextMapPropagator()
 		tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))

@@ -4,7 +4,7 @@ import postcss, { type AnyNode, type Root } from "postcss"
 import { describe, expect, it } from "vitest"
 
 /**
- * AUD-073 contrast contract for the flat sent bubble. Own messages paint the
+ * Contrast contract for the flat sent bubble. Own messages paint the
  * solid accent (`bg-brand`) under the inverse text token (`text-inverse-text`),
  * so the pair must reach WCAG AA (4.5:1) in both themes, including the hover
  * accent of the attachment chip, the faint inverse veil of the reply quote and

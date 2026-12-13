@@ -359,10 +359,10 @@ async def test_require_fresh_mfa_not_confirmed(mock_request, db_session):
 
 @pytest.mark.asyncio
 async def test_chat_dispatcher_resolves_from_the_container():
-    """BE-04: the dispatcher comes from Dishka, not a ``Depends`` factory.
+    """The dispatcher comes from Dishka, not a ``Depends`` factory.
 
     This replaces a test of ``deps.get_chat_message_dispatcher``, one of the
-    43 legacy factories BE-04 deleted.  The property it asserted still holds
+    43 legacy factories deleted.  The property it asserted still holds
     and still matters: the dispatcher a route receives is built over the
     session the container resolved for that request.
     """

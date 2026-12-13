@@ -1,4 +1,4 @@
-"""Fuzz corpus tests — pytest-compatible (Wave 14.2).
+"""Fuzz corpus tests — pytest-compatible.
 
 These tests take known-good and known-bad inputs from a static corpus and run
 them through key sanitization and validation functions.  They complement the

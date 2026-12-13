@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import NewsCardContent from "./NewsCardContent"
 
-// Wave 196 SW4 — NewsCardContent Storybook fixture (CONTEXT-tier kickoff).
+// NewsCardContent Storybook fixture (CONTEXT-tier kickoff).
 //
 // Text-content section of a news card (title-as-Link, preview, like / comment /
 // reading-time / bookmark footer + hover CTA). Renders from primitive props +

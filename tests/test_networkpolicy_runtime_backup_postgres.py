@@ -1,4 +1,4 @@
-"""Offline contracts for the disposable AUD-189 PostgreSQL prerequisite."""
+"""Offline contracts for the disposable PostgreSQL prerequisite."""
 
 from __future__ import annotations
 

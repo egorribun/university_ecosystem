@@ -62,10 +62,10 @@ type Config struct {
 	AllowedOrigins    []string
 	SentryDSN         string
 	Environment       string
-	// MED-02 (audit 2026-03-11): Externalize hardcoded telemetry endpoints.
+	// Externalize hardcoded telemetry endpoints.
 	OtelEndpoint string
 	AppVersion   string
-	// CRIT-02 (audit 2026-03-11): Toggle for gRPC TLS.
+	// Toggle for gRPC TLS.
 	GrpcUseTLS            bool
 	GRPCCAFile            string
 	GRPCClientCertFile    string
@@ -73,7 +73,7 @@ type Config struct {
 	GRPCServerName        string
 	GRPCClientIdentityURI string
 	// InternalHMACSecret is the shared secret used to sign X-User-ID/X-Session-ID
-	// headers set by this gateway (RZ-14-05). The backend verifies the resulting
+	// headers set by this gateway. The backend verifies the resulting
 	// X-Internal-Signature to reject requests that bypass the gateway.
 	// Optional in dev; required in production for full zero-trust enforcement.
 	InternalHMACSecret string
@@ -81,7 +81,7 @@ type Config struct {
 	// proofs at the gateway/file-processor boundary. It is optional only for
 	// local development; release environments fail closed when it is missing.
 	FileProcessingCapabilitySecret string
-	// MOD-W17-03: JWKS hot-reload configuration.
+	// JWKS hot-reload configuration.
 	// When JWKSEndpoint is non-empty, the gateway periodically fetches the JWKS
 	// from this URL and atomically swaps the RSA public key for RS256 verification.
 	// JWKSPublicKeyPEM is still used as the initial/fallback key.
@@ -99,7 +99,7 @@ type Config struct {
 	BackendSpiffeID       string
 	WsHubSpiffeID         string
 	// InternalHTTPMTLSEnabled (INTERNAL_HTTP_MTLS_ENABLED) turns on SPIFFE mTLS for
-	// the token-bearing backend HTTP hops (AUD-373). It is deliberately separate
+	// the token-bearing backend HTTP hops. It is deliberately separate
 	// from SPIFFE_ENABLED, which also switches the file-processor gRPC transport.
 	InternalHTTPMTLSEnabled bool
 	// HTTP/3 QUIC & WebTransport Ingress Configuration
@@ -191,7 +191,7 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		Environment:        environment,
 		OtelEndpoint:       getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "tempo:4317"),
 		AppVersion:         getEnv("APP_VERSION", "unknown"),
-		// AUDIT-INFRA-05: Fail-closed — TLS on by default. Set GRPC_USE_TLS=false
+		// Fail-closed — TLS on by default. Set GRPC_USE_TLS=false
 		// ONLY for local dev (docker-compose.yml). Production/K8s inherit TLS=true.
 		GrpcUseTLS:            os.Getenv("GRPC_USE_TLS") != "false",
 		GRPCCAFile:            os.Getenv("GRPC_CA_FILE"),
@@ -199,13 +199,13 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		GRPCClientKeyFile:     os.Getenv("GRPC_CLIENT_KEY_FILE"),
 		GRPCServerName:        os.Getenv("GRPC_SERVER_NAME"),
 		GRPCClientIdentityURI: os.Getenv("GRPC_CLIENT_IDENTITY_URI"),
-		// RZ-14-05: optional in dev, required in production.
+		// optional in dev, required in production.
 		InternalHMACSecret:             internalHMACSecret,
 		FileProcessingCapabilitySecret: fileProcessingSecret,
-		// MOD-W17-03: JWKS hot-reload. Set JWKS_ENDPOINT to enable.
+		// JWKS hot-reload. Set JWKS_ENDPOINT to enable.
 		JWKSEndpoint:        os.Getenv("JWKS_ENDPOINT"),
 		JWKSRefreshInterval: getEnvInt("JWKS_REFRESH_INTERVAL", 300),
-		// RZ-33-02: Configurable Sentry sample rate. Default 1.0 for dev;
+		// Configurable Sentry sample rate. Default 1.0 for dev;
 		// recommend 0.1 for production (set SENTRY_TRACES_SAMPLE_RATE=0.1).
 		SentryTracesSampleRate:  getEnvFloat64("SENTRY_TRACES_SAMPLE_RATE", 1.0),
 		SpiffeEnabled:           os.Getenv("SPIFFE_ENABLED") == "true",
@@ -257,7 +257,7 @@ func validateConfig(cfg *Config) error {
 		}
 	}
 
-	// RZ-33-02: If JWKS hot-reload is enabled but refresh interval is invalid,
+	// If JWKS hot-reload is enabled but refresh interval is invalid,
 	// fall back to the default (300s) to prevent tight-loop polling.
 	if cfg.JWKSEndpoint != "" && cfg.JWKSRefreshInterval <= 0 {
 		cfg.JWKSRefreshInterval = 300
@@ -434,7 +434,7 @@ func (c *Config) BackendMTLSEnabled() bool {
 }
 
 // validateBackendTransport fails closed when backend mTLS is requested but the
-// backend URL would carry token-bearing requests in plaintext (AUD-373). Both
+// backend URL would carry token-bearing requests in plaintext. Both
 // SPIFFE_ENABLED and INTERNAL_HTTP_MTLS_ENABLED install the backend TLS config,
 // which a plaintext transport silently ignores, so both require https.
 func validateBackendTransport(cfg *Config) error {

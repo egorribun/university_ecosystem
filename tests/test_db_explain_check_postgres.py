@@ -129,7 +129,7 @@ async def test_live_postgres_error_after_prepare_allows_same_session_retry() -> 
     reason="Set RUN_INTEGRATION_TESTS=1 to run",
 )
 async def test_strict_gate_sees_all_bind_forms_on_live_postgres() -> None:
-    """AUD-461: generic plans expose Seq Scans for every supported bind form."""
+    """Generic plans expose Seq Scans for every supported bind form."""
 
     engine = create_async_engine(os.environ["DATABASE_URL"])
     suffix = uuid4().hex

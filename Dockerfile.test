@@ -16,7 +16,7 @@ RUN --mount=type=cache,id=apt-lists-test,target=/var/lib/apt/lists \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /home/app --shell /bin/bash --create-home app
-# MOD-30-05: Install Rust toolchain from official Docker image instead of
+# Install Rust toolchain from official Docker image instead of
 # curl|sh (supply chain risk — executing unversioned script from internet).
 # Pin to a specific Rust version for reproducible builds.
 COPY --from=rust:1.99.0-slim-bookworm@sha256:2c3a22f0a5533ea2dd5a16627bc841228151faa2d4de2644ac9987e4a2f1f2fa /usr/local/rustup /usr/local/rustup
@@ -45,7 +45,7 @@ COPY native/rust_ext/benches native/rust_ext/benches
 COPY pyproject.toml uv.lock ./
 
 # Install dependencies into virtualenv (builds Rust extensions via maturin)
-# LOW-W19: --locked enforces lockfile integrity, matching CI behaviour
+# --locked enforces lockfile integrity, matching CI behaviour
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=cache,target=/root/.cargo/registry \
     uv sync --frozen

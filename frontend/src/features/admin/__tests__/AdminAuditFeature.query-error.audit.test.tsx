@@ -58,7 +58,7 @@ vi.mock("@/api/hooks/adminAudit", () => ({
 
 import { AdminAuditFeature } from "@/features/admin/AdminAuditFeature"
 
-describe("AUD-215 admin audit query state", () => {
+describe("admin audit query state", () => {
   beforeEach(() => {
     query.result = { data: undefined, isPending: false, isError: false }
   })

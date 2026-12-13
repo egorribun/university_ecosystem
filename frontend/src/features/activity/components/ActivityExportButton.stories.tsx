@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { ActivityExportButton } from "./ActivityExportButton"
 
-// Wave 196 SW3 — ActivityExportButton Storybook fixture (LEAF tier batch 2).
+// ActivityExportButton Storybook fixture (LEAF tier batch 2).
 //
 // Export menu (PDF / PNG via lazy html-to-image + jspdf). Renders from a single
 // `contentRef` prop; the menu opens on click (internal state) so the static story

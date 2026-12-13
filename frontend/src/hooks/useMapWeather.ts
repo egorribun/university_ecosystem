@@ -1,6 +1,6 @@
 /**
  * useMapWeather.ts — Campus weather data from Open-Meteo API.
- * Wave 99 — initial; Wave 108 — expanded fields + hourly forecast.
+ * Initial; — expanded fields + hourly forecast.
  */
 
 import * as v from "valibot"
@@ -114,7 +114,7 @@ function writeCache(data: MapWeatherData): void {
       })
     )
   } catch {
-    // Safari private browsing — localStorage may throw (RZ-31-03)
+    // Safari private browsing — localStorage may throw
   }
 }
 

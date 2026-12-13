@@ -34,13 +34,9 @@ type Config struct {
 	// TemporalTLSDisabled is true only for the plaintext local development
 	// server. Managed/staging/production Temporal endpoints must use TLS.
 	TemporalTLSDisabled bool `mapstructure:"temporal_tls_disabled"`
-	// Wave 141 SW5 — Path (a-auth): path to file containing the Temporal service
-	// token (RS256 JWT minted by start-docker.ps1's New-TemporalServiceToken at
-	// W141 SW4). Read once at startup in connectTemporal. Empty value = no auth
-	// (development fallback; pre-W141 W139 SW2 behavior). Closes W137 §Honesty
-	// #5 + W140 NEW #6 (Path (a-auth) full closure with SW3 image swap + SW4
-	// token mint).
-	// TemporalAPIKeyFile is the path to the Temporal service token.
+	// TemporalAPIKeyFile is the path to the file containing the Temporal service
+	// token (RS256 JWT). Read once at startup in connectTemporal. An empty value
+	// means no auth (development fallback).
 	TemporalAPIKeyFile string `mapstructure:"temporal_api_key_file"`
 	// MaxConcurrentActivities bounds parallel Temporal image-processing activities
 	// to match container memory budgets during upload bursts.
@@ -74,7 +70,7 @@ type Config struct {
 	// own exact JOSE kid.
 	JWTActiveKID       string `mapstructure:"jwt_active_kid"`
 	RevocationRedisURL string `mapstructure:"revocation_redis_url"`
-	// TD-W18-01 (audit 2026-03-23 Wave 18): RSA public key PEM for RS256
+	// RSA public key PEM for RS256
 	// verification. When configured, authentication is RS256-only; HS256 remains
 	// available only in development/test when no RSA trust root is present.
 	// Release deployments must use the bounded JWKS/key-set path or this static
@@ -133,7 +129,7 @@ func Load() (*Config, error) {
 func configureViper() {
 	viper.Reset()
 	viper.AllowEmptyEnv(true)
-	// LOW-W19: set prefix "FP" so this service reads FP_GRPC_PORT etc. and does
+	// Set prefix "FP" so this service reads FP_GRPC_PORT etc. and does
 	// not accidentally consume unrelated env vars from the host environment.
 	// Existing deployments that use un-prefixed vars must be updated to add "FP_".
 	viper.SetEnvPrefix("FP")

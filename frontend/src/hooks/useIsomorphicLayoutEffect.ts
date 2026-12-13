@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect } from "react"
 
 /**
- * @fileoverview Wave 128 SW3 — SSR-warning-free useLayoutEffect.
+ * @fileoverview — SSR-warning-free useLayoutEffect.
  *
  * `useLayoutEffect` throws a React SSR warning ("useLayoutEffect does
  * nothing on the server. To avoid this, use useEffect instead."). This
@@ -14,6 +14,6 @@ import { useEffect, useLayoutEffect } from "react"
  * The chosen ref is captured for all consumers.
  *
  * Used by `MobileBottomNav.tsx` for sessionStorage scroll-restore handling
- * surfaced as SSR-warning during W128 plan exploration.
+ * surfaced as SSR-warning during plan exploration.
  */
 export const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect

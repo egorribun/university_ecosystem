@@ -2,17 +2,17 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { MessageInput } from "./MessageInput"
 
-// Wave 194 SW3 — MessageInput Storybook fixture.
+// MessageInput Storybook fixture.
 //
 // Chat composer with a single `onSend(text, files)` prop and zero external
 // context — fully standalone (no messenger/auth context). Blob URL previews,
-// two-layer SVG rejection (W183 SW4), and FormData rely on browser APIs that
+// two-layer SVG rejection, and FormData rely on browser APIs that
 // work natively in the Storybook iframe. selectedFiles + text + the attach menu
 // are internal state driven by user interaction (file input / typing), so
 // static stories render the empty composer; the attachment-preview + active
 // accent send-button states surface only via live interaction in the canvas.
 // The component uses framer-motion `m.*` (+ AnimatePresence) → decorator adds
-// LazyMotion (W124 SW1 mirror); `.messenger-theme` keeps the page's messenger
+// LazyMotion (mirror); `.messenger-theme` keeps the page's messenger
 // scope.
 //
 // Variants: Default (desktop width), Mobile (narrow), DarkMode.

@@ -2872,7 +2872,7 @@ describe("authentication cancellation boundaries", () => {
   })
 
   it.each(["login", "mfa", "refresh"] as const)(
-    "clears authOperation when cross-tab session rotation disowns an in-flight %s (FE-CORE-002)",
+    "clears authOperation when cross-tab session rotation disowns an in-flight %s",
     async (operation) => {
       let resolve!: (value: unknown) => void
       const response = new Promise<unknown>((done) => {
@@ -2908,7 +2908,7 @@ describe("authentication cancellation boundaries", () => {
     }
   )
 
-  it("clears authOperation when cross-tab session rotation happens before a login failure (FE-CORE-002)", async () => {
+  it("clears authOperation when cross-tab session rotation happens before a login failure", async () => {
     let reject!: (reason: Error) => void
     const response = new Promise<never>((_resolve, fail) => {
       reject = fail

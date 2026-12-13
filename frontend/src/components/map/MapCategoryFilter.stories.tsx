@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { MapCategoryFilter } from "./MapCategoryFilter"
 
-// Wave 196 SW1 — MapCategoryFilter Storybook fixture (LEAF tier batch 2).
+// MapCategoryFilter Storybook fixture (LEAF tier batch 2).
 //
 // Category chip row (role="radiogroup" + aria-checked), mirroring the events
 // page category filter. Renders from `active` + `onChange` props alone; chip

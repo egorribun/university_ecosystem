@@ -228,7 +228,7 @@ class SecuritySettings(
             )
         return value.lower()
 
-    # ── CSRF (RZ-003, audit 2026-03-10) ──────────────────────────────────────
+    # ── CSRF (audit 2026-03-10) ──────────────────────────────────────
     # Used to sign CSRF tokens with HMAC-SHA256, binding each token to the
     # session_id of the authenticated user. Without this binding, a subdomain
     # compromise (e.g. static.university.edu XSS) can set a known CSRF cookie
@@ -248,7 +248,7 @@ class SecuritySettings(
     # process environment.
     token_hmac_secret: str | None = None
 
-    # ── Internal gateway signature (RZ-14-05, audit 2026-03-18) ─────────────
+    # ── Internal gateway signature (audit 2026-03-18) ─────────────
     # Shared secret used to verify that X-User-ID / X-Session-ID headers were
     # injected by the trusted gateway (not forged by a client or SSRF).
     # The gateway signs `"{user_id}:{session_id}"` with HMAC-SHA256 and sets
@@ -269,7 +269,7 @@ class SecuritySettings(
         # is defined at module level (_AUDIT_SECRET_PLACEHOLDERS) to avoid
         # Pydantic treating it as a private-attr field.
         normalized = _validate_non_empty(value, label="AUDIT_LOG_SECRET")
-        # TD-33-05: _coerce_str_list splits on commas intentionally — multiple
+        # _coerce_str_list splits on commas intentionally — multiple
         # comma-separated secrets support key rotation (old + new secret accepted
         # concurrently).  A single secret containing a literal comma would be
         # split into two entries; avoid commas in individual secret values.
@@ -365,7 +365,7 @@ class SecuritySettings(
             )
         return v
 
-    # RZ-20-02 (audit 2026-03-24): Docker/K8s Secrets support.
+    # Docker/K8s Secrets support.
     @field_validator("internal_hmac_secret", mode="before")
     @classmethod
     def _load_hmac_secret_file(cls, v: str | None) -> str | None:

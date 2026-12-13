@@ -17,8 +17,7 @@ def _checker_source() -> str:
         step
         for job in workflow["jobs"].values()
         for step in job.get("steps", [])
-        if step.get("name")
-        == "MOD-30-01: Enforce lazy=noload on SQLAlchemy relationships"
+        if step.get("name") == "Enforce lazy=noload on SQLAlchemy relationships"
     )
     run = step["run"]
     marker = "python3 - <<'PY'\n"

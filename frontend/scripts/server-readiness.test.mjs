@@ -773,7 +773,7 @@ test("server nonce flows only through the trusted Start router option", async ()
   assert.match(offlineSource, /addEventListener\("click"/u)
 })
 
-test("server-prod preserves multiple Set-Cookie headers, uses pipeline for static streams, and blocks .map source maps (FE-CORE-009)", async () => {
+test("server-prod preserves multiple Set-Cookie headers, uses pipeline for static streams, and blocks .map source maps", async () => {
   const serverProdSource = await readFile(new URL("./server-prod.mjs", import.meta.url), "utf8")
   const dockerfileSource = await readFile(
     new URL("../../frontend.Dockerfile", import.meta.url),

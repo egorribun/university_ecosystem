@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from app.models import User
     from app.schemas.dtos import UserDTO
 
-# TD-07: Standardized UserLike union for service signatures
+# Standardized UserLike union for service signatures
 UserLike = Union["User", "UserDTO", uuid.UUID, str]
 
 
@@ -21,7 +21,7 @@ class Identifiable(Protocol):
 def extract_user_id(user: UserLike) -> uuid.UUID:
     """Safely extracts a UUID from any UserLike object for strict type compliance."""
     if isinstance(user, str):
-        # LOW-W19: Wrap uuid.UUID() construction so callers receive a clear
+        # Wrap uuid.UUID construction so callers receive a clear
         # ValueError with context rather than the bare "badly formed hexadecimal
         # UUID string" message from the uuid module.
         try:

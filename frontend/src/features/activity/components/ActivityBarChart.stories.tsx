@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { ActivityBarChart } from "./ActivityBarChart"
 
-// Wave 194 SW1 — ActivityBarChart Storybook fixture.
+// ActivityBarChart Storybook fixture.
 //
 // Custom SVG horizontal bar chart whose value bars grow in via framer-motion
 // `m.rect` width 0→target. Props: `data: {label,value,max?}[]` + required
@@ -11,7 +11,7 @@ import { ActivityBarChart } from "./ActivityBarChart"
 // `--activity-chart-*` tokens; `m.*` needs LazyMotion). The Default fixture
 // mixes graded-out-of-100 + ungraded (no `max`) rows to exercise both label
 // formats at BarChart.tsx:132 (`bar.max ? value/max : value.toFixed(1)`) +
-// the Number.isFinite NaN guard at :37 (FIX-86-01).
+// the Number.isFinite NaN guard at :37.
 //
 // Variants: Default (mixed max-present + max-absent), Empty (fallback),
 // DarkMode.

@@ -39,7 +39,7 @@ def test_repository_inventory_is_current_and_owner_scoped() -> None:
 
     # The expected shape is read from the policy rather than restated here.
     # A second copy of these numbers is a drift trap: the counts move with
-    # every BE-02 phase, and a test carrying its own copy either has to be
+    # every phase, and a test carrying its own copy either has to be
     # edited in lockstep or silently contradicts the policy it guards.
     expected = json.loads(POLICY_PATH.read_text(encoding="utf-8"))["expected"]
 

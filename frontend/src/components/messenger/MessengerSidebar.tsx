@@ -15,23 +15,23 @@ interface MessengerSidebarProps {
   selectedChatId: string | null
   setIsNewChatModalOpen: Dispatch<SetStateAction<boolean>>
   /**
-   * Wave 184 SW2 (Path B) — chats list query loading flag lifted from
+   * chats list query loading flag lifted from
    * useMessengerController (`chatsLoading` at hook line 451). When true,
    * ContactList renders skeleton rows BEFORE checking contacts.length === 0
    * so the user sees first-paint feedback during async fetch rather than
-   * the W183 SW1 "No conversations yet" empty state flashing briefly.
+   * the "No conversations yet" empty state flashing briefly.
    */
   isLoading?: boolean
   /**
-   * Wave 184 SW3 (Path B) — chats list query error flag lifted from
+   * chats list query error flag lifted from
    * useMessengerController. When true, ContactList renders a fetch-failure
    * error empty state with Retry CTA BEFORE the contacts-empty branch.
-   * Distinguishes "no chats" (W183 SW1 empty state) from "network error"
+   * Distinguishes "no chats" (empty state) from "network error"
    * (this branch) so users have an actionable retry path.
    */
   isError?: boolean
   /**
-   * Wave 184 SW3 (Path B) — retry callback wired to React Query's
+   * retry callback wired to React Query's
    * `refetch()` (typically `() => { void refetchChats() }`). Invoked
    * when the user clicks the Retry button inside the error empty state.
    */
@@ -63,9 +63,9 @@ export function MessengerSidebar({
   const navigate = useNavigate()
   const [searchQuery, setSearchQuery] = useState("")
   const searchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
-  // Wave 181 SW3 — useReducedMotion guards new-chat button micro-interactions
+  // UseReducedMotion guards new-chat button micro-interactions
   // + sidebar slide-in/out transitions (Framer Motion already provides motion
-  // reduction at MotionConfig level via W127 hoist, but framer-motion docs
+  // reduction at MotionConfig level via hoist, but framer-motion docs
   // recommend explicit per-component guards for prop-level control).
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const newChatHoverAnim = prefersReducedMotion ? undefined : { scale: 1.08 }
@@ -75,7 +75,7 @@ export function MessengerSidebar({
   const sidebarExit =
     isMobile && !prefersReducedMotion ? { x: -MOBILE_MENU_WIDTH, opacity: 0 } : undefined
 
-  // Wave 183 SW1 — Filter contacts by search query. Search input previously
+  // Filter contacts by search query. Search input previously
   // had no effect on the rendered list (the search query was local state
   // disconnected from ContactList). Now matches user expectation that typing
   // narrows the contact list by name + last-message preview. Search empty

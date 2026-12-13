@@ -90,7 +90,7 @@ def _model(state: Path, repo: Path) -> dict:
             },
             "temporal": {
                 "image": SERVER_IMAGE,
-                "entrypoint": ["/bin/sh", "/etc/temporal/wave144-entrypoint.sh"],
+                "entrypoint": ["/bin/sh", "/etc/temporal/entrypoint.sh"],
                 "environment": {
                     "POSTGRES_USER": "synthetic",
                     "POSTGRES_PWD": secrets.token_hex(16),
@@ -111,7 +111,7 @@ def _model(state: Path, repo: Path) -> dict:
                     ),
                     bind(
                         repo / "services/temporal/entrypoint.sh",
-                        "/etc/temporal/wave144-entrypoint.sh",
+                        "/etc/temporal/entrypoint.sh",
                     ),
                     {
                         "type": "volume",

@@ -5,7 +5,7 @@
 FROM rust:1.99.0-slim-bookworm@sha256:2c3a22f0a5533ea2dd5a16627bc841228151faa2d4de2644ac9987e4a2f1f2fa AS rust-toolchain
 
 # Stage 1: Builder
-# MOD-21-08 (Wave 21): Updated to Python 3.14 for free-threading support,
+# Python 3.14 for free-threading support,
 # deferred annotation evaluation (PEP 649), and improved error messages.
 FROM python:3.14.8-slim-bookworm@sha256:48b13b003dda20b16f9442b8475aa05fe21bf6579a8c881db92ffb4d8fd20f83 AS builder
 
@@ -119,7 +119,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 
-# TD-007 (audit 2026-03-19): Use gunicorn as process manager with uvicorn workers
+# Use gunicorn as process manager with uvicorn workers
 # Workers = 2 × CPU + 1 (using 2 workers for baseline memory limits).
 # --graceful-timeout 30: matches terminationGracePeriodSeconds in K8s
 # Access logging is intentionally disabled: UvicornWorker writes the full ASGI

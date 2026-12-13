@@ -36,7 +36,7 @@ from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
 
 class ChallengeState(StrEnum):
-    """TD-W5-01: Explicit state machine for MFA challenges.
+    """Explicit state machine for MFA challenges.
 
     Replaces the implicit dual-null convention (consumed_at=None, locked_at=None →
     active; consumed_at set → done; locked_at set → locked) with a single
@@ -57,7 +57,7 @@ class ActiveSession(Base, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "active_sessions"
     __table_args__ = (
         Index("ix_active_sessions_user_id_expires_at", "user_id", "expires_at"),
-        # AUD-269: live-session hot-path indexes restored by the MVP baseline.
+        # Live-session hot-path indexes restored by the MVP baseline.
         Index(
             "idx_active_sessions_user_valid",
             "user_id",
@@ -93,7 +93,7 @@ class ActiveSession(Base, UUID7PrimaryKeyMixin, UserFK):
     last_seen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
-    # TD-14-01 (audit 2026-03-23): Bounded to String(128). token_urlsafe(32)
+    # Bounded to String(128). token_urlsafe(32)
     # produces 43 chars; 128 chars gives 3× headroom for future key-format
     # changes without a new migration.  Prevents storage-amplification if the
     # generator is ever swapped for a longer output.  Paired migration:
@@ -124,7 +124,7 @@ class ActiveSession(Base, UUID7PrimaryKeyMixin, UserFK):
         String(64), index=True
     )  # SHA-256 hex digest
 
-    # TD-20-05 (audit 2026-03-24): Explicit noload on all back-references.
+    # Explicit noload on all back-references.
     user = relationship("User", back_populates="sessions", lazy="noload")
     challenges = relationship(
         "MfaChallenge",
@@ -159,7 +159,7 @@ class MfaTotpEnrollment(Base, UUID7PrimaryKeyMixin, UserFK):
         server_default=func.now(),
         nullable=False,
     )
-    # MOD-W8-06: Belt-and-suspenders replay prevention.
+    # Belt-and-suspenders replay prevention.
     # SHA-256 hex digest (64 chars) of the last successfully verified TOTP code;
     # combined with last_used_at it lets verify_totp_for_user reject a replayed
     # code even in edge cases where the challenge was already consumed.
@@ -227,7 +227,7 @@ class MfaChallenge(Base, UUID7PrimaryKeyMixin, UserFK):
     resend_available_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
-    # TD-W5-01: Explicit state machine column — single source of truth.
+    # Explicit state machine column — single source of truth.
     state: Mapped[ChallengeState] = mapped_column(
         SAEnum(
             ChallengeState,
@@ -263,28 +263,28 @@ class MfaChallenge(Base, UUID7PrimaryKeyMixin, UserFK):
 class FailedLoginAttempt(Base, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "failed_login_attempts"
 
-    # W136 SW4: override UserFK's user_id to make it nullable + use SET NULL
-    # on user delete. Closes W135 §Honesty #3.
+    # Override UserFK's user_id to make it nullable + use SET NULL
+    # on user delete. Closes §Honesty #3.
     #
     # Failed login attempts MUST INSERT successfully even when the email maps
     # to no existing user (credential-stuffing attempts on harvested email
-    # lists, typo'd emails, account-deletion races). Pre-W136 the inherited
+    # lists, typo'd emails, account-deletion races). the inherited
     # UserFK declared user_id nullable=False with ondelete=CASCADE, so the
     # /login flow's call to register_failed_attempt(email, user_id=None)
-    # raised NotNullViolation for unknown emails — surfaced in W135 SW2
+    # raised NotNullViolation for unknown emails — surfaced in
     # Docker chain verification.
     #
     # Original migration 2025070100011_add_failed_login_attempts_table.py
     # created user_id as nullable=True with ondelete=SET NULL. The post-UUID
     # reconcile migration 202603280001 inadvertently inherited the model-side
-    # NOT NULL through UserFK. Wave 136 SW4 restores nullability via override
+    # NOT NULL through UserFK. restores nullability via override
     # + new alembic migration alter_failed_login_attempts_user_id_nullable.
-    # W142 polish-v3: mypy[assignment] override — UserFK mixin's user_id is
+    # Mypy[assignment] override — UserFK mixin's user_id is
     # Mapped[uuid.UUID] (non-nullable), but failed_login_attempts INTENTIONALLY
-    # overrides with `Mapped[uuid.UUID | None]` per W136 SW4 (failed login
+    # overrides with `Mapped[uuid.UUID | None]` per (failed login
     # attempts must INSERT even when email maps to no user — credential-
-    # stuffing on harvested email lists). Existing W136 SW4 commit landed
-    # without this annotation; W142 CI surfaced the lint after pre-commit
+    # stuffing on harvested email lists). Existing commit landed
+    # without this annotation CI surfaced the lint after pre-commit
     # fix (commit 41b23506f) unlocked downstream type-check.
     user_id: Mapped[uuid.UUID | None] = mapped_column(  # type: ignore[assignment]
         UUID(as_uuid=True),
@@ -294,7 +294,7 @@ class FailedLoginAttempt(Base, UUID7PrimaryKeyMixin, UserFK):
     )
 
     email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
-    # TD-3 (audit 2026-02-26): Added ip_address and user_agent for distributed
+    # Added ip_address and user_agent for distributed
     # brute-force analysis. Without ip_address it was impossible to detect an
     # attacker rotating through multiple email addresses from one IP.
     ip_address: Mapped[str | None] = mapped_column(
@@ -394,7 +394,7 @@ class EmailChangeToken(Base, UUID7PrimaryKeyMixin, UserFK):
 
     @property
     def is_active(self) -> bool:
-        # RZ-W19-02: expires_at is non-nullable (Mapped[datetime]), so this branch
+        # expires_at is non-nullable (Mapped[datetime]), so this branch
         # is unreachable at the type-checker level. The runtime guard is kept as a
         # belt-and-suspenders safety check for stale data or future schema changes.
         if self.expires_at is None:
@@ -544,7 +544,7 @@ class LoginHistory(Base, UUID7PrimaryKeyMixin, UserFK):
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
     city: Mapped[str | None] = mapped_column(String(128))
-    # TD-2 (audit 2026-02-26): Changed from String(20) to Numeric(9,6) to enable
+    # Changed from String(20) to Numeric(9,6) to enable
     # PostGIS spatial queries and correct numeric comparisons.
     # Numeric(9,6) supports ±179.999999° without floating-point imprecision.
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)

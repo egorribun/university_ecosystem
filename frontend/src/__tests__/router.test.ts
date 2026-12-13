@@ -1,8 +1,8 @@
 /**
- * Wave 126 polish — unit tests for `src/router.ts:getRouter()` factory's
+ * unit tests for `src/router.ts:getRouter()` factory's
  * SSR auth context and dehydration flow.
  *
- * Verifies the contract introduced in W126 SW3 + SW4: per-request auth
+ * Verifies the contract introduced: per-request auth
  * state set by `src/server.ts` via `node:async_hooks` AsyncLocalStorage,
  * exposed via `globalThis.__ssrAuthGetter__` getter, consumed by
  * `getRouter()` to construct routers with real auth context for SSR.
@@ -33,7 +33,7 @@ declare global {
 
 const readRequestTime = () => globalThis.__ssrNowGetter__?.()
 
-describe("router.getRouter() — Wave 126 SSR auth context", { timeout: 60000 }, () => {
+describe("router.getRouter() — SSR auth context", { timeout: 60000 }, () => {
   let originalGetter: SsrAuthGetter
 
   beforeEach(() => {

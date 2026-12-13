@@ -10,7 +10,7 @@
  * - Flat floating surface (solid fill, 1px subtle border)
  * - Accessible: role="dialog", aria-modal, focus trap
  *
- * Wave 38: AI-powered search foundation
+ * AI-powered search foundation
  */
 
 import {

@@ -1,7 +1,7 @@
 /**
  * MapControls.tsx — Premium map control panel.
  * Zoom, compass, pitch toggle, fullscreen, recenter.
- * Wave 103 — premium map control panel.
+ * Premium map control panel.
  */
 
 import { useState, useCallback, useEffect } from "react"
@@ -64,7 +64,7 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
   const { t } = useTranslation("map")
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [is3D, setIs3D] = useState(initialPitch > 0)
-  /** Responsive icon sizing — matches CSS breakpoints in map.css (FIX-111-02) */
+  /** Responsive icon sizing — matches CSS breakpoints in map.css */
   const isMobile = useMediaQuery("(max-width: 640px)")
   const isSmall = useMediaQuery("(max-width: 380px), (max-height: 500px)")
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -112,7 +112,7 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
     setIs3D(true)
   }, [mapRef, prefersReducedMotion])
 
-  /* FIX-111-07: Sync state when user exits fullscreen via Esc (bypasses button click) */
+  /* Sync state when user exits fullscreen via Esc (bypasses button click) */
   useEffect(
     () => {
       const handler = () => setIsFullscreen(!!document.fullscreenElement)
@@ -134,7 +134,7 @@ export function MapControls({ mapRef, initialPitch = 45 }: MapControlsProps) {
     } else {
       document.exitFullscreen().catch(logError)
     }
-    // State sync handled by fullscreenchange listener (FIX-111-07)
+    // State sync handled by fullscreenchange listener
   }, [mapRef])
 
   return (

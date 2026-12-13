@@ -17,7 +17,7 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# RZ-20-05 (audit 2026-03-24): Whitelist for partition/table identifiers.
+# Whitelist for partition/table identifiers.
 # Prevents DDL injection through crafted names returned by rust_ext.
 _SAFE_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _RANGE_PARTITION_BOUND_RE = re.compile(
@@ -465,13 +465,13 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                     start_date_iso = info.start_date
                     end_date_iso = info.end_date
 
-                    logger.debug(  # LOW-W19: lazy logging
+                    logger.debug(  # Lazy logging
                         "Ensuring partition %s exists for table %s",
                         partition_name,
                         table,
                     )
 
-                    # RZ-20-05 (audit 2026-03-24): Defence-in-depth for DDL identifiers.
+                    # Defence-in-depth for DDL identifiers.
                     # 1. Whitelist-validate names from rust_ext before quoting.
                     # 2. Use identifier_preparer.quote() for dialect-safe quoting.
                     # 3. Use text() bind parameters for date literals (CWE-89).
@@ -496,7 +496,7 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                     datetime.fromisoformat(str(start_date_iso).replace("Z", "+00:00"))
                     datetime.fromisoformat(str(end_date_iso).replace("Z", "+00:00"))
 
-                    # RZ-20-05: Date literals are pre-validated via
+                    # Date literals are pre-validated via
                     # datetime.fromisoformat() above — safe to interpolate.
                     # DDL statements (CREATE TABLE) do not support bind
                     # parameters in PostgreSQL; asyncpg rejects them with
@@ -532,7 +532,7 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                 ) as exc:
                     await conn.rollback()
                     failed_creations += 1
-                    # RZ-20-04 + RZ-33-03: Broadened — DDL errors, rust_ext import,
+                    # Broadened — DDL errors, rust_ext import,
                     # and asyncpg interface errors.
                     logger.error(
                         "Failed to create partition",

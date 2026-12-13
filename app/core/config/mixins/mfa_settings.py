@@ -64,7 +64,7 @@ class MfaSettingsMixin:
 
     Covers TOTP, email OTP, trusted devices, and password strength requirements.
     Leaked-password screening (HIBP) is enabled by default in staging and
-    production (AUD-392); development keeps it opt-in.
+    production; development keeps it opt-in.
     """
 
     mfa_default_method: str | None = None
@@ -90,7 +90,7 @@ class MfaSettingsMixin:
     trusted_device_expire_days: int = 30
     trusted_device_cookie_name: str = "trusted_device"
 
-    # AUD-392 orchestrator decision: length 12 and zxcvbn score 2 are the defaults
+    # Orchestrator decision: length 12 and zxcvbn score 2 are the defaults
     # in every environment.  Enforced on set/change/reset/registration only;
     # login verifies existing hashes without re-checking policy, so accounts
     # created under the former 8/1 defaults are not locked out.
@@ -102,14 +102,14 @@ class MfaSettingsMixin:
     password_require_digit: bool = True
     password_require_special: bool = True
     password_zxcvbn_min_score: int = 2
-    # AUD-392: unset resolves to enabled in staging/production (see validator below).
+    # Unset resolves to enabled in staging/production (see validator below).
     password_hibp_check_enabled: bool = False
     password_hibp_api_url: str = "https://api.pwnedpasswords.com/range"
     password_hibp_timeout_seconds: int = 5
-    # RZ-2 / RZ-22-07 (Wave 22): When True, password operations succeed even
+    # When True, password operations succeed even
     # if HIBP API is unreachable. Default False (fail-closed).
     #
-    # SECURITY IMPLICATIONS (RZ-22-07):
+    # SECURITY IMPLICATIONS:
     #   - Users can register/change passwords without breach checking.
     #   - Acceptable ONLY when: (1) availability SLA > security policy, AND
     #     (2) Prometheus alert ``hibp_check_failures_total`` fires within 5 min.
@@ -210,7 +210,7 @@ class MfaSettingsMixin:
 
     @model_validator(mode="after")
     def _enable_hibp_screening_in_deployed_environments(self) -> MfaSettingsMixin:
-        """AUD-392: leaked-password screening is on by default in staging/production.
+        """Leaked-password screening is on by default in staging/production.
 
         Registration and admin-created accounts read this flag, while reset and
         password change always query HIBP. An unset flag therefore resolves to

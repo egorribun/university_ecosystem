@@ -255,7 +255,7 @@ function trackDatabaseCalls() {
   }
 }
 
-describe("AUD-102 production initialization recovery", () => {
+describe("production initialization recovery", () => {
   it("shares a failed creation and caches a later successful retry", async () => {
     createRxDatabase.mockReset()
     const creation = deferredDatabaseOperation<ReturnType<typeof makeDatabase>>()

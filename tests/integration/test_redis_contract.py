@@ -1,4 +1,4 @@
-"""Redis key contract tests (MOD-W14-04 / Wave 14 audit 2026-03-23).
+"""Redis key contract tests.
 
 These tests verify that the Python backend writes Redis keys in exactly the
 format that the Go gateway and ws-hub expect to read.  They are the canonical
@@ -413,7 +413,7 @@ async def test_mfa_challenge_key_format(redis_client):
 
 
 # ---------------------------------------------------------------------------
-# Contract: idempotency key format (TD-W15-05 / Wave 15)
+# Contract: idempotency key format
 # ---------------------------------------------------------------------------
 
 
@@ -465,7 +465,7 @@ async def test_idempotency_key_format(redis_client):
 
 
 # ---------------------------------------------------------------------------
-# Contract: WS upgrade ticket atomicity (TD-W15-05 / Wave 15)
+# Contract: WS upgrade ticket atomicity
 # ---------------------------------------------------------------------------
 
 
@@ -513,7 +513,7 @@ async def test_ws_ticket_getdel_atomicity(redis_client):
 
 
 # ---------------------------------------------------------------------------
-# Contract: Redis Lua script execution & Keyspace Notifications (Wave 5.2)
+# Contract: Redis Lua script execution & Keyspace Notifications
 # ---------------------------------------------------------------------------
 
 
@@ -740,7 +740,7 @@ async def test_redis_expiry_oracle_rejects_disabled_notifications(redis_client):
 
 
 # ---------------------------------------------------------------------------
-# Pipeline commands — MULTI/EXEC atomicity contract (Wave 25)
+# Pipeline commands — MULTI/EXEC atomicity contract
 # ---------------------------------------------------------------------------
 
 
@@ -783,7 +783,7 @@ async def test_redis_pipeline_atomicity(redis_client):
 
 
 # ---------------------------------------------------------------------------
-# Connection pool exhaustion — burst of concurrent commands (Wave 25)
+# Connection pool exhaustion — burst of concurrent commands
 # ---------------------------------------------------------------------------
 
 
@@ -832,7 +832,7 @@ async def test_redis_connection_pool_exhaustion_resilience(redis_client):
 
 
 # ---------------------------------------------------------------------------
-# Session reconnect — backend survives a transient connection failure (Wave 25)
+# Session reconnect — backend survives a transient connection failure
 # ---------------------------------------------------------------------------
 
 

@@ -46,10 +46,10 @@ spec:
         - name: {{ . | quote }}
         {{- end }}
       {{- end }}
-      # TD-05 (audit Wave 12): dedicated ServiceAccount.
+      # dedicated ServiceAccount.
       serviceAccountName: {{ .Release.Name }}-gateway
       automountServiceAccountToken: false
-      # RZ-03 (audit Wave 12): pod-level security context.
+      # pod-level security context.
       # runAsUser 65532 matches the distroless 'nonroot' user in services/gateway/Dockerfile.
       securityContext:
         runAsNonRoot: true
@@ -63,7 +63,7 @@ spec:
         - name: gateway
           image: {{ include "university-ecosystem.image" (dict "root" . "image" .Values.gateway.image) | quote }}
           imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
-          # RZ-03: distroless Go binary has no filesystem writes — readOnlyRootFilesystem
+          # distroless Go binary has no filesystem writes — readOnlyRootFilesystem
           # is safe without any emptyDir volumes.
           securityContext:
             allowPrivilegeEscalation: false
@@ -119,7 +119,7 @@ spec:
               value: {{ .Values.internalGrpcMTLS.gatewayIdentityURI | quote }}
             {{- end }}
             {{- if .Values.internalHttpMTLS.enabled }}
-            # AUD-373: backend hops use SPIFFE mTLS. INTERNAL_HTTP_MTLS_ENABLED is separate
+            # backend hops use SPIFFE mTLS. INTERNAL_HTTP_MTLS_ENABLED is separate
             # from SPIFFE_ENABLED so the file-processor gRPC transport keeps its certificate contract.
             - name: INTERNAL_HTTP_MTLS_ENABLED
               value: "true"
@@ -144,12 +144,12 @@ spec:
               value: {{ printf "/run/secrets/%s/internal-hmac-secret" $applicationSecretName | quote }}
             - name: FILE_PROCESSING_CAPABILITY_SECRET_FILE
               value: {{ printf "/run/secrets/%s/internal-hmac-secret" $applicationSecretName | quote }}
-            # PERF-03 (RZ-W13): OTel sampling — 10% in production.
+            # OTel sampling — 10% in production.
             - name: OTEL_TRACES_SAMPLER
               value: {{ .Values.otel.sampler | quote }}
             - name: OTEL_TRACES_SAMPLER_ARG
               value: {{ .Values.otel.samplerArg | quote }}
-          # TD-04 (audit Wave 12): explicit probe timing.
+          # explicit probe timing.
           startupProbe:
             httpGet:
               path: /health/live

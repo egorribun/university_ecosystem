@@ -137,7 +137,7 @@ async def test_security_headers_production_mode(monkeypatch):
             pass
     assert wildcard_found
 
-    # MOD-W8-04: In production (report_only=False) both enforcing CSP and a
+    # In production (report_only=False) both enforcing CSP and a
     # shadow Content-Security-Policy-Report-Only header are emitted. The CSPRO
     # shadow header is intentional — it lets violation reports be collected
     # without a separate relaxed policy.
@@ -193,7 +193,7 @@ async def test_security_headers_development_report_only(monkeypatch):
     script_src = directives.get("script-src", [])
     assert "'self'" in script_src
     assert "'unsafe-inline'" in script_src
-    # RZ-W10-08: 'unsafe-eval' was intentionally removed from dev CSP because
+    # 'unsafe-eval' was intentionally removed from dev CSP because
     # Vite HMR uses ES modules natively and does not require eval().
     assert "http://localhost:5173" in script_src
     assert "'report-sample'" in script_src
@@ -403,7 +403,7 @@ def test_cors_allows_localhost_when_strict(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_hsts_suppressed_when_behind_proxy(monkeypatch):
-    """RZ-15: When SECURITY_HSTS_BEHIND_PROXY=true the ASGI middleware must NOT
+    """When SECURITY_HSTS_BEHIND_PROXY=true the ASGI middleware must NOT
     emit Strict-Transport-Security even in a production HTTPS environment where
     it would otherwise be present. The upstream reverse proxy (Caddy/nginx)
     already emits it, so a duplicate header must not reach the client.

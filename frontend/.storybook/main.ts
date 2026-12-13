@@ -7,11 +7,11 @@ type RolldownBuild = { rolldownOptions?: RolldownOptions } & Record<string, unkn
 type ViteUserConfigWithRolldown = UserConfig & { build?: RolldownBuild }
 
 const config: StorybookConfig = {
-  // Wave 115 + Wave 193 SW1 — two explicit glob patterns: the original
+  // Two explicit glob patterns: the original
   // `src/components/` tree PLUS the `src/features/` tree. The features/
-  // pattern was added W193 to track the ~80-wave features/ migration
-  // (Activity W112, Events/News, Admin W164, Messenger W145), which had
-  // silently orphaned every feature-co-located story since W115. Neither
+  // pattern was added to track the features/ migration
+  // (Activity, Events/News, Admin, Messenger), which had
+  // silently orphaned every feature-co-located story. Neither
   // pattern touches `src/routes/`, so `src/routes/_admin/admin.stories.tsx`
   // (a TanStack Router route file, not a Storybook story) stays excluded
   // BY CONSTRUCTION — no negation pattern needed. The eslint
@@ -29,15 +29,15 @@ const config: StorybookConfig = {
     "@storybook/addon-onboarding",
   ],
   framework: "@storybook/react-vite",
-  // Wave 120 SW8 (Wave 121 carry-over) — strip vite-plugin-pwa from the
+  // strip vite-plugin-pwa from the
   // Storybook Vite config. PWA's registerSW.js gets injected into
   // Storybook's iframe.html and registers a service worker that
   // intercepts the preview runtime, breaking story extraction with
   // `Error: __STORYBOOK_MODULE_CORE_EVENTS_PREVIEW_ERRORS__ is not
-  // defined` (Chromatic build #1+#2 failed on this). Wave 116 SW-Stretch
+  // defined` (Chromatic build #1+#2 failed on this).
   // unblocked the BUILD via workbox cap raise but never disabled PWA;
-  // process.env.STORYBOOK isn't set at vite.config.mts evaluation time
-  // (per Wave 116 audit), so the strip has to happen here in viteFinal
+  // process.env.STORYBOOK isn't set at vite.config.mts evaluation time,
+  // so the strip has to happen here in viteFinal
   // where Storybook hands us its already-evaluated Vite config.
   async viteFinal(viteConfig) {
     // Vite plugins can be nested arrays (vite-plugin-pwa returns multiple
@@ -50,7 +50,7 @@ const config: StorybookConfig = {
       const name = (plugin as { name?: string }).name
       return typeof name === "string" && name.startsWith("vite-plugin-pwa")
     }
-    // Wave 125 Phase 2 — strip ONLY the TanStack Start sub-plugins that
+    // Phase 2 — strip ONLY the TanStack Start sub-plugins that
     // conflict with Storybook's iframe build, NOT the whole chain.
     // Removing `tanstack-start-core:config` + `tanstack-react-start:config`
     // breaks dependent plugins (`Cannot get config before root is
@@ -61,7 +61,7 @@ const config: StorybookConfig = {
     // Plugins removed for Storybook:
     //   - tanstack-start-core:dev-server / preview-server — Storybook
     //     runs its own iframe server, doesn't need SSR middleware.
-    //   - tanstack-start-core:start-manifest-capture-client-build —
+    //   - tanstack-start-core:start-manifest-capture-client-build
     //     throws `Error: multiple entries detected: assets/index-XXX.js`
     //     because Storybook's iframe build emits multiple chunks (one
     //     per story bundle group); the manifest plugin assumes exactly
@@ -79,7 +79,7 @@ const config: StorybookConfig = {
       "tanstack-start-core:start-manifest-capture-client-build",
       "tanstack-start-core:post-build",
       "tanstack-start-core:virtual-client-entry",
-      // Wave 125 — exact plugin name varies between
+      // Exact plugin name varies between
       // `tanstack-start:` and `tanstack-start-core:` prefixes depending
       // on which sub-package the plugin originates from. Both spellings
       // are filtered defensively.
@@ -90,7 +90,7 @@ const config: StorybookConfig = {
       return typeof name === "string" && STORYBOOK_INCOMPATIBLE_TANSTACK_PLUGINS.has(name)
     }
     const allPlugins = flatten(viteConfig.plugins ?? []) as Plugin[]
-    // Wave 123 SW1 — Storybook 10 + Vite 8/Rolldown ships with `__STORYBOOK_MODULE_*`
+    // Storybook 10 + Vite 8/Rolldown ships with `__STORYBOOK_MODULE_*`
     // globals that are READ by chunks but never assigned in the bundle. Rolldown's
     // module execution order optimization re-orders chunks, so Storybook's custom
     // module loader runs BEFORE the globals are wired up → `Uncaught ReferenceError:
@@ -103,7 +103,7 @@ const config: StorybookConfig = {
     // 2026-04-30). This hook keeps the flag scoped to Storybook builds only,
     // so the main app bundle isn't affected.
     //
-    // Wave 146 SW3 — CLEAR `environments` to restore Storybook's iframe.html input.
+    // CLEAR `environments` to restore Storybook's iframe.html input.
     //
     // Storybook's `codeGeneratorPlugin` (at `node_modules/@storybook/builder-
     // vite/dist/index.js`) sets `config.build.rollupOptions.input = iframePath`
@@ -135,7 +135,7 @@ const config: StorybookConfig = {
     //     is required (preview iframe loads each story for screenshot
     //     capture)
     //
-    // We CANNOT filter `tanstack-start-core:config` itself: per the W125 plan
+    // We CANNOT filter `tanstack-start-core:config` itself: per the plan
     // comment above, removing it breaks every dependent plugin
     // (`Cannot get config before root is resolved`) — start compiler, import
     // protection, router-plugin all need it. So we KEEP the plugin and
@@ -151,7 +151,7 @@ const config: StorybookConfig = {
     // environment split — stories don't use server functions, and the build
     // output is a static iframe + chunk graph, not an SSR runtime.
     //
-    // This is structurally cleaner than the Wave 146 SW3 first attempt
+    // This is structurally cleaner than the first attempt
     // (merging rollupOptions into rolldownOptions). The first attempt
     // changed the dual-field shape but didn't address the higher-precedence
     // environments API override — iframe.html still missing after that fix.
@@ -159,7 +159,7 @@ const config: StorybookConfig = {
     const rolldownOpts = buildConfig.rolldownOptions ?? {}
     const rolldownOutput = rolldownOpts.output ?? {}
 
-    // Wave 146 SW3 — POST plugin to clear `environments` set by TanStack
+    // POST plugin to clear `environments` set by TanStack
     // Start's `tanstack-start-core:config` (`enforce: 'pre'`).
     //
     // Diagnostic discovery: when viteFinal runs, `viteConfig.environments`
@@ -182,7 +182,7 @@ const config: StorybookConfig = {
     // sets to its iframe.html template path. Result: Vite emits iframe.html
     // as the build output, alongside chunk groups for the story imports.
     const clearTanStackEnvironmentsPlugin: Plugin = {
-      name: "wave146-clear-tanstack-environments",
+      name: "clear-tanstack-environments",
       enforce: "post",
       config(config) {
         // Clear environments so the per-environment build.rollupOptions.input

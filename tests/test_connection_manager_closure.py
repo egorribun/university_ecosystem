@@ -398,7 +398,7 @@ def test_connection_manager_dependency_prefers_app_state_then_global() -> None:
 async def test_outbox_broadcast_defers_while_nats_is_disconnected() -> None:
     """A disconnected broker defers the outbox event instead of failing it.
 
-    AUD-322: counting the disconnect as a failure spent the five-attempt budget
+    Counting the disconnect as a failure spent the five-attempt budget
     within seconds and dead-lettered messages sent during a short NATS outage.
     """
     from app.api.ws import connection_manager as module

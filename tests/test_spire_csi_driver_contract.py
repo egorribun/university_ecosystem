@@ -1,4 +1,4 @@
-"""AUD-373: the SPIRE agent socket, the kind CSI install and the operator README must agree.
+"""The SPIRE agent socket, the kind CSI install and the operator README must agree.
 
 The chart mounts the Workload API socket into pods through the csi.spiffe.io driver. The
 driver exposes the host directory of its agentSocketPath. The agent writes socket_path on
@@ -17,7 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 AGENT_MANIFEST = ROOT / "k8s" / "spire" / "spire-agent.yaml"
 README = ROOT / "k8s" / "spire" / "README.md"
-KIND_SCRIPT = ROOT / "scripts" / "kind" / "aud373_internal_mtls_proof.sh"
+KIND_SCRIPT = ROOT / "scripts" / "kind" / "internal_mtls_proof.sh"
 SOCKET_PATTERN = re.compile(r'socket_path = "([^"]+)"')
 KIND_SOCKET_PATTERN = re.compile(
     r'^readonly AGENT_SOCKET_PATH="([^"]+)"$', re.MULTILINE

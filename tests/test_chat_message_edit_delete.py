@@ -8,7 +8,7 @@ Contracts:
   2. affected == 0 (non-author / missing / already-deleted) → 404, raised BEFORE
      commit (nothing persisted) and NO broadcast.
   3. Non-participant → 403, before the repo edit/delete is even attempted.
-  4. serialize_message surfaces edited_at + deleted_at (W203 SW8 field-drop gotcha).
+  4. serialize_message surfaces edited_at + deleted_at (field-drop gotcha).
 """
 
 from __future__ import annotations
@@ -182,7 +182,7 @@ class TestSoftDeleteMessage:
 
 
 # ---------------------------------------------------------------------------
-# serialize_message — W203 SW8 field-drop gotcha guard
+# serialize_message — field-drop gotcha guard
 # ---------------------------------------------------------------------------
 
 
@@ -255,13 +255,13 @@ class TestSerializerFields:
 
 
 class TestMessageResponseEmptyContentTombstone:
-    """Wave 205 SW4 — a soft-deleted message (D1 tombstone) carries content="" in
+    """A soft-deleted message (D1 tombstone) carries content="" in
     the RESPONSE. MessageResponse must accept it (GET /messages serializes deleted
     rows field-by-field), while MessageCreate keeps the create-time min_length=1.
 
     Regression: pre-fix, MessageResponse inherited MessageBase.content min_length=1,
     so GET /messages 500'd with pydantic string_too_short the moment a chat held a
-    deleted message — surfaced by W205 SW9 live verification, missed by the
+    deleted message — surfaced by live verification, missed by the
     SimpleNamespace-based serialize_message tests above.
     """
 

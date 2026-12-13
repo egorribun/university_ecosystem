@@ -3,12 +3,12 @@
 The ws-hub service requires THREE environment variables to operate
 correctly within the dev Docker compose stack:
 
-1. REDIS_URL — ws-hub config defaults to "redis:6379" (W173 polish-v1
+1. REDIS_URL — ws-hub config defaults to "redis:6379" (polish-v1
    Fix D). Without this explicit env, ws-hub fell back to defaults
    AND attempted to authenticate against the Redis broker, which
    requires REDIS_PASSWORD.
 
-2. REDIS_PASSWORD — ws-hub uses ${REDIS_PASSWORD} interpolation (W173
+2. REDIS_PASSWORD — ws-hub uses ${REDIS_PASSWORD} interpolation (
    polish-v1 Fix E) for Redis AUTH. Without this, ws-hub got
    "NOAUTH Authentication required" startup error, fell back to
    "L2 cache disabled" mode, AND failed OTT (one-time-ticket)
@@ -20,11 +20,11 @@ correctly within the dev Docker compose stack:
    (default: localhost:3000 + localhost:5173 — Vite dev ports).
    In production-like dev (Caddy on port 80), browsers send
    `Origin: http://localhost` (no port). Without explicit
-   ALLOWED_ORIGINS env (W173 polish-v3 Fix F), ws-hub returned 403
+   ALLOWED_ORIGINS env (polish-v3 Fix F), ws-hub returned 403
    Forbidden on WS upgrade.
 
 The 3 fixes together unblocked chat WS flow that had been dormant
-≥17 waves between W131 SW4/SW7 service-split arc and W173 polish-v3
+≥17 waves between/ service-split arc and
 real-user bug report.
 
 This test uses PyYAML to parse docker-compose.full.yml and asserts
@@ -86,7 +86,7 @@ def ws_hub_env() -> dict[str, str]:
 
 
 def test_redis_url_set_for_ws_hub(ws_hub_env: dict[str, str]) -> None:
-    """W173 polish-v1 Fix D: ws-hub REDIS_URL must be set explicitly."""
+    """D: ws-hub REDIS_URL must be set explicitly."""
     assert "REDIS_URL" in ws_hub_env, (
         "W173 polish-v1 Fix D regression: ws-hub must set REDIS_URL env"
     )
@@ -96,7 +96,7 @@ def test_redis_url_set_for_ws_hub(ws_hub_env: dict[str, str]) -> None:
 
 
 def test_redis_password_set_via_interpolation(ws_hub_env: dict[str, str]) -> None:
-    """W173 polish-v1 Fix E: ws-hub REDIS_PASSWORD uses ${REDIS_PASSWORD}."""
+    """E: ws-hub REDIS_PASSWORD uses ${REDIS_PASSWORD}."""
     assert "REDIS_PASSWORD" in ws_hub_env, (
         "W173 polish-v1 Fix E regression: ws-hub must set REDIS_PASSWORD env"
     )
@@ -110,7 +110,7 @@ def test_redis_password_set_via_interpolation(ws_hub_env: dict[str, str]) -> Non
 
 
 def test_allowed_origins_includes_caddy_canonical(ws_hub_env: dict[str, str]) -> None:
-    """W173 polish-v3 Fix F: ALLOWED_ORIGINS must include http://localhost.
+    """F: ALLOWED_ORIGINS must include http://localhost.
 
     The dev Caddy proxy listens on port 80, so browser Origin header
     is `http://localhost` (no port). ws-hub CheckOrigin must accept
@@ -131,7 +131,7 @@ def test_allowed_origins_includes_caddy_canonical(ws_hub_env: dict[str, str]) ->
 def test_allowed_origins_includes_vite_dev_ports(ws_hub_env: dict[str, str]) -> None:
     """Sanity: ALLOWED_ORIGINS should preserve Vite dev parity (localhost:5173).
 
-    Wave 173 polish-v3 framework note: "covers Caddy canonical + direct
+    Polish-v3 framework note: "covers Caddy canonical + direct
     frontend port + Vite dev parity". This guards against future regressions
     that might strip the dev ports during deploy infra changes.
     """

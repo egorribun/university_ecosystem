@@ -68,10 +68,10 @@ _spotify_circuit_breaker = CircuitBreaker(
     ),
 )
 
-# PERF-002 (audit 2026-03-04): shared HTTP client across requests prevents
+# Shared HTTP client across requests prevents
 # per-request TCP handshake and TLS negotiation overhead.  HTTP/2 multiplexing
 # allows multiple concurrent Spotify API calls over a single connection.
-# PERF-W17-04 (Wave 17): Explicit pool limits prevent unbounded connections
+# Explicit pool limits prevent unbounded connections
 # to Spotify API. httpx defaults to max_connections=100, which is excessive
 # for a single third-party API and risks overwhelming Spotify's rate limits.
 _spotify_http_client = httpx.AsyncClient(
@@ -90,7 +90,7 @@ def _mint_state_token(
 ) -> str:
     """Mint a short-lived JWT state token for the Spotify OAuth round-trip.
 
-    RZ-002 (audit 2026-03-04): uses a dedicated spotify_oauth_state_secret
+    Uses a dedicated spotify_oauth_state_secret
     distinct from the main JWT signing key.  Prevents a confused-deputy attack
     where an externally-supplied state token (returned by Spotify callback) could
     be mistaken for or forged into a user access token.
@@ -393,7 +393,7 @@ async def _ensure_access_token(
             raise_unauthorized(locale or "en", "errors.spotify.reconnect_required")
         try:
             async with _spotify_circuit_breaker:
-                # TD-W16-07: Reuse module-level HTTP/2 client instead of per-request creation.
+                # Reuse module-level HTTP/2 client instead of per-request creation.
                 r = await _spotify_http_client.post(
                     "https://accounts.spotify.com/api/token",
                     data={
@@ -457,7 +457,7 @@ async def _ensure_access_token(
             raise_http_error(503, "errors.spotify.service_unavailable", locale or "en")
         data, access_token = _parse_token_response(r, locale or "en")
 
-        # TD-W5-06: Detect scope downgrade — Spotify may return a reduced scope when
+        # Detect scope downgrade — Spotify may return a reduced scope when
         # the user revoked individual permissions in their Spotify account settings.
         # If any previously-granted scope is missing, disconnect to force re-auth so
         # the user knows their integration lost capabilities (vs silent 403 on next call).
@@ -560,7 +560,7 @@ async def spotify_callback(
     await _consume_oauth_state(state, request=request, user=user, locale=locale)
     try:
         async with _spotify_circuit_breaker:
-            # TD-W16-07: Reuse module-level HTTP/2 client.
+            # Reuse module-level HTTP/2 client.
             r = await _spotify_http_client.post(
                 "https://accounts.spotify.com/api/token",
                 data={
@@ -596,7 +596,7 @@ async def spotify_callback(
     try:
         try:
             async with _spotify_circuit_breaker:
-                # TD-W16-07: Reuse module-level HTTP/2 client.
+                # Reuse module-level HTTP/2 client.
                 me = await _spotify_http_client.get(
                     "https://api.spotify.com/v1/me",
                     headers={"Authorization": f"Bearer {user.spotify.access_token}"},
@@ -695,7 +695,7 @@ async def now_playing(
         response: httpx.Response | None = None
         try:
             async with _spotify_circuit_breaker:
-                # TD-W16-07: Reuse module-level HTTP/2 client.
+                # Reuse module-level HTTP/2 client.
                 response = await _spotify_http_client.get(
                     "https://api.spotify.com/v1/me/player/currently-playing",
                     headers={"Authorization": f"Bearer {access_token}"},

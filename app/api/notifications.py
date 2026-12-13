@@ -91,7 +91,7 @@ def _parse_datetime(value: Any) -> datetime | None:
             numeric /= 1000.0
         try:
             return datetime.fromtimestamp(numeric, UTC)
-        except (OverflowError, OSError, ValueError):  # RZ-28-01
+        except (OverflowError, OSError, ValueError):
             return None
 
     if isinstance(value, str):
@@ -110,7 +110,7 @@ def _parse_datetime(value: Any) -> datetime | None:
                 numeric /= 1000.0
             try:
                 return datetime.fromtimestamp(numeric, UTC)
-            except (OverflowError, OSError, ValueError):  # RZ-28-01
+            except (OverflowError, OSError, ValueError):
                 return None
         else:
             return (
@@ -156,7 +156,9 @@ def _coerce_int(value: Any, default: int = 0) -> int:
         if isinstance(value, float):
             return int(value)
         text = str(value).strip()
-    except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — safe int parsing returns default (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: handler-nak — safe int parsing returns default
         return default
     if not text:
         return default
@@ -165,7 +167,7 @@ def _coerce_int(value: Any, default: int = 0) -> int:
     except ValueError:
         try:
             return int(float(text))
-        except (TypeError, ValueError):  # RZ-28-01
+        except (TypeError, ValueError):
             return default
 
 
@@ -442,7 +444,7 @@ async def _collect_notifications(
         # cause type confusion or unexpected DB cast behaviour.
         try:
             uuid.UUID(str(cursor_id))
-        except (ValueError, AttributeError):  # RZ-28-01
+        except (ValueError, AttributeError):
             raise_validation_error("errors.notifications.bad_cursor", locale)
         cursor_info = (_ensure_utc(cursor_dt), cursor_id)
 
@@ -660,11 +662,11 @@ async def check_schedule_and_generate(
     url = "/schedule"
     created_any = False
     if lessons:
-        # BE-API-028: Serialize concurrent per-user schedule checks to eliminate TOCTOU
+        # Serialize concurrent per-user schedule checks to eliminate TOCTOU
         # duplicate notifications when multiple browser tabs mount together.
         await lock_notification_dedupe(db, f"schedule-check:{user.id}")
 
-        # PERF-015: Pre-fetch existing deduplication keys and titles in a single query
+        # Pre-fetch existing deduplication keys and titles in a single query
         # instead of issuing an N+1 COUNT(*) per upcoming lesson.
         prepared: list[tuple[Any, ...]] = []
         candidate_keys: set[str] = set()

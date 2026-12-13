@@ -171,7 +171,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("GroupInfoPanel branch coverage (W211 G4)", () => {
+describe("GroupInfoPanel branch coverage", () => {
   it("Escape keydown invokes onClose (effect handler 75-79)", () => {
     const onClose = vi.fn()
     render(<GroupInfoPanel {...baseProps} onClose={onClose} chat={groupChat(OWNER)} />, {

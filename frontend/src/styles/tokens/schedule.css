@@ -25,7 +25,7 @@
     --lt-lab-bg: color-mix(in srgb, var(--color-amber-500) 5%, var(--sched-card-bg));
     --lt-project-bg: color-mix(in srgb, var(--color-violet-500) 5%, var(--sched-card-bg));
 
-    /* Badge colors — solid fills (FIX-72-02: standardized to 600-series for uniform contrast) */
+    /* Badge colors — solid fills (: standardized to 600-series for uniform contrast) */
     --lt-lecture-badge: var(--color-blue-600);
     --lt-practice-badge: var(--color-emerald-600);
 
@@ -58,7 +58,7 @@
          follows the theme's --primary-main. */
     --sched-on-accent: white;
 
-    /* ── Heat map tokens (FIX-72-03: tokenized for reuse, was inline in class rules) ── */
+    /* ── Heat map tokens (: tokenized for reuse, was inline in class rules) ── */
     --sched-heat-light-bg: color-mix(in srgb, var(--color-emerald-400) 5%, transparent);
     --sched-heat-medium-bg: color-mix(in srgb, var(--color-amber-400) 6%, transparent);
     --sched-heat-heavy-bg: color-mix(in srgb, var(--color-red-400) 5%, transparent);
@@ -66,7 +66,7 @@
 
   /* ─── Dark Theme Overrides ───────────────────────────── */
   .dark .schedule-theme {
-    /* Card — slightly elevated from page bg for depth separation (FIX-68-24) */
+    /* Card — slightly elevated from page bg for depth separation */
     --sched-card-bg: color-mix(in srgb, var(--bg-surface) 82%, var(--color-graphite-600) 18%);
     --sched-card-border: color-mix(in srgb, var(--color-graphite-500) 25%, transparent);
 
@@ -103,14 +103,14 @@
     /* Lesson-type and building badges only; see the light-theme note. */
     --sched-on-accent: white;
 
-    /* FIX-72-03: dark heat map tokens — increased opacity for visibility */
+    /* Dark heat map tokens — increased opacity for visibility */
     --sched-heat-light-bg: color-mix(in srgb, var(--color-emerald-400) 8%, transparent);
     --sched-heat-medium-bg: color-mix(in srgb, var(--color-amber-400) 10%, transparent);
     --sched-heat-heavy-bg: color-mix(in srgb, var(--color-red-400) 8%, transparent);
   }
 }
 
-/* ── THEME-71-02: Custom toggle switch (replaces native checkbox accent-brand) ────── */
+/* ──: Custom toggle switch (replaces native checkbox accent-brand) ────── */
 .sched-toggle-input {
   position: relative;
 }
@@ -135,7 +135,7 @@
   transform: translateY(-50%) translateX(18px);
 }
 
-/* ── FEAT-71-06: Mobile day chip scroll fade masks ──────────────────────── */
+/* ──: Mobile day chip scroll fade masks ──────────────────────── */
 .sched-chip-scroll {
   mask-image: linear-gradient(
     to right,
@@ -153,7 +153,7 @@
   );
 }
 
-/* ── RESP-71-01: min-width fallback for grid container ──────────────────── */
+/* ──: min-width fallback for grid container ──────────────────── */
 .schedule-grid-container .sched-scroll-wrapper > [role="grid"] {
   min-width: 640px; /* fallback when CSS vars fail */
 }
@@ -209,11 +209,11 @@
   }
 }
 
-/* PERF-70-03: cap stagger at 300ms to prevent 1s+ animation pile-up on large schedules */
+/* Cap stagger at 300ms to prevent 1s+ animation pile-up on large schedules */
 .sched-card-item {
   animation: sched-card-enter 0.35s var(--ease-premium, ease) both;
   animation-delay: min(calc(var(--sched-stagger-i, 0) * 50ms), 300ms);
-  will-change: opacity, transform; /* PERF-70-08: compositor hint for entrance animation */
+  will-change: opacity, transform; /*: compositor hint for entrance animation */
 }
 
 .sched-column-item {
@@ -225,7 +225,7 @@
    BADGES
    ═══════════════════════════════════════════════════════ */
 
-/* Type badge — flat solid color, compact (FIX-67-03: on-accent token) */
+/* Type badge — flat solid color, compact (: on-accent token) */
 .sched-type-badge {
   font-weight: 600;
   font-size: 0.625rem;
@@ -234,7 +234,7 @@
   border-radius: 0.3125rem;
   color: var(--sched-on-accent, white);
   white-space: nowrap;
-  /* Badge entrance animation — staggered via parent's --sched-stagger-i (FIX-68-10).
+  /* Badge entrance animation — staggered via parent's --sched-stagger-i.
      `backwards` holds the first keyframe through the stagger delay and keeps no
      fill afterwards. A forwards fill left the finished scale animation applied,
      and Chromium painted the label slightly blurred instead of untransformed. */
@@ -256,7 +256,7 @@
   }
 }
 
-/* Time badge — subtle flat pill, compact (FIX-65-02: removed hex fallback) */
+/* Time badge — subtle flat pill, compact (: removed hex fallback) */
 .sched-time-badge {
   font-size: var(--fs-sched-time);
   font-weight: 500;
@@ -275,7 +275,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   DESKTOP GRID — HORIZONTAL SCROLL (Wave 64)
+   DESKTOP GRID — HORIZONTAL SCROLL
    Min-width per column + scroll-snap + sticky headers.
    ═══════════════════════════════════════════════════════ */
 
@@ -312,7 +312,7 @@
   background: transparent;
 }
 
-/* RESP-70-02: right-edge gradient fade when grid overflows horizontally */
+/* Right-edge gradient fade when grid overflows horizontally */
 .schedule-grid-container {
   position: relative;
 }
@@ -355,12 +355,12 @@
   scroll-snap-align: start;
 }
 
-/* Grid cell — tight padding, allow content to size naturally (FIX-65-CLIP) */
+/* Grid cell — tight padding, allow content to size naturally */
 .sched-grid-cell {
   padding: 0.25rem;
   min-width: 0;
   overflow: visible;
-  content-visibility: auto; /* THEME-70-04: skip rendering off-screen cells */
+  content-visibility: auto; /*: skip rendering off-screen cells */
   contain-intrinsic-size: auto 6rem;
 }
 
@@ -374,8 +374,8 @@
    KEYBOARD NAV — CELL FOCUS RING
    ═══════════════════════════════════════════════════════ */
 
-/* FIX-65-02: removed #2563eb fallback — --color-brand always set in .schedule-theme */
-/* Wave 121 SW5: tokenized inset 0 0 0 2px brand → inset var(--focus-ring-default) */
+/* Removed #2563eb fallback — --color-brand always set in .schedule-theme */
+/* Tokenized inset 0 0 0 2px brand → inset var(--focus-ring-default) */
 [id^="sched-cell-"]:focus-visible {
   outline: none;
   box-shadow: inset var(--focus-ring-default);
@@ -387,7 +387,7 @@
    BREAK INDICATOR — compact centered pill
    ═══════════════════════════════════════════════════════ */
 
-/* FIX-69-09: break pill — flat surface with a subtle border */
+/* Break pill — flat surface with a subtle border */
 .sched-break-pill {
   font-size: 0.625rem;
   font-weight: 600;
@@ -435,7 +435,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   CONFETTI BURST — DAY COMPLETE CELEBRATION (FIX-68-23)
+   CONFETTI BURST — DAY COMPLETE CELEBRATION
    ═══════════════════════════════════════════════════════ */
 
 @keyframes sched-confetti-burst {
@@ -485,7 +485,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   FLIP-CLOCK COUNTDOWN — Wave 66 (Idea #13)
+   FLIP-CLOCK COUNTDOWN — (Idea #13)
    CSS 3D card-flip digits for MM:SS countdown.
    ═══════════════════════════════════════════════════════ */
 
@@ -497,7 +497,7 @@
   perspective: 200px;
 }
 
-/* FIX-67-04: responsive clamp() sizing for flip digits */
+/* Responsive clamp() sizing for flip digits */
 .sched-flip-digit {
   position: relative;
   width: clamp(1.5rem, 3vw, 2.5rem);
@@ -622,7 +622,7 @@
   }
 }
 
-/* Urgency mode — last 5 minutes: error-tinted border + colon bounce (FIX-68-17) */
+/* Urgency mode — last 5 minutes: error-tinted border + colon bounce */
 .sched-flip-countdown[data-urgent] .sched-flip-digit {
   border-color: color-mix(in srgb, var(--error-text) 30%, var(--border-subtle));
 }
@@ -644,7 +644,7 @@
   }
 }
 
-/* ── Building badge — colored dot + letter (FIX-67-03: on-accent token) ──────────── */
+/* ── Building badge — colored dot + letter (: on-accent token) ──────────── */
 .sched-building-badge {
   display: inline-flex;
   align-items: center;
@@ -666,7 +666,7 @@
   fill: none;
 }
 
-/* THEME-70-02: stroke defined here (single source of truth, removed inline attribute) */
+/* Stroke defined here (single source of truth, removed inline attribute) */
 .sched-progress-ring-fill {
   fill: none;
   stroke: var(--color-brand);
@@ -674,7 +674,7 @@
   transition: stroke-dashoffset 0.6s var(--ease-premium, ease);
 }
 
-/* ── Drag-and-drop — Wave 66 (Idea #18) ──────────────── */
+/* ── Drag-and-drop — (Idea #18) ──────────────── */
 /* The dragged card genuinely floats above the grid: one small shadow plus
    a brand outline ring. */
 .sched-dragging {
@@ -697,7 +697,7 @@
   z-index: var(--z-dropdown, 1000);
 }
 
-/* FIX-72-07: on mobile, use fixed positioning to avoid parent overflow */
+/* On mobile, use fixed positioning to avoid parent overflow */
 @media (max-width: 640px) {
   .sched-export-dropdown {
     position: fixed;
@@ -709,7 +709,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   FLUID TYPOGRAPHY WIRING (FIX-65-16)
+   FLUID TYPOGRAPHY WIRING
    Cards use these classes so tokens flow through CSS.
    ═══════════════════════════════════════════════════════ */
 
@@ -758,7 +758,7 @@
    HEATMAP — DAY LOAD INTENSITY COLORS
    ═══════════════════════════════════════════════════════ */
 
-/* FIX-72-03: heat map colors now reference tokens (theme-aware via .schedule-theme) */
+/* Heat map colors now reference tokens (theme-aware via .schedule-theme) */
 .sched-heat-light {
   background: var(--sched-heat-light-bg);
 }
@@ -787,7 +787,7 @@
   position: relative;
 }
 
-/* Hover feedback (FIX-68-19) */
+/* Hover feedback */
 .sched-cal-day:hover {
   background: var(--bg-surface-hover);
   transform: scale(1.1);
@@ -882,7 +882,7 @@
   }
 }
 
-/* Container query: fluid column width for narrow grids (FIX-68-15). The
+/* Container query: fluid column width for narrow grids. The
    grid's inline grid-template-columns reads the variable on the grid element,
    so set it on the scroll wrapper (inside the sched-grid container) and let
    it inherit; a value on the cells never reached the template. */
@@ -902,7 +902,7 @@
   widows: 3;
 }
 
-/* FIX-72-04: removed all !important — uses doubled-class specificity (THEME-70-01 pattern) */
+/* Removed all !important — uses doubled-class specificity (pattern) */
 @media print {
   .schedule-theme.schedule-theme {
     background: white;
@@ -932,7 +932,7 @@
 
 /* ═══════════════════════════════════════════════════════
    REDUCED MOTION
-   DOC-72-01: Covers ALL schedule animations —
+   Covers ALL schedule animations
    card/column entrance, list headers, flip countdown
    (flaps+colon+urgent), progress ring, type badge,
    calendar hover, confetti dots.
@@ -944,7 +944,7 @@
     animation: none;
     opacity: 1;
     transform: none;
-    will-change: auto; /* PERF-70-08: release compositor layer when not animating */
+    will-change: auto; /*: release compositor layer when not animating */
   }
 
   .sched-list-day-header {
@@ -955,7 +955,7 @@
     transition: none;
   }
 
-  /* Wave 66 animations — reduced motion */
+  /* Animations — reduced motion */
   .sched-flip-top-flap,
   .sched-flip-bottom-flap {
     animation: none;
@@ -971,7 +971,7 @@
     transition: none;
   }
 
-  /* Wave 68 animations — reduced motion (FIX-68-10/09/17/19) */
+  /* Animations — reduced motion (/09/17/19) */
   .sched-type-badge {
     animation: none;
     opacity: 1;

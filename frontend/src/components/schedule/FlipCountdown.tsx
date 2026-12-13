@@ -1,7 +1,7 @@
 /**
  * FlipCountdown — Flip-clock style MM:SS countdown.
  * Shows when next lesson starts in < 30 minutes.
- * CSS 3D card-flip on digit change. Wave 66 (Idea #13).
+ * CSS 3D card-flip on digit change. (Idea #13).
  */
 import { useState, useEffect, useRef, useSyncExternalStore } from "react"
 import { useTranslation } from "react-i18next"
@@ -124,7 +124,7 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
     onCompleteRef.current = onComplete
   }, [onComplete])
 
-  /* FIX-67-06: setInterval(1000) replaces rAF — countdown only needs 1fps.
+  /* SetInterval(1000) replaces rAF — countdown only needs 1fps.
      Pauses when tab hidden (Page Visibility API) to save battery. */
   useEffect(() => {
     const initial = getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
@@ -149,7 +149,7 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
   const secs = activeSeconds === null ? 0 : activeSeconds % 60
   const minStr = activeSeconds === null ? "--" : padTwo(mins)
   const secStr = activeSeconds === null ? "--" : padTwo(secs)
-  const isUrgent = activeSeconds !== null && isCountdownUrgent(activeSeconds) // Last 5 minutes (FIX-68-17)
+  const isUrgent = activeSeconds !== null && isCountdownUrgent(activeSeconds) // Last 5 minutes
 
   return (
     <div

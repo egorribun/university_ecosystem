@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url"
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const frontendRoot = path.resolve(__dirname, "..")
-// W139 SW5 fix — post-W125 SSR migration, the SPA index.html mirror lives
-// at dist/client/index.html (per post-build-shell.mjs candidates). Pre-W125
-// it was at dist/index.html. Defensive detection handles both layouts so
+// With SSR, the SPA index.html mirror lives
+// at dist/client/index.html (per post-build-shell.mjs candidates; the
+// pre-SSR layout used dist/index.html). Defensive detection handles both layouts so
 // LHCI route preparation works regardless of build pipeline variant.
 const distClientDir = path.join(frontendRoot, "dist", "client")
 const distLegacyDir = path.join(frontendRoot, "dist")
@@ -17,7 +17,7 @@ const distDir = existsSync(path.join(distClientDir, "index.html")) ? distClientD
 const entryFile = path.join(distDir, "index.html")
 const notFoundFile = path.join(distDir, "not-found.html")
 
-// Wave 112 — LHCI covers all 6 target pages for baseline measurement.
+// LHCI covers all 6 target pages for baseline measurement.
 // Auth-gated routes redirect to /login when no session — the redirect
 // itself is a valid CWV baseline (TTFB/FCP/LCP of the final page).
 const spaRoutes = [
@@ -36,7 +36,7 @@ const spaRoutes = [
 
 /**
  * Lighthouse does not emulate `prefers-reduced-motion` by default. Keep the
- * audit shell deterministic by disabling only decorative, continuously
+ * Shell deterministic by disabling only decorative, continuously
  * running effects. One-shot content entrance animations are intentionally
  * left untouched so the captured DOM still follows the production geometry.
  */

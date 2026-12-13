@@ -10,7 +10,7 @@ import {
   TableCaption,
 } from "./table"
 
-// Wave 199 SW1 — ui/table composition example (CONTEXT-tier, no infra).
+// Ui/table composition example (CONTEXT-tier, no infra).
 //
 // Semantic table primitives (forwardRef wrappers over thead/tbody/tr/th/td).
 // Pure styling, no state, no network, no portal. One composed showcase per theme.

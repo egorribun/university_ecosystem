@@ -1,4 +1,4 @@
-"""Contract for the native Windows proof job (AUD-332 and AUD-436).
+"""Contract for the native Windows proof job.
 
 The job must run the Windows-only proofs on a Windows runner, pin every action,
 never mark itself as continue-on-error, and feed the CI Success aggregate.

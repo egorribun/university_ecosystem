@@ -68,7 +68,7 @@ const restoreStorage = (storage: Storage, entries: Array<[string, string]>) => {
 }
 
 /**
- * Wave 134 SW1 — Bridge mechanism integration tests.
+ * Bridge mechanism integration tests.
  *
  * Asserts the cache-identity invariant introduced by the bridge:
  *
@@ -81,17 +81,17 @@ const restoreStorage = (storage: Storage, entries: Array<[string, string]>) => {
  * the bridged effect must consume that cache (within staleTime) — NOT fire
  * a duplicate /users/me network call.
  *
- * Closes W133 §Honesty probe #3 + #4 (disjoint-cache risk between SSR
+ * Disjoint-cache risk between SSR
  * loaders and useProfileSync's auto-fetch effect — duplicated network
  * calls hitting the backend twice on cold-load of /dashboard, /profile,
  * /settings, /schedule).
  *
  * The factory's queryFn delegates to the SAME `fetchCurrentUser` function
- * used pre-W134, so retry-on-500-with-cleared-cache + cache-envelope
+ * used previous, so retry-on-500-with-cleared-cache + cache-envelope
  * header logic is preserved (covered by AuthContext.requests.test.tsx).
  */
 
-describe("Wave 134 SW1 — useProfileSync bridge", () => {
+describe("useProfileSync bridge", () => {
   let savedAuth: ReturnType<typeof useAuthStore.getState>
   let savedLocal: Array<[string, string]>
   let savedSession: Array<[string, string]>
@@ -420,7 +420,7 @@ describe("Wave 134 SW1 — useProfileSync bridge", () => {
   it("falls through to network fetch when cache is empty (factory queryFn invoked)", async () => {
     // No pre-populated cache — bridged effect should invoke factory's
     // queryFn → fetchCurrentUser → api.get("/users/me", ...). Behavior
-    // matches pre-W134 useProfileSync auto-fetch path (single network
+    // matches previous useProfileSync auto-fetch path (single network
     // call, not two; factory dedups concurrent calls).
     const queryClient = createOwnedClient()
 
@@ -447,13 +447,13 @@ describe("Wave 134 SW1 — useProfileSync bridge", () => {
     })
 
     // /users/me called exactly once via the factory's queryFn delegation
-    // path — preserves pre-W134 single-fetch behaviour.
+    // path — preserves previous single-fetch behaviour.
     const userMeCalls = getSpy.mock.calls.filter(([url]) => url === "/users/me")
     expect(userMeCalls).toHaveLength(1)
   })
 
   it("populates queryClient cache after a network fetch (cache-write side effect)", async () => {
-    // Wave 134 SW1 closing-the-loop assertion: after the bridged auto-fetch
+    // Closing-the-loop assertion: after the bridged auto-fetch
     // fires (cache empty → network → user state), the SAME queryClient
     // cache slot is populated for any future consumer (e.g. a sibling
     // useQuery(currentUserQueryOptions()) mounted later) — no separate

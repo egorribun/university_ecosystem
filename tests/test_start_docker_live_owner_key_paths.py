@@ -172,7 +172,7 @@ def test_common_git_metadata_rejects_invalid_output(
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell 7 is required")
 @pytest.mark.skipif(
     not DIRECTORY_SYMLINKS_SUPPORTED,
-    reason="native directory symlink privilege is unavailable (AUD-332 probe)",
+    reason="native directory symlink privilege is unavailable",
 )
 def test_common_git_metadata_rejects_reparse_directory_when_supported(
     tmp_path: Path,
@@ -201,7 +201,7 @@ def test_common_git_metadata_rejects_reparse_directory_when_supported(
 )
 @pytest.mark.skipif(
     not FILE_SYMLINKS_SUPPORTED,
-    reason="native file symlink privilege is unavailable (AUD-332 probe)",
+    reason="native file symlink privilege is unavailable",
 )
 def test_worktree_owner_rejects_reparse_common_key_when_supported(
     tmp_path: Path,

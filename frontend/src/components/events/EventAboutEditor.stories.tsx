@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { Event } from "@/types/Event"
 import { EventAboutEditor } from "./EventAboutEditor"
 
-// Wave 199 SW1 — EventAboutEditor Storybook fixture (CONTEXT-tier, no infra).
+// EventAboutEditor Storybook fixture (CONTEXT-tier, no infra).
 //
 // Renders inline (no portal). Save is a single fire-and-forget api.patch in
 // try/catch wired to no-op callbacks, so a static story never hits the network.

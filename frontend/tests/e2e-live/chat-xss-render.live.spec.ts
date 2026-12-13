@@ -205,7 +205,7 @@ test("a chat message and a display name with HTML payloads render as literal tex
       ).toEqual({ noDialog: true, noInjectedElement: true })
     }
 
-    await test.step("R74 news article body XSS payload renders sanitized without running script", () =>
+    await test.step("news article body XSS payload renders sanitized without running script", () =>
       verifyNewsArticleBodyXssSanitized(adminPage, page, marker, viewerDialogs))
   } finally {
     try {

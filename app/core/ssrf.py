@@ -1,10 +1,10 @@
-"""RZ-W16-08 / RZ-W17-01: SSRF blocklist for outbound HTTP requests.
+"""SSRF blocklist for outbound HTTP requests.
 
 Validates that target URLs do not resolve to internal/private networks,
 preventing Server-Side Request Forgery against cloud metadata services
 (169.254.169.254), localhost, and RFC-1918 ranges.
 
-RZ-W17-01 (Wave 17): fail-closed on DNS errors + ``validate_and_resolve``
+Fail-closed on DNS errors + ``validate_and_resolve``
 to prevent DNS rebinding (TOCTOU between validation and HTTP request).
 """
 
@@ -118,7 +118,7 @@ def _check_resolved(
 ) -> None:
     """Raise ``ValueError`` if any resolved address falls into a blocked network.
 
-    RZ-W19-02 (audit 2026-03-24 Wave 19): IP parsing errors are now fail-closed.
+    IP parsing errors are now fail-closed.
     If ``ipaddress.ip_address()`` raises ``ValueError`` on malformed sockaddr data
     (e.g., from a custom DNS resolver), the request is rejected rather than allowed.
     """
@@ -128,7 +128,7 @@ def _check_resolved(
         try:
             addr = ipaddress.ip_address(sockaddr[0])
         except ValueError:
-            # TD-27-03: Distinguish DNS resolver malformat from blocked IP
+            # Distinguish DNS resolver malformat from blocked IP
             raise ValueError(
                 f"SSRF blocked: {hostname} resolved to address {sockaddr[0]!r} "
                 f"which is not a valid IP (possible DNS resolver misconfiguration) "
@@ -148,9 +148,9 @@ def validate_url_not_internal(url: str) -> None:
         syscall.  Calling it inside an asyncio coroutine blocks the entire
         event loop for the duration of the DNS query (potentially hundreds of
         milliseconds).  Use :func:`validate_url_not_internal_async` for any
-        per-request or async code path instead.  MED-W19
+        per-request or async code path instead.
 
-    RZ-W17-01: DNS failures are now **fail-closed** (raise ``ValueError``).
+    DNS failures are now **fail-closed** (raise ``ValueError``).
     Previously DNS errors silently passed, allowing SSRF when an attacker
     controlled a hostname with intermittent DNS responses.
     """
@@ -166,7 +166,7 @@ def validate_url_not_internal(url: str) -> None:
     try:
         resolved = socket.getaddrinfo(hostname, None)
     except socket.gaierror as exc:
-        # RZ-W17-01: Fail-closed — DNS failure MUST NOT silently pass.
+        # Fail-closed — DNS failure MUST NOT silently pass.
         raise ValueError(f"SSRF blocked: DNS resolution failed for {hostname}") from exc
 
     _check_resolved(hostname, resolved)  # type: ignore[arg-type]
@@ -175,7 +175,7 @@ def validate_url_not_internal(url: str) -> None:
 async def validate_url_not_internal_async(url: str) -> None:
     """Async variant of :func:`validate_url_not_internal`.
 
-    PERF-W17-01: Uses ``loop.getaddrinfo`` to avoid blocking the event loop
+    Uses ``loop.getaddrinfo`` to avoid blocking the event loop
     during DNS resolution.  Suitable for per-request validation paths.
     """
     parsed = urlparse(url)
@@ -198,7 +198,7 @@ async def validate_url_not_internal_async(url: str) -> None:
 def validate_and_resolve(url: str) -> list[tuple[str, int]]:
     """Validate *url* and return resolved ``(ip, port)`` pairs.
 
-    RZ-W17-01: Callers **MUST** use the returned addresses for the actual
+    Callers **MUST** use the returned addresses for the actual
     HTTP connection to prevent DNS rebinding (TOCTOU between validation and
     request).  The resolved IPs can be passed to httpx via a custom transport
     or by rewriting the URL to an IP literal with an explicit ``Host`` header.
@@ -224,7 +224,7 @@ def validate_and_resolve(url: str) -> list[tuple[str, int]]:
         try:
             addr = ipaddress.ip_address(sockaddr[0])
         except ValueError as exc:
-            # RZ-26-06: fail-closed on unparseable sockaddr (parity with _check_resolved)
+            # Fail-closed on unparseable sockaddr (parity with _check_resolved)
             raise ValueError(
                 f"SSRF blocked: unparseable address from DNS for {hostname}"
             ) from exc

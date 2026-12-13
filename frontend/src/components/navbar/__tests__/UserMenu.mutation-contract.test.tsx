@@ -279,7 +279,7 @@ describe("UserMenu mutation contracts", () => {
   })
 })
 
-describe("AUD-104 account menu keyboard access", () => {
+describe("account menu keyboard access", () => {
   it.each([
     ["expanded", false],
     ["compact", true],

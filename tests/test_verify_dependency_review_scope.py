@@ -447,7 +447,7 @@ class DependencyLicenseGuardTests(unittest.TestCase):
             verify_policy_delta(config(old), config(new, vuln_check="false"))
 
     def test_repository_config_ghsa_entries_are_bounded_exceptions(self):
-        # AUD-479: every allowed GHSA must have a scoped, owned, expiring record.
+        # Every allowed GHSA must have a scoped, owned, expiring record.
         config_path = Path(__file__).parents[1] / CONFIG_PATH
         config_text = config_path.read_text(encoding="utf-8")
         _scalars, sections = _parse_config(config_text)
@@ -1324,7 +1324,7 @@ CADDY_JOSE_ROW = _advisory_row(
 
 
 class GhsaBoundedExceptionTests(unittest.TestCase):
-    """AUD-479: the GHSA exception is bounded to one manifest, package and version."""
+    """The GHSA exception is bounded to one manifest, package and version."""
 
     def test_exception_is_recorded_with_owner_expiry_and_scope(self):
         record = GHSA_EXCEPTIONS[0]

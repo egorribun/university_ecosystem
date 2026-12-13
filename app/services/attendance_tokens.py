@@ -250,7 +250,7 @@ def verify_token(
     calculated = compute_secret_hmac(payload.secret)
     if not hmac.compare_digest(calculated, expected_hmac):
         raise AttendanceTokenInvalid("Token secret is not active")
-    # LOW-W19: Grace-window explanation.
+    # Grace-window explanation.
     # Tokens are issued on quantised TTL boundaries so that all clients
     # scanning the same QR code within one TTL window receive an identical
     # token string (enabling server-side caching / deduplication).  However,

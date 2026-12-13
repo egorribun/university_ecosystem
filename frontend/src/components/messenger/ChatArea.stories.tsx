@@ -7,13 +7,13 @@ import type { User } from "@/types/User"
 import type { Message } from "./types"
 import { ChatArea } from "./ChatArea"
 
-// Wave 197 SW7 — ChatArea Storybook fixture (CONTEXT-tier, medium-hard).
+// ChatArea Storybook fixture (CONTEXT-tier, medium-hard).
 //
 // Full chat panel: header + ChatWindow (virtualized) + MessageInput +
 // TypingIndicator. Calls useMessenger() (getTypingUsersForChat), so the decorator
 // provides a tsc-typed MessengerContext.Provider stub (MessengerContext is
-// exported in W197 SW7 for this — additive, unused-by-app, tree-shaken). The m.*
-// tree needs <LazyMotion features={domAnimation}>. Fixtures reuse the W189
+// exported for this — additive, unused-by-app, tree-shaken). The m.*
+// tree needs <LazyMotion features={domAnimation}>. Fixtures reuse the
 // ChatArea.test.tsx shapes; the decorator gives the virtualizer a real height.
 //
 // Variants: Conversation / Empty (no chat selected) / DarkMode.
@@ -110,7 +110,7 @@ const meta: Meta<typeof ChatArea> = {
     selectedChatId: "chat-1",
     activeChat: ACTIVE_CHAT,
     // Message[] from ./types is structurally identical to the source's UiMessage
-    // shape; cast mirrors the W189 ChatArea.test.tsx `as ChatAreaProps` pattern.
+    // shape; cast mirrors the ChatArea.test.tsx `as ChatAreaProps` pattern.
     messages: MESSAGES as ComponentProps<typeof ChatArea>["messages"],
     messagesLoading: false,
     messagesError: false,

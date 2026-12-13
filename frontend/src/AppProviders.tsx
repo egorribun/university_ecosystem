@@ -45,9 +45,9 @@ function ProvidersInner({ children }: AppProvidersProps) {
   )
 }
 
-// Wave 117 SW1 — Lighthouse CI runs the audit without `prefers-reduced-motion`,
+// Lighthouse CI runs the audit without `prefers-reduced-motion`,
 // so Framer Motion executes full animations during measurement even though the
-// Wave 114 SW2b switch to `reducedMotion="user"` respects real-user pref. The
+// Switch to `reducedMotion="user"` respects real-user pref. The
 // VITE_LHCI branch tells Framer to snap animations to their end state during
 // LHCI runs, matching measurement semantics (Lighthouse's perf model assumes
 // minimal animation work). Rolldown DCE tree-shakes the unused branch — prod
@@ -55,11 +55,11 @@ function ProvidersInner({ children }: AppProvidersProps) {
 // `emulateMedia({ reducedMotion: "reduce" })` for WCAG 2.3.3 compliance.
 const LHCI_REDUCED_MOTION = import.meta.env.VITE_LHCI === "true" ? "always" : "user"
 
-// Wave 124 SW1 — `<LazyMotion strict features={domAnimation}>` ships only the
+// `<LazyMotion strict features={domAnimation}>` ships only the
 // minimal animation feature set (~5-10 KB savings on vendor-ui chunk vs full
 // motion runtime). `strict: true` causes runtime errors if `<motion.X>` is
 // used anywhere — forces all 64 JSX consumers to use the bundled minimal
-// `<m.X>` component. Pre-Wave-124 components have been refactored to:
+// `<m.X>` component. Components therefore:
 //   - Use `<m.X>` JSX (Phase B bulk swap)
 //   - Avoid useScroll / useTransform / useMotionValue / useSpring /
 //     useAnimation / LayoutGroup / layoutId / `layout` prop (Phase A — these

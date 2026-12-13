@@ -17,7 +17,7 @@ import (
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
 
-func TestWave2_GO019_ReadinessRedactsRedisErrorAndDoesNotHoldMutexAcrossPing(t *testing.T) {
+func TestReadinessRedactsRedisErrorAndDoesNotHoldMutexAcrossPing(t *testing.T) {
 	mr := miniredis.RunT(t)
 	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { require.NoError(t, rdb.Close()) })

@@ -47,8 +47,8 @@ func TestStaleConsumerMarksAccumulateAndClearIndividually(t *testing.T) {
 // stand in for the four consumers, and a switchboard for what the server reports.
 func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nats.Subscription, *nats.Subscription, *sync.Map) {
 	t.Helper()
-	recorder := &aud478ConsumerRecorder{events: &aud478EventLog{}}
-	h, _, _ := aud478AdmissionHub(t, recorder, nil)
+	recorder := &consumerRecorder{events: &eventLog{}}
+	h, _, _ := admissionHub(t, recorder, nil)
 	h.enableJetStream = jetStream
 	subscribe := func(subject string) *nats.Subscription {
 		sub, err := h.Nats.SubscribeSync(subject)
@@ -135,8 +135,8 @@ func TestProbeConsumersReportsOnlyConsumersTheServerDropped(t *testing.T) {
 }
 
 func TestResubscribeConsumersRetriesOnlyWhatFailed(t *testing.T) {
-	recorder := &aud478ConsumerRecorder{events: &aud478EventLog{}}
-	h, _, ctx := aud478AdmissionHub(t, recorder, nil)
+	recorder := &consumerRecorder{events: &eventLog{}}
+	h, _, ctx := admissionHub(t, recorder, nil)
 	js, err := h.Nats.JetStream()
 	require.NoError(t, err)
 	var calls atomic.Int32
@@ -178,8 +178,8 @@ func TestResubscribeConsumersNamesTheFailingConsumer(t *testing.T) {
 }
 
 func TestResubscribeCacheRevocationReplacesTheConsumerAndClosesAdmissionUntilItDrains(t *testing.T) {
-	recorder := &aud478ConsumerRecorder{events: &aud478EventLog{}}
-	h, _, ctx := aud478AdmissionHub(t, recorder, nil)
+	recorder := &consumerRecorder{events: &eventLog{}}
+	h, _, ctx := admissionHub(t, recorder, nil)
 	require.NoError(t, h.SubscribeToNATS(ctx))
 	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
 	h.subsMu.Lock()
@@ -212,8 +212,8 @@ func TestResubscribeCacheRevocationReplacesTheConsumerAndClosesAdmissionUntilItD
 
 func TestResubscribeCacheRevocationReportsFailuresAndShutdown(t *testing.T) {
 	t.Run("subscribe failure", func(t *testing.T) {
-		recorder := &aud478ConsumerRecorder{events: &aud478EventLog{}}
-		h, _, ctx := aud478AdmissionHub(t, recorder, nil)
+		recorder := &consumerRecorder{events: &eventLog{}}
+		h, _, ctx := admissionHub(t, recorder, nil)
 		h.subscribeCacheInvalidations = func(nats.MsgHandler, ...nats.SubOpt) (*nats.Subscription, error) {
 			return nil, errors.New("synthetic subscribe failure")
 		}
@@ -222,8 +222,8 @@ func TestResubscribeCacheRevocationReportsFailuresAndShutdown(t *testing.T) {
 	})
 
 	t.Run("hub stopping", func(t *testing.T) {
-		recorder := &aud478ConsumerRecorder{events: &aud478EventLog{}}
-		h, _, ctx := aud478AdmissionHub(t, recorder, nil)
+		recorder := &consumerRecorder{events: &eventLog{}}
+		h, _, ctx := admissionHub(t, recorder, nil)
 		js, err := h.Nats.JetStream()
 		require.NoError(t, err)
 		h.js = js
@@ -325,8 +325,8 @@ func TestResubscribeChatAndNotificationsFailureModes(t *testing.T) {
 }
 
 func TestUnsubscribeReplacedToleratesMissingAndDroppedConsumers(t *testing.T) {
-	recorder := &aud478ConsumerRecorder{events: &aud478EventLog{}}
-	h, _, ctx := aud478AdmissionHub(t, recorder, nil)
+	recorder := &consumerRecorder{events: &eventLog{}}
+	h, _, ctx := admissionHub(t, recorder, nil)
 
 	h.unsubscribeReplaced(ctx, nil, "chat")
 	h.unsubscribeReplaced(ctx, &nats.Subscription{}, "chat")
@@ -340,10 +340,10 @@ func TestUnsubscribeReplacedToleratesMissingAndDroppedConsumers(t *testing.T) {
 // A consumer the server drops while the connection stays up closes admission and
 // readiness until the recovery loop has replaced it.
 func TestDroppedConsumerClosesAdmissionUntilItIsRecreated(t *testing.T) {
-	events := &aud478EventLog{}
-	recorder := &aud478ConsumerRecorder{events: events}
-	client := &aud478ResetClient{events: events}
-	h, _, ctx := aud478AdmissionHub(t, recorder, client)
+	events := &eventLog{}
+	recorder := &consumerRecorder{events: events}
+	client := &admissionResetClient{events: events}
+	h, _, ctx := admissionHub(t, recorder, client)
 	js, err := h.Nats.JetStream()
 	require.NoError(t, err)
 	h.consumerProbeInterval = 20 * time.Millisecond
@@ -389,10 +389,10 @@ func TestDroppedConsumerClosesAdmissionUntilItIsRecreated(t *testing.T) {
 
 // After a reconnect every consumer is recreated, not only the invalidation one.
 func TestReconnectRecreatesTheRevocationConsumerToo(t *testing.T) {
-	events := &aud478EventLog{}
-	recorder := &aud478ConsumerRecorder{events: events}
-	client := &aud478ResetClient{events: events}
-	h, reconnects, ctx := aud478AdmissionHub(t, recorder, client)
+	events := &eventLog{}
+	recorder := &consumerRecorder{events: events}
+	client := &admissionResetClient{events: events}
+	h, reconnects, ctx := admissionHub(t, recorder, client)
 	require.NoError(t, h.SubscribeToNATS(ctx))
 	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
 	revocationCreates := func() int {
@@ -418,9 +418,9 @@ func TestReconnectRecreatesTheRevocationConsumerToo(t *testing.T) {
 // A hub built without NewHub has no probe interval; the recovery loop falls back
 // to the default and still opens admission.
 func TestRecoveryLoopDefaultsTheProbeInterval(t *testing.T) {
-	events := &aud478EventLog{}
-	recorder := &aud478ConsumerRecorder{events: events}
-	h, _, ctx := aud478AdmissionHub(t, recorder, &aud478ResetClient{events: events})
+	events := &eventLog{}
+	recorder := &consumerRecorder{events: events}
+	h, _, ctx := admissionHub(t, recorder, &admissionResetClient{events: events})
 	h.consumerProbeInterval = 0
 
 	require.NoError(t, h.SubscribeToNATS(ctx))

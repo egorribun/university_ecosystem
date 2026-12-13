@@ -1,4 +1,4 @@
-"""AUD-422: CONFIGURATION.md documents every typed ``Settings`` field.
+"""CONFIGURATION.md documents every typed ``Settings`` field.
 
 The runtime ``Settings`` model is the source of truth for operator variables.
 Each field is read from the environment under its uppercased field name, so a

@@ -35,7 +35,7 @@ Writes an ignored JSON report to `artifacts/fast-preflight/fast-preflight.json` 
 - **Repository Harness & Hook Contracts**:
   ```powershell
   uv run python verify_harness.py --repo-only
-  uv run pytest tests/test_harness_hook_runtime.py tests/contracts/test_stop_quality_gate_contract.py tests/contracts/test_aud310_409_hooks.py -q
+  uv run pytest tests/test_harness_hook_runtime.py tests/contracts/test_stop_quality_gate_contract.py tests/contracts/test_hook_input_contract.py -q
   ```
 - **Security & Policy Ledgers**:
   ```powershell

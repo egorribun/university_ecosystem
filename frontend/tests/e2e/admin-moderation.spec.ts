@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
 /**
- * Admin moderation audit specs — W24.
+ * Admin moderation audit specs.
  *
  * Verifies that moderation actions recorded in the admin audit log render on
  * the hydrated /admin/audit route.

@@ -3,7 +3,7 @@ import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
 
 /**
- * i18n language switching specs — W24.
+ * i18n language switching specs.
  *
  * Extends language.spec.ts which was describe.skip'd due to login timeouts
  * in mock mode. This spec focuses on aspects testable without a running

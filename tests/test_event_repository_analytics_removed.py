@@ -1,4 +1,4 @@
-"""R81 (ТЗ Search): the event analytics path is removed from EventRepository.
+"""The event analytics path is removed from EventRepository.
 
 The removed ``EventRepository.get_analytics_data`` queried ``max_attendees``.
 These checks pin that the method does not return and that the repository

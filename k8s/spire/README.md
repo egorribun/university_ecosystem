@@ -65,8 +65,8 @@ the kubelet secure port is authorized as `nodes/pods` `get` when
 it authorizes every other kubelet endpoint, including WebSocket exec. Every
 deployed kubelet must have `KubeletFineGrainedAuthz` enabled (default-on from
 Kubernetes v1.36 per the [kubelet authorization](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/)
-docs). The AUD-373 kind job exercises SVID issuance under this grant. AUD-251 is
-recorded as accepted in [docs/audits/INDEX.md](../../docs/audits/INDEX.md), bound to the cited hosted run.
+docs). The internal mTLS kind job exercises SVID issuance under this grant. The
+requirement is recorded as accepted in [docs/audits/INDEX.md](../../docs/audits/INDEX.md), bound to the cited hosted run.
 
 ## SPIFFE CSI driver socket path
 
@@ -76,7 +76,7 @@ with `agentSocketPath=/run/spire/sockets/agent.sock`, which matches the agent
 `socket_path` in `spire-agent.yaml` and its `/run/spire/sockets` hostPath. The upstream
 default (`/run/spire/agent-sockets/spire-agent.sock`) points at a different directory, so
 pods get no SVID when the value is left unset. The kind proof sets the same value at
-install time (`scripts/kind/aud373_internal_mtls_proof.sh`, `AGENT_SOCKET_PATH`);
+install time (`scripts/kind/internal_mtls_proof.sh`, `AGENT_SOCKET_PATH`);
 `tests/test_spire_csi_driver_contract.py` asserts that both agree.
 
 ```sh

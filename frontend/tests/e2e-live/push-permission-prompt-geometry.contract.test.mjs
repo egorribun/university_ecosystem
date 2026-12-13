@@ -23,7 +23,7 @@ const systemLocaleUrl = new URL("../../src/i18n/locales/ru/system.json", import.
 const navigationLocaleUrl = new URL("../../src/i18n/locales/ru/navigation.json", import.meta.url)
 const eventsLocaleUrl = new URL("../../src/i18n/locales/ru/events.json", import.meta.url)
 
-// R54: the signed-stand repeat of the mocked push-context geometry, checked with the same
+// The signed-stand repeat of the mocked push-context geometry, checked with the same
 // decision functions the live spec applies to the real layout.
 
 test("every project checks its own width and then the 768 px tablet width", () => {

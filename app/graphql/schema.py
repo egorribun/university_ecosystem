@@ -103,14 +103,14 @@ async def get_context(
 ) -> AsyncGenerator[GraphQLContext]:
     """Create GraphQL context for each request.
 
-    MOD-W9-01: Session and PermissionChecker obtained from Dishka container
+    Session and PermissionChecker obtained from Dishka container
     attached to the request state. This avoids dependency injection issues
     within Strawberry's context getter.
     """
     container = request.state.dishka_container
     try:
         session = await container.get(AsyncDatabaseSession)
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts DI resolution errors to HTTPException 503 (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts DI resolution errors to HTTPException 503
         logger.error("Failed to resolve AsyncDatabaseSession from container: %s", exc)
         from fastapi import HTTPException
 
@@ -124,7 +124,7 @@ async def get_context(
             checker = request.app.dependency_overrides[PermissionChecker]()
         else:
             checker = await container.get(PermissionChecker)
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: optional dependency — PermissionChecker may not be available (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: optional dependency — PermissionChecker may not be available
         # P1: If PermissionChecker is missing (e.g. in tests without SpiceDB mock),
         # we MUST NOT crash. But we also MUST NOT allow access to protected resources.
         # Queries using 'checker' will catch exceptions and fail-closed.
@@ -161,7 +161,7 @@ async def get_context(
 
                     if user_id and jti:
                         current_user = await validator.validate(str(user_id), str(jti))
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — re-raises non-SecurityError as 503 (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — re-raises non-SecurityError as 503
         from fastapi import HTTPException
 
         from app.auth.security import SecurityError
@@ -173,7 +173,7 @@ async def get_context(
             raise
 
         if isinstance(exc, SecurityError):
-            # TD-27-01: Only exact SecurityError demotes to anonymous. Subclasses
+            # Only exact SecurityError demotes to anonymous. Subclasses
             # with different semantics (e.g. AccountLocked) should be added to the
             # tuple explicitly to prevent silent escalation.
             if type(exc) is SecurityError:
@@ -190,7 +190,7 @@ async def get_context(
                     detail="Service temporarily unavailable",
                 ) from exc
         else:
-            # RZ-W9-03: Non-auth exceptions (DB timeout, pool exhaustion,
+            # Non-auth exceptions (DB timeout, pool exhaustion,
             # asyncpg.TooManyConnectionsError) must NOT silently demote the
             # request to anonymous.  Fail-closed: return 503 so the client
             # retries and the operator sees the real error in logs.
@@ -219,7 +219,7 @@ async def get_context(
 def _build_schema_extensions() -> list[Any]:
     """Build the list of Strawberry schema extensions based on environment.
 
-    RZ-5 (audit 2026-02-26): Without depth and token limits an attacker can craft
+    Without depth and token limits an attacker can craft
     deeply-nested or extremely wide queries (GraphQL DoS / query amplification).
     In production, schema introspection is also disabled to prevent automated
     schema enumeration and PoC generation by attackers.
@@ -235,13 +235,13 @@ def _build_schema_extensions() -> list[Any]:
         # Prevent query amplification via extremely wide selections.
         # 1000 tokens approx 50 medium-complexity fields with aliases.
         lambda *a, **kw: MaxTokensLimiter(max_token_count=1000),
-        # RZ-21-01 (audit 2026-03-25 Wave 21): Per-query cost analysis blocks
+        # Per-query cost analysis blocks
         # list-field fan-out that evades depth and token limits.  The extension
         # weights list-returning fields (chats, messages, users, etc.) at 5×
         # scalar cost, rejects queries exceeding 200 cost, and enforces a
         # per-user budget of 1 000 cost/minute via Redis (in-memory fallback).
         QueryCostExtension,
-        # RZ-21-04 (audit 2026-03-25 Wave 21): Hard 30-second deadline for the
+        # Hard 30-second deadline for the
         # entire GraphQL execution phase.  Individual SQL statements have a 15 s
         # timeout, but chained resolvers can accumulate multiple sequential DB
         # round-trips.  This caps the total request wall-clock time.
@@ -258,7 +258,7 @@ def _build_schema_extensions() -> list[Any]:
             lambda *a, **kw: AddValidationRules([NoSchemaIntrospectionCustomRule])
         )
 
-        # MOD-21-02 (audit 2026-03-25 Wave 21): Persisted-query allowlist rejects
+        # Persisted-query allowlist rejects
         # unknown queries in production.  Requires query-manifest.json alongside
         # the backend — generated by the frontend build process.  Gracefully
         # degrades to allow-all when the manifest is absent.
@@ -274,7 +274,7 @@ schema = strawberry.Schema(
     extensions=_build_schema_extensions(),
 )
 
-# RZ-5 (audit 2026-02-26): GraphQL IDE (GraphiQL) must not be exposed in
+# GraphQL IDE (GraphiQL) must not be exposed in
 # production -- it provides a convenient attack surface for ad-hoc query
 # crafting and leaks schema shape even when introspection is disabled.
 _is_dev_env = settings.environment in {"development", "testing", "local"}

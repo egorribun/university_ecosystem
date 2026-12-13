@@ -85,7 +85,7 @@ class SpotifyIntegration(Base):
     last_track_url: Mapped[str | None] = mapped_column(String())
     last_album_image_url: Mapped[str | None] = mapped_column(String())
 
-    user = relationship("User", back_populates="spotify", lazy="noload")  # RZ-33-06
+    user = relationship("User", back_populates="spotify", lazy="noload")
 
     def __repr__(self) -> str:
         return (

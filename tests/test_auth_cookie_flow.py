@@ -41,7 +41,7 @@ async def _login(async_client, email: str, password: str):
             "X-Query-Budget": "15",
         },
     )
-    # The login process forcibly rotates the CSRF token (RZ-5).
+    # The login process forcibly rotates the CSRF token.
     # Update the test client's headers so subsequent mutating requests
     # (like logout) don't fail the CSRF mismatch check.
     new_csrf_token = async_client.cookies.get("csrf_token")

@@ -1,4 +1,4 @@
--- Wave 132 polish — PostgreSQL init script for the multi-database compose
+-- PostgreSQL init script for the multi-database compose
 -- stack. Mounted into the official `pgvector/pgvector:pg17` image at
 -- `/docker-entrypoint-initdb.d/01-create-spicedb.sql`.
 --
@@ -19,8 +19,9 @@
 -- NOT run on subsequent restarts of the same container or on `docker
 -- compose up` against an existing volume. To re-trigger this script after
 -- adding it, the operator runs:
---   docker compose -f docker-compose.full.yml down -v   # drops the volume
---   docker compose -f docker-compose.full.yml up -d     # recreates + reruns init
+--   start-docker.ps1 removes the postgres data volume (the launcher owns that
+--   destructive step); then `bash scripts/dc.sh up -d` recreates it and
+--   reruns this init.
 -- Or applies the fix manually to an already-running postgres:
 --   docker exec university_ecosystem-postgres-1 psql -U postgres -c "CREATE DATABASE spicedb;"
 

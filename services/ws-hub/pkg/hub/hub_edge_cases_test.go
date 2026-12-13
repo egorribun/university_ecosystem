@@ -1,6 +1,6 @@
 package hub
 
-// hub_edge_cases_test.go — W17 edge-case coverage for pkg/hub.
+// hub_edge_cases_test.go — edge-case coverage for pkg/hub.
 //
 // Tests in this file are intentionally white-box (same package) so they can
 // reach private fields and internal channels without an exported API.

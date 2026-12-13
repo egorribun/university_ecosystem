@@ -4,7 +4,7 @@ import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageCo
 import type { LessonTypeConfig } from "@/components/schedule/scheduleUtils"
 import { AddLessonDialog } from "./AddLessonDialog"
 
-// Wave 197 SW6 — AddLessonDialog Storybook fixture (CONTEXT-tier, medium).
+// AddLessonDialog Storybook fixture (CONTEXT-tier, medium).
 //
 // Opened via the real <SchedulePageProvider> + a mount-effect harness that calls
 // openDialog("add") (isOpen = activeDialog === "add"). The settings Dialog portals

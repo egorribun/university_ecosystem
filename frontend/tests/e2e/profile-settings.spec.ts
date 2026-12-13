@@ -1,5 +1,5 @@
 /**
- * Wave 11 — E2E: Profile / Settings page flows.
+ * E2E: Profile / Settings page flows.
  *
  * WHY: Settings pages contain critical user-data flows (password change,
  * notification prefs, avatar upload). These smoke tests confirm the shell
@@ -9,7 +9,7 @@
 import { test, expect } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
-test.describe("Profile Settings — Wave 11", () => {
+test.describe("Profile Settings — ", () => {
   test("opens an achievement detail dialog", async ({ page }) => {
     const mock = await useMockApi(page, { language: "ru" })
     mock.state.profile.profile_detail = {

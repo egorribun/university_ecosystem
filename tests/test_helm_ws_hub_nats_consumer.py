@@ -1,4 +1,4 @@
-"""ws-hub durable NATS consumer contract (AUD-478) is rendered from the chart.
+"""ws-hub durable NATS consumer contract is rendered from the chart.
 
 The cache-invalidation consumers take their ack policy, ack wait, max deliver and
 inactive threshold from wsHub.config.natsConsumer. The chart must render exactly

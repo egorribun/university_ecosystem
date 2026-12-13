@@ -1,4 +1,4 @@
-"""Runtime NetworkPolicy probes for AUD-169, AUD-188, AUD-189 and AUD-438.
+"""Runtime NetworkPolicy probes.
 
 Run only against a disposable kind cluster created by
 scripts/k8s/networkpolicy_runtime_proof.sh. The script:
@@ -623,7 +623,7 @@ def not_run_items() -> list[dict[str, str]]:
         {
             "finding": "AUD-169",
             "check": "revoked and unrevoked token pair through the file-processor",
-            "reason": "requires the file-processor process (see AUD-188)",
+            "reason": "requires the file-processor process",
         },
         {
             "finding": "AUD-189",
@@ -674,26 +674,26 @@ def run_app_checks(
     def live_control() -> dict[str, Any]:
         return redis_ping(pods["a-fp"], redis_ips["probe-a"], passwords["probe-a"])
 
-    aud169 = redis_checks(
+    redis_result = redis_checks(
         pods["a-fp"],
         pods["unrelated"],
         redis_ips["probe-a"],
         passwords["probe-a"],
         live_control,
     )
-    aud188 = jwks_rotation_checks(
+    jwks_result = jwks_rotation_checks(
         pods["a-fp"],
         pods["a-backend"],
         f"http://{pods['a-backend'].ip}:{BACKEND_PORT}/.well-known/jwks.json",
     )
     return {
         "AUD-169": {
-            "checks": aud169,
-            "verdict": "pass" if all_passed(aud169) else "fail",
+            "checks": redis_result,
+            "verdict": "pass" if all_passed(redis_result) else "fail",
         },
         "AUD-188": {
-            "checks": aud188,
-            "verdict": "pass" if all_passed(aud188) else "fail",
+            "checks": jwks_result,
+            "verdict": "pass" if all_passed(jwks_result) else "fail",
         },
     }
 

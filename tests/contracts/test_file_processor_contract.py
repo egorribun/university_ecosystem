@@ -1,4 +1,4 @@
-"""Wave 2 / Contract 2.1 — Consumer-Driven Contract Tests for the
+"""/ Contract 2.1 — Consumer-Driven Contract Tests for the
 file-processor Temporal workflow → Python backend callback boundary.
 
 Consumer: university-backend  (Python FastAPI — receives the callback)

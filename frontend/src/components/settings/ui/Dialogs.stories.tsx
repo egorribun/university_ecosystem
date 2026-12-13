@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { Button } from "@/components/ui/Button"
 import { Dialog, DialogTitle, DialogContent, DialogActions } from "./Dialogs"
 
-// Wave 199 SW1 — settings/ui Dialogs composite (CONTEXT-tier, no infra).
+// Settings/ui Dialogs composite (CONTEXT-tier, no infra).
 //
 // Compound module: Dialog + DialogTitle/Content/Actions. The Dialog renders via
 // ReactDOM.createPortal to document.body and animates with framer-motion `m.div`

@@ -124,7 +124,7 @@ class _CaptureIngress:
 def _configured_app(
     monkeypatch: pytest.MonkeyPatch, trusted: list[str]
 ) -> _CaptureIngress:
-    # Match the existing AUD-164 memory setup and retain the repository's normal
+    # Match the existing memory setup and retain the repository's normal
     # autouse fixtures, including clear_redis_between_tests. Do not stub checks.
     monkeypatch.setattr(settings, "trusted_proxies_list", trusted)
     monkeypatch.setattr(settings, "rate_limit_enabled", True)

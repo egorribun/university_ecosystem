@@ -29,7 +29,7 @@ default_database_guard = owned.default_database_guard
 pytest_plugins = ["pytester"]
 
 _ROOT = Path(__file__).resolve().parents[1]
-_RECEIPT = _ROOT / "tests/integration/test_aud262_receipt_schema_postgres.py"
+_RECEIPT = _ROOT / "tests/integration/test_receipt_schema_postgres.py"
 _CONTAINER_ID = "c" * 64
 _IMAGE_ID = "sha256:" + "d" * 64
 
@@ -829,7 +829,7 @@ sys.setprofile(profile)
 def pytest_collectstart(collector):
     if (
         isinstance(collector, pytest.Module)
-        and collector.path.name == "test_aud262_receipt_schema_postgres.py"
+        and collector.path.name == "test_receipt_schema_postgres.py"
     ):
         missing = os.environ["OWNED_FIXTURE_REMOVE"]
         if missing:
@@ -838,7 +838,7 @@ def pytest_collectstart(collector):
 def pytest_collection_modifyitems(items):
     assert len(items) == 1
     assert items[0].nodeid.endswith(
-        "tests/integration/test_aud262_receipt_schema_postgres.py"
+        "tests/integration/test_receipt_schema_postgres.py"
         "::test_receipt_owned_fixture_never_uses_default_database"
     )
 

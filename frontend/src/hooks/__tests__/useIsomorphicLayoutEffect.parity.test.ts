@@ -12,7 +12,7 @@ const SSR_LAYOUT_EFFECT_FILES = [
   "src/components/stories/useStoryPlayback.ts",
 ] as const
 
-describe("SSR isomorphic layout effect parity (QA-014)", () => {
+describe("SSR isomorphic layout effect parity", () => {
   it.each(SSR_LAYOUT_EFFECT_FILES)(
     "%s uses useIsomorphicLayoutEffect instead of bare react useLayoutEffect",
     (relativePath) => {

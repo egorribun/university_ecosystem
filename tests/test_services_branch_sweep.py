@@ -1,4 +1,4 @@
-"""Wave 7.2 – Branch coverage for key service-layer operations.
+"""Branch coverage for key service-layer operations.
 
 Covers:
 - EventService.delete_event: happy path (returns True), event not found
@@ -106,7 +106,7 @@ async def test_event_delete_event_happy_path_returns_true():
 async def test_event_delete_image_oserror_is_non_fatal(caplog):
     """Branch: image_url present, delete_static_file raises OSError → logged, no raise.
 
-    WHY: storage cleanup is best-effort (MED-W19); a broken static file must NOT
+    WHY: storage cleanup is best-effort; a broken static file must NOT
     roll back the DB commit or cause a 500 for the client.
     """
     import logging

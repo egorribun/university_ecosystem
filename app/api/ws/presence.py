@@ -1,6 +1,6 @@
 """Presence pub/sub, audience cache, and online-status helpers.
 
-TD-9 / MOD-9 (audit 2026-03-05): Extracted from the monolithic
+Extracted from the monolithic
 app/api/websocket.py to enforce SRP.  This module owns:
   - Authoritative presence-audience resolution
   - Redis pub/sub bridge (PresencePubSub)
@@ -253,7 +253,7 @@ class PresencePubSub:
 async def _handle_presence_pubsub(payload: dict[str, Any]) -> None:
     """Handle a presence update received from Redis pub/sub.
 
-    RZ-07 (audit 2026-03-04): Validate the user_id from the payload before
+    Validate the user_id from the payload before
     broadcasting.  A misconfigured or compromised Redis channel could inject
     arbitrary user_ids, spoofing presence for any user's contacts.
     Only forward updates for users who already have an active connection on
@@ -268,7 +268,7 @@ async def _handle_presence_pubsub(payload: dict[str, Any]) -> None:
         if not raw_user_id:
             return
         user_id = uuid.UUID(str(raw_user_id))
-    except (ValueError, AttributeError):  # RZ-28-01
+    except (ValueError, AttributeError):
         logger.warning("presence pubsub: invalid user_id in payload")
         return
 

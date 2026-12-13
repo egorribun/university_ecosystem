@@ -1,4 +1,4 @@
-"""AUD-434 regressions for JSON server defaults and Alembic integration."""
+"""Regressions for JSON server defaults and Alembic integration."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / "alembic" / "env.py"
 BASELINE_FILE = ROOT / "alembic" / "versions" / "202611020000_mvp_baseline.py"
 PLUGIN_FILE = ROOT / "app" / "core" / "db" / "alembic_json_server_defaults.py"
-_PLUGIN_MODULE_NAME = "aud434_candidate_json_server_default_plugin"
+_PLUGIN_MODULE_NAME = "candidate_json_server_default_plugin"
 _PLUGIN_SPEC = importlib.util.spec_from_file_location(_PLUGIN_MODULE_NAME, PLUGIN_FILE)
 assert _PLUGIN_SPEC is not None and _PLUGIN_SPEC.loader is not None
 PLUGIN_MODULE: Any = importlib.util.module_from_spec(_PLUGIN_SPEC)
@@ -355,7 +355,7 @@ def test_candidate_env_registers_plugin_and_keeps_native_comparator_options(
     script = ScriptDirectory.from_config(config)
     try:
         with EnvironmentContext(config, script):
-            env_name = "aud434_candidate_alembic_env"
+            env_name = "candidate_alembic_env"
             env_spec = importlib.util.spec_from_file_location(env_name, ENV_FILE)
             assert env_spec is not None and env_spec.loader is not None
             env_module: Any = importlib.util.module_from_spec(env_spec)
@@ -428,7 +428,7 @@ def _topics_default(create_table: str) -> str:
 
 
 def test_push_subscription_topics_default_agrees_between_model_and_baseline() -> None:
-    """AUD-434: the model and the baseline spell one PostgreSQL default for topics."""
+    """The model and the baseline spell one PostgreSQL default for topics."""
     metadata = build_migration_metadata(models.Base.metadata, dialect_name="postgresql")
     model_table = metadata.tables["push_subscriptions"]
     model_ddl = str(CreateTable(model_table).compile(dialect=postgresql.dialect()))

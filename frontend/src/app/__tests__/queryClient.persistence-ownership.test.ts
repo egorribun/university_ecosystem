@@ -1611,7 +1611,7 @@ describe("request-hydrated cache during auth bootstrap", () => {
   })
 })
 
-describe("AUD-472 release-scoped persistence", () => {
+describe("release-scoped persistence", () => {
   it.each([
     {
       label: "discards a prior release even when the legacy version stays unchanged",
@@ -1654,8 +1654,8 @@ describe("AUD-472 release-scoped persistence", () => {
       restored: true,
     },
   ])("$label", async ({ initialRelease, nextRelease, initialVersion, nextVersion, restored }) => {
-    const storageKey = "aud472:release-cache"
-    const queryKey = ["aud472", "persisted-release-data"] as const
+    const storageKey = "persistence:release-cache"
+    const queryKey = ["persistence", "persisted-release-data"] as const
     const data = { title: "Snapshot from the first build" }
     const clients: ReturnType<typeof createQueryClient>[] = []
     const loadBuild = async (release: string, version: string) => {

@@ -143,7 +143,7 @@ async def test_real_async_pool_idle_invalidation_preserves_other_checkout(monkey
 async def test_dispose_database_disposes_primary_and_replica_and_is_idempotent(
     monkeypatch,
 ):
-    """BE-CORE-013: dispose_database disposes both engines and handles empty state."""
+    """dispose_database disposes both engines and handles empty state."""
     from unittest.mock import AsyncMock, MagicMock
 
     primary = MagicMock()

@@ -5,8 +5,8 @@ import pytest
 
 from scripts import live_stand
 from scripts import live_stand_playwright_evidence as evidence
-from tests.test_aud429_live_workflow import _embedded_python, _execute_guard
 from tests.test_live_stand_reconnect_diagnostic import _record as reconnect_record
+from tests.test_live_workflow import _embedded_python, _execute_guard
 
 
 def record():

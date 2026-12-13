@@ -1,6 +1,6 @@
 """Feature flag evaluation via OpenFeature + flagd.
 
-MOD-21-09 (audit 2026-03-25 Wave 21): Integrates with the existing flagd
+Integrates with the existing flagd
 deployment (k8s/flagd/) for gradual rollouts, A/B testing, and kill switches.
 
 Usage:
@@ -56,7 +56,7 @@ class FeatureFlagSnapshot(TypedDict):
 _FLAG_DEFINITIONS: tuple[_FlagDefinition, ...] = ()
 
 _provider_initialized = False
-_provider_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+_provider_lock = threading.Lock()  # DCL
 # OpenFeature's asynchronous set_provider() initializes on an anonymous daemon
 # thread. Shutdown could then close the gRPC channel while that thread is still
 # in GrpcResolver.connect(), which reactivates the resolver and subscribes to
@@ -75,7 +75,7 @@ def _initialize_provider(provider: FeatureProvider) -> None:
         from openfeature import api as of_api
 
         of_api.set_provider_and_wait(provider)
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd control-plane failure degrades to defaults while the provider reconnects (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd control-plane failure degrades to defaults while the provider reconnects
         logger.warning("flagd provider is not ready: %s", type(exc).__name__)
 
 
@@ -136,11 +136,11 @@ def _shutdown_provider() -> None:
 def _ensure_provider() -> None:
     """Lazily initialize the OpenFeature provider on first use."""
     global _provider_initialized
-    if _provider_initialized:  # RZ-33-29: fast path — no lock after init
+    if _provider_initialized:  # Fast path — no lock after init
         return
-    with _provider_lock:  # RZ-33-29: slow path — double-checked locking
+    with _provider_lock:  # Slow path — double-checked locking
         if _provider_initialized:
-            return  # type: ignore[unreachable]  # RZ-33-29: DCL — reachable under concurrent access
+            return  # type: ignore[unreachable]  # DCL — reachable under concurrent access
         try:
             from openfeature.contrib.provider.flagd import FlagdProvider
 
@@ -162,7 +162,7 @@ def _ensure_provider() -> None:
                 "feature flags will use call-site defaults"
             )
             _provider_initialized = True  # Don't retry
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd control-plane failure degrades to defaults (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd control-plane failure degrades to defaults
             logger.warning(
                 "Failed to initialize flagd provider: %s", type(exc).__name__
             )
@@ -191,7 +191,7 @@ async def is_enabled(
         return result
     except ImportError:
         return default
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd evaluation failure degrades to default (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd evaluation failure degrades to default
         logger.debug("Feature flag evaluation failed for %s: %s", flag_name, exc)
         return default
 
@@ -214,7 +214,7 @@ def is_enabled_sync(
         return result
     except ImportError:
         return default
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd evaluation failure degrades to default (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: external flagd evaluation failure degrades to default
         logger.debug("Feature flag evaluation failed for %s: %s", flag_name, exc)
         return default
 

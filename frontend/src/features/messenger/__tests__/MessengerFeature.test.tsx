@@ -5,9 +5,9 @@ import type { ReactNode } from "react"
 import MessengerFeature from "@/features/messenger/MessengerFeature"
 
 /**
- * Wave 202 SW7 — MessengerFeature orchestrator unit tests (the last of the 3
+ * MessengerFeature orchestrator unit tests (the last of the 3
  * previously untested messenger wrappers). The orchestrator owns the
- * sidebar/chat-area pane logic + the W183 SW6 WebSocket-disconnect banner and
+ * sidebar/chat-area pane logic + the WebSocket-disconnect banner and
  * mounts the modals. Its data hook (useMessengerController, ~30 fields) +
  * useMessenger context + useMediaQuery are mocked via vi.hoisted (canonical
  * vitest pattern — factories may reference hoisted holders); child components
@@ -92,7 +92,7 @@ vi.mock("@/components/messenger", async () => {
         <button data-testid="mock-new-chat-select" onClick={() => props.onSelect?.("user-1")} />
       </div>
     ),
-    // Wave 211 — ForwardModal + GroupInfoPanel mocked (GroupInfoPanel uses
+    // ForwardModal + GroupInfoPanel mocked (GroupInfoPanel uses
     // useQuery for the add-member search → would need a QueryClientProvider).
     ForwardModal: (props: {
       open?: boolean
@@ -178,13 +178,13 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   handleCreateChat: vi.fn(),
   handleClearChat: vi.fn(),
   handleDeleteChat: vi.fn(),
-  // Wave 211 SW6 — forward
+  // Forward
   forwardSourceMessageId: null,
   handleStartForward: vi.fn(),
   handleCancelForward: vi.fn(),
   handleForwardToChat: vi.fn(),
   isForwarding: false,
-  // Wave 211 G4 — group display (SW8) + create (SW9) + member mgmt (SW10)
+  // group display + create + member mgmt
   activeChatDisplay: null,
   handleCreateGroup: vi.fn(),
   isCreatingGroup: false,

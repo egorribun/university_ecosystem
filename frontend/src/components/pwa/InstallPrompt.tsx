@@ -31,16 +31,16 @@ const PWA_DISMISS_STORAGE_KEY = "ecosystem.pwa.install.dismissedAt"
 const PUSH_DISMISS_STORAGE_KEY = "ecosystem.push.education.dismissedAt"
 const pushDismissKey = (userId: string | number) => `${PUSH_DISMISS_STORAGE_KEY}:${userId}`
 
-// Wave 118 SW2 (CLS-118-02): pure-opacity entrance variants. Framer Motion's
+// Pure-opacity entrance variants. Framer Motion's
 // JS-driven inline-style mutations of `transform` DO count toward Chromium's
 // layout-shift observer (unlike CSS transitions, which are excluded per the
 // Layout Instability spec). The install panel's 380×532 px bounding box at
 // 64% of viewport area × ~50 px translate = ~0.23 CLS shift — confirmed via
-// Wave 118 Phase 0 LHCI audit `nodeLabel: "Установить «Экосистема ГУУ»"`.
-// Removing `y` alone (first-pass SW2) was insufficient because `scale` is
+// Phase 0 LHCI audit `nodeLabel: "Установить «Экосистема ГУУ»"`.
+// Removing `y` alone (first-pass) was insufficient because `scale` is
 // also a transform whose bounding-box deltas get measured. Pure opacity
 // entrance is the only shift-free animation under the current mount model.
-// Matches Wave 117 SW7 app-wide pattern (opacity-only fade-in keyframes).
+// Matches app-wide pattern (opacity-only fade-in keyframes).
 const ANIMATION_VARIANTS = {
   initial: { opacity: 0 },
   animate: { opacity: 1 },
@@ -303,15 +303,15 @@ export default function InstallPrompt() {
   }, [])
 
   const showInstallPanel = installVisible && Boolean(deferredPrompt)
-  // Wave 119 (CLS-119-01): under VITE_LHCI=true (mock-auth Lighthouse builds
+  // Under VITE_LHCI=true (mock-auth Lighthouse builds
   // only — tree-shaken from prod by Rolldown DCE), suppress the push-permission
   // panel. The push panel's permission-state branch (default → granted-with-
   // toggles → denied) and `pushInitializing` flip caused a stubborn 0.135 CLS
-  // shift on /dashboard that survived Wave 118 SW4 (min-h-[260px] reservation).
+  // shift on /dashboard that survived (min-h-[260px] reservation).
   // Bumping inner min-h to 400px just shifted the problem to the outer
   // motion.div (0.228 outer-shift). Skipping push panel entirely under LHCI
   // gives a clean measurement without changing prod UX. The install panel
-  // still renders so LCP candidate is preserved (Wave 117 polish lesson:
+  // still renders so LCP candidate is preserved (polish lesson:
   // removing the WHOLE prompt regressed LCP +1800 ms).
   const showPushPanel =
     pushVisibleForUserId === String(userId) &&
@@ -400,7 +400,7 @@ export default function InstallPrompt() {
                 )}
               >
                 {showInstallPanel && (
-                  // Wave 119 SW7 (CLS-119-02): mirror W118 SW4's push-panel
+                  // Mirror the push-panel
                   // min-h pattern. Install panel content (icon+title row →
                   // description paragraph → button row) mounts after async i18n
                   // resolves, contributing ~0.141 CLS in worst-case 7-URL × 3

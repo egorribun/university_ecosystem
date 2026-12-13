@@ -1,4 +1,4 @@
-"""Probe matrix and verdict rules for the AUD-169/188/189/438 NetworkPolicy proof.
+"""Probe matrix and verdict rules for the NetworkPolicy proof.
 
 A row is one connection attempt from a stand-in source to a named target. An
 expected denial passes only when the same-destination control succeeds before and

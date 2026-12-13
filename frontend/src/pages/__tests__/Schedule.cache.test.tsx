@@ -222,8 +222,8 @@ describe("Schedule cache handling", () => {
 
     try {
       await waitFor(() => {
-        // Wave 130 SW1 — factory queryFns pass `{ signal }` for AbortController
-        // cancellation (matches events.ts/news.ts W129 pattern). Use
+        // Factory queryFns pass `{ signal }` for AbortController
+        // cancellation (matches events.ts/news.ts pattern). Use
         // expect.anything() for the options arg since AbortSignal identity
         // varies per render.
         expect(apiGetMock).toHaveBeenCalledWith("/groups", expect.anything())

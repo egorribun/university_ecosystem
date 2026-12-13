@@ -27,20 +27,19 @@ import { useDashboardNews } from "@/hooks/useDashboardNews"
 import { useDashboardEvents } from "@/hooks/useDashboardEvents"
 import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
 
-/** Wave 48: Session key for cascade reveal — module-level constant */
+/** Session key for cascade reveal — module-level constant */
 const CASCADE_KEY = "dash-cascade-done"
 
-// Wave 142 SW1 — Path C (content render reduction). Extends W116 SW1 reduced
+// Path C (content render reduction). Extends reduced
 // MainLayout pattern (MainLayout.tsx:30) one level down to the page root,
 // suppressing decorative subtrees (DashboardHero card, DashboardStories
 // carousel) under
 // VITE_E2E_MODE so the heavy /dashboard DOM (~800-1000 nodes pre-fix) drops
 // below axe-core's 60s analyze threshold in the visual-audit.yml CI workflow.
-// W141 SW1 propagated VITE_E2E_MODE=1 to the visual-audit build (verified by
+// Propagated VITE_E2E_MODE=1 to the visual-audit build (verified by
 // `data-e2e-stub` markers in dist) BUT chrome-only stripping was insufficient
 // per CI run 25698785125 (all 8 routes still axeError). Path C addresses the
-// CONTENT weight (closes W140 NEW §Honesty caveat #5 IF CI shows ≥5/8 routes
-// valid axe sidecar). Tree-shakes in prod: regular `npm run build` leaves the
+// CONTENT weight. Tree-shakes in prod: regular `npm run build` leaves the
 // flag undefined, Rolldown DCE drops the entire E2E branch (verify via
 // `grep -l "data-e2e-stub" dist/client/assets/*.js` empty in PROD build).
 const E2E_MODE = import.meta.env.VITE_E2E_MODE === "1"
@@ -51,7 +50,7 @@ const E2E_MODE = import.meta.env.VITE_E2E_MODE === "1"
 // the first client render (the same contract as the SSR shell).
 const LHCI_MODE = import.meta.env.VITE_LHCI === "true"
 
-/** Wave 46: Card-shaped skeleton placeholders for SkeletonMorph */
+/** Card-shaped skeleton placeholders for SkeletonMorph */
 function ScheduleCardSkeleton() {
   return (
     <Card padding="none" className="p-6 md:p-7">
@@ -189,7 +188,7 @@ export default function Dashboard() {
     }
   }, [prefersReducedMotion, scheduleCascade, newsCascade, eventsCascade])
 
-  // Wave 46: SkeletonMorph — shared query instances for loading state
+  // SkeletonMorph — shared query instances for loading state
   // React Query deduplicates, so no extra network requests
   const scheduleQuery = useDashboardSchedule(
     (user?.role as "student" | "teacher" | "admin" | null) ?? null,
@@ -223,7 +222,7 @@ export default function Dashboard() {
           hero; there is no weather backdrop. */}
       <div className="relative w-full">
         {/* Hero — greeting card + stories inside hero at ≥1220px */}
-        {/* Wave 142 SW1 — Path C: suppress DashboardHero (large greeting card
+        {/* suppress DashboardHero (large greeting card
             + ~150-200 nodes including time/date layout, badges, decorative
             elements) + storiesSlot (8 story thumbnails + carousel scroll)
             under VITE_E2E_MODE. Stub div preserves layout slot so the cards
@@ -253,12 +252,12 @@ export default function Dashboard() {
 
         {/* Content: cards */}
         <div className="relative z-base px-4 sm:px-6 md:px-10 lg:px-14">
-          {/* Wave 53: stories below hero when viewport < 1220px */}
-          {/* Wave 123 polish P1 — `min-h-[120px]` reserves DashboardStories slot
+          {/* Stories below hero when viewport < 1220px */}
+          {/* Polish P1 — `min-h-[120px]` reserves DashboardStories slot
               (story circle ~91px + label gap) so the cards grid below doesn't
               shift down when stories load on mobile/narrow viewports.
               Eliminates the "ScheduleCard `<a href="/schedule">` shift" the
-              W123 SW3 LHR identified as 0.0335 dominant — the link itself
+               LHR identified as 0.0335 dominant — the link itself
               wasn't growing, it was being pushed down by DashboardStories
               transitioning from skeleton to loaded state. The reservation is
               held only while loading or showing stories: a loaded empty set
@@ -268,7 +267,7 @@ export default function Dashboard() {
               <DashboardStories stories={stories} loading={loadingStories} />
             </div>
           )}
-          {/* Wave 142 SW1 — Path C: below-hero stories suppressed under E2E flag */}
+          {/* below-hero stories suppressed under E2E flag */}
           {!isStoriesInHero && E2E_MODE && <div data-e2e-stub="dashboard-stories" />}
 
           {/* Cards remain layout-stable while scrolling. */}

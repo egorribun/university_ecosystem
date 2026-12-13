@@ -81,7 +81,7 @@ services:
       JWKS_URL: http://backend:8000/.well-known/jwks.json
       OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
       OTEL_EXPORTER_OTLP_INSECURE: "true"
-      # PERF-W15-04: Increase in production to handle burst reconnects (e.g. post-deploy)
+      # Increase in production to handle burst reconnects (e.g. post-deploy)
       AUTH_CLIENT_MAX_CONNS_PER_HOST: "50"
     depends_on:
       nats:

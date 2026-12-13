@@ -2159,12 +2159,11 @@ function Test-JwtRs256PrivateKey {
     }
 }
 
-# Wave 137 SW1: Generate RSA-2048 keypair for backend JWT RS256 signing.
+# Generate RSA-2048 keypair for backend JWT RS256 signing.
 # Idempotent only after validating the existing private key.
 # Uses .NET 8 native PEM export (PowerShell 7+ ships .NET 8 with
 # RSA.ExportPkcs8PrivateKeyPem). Falls back to OpenSSL if available.
-# Closes W135 sec.Honesty #9 SSR auth-at-edge layer (jose.createRemoteJWKSet
-# requires RS256; pre-W137 dev backend signed HS256).
+# The SSR auth-at-edge layer (jose.createRemoteJWKSet) requires RS256.
 function New-JwtRs256Key {
     param(
         [string]$OutputPath = ".secrets/jwt_rs256.pem",
@@ -2311,8 +2310,7 @@ function New-JwtRs256PublicKey {
     Write-Ok "Derived RSA-2048 public key at $OutputPath"
 }
 
-# Wave 141 SW4: helper for base64url encoding (JWT spec). Used by
-# New-TemporalServiceToken below. Generic enough to share with future helpers.
+# Base64url encoding (JWT spec), used by New-TemporalServiceToken below.
 function ConvertTo-Base64Url {
     param([Parameter(Mandatory=$true)][byte[]]$Bytes)
     return [System.Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
@@ -2377,14 +2375,10 @@ function Test-TemporalServiceToken {
     }
 }
 
-# Wave 141 SW4: mint long-lived service token (~1 year exp) signed with the
-# same RSA private key backend uses for its JWTs. Token has sub=
-# file-processor-service + aud=temporal claims so Temporal's default JWT claim
-# mapper (W141 SW2 verified - common/authorization/default_jwt_claim_mapper.go)
-# recognizes it via the JWKS endpoint at /.well-known/jwks.json.
-#
-# Closes W137 sec.Honesty #5 + W140 NEW #6 (joined with SW3 image swap + SW5 Go
-# credentials attach to form the full Path (a-auth) chain).
+# Mint a long-lived service token (~1 year exp) signed with the same RSA
+# private key the backend uses for its JWTs. The token has
+# sub=file-processor-service + aud=temporal claims so Temporal's default JWT
+# claim mapper recognizes it via the JWKS endpoint at /.well-known/jwks.json.
 #
 # Idempotent: keeps an existing token only after its claims, lifetime, algorithm,
 # and RSA signature have been validated. Invalid or near-expiry tokens are
@@ -2440,7 +2434,7 @@ function New-TemporalServiceToken {
         jti = $jti
         # The file processor starts workflows and polls tasks in the default
         # namespace. Temporal's default authorizer also permits this role to
-        # read that namespace; GetSystemInfo is a public health check (AUD-506).
+        # read that namespace; GetSystemInfo is a public health check.
         permissions = @('default:write')
     }
 
@@ -3436,20 +3430,20 @@ if (-not $generated) {
     }
 }
 
-# -- Wave 137 SW1: Generate RSA-2048 keypair for JWT RS256 signing -------------
+# -- Generate RSA-2048 keypair for JWT RS256 signing -------------
 # Backend reads .secrets/jwt_rs256.pem at startup (jwt_settings.py:202-205).
 # Volume-mounted into container at /app/.secrets/jwt_rs256.pem.
 New-JwtRs256Key -OutputPath ".secrets/jwt_rs256.pem" -NoDockerFallback:$PrepareOnly
 
 # Derive the public key used directly by file-processor. Temporal obtains the
-# same key from backend's JWKS endpoint and now waits for backend readiness, so
+# same key from the backend JWKS endpoint and waits for backend readiness, so
 # its first authenticated request cannot race an empty key-provider cache.
 New-JwtRs256PublicKey -PrivateKeyPath ".secrets/jwt_rs256.pem" -OutputPath ".secrets/jwt_rs256.pub.pem" -NoDockerFallback:$PrepareOnly
 
-# -- Wave 141 SW4: Mint Temporal service token (RS256 JWT) ---------------------
-# file-processor (W141 SW5) reads .secrets/temporal_api_key and attaches it to
+# -- Mint Temporal service token (RS256 JWT) ---------------------
+# file-processor reads .secrets/temporal_api_key and attaches it to
 # Temporal client via client.NewAPIKeyStaticCredentials(token). Temporal's
-# default JWT claim mapper (W141 SW2 verified) validates via the JWKS endpoint
+# default JWT claim mapper validates via the JWKS endpoint
 # at /.well-known/jwks.json. Existing tokens are retained only after their
 # claims, expiry, algorithm, and RSA signature pass validation.
     New-TemporalServiceToken -NoDockerFallback:$PrepareOnly
@@ -3462,12 +3456,12 @@ Set-LiveStandRuntimeSecretFileMode -Path (Resolve-StatePath ".secrets/jwt_rs256.
 Set-LiveStandRuntimeSecretFileMode -Path (Resolve-StatePath ".secrets/jwt_rs256.pub.pem")
 Set-LiveStandRuntimeSecretFileMode -Path (Resolve-StatePath ".secrets/temporal_api_key")
 
-# -- Wave 137 SW2: SECRET_KEY drift detection .env <-> .env.docker ---------------
-# Closes W136 polish-v2 finding: gateway's JWT_SECRET env reads from .env via
+# -- SECRET_KEY drift detection .env <-> .env.docker ---------------
+# Gateway's JWT_SECRET env reads from .env via
 # compose's ${SECRET_KEY} substitution, while backend's allowlisted env reads .env.docker.
 # If .env's SECRET_KEY drifts (e.g. stale Pydantic placeholder), gateway HS256
 # fallback path validates against the wrong secret -> 401 on every request.
-# Less critical post-W137 SW1 RS256 (gateway uses JWKS path) but kept for
+# Less critical with RS256 (gateway uses JWKS path) but kept for
 # defense-in-depth: fallback HS256 path must remain coherent.
 if ((Test-Path $EnvFile) -and (Test-Path $EnvCompose)) {
     $envDockerSecret = (Select-String -Path $EnvFile -Pattern "^SECRET_KEY=(.+)$" -ErrorAction SilentlyContinue).Matches.Groups[1].Value

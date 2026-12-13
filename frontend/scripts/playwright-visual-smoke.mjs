@@ -6,20 +6,20 @@
  * `chrome-devtools-mcp` reliably hits CDP timeouts on Windows + headless
  * Chrome for `Accessibility.getFullAXTree` and `Runtime.evaluate` when the
  * target page has heavy DOM (e.g. authenticated routes with React
- * hydration + Framer Motion + glass effects). Symptom appeared in W132
- * polish round 2 perf APIs and re-surfaced in W135 SW2 visual smoke through
+ * hydration + Framer Motion + glass effects). Symptom appeared
+ * perf APIs and re-surfaced visual smoke through
  * the Caddy chain. The MCP's own `list_network_requests` and
  * `list_console_messages` work fine — the wall is on snapshot/eval surface
  * specifically.
  *
- * Wave 136 SW3 establishes Playwright with **real Chrome**
+ * Establishes Playwright with **real Chrome**
  * (`channel: "chrome"`) as the standard Windows visual-smoke tool. Playwright
  * with extended timeouts bypasses the chrome-devtools-mcp wall entirely
  * because it doesn't go through the CDP backchannel that times out.
  *
  * ## What it captures
  *
- * - Screenshot (full-page PNG) → `.screenshots/wave136-visual-smoke/<route>.png`
+ * - Screenshot (full-page PNG) → `.screenshots/visual-smoke/<route>.png`
  * - Console messages (info / warning / error) → stdout + JSON sidecar
  * - Network requests (URL + status + size) → stdout + JSON sidecar
  * - React hydration error count (extracted from console messages)
@@ -47,7 +47,7 @@
  * - `VISUAL_SMOKE_URLS`       — comma-separated paths; empty maps to `/`
  * - `VISUAL_SMOKE_HEADLESS`   — if set, run headless (default headed)
  * - `VISUAL_SMOKE_TIMEOUT_MS` — page operation timeout (default 60000)
- * - `VISUAL_SMOKE_OUT_DIR`    — output directory (default `.screenshots/wave136-visual-smoke`)
+ * - `VISUAL_SMOKE_OUT_DIR`    — output directory (default `.screenshots/visual-smoke`)
  *
  * ## CLI flags (override env)
  *
@@ -71,7 +71,7 @@
  * - Backend not required: routes that require auth (e.g. /dashboard) will
  *   redirect to /login — that's still a valid smoke target. To test authed
  *   routes through real Caddy chain, add valid `access_token_v2` cookie via
- *   future enhancement (out of W136 SW3 scope).
+ *   future enhancement (out of scope).
  */
 
 import { existsSync } from "node:fs"
@@ -263,10 +263,9 @@ async function smokeRoute({ browser, target, outDir, timeoutMs, strict }) {
   }
 
   const errors = consoleMessages.filter((m) => m.type === "error" || m.type === "pageerror")
-  // W185 SW1: extend filter with W167 SW1 / wave137 regex pattern to catch production-minified
-  // "Minified React error #418-427" hydration errors. Pre-W185 the filter only matched unminified
-  // substrings ("hydrat" / "Hydration" / "did not match") and missed production React #418 firings
-  // emitted by `vendor-react-*.js` — same W166 (z) #2 filter-too-narrow bug class.
+  // The regex alternative catches production-minified "Minified React error #418-427"
+  // hydration errors, which the unminified substrings ("hydrat" / "Hydration" /
+  // "did not match") miss.
   const hydrationErrors = consoleMessages.filter(
     (m) =>
       m.text.includes("hydrat") ||
@@ -306,7 +305,7 @@ function printSummaryTable(summaries) {
   const padRight = (str, n) => str.padEnd(n, " ")
   console.log("")
   console.log("=".repeat(96))
-  console.log("Wave 136 SW3 — Playwright visual smoke summary")
+  console.log(" — Playwright visual smoke summary")
   console.log("=".repeat(96))
   console.log(
     `${padRight("Path", 24)}${padRight("Status", 10)}${padRight(
@@ -336,12 +335,12 @@ async function main() {
   const timeoutMs = parseInt(process.env.VISUAL_SMOKE_TIMEOUT_MS ?? "60000", 10)
   const outDir = path.resolve(
     PROJECT_ROOT,
-    process.env.VISUAL_SMOKE_OUT_DIR ?? ".screenshots/wave136-visual-smoke"
+    process.env.VISUAL_SMOKE_OUT_DIR ?? ".screenshots/visual-smoke"
   )
 
   const targets = resolveTargets(cliArgs)
 
-  console.log(`Wave 136 SW3 — Playwright visual smoke`)
+  console.log(` — Playwright visual smoke`)
   console.log(`  Routes: ${targets.length}`)
   console.log(`  Headless: ${headless}`)
   console.log(`  Timeout: ${timeoutMs}ms`)

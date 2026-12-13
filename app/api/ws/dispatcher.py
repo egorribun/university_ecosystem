@@ -197,7 +197,7 @@ class MessageDispatcher:
                 scope="chat_participants",
                 **audit_context,
             )
-            # RZ-33-08: Convert UUIDs to strings — json.dumps cannot serialize uuid.UUID.
+            # Convert UUIDs to strings — json.dumps cannot serialize uuid.UUID.
             await websocket.send_json(
                 {"type": "online_list", "users": [str(u) for u in online]}
             )

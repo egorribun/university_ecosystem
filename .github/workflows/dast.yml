@@ -1,7 +1,7 @@
 name: DAST — Nuclei + ZAP Scan
 
-# MOD-NEW-02 (audit 2026-03-07): Dynamic Application Security Testing workflow.
-# AUD-381 (owner decision 2026-11-12): every scanner job starts its own
+# Dynamic Application Security Testing workflow.
+# Every scanner job starts its own
 # ephemeral owned Compose stand inside the job with scripts/live_stand.py, the
 # same launcher used by live acceptance, and scans only that loopback stand.
 # No external DAST target secret or workflow input exists.
@@ -240,7 +240,7 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-      # AUD-381: findings are published above first. Medium, high and critical
+      # Findings are published above first. Medium, high and critical
       # Nuclei findings fail the run; info and low are reported only. A missing
       # or malformed export fails closed because the scan result is then unknown.
       - name: Fail on medium, high or critical Nuclei findings
@@ -252,7 +252,7 @@ jobs:
             --summary-file "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # MOD-W5-07: OWASP ZAP Full Scan — active scan for dynamic discovery
+  # OWASP ZAP Full Scan — active scan for dynamic discovery
   # Complements Nuclei (CVE/template-based) with active probing for injection,
   # auth bypass, misconfiguration, and other dynamic vulnerabilities.
   #
@@ -315,7 +315,7 @@ jobs:
           --in-place --state-dir "$LIVE_STATE_DIR"
           >"$RUNNER_TEMP/dast-stand-status.txt"
 
-      # Runner memory telemetry (AUD-381) is observation only: it never changes
+      # Runner memory telemetry is observation only: it never changes
       # scan coverage, rules, thresholds or pass/fail. It records process names,
       # PIDs and resident sizes from /proc, never command lines or targets.
       - name: Start DAST runner memory telemetry
@@ -438,7 +438,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      # AUD-381: publish verified findings before applying the medium/high gate.
+      # Publish verified findings before applying the medium/high gate.
       # No continue-on-error: any earlier failure remains a failed workflow.
       - name: Fail on medium or high ZAP findings
         if: ${{ always() }}

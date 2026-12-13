@@ -131,7 +131,7 @@ describe("parseWsMessage — edited message content boundary", () => {
   })
 })
 
-describe("parseWsMessage — read frame (Wave 203 SW5 chat-level)", () => {
+describe("parseWsMessage — read frame (chat-level)", () => {
   it("accepts a chat-level read frame with read_at", () => {
     const frame = parseWsMessage(
       JSON.stringify({ type: "read", chat_id: CHAT_ID, user_id: USER_ID, read_at: READ_AT })
@@ -156,7 +156,7 @@ describe("parseWsMessage — read frame (Wave 203 SW5 chat-level)", () => {
   })
 
   it("rejects the legacy per-message read frame (message_id + no read_at)", () => {
-    // read_at is now a required (nullable) key — the pre-W203 frame fails.
+    // read_at is now a required (nullable) key — the previous frame fails.
     const frame = parseWsMessage(
       JSON.stringify({ type: "read", chat_id: CHAT_ID, message_id: MSG_ID, user_id: USER_ID })
     )
@@ -164,7 +164,7 @@ describe("parseWsMessage — read frame (Wave 203 SW5 chat-level)", () => {
   })
 })
 
-describe("parseWsMessage — new_message MessageSchema.read_at (Wave 203 SW5)", () => {
+describe("parseWsMessage — new_message MessageSchema.read_at", () => {
   const baseMessage = {
     id: MSG_ID,
     chat_id: CHAT_ID,
@@ -330,7 +330,7 @@ describe("parseWsMessage — new_message MessageSchema.read_at (Wave 203 SW5)", 
   })
 })
 
-describe("parseWsMessage — Wave 204 SW3 ws-hub envelope unwrap + control frames", () => {
+describe("parseWsMessage — ws-hub envelope unwrap + control frames", () => {
   const message = {
     id: MSG_ID,
     chat_id: CHAT_ID,
@@ -506,7 +506,7 @@ describe("parseWsMessage — Wave 204 SW3 ws-hub envelope unwrap + control frame
   })
 })
 
-describe("parseWsMessage — message_edited / message_deleted (Wave 205)", () => {
+describe("parseWsMessage — message_edited / message_deleted", () => {
   const EDITED_AT = "2026-05-30T15:00:00+00:00"
   const DELETED_AT = "2026-05-30T15:01:00+00:00"
 
@@ -563,7 +563,7 @@ describe("parseWsMessage — message_edited / message_deleted (Wave 205)", () =>
     expect(frame).toBeNull()
   })
 
-  it("unwraps an enveloped message_edited frame (W204 envelope)", () => {
+  it("unwraps an enveloped message_edited frame (envelope)", () => {
     const frame = parseWsMessage(
       JSON.stringify({
         type: "message_edited",
@@ -585,7 +585,7 @@ describe("parseWsMessage — message_edited / message_deleted (Wave 205)", () =>
   })
 })
 
-describe("parseWsMessage — new_message with sender:null (Wave 205 SW9 live-new-message fix)", () => {
+describe("parseWsMessage — new_message with sender:null (live-new-message fix)", () => {
   // serialize_message (the outbox new_message broadcast) emits sender:null when
   // Message.sender is lazy="noload" (the handle_message_sent db.get path), plus
   // edited_at/deleted_at:null on a fresh message. Pre-fix, MessageSchema.sender was
@@ -632,7 +632,7 @@ describe("parseWsMessage — new_message with sender:null (Wave 205 SW9 live-new
     }
   })
 
-  it("unwraps an enveloped new_message with sender:null (W204 envelope + outbox path)", () => {
+  it("unwraps an enveloped new_message with sender:null (envelope + outbox path)", () => {
     const frame = parseWsMessage(
       JSON.stringify({
         type: "new_message",
@@ -647,7 +647,7 @@ describe("parseWsMessage — new_message with sender:null (Wave 205 SW9 live-new
   })
 })
 
-describe("parseWsMessage — new_message with forwarded_from_name (Wave 211)", () => {
+describe("parseWsMessage — new_message with forwarded_from_name", () => {
   const baseMessage = {
     id: MSG_ID,
     chat_id: CHAT_ID,

@@ -1,6 +1,6 @@
 """Task registry for background asyncio tasks.
 
-MOD-3 (audit 2026-02-26): The previous pattern stored background tasks in a
+The previous pattern stored background tasks in a
 plain ``app.state.background_tasks: set()`` and only attached a done-callback
 to the outbox task.  Every other task silently swallowed its exceptions — the
 set-based approach never awaits tasks on shutdown, causing tasks to be garbage-

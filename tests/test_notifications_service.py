@@ -393,7 +393,7 @@ async def test_create_notifications_records_skip_without_credentials(
     deliveries = (
         (await db_session.execute(select(NotificationDelivery))).scalars().all()
     )
-    # DEBT-06 audit (2026-03-15): Delivery rows are no longer created when push is unconfigured.
+    # Audit (2026-03-15): Delivery rows are no longer created when push is unconfigured.
     assert len(deliveries) == 0
     _reset_vapid_cache()
 

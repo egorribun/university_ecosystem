@@ -18,7 +18,7 @@ interface DashboardHeroProps {
   isClockReady?: boolean
   isNarrow?: boolean
   prefersReducedMotion?: boolean
-  /** Wave 54: Stories slot — rendered inside hero flex-row at ≥1220px */
+  /** Stories slot — rendered inside hero flex-row at ≥1220px */
   storiesSlot?: React.ReactNode
 }
 
@@ -42,7 +42,7 @@ export function DashboardHero({
   const greetingHead = greetingText.slice(0, lastSpace + 1)
   const greetingTail = greetingText.slice(lastSpace + 1)
 
-  // Wave 49: Academic week number + parity (replaces day progress ring)
+  // Academic week number + parity (replaces day progress ring)
   const weekNumber = useMemo(() => isoWeekNumber(time, timeZone), [time, timeZone])
   const parity = isClockReady ? nowParity(time, timeZone) : null
 
@@ -57,7 +57,7 @@ export function DashboardHero({
         <header
           className={`relative rounded-xl border border-border-subtle bg-surface p-6 md:p-7 greeting-${isClockReady ? greetingKey : "night"}`}
         >
-          {/* Wave 54: flex-row at ≥1220px — greeting left, stories right */}
+          {/* Flex-row at ≥1220px — greeting left, stories right */}
           <div className="relative flex flex-col gap-4 min-[1220px]:flex-row min-[1220px]:items-center min-[1220px]:gap-6">
             <div className="shrink-0 space-y-4">
               <h1
@@ -148,7 +148,7 @@ export function DashboardHero({
               </div>
             </div>
 
-            {/* Wave 54: Stories — flex-1 with min-w-0 for scroll, NO overflow-hidden (FIX-54-01).
+            {/* Stories — flex-1 with min-w-0 for scroll, NO overflow-hidden.
                 The strip stays inside the card's padding; beside the greeting
                 it shows whole circles only (`fitWholeStories` in the slot). */}
             {storiesSlot && (

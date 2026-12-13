@@ -1,6 +1,5 @@
 """Dishka DI providers for the chat domain.
 
-TD-W9-01/05 (audit 2026-03-16):
 - ChatCreationService registered as its own provider (extracted from ChatCommandService).
 - ChatService wrapper removed — endpoints inject narrow services directly.
 """
@@ -75,6 +74,6 @@ class ChatProvider(Provider):
         db: AsyncDatabaseSession,
         cache: BaseCache,
     ) -> ChatCreationService:
-        # TD-W9-01: ChatCreationService owns DM dedup + Redis lock + presence.
-        # TD-W10-01: cache injected via DI (DIP compliance).
+        # ChatCreationService owns DM dedup + Redis lock + presence.
+        # Cache injected via DI (DIP compliance).
         return ChatCreationService(uow=uow, session=db, cache=cache)

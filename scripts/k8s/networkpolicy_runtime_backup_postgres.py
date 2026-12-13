@@ -1,4 +1,4 @@
-"""Build the private, disposable PostgreSQL prerequisite for AUD-189.
+"""Build the private, disposable PostgreSQL prerequisite.
 
 The caller owns the disposable namespace, resource lifecycle and readiness wait.
 This module only constructs manifests; the returned Secrets contain credentials

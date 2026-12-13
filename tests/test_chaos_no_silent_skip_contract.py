@@ -1,4 +1,4 @@
-"""AUD-322: opt-in chaos tests fail explicitly; they never skip at runtime."""
+"""Opt-in chaos tests fail explicitly; they never skip at runtime."""
 
 from __future__ import annotations
 

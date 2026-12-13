@@ -27,7 +27,7 @@ spec:
         - name: {{ . | quote }}
         {{- end }}
       {{- end }}
-      # TD-05 (audit Wave 12): dedicated ServiceAccount.
+      # dedicated ServiceAccount.
       serviceAccountName: {{ .Release.Name }}-frontend
       automountServiceAccountToken: false
       # The runtime image's dedicated non-root app account uses UID/GID 10001.
@@ -73,7 +73,7 @@ spec:
               {{- end }}
             - name: JWT_ISSUER
               value: {{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}
-          # TD-04 (audit Wave 12): explicit probe timing.
+          # explicit probe timing.
           startupProbe:
             httpGet:
               path: /healthz

@@ -396,7 +396,7 @@ async def verify_totp_for_user(
             # touching enrollment or challenge rows.  This preserves the
             # repository-wide User -> enrollment/challenge lock order.
             await db.execute(select(User).where(User.id == user.id).with_for_update())
-            # RZ-W8-05: Require a challenge to enable per-code invalidation via
+            # Require a challenge to enable per-code invalidation via
             # consume_challenge(). Without a challenge the same TOTP code can be
             # replayed for the full ±30s window (up to 90 seconds total) because
             # there is no mechanism to mark the code as "already used".
@@ -415,7 +415,7 @@ async def verify_totp_for_user(
             )
             result = await db.execute(stmt)
             enrollments = list(result.scalars())
-            # MED-W19: Removed legacy fallback to unconfirmed enrollments.
+            # Removed legacy fallback to unconfirmed enrollments.
             # Only confirmed enrollments (confirmed_at IS NOT NULL) are valid
             # for authentication.  Allowing unconfirmed enrollments was a
             # security regression: a partially-set-up authenticator could be
@@ -567,7 +567,7 @@ async def verify_totp_for_user(
             span.set_attribute("mfa.result", "invalid_code")
             span.set_status(Status(StatusCode.ERROR))
             raise_validation_error("errors.mfa.invalid_code", locale or "en")
-        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — sets OTEL error status then re-raises (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — sets OTEL error status then re-raises
             # Ensure ERROR status is set for any unexpected exception that wasn't
             # already handled above (e.g. DB errors, unexpected library exceptions).
             span.set_status(Status(StatusCode.ERROR))

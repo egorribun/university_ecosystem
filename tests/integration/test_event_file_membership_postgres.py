@@ -22,7 +22,7 @@ from app.core.db.listeners import register_tenant_listeners
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
 from app.repositories.event_repository import EventRepository
 from tests.fixtures import owned_baseline_postgres as owned
-from tests.integration import test_aud277_360_450_tenant_rls_postgres as tenant_rls
+from tests.integration import test_tenant_rls_postgres as tenant_rls
 
 initialize_database_for_tests = owned.initialize_database_for_tests
 prepare_database = owned.prepare_database

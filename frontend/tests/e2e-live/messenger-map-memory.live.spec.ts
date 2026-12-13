@@ -21,7 +21,7 @@ import {
   waitForMapResources,
 } from "./map-live-resources"
 
-// R86 (§13 «протестирован на утечки памяти при анимациях», outside Stories): open and close
+// («протестирован на утечки памяти при анимациях», outside Stories): open and close
 // the messenger and the map 20 times at 390 and 1440, RU, light, with the cycle counts, the
 // 512 KiB tolerance and the plateau rule of story-viewer-memory.live.spec.ts, and check that
 // listeners and documents do not grow. The plateau compares retained heap without V8
@@ -95,7 +95,7 @@ test("map open-close cycles reach a heap plateau without listener growth", async
     })
     expectMemoryPlateau(measured, "map")
 
-    await test.step("R86 mobile drawer and navbar compact-on-scroll cycles reach a heap plateau", () =>
+    await test.step("mobile drawer and navbar compact-on-scroll cycles reach a heap plateau", () =>
       verifyDrawerAndNavbarMemoryPlateau(page, cdp, testInfo.project.name))
   } finally {
     await cdp.detach()

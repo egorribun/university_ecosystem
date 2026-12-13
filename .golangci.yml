@@ -1,4 +1,4 @@
-version: "2" # MOD-05 (audit Wave 10): version 2 for golangci-lint v2.
+version: "2" # version 2 for golangci-lint v2.
 
 run:
   timeout: 5m

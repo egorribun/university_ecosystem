@@ -104,12 +104,12 @@ class PresenceStatus(SecureBaseModel):
 
 
 class MessageBase(SecureBaseModel):
-    # TD-W5-02: Enforce maximum length so the DB column and HTTP body are both bounded.
+    # Enforce maximum length so the DB column and HTTP body are both bounded.
     content: str = Field(..., min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH)
 
 
 class MessageCreate(MessageBase):
-    # Wave 207 — optional reply target. The send endpoint accepts this as a Form
+    # Optional reply target. The send endpoint accepts this as a Form
     # field; this schema documents the create shape.
     reply_to_message_id: UUID | None = None
 
@@ -127,7 +127,7 @@ class AttachmentResponse(SecureBaseModel):
 
 
 class ReactionAggregate(SecureBaseModel):
-    """Wave 206 — per-emoji reaction tally on a message.
+    """Per-emoji reaction tally on a message.
 
     `reacted_by_me` is computed server-side for the requesting user on the REST
     path (the aggregation in ChatQueryService knows current_user). On the WS
@@ -141,7 +141,7 @@ class ReactionAggregate(SecureBaseModel):
 
 
 class ReactorOut(SecureBaseModel):
-    """Wave 207 — one user in the reactor-list ("who reacted") popover.
+    """One user in the reactor-list ("who reacted") popover.
 
     Built by ChatQueryService.get_reactors from the User rows the repository joins
     via message_reactions. ``user_id`` is remapped explicitly in the service (the
@@ -154,7 +154,7 @@ class ReactorOut(SecureBaseModel):
     avatar_url: str | None = None
 
 
-# Wave 207 — a reply quote-preview carries only what the FE renders above a reply
+# A reply quote-preview carries only what the FE renders above a reply
 # bubble: who + a snippet + a deleted flag. Content is truncated so a reply never
 # ships its target's full body; the FE line-clamps the rest. A LEAN preview (not a
 # nested MessageResponse) keeps the payload small and sidesteps recursion.
@@ -194,7 +194,7 @@ class ReplyPreview(SecureBaseModel):
 class MessageResponse(MessageBase):
     model_config = ConfigDict(from_attributes=True)
 
-    # Wave 205 SW4 — override MessageBase.content's min_length=1. A soft-deleted
+    # Override MessageBase.content's min_length=1. A soft-deleted
     # message (D1 tombstone) carries content="" in the RESPONSE, so the strict
     # create-time min_length must not apply on the way out, or GET /messages 500s
     # (pydantic string_too_short) the moment a chat contains a deleted message.
@@ -208,31 +208,31 @@ class MessageResponse(MessageBase):
     sender_id: UUID
     created_at: datetime
     read_status: bool
-    read_at: datetime | None = None  # Wave 203 SW3 — read-receipt timestamp
-    edited_at: datetime | None = None  # Wave 205 SW4 — edit timestamp
-    deleted_at: datetime | None = None  # Wave 205 SW4 — soft-delete tombstone
+    read_at: datetime | None = None  # Read-receipt timestamp
+    edited_at: datetime | None = None  # Edit timestamp
+    deleted_at: datetime | None = None  # Soft-delete tombstone
     sender: MessageSenderInfo | None = None
     sender_presence: PresenceStatus | None = None
     attachments: list[AttachmentResponse] = Field(
         default_factory=list, json_schema_extra={"default": []}
     )
-    # Wave 206 — per-emoji reaction aggregates. Built field-by-field in
-    # ChatQueryService.get_messages (W203-SW8 two-site rule); the chat-list
+    # Per-emoji reaction aggregates. Built field-by-field in
+    # ChatQueryService.get_messages (two-site rule); the chat-list
     # last-message preview leaves this [] (lightweight projection).
     reactions: list[ReactionAggregate] = Field(
         default_factory=list, json_schema_extra={"default": []}
     )
-    # Wave 207 — quote preview of the message this one replies to (None = not a
+    # Quote preview of the message this one replies to (None = not a
     # reply). Built in ChatQueryService.get_messages from the selectinload'd
     # replied_to; the chat-list last-message preview leaves it None (lightweight
-    # projection, W203-SW8 two-site rule).
+    # projection, two-site rule).
     reply_to: ReplyPreview | None = None
-    # Wave 211 — denormalized "Forwarded from X" label (None = not a forward).
+    # Denormalized "Forwarded from X" label (None = not a forward).
     # Snapshot-copy forwarding: a plain scalar that AUTO-carries through the 2
     # spread-based MessageResponse construction sites (send_message idempotency-hit
     # + main) via model_dump, and is set explicitly at the 3 field-by-field sites
     # (send_message fallback, get_chats last-message, get_messages) per the
-    # W203-SW8 / W209 5-site rule. Never a nested preview (contrast reply_to) and
+    #  / 5-site rule. Never a nested preview (contrast reply_to) and
     # never carries the audit-only forwarded_from_*_id columns — privacy.
     forwarded_from_name: str | None = None
 
@@ -259,7 +259,7 @@ class MessageResponse(MessageBase):
         return self
 
 
-# Wave 211 — forward 1..N messages from a source chat into a destination chat.
+# Forward 1..N messages from a source chat into a destination chat.
 # A dedicated input (NOT MessageCreate): forwarding takes no content/files — the
 # snapshot is copied from the source message(s). message_ids is bounded so a
 # single forward request can't fan out unboundedly.
@@ -280,7 +280,7 @@ class ChatCreate(ChatBase):
 
 
 class GroupChatCreate(ChatBase):
-    """Wave 209 G1 — create a named group chat.
+    """Create a named group chat.
 
     participant_ids are the *other* members (the creator is added automatically).
     min_length=1 is necessary-not-sufficient: the service enforces the real
@@ -292,19 +292,19 @@ class GroupChatCreate(ChatBase):
 
 
 class AddParticipant(ChatBase):
-    """Wave 209 G1 — add one member to a group."""
+    """Add one member to a group."""
 
     user_id: UUID
 
 
 class RenameChat(ChatBase):
-    """Wave 209 G1 — rename a group's display title."""
+    """Rename a group's display title."""
 
     name: str = Field(..., min_length=1, max_length=128)
 
 
 class ReadReceiptInfo(SecureBaseModel):
-    """Wave 210 G2 — one member's read high-water-mark for a group chat.
+    """One member's read high-water-mark for a group chat.
 
     Service-computed (NOT a ChatDTO field) from ChatRepository.get_read_receipts.
     The FE folds these + live `read` frames into a per-member "seen by N" map.
@@ -321,7 +321,7 @@ class ChatResponse(ChatBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    # Wave 209 G1 — group-chat identity. chat_type defaults "dm" so a DM response
+    # Group-chat identity. chat_type defaults "dm" so a DM response
     # (the untouched create_chat path) is valid without passing it; name is the
     # group title (None for DMs); created_by is the group owner (None for DMs).
     chat_type: str = "dm"
@@ -333,9 +333,9 @@ class ChatResponse(ChatBase):
     created_at: datetime
     updated_at: datetime
     presence: dict[UUID, PresenceStatus] | None = None
-    # Wave 210 G2 — per-member read receipts (group-only; [] for DMs and at the 4
-    # non-detail ChatResponse construction sites). Defaulted so the W209 5-site
-    # fan-out is untouched — only get_chat_details populates it (W203-SW8
+    # Per-member read receipts (group-only; [] for DMs and at the 4
+    # non-detail ChatResponse construction sites). Defaulted so the 5-site
+    # fan-out is untouched — only get_chat_details populates it (
     # discipline: a defaulted field omitted by the other sites stays []).
     read_receipts: list[ReadReceiptInfo] = Field(default_factory=list)
 

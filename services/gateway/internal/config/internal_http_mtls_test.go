@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// AUD-373: the gateway must not send token-bearing backend requests in
+// the gateway must not send token-bearing backend requests in
 // plaintext once INTERNAL_HTTP_MTLS_ENABLED is set, and an unknown flag value
 // must fail closed rather than read as disabled.
 func TestParseInternalHTTPMTLSEnabled(t *testing.T) {

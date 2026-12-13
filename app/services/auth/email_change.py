@@ -1,4 +1,4 @@
-"""Safe email-change confirmation helper (BE-SVC-007).
+"""Safe email-change confirmation helper.
 
 Isolated from the Semgrep-pinned ``auth_service.py`` companion so live
 ``POST /api/v1/users/me/email/confirm`` locks ``User`` before

@@ -1,4 +1,4 @@
-"""AUD-332: symlink tests are gated by a native privilege probe, not by os.name."""
+"""Symlink tests are gated by a native privilege probe, not by os.name."""
 
 from __future__ import annotations
 
@@ -243,11 +243,10 @@ def test_census_detects_an_ungated_when_supported_symlink_test() -> None:
             ),
             {
                 "test_common_git_metadata_rejects_reparse_directory_when_supported": (
-                    "native directory symlink privilege is unavailable (AUD-332 probe)"
+                    "native directory symlink privilege is unavailable"
                 ),
                 "test_file_loader_follows_projected_secret_symlink_when_supported": (
-                    "native directory and file symlink privileges are unavailable "
-                    "(AUD-332 probe)"
+                    "native directory and file symlink privileges are unavailable"
                 ),
             },
         ),
@@ -265,11 +264,10 @@ def test_census_detects_an_ungated_when_supported_symlink_test() -> None:
             ),
             {
                 "test_worktree_owner_rejects_reparse_common_key_when_supported": (
-                    "native file symlink privilege is unavailable (AUD-332 probe)"
+                    "native file symlink privilege is unavailable"
                 ),
                 "test_file_loader_follows_projected_secret_symlink_when_supported": (
-                    "native directory and file symlink privileges are unavailable "
-                    "(AUD-332 probe)"
+                    "native directory and file symlink privileges are unavailable"
                 ),
             },
         ),

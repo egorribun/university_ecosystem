@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import CardShell from "./CardShell"
 
-// Wave 196 SW3 — CardShell Storybook fixture (LEAF tier batch 2).
+// CardShell Storybook fixture (LEAF tier batch 2).
 //
 // Flat statistic card wrapper for the Activity dashboard (the shared `Card`).
 // Renders from `tone` + `children` + `aria-label`; the tone is exposed as

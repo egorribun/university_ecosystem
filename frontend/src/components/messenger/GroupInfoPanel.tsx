@@ -21,7 +21,7 @@ interface GroupInfoPanelProps {
   chat: Chat | null
   currentUserId?: string
   presenceMap: Record<string, PresenceStatus>
-  /** Rename the group (any member — backend authz, W209). */
+  /** Rename the group (any member — backend authz,). */
   onRename: (name: string) => void
   /** Add a user as a member (any member). */
   onAddMember: (userId: string) => void
@@ -44,9 +44,9 @@ export const shouldSearchGroupUsers = (
 ): boolean => open && showAddSearch && Array.from(query.trim()).length >= MIN_SEARCH_LENGTH
 
 /**
- * Wave 211 G4 (SW10) — group info / member-management panel. Mirrors
+ * group info / member-management panel. Mirrors
  * ProfileModal's a11y shell (focus trap, role=dialog + aria-modal, Escape, flat
- * surface, reduced-motion guards, 44px close). Authz mirrors the backend (W209):
+ * surface, reduced-motion guards, 44px close). Authz mirrors the backend:
  * rename + add = any member; KICK (remove someone else) = owner only
  * (created_by === currentUserId); LEAVE (remove self) = always.
  */

@@ -1,4 +1,4 @@
-"""AUD-373: static contract for the kind SPIFFE mTLS proof workflow and script.
+"""Static contract for the kind SPIFFE mTLS proof workflow and script.
 
 The kind proof itself runs only in hosted CI (ubuntu-24.04 with Docker). These tests
 pin what the workflow and script must keep: triggers, action SHAs, least permissions,
@@ -39,7 +39,7 @@ ROOT = Path(
 WORKFLOW = ROOT / ".github" / "workflows" / "internal-mtls-kind.yml"
 SCRIPT = Path(
     os.environ.get(
-        "AUD373_SCRIPT", ROOT / "scripts" / "kind" / "aud373_internal_mtls_proof.sh"
+        "AUD373_SCRIPT", ROOT / "scripts" / "kind" / "internal_mtls_proof.sh"
     )
 ).resolve()
 REFERENCE_WORKFLOW = ROOT / ".github" / "workflows" / "admin-smoke-monitoring.yml"
@@ -85,8 +85,8 @@ def _triggers(workflow: dict[Any, Any]) -> dict[str, Any]:
 
 def _job() -> dict[str, Any]:
     jobs = _workflow()["jobs"]
-    assert list(jobs) == ["aud373-kind-proof"]
-    job = jobs["aud373-kind-proof"]
+    assert list(jobs) == ["internal-mtls-kind-proof"]
+    job = jobs["internal-mtls-kind-proof"]
     assert isinstance(job, dict)
     return job
 
@@ -151,7 +151,7 @@ def _literal_or_subtree_matches(path: str, pattern: str) -> bool:
         "services/gateway/cmd/gateway/main.go",
         "charts/university-ecosystem/templates/network-policy.yaml",
         "k8s/spire/spire-server.yaml",
-        "scripts/kind/aud373_internal_mtls_proof.sh",
+        "scripts/kind/internal_mtls_proof.sh",
         "k8s/README.md",
         ".github/workflows/internal-mtls-kind.yml",
     ],
@@ -217,8 +217,8 @@ def test_concurrency_cancels_only_stale_runs_for_the_same_pull_request() -> None
     concurrency = _workflow()["concurrency"]
     assert concurrency["group"] == (
         "${{ github.event_name == 'pull_request' "
-        "&& format('aud373-kind-pr-{0}', github.event.pull_request.number) "
-        "|| format('aud373-kind-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}"
+        "&& format('internal-mtls-kind-pr-{0}', github.event.pull_request.number) "
+        "|| format('internal-mtls-kind-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}"
     )
     assert concurrency["cancel-in-progress"] == (
         "${{ github.event_name == 'pull_request' }}"
@@ -258,15 +258,18 @@ def test_no_continue_on_error_anywhere() -> None:
 
 def test_proof_step_runs_the_script_with_diagnostics_directory() -> None:
     proof = _step("Run kind mTLS proof")
-    assert proof["run"] == "bash scripts/kind/aud373_internal_mtls_proof.sh"
-    assert proof["env"]["UE_KIND_DIAG_DIR"] == "${{ runner.temp }}/aud373-diagnostics"
+    assert proof["run"] == "bash scripts/kind/internal_mtls_proof.sh"
+    assert (
+        proof["env"]["UE_KIND_DIAG_DIR"]
+        == "${{ runner.temp }}/internal-mtls-kind-diagnostics"
+    )
 
 
 def test_diagnostics_artifact_is_uploaded_always_with_fourteen_day_retention() -> None:
     upload = _step("Upload diagnostics")
     assert upload["if"] == "always()"
     assert "continue-on-error" not in upload
-    assert upload["with"]["path"] == "${{ runner.temp }}/aud373-diagnostics"
+    assert upload["with"]["path"] == "${{ runner.temp }}/internal-mtls-kind-diagnostics"
     assert upload["with"]["retention-days"] == 14
     assert upload["with"]["if-no-files-found"] == "error"
 
@@ -1626,7 +1629,7 @@ cat "$WORK_DIR/postgres.yaml"
 
     assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"
     assert not matches({"app": "ue-postgres"})
-    assert not matches({"app.kubernetes.io/name": "other"})
+    assert not matches({"app.kubernetes.io/name": "aud340-other"})
 
 
 def test_migration_connection_targets_the_owned_database() -> None:

@@ -16,7 +16,7 @@
     --fluid-card-p: clamp(1rem, 4vw, 2rem);
     --fluid-radius-lg: clamp(1rem, 3vw, 2rem);
 
-    /* Navbar Action Buttons — fluid sizing for mobile (Wave 52) */
+    /* Navbar Action Buttons — fluid sizing for mobile */
     --nav-action-size: max(var(--size-touch-target), clamp(2.25rem, 9vw, 2.75rem));
     --nav-action-gap: clamp(0.375rem, 1.5vw, 0.625rem);
     --nav-action-icon: clamp(1.125rem, 4.5vw, 1.375rem);
@@ -75,7 +75,7 @@
     /* stone-550, not stone-500: 4.5:1 on the stone-100 hover fill too. */
     --text-tertiary: var(--color-stone-550);
     --text-inverse: var(--color-white);
-    /* Wave 175 SW1 — Footer is theme-agnostic always-dark (blue gradient in
+    /* Footer is theme-agnostic always-dark (blue gradient in
        light / page graphite in dark); --text-inverse would be graphite-950
        in dark → low contrast. --text-on-footer = white in BOTH themes,
        communicates intent "constant white on always-dark surface". */
@@ -182,14 +182,14 @@
       color-mix(in srgb, var(--color-stone-900) calc(var(--opacity-strong) * 100%), transparent) 95%
     );
 
-    /* Morphing Navbar Pill — Wave 51. Flat solid surface + subtle border in
+    /* Morphing Navbar Pill. Flat solid surface + subtle border in
        both themes; the former sheen overlay is gone. */
     --pill-bg: var(--bg-surface);
     --pill-border: var(--border-subtle);
     --pill-gradient: none;
     --pill-glow: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
-    /* Active Indicator — Wave 51 (Light) */
+    /* Active Indicator — (Light) */
     --nav-active-color: var(--primary-main);
     --nav-active-glow: color-mix(in srgb, var(--primary-main) 15%, transparent);
 
@@ -204,19 +204,19 @@
     --bg-popover-hover: var(--bg-surface-hover);
     --border-popover: var(--border-subtle);
 
-    /* Mobile Drawer — Wave 51. Solid surface; the accent bar is a flat
+    /* Mobile Drawer. Solid surface; the accent bar is a flat
        brand line (legacy token name kept for markup). */
     --drawer-bg: var(--bg-surface);
     --drawer-overlay: color-mix(in srgb, black 20%, transparent);
     --drawer-accent-gradient: var(--primary-main);
     --quick-action-icon-bg: color-mix(in srgb, var(--primary-main) 8%, transparent);
 
-    /* Bottom Nav — Wave 51. Solid bar; flat tinted active pill. */
+    /* Bottom Nav. Solid bar; flat tinted active pill. */
     --bottom-pill-bg: var(--primary-subtle);
     --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
     --bottom-nav-bg: var(--bg-surface);
 
-    /* Notification Badge — Wave 50. red-600 holds white count text at 4.5:1
+    /* Notification Badge. red-600 holds white count text at 4.5:1
        and the dot at 3:1 on every surface, in both themes. */
     --notif-badge: var(--color-red-600);
 
@@ -239,7 +239,7 @@
     );
 
     /*
-     * Category badge colors — Wave 121 SW4
+     * Category badge colors
      * Previously duplicated identically across events.css + news.css
      * (24 lines × 2 themes). Consolidated here so future themed pages can
      * reuse without re-declaring. .events-theme + .news-theme inherit via
@@ -281,7 +281,7 @@
     --text-tertiary: var(--color-graphite-400);
     /* Dark copy on light accent fills (bg-brand). */
     --text-inverse: var(--color-graphite-950);
-    /* Wave 175 SW1 — see :root block; --text-on-footer = white in BOTH
+    /* See :root block; --text-on-footer = white in BOTH
        themes (constant white on always-dark footer surface). */
     --text-on-footer: var(--color-white);
     /* A soft light tile: the navy half of the mark disappears on graphite. */
@@ -345,18 +345,18 @@
       transparent
     );
 
-    /* Morphing Navbar Pill — Wave 51 (Dark) */
+    /* Morphing Navbar Pill — (Dark) */
     --pill-glow: color-mix(in srgb, var(--primary-main) 8%, transparent);
 
-    /* Active Indicator — Wave 51 (Dark) */
+    /* Active Indicator — (Dark) */
     --nav-active-color: var(--primary-main);
     --nav-active-glow: color-mix(in srgb, var(--primary-main) 20%, transparent);
 
-    /* Mobile Drawer — Wave 51 (Dark) */
+    /* Mobile Drawer — (Dark) */
     --drawer-overlay: color-mix(in srgb, black 40%, transparent);
     --quick-action-icon-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);
 
-    /* Bottom Nav Pill — Wave 51 (Dark): the solid soft-accent chip fill. */
+    /* Bottom Nav Pill — (Dark): the solid soft-accent chip fill. */
     --bottom-pill-bg: var(--color-cobalt-950);
     --bottom-pill-border: color-mix(in srgb, var(--primary-main) 20%, transparent);
 
@@ -397,7 +397,7 @@
     /* Dark footer shares the page colour; the stripe is the subtle border. */
     --footer-accent-line: var(--border-subtle);
 
-    /* Category badge colors — Wave 121 SW4 (dark overrides) */
+    /* Category badge colors — (dark overrides) */
     --cat-blue-text: var(--color-blue-400);
     --cat-purple-text: var(--color-purple-400);
     --cat-amber-text: var(--color-amber-400);
@@ -409,9 +409,9 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   W188 SW4: Module-level @media print safety fallback for
-   surfaces without explicit @media print blocks. Pre-W188,
-   Dashboard (W188 SW4 fix above in dashboard.css) was the
+   Module-level @media print safety fallback for
+   surfaces without explicit @media print blocks. Previously,
+   Dashboard (fix above in dashboard.css) was the
    only themed surface without one — but future-added themed
    surfaces would also lack print coverage by default.
    Closes Path D D5 sub-task as defense-in-depth.
@@ -421,7 +421,7 @@
    per CSS cascade-layers spec, ensuring this fallback wins
    for surfaces that don't declare their own @media print.
 
-   Doubled-class FIX-72-04 pattern not applicable here (root
+   Doubled-class pattern not applicable here (root
    element scope, not themed-class scope). Print-color-adjust
    property uses modern + webkit-prefixed names for Safari
    compatibility (admin.css:392-395 baseline).

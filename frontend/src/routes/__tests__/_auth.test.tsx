@@ -260,7 +260,7 @@ describe("Auth layout session settlement", () => {
     }
   })
 
-  it("omits search.redirect in client beforeLoad after explicit logout (FE-CORE-004)", () => {
+  it("omits search.redirect in client beforeLoad after explicit logout", () => {
     useAuthStore.setState({ user: null, loading: false })
     useLogoutNoticeStore.getState().markSignedOut()
     const beforeLoad = (Route.options as any).beforeLoad as (input: any) => void

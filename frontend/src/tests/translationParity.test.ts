@@ -25,7 +25,7 @@ const IGNORED_PATH_PREFIXES: string[] = [
  * key exists in base — those are legitimate language-specific plurals,
  * not real parity gaps.
  *
- * Wave 112: introduced when wiring i18n:check as a CI gate.
+ * Introduced when wiring i18n:check as a CI gate.
  */
 const TARGET_ONLY_PLURAL_SUFFIXES = ["_few", "_many", "_zero", "_two"]
 

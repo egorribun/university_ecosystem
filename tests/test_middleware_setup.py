@@ -422,7 +422,7 @@ class TestTrustedHostMiddleware:
 
 
 # ---------------------------------------------------------------------------
-# BE-CORE-002 & PERF-012: Runtime LIFO middleware ordering & pure ASGI
+# Runtime LIFO middleware ordering & pure ASGI
 # ---------------------------------------------------------------------------
 
 

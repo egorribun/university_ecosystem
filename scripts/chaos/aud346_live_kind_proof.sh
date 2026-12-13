@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Private AUD-346 candidate: run a bounded live Chaos Mesh proof on one owned kind cluster.
+# Run a bounded live Chaos Mesh proof on one owned kind cluster.
 set -euo pipefail
 umask 077
 
@@ -24,17 +24,17 @@ readonly NODE_IMAGE_PATTERN='s|^[[:space:]]*--node-image (kindest/node:v1\.36\.4
 
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64) ;;
-  *) printf 'AUD-346 kind proof requires Linux x86_64.\n' >&2; exit 2 ;;
+  *) printf 'Chaos kind proof requires Linux x86_64.\n' >&2; exit 2 ;;
 esac
 
 # This proof must use the ephemeral hosted runner's local Docker daemon. Refuse
 # inherited remote Docker endpoints or named contexts before any Kind operation.
 if [[ -n "${DOCKER_HOST:-}" && "${DOCKER_HOST}" != "unix:///var/run/docker.sock" ]]; then
-  printf 'AUD-346 kind proof refuses a non-local Docker host.\n' >&2
+  printf 'Chaos kind proof refuses a non-local Docker host.\n' >&2
   exit 2
 fi
 if [[ -n "${DOCKER_CONTEXT:-}" && "${DOCKER_CONTEXT}" != "default" ]]; then
-  printf 'AUD-346 kind proof refuses a non-default Docker context.\n' >&2
+  printf 'Chaos kind proof refuses a non-default Docker context.\n' >&2
   exit 2
 fi
 
@@ -83,7 +83,7 @@ run_until() {
   local deadline="$1"; shift
   local remaining=$((deadline - SECONDS))
   if (( remaining <= 0 )); then
-    log "AUD-346 deadline exhausted before: $*"
+    log "Chaos kind proof deadline exhausted before: $*"
     return 124
   fi
   timeout --signal=TERM --kill-after=2s "${remaining}s" "$@"
@@ -173,7 +173,7 @@ emit_failure_diagnostics() {
     supervisor=not_running
     kill -0 "$PORT_FORWARD_PID" >/dev/null 2>&1 && supervisor=alive
   fi
-  local helper="${ROOT_DIR}/scripts/chaos/aud346_failure_diagnostics.py"
+  local helper="${ROOT_DIR}/scripts/chaos/failure_diagnostics.py"
   local -a binding=(--run-id "$RUN_ID" --exit-status "$status" --phase "$phase")
   diagnostic_bounded python3 -I "$helper" transport "${binding[@]}" \
     --directory "$DIAG_DIR" --supervisor "$supervisor" || return 1
@@ -265,20 +265,20 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [[ ! -S /var/run/docker.sock ]]; then
-  log "AUD-346 kind proof requires the hosted runner's local Docker socket"
+  log "Chaos kind proof requires the hosted runner's local Docker socket"
   exit 2
 fi
 if ! DOCKER_ENDPOINT="$(run_bounded docker context inspect default --format '{{.Endpoints.docker.Host}}')"; then
-  log "AUD-346 could not verify the default Docker context"
+  log "Chaos kind proof could not verify the default Docker context"
   exit 2
 fi
 if [[ "$DOCKER_ENDPOINT" != "unix:///var/run/docker.sock" ]]; then
-  log "AUD-346 default Docker context is not the local runner socket"
+  log "Chaos kind proof: default Docker context is not the local runner socket"
   exit 2
 fi
 unset DOCKER_ENDPOINT
 if ! run_bounded docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
-  log "AUD-346 local Docker daemon is unavailable"
+  log "Chaos kind proof: local Docker daemon is unavailable"
   exit 2
 fi
 
@@ -312,7 +312,7 @@ uv_python_bounded -c 'import cryptography, yaml'
 CLUSTER_CREATE_STARTED=1
 KIND_CREATE_BUDGET=$((WORK_DEADLINE - SECONDS))
 if (( KIND_CREATE_BUDGET <= 0 )); then
-  log "AUD-346 work deadline exhausted before owned kind create"
+  log "Chaos kind proof work deadline exhausted before owned kind create"
   exit 1
 fi
 setsid timeout --signal=TERM --kill-after=2s "${KIND_CREATE_BUDGET}s" \
@@ -375,7 +375,7 @@ CONTEXTS="$(run_bounded kubectl config get-contexts --output=name)"
 run_bounded kubectl config set-context "$CONTEXT" --namespace="$TARGET_NAMESPACE" >/dev/null
 
 run_bounded kubectl create namespace chaos-mesh --context "$CONTEXT"
-run_bounded kubectl apply --context "$CONTEXT" -f "${ROOT_DIR}/k8s/chaos/fixtures/aud346-target.yaml"
+run_bounded kubectl apply --context "$CONTEXT" -f "${ROOT_DIR}/k8s/chaos/fixtures/live-chaos-target.yaml"
 run_bounded helm repo add chaos-mesh https://charts.chaos-mesh.org
 run_bounded helm upgrade --install chaos-mesh chaos-mesh/chaos-mesh \
   --version "$CHAOS_MESH_VERSION" \
@@ -435,13 +435,12 @@ curl --noproxy '*' --fail --silent --show-error --max-time 2 \
   "http://127.0.0.1:${PORT}/health" >/dev/null
 
 # Preserve the nightly offline validation; this second phase is the bounded live proof.
-# Earlier 5 s and 25 s windows saw every request succeed although Chaos Mesh reported
-# the fault injected: the target ignored SIGTERM as PID 1 and served through the 30 s
-# default grace. The fixture now exits on SIGTERM within a 2 s grace. Observe for 25 s,
+# The fixture exits on SIGTERM within a 2 s grace; as PID 1 ignoring SIGTERM it would
+# serve through the 30 s default grace and hide the injected fault. Observe for 25 s,
 # inside the 45-second PodChaos lifetime.
 PROOF_STARTED=1
 uv_python_bounded "${ROOT_DIR}/scripts/chaos/run_chaos_loadtest.py" \
-  --manifest "${ROOT_DIR}/k8s/chaos/aud346-pod-failure.yaml" \
+  --manifest "${ROOT_DIR}/k8s/chaos/live-pod-failure.yaml" \
   --duration 25 \
   --target-url "http://127.0.0.1:${PORT}/health" \
   --require-fault-impact

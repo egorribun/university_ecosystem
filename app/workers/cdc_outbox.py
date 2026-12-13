@@ -162,7 +162,7 @@ def lsn_to_int(lsn_str: str) -> int:
         TypeError,
         AttributeError,
         IndexError,
-    ):  # RZ-20-04: graceful handling of invalid LSN strings
+    ):  # Graceful handling of invalid LSN strings
         return 0
 
 
@@ -285,7 +285,7 @@ class PgOutputDecoder:
             struct.error,
             IndexError,
             ValueError,
-        ):  # RZ-20-04: graceful handling of corrupted binary frames
+        ):  # Graceful handling of corrupted binary frames
             return None
 
     def _decode_pgoutput_payload(
@@ -436,7 +436,7 @@ class PgOutputDecoder:
             IndexError,
             ValueError,
             TypeError,
-        ) as exc:  # RZ-20-04: graceful handling of corrupted binary frames
+        ) as exc:  # Graceful handling of corrupted binary frames
             logger.error("Failed to decode pgoutput payload: %s", exc, exc_info=True)
             return None
 
@@ -503,7 +503,7 @@ class CdcOutboxWorker:
             return
         with contextlib.suppress(
             *_REPLICATION_CLOSE_ERRORS
-        ):  # RZ-20-04: replication connection teardown is best effort
+        ):  # Replication connection teardown is best effort
             await conn.close()
 
     def _stop_requested(self) -> bool:
@@ -754,7 +754,7 @@ class CdcOutboxWorker:
         if status_bytes and conn is not None:
             with contextlib.suppress(
                 OSError, ConnectionError, asyncpg.PostgresError
-            ):  # RZ-20-04: replication standby status update transmission
+            ):  # Replication standby status update transmission
                 await conn.put_copy_data(status_bytes)
 
         return dispatched_events
@@ -783,7 +783,7 @@ class CdcOutboxWorker:
             asyncpg.InternalClientError,
             OSError,
             ConnectionError,
-        ) as e:  # RZ-20-04: narrowed — postgres replication resources setup
+        ) as e:  # Narrowed — postgres replication resources setup
             if self._stop_requested():
                 logger.info(
                     "CdcOutboxWorker: provisioning failed after shutdown; "
@@ -833,7 +833,7 @@ class CdcOutboxWorker:
                 asyncpg.InternalClientError,
                 OSError,
                 ConnectionError,
-            ) as exc:  # RZ-20-04: narrowed — replication connection loss
+            ) as exc:  # Narrowed — replication connection loss
                 if not self._is_running:
                     break  # type: ignore[unreachable]
                 logger.warning(

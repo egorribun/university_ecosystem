@@ -6,7 +6,7 @@
 # throttle WebSocket upgrade requests before they reach the backend.
 # Standard caddy:2-alpine does NOT include this module.
 #
-# AUD-482: the complete Go module graph is committed in go.mod and go.sum, and
+# the complete Go module graph is committed in go.mod and go.sum, and
 # the build runs with -mod=readonly. A missing or drifted dependency fails the
 # build instead of resolving a new graph inside the image. The build context is
 # this directory, so the module files must stay beside this Dockerfile.

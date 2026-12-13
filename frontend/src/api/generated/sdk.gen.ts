@@ -1222,11 +1222,11 @@ export const createChatApiV1ChatsPost = <ThrowOnError extends boolean = false>(
 /**
  * Create Group
  *
- * Create a named group chat (Wave 209 G1).
+ * Create a named group chat.
  *
  * Static /groups route placed before the dynamic /{chat_id} routes (idiomatic
  * static-before-dynamic; no POST /{chat_id} exists today, but this future-proofs
- * against shadowing). W174 auto-cookie covers POST CSRF.
+ * against shadowing). Auto-cookie covers POST CSRF.
  */
 export const createGroupApiV1ChatsGroupsPost = <ThrowOnError extends boolean = false>(
   options: Options<CreateGroupApiV1ChatsGroupsPostData, ThrowOnError>
@@ -1299,10 +1299,10 @@ export const getChatApiV1ChatsChatIdGet = <ThrowOnError extends boolean = false>
 /**
  * Rename Chat
  *
- * Rename a group's title (Wave 209 G1 — any participant).
+ * Rename a group's title (any participant).
  *
  * PATCH /{chat_id} is distinct from PATCH /{chat_id}/messages/{message_id}
- * (edit-message). W174 auto-cookie covers PATCH CSRF.
+ * (edit-message). Auto-cookie covers PATCH CSRF.
  */
 export const renameChatApiV1ChatsChatIdPatch = <ThrowOnError extends boolean = false>(
   options: Options<RenameChatApiV1ChatsChatIdPatchData, ThrowOnError>
@@ -1428,7 +1428,7 @@ export const sendMessageApiV1ChatsChatIdMessagesPost = <ThrowOnError extends boo
 /**
  * Delete Message
  *
- * Soft-delete a message (author-only).  W174 auto-cookie covers DELETE CSRF.
+ * Soft-delete a message (author-only).  auto-cookie covers DELETE CSRF.
  */
 export const deleteMessageApiV1ChatsChatIdMessagesMessageIdDelete = <
   ThrowOnError extends boolean = false,
@@ -1453,7 +1453,7 @@ export const deleteMessageApiV1ChatsChatIdMessagesMessageIdDelete = <
 /**
  * Edit Message
  *
- * Edit a message's content (author-only).  W174 auto-cookie covers PATCH CSRF.
+ * Edit a message's content (author-only).  auto-cookie covers PATCH CSRF.
  */
 export const editMessageApiV1ChatsChatIdMessagesMessageIdPatch = <
   ThrowOnError extends boolean = false,
@@ -1485,19 +1485,19 @@ export const editMessageApiV1ChatsChatIdMessagesMessageIdPatch = <
  *
  * Remove an emoji reaction from a message (idempotent).
  *
- * W206 SW7 — emoji is a QUERY param, NOT a URL-path segment. Query params decode
+ * Emoji is a QUERY param, NOT a URL-path segment. Query params decode
  * unambiguously (parse_qs); that is the robust shape for an arbitrary
  * multi-codepoint emoji used as a sub-resource selector, whereas multi-byte
  * content in a URL path segment is a known fragility class. Verified LIVE
- * end-to-end (two-browser cross-user add + remove of a real 👍, W206 SW7).
+ * end-to-end (two-browser cross-user add + remove of a real 👍).
  *
- * Honest re-attribution: the mid-wave switch from the SW4 path route was first
+ * Honest re-attribution: the mid-wave switch from the path route was first
  * blamed on a Caddy path mis-decode, but live verification showed the earlier
  * "failed remove" was a CORRUPT stored value — curl on Windows Git-Bash mangles a
  * literal multi-byte emoji in a request BODY to "??", so the curl-added reaction
  * was stored as "??" and no remove could match the correctly-encoded 👍. The
  * query param is retained as the more robust design (the path route was never
- * verified for a real emoji). W174 auto-cookie covers DELETE CSRF.
+ * verified for a real emoji). Auto-cookie covers DELETE CSRF.
  */
 export const removeReactionApiV1ChatsChatIdMessagesMessageIdReactionsDelete = <
   ThrowOnError extends boolean = false,
@@ -1522,13 +1522,13 @@ export const removeReactionApiV1ChatsChatIdMessagesMessageIdReactionsDelete = <
 /**
  * Get Reactors
  *
- * List the users who reacted to a message with a specific emoji (Wave 207).
+ * List the users who reacted to a message with a specific emoji.
  *
  * Powers the reactor-list "who reacted" popover — reactor identities are loaded
  * on-demand, NOT bundled into GET /messages. Participant-authz'd + message-in-chat
  * guarded (a participant of one chat can't enumerate reactors of a message in
  * another by guessing its id). emoji is a QUERY param (same robust shape as the
- * DELETE route, W206 SW7). Coexists with POST + DELETE at this path (FastAPI
+ * DELETE route). Coexists with POST + DELETE at this path (FastAPI
  * routes by method).
  */
 export const getReactorsApiV1ChatsChatIdMessagesMessageIdReactionsGet = <
@@ -1556,7 +1556,7 @@ export const getReactorsApiV1ChatsChatIdMessagesMessageIdReactionsGet = <
  *
  * Add one qualified Unicode 18.0 emoji reaction for a participant.
  *
- * W174 auto-cookie covers POST CSRF. The exact sequence set includes fully- and
+ * Auto-cookie covers POST CSRF. The exact sequence set includes fully- and
  * minimally-qualified forms; removal and reactor lookup retain legacy values so
  * old rows accepted before validation remain inspectable and removable.
  */
@@ -1588,7 +1588,7 @@ export const addReactionApiV1ChatsChatIdMessagesMessageIdReactionsPost = <
 /**
  * Add Participant
  *
- * Add a member to a group (Wave 209 G1 — any participant). W174 auto-cookie.
+ * Add a member to a group (any participant). Auto-cookie.
  */
 export const addParticipantApiV1ChatsChatIdParticipantsPost = <
   ThrowOnError extends boolean = false,
@@ -1617,9 +1617,9 @@ export const addParticipantApiV1ChatsChatIdParticipantsPost = <
 /**
  * Remove Participant
  *
- * Remove a member from a group / leave (Wave 209 G1 — owner or self).
+ * Remove a member from a group / leave (owner or self).
  *
- * 3-segment path, distinct from DELETE /{chat_id} (delete-chat). W174 auto-cookie.
+ * 3-segment path, distinct from DELETE /{chat_id} (delete-chat). Auto-cookie.
  */
 export const removeParticipantApiV1ChatsChatIdParticipantsUserIdDelete = <
   ThrowOnError extends boolean = false,
@@ -1667,14 +1667,14 @@ export const markReadApiV1ChatsChatIdReadPost = <ThrowOnError extends boolean = 
 /**
  * Typing Indicator
  *
- * Broadcast a 'typing' indicator to the other chat participants (Wave 207).
+ * Broadcast a 'typing' indicator to the other chat participants.
  *
  * The frontend WS connects to ws-hub, which drops "typing" frames at its parse
  * boundary — so typing can't relay peer-to-peer over the socket. This REST endpoint
- * does the participant authz + broadcast (W204 bridge → ws-hub chat.* fan-out → the
+ * does the participant authz + broadcast (bridge → ws-hub chat.* fan-out → the
  * other participants' live TypingIndicator). A permissive 180/60 limiter (vs the
  * strict 5/60 default) gives headroom over the client's 500ms (~2/sec) throttle while
- * capping broadcast-spam abuse. W174 auto-cookie covers POST CSRF.
+ * capping broadcast-spam abuse. Auto-cookie covers POST CSRF.
  */
 export const typingIndicatorApiV1ChatsChatIdTypingPost = <ThrowOnError extends boolean = false>(
   options: Options<TypingIndicatorApiV1ChatsChatIdTypingPostData, ThrowOnError>
@@ -1697,7 +1697,7 @@ export const typingIndicatorApiV1ChatsChatIdTypingPost = <ThrowOnError extends b
 /**
  * Forward Messages
  *
- * Forward 1..N messages from a source chat into this destination chat (Wave 211).
+ * Forward 1..N messages from a source chat into this destination chat.
  *
  * Snapshot-copy: copies the source content + attachments + a "Forwarded from X"
  * label; the source is never dereferenced cross-chat (privacy). The actor must be
@@ -3474,7 +3474,7 @@ export const participationSummaryApiV1StatsParticipationGet = <
  *
  * Return attendance, grades and participation stats in a single request.
  *
- * PERF-1 (audit 2026-03): replaces three separate client-side round-trips.
+ * Replaces three separate client-side round-trips.
  * Missing sections share one request-scoped AsyncSession and one data read.
  * They reuse the same Redis cache entries as the individual endpoints.
  */

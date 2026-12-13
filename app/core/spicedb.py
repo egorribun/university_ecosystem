@@ -6,7 +6,7 @@ Provides two interfaces:
 - ``get_async_spicedb_channel()``: async-native grpc.aio.Channel for use in
   FastAPI route handlers and async services. Calling synchronous gRPC stubs
   inside the asyncio event loop blocks the entire process — this factory
-  resolves that P0 issue (RZ-1: audit 2026-02-26).
+  resolves that P0 issue (audit 2026-02-26).
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ def get_spicedb_client() -> Client:
 
 # ---------------------------------------------------------------------------
 # Async channel factory (for use in FastAPI route handlers and async services)
-# RZ-1: audit 2026-02-26 — replaces the blocking sync gRPC call in rbac.py
+# Audit 2026-02-26 — replaces the blocking sync gRPC call in rbac.py
 # ---------------------------------------------------------------------------
 
 
@@ -193,7 +193,7 @@ def create_async_spicedb_channel(
 
 
 _global_channel: grpc.aio.Channel | None = None
-# MED-W19: _global_channel_lock must be initialised lazily — asyncio.Lock()
+# _global_channel_lock must be initialised lazily — asyncio.Lock
 # created at module-import time binds to the importing thread's event loop and
 # raises "attached to a different loop" in test suites that spin up their own
 # loops.  Lazy init mirrors the pattern used for _registry_lock in
@@ -207,7 +207,7 @@ def _get_channel_lock() -> asyncio.Lock:
     if _global_channel_lock is None:
         with _global_channel_alloc_lock:
             if _global_channel_lock is None:
-                _global_channel_lock = asyncio.Lock()  # MED-W19: lazy creation
+                _global_channel_lock = asyncio.Lock()  # Lazy creation
     return _global_channel_lock
 
 
@@ -220,7 +220,7 @@ async def acquire_shared_spicedb_channel() -> grpc.aio.Channel:
     """
     global _global_channel
 
-    # MED-W19: Acquire the lock only for channel initialisation; release it
+    # Acquire the lock only for channel initialisation; release it
     # before the channel is handed out so the lock is never held by callers.
     if _global_channel is None:
         async with _get_channel_lock():
@@ -265,7 +265,7 @@ async def get_async_spicedb_channel() -> AsyncIterator[object]:
 async def close_global_spicedb_channel() -> None:
     """Close the global SpiceDB async channel. Must be called during app shutdown."""
     global _global_channel
-    # MED-W19: Acquire the lock around the close + None assignment to prevent a
+    # Acquire the lock around the close + None assignment to prevent a
     # concurrent get_async_spicedb_channel() from seeing a half-closed channel.
     async with _get_channel_lock():
         if _global_channel is not None:

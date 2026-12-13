@@ -1,5 +1,5 @@
 #![deny(clippy::unwrap_used)]
-#![deny(clippy::expect_used)] // LOW-W19: expect() panics just like unwrap(); deny it too
+#![deny(clippy::expect_used)] // expect() panics just like unwrap(); deny it too
 #![allow(unexpected_cfgs)]
 use pyo3::prelude::*;
 use rayon::prelude::*;
@@ -408,8 +408,7 @@ fn detect_conflicts(
     )
 }
 
-// PERF-05 (audit Wave 13): explicit constants — centralises the DoS guard limits
-// so they can be found by grep and updated in one place.
+// Explicit constants centralise the DoS guard limits.
 const MAX_CONFLICT_ITEMS: usize = 2500;
 const MAX_CONFLICT_PAIRS: usize = 50_000;
 // Bound the non-batched slot search at the Python boundary as well. Without
@@ -502,12 +501,12 @@ fn conflict_pairs_cap_error() -> PyErr {
 }
 
 fn get_rayon_pool() -> PyResult<&'static rayon::ThreadPool> {
-    // TD-W18-02 (audit 2026-03-23 Wave 18): use a bounded thread pool instead of
+    // Use a bounded thread pool instead of
     // rayon's global pool (which defaults to logical CPU count). On a 64-core
     // server this would spawn 64 threads; with Python free-threading (3.13+),
     // concurrent calls could saturate all CPU cores.
     //
-    // LOW-W19: replaced .expect() with map_err()+? so a rayon build failure
+    // Use map_err()+? instead of .expect() so a rayon build failure
     // surfaces as a Python RuntimeError instead of an unconditional panic.
     // OnceLock::get_or_init cannot return an error, so we initialise outside
     // the closure and cache only successfully-built pools.
@@ -915,9 +914,9 @@ fn batch_detect_conflicts_py(
 
 #[pyfunction(name = "find_optimal_slot")]
 #[pyo3(signature = (duration_minutes, existing_schedule, available_blocks))]
-/// TD-W17-03 (Wave 17): Fixed to use the actual next occurrence of the
-/// requested weekday instead of always using Jan 1. Previously, timestamps
-/// were semantically wrong — conflict detection worked by coincidence (string
+/// Uses the actual next occurrence of the
+/// requested weekday instead of always using Jan 1. Using a fixed date makes timestamps
+/// semantically wrong — conflict detection worked by coincidence (string
 /// comparison of weekday + time overlap), but any caller using start_time/
 /// end_time as real dates would get incorrect results.
 fn find_optimal_slot_py(
@@ -1001,7 +1000,7 @@ fn find_optimal_slot_at(
     let existing_metadata: Vec<ConflictMetadata> =
         existing_schedule.iter().map(conflict_metadata).collect();
     for (day, hours) in available_blocks {
-        // TD-W17-03: Resolve the actual next date matching this weekday.
+        // Resolve the actual next date matching this weekday.
         let target_wd = match parse_weekday(&day) {
             Some(wd) => wd,
             None => continue, // Skip unparseable weekday names.
@@ -1149,7 +1148,7 @@ pub fn get_partition_info(table_name: String, month_offset: i32) -> PyResult<Par
                 )));
             }
 
-            // LOW-W19: reject month_offset values that would cause integer overflow or
+            // Reject month_offset values that would cause integer overflow or
             // produce a nonsensical date (e.g. offset going back before year 1 or
             // forward beyond year 9999).  Reasonable operational range is ±120 months (10 years).
             if !(-120..=120).contains(&month_offset) {
@@ -1158,7 +1157,7 @@ pub fn get_partition_info(table_name: String, month_offset: i32) -> PyResult<Par
                 )));
             }
             let now = OffsetDateTime::now_utc();
-            // RZ-33-24: Use div_euclid/rem_euclid for correct negative month_offset
+            // Use div_euclid/rem_euclid for correct negative month_offset
             // arithmetic.  Rust's `/` and `%` truncate toward zero, which produces
             // wrong results when total_months is zero or negative (e.g., January with
             // month_offset=-1 should yield December of the previous year, not month 0).
@@ -1213,7 +1212,7 @@ pub fn is_partition_expired(
     catch_unwind_value(
         "is_partition_expired",
         std::panic::AssertUnwindSafe(|| {
-            // LOW-W19: a negative retention_days would put the cutoff in the future
+            // A negative retention_days would put the cutoff in the future
             // and could expire partitions prematurely. Reject it defensively.
             if retention_days < 0 || table_name.is_empty() {
                 return false;
@@ -1247,8 +1246,8 @@ pub fn is_partition_expired(
                 return false;
             }
 
-            // TD-W17-04 (Wave 17): Explicit error handling instead of unwrap_or(0).
-            // The previous pattern hid parse errors; a future refactor removing the
+            // Explicit error handling instead of unwrap_or(0):
+            // unwrap_or(0) would hide parse errors; a future refactor removing the
             // guard below would silently treat malformed partitions as valid.
             let p_year: i32 = match year_str.parse() {
                 Ok(v) => v,
@@ -1473,14 +1472,14 @@ fn rust_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_partition_expired_py, m)?)?;
     m.add_function(wrap_pyfunction!(py_bindings::verify_audit_signature, m)?)?;
     m.add_function(wrap_pyfunction!(py_bindings::verify_event_chain, m)?)?;
-    // PERF-05: expose limit so Python callers can validate before calling into Rust.
+    // Expose limit so Python callers can validate before calling into Rust.
     m.add("MAX_CONFLICT_ITEMS", MAX_CONFLICT_ITEMS)?;
     m.add("MAX_CONFLICT_PAIRS", MAX_CONFLICT_PAIRS)?;
     Ok(())
 }
 
 // ---------------------------------------------------------------------------
-// MOD-22-06 (audit 2026-03-25 Wave 22): Panic boundary tests for PyO3 FFI.
+// Panic boundary tests for PyO3 FFI.
 // Ensures edge cases in partition management, expiry checks, and HMAC
 // verification return errors or safe defaults — never panic across the FFI.
 // ---------------------------------------------------------------------------

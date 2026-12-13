@@ -54,7 +54,7 @@ event still completes. Details and operator guidance:
   reference insertion after the check is not resolved by this decision.
 - Owned-PostgreSQL integration tests cover both rules with an ordinary non-bypass
   role under FORCE RLS, hidden references and a genuine orphan
-  (`tests/integration/test_aud277_360_450_tenant_rls_postgres.py`).
+  (`tests/integration/test_tenant_rls_postgres.py`).
 
 Semantics checked against PostgreSQL's
 [row security implementation](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/misc/rls.c)

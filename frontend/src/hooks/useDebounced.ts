@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 
-// PERF-23-04 (audit 2026-03-25 Wave 23): Strategy-based delay presets.
+// Strategy-based delay presets.
 // "search" (200ms)     — fast response for search-as-you-type UX
 // "validation" (350ms) — avoids expensive server-side validation on every keystroke
 // "default" (300ms)    — balanced general-purpose debounce

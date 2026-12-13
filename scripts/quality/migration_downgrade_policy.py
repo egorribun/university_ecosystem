@@ -352,8 +352,8 @@ def _parse_migration(path: Path) -> MigrationMetadata:
             raise PolicyError(
                 f"{path.name}: downgrade raises without an irreversible policy"
             )
-        # The MVP baseline squash retired the only reviewed guarded preflight
-        # (BE-02 202609250001). With no reviewed migration left, every guarded
+        # The MVP baseline squash retired the only reviewed guarded preflight.
+        # With no reviewed migration left, every guarded
         # preflight fails closed; declare an irreversible boundary instead.
         raise PolicyError(
             f"{path.name}: unreviewed guarded preflight; no guarded preflight "

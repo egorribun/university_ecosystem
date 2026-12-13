@@ -1,4 +1,4 @@
-"""Emitted-log redaction proof for the real Caddy edge configurations (AUD-449).
+"""Emitted-log redaction proof for the real Caddy edge configurations.
 
 Each configuration runs in its own container from an already built edge image,
 receives credential-shaped requests, and must emit access-log lines that carry

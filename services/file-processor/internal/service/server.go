@@ -33,7 +33,7 @@ type Server struct {
 	Now         func() time.Time
 }
 
-// RZ-23-04 (audit 2026-03-25 Wave 23): Validate inputs before persisting to
+// Validate inputs before persisting to
 // Temporal workflow history. Without validation, invalid/malicious payloads are
 // retried 5 times before DLQ, wasting Temporal storage and compute. The Options
 // map is bounded to prevent DoS via bloated workflow history.
@@ -46,7 +46,7 @@ const (
 
 // ProcessFile is the gRPC method to start a file processing job.
 // validateProcessFileRequest performs input validation on gRPC requests.
-// RZ-23-04: reject invalid requests before Temporal workflow start.
+// reject invalid requests before Temporal workflow start.
 func validateProcessFileRequest(req *pb.ProcessFileRequest) error {
 	if req == nil {
 		return status.Error(codes.InvalidArgument, "request is required")
@@ -83,12 +83,12 @@ func validateProcessFileIdentity(req *pb.ProcessFileRequest) error {
 }
 
 func validateProcessFileKeys(sourceKey, destKey string) error {
-	// RZ-26-04: bound key lengths to prevent Temporal workflow history bloat.
+	// bound key lengths to prevent Temporal workflow history bloat.
 	const maxKeyLen = objectkey.MaxLength
 	if len(sourceKey) > maxKeyLen || len(destKey) > maxKeyLen {
 		return status.Errorf(codes.InvalidArgument, "source_key/dest_key exceeds %d bytes", maxKeyLen)
 	}
-	// RZ-27-04: Reject path traversal at gRPC boundary before Temporal workflow
+	// Reject path traversal at gRPC boundary before Temporal workflow
 	// start. sanitizeMinIOKey in workflow.go catches this too (defense in depth).
 	for _, key := range []string{sourceKey, destKey} {
 		// Object keys are always relative to the configured tenant prefix.  Check
@@ -222,7 +222,7 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 		return nil, status.Error(codes.Unavailable, "temporal client unavailable")
 	}
 
-	// RED-05 (audit Wave 11): Bound the ExecuteWorkflow call with an explicit timeout.
+	// Bound the ExecuteWorkflow call with an explicit timeout.
 	// Without this, a slow or unavailable Temporal server causes the gRPC handler to
 	// block indefinitely, accumulating goroutines and exhausting the thread pool under load.
 	// 5s is enough to start a workflow — the actual processing runs asynchronously in Temporal.

@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { LazyMotion, domAnimation } from "framer-motion"
 import NewsCard, { type NewsCardProps } from "./NewsCard"
 
-// Wave 198 SW1 — NewsCard Storybook fixture (CONTEXT-tier; ex-"A" card).
+// NewsCard Storybook fixture (CONTEXT-tier; ex-"A" card).
 //
 // The news/NewsCard LOGIC-WRAPPER (default export) — distinct from the dashboard
 // NewsCard already storied under "Dashboard/NewsCard" (a different component; the

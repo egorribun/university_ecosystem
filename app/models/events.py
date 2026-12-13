@@ -42,7 +42,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     ends_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
-    # RZ-W19-20: SET NULL instead of CASCADE — events should outlive their creators
+    # SET NULL instead of CASCADE — events should outlive their creators
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -101,7 +101,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
         Index("ix_events_starts_at_is_active", "starts_at", "is_active"),
-        # AUD-278: full-text GIN index behind Event.search_vector search, restored
+        # Full-text GIN index behind Event.search_vector search, restored
         # by revision 202603280001 on every upgrade path.
         Index(
             "ix_events_search_vector",
@@ -109,7 +109,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
             postgresql_using="gin",
         ),
     )
-    # RZ-23-01 (audit 2026-03-25 Wave 23): Changed lazy="selectin" → lazy="noload".
+    # Changed lazy="selectin" → lazy="noload".
     # lazy="selectin" fires unconditional secondary SELECTs on every Event load,
     # even when .files/.attendance are never accessed (list pages, calendar views).
     # With lazy="noload" the decision is explicit: query paths that need these
@@ -126,7 +126,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         passive_deletes=True,
         lazy="noload",
     )
-    organizer = relationship("User", lazy="noload")  # DEBT-W19: avoid implicit load
+    organizer = relationship("User", lazy="noload")  # Avoid implicit load
 
     def __repr__(self) -> str:
         return (

@@ -1,4 +1,4 @@
-"""AUD-452: log payloads are copied and unsupported representations stay opaque."""
+"""Log payloads are copied and unsupported representations stay opaque."""
 
 from __future__ import annotations
 

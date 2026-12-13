@@ -91,7 +91,7 @@ class SessionService:
         expires_at = now + timedelta(minutes=minutes)
         jti = str(uuid4())
 
-        # PERF-2 Fix (audit 2026-03-04): Removed explicit asynchronous and synchronous database/Redis
+        # Fix (audit 2026-03-04): Removed explicit asynchronous and synchronous database/Redis
         # locking during session creation. Enforcing concurrent limit is now lock-free, increasing login TPS.
 
         # 1. Build and persist session record
@@ -127,14 +127,14 @@ class SessionService:
                 session_data["mfa_verified_at"] = val
 
         # 1. Enforce concurrent session limit (STRICT ATOMIC CHECK)
-        # RZ-001 Fix: Use a database-level FOR UPDATE lock on the user row.
+        # Use a database-level FOR UPDATE lock on the user row.
         # This serializes session creation for the same user across all workers/nodes,
         # preventing TOCTOU races while allowing high parallel load for different users.
         from sqlalchemy import select
 
         from app.models import User
 
-        # DB-1: Atomic enforcement logic (RZ-001)
+        # DB-1: Atomic enforcement logic
         # We perform a dummy lock-fetch of the user record to take the row lock.
         # This lock is held until the current transaction commits.
         lock_stmt = (
@@ -189,14 +189,14 @@ class SessionService:
         session_data["mfa_epoch"] = current_mfa_epoch
 
         # 1. Enforce limit BEFORE creating the new session.
-        # RZ-001: Strict concurrent session limiting.
+        # Strict concurrent session limiting.
         await self._enforce_concurrent_limit(user_id, jti, now)
 
         # 2. Build and persist session record (DB-1: Under lock)
         session = await self.repo.create(session_data)
         await self.db.commit()
 
-        # 4. Mint JWT (RZ-002: Stable access token creation)
+        # 4. Mint JWT (Stable access token creation)
         token = self._mint_jwt(user_id, jti, now, expires_at, token_claims)
 
         # 5. Best-effort cache registration outside the database lock
@@ -229,7 +229,7 @@ class SessionService:
 
         if active_count >= limit:
             # RZ-FIX: Block new logins instead of rotating sessions to satisfy
-            # strict security requirements (RZ-001).
+            # strict security requirements.
             from fastapi import HTTPException, status
 
             logger.warning(

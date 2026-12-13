@@ -44,7 +44,7 @@
 - Мутационные линии исключены из MVP (решение владельца 2026-11-13). Их красный nightly не блокирует
   приёмку.
 - Целевое окружение MVP — Docker Compose (2026-11-09). kind + Calico служит средой доказательств только
-  для AUD-169, AUD-188, AUD-189, AUD-251 и AUD-438 (2026-11-12). Развёртывание приложения в kind и
+  для Kubernetes-находок по NetworkPolicy и SPIRE (2026-11-12). Развёртывание приложения в kind и
   Envoy Gateway относятся к v1.1.
 - Продуктовая приёмка идёт на Core-стенде. Full stack проходит отдельный smoke на замороженном
   кандидате из `quality/frozen-rc.json`.
@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | 1. Решение и документы | Выполнен | — |
 | 2. Q1 и Q4 в CI | Интегрированы в source; на `main` `9f7b9e4e6` все 12 обязательных release-проверок зелёные (2026-12-11) | Свежие обязательные проверки на каждом новом SHA, main-push evidence на X и Y (§8) |
-| 3. Core и продукт | Матрица — 66 FULL, 29 PARTIAL, 1 NONE (R21), 2 n/a (рев. 2026-12-03; live-коллекция — 276 тестов в 72 файлах с 2026-12-06). Полный Core на `52bd1ee19` и пара Core AUD-154 на `b2d90a8bb` прошли; пакеты A–C (`#1766`) и группа E автоматизированы в source. Полный Core на `9f7b9e4e6`: 262 passed, 5 failed (три устаревшие спеки, исправлены на `egorribun`), 1 flaky, 8 skip | Приёмка строк матрицы (включая группу E и `auth-logout`) на подписанном стенде, stop/start, повторный seed и два зелёных полных Core — на X и на Y (§5, §8) |
+| 3. Core и продукт | Матрица — 66 FULL, 29 PARTIAL, 1 NONE (`map-first-load`), 2 n/a (live-коллекция — 276 тестов в 72 файлах). Полный Core на `52bd1ee19` и пара Core live-приёмки на `b2d90a8bb` прошли; пакеты A–C (`#1766`) и группа E автоматизированы в source. Полный Core на `9f7b9e4e6`: 262 passed, 5 failed (три устаревшие спеки, исправлены на `egorribun`), 1 flaky, 8 skip | Приёмка строк матрицы (включая группу E и `auth-logout`) на подписанном стенде, stop/start, повторный seed и два зелёных полных Core — на X и на Y (§5, §8) |
 | 4. Визуал и performance | Пакет 1 (96 PNG) редизайна ADR-057 снят на `b08abf0e8` (0 axe/hydration/HTTP ошибок, UI неизменен до `072d240f4`) и утверждён владельцем 2026-12-09 (`frontend/visual-baselines/live/package-1-adr057/approval.json`, наряду с `home-empty/approval.json`); Linux-эталоны `visual.spec.ts` обновлены в контейнере `playwright:v1.65.1-noble` | Бюджеты, Lighthouse, 20 циклов stories и финальная a11y-сверка на RC (§6.2–6.3) |
 | 5. Security, ledger, данные | Аудит AUDIT-2026-10: 512/512; разовый DB/S3 restore выполнен 2026-11-30 на `371a44162`; независимое review auth, сессий и данных выполнено 2026-12-02 (0 critical/high; 2 medium и 2 low исправлены и влиты в `#1770`) | Перепроверка 63 ID на финальном RC (§7) |
 | 6. Выпуск | Phase 1 на `main` `9f7b9e4e6` выполнена (run — в STATUS); `frozen-rc.json` не заполнен. v1.0.0 — тег и подписанные образы GHCR, без развёртывания (решение владельца 2026-12-05) | Docs PR X, freeze Y, smoke на X, Core и push CI на Y, образы и тег (§8); новый digest-закреплённый базовый образ Caddy — в v1.0.x (решение владельца 2026-12-05) |
@@ -77,7 +77,7 @@
 
 ## 4. Критический путь
 
-1. **AUD-154 — выполнено 2026-11-29.** Пара последовательных зелёных полных Core на `b2d90a8bb` зачтена, шесть файлов счёта аудита переведены на 512/512 по hosted-evidence.
+1. **Live-приёмка — выполнено.** Пара последовательных зелёных полных Core на `b2d90a8bb` зачтена, шесть файлов счёта аудита переведены на 512/512 по hosted-evidence.
 2. **Открытые PR — выполнено.** Влиты обычным merge после всех обязательных проверок: `#1783` (`c5fe46e80`),
    `#1785` (`4267e179c`, аудит 2026-12-08..09) и `#1799` (`9f7b9e4e6`).
 3. **Один локальный Core-стенд на SHA `main` — выполнено 2026-11-30 на `371a44162`:**
@@ -111,9 +111,9 @@
 - **Покрытие ТЗ.**
   - У каждого применимого требования ТЗ §2–13 в матрице стоит FULL с результатом на SHA либо записана
     ручная проверка.
-  - R21 (лабораторный протокол карты) остаётся в v1.1 и не блокирует MVP.
+  - Строка `map-first-load` (лабораторный протокол карты) остаётся в v1.1 и не блокирует MVP.
 - **Core.**
-  - Два последовательных зелёных полных Core-прогона на неизменном source, с именными случаями AUD-154
+  - Два последовательных зелёных полных Core-прогона на неизменном source, с именными случаями live-приёмки
     и read-receipt.
   - Mocked Firefox и WebKit проходят в scheduled/manual lane.
 - **Стенд.**
@@ -135,23 +135,23 @@
 Источник работ — раздел «Gaps for stage 3» матрицы: файл, проверка и оси для каждой строки. Порядок
 такой:
 
-1. **Первый пакет:** R59, R23, R40, R67 (сверка с кодом 2026-11-26).
-   - R23: source полон, hosted Core проходит; записать результат на SHA после закрытия AUD-154.
-   - R59: mocked-спека быстрого переключения drawer с таймингом кадров влита в #1611; нужен
+1. **Первый пакет:** `fast-taps`, `messenger-group-reconnect`, `activity-populated`, `ssr-500`.
+   - `messenger-group-reconnect`: source полон, hosted Core проходит; записать результат на SHA после закрытия live-приёмки.
+   - `fast-taps`: mocked-спека быстрого переключения drawer с таймингом кадров влита в #1611; нужен
      штатный сценарий на полном стенде.
-   - R40: нужны 768 и dark (заготовка в mocked-спеке), а также populated live backend с ненулевыми
+   - `activity-populated`: нужны 768 и dark (заготовка в mocked-спеке), а также populated live backend с ненулевыми
      значениями.
-   - R67: нужен браузерный тест реального `server-prod.mjs` с падающим renderer. Он покрывает RU/EN,
+   - `ssr-500`: нужен браузерный тест реального `server-prod.mjs` с падающим renderer. Он покрывает RU/EN,
      повторный 500, mobile, focus, CSP и отсутствие деталей ошибки.
-2. **Авторизация и регистрация:** R01, R02, R05, R07. Live-спека R02 (`register-standard`, три ширины,
-   RU/EN) влита в #1611 после закрытия AUD-154 и добавила 12 кейсов Core.
-3. **Навигация, футер и drawer:** R10, R12, R13, R13b, R56, R58.
-4. **Скролл и вкладки:** R14, R15, R17, R18, R19b.
-5. **Мессенджер:** R29, R32, R62, R83 (сначала записать решение о Firefox/WebKit).
-6. **Профиль, активность и главная:** R33, R35, R39b, R43, R47, R48.
-7. **Карта, push и память:** R20, R54, R86, R88.
-8. **Безопасность и расписание:** R72, R74, R78.
-9. **Ручные:** R85 и таблица «Manual checks» — датированная запись с SHA, устройством и результатом.
+2. **Авторизация и регистрация:** `auth-form-layout`, `registration-submit`, `security-keys-removed`, `login-rate-limit`. Live-спека `registration-submit` (`register-standard`, три ширины,
+   RU/EN) влита в #1611 после закрытия live-приёмки и добавила 12 кейсов Core.
+3. **Навигация, футер и drawer:** `navbar-scroll-performance`, `navbar-no-glow`, `footer-links-telegram`, `footer-phone-clearance`, `burger-menu-animation`, `button-press-states`.
+4. **Скролл и вкладки:** `news-category-scroll`, `events-category-scroll`, `map-gesture-isolation`, `events-tab-indicator`, `activity-period-mocked`.
+5. **Мессенджер:** `group-membership-authorization`, `messenger-responsive`, `zoom-200`, `mocked-firefox-webkit` (сначала записать решение о Firefox/WebKit).
+6. **Профиль, активность и главная:** `profile-save-render`, `achievements`, `i18n-parity`, `stories-keyboard-swipe`, `card-hover-no-wobble`, `hover-micro-ux`.
+7. **Карта, push и память:** `map-zoom-long-tasks`, `push-offer-prompt`, `animation-memory`, `backend-delivery`.
+8. **Безопасность и расписание:** `idor-cross-user`, `xss`, `schedule-views`.
+9. **Ручные:** `svg-icons-micro` и таблица «Manual checks» — датированная запись с SHA, устройством и результатом.
 
 **Правила:**
 - Новая live-спека не должна сломать уже зелёный Core. Поэтому пакет живых спек сливается только после
@@ -174,12 +174,12 @@
 Перечень — в разделе «Manual checks» матрицы:
 - эстетика;
 - знак Telegram;
-- иконки и микровзаимодействия (R85);
+- иконки и микровзаимодействия (`svg-icons-micro`);
 - плавность на устройствах;
 - iOS Safari и Firefox;
 - экранные дикторы;
 - письма в реальном клиенте;
-- исследовательская приёмка (R87).
+- исследовательская приёмка (`defect-verification-process`).
 
 Каждая запись содержит дату, SHA, устройство или браузер и результат.
 
@@ -232,7 +232,7 @@
 - **Lighthouse.** Один проход по подготовленным маршрутам: вход, главная, новости и мероприятия, профиль
   и настройки, мессенджер. Сохранить конфигурацию, маршруты, отчёт и SHA через существующий collector.
   Действующие LHCI assertions не отключать.
-- **Stories.** 20 последовательных циклов открытия и закрытия, память выходит на plateau (R45).
+- **Stories.** 20 последовательных циклов открытия и закрытия, память выходит на plateau (`stories-memory`).
 - **Доступность.** Focus trap, Escape, scroll lock, быстрые тапы, hit-target geometry, keyboard,
   200% zoom, reduced motion и отсутствие serious/critical axe findings.
 - В v1.1: полный lab protocol navbar CLS <0.1, отсутствие map long tasks ≥50 ms,
@@ -337,8 +337,8 @@ RPO и RTO этим не сертифицируются (v1.1).
 | Порядок активации frozen-RC (§8.1) | После merge манифеста провести full smoke на X и выпуск с Y. Проверить ancestry X→Y и убедиться, что diff содержит только `quality/frozen-rc.json` и одну добавленную запись 525-го слота в `quality/security-false-positive-dispositions.json` (ADR-047). |
 | Кто и когда проводит независимый review auth, сессий и данных | Назначить исполнителя до freeze и записать дату и итог в STATUS |
 | Остаточный риск токена сброса пароля в JetStream | Решено 2026-11-29 и исправлено в #1736, а не принято |
-| Messenger в Firefox и WebKit (R83) | Обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется отдельно. |
-| Owned Live Acceptance (PR) как обязательная проверка | PR Owned Live остаётся advisory. AUD-154 зачтён по двум полным Core на `main`. |
+| Messenger в Firefox и WebKit (`mocked-firefox-webkit`) | Обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется отдельно. |
+| Owned Live Acceptance (PR) как обязательная проверка | PR Owned Live остаётся advisory. Live-приёмка зачтена по двум полным Core на `main`. |
 | Chromatic | Оставить выключенным, визуальная приёмка идёт пакетами (§6) |
 | Публикация в GHCR, тег и GitHub release | Отдельное «да» перед каждым шагом §8.2, п. 3–4 |
 
@@ -362,7 +362,7 @@ RPO и RTO этим не сертифицируются (v1.1).
 | Критерий | Evidence |
 | --- | --- |
 | Требования ТЗ §2–13 покрыты (FULL с SHA или ручная запись); Core пройден дважды подряд; Firefox/WebKit mocked пройдены; stop/start сохраняет данные | Матрица с результатами, два Core receipt, прогон scheduled lane, запись stop/start |
-| Пакеты экранов утверждены; Linux-эталоны, бюджеты, Lighthouse, stories ×20 и a11y приняты | `approval.json` по пакетам, отчёт бюджета, LHCI-отчёт, R45, axe |
+| Пакеты экранов утверждены; Linux-эталоны, бюджеты, Lighthouse, stories ×20 и a11y приняты | `approval.json` по пакетам, отчёт бюджета, LHCI-отчёт, `stories-memory`, axe |
 | Нет открытых P0/P1; AUDIT-2026-10 512/512; 63 ID перепроверены на RC; review завершён | `docs/audits/INDEX.md`, запись review, ledger на SHA кандидата |
 | Обязательные PR- и main-push проверки зелёные; Tier 0 и floors соблюдены; нет необъяснённых failures, skips и waivers | `check-runs.json` из `collect_release_check_evidence.py`, артефакт quality-evidence |
 | Разовый DB/S3 restore выполнен, объект прочитан по ссылке из БД, источник не изменён | Запись по §7.3 |
@@ -378,7 +378,7 @@ RPO и RTO этим не сертифицируются (v1.1).
 | O1–O8 | Три сопоставимых зелёных полных прогона, provenance, стоимость и критический путь |
 | kind и Envoy | ADR перехода на Envoy Gateway и Gateway API; развёртывание шести digest в kind; TLS, маршруты и политики, Kyverno, ExternalSecrets, HPA, отказ и откат; SPIFFE-транспорт frontend SSR (заготовка — закрытый черновик [#1426](https://github.com/egorribun/university_ecosystem/pull/1426), переносить с актуального `main`) |
 | Хранилище, DR, наблюдаемость | RPO 24 ч и RTO 30 мин на документированном наборе, цели, логи и трассы, dashboards и alerts |
-| BE-02 и MIG-PASS | Upgrade, rollback и lock budgets на непустых развёрнутых БД |
+| Defaults моделей и миграции на развёрнутых БД | Upgrade, rollback и lock budgets на непустых развёрнутых БД |
 | Блокировка входа | Пересмотреть привязку к email, оценить `(email, IP)` или step-up с учётом доступности и рисков. Решение для синтетического MVP — [ADR-056](../../adr/ADR-056-account-lockout-keyed-on-email.md) |
 | WS-нагрузка | 1000 соединений, 500 пар, 100 сообщений/с в течение 30 минут, p95 ≤ 500 ms |
 | Производительность | CLS, INP, long tasks карты, LHCI ≥ 0,95 |

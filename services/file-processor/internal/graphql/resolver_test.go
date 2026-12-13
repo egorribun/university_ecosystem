@@ -19,7 +19,7 @@ func TestResolver_Health_ReturnsOK(t *testing.T) {
 func TestResolver_File_ReturnsFileResolver(t *testing.T) {
 	resolver := &Resolver{}
 
-	// W140 (z) #1: args.ID is gql.ID (not string) per schema `file(id: ID!)`.
+	// args.ID is gql.ID (not string) per schema `file(id: ID!)`.
 	args := struct{ ID gql.ID }{ID: gql.ID("test-file-123")}
 	result := resolver.File(args)
 
@@ -34,7 +34,7 @@ func TestFileResolver_ID_ReturnsID(t *testing.T) {
 		url: "http://example.com/file",
 	}
 
-	// W140 (z) #1: return type is gql.ID (not string).
+	// return type is gql.ID (not string).
 	assert.Equal(t, gql.ID("file-abc"), resolver.ID())
 }
 
@@ -72,7 +72,7 @@ func TestFileJobResolver_JobId_ReturnsJobID(t *testing.T) {
 		resultURL: "http://result.com",
 	}
 
-	// W140 (z) #1: return type is gql.ID (not string) per schema FileJob.jobId ID!.
+	// return type is gql.ID (not string) per schema FileJob.jobId ID!.
 	assert.Equal(t, gql.ID("job-123"), resolver.JobID())
 }
 
@@ -105,7 +105,7 @@ func TestGenerateID_ReturnsNonEmptyString(t *testing.T) {
 	assert.NotEmpty(t, id)
 }
 
-// GO-021 / ARCH-021: generateID returns a raw canonical UUID so workflow options
+// generateID returns a raw canonical UUID so workflow options
 // apply the single "file-process-" prefix without double-prefixing.
 func TestGenerateID_ReturnsCanonicalUUID(t *testing.T) {
 	id := generateID()

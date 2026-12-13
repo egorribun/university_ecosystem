@@ -471,7 +471,7 @@ test.describe("Messenger basic mocked smoke", () => {
     }
     const chat = { ...DM_CHAT, participants: [current, other] }
     const initialMessage = { ...INITIAL_MESSAGE, sender: other }
-    const sentText = "R83 mocked message"
+    const sentText = "mocked message"
     let sentBodyMatched = false
 
     await page.route(CHAT_COLLECTION_MATCH, async (route) => {

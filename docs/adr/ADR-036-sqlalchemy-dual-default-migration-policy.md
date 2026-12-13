@@ -68,7 +68,7 @@ whose parent is 202610120002.
 
 The newest irreversible revision is 202610250001, whose parent is 202610200001.
 The existing migration_downgrade_policy.py planner selects 202610250001 as the
-safe target. The only revision above that target is 202610310001, the AUD-447
+safe target. The only revision above that target is 202610310001, the
 auth-token scrub, whose downgrade is an explicit no-op; the safe-range downgrade
 is therefore a no-op; the separate boundary probe must reject crossing to
 202610200001 with the
@@ -77,7 +77,7 @@ idempotency history and permit duplicate messages". The reusable backend gate
 checks that the applied revision is unchanged after the refusal, before upgrading
 to head again. A verified refusal is not a successful rollback across the boundary.
 
-The chat-receipt boundary is a new design constraint for AUD-262, not an
+The chat-receipt boundary is a new design constraint for chat send receipts, not an
 extension of the eight historical owner-approved dispositions below. The original
 owner decision does not make later data-loss barriers reversible.
 
@@ -93,14 +93,14 @@ audit ledger.
 
 | Finding | Revision or operation | Behavior outside the supported rollback contract |
 | --- | --- | --- |
-| AUD-268 | 202607020001 | Downgrade drops monthly and default partitions, including their rows. |
-| AUD-273 | 202607230001 | Downgrade disables RLS on messages even when the older message RLS migration remains applied. |
-| AUD-276 | 202503150001 | Downgrade writes decryption results into plaintext columns; an invalid token can become NULL before ciphertext columns are removed. |
-| AUD-324 | 202607280001 | Downgrade still drops grades and vector_chunks; preserving the parent-owned tenants table does not make those drops data-preserving. |
-| AUD-325 | 202605070001 | Downgrade deletes failed_login_attempts rows whose user_id is NULL before restoring NOT NULL. |
-| AUD-326 | Downgrade to base | Irreversible MFA, DND and quarantine revisions intentionally prevent crossing their boundaries; reaching base is not a supported recovery path. |
-| AUD-349 | 148642dd1207 | Historical downgrade drops existing messages, events, chats and profile columns without retaining their data. |
-| AUD-435 | Relative downgrade at 7ad848733a4b | The two-parent merge makes an unqualified -1 walk ambiguous; no repair of historical relative-target resolution is claimed. |
+| partition-drop | 202607020001 | Downgrade drops monthly and default partitions, including their rows. |
+| message-rls-disable | 202607230001 | Downgrade disables RLS on messages even when the older message RLS migration remains applied. |
+| token-decrypt-null | 202503150001 | Downgrade writes decryption results into plaintext columns; an invalid token can become NULL before ciphertext columns are removed. |
+| grades-vector-drop | 202607280001 | Downgrade still drops grades and vector_chunks; preserving the parent-owned tenants table does not make those drops data-preserving. |
+| failed-login-delete | 202605070001 | Downgrade deletes failed_login_attempts rows whose user_id is NULL before restoring NOT NULL. |
+| downgrade-to-base | Downgrade to base | Irreversible MFA, DND and quarantine revisions intentionally prevent crossing their boundaries; reaching base is not a supported recovery path. |
+| revision-148-data-drop | 148642dd1207 | Historical downgrade drops existing messages, events, chats and profile columns without retaining their data. |
+| relative-merge-walk | Relative downgrade at 7ad848733a4b | The two-parent merge makes an unqualified -1 walk ambiguous; no repair of historical relative-target resolution is claimed. |
 
 The planner derives its target from the repository head, not from every live
 database starting revision or arbitrary requested target. Migration-local
@@ -110,7 +110,7 @@ call is not made safe by a later barrier. In particular, a database still at
 202607280001 is not safe to downgrade. Choosing an older explicit target or a
 relative target does not authorize an otherwise unsupported operation.
 
-The AUD-230 PostgreSQL regression may exercise 202607280001 to 202607240001
+A PostgreSQL regression may exercise 202607280001 to 202607240001
 on an isolated database created before the boundary, solely to check
 compatibility with the parent-owned tenant schema. It is not evidence for
 production rollback support and does not certify retention of grades or
@@ -383,9 +383,9 @@ configuration. It does not connect to PostgreSQL or certify a catalog.
 For current source inventory, use `scripts/quality/audit_model_defaults.py`
 and the existing inventory and Alembic schema-drift gates. Source inventory is
 **not deployed-catalog proof**. Current-baseline PostgreSQL catalog evidence
-remains required and unmet by this retirement; BE-02 remains **OPEN**. The
-historical phase-based integration tests are retired with their deleted
-migration validators. A current-baseline catalog verifier and its PostgreSQL
+remains required and unmet by this retirement; the dual-default finding remains
+**OPEN**. The historical phase-based integration tests are retired with their
+deleted migration validators. A current-baseline catalog verifier and its PostgreSQL
 integration evidence are still required; retained generic read-only helper
 contracts are not a substitute.
 There is no pre-squash database upgrade path; follow ADR-051 rather than
@@ -584,4 +584,4 @@ construction.
 - [`quality/model-default-policy.json`](../../quality/model-default-policy.json)
 - [`scripts/quality/audit_model_defaults.py`](../../scripts/quality/audit_model_defaults.py)
 - [`tests/test_model_default_policy.py`](../../tests/test_model_default_policy.py)
-- [BE-02 in the findings ledger](../audits/INDEX.md#findings-ledger) (historical classification; not release evidence).
+- [Findings ledger](../audits/INDEX.md#findings-ledger) (historical classification; not release evidence).

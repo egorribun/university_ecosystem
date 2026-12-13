@@ -339,7 +339,7 @@ async def test_unified_search_non_string_fallback(
 async def test_unified_search_sdk_failures_fall_back_to_empty_results(
     async_client: AsyncClient, mock_user, mock_search_service, sdk_error
 ):
-    """AUD-118: Elasticsearch SDK errors are not builtin ConnectionError subclasses."""
+    """Elasticsearch SDK errors are not builtin ConnectionError subclasses."""
     mock_search_service.search.side_effect = sdk_error
 
     app.dependency_overrides[get_current_user_from_dishka] = lambda: mock_user

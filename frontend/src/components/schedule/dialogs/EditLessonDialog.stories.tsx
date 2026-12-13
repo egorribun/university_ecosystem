@@ -4,7 +4,7 @@ import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageCo
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { EditLessonDialog } from "./EditLessonDialog"
 
-// Wave 197 SW6 — EditLessonDialog Storybook fixture (CONTEXT-tier, medium).
+// EditLessonDialog Storybook fixture (CONTEXT-tier, medium).
 //
 // Opened via <SchedulePageProvider> + a mount-effect harness that calls
 // openDialog("edit", lesson) (isOpen = activeDialog === "edit", form seeded from

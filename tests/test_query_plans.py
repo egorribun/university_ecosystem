@@ -179,7 +179,7 @@ class TestCriticalQueryPlans:
     async def test_events_by_date_no_seq_scan(self):
         """Events lookup by date range must NOT use a Seq Scan.
 
-        WHY (W25 query-plan gate): events are queried on every page load;
+        WHY (query-plan gate): events are queried on every page load;
         a Seq Scan on a large table causes P99 latency spikes that cascade
         into load-balancer timeouts.
         """
@@ -206,7 +206,7 @@ class TestCriticalQueryPlans:
     async def test_user_sessions_no_seq_scan(self):
         """Active session lookup by user_id must NOT use a Seq Scan.
 
-        WHY (W25 query-plan gate): every authenticated request checks for an
+        WHY (query-plan gate): every authenticated request checks for an
         active session; a table scan on a large active_sessions table breaks SLOs.
         """
         async with async_session() as session:
@@ -231,7 +231,7 @@ class TestCriticalQueryPlans:
     async def test_notifications_unread_count_no_seq_scan(self):
         """Unread-notifications COUNT must NOT use a Seq Scan.
 
-        WHY (W25 query-plan gate): notification badge counts are fetched on
+        WHY (query-plan gate): notification badge counts are fetched on
         every page load for every authenticated user.  A Seq Scan on the
         notifications table (which is partitioned and grows without bound)
         would make badge updates unacceptably slow.

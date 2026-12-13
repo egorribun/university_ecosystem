@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 )
 
-// AUD-095: a Health.Watch stream stays open until its client disconnects, so an
+// a Health.Watch stream stays open until its client disconnects, so an
 // unbounded GracefulStop used to block shutdown while the watcher stayed connected.
 func TestStopGRPCServerForcesStopWhileHealthWatchStaysOpen(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

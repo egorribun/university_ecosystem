@@ -23,7 +23,7 @@ class Middleware(Protocol):
     ) -> Any: ...  # pragma: no branch
 
 
-# LOW-W19: DRY — extracted shared middleware chain builder used by both buses.
+# DRY — extracted shared middleware chain builder used by both buses.
 # Defined after Middleware Protocol to avoid a forward reference.
 def _build_chain(
     middleware: Sequence[Middleware],
@@ -55,12 +55,14 @@ class LoggingMiddleware:
     ) -> Any:
         msg_type = "Command" if isinstance(message, Command) else "Query"
         name = type(message).__name__
-        logger.debug("Executing %s: %s", msg_type, name)  # LOW-W19: lazy logging
+        logger.debug("Executing %s: %s", msg_type, name)  # Lazy logging
         try:
             result = await next_handler(message)
             logger.debug("Finished %s: %s", msg_type, name)
             return result
-        except Exception as e:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — logs then re-raises (reviewed TD-27-04)
+        except (
+            Exception
+        ) as e:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — logs then re-raises
             logger.error(
                 "Error executing %s %s", msg_type, name, error_type=type(e).__name__
             )
@@ -104,7 +106,7 @@ class QueryBus:
                 )
             return await handler.handle(msg)
 
-        # LOW-W19: middleware chain construction delegated to shared _build_chain helper
+        # Middleware chain construction delegated to shared _build_chain helper
         chain = _build_chain(self._middleware, _handle)
         return await chain(query)
 
@@ -140,6 +142,6 @@ class CommandBus:
             handler = await self._container.get(handler_type)
             return await handler.handle(msg)
 
-        # LOW-W19: middleware chain construction delegated to shared _build_chain helper
+        # Middleware chain construction delegated to shared _build_chain helper
         chain = _build_chain(self._middleware, _handle)
         return await chain(command)

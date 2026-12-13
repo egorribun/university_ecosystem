@@ -62,16 +62,13 @@ func startRedisContainerForRateLimit(t *testing.T) (connStr string, terminate fu
 	return connStr, terminate
 }
 
-// TestIntegration_RateLimiterRedisInMemoryFallback verifies P0-W5-04 / RZ-22-06:
+// TestIntegration_RateLimiterRedisInMemoryFallback verifies that
 // when Redis becomes unavailable, the rate limiter falls back to a 3 req/60s
 // in-memory limiter (NOT fail-open, NOT 503). The 4th fallback request gets
 // 429 Too Many Requests with Retry-After: 60.
 //
-// This replaces the originally-planned RedisCircuitBreaker test, which doesn't
-// apply to the Go gateway — CLAUDE.md PERF-30-01 references the Python backend's
-// circuit_breaker.py, not the Go service. The gateway's resilience-pattern is
-// the in-memory fallback, which this test now covers (per AskUserQuestion
-// 2026-05-04 user-confirmed scope adjustment).
+// The gateway's resilience pattern is the in-memory fallback, which this test
+// covers.
 //
 // Two-phase test:
 //
@@ -127,7 +124,7 @@ func TestIntegration_RateLimiterRedisInMemoryFallback(t *testing.T) {
 	// === Phase B: terminate Redis to force the fallback path ===
 	// After Terminate, the RateLimiter's internal client.Ping/Allow hits the
 	// err != nil branch at ratelimit.go:146 and routes to inMemoryAllow.
-	// fallbackLimit=3 (RZ-22-06), fallbackWindow=60s. First 3 from a fresh
+	// fallbackLimit=3, fallbackWindow=60s. First 3 from a fresh
 	// in-memory window pass; 4th gets 429.
 	terminate()
 

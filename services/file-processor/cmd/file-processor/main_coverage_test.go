@@ -1352,7 +1352,7 @@ func TestInitializeTracerShutdown_FlushesBatchAfterParentCancellation(t *testing
 	require.NotNil(t, shutdown)
 	require.NotNil(t, processor)
 
-	_, span := otel.Tracer("aud115-shutdown-regression").Start(parentCtx, "queued-before-cancel")
+	_, span := otel.Tracer("shutdown-regression").Start(parentCtx, "queued-before-cancel")
 	require.True(t, span.IsRecording())
 	require.True(t, span.SpanContext().IsSampled())
 	span.End()

@@ -1,4 +1,4 @@
-"""Wave 1 coverage: pure unit tests with no external dependencies.
+"""Coverage: pure unit tests with no external dependencies.
 
 Covers:
 - app/core/cache_versioning.py

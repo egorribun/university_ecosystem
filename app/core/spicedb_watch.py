@@ -130,7 +130,7 @@ async def _invalidate_for_update(
             error_type=type(exc).__name__,
         )
 
-    # 3. NATS Disconnect Event Publish via WsHubClient (BE-CORE-005 / ARCH-002:
+    # 3. NATS Disconnect Event Publish via WsHubClient (
     # disconnect active sessions ONLY on OPERATION_DELETE for user subjects;
     # positive grants and non-user subjects must only evict caches).
     if is_user_revocation:
@@ -193,7 +193,7 @@ async def start_permission_watch() -> None:
         except asyncio.CancelledError:
             logger.info("SpiceDB Watch: task cancelled, stopping")
             return
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — reconnect loop must survive any stream error (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — reconnect loop must survive any stream error
             logger.warning(
                 "SpiceDB Watch: stream error, reconnecting",
                 error_type=type(exc).__name__,

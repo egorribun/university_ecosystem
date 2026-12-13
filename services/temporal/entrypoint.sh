@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wave 144 SW2 NEW (z) #17 — Temporal v1.30.7 plain server does NOT do
+# Temporal's plain server does NOT do
 # env-var substitution in YAML config (unlike auto-setup which renders via
 # envsubst inside its own entrypoint). The mounted services/temporal/config.yaml
 # contains `${POSTGRES_USER}` + `${POSTGRES_PWD}` literal placeholders that
@@ -55,7 +55,7 @@ if printf '%s' "${POSTGRES_PWD}" | grep -q '[][|&\\"'"'"' ]'; then
   exit 1
 fi
 
-# AUD-506: JWT signing keys must be fetched over TLS. The claim mapper trusts
+# JWT signing keys must be fetched over TLS. The claim mapper trusts
 # whatever keys this endpoint returns, so plain HTTP would let a network
 # attacker mint tokens. Fail closed when the endpoint is missing, not https, or
 # contains characters the sed renderer below would misinterpret.
@@ -90,7 +90,7 @@ if [ "${TEMPORAL_SERVICES}" != "${EXPECTED_TEMPORAL_SERVICES}" ]; then
 fi
 export TEMPORAL_SERVICES
 
-# AUD-506: the JWKS listener presents a certificate from Caddy's internal CA. Compose
+# the JWKS listener presents a certificate from Caddy's internal CA. Compose
 # copies only that public root into a read-only mount, so this process never sees
 # the CA private key. Wait for the root, then trust it alongside the system roots.
 # Go's crypto/x509 on Linux reads SSL_CERT_FILE to choose the root store.

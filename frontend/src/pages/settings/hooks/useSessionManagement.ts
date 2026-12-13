@@ -53,18 +53,18 @@ export function useSessionManagement({
   const queryClient = useQueryClient()
   const captureOperation = useProfileSessionGuard()
 
-  // Wave 134 SW2 — sessions queryKey + queryFn now provided by the
+  // Sessions queryKey + queryFn now provided by the
   // sessionsQueryOptions factory at api/hooks/sessions.ts so the SSR
   // loader for /settings (routes/_auth/settings.tsx) can prefetch on
   // ?tab=2 (Security) using the SAME cache slot that this client-side
   // useQuery reads from. Cache identity is preserved at the queryKey
-  // tuple shape ["auth", "sessions", userId] (matches pre-W134 behaviour
+  // tuple shape ["auth", "sessions", userId] (matches previous behaviour
   // exactly). The factory also supplies staleTime: 30_000, gcTime, retry
-  // semantics — preserved verbatim from the pre-W134 inline config.
+  // semantics — preserved verbatim from the previous inline config.
   //
-  // Wave 135 SW1 — mutation cache writes now route through the factory's
+  // Mutation cache writes now route through the factory's
   // updateSessionInCache + invalidateSessions exports so the cache key is
-  // never touched directly from this hook. Closes W134 §Honesty #5.
+  // never touched directly from this hook..
   const userId = user?.id ?? "me"
 
   const {
@@ -139,10 +139,10 @@ export function useSessionManagement({
           await logout({ serverRevocationConfirmed: true })
           return
         }
-        // Wave 135 SW1 — factory-routed cache mutation. The previous
+        // Factory-routed cache mutation. The previous
         // inline setQueryData + invalidateQueries pattern is now in
         // updateSessionInCache + invalidateSessions at api/hooks/sessions.ts
-        // (closes W134 §Honesty #5).
+        //.
         updateSessionInCache(queryClient, userId, result)
         await invalidateSessions(queryClient, userId)
       } catch (error) {
@@ -179,7 +179,7 @@ export function useSessionManagement({
       try {
         const result = await revokeAllSessionsMutateAsync()
         if (!isCurrent()) return
-        // Wave 135 SW1 — factory-routed invalidation (closes W134 §Honesty #5).
+        // Factory-routed invalidation.
         await invalidateSessions(queryClient, userId)
         if (!isCurrent()) return
         setSnackbar({

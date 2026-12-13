@@ -14,7 +14,7 @@ data:
   APP_BASE_URL: "https://university.example.com"
   FRONTEND_ORIGIN: "https://university.example.com"
   FRONTEND_ORIGINS: "https://university.example.com"
-  # AUD-164: replace with the cluster's exact gateway/ingress CIDR before apply.
+  # replace with the cluster's exact gateway/ingress CIDR before apply.
   TRUSTED_PROXIES: "10.244.0.0/16"
   ENABLE_METRICS_ENDPOINT: "true"
   RATE_LIMIT_ENABLED: "true"

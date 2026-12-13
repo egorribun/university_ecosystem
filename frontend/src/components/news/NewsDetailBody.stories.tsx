@@ -1,11 +1,11 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { NewsDetailBody } from "./NewsDetailBody"
 
-// Wave 197 SW1 — NewsDetailBody Storybook fixture (CONTEXT-tier, cheap/ambient).
+// NewsDetailBody Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // Renders an article body from a single `content` prop: marked (isolated
 // instance) → sanitizeArticleHtml (WASM ammonia, regex fallback in Storybook when
-// the wasm pkg isn't built — RZ-24-04 pattern), with an auto Table of Contents
+// the wasm pkg isn't built — pattern), with an auto Table of Contents
 // (shown when ≥3 headings on desktop via useMediaQuery) and a legacy plain-text
 // path for non-Markdown content. No callbacks; no theme scope beyond globals.
 //

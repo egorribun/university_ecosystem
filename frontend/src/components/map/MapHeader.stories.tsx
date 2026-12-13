@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { MapHeader } from "./MapHeader"
 
-// Wave 196 SW1 — MapHeader Storybook fixture (LEAF tier batch 2).
+// MapHeader Storybook fixture (LEAF tier batch 2).
 //
 // The shared PageHeader (icon tile + i18n title + neutral badge pill, ADR-057
 // "Page header") used by every page header. Zero props — the content is

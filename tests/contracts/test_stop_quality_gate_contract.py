@@ -861,7 +861,7 @@ def test_post_tool_witness_cleanup_error_does_not_mask_write_failure(
 
 
 def test_stop_gate_supports_package_relative_imports() -> None:
-    package_name = "_aud223_candidate_hooks"
+    package_name = "_candidate_hooks"
     qualified_name = f"{package_name}.stop_quality_gate"
     package = types.ModuleType(package_name)
     package.__path__ = [str(HOOKS_DIR)]  # type: ignore[attr-defined]

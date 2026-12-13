@@ -38,7 +38,7 @@ export interface RouterContext {
   queryClient: QueryClient
 }
 
-// Wave 117 SW1 — View Transitions fire on every navigation (including the
+// View Transitions fire on every navigation (including the
 // initial route resolve). Phase 0 chrome-devtools-mcp traces on mobile
 // emulation (375×667, 4x CPU, Slow 4G) surfaced CLS 0.90 on /dashboard,
 // /news, /events with `-ua-view-transition-group-anim-root` + `fade-in`
@@ -54,19 +54,19 @@ const MOBILE_WEBKIT_VIEW_TRANSITION =
   typeof window === "undefined" ||
   !("WebKitPoint" in window && window.matchMedia("(hover: none) and (pointer: coarse)").matches)
 
-// Wave 126 Phase 3 SW4 — auth-at-edge replaces the W125 Phase 2 stub.
+// Phase 3 — auth-at-edge replaces the Phase 2 stub.
 //
-// `src/server.ts` (W126 SW3) extracts the access_token_v2 cookie + validates
+// `src/server.ts` extracts the access_token_v2 cookie + validates
 // the JWT, then runs `handler.fetch(request)` inside an AsyncLocalStorage
 // scope. The store is exposed via `globalThis.__ssrAuthGetter__` so the
 // `getRouter()` factory below can read it synchronously while constructing
 // the router for THIS request. On the client side `globalThis.__ssrAuthGetter__`
 // is undefined (set only by server.ts which is server-only) — the route
 // guards in `_auth.tsx`, `_public.tsx`, and `_admin.tsx` now read live state
-// from `useAuthStore.getState()` (Wave 174 SW1) since W152 Phase 1.7 removed
+// from `useAuthStore.getState` Phase 1.7 removed
 // the App.tsx `<RouterProvider context={useAuth()}>` reactive bridge.
 //
-// Wave 174 SW1 — router context `.auth` is NOW SERVER-ONLY:
+// Router context `.auth` is NOW SERVER-ONLY:
 //   • On SSR: `globalThis.__ssrAuthGetter__()` returns the per-request auth
 //     state from server.ts's AsyncLocalStorage. TanStack Router uses this
 //     to render the initial server-matched route's authenticated content.
@@ -76,8 +76,8 @@ const MOBILE_WEBKIT_VIEW_TRANSITION =
 //     `useAuthStore.setState(...)` (useProfileSync.ts:1099-1109), so Zustand
 //     is the single source of truth for client-side auth state.
 //
-// Pre-W174 the route guards read from `context.auth` which got stuck at
-// DEFAULT_AUTH on the client (since W152 Phase 1.7 removed the reactive
+// Previously the route guards read from `context.auth` which got stuck at
+// DEFAULT_AUTH on the client (Phase 1.7 removed the reactive
 // context bridge in App.tsx). Result: every post-login client-side navigate()
 // re-evaluated beforeLoad against a stale singleton context → user bounced
 // back to /login on every navigation, AND login itself never redirected.
@@ -201,7 +201,7 @@ const filterDashboardDehydratedState = (state: DehydratedState): DashboardDehydr
 const createAppRouter = () => {
   // Read SSR-injected auth state if running under server.ts; falls through to
   // DEFAULT_AUTH on the client where the value is unused (client-side route
-  // guards read Zustand directly per Wave 174 SW1).
+  // guards read Zustand directly).
   const ssrAuth = globalThis.__ssrAuthGetter__?.()
   let ssrNonce: string | undefined
   if (import.meta.env.SSR) {
@@ -251,16 +251,16 @@ const createAppRouter = () => {
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
     defaultViewTransition: LHCI_VIEW_TRANSITION && MOBILE_WEBKIT_VIEW_TRANSITION,
-    // Wave 152 Phase 1.5 + Wave 153 SW2 — provide a visible default pending
+    // Phase 1.5 + — provide a visible default pending
     // UI for ANY suspending route on the CLIENT, but return null during SSR.
     //
-    // W152 Phase 1.5 history: pre-W152, TanStack Router's internal <Matches>
+    // Phase 1.5 history: previous, TanStack Router's internal <Matches>
     // Suspense defaulted to `fallback={null}` → indefinite suspension =
-    // silent blank screen (the W150 polish-followup-v2 user-facing bug).
-    // W152 added a visible "Loading…" placeholder via defaultPendingComponent
+    // silent blank screen (the polish-followup-v2 user-facing bug).
+    // Added a visible "Loading…" placeholder via defaultPendingComponent
     // as defense-in-depth — observably better than blank.
     //
-    // W153 SW2 fix: but the unconditional fallback rendered DOM inside the
+    // Fix: but the unconditional fallback rendered DOM inside the
     // SSR'd Suspense boundary (`<div id="root"><!--$--><div ...>Loading…</div>`),
     // and `main.tsx:121-127` `hasRealSsrContent` detection picked up that
     // ELEMENT_NODE → forced hydrateRoot path → client tree (Login form) vs
@@ -273,12 +273,12 @@ const createAppRouter = () => {
     // marker comments → main.tsx takes createRoot path. Client bundle kept
     // the visible Loading… UX for in-flight route transitions.
     //
-    // W180 polish-v2 (2026-05-21) — REMOVED the SSR-null guard. Post-W156 SW3
+    // Polish-v2 (2026-05-21) — REMOVED the SSR-null guard. Post-
     // `hydrateRoot(document)` adoption, `main.tsx hasRealSsrContent` detection
-    // (which was the original target of W152 SW2 fix) NO LONGER EXISTS — that
-    // logic was stripped in W156 SW3 commit `8faf5f4cb`. The SSR-null guard
+    // (which was the original target of fix) NO LONGER EXISTS — that
+    // logic was stripped commit `8faf5f4cb`. The SSR-null guard
     // became LEGACY dead-code that ACTIVELY HARMED hydration on `ssr: 'data-only'`
-    // routes (/messenger + /map + /activity per W127 SW6 pattern): server emits
+    // routes (/messenger + /map + /activity pattern): server emits
     // null fallback inside `<ClientOnly>` Suspense boundary, client emits the
     // visible Loading div → React #418 element-type mismatch on every page load.
     // The authenticated visual audit surfaced this class-wide finding
@@ -298,7 +298,7 @@ const createAppRouter = () => {
     // The localized, branded state (role="status") renders the same markup on
     // the server and the client, as required above.
     defaultPendingComponent: RoutePendingState,
-    // Wave 125 Phase 2 — `defaultSsr: false` is part of TanStack
+    // Phase 2 — `defaultSsr: false` is part of TanStack
     // Router's separate `RouterConfig` (`createRouterConfig`), NOT of
     // `RouterConstructorOptions` (omitted via Omit). For SPA mode the
     // equivalent guard is `ssr: false` on the root route in
@@ -312,17 +312,17 @@ const createAppRouter = () => {
   return router
 }
 
-// Wave 125 Phase 1 — TanStack Start v1's start-client-core/hydrateStart
+// Phase 1 — TanStack Start v1's start-client-core/hydrateStart
 // imports `getRouter` from `#tanstack-router-entry` (mapped to this file
 // by the tanstackStart() Vite plugin). Even in SPA mode the hydration
 // entry is bundled (for forward-compat with Phase 2+ SSR), so we MUST
 // expose a `getRouter` factory.
 //
-// Wave 126 Phase 3 SW4 — TanStack Start invokes `getRouter()` per-request
+// Phase 3 — TanStack Start invokes `getRouter` per-request
 // inside `runWithStartContext`; our `globalThis.__ssrAuthGetter__` returns
 // the per-request auth state populated by `src/server.ts` via
 // AsyncLocalStorage. Each request gets a fresh router with real auth
-// context, replacing the W125 SSR_STUB_AUTH placeholder.
+// context, replacing the SSR_STUB_AUTH placeholder.
 //
 export function getRouter() {
   return createAppRouter()

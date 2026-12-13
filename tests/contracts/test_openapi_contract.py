@@ -1,7 +1,7 @@
-"""Contract tests for OpenAPI specification correctness (Wave 13 expansion).
+"""Contract tests for OpenAPI specification correctness (expansion).
 
 Existing checks: semver, core route groups present, snapshot superset.
-Wave 13 additions:
+Additions:
   - All major endpoint groups (auth, users, events, news, chat, notifications)
     have at least one GET or POST operation.
   - Every path has at least one operation (nothing is completely undocumented).
@@ -36,7 +36,6 @@ def openapi_schema() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Existing Wave 5/6 tests (preserved unchanged)
 # ---------------------------------------------------------------------------
 
 
@@ -71,7 +70,7 @@ def test_openapi_contract_snapshot(openapi_schema: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Wave 13: Additional endpoint-group coverage checks
+# Additional endpoint-group coverage checks
 # ---------------------------------------------------------------------------
 
 _HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})

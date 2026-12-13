@@ -87,7 +87,7 @@ test("the bounded News overflow diagnostic names only tag and class geometry", a
   assert.doesNotMatch(spec, /innerText|innerHTML/u)
 })
 
-test("the R62 720x450 News recheck measures 44 px targets in RU and EN", async () => {
+test("the 720x450 News recheck measures 44 px targets in RU and EN", async () => {
   const [spec, newsHeader, filterChip, englishNewsSource, russianNewsSource] = await Promise.all([
     readFile(specUrl, "utf8"),
     readFile(newsHeaderUrl, "utf8"),

@@ -11,7 +11,7 @@ import (
 
 const validProcessingCapabilitySecret = "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!" // pragma: allowlist secret
 
-// TD-33-12: Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
+// Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	fpEnvVars := []string{
 		"FP_GRPC_PORT", "FP_GRAPHQL_PORT", "FP_NATS_URL",
@@ -64,7 +64,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	assert.Equal(t, 16, cfg.MaxConcurrentActivities)
 }
 
-// TD-33-12: Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
+// Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "9999")
 	t.Setenv("FP_NATS_URL", "nats://custom:4222")

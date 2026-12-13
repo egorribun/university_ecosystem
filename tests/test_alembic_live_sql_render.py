@@ -1,4 +1,4 @@
-"""Live PostgreSQL rendering of changed Alembic revisions for Squawk (AUD-208)."""
+"""Live PostgreSQL rendering of changed Alembic revisions for Squawk."""
 
 from __future__ import annotations
 
@@ -515,7 +515,7 @@ def _admin_engine_for(database_url: str) -> sa.Engine:
 
 
 @pytest.mark.skipif(not _LIVE_DATABASE, reason="Set RUN_INTEGRATION_TESTS=1 to run")
-def test_live_render_captures_the_aud180_ddl_with_its_timeouts(
+def test_live_render_captures_the_ddl_with_its_timeouts(
     tmp_path: Path,
 ) -> None:
     sql = renderer.render_revision_sql(_BASELINE_MIGRATION, os.environ["DATABASE_URL"])
@@ -1239,7 +1239,7 @@ def _owned_renderer_database(admin: sa.Engine, name: str) -> Iterator[sa.URL]:
 
 @pytest.mark.integration
 @pytest.mark.parametrize("kind", ["relation", "routine", "type", "schema", "extension"])
-# AUD-208 @egorribun
+# @egorribun
 @pytest.mark.skipif(
     os.environ.get("RUN_INTEGRATION_TESTS") != "1"
     or not os.environ.get("ALEMBIC_RENDERER_POSTGRES_DATABASE_URL"),
@@ -1322,7 +1322,7 @@ def test_owned_renderer_catalog_rejects_user_objects(
 
 
 @pytest.mark.integration
-# AUD-208 @egorribun
+# @egorribun
 @pytest.mark.skipif(
     os.environ.get("RUN_INTEGRATION_TESTS") != "1"
     or not os.environ.get("ALEMBIC_RENDERER_POSTGRES_DATABASE_URL"),
@@ -1352,7 +1352,7 @@ def test_owned_live_renderer_root_lifecycle_cleans_up(
 
 
 @pytest.mark.integration
-# AUD-208 @egorribun
+# @egorribun
 @pytest.mark.skipif(
     os.environ.get("RUN_INTEGRATION_TESTS") != "1"
     or not os.environ.get("ALEMBIC_RENDERER_POSTGRES_DATABASE_URL"),

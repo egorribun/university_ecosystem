@@ -18,9 +18,9 @@ const CASES = Object.freeze({
     projects: Object.freeze(["desktop"]),
   }),
   "aud375-service-worker": Object.freeze({
-    file: "tests/e2e/audit375-service-worker.spec.ts",
-    title: "AUD-375 real service-worker replay",
-    grep: /AUD-375 real service-worker replay/u,
+    file: "tests/e2e/sw-offline-replay.spec.ts",
+    title: "real service-worker replay",
+    grep: /real service-worker replay/u,
     projects: Object.freeze(["desktop"]),
   }),
   "aud321-rate-limit-ux": Object.freeze({
