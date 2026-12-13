@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
-from typing import TYPE_CHECKING, Any, cast  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import TYPE_CHECKING, Any  # TD-23-04 (audit 2026-03-25 Wave 23)
 
 if TYPE_CHECKING:
     from app.models import User
     from app.repositories.unit_of_work import UnitOfWork
-    from app.schemas.chat import ChatParticipant, ChatResponse
+    from app.schemas.dtos.chat import ChatParticipantDTO
 
 from app.api.validation import ensure_exists, raise_validation_error
 from app.api.ws.presence import (
@@ -28,7 +28,7 @@ from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
 from app.core.protocols import AsyncDatabaseSession
 from app.deps.cache import BaseCache
-from app.schemas.chat import ChatResponse, PresenceStatus
+from app.schemas.chat import ChatParticipant, ChatResponse, PresenceStatus
 
 
 class ChatCreationService:
@@ -114,8 +114,8 @@ class ChatCreationService:
                         chat_type=existing_chat.chat_type,
                         name=existing_chat.name,
                         created_by=existing_chat.created_by,
-                        participants=cast(
-                            "list[ChatParticipant]", existing_chat.participants
+                        participants=await self._project_participants(
+                            existing_chat.participants
                         ),
                         created_at=existing_chat.created_at,
                         updated_at=existing_chat.updated_at,
@@ -150,7 +150,7 @@ class ChatCreationService:
             chat_type=new_chat.chat_type,
             name=new_chat.name,
             created_by=new_chat.created_by,
-            participants=cast("list[ChatParticipant]", new_chat.participants),
+            participants=await self._project_participants(new_chat.participants),
             created_at=new_chat.created_at,
             updated_at=new_chat.updated_at,
             presence={
@@ -234,7 +234,7 @@ class ChatCreationService:
             chat_type=new_chat.chat_type,
             name=new_chat.name,
             created_by=new_chat.created_by,
-            participants=cast("list[ChatParticipant]", new_chat.participants),
+            participants=await self._project_participants(new_chat.participants),
             created_at=new_chat.created_at,
             updated_at=new_chat.updated_at,
             presence={
@@ -242,3 +242,20 @@ class ChatCreationService:
                 for p in new_chat.participants
             },
         )
+
+    async def _project_participants(
+        self, participants: list[ChatParticipantDTO]
+    ) -> list[ChatParticipant]:
+        """Names and avatars live on UserProfile, not on the User rows in the DTO."""
+        profiles = await self.repository.get_message_sender_profiles(
+            [p.id for p in participants]
+        )
+        return [
+            ChatParticipant(
+                id=p.id,
+                full_name=profiles.get(p.id, (None, None))[0],
+                avatar_url=profiles.get(p.id, (None, None))[1],
+                is_active=p.is_active,
+            )
+            for p in participants
+        ]

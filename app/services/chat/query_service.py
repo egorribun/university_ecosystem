@@ -225,6 +225,15 @@ class ChatQueryService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
+        # Avatars live on UserProfile, not on the User rows the repository loads.
+        participant_profiles = await self.repository.get_message_sender_profiles(
+            [p.id for p in chat.participants]
+        )
+        for participant in chat.participants:
+            participant.avatar_url = participant_profiles.get(
+                participant.id, (None, None)
+            )[1]
+
         # Wave 210 G2 — pass chat_type so a group's unread is the per-recipient
         # ChatReadReceipt high-water-mark (DMs keep the read_status count).
         unread_count = await self.repository.get_unread_count(
