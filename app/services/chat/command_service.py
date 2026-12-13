@@ -65,6 +65,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.api.validation import (
     ensure_exists,
     raise_forbidden,
+    raise_http_error,
     raise_not_found,
     raise_validation_error,
 )
@@ -74,6 +75,7 @@ from app.api.ws.presence import (
     invalidate_participant_caches_strict,
     invalidate_presence_audience_cache,
 )
+from app.core.chat_constants import CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
 from app.core.config import settings
 from app.core.events import EventEmitterMixin, MessageSent
 from app.core.localization import normalize_locale
@@ -449,6 +451,11 @@ class ChatMessageDispatcher:
         uploads = files or []
         if len(uploads) > int(settings.chat_attachment_max_files):
             raise_validation_error("errors.files.too_many_attachments", locale)
+        if any(
+            len(upload.filename or "") > CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
+            for upload in uploads
+        ):
+            raise_http_error(422, "errors.files.filename_too_long", locale)
 
         # TD-14-05 (audit 2026-03-23): Guard total payload size before any
         # S3 / ClamAV I/O.  Prevents 5 × 15 MB = 75 MB concurrent uploads
@@ -726,7 +733,6 @@ class ChatMessageDispatcher:
                     message_id=message.id,
                     chat_id=message.chat_id,
                     sender_id=message.sender_id,
-                    content_preview=message.content[:50],
                 )
             )
 
@@ -1045,7 +1051,6 @@ class ChatMessageDispatcher:
                         message_id=message.id,
                         chat_id=message.chat_id,
                         sender_id=message.sender_id,
-                        content_preview=message.content[:50],
                     )
                 )
                 for metadata in copied[mid]:

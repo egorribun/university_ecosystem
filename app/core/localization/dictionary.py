@@ -395,6 +395,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много вложений в сообщении",
         "en": "Too many attachments in the message",
     },
+    "errors.files.filename_too_long": {
+        "ru": "Имя файла вложения длиннее 255 символов",
+        "en": "Attachment file name is longer than 255 characters",
+    },
     "errors.chat.empty_message": {
         "ru": "Сообщение должно содержать текст или вложения",
         "en": "Message must contain text or attachments",
@@ -558,10 +562,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.events.creation_failed": {
         "ru": "Не удалось создать событие: проверьте введённые данные",
         "en": "Could not create the event: check the submitted data",
-    },
-    "errors.events.id_out_of_range": {
-        "ru": "Идентификатор выходит за допустимый диапазон",
-        "en": "The identifier is out of the allowed range",
     },
     "errors.events.integer_id_unsupported": {
         "ru": "Целочисленные идентификаторы событий не поддерживаются; используйте UUID",

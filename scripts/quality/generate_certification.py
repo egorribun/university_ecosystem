@@ -47,6 +47,30 @@ def _positive_integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _has_policy_provenance(
+    item: dict[str, Any],
+    requirement: dict[str, Any],
+    *,
+    github_event: str,
+    expected_branch: str,
+    github_repository: str,
+    commit_sha: str,
+) -> bool:
+    """Whether a check run was produced by the workflow run the policy trusts."""
+    app = item.get("app")
+    workflow_run = item.get("workflow_run")
+    return (
+        isinstance(app, dict)
+        and app.get("slug") == "github-actions"
+        and isinstance(workflow_run, dict)
+        and workflow_run.get("path") == requirement["workflow_path"]
+        and workflow_run.get("event") == github_event
+        and workflow_run.get("head_branch") == expected_branch
+        and workflow_run.get("head_sha") == commit_sha
+        and workflow_run.get("repository") == github_repository
+    )
+
+
 def validate_required_checks(
     evidence: dict[str, Any],
     policy: dict[str, Any],
@@ -54,7 +78,15 @@ def validate_required_checks(
     event: str,
     commit_sha: str,
 ) -> dict[str, dict[str, Any]]:
-    """Return trusted release checks or fail closed on ambiguous evidence."""
+    """Return trusted release checks or fail closed on ambiguous evidence.
+
+    A commit can carry same-named check runs from other workflow runs, for
+    example a scheduled CodeQL analysis of the branch head.  When a required name
+    has several runs, only the one with the policy's workflow path, event,
+    branch, repository and head SHA is evidence; it must be unique, and it is
+    then validated like any single run.  Without a unique match the evidence is
+    rejected.
+    """
     if not _COMMIT_SHA.fullmatch(commit_sha):
         raise ValueError(
             "commit SHA must be exactly 40 lowercase hexadecimal characters"
@@ -134,10 +166,28 @@ def validate_required_checks(
         candidates = matching[name]
         if not candidates:
             raise ValueError(f"required check {name!r} is missing")
-        if len(candidates) != 1:
-            raise ValueError(
-                f"required check {name!r} has duplicate ambiguous check runs"
-            )
+        if len(candidates) > 1:
+            candidates = [
+                candidate
+                for candidate in candidates
+                if _has_policy_provenance(
+                    candidate,
+                    requirement,
+                    github_event=github_event,
+                    expected_branch=expected_branch,
+                    github_repository=github_repository,
+                    commit_sha=commit_sha,
+                )
+            ]
+            if not candidates:
+                raise ValueError(
+                    f"required check {name!r} has no check run from the "
+                    "required workflow provenance"
+                )
+            if len(candidates) > 1:
+                raise ValueError(
+                    f"required check {name!r} has duplicate ambiguous check runs"
+                )
         item = candidates[0]
         status = item.get("status")
         if status != "completed":

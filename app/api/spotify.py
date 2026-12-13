@@ -42,6 +42,14 @@ from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.models import SpotifyIntegration, User
+from app.models.spotify import (
+    SPOTIFY_DISPLAY_NAME_MAX_LENGTH,
+    SPOTIFY_NAME_MAX_LENGTH,
+    SPOTIFY_SCOPE_MAX_LENGTH,
+    SPOTIFY_TRACK_ID_MAX_LENGTH,
+    SPOTIFY_URL_MAX_LENGTH,
+    SPOTIFY_USER_ID_MAX_LENGTH,
+)
 from app.schemas.integrations import is_spotify_image_url
 from app.schemas.schemas import SpotifyAuthURL, SpotifyNowPlayingOut
 
@@ -169,6 +177,31 @@ def _coerce_expires(value: int | str | None) -> int:
     return max(seconds, 30)
 
 
+def _cut(value: object, limit: int) -> str | None:
+    """Cut Spotify display text to its column bound; anything else is not text."""
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _exact(value: object, limit: int) -> str | None:
+    """Keep an ID or URL only whole: a cut one would name a different object."""
+    return value if isinstance(value, str) and len(value) <= limit else None
+
+
+def _artist_names(artists: list[str]) -> str | None:
+    """Join whole artist names with commas while they fit the column bound."""
+    kept: list[str] = []
+    length = 0
+    for name in artists:
+        needed = len(name) + (2 if kept else 0)
+        if length + needed > SPOTIFY_NAME_MAX_LENGTH:
+            break
+        kept.append(name)
+        length += needed
+    if not kept and artists:
+        return _cut(artists[0], SPOTIFY_NAME_MAX_LENGTH)
+    return ", ".join(kept) or None
+
+
 def _disconnect_user(
     user: User, *, clear_refresh: bool = False, clear_profile: bool = False
 ) -> None:
@@ -284,6 +317,10 @@ def _parse_token_response(r: httpx.Response, locale: str) -> tuple[dict[str, Any
         raise_http_error(503, "errors.spotify.service_unavailable", locale)
     access_token = data.get("access_token")
     if not isinstance(access_token, str) or not access_token.strip():
+        raise_http_error(503, "errors.spotify.service_unavailable", locale)
+    scope = data.get("scope")
+    if isinstance(scope, str) and len(scope) > SPOTIFY_SCOPE_MAX_LENGTH:
+        # A truncated scope would read as a downgrade and disconnect the user.
         raise_http_error(503, "errors.spotify.service_unavailable", locale)
     return data, access_token
 
@@ -569,8 +606,13 @@ async def spotify_callback(
         if me is not None and me.status_code == 200:
             info = me.json()
             if isinstance(info, dict):
-                spotify_user_id = info.get("id") or None
-                display_name = info.get("display_name") or None
+                spotify_user_id = (
+                    _exact(info.get("id"), SPOTIFY_USER_ID_MAX_LENGTH) or None
+                )
+                display_name = (
+                    _cut(info.get("display_name"), SPOTIFY_DISPLAY_NAME_MAX_LENGTH)
+                    or None
+                )
     except asyncio.CancelledError:
         # Tokens were committed before this optional profile lookup in the
         # previous callback flow; retain that behavior while propagating cancel.
@@ -744,14 +786,21 @@ async def now_playing(
         None,
     )
     raw_ext_urls = item.get("external_urls")
-    url = raw_ext_urls.get("spotify") if isinstance(raw_ext_urls, dict) else None
+    url = _exact(
+        raw_ext_urls.get("spotify") if isinstance(raw_ext_urls, dict) else None,
+        SPOTIFY_URL_MAX_LENGTH,
+    )
     preview = item.get("preview_url")
+    # The row and the response carry the same fitted values.
+    track_id = _exact(item.get("id"), SPOTIFY_TRACK_ID_MAX_LENGTH)
+    track_name = _cut(item.get("name"), SPOTIFY_NAME_MAX_LENGTH)
+    album_name = _cut(album.get("name"), SPOTIFY_NAME_MAX_LENGTH)
     user.spotify.is_playing = bool(j.get("is_playing"))
     user.spotify.last_checked_at = _now_utc()
-    user.spotify.last_track_id = item.get("id")
-    user.spotify.last_track_name = item.get("name")
-    user.spotify.last_artist_name = ", ".join(artists) if artists else None
-    user.spotify.last_album_name = album.get("name")
+    user.spotify.last_track_id = track_id
+    user.spotify.last_track_name = track_name
+    user.spotify.last_artist_name = _artist_names(artists)
+    user.spotify.last_album_name = album_name
     user.spotify.last_track_url = url
     user.spotify.last_album_image_url = img
     await db.commit()
@@ -759,10 +808,10 @@ async def now_playing(
         is_playing=bool(j.get("is_playing")),
         progress_ms=j.get("progress_ms"),
         duration_ms=(item.get("duration_ms") if item else None),
-        track_id=item.get("id"),
-        track_name=item.get("name"),
+        track_id=track_id,
+        track_name=track_name,
         artists=artists,
-        album_name=album.get("name"),
+        album_name=album_name,
         album_image_url=img,
         track_url=url,
         preview_url=preview,

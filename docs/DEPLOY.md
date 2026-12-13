@@ -30,6 +30,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - Разделяйте три подключения: `DATABASE_URL_SOURCE_FILE` передаёт backend/outbox логин `ue_app`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` передаёт notifications логин `ue_worker`, а `MIGRATION_DATABASE_URL_SOURCE_FILE` передаёт логин `ue_migrator` только миграциям. Файлы `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE` и `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` должны содержать пароли соответствующих URL: в строках подключения применяйте URL-encoding пароля, а в файлах паролей ролей сохраняйте исходное значение. Bootstrap также требует отдельные `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` и `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Несекретный `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` задайте напрямую. Кольцо TOTP и ID получает backend и миграция; не-auth workers остаются без них.
   - Так же напрямую задайте несекретные `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID` и `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` (каждый называет запись своего файлового кольца) и настройки почты `SMTP_HOST`, `SMTP_USER` и `MAIL_FROM` (`SMTP_PORT` по умолчанию 587, `SMTP_SECURITY` по умолчанию `starttls`). Backend получает ключ CSRF, все три кольца MFA и SMTP; outbox worker получает только кольцо доставки почты и SMTP, потому что отправляет письма MFA.
+  - Положите ключ подписи RS256 в `./.secrets/jwt_rs256.pem` (монтируется как `/app/.secrets/jwt_rs256.pem`; gateway, ws-hub и file-processor читают парный `./.secrets/jwt_rs256.pub.pem`). Backend работает от UID 10001, поэтому приватный ключ должен быть доступен этому пользователю на чтение (например, владелец `10001`, режим `0400`). В production backend останавливается при старте с ошибкой `Failed to load JWT_PRIVATE_KEY_PATH`, если файл отсутствует или недоступен, а `/health/ready` отвечает 503, пока ключ подписи недоступен.
   - Путь к файлу bootstrap-пароля PostgreSQL передайте через `POSTGRES_PASSWORD_SOURCE_FILE`. Runtime URL используют `pgbouncer:5432`, а migration URL напрямую `postgres:5432`, без transaction pooler. Не передавайте runtime-сервисам учётные данные мигратора или bootstrap.
   - Задайте `PUBLIC_HOSTNAME`: публичное имя хоста без схемы и порта. Его обслуживает Caddy, а проверка хоста в backend (`ALLOWED_HOSTS`) принимает его вместе с внутренними именами `backend`, `caddy`, `localhost` и `127.0.0.1`. Caddy и gateway передают публичный заголовок `Host` без изменений, поэтому любое другое публичное имя получит 400.
   - Затем запускайте `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml up -d`, явно задав `FRONTEND_ORIGIN` и `FRONTEND_ORIGINS`; Go overlay обязателен, потому что Caddy направляет API и WebSocket-трафик через gateway/ws-hub.
@@ -164,7 +165,7 @@ Workflow проверяет эти права до мутаций и прину�
   обеспечивают сервис `migrations` в Compose и включённый migration Job в Helm;
   завершение работы старых процессов обеспечивает оператор.
 - Для баз с `202611200001` примените `202612130001` до запуска обновлённого
-  приложения при остановленных процессах записи: ревизия блокирует 17 таблиц
+  приложения при остановленных процессах записи: ревизия блокирует 18 таблиц
   (`ACCESS EXCLUSIVE`) и через 10 секунд завершается ошибкой, не ожидая дольше.
   Она добавляет CHECK по длине и доменные CHECK, которые объявляют модели
   (ADR-036). Предпроверка называет строки, нарушающие их, и ничего не меняет;
@@ -223,6 +224,16 @@ Workflow проверяет эти права до мутаций и прину�
   `tsvector` и GIN-индекс, а при включённом `SEMANTIC_SEARCH_ENABLED` (по
   умолчанию) и наличии эмбеддинга запроса добавляет косинусную близость pgvector.
   Fallback для SQLite нет: поиск выполняется только на PostgreSQL.
+
+### Поисковые индексы
+
+- `GET /api/v1/search` читает индексы Elasticsearch `news` и `events`. Воркеры
+  создают их с русскими и английскими анализаторами (и полем `title.suggest`) при
+  первой индексации документа, поэтому на новом развёртывании ручной шаг не нужен.
+- Контент, появившийся до первой индексации (например, восстановленная база), и
+  любое последующее изменение маппингов требуют одной перестройки в окно
+  обслуживания при остановленной записи контента:
+  `python -m app.cli search reindex` (нужен `MVP_TENANT_ID`).
 
 ### Метрики фоновых задач
 

@@ -26,6 +26,13 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
+# ``"cookies"`` is left out on purpose: it would also delete the HttpOnly
+# ``trusted_device`` cookie, the only client half of the "trust this device" MFA
+# skip. A trusted device is meant to outlive a sign-out for its full lifetime
+# (``TRUSTED_DEVICE_EXPIRE_DAYS``); the server revokes it when the credentials
+# change, not on logout. The session and CSRF cookies are replaced explicitly.
+_CLEAR_SITE_DATA = '"cache", "storage"'
+
 
 @router.post(
     "/logout",
@@ -50,7 +57,6 @@ async def logout(
     from app.core.csrf import signal_csrf_rotation
 
     signal_csrf_rotation(request, session_id="")
-    response.headers["Clear-Site-Data"] = '"cache", "cookies", "storage"'
 
     raw_token = request.cookies.get("access_token_v2")
     if not raw_token:
@@ -93,10 +99,12 @@ async def logout(
                     "error": "session_revocation_unavailable",
                     "message": "Session revocation temporarily unavailable",
                 },
-                headers={
-                    name: response.headers[name]
-                    for name in ("set-cookie", "clear-site-data")
-                },
+                # Only the credential cookie goes with the error: wiping the
+                # browser's storage and caches is the signal of a completed
+                # sign-out, which the client treats differently from a failed
+                # one. An exception carries one value per header name, so the
+                # access cookie must stay the only cookie this handler deletes.
+                headers={"set-cookie": response.headers["set-cookie"]},
             ) from None
 
         if session:
@@ -109,6 +117,7 @@ async def logout(
                 reason="user_initiated",
             )
 
+    response.headers["Clear-Site-Data"] = _CLEAR_SITE_DATA
     return {"message": "Logged out successfully"}
 
 

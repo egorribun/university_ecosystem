@@ -14,7 +14,7 @@ from pydantic import (
 
 from app.core.localization import translate
 from app.schemas.common import BaseModel, OrmModel
-from app.schemas.validators import SafeRichText, SanitizedInput, SanitizedStr
+from app.schemas.validators import CleanStr, SafeRichText, SanitizedInput
 
 
 class NewsCommentOut(BaseModel):
@@ -28,11 +28,11 @@ class NewsCommentOut(BaseModel):
 
 
 class NewsCommentCreate(BaseModel):
-    content: SafeRichText = Field(..., min_length=1, max_length=1000)
+    content: CleanStr = Field(..., min_length=1, max_length=1000)
 
 
 class NewsCommentUpdate(BaseModel):
-    content: SafeRichText = Field(..., min_length=1, max_length=1000)
+    content: CleanStr = Field(..., min_length=1, max_length=1000)
 
 
 class NewsInteractionsOut(BaseModel):
@@ -81,7 +81,7 @@ class _NewsInput(BaseModel):
 
 
 class NewsCreate(_NewsInput):
-    title: SanitizedStr
+    title: CleanStr
     content: SafeRichText
     title_en: SanitizedInput = None
     content_en: SafeRichText | None = None
@@ -99,7 +99,7 @@ _REQUIRED_UPDATE_FIELDS = ("title", "content")
 
 
 class NewsUpdate(_NewsInput):
-    title: SanitizedStr | None = None
+    title: CleanStr | None = None
     content: SafeRichText | None = None
     title_en: SanitizedInput = None
     content_en: SafeRichText | None = None

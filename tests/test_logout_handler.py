@@ -90,3 +90,33 @@ async def test_logout_invalid_token(async_client):
     # Assert: Should still return 200
     assert response.status_code == 200
     assert response.json() == {"message": "Logged out successfully"}
+
+
+async def test_logout_keeps_the_trusted_device_cookie(async_client, user_factory):
+    from app.auth.security import get_password_hash
+    from tests.helpers.synthetic_credentials import make_test_password
+
+    password = make_test_password()
+    user = await user_factory(hashed_password=await get_password_hash(password))
+    login_response = await async_client.post(
+        "/auth/login",
+        data={"username": user.email, "password": password},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login_response.status_code == 200
+    async_client.cookies.set("trusted_device", "opaque-trusted-device-value")
+
+    response = await async_client.post("/auth/logout")
+
+    assert response.status_code == 200
+    directives = {
+        directive.strip().strip('"')
+        for directive in response.headers["Clear-Site-Data"].split(",")
+    }
+    assert directives == {"cache", "storage"}
+    assert not any(
+        cookie.startswith("trusted_device=")
+        for cookie in response.headers.get_list("set-cookie")
+    )
+    assert "access_token_v2" not in async_client.cookies
+    assert async_client.cookies.get("trusted_device") == "opaque-trusted-device-value"
