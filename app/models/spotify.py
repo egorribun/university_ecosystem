@@ -6,18 +6,59 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db.base import Base
 from app.core.db.encryption import EncryptedString
+from app.models.constraints import max_length_check
+
+# Bounds for text the Spotify Web API returns. The API documents no limits, so each
+# is a multiple of the real format and the writers in app/api/spotify.py fit values
+# to it instead of letting the database reject them.
+# Track IDs are 22-character base-62 strings; user IDs are short account names.
+SPOTIFY_TRACK_ID_MAX_LENGTH = 64
+SPOTIFY_USER_ID_MAX_LENGTH = 128
+# All 24 documented scopes joined by spaces are 490 characters.
+SPOTIFY_SCOPE_MAX_LENGTH = 1024
+SPOTIFY_DISPLAY_NAME_MAX_LENGTH = 256
+# Track, artist list and album names.
+SPOTIFY_NAME_MAX_LENGTH = 512
+# open.spotify.com links are about 55 characters and image URLs about 65; 2048
+# matches every other URL column.
+SPOTIFY_URL_MAX_LENGTH = 2048
 
 
 class SpotifyIntegration(Base):
     __tablename__ = "spotify_integrations"
+    __table_args__ = (
+        max_length_check(
+            "spotify_integrations", "spotify_user_id", SPOTIFY_USER_ID_MAX_LENGTH
+        ),
+        max_length_check("spotify_integrations", "scope", SPOTIFY_SCOPE_MAX_LENGTH),
+        max_length_check(
+            "spotify_integrations", "display_name", SPOTIFY_DISPLAY_NAME_MAX_LENGTH
+        ),
+        max_length_check(
+            "spotify_integrations", "last_track_id", SPOTIFY_TRACK_ID_MAX_LENGTH
+        ),
+        max_length_check(
+            "spotify_integrations", "last_track_name", SPOTIFY_NAME_MAX_LENGTH
+        ),
+        max_length_check(
+            "spotify_integrations", "last_artist_name", SPOTIFY_NAME_MAX_LENGTH
+        ),
+        max_length_check(
+            "spotify_integrations", "last_album_name", SPOTIFY_NAME_MAX_LENGTH
+        ),
+        max_length_check(
+            "spotify_integrations", "last_track_url", SPOTIFY_URL_MAX_LENGTH
+        ),
+        max_length_check(
+            "spotify_integrations", "last_album_image_url", SPOTIFY_URL_MAX_LENGTH
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    # The text columns below store values returned by the Spotify API, which
-    # documents no length limits, so the database does not bound them.
     spotify_user_id: Mapped[str | None] = mapped_column(
         String(), unique=True, index=True
     )

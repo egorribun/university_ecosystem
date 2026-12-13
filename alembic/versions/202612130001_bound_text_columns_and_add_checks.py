@@ -6,22 +6,23 @@ Revises: 202611200001
 The baseline created these columns as unbounded ``character varying`` and
 omitted four CHECK constraints that the models declare. This revision adds them:
 
-* 41 named ``length(<column>) <= <limit>`` constraints. The columns stay
+* 51 named ``length(<column>) <= <limit>`` constraints. The columns stay
   ``character varying`` because the migration linter rejects ``varchar(n)`` DDL
   and ``events.search_vector`` is a generated column over four of them, which
   PostgreSQL does not let ``ALTER COLUMN TYPE`` touch.
 * ``ck_attachment_url_scheme``, ``ck_schedule_weekday_valid``,
   ``ck_schedule_parity_valid`` and ``ck_stored_events_status_valid``.
 
-Each limit is at least what the request schemas accept. Columns that hold text
-no schema bounds (the client's attachment file name and the Spotify API values)
-get no constraint; the models declare them unbounded.
+Each limit is at least what the request schemas accept and what the writers
+produce. The attachment file name is capped at 255 characters (the file-system
+limit of the clients, enforced with a 422 on upload) and the Spotify API values
+at multiples of their real formats (the writers fit values to the bounds).
 
 Preflight: every bounded column must exist as ``character varying``, and no
 existing row may violate a new constraint. A violation raises before any change
 and names each column or constraint with the longest length or the row count
-found, so nothing is truncated or lost. Each constraint is then added ``NOT VALID`` and validated.
-Existing rows are never rewritten.
+found, so nothing is truncated or lost. Each constraint is then added
+``NOT VALID`` and validated. Existing rows are never rewritten.
 
 All target tables are locked ``ACCESS EXCLUSIVE`` for the transaction, in name
 order, so concurrent writers wait or fail on the 10 second lock timeout instead
@@ -45,6 +46,7 @@ _LENGTH_LIMITS: tuple[tuple[str, str, int], ...] = (
     ("active_sessions", "jti", 36),
     ("attachments", "url", 2048),
     ("attachments", "file_type", 255),
+    ("attachments", "filename", 255),
     ("email_change_tokens", "token_hash", 255),
     ("event_attendance", "qr_secret", 255),
     ("event_attendance", "qr_hmac", 255),
@@ -76,6 +78,15 @@ _LENGTH_LIMITS: tuple[tuple[str, str, int], ...] = (
     ("schedule", "teacher", 512),
     ("schedule", "room", 128),
     ("schedule", "lesson_type", 50),
+    ("spotify_integrations", "spotify_user_id", 128),
+    ("spotify_integrations", "scope", 1024),
+    ("spotify_integrations", "display_name", 256),
+    ("spotify_integrations", "last_track_id", 64),
+    ("spotify_integrations", "last_track_name", 512),
+    ("spotify_integrations", "last_artist_name", 512),
+    ("spotify_integrations", "last_album_name", 512),
+    ("spotify_integrations", "last_track_url", 2048),
+    ("spotify_integrations", "last_album_image_url", 2048),
     ("stored_events", "last_error", 4096),
     ("stories", "title", 512),
     ("stories", "title_en", 512),

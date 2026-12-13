@@ -379,6 +379,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много вложений в сообщении",
         "en": "Too many attachments in the message",
     },
+    "errors.files.filename_too_long": {
+        "ru": "Имя файла вложения длиннее 255 символов",
+        "en": "Attachment file name is longer than 255 characters",
+    },
     "errors.chat.empty_message": {
         "ru": "Сообщение должно содержать текст или вложения",
         "en": "Message must contain text or attachments",
