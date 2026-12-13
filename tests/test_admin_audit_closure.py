@@ -1,6 +1,8 @@
 """Focused closure tests for admin audit validation and timestamp handling."""
 
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -290,7 +292,23 @@ async def test_time_travel_prefers_target_timestamp_and_reports_invalid_chain():
     )
 
 
-def test_audit_filter_values_are_published_as_openapi_enums():
+_FILTER_OPTIONS = (
+    Path(__file__).resolve().parents[1]
+    / "frontend/src/features/admin/auditFilterOptions.json"
+)
+
+
+def test_admin_ui_filter_options_match_the_backend_allowlists():
+    from app.api.admin import audit
+
+    options = json.loads(_FILTER_OPTIONS.read_text(encoding="utf-8"))
+
+    assert options["resource_types"] == sorted(audit._ALLOWED_RESOURCE_TYPES)
+    assert options["actions"] == sorted(audit._ALLOWED_ACTIONS)
+
+
+def test_audit_filters_stay_plain_strings_in_openapi():
+    """An enum on a request parameter is a breaking change for existing clients."""
     from fastapi import FastAPI
 
     from app.api.admin import audit
@@ -303,5 +321,5 @@ def test_audit_filter_values_are_published_as_openapi_enums():
         for parameter in app.openapi()["paths"]["/audit"]["get"]["parameters"]
     }
 
-    assert parameters["resource_type"]["enum"] == sorted(audit._ALLOWED_RESOURCE_TYPES)
-    assert parameters["action"]["enum"] == sorted(audit._ALLOWED_ACTIONS)
+    for name in ("resource_type", "action"):
+        assert "enum" not in parameters[name]
