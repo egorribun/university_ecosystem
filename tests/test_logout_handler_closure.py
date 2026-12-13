@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
+from redis.exceptions import ConnectionError as RedisConnectionError
 from starlette.responses import Response
 
 from app.auth.handlers.logout import logout
@@ -120,6 +122,7 @@ async def test_logout_redis_failure_rolls_back_database_revocation():
     db.execute.return_value = result
     redis = MagicMock()
     redis.revoke_session = AsyncMock(side_effect=ConnectionError("offline"))
+    audit = MagicMock()
 
     with (
         patch("app.auth.handlers.logout.decode_token", return_value={"jti": "jti"}),
@@ -127,16 +130,19 @@ async def test_logout_redis_failure_rolls_back_database_revocation():
             "app.services.auth.redis_session.RedisSessionService", return_value=redis
         ),
     ):
-        with pytest.raises(ConnectionError, match="offline"):
+        with pytest.raises(HTTPException) as exc_info:
             await call_injected(
                 logout,
                 response=Response(),
                 request=request,
-                provides={"AsyncDatabaseSession": db, "AuditService": MagicMock()},
+                provides={"AsyncDatabaseSession": db, "AuditService": audit},
             )
 
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.__suppress_context__ is True
     db.commit.assert_not_awaited()
     db.rollback.assert_awaited_once()
+    audit.log.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -157,7 +163,7 @@ async def test_logout_redis_failure_without_database_session_skips_rollback():
             "app.services.auth.redis_session.RedisSessionService", return_value=redis
         ),
     ):
-        with pytest.raises(ConnectionError, match="offline"):
+        with pytest.raises(HTTPException) as exc_info:
             await call_injected(
                 logout,
                 response=Response(),
@@ -165,8 +171,65 @@ async def test_logout_redis_failure_without_database_session_skips_rollback():
                 provides={"AsyncDatabaseSession": db, "AuditService": MagicMock()},
             )
 
+    assert exc_info.value.status_code == 503
     db.commit.assert_not_awaited()
     db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        RedisConnectionError("revocation store down"),
+        RuntimeError("revocation Redis client is unavailable"),
+        OSError("network down"),
+    ],
+    ids=["redis-error", "runtime-error", "os-error"],
+)
+async def test_logout_revocation_outage_reports_503_and_still_clears_cookies(
+    error: Exception,
+):
+    request = MagicMock()
+    request.cookies = {"access_token_v2": "token"}
+    request.headers = {}
+    request.state = MagicMock()
+    db = AsyncMock()
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    db.execute.return_value = result
+    redis = MagicMock()
+    redis.revoke_session = AsyncMock(side_effect=error)
+
+    with (
+        patch("app.auth.handlers.logout.decode_token", return_value={"jti": "jti"}),
+        patch(
+            "app.services.auth.redis_session.RedisSessionService", return_value=redis
+        ),
+        patch("app.auth.handlers.logout.logger") as logger,
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await call_injected(
+                logout,
+                response=Response(),
+                request=request,
+                provides={"AsyncDatabaseSession": db, "AuditService": MagicMock()},
+            )
+
+    exc = exc_info.value
+    assert exc.status_code == 503
+    assert exc.detail == {
+        "error": "session_revocation_unavailable",
+        "message": "Session revocation temporarily unavailable",
+    }
+    assert exc.headers is not None
+    assert exc.headers["clear-site-data"] == '"cache", "cookies", "storage"'
+    assert exc.headers["set-cookie"].startswith('access_token_v2="";')
+    assert "Max-Age=0" in exc.headers["set-cookie"]
+    assert request.state.rotate_csrf is True
+    logger.warning.assert_called_once_with(
+        "Logout session revocation unavailable",
+        error_type=type(error).__name__,
+    )
 
 
 @pytest.mark.asyncio

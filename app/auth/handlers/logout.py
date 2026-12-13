@@ -9,17 +9,20 @@ import secrets
 from datetime import UTC, datetime
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from redis.exceptions import RedisError
 from sqlalchemy import select
 from starlette import status
 
 from app.auth.security import decode_token
+from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.models import ActiveSession
 from app.services.audit_service import AuditService
 from app.services.auth.login_service import LoginService
+
+logger = get_logger(__name__)
 
 router = APIRouter()
 
@@ -42,6 +45,13 @@ async def logout(
     authentication-related cookies. Also sets Clear-Site-Data header
     to ensure browser removes cached data.
     """
+    # The browser drops its credentials even when server revocation fails.
+    LoginService.clear_access_token_cookie(response)
+    from app.core.csrf import signal_csrf_rotation
+
+    signal_csrf_rotation(request, session_id="")
+    response.headers["Clear-Site-Data"] = '"cache", "cookies", "storage"'
+
     raw_token = request.cookies.get("access_token_v2")
     if not raw_token:
         auth_header = request.headers.get("Authorization")
@@ -68,10 +78,26 @@ async def logout(
         redis_service = RedisSessionService()
         try:
             await redis_service.revoke_session(jti, expires_at=session_expires_at)
-        except (RedisError, RuntimeError, OSError):
+        except (RedisError, RuntimeError, OSError) as exc:
             if session:
                 await db.rollback()
-            raise
+            # Fail closed: the session stays active until its tombstone is
+            # written, so report the outage instead of claiming a sign-out.
+            logger.warning(
+                "Logout session revocation unavailable",
+                error_type=type(exc).__name__,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "error": "session_revocation_unavailable",
+                    "message": "Session revocation temporarily unavailable",
+                },
+                headers={
+                    name: response.headers[name]
+                    for name in ("set-cookie", "clear-site-data")
+                },
+            ) from None
 
         if session:
             await db.commit()
@@ -83,11 +109,6 @@ async def logout(
                 reason="user_initiated",
             )
 
-    LoginService.clear_access_token_cookie(response)
-    from app.core.csrf import signal_csrf_rotation
-
-    signal_csrf_rotation(request, session_id="")
-    response.headers["Clear-Site-Data"] = '"cache", "cookies", "storage"'
     return {"message": "Logged out successfully"}
 
 
