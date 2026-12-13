@@ -142,6 +142,7 @@ rand()   { openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | cut -c1-"${1:-48}"; } 
 b64url() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }                # 32 random bytes, unpadded
 fernet() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n'; }                 # Fernet key
 put()    { printf '%s' "$2" > "$S/$1"; }
+dburl()  { printf 'postgresql+asyncpg://%s@%s/university' "$1" "$2"; }  # $1 = login, $2 = host:port
 
 # Values that appear twice: once in `.env` (Compose interpolation and the Go
 # services) and once in a secret file (the Python services). Generate each once.
@@ -167,9 +168,9 @@ put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
 put ue_app_db_password "$UE_APP_DB_PASSWORD"
 put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
 put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
-put database_url "postgresql+asyncpg://ue_app:$UE_APP_DB_PASSWORD@pgbouncer:5432/university"
-put notifications_database_url "postgresql+asyncpg://ue_worker:$UE_WORKER_DB_PASSWORD@pgbouncer:5432/university"
-put migration_database_url "postgresql+asyncpg://ue_migrator:$UE_MIGRATOR_DB_PASSWORD@postgres:5432/university"
+put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
+put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
+put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
 put cache_redis_url "redis://:$REDIS_PASSWORD@valkey:6379/0"
 put rate_limit_storage_uri "redis://:$REDIS_PASSWORD@valkey:6379/1"
 put revocation_redis_url "redis://:$REVOCATION_REDIS_PASSWORD@revocation-valkey:6379/0"
@@ -227,9 +228,9 @@ MINIO_ROOT_USER=$MINIO_ROOT_USER
 MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD
 IMGPROXY_KEY=$(openssl rand -hex 32)
 IMGPROXY_SALT=$(openssl rand -hex 32)
-DATABASE_URL=postgresql+asyncpg://ue_app:$UE_APP_DB_PASSWORD@pgbouncer:5432/university
-NOTIFICATIONS_DATABASE_URL=postgresql+asyncpg://ue_worker:$UE_WORKER_DB_PASSWORD@pgbouncer:5432/university
-MIGRATION_DATABASE_URL=postgresql+asyncpg://ue_migrator:$UE_MIGRATOR_DB_PASSWORD@postgres:5432/university
+DATABASE_URL=$(cat "$S/database_url")
+NOTIFICATIONS_DATABASE_URL=$(cat "$S/notifications_database_url")
+MIGRATION_DATABASE_URL=$(cat "$S/migration_database_url")
 MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID=totp1
 MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID=otp1
 MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID=kek1
