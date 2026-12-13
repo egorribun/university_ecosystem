@@ -223,6 +223,17 @@ def test_workflow_runs_the_live_apis_and_uploads_bounded_evidence() -> None:
     assert _step("Upload synthetic visual screenshots")["with"]["path"].endswith(
         "/**/*.png"
     )
+    screenshots = _step("Upload synthetic visual screenshots")
+    request_failures = _step("Upload sanitised visual request-failure paths")
+    assert request_failures["uses"] == screenshots["uses"]
+    assert request_failures["if"] == screenshots["if"]
+    assert request_failures["with"] == {
+        "name": "full-stand-visual-request-failures-${{ github.sha }}"
+        "-${{ github.run_id }}-${{ github.run_attempt }}",
+        "path": "${{ env.VISUAL_OUT_DIR }}/**/*.request-failures.json",
+        "if-no-files-found": "ignore",
+        "retention-days": 14,
+    }
     assert "always()" in _step("Stop only the owned stand containers")["if"]
 
 

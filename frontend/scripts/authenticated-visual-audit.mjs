@@ -1848,6 +1848,100 @@ export function emitAuthenticatedVisualRuntimeDiagnostics(
   }
 }
 
+const VISUAL_REQUEST_PATH_LIMIT = 256
+const VISUAL_REQUEST_SEGMENT_CHARACTERS = /^[A-Za-z0-9._~-]{1,64}$/u
+const VISUAL_REQUEST_NUMERIC_SEGMENT = /^[0-9]{1,64}$/u
+const VISUAL_REQUEST_UUID_SEGMENT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
+const VISUAL_REQUEST_EXTERNAL_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?$/u
+
+function templateVisualRequestPathSegment(segment) {
+  if (segment === "") return ""
+  if (!VISUAL_REQUEST_SEGMENT_CHARACTERS.test(segment)) return ":segment"
+  if (VISUAL_REQUEST_NUMERIC_SEGMENT.test(segment) || VISUAL_REQUEST_UUID_SEGMENT.test(segment)) {
+    return ":id"
+  }
+  if (segment.length >= 16 && !segment.includes(".") && /[0-9]/u.test(segment)) return ":id"
+  return segment
+}
+
+// Same-origin requests keep only a templated path; external requests keep only
+// their origin. Segments outside the unreserved set (percent escapes, control
+// characters) become placeholders, so no query, fragment or opaque value survives.
+export function sanitizeAuthenticatedVisualRequestPath(url, expectedOrigin) {
+  let parsedUrl
+  try {
+    parsedUrl = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsedUrl.origin !== expectedOrigin) {
+    return VISUAL_REQUEST_EXTERNAL_ORIGIN.test(parsedUrl.origin) ? parsedUrl.origin : null
+  }
+  const templated = parsedUrl.pathname.split("/").map(templateVisualRequestPathSegment).join("/")
+  return templated.slice(0, VISUAL_REQUEST_PATH_LIMIT)
+}
+
+// A separate, minimal artifact: closed keys plus one sanitised path per failed
+// request. It never carries console text, headers, bodies, queries or tokens.
+export function createAuthenticatedVisualRequestFailureRecord(
+  routePath,
+  captureConfig,
+  requestFailures,
+  expectedOrigin = new URL(ORIGIN).origin
+) {
+  if (!captureConfig || !Array.isArray(requestFailures) || requestFailures.length === 0) {
+    return null
+  }
+  const { locale, theme, width } = captureConfig
+  return {
+    schema: 1,
+    route: DEFAULT_ROUTE_SET.has(routePath) ? routePath : "other",
+    locale: locale === "en" || locale === "ru" ? locale : "other",
+    theme: theme === "light" || theme === "dark" ? theme : "other",
+    width: [360, 375, 390, 414, 768, 1024, 1280, 1440, 1920].includes(width) ? width : 0,
+    failureCount: Math.min(requestFailures.length, DIAGNOSTIC_COUNT_LIMIT),
+    capped: requestFailures.length > DIAGNOSTIC_COUNT_LIMIT,
+    failures: requestFailures.slice(0, DIAGNOSTIC_COUNT_LIMIT).map((request) => {
+      const classified = classifyVisualRequestFailure(request, expectedOrigin)
+      return {
+        method: classified.method,
+        reason: classified.reason,
+        origin: classified.origin,
+        endpoint: classified.endpoint,
+        path: sanitizeAuthenticatedVisualRequestPath(request?.url, expectedOrigin),
+      }
+    }),
+  }
+}
+
+// Written only in capture-matrix mode, beside (never inside) the private sidecar.
+export async function writeAuthenticatedVisualRequestFailures(
+  outDir,
+  basename,
+  routePath,
+  captureConfig,
+  requestFailures,
+  options = {}
+) {
+  try {
+    const { expectedOrigin = new URL(ORIGIN).origin, write = writeFile } = options
+    const record = createAuthenticatedVisualRequestFailureRecord(
+      routePath,
+      captureConfig,
+      requestFailures,
+      expectedOrigin
+    )
+    if (!record) return null
+    const filePath = path.join(outDir, `${basename}.request-failures.json`)
+    await write(filePath, JSON.stringify(record, null, 2))
+    return filePath
+  } catch {
+    // Diagnostics never change acceptance, expose an exception, or retry a failed sink.
+    return null
+  }
+}
+
 async function auditRoute(
   page,
   routePath,
@@ -2255,6 +2349,13 @@ async function auditRoute(
   )
 
   const basename = buildAuthenticatedCaptureBasename(routePath, captureConfig)
+  await writeAuthenticatedVisualRequestFailures(
+    outDir,
+    basename,
+    routePath,
+    captureConfig,
+    networkFailures
+  )
   const sidecarPath = path.join(outDir, `${basename}.json`)
   await writeFile(
     sidecarPath,
