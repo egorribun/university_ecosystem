@@ -7,6 +7,7 @@ import { PageLayout } from "@/components/layout/PageLayout"
 import { PageHeader } from "@/components/ui/PageHeader"
 import { Tabs, Tab, Snackbar } from "@/components/settings"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
+import { useStepUpAction } from "@/hooks/useStepUpAction"
 import {
   DEFAULT_SETTINGS_TAB,
   SETTINGS_TAB,
@@ -22,7 +23,6 @@ import { SettingsSecurity } from "./settings/SettingsSecurity"
 import { SettingsNotifications } from "./settings/SettingsNotifications"
 import { SettingsSessions } from "./settings/SettingsSessions"
 import { SettingsIntegrations } from "./settings/SettingsIntegrations"
-import { useStepUpAction } from "./settings/hooks/useStepUpAction"
 
 export default function Settings() {
   const { t } = useTranslation(["settings", "common"])

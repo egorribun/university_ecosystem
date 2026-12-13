@@ -17,6 +17,8 @@ from redis.exceptions import RedisError
 from starlette.requests import Request
 from starlette.responses import Response
 
+from tests.helpers.schedule_lessons import lesson_starting_in
+
 
 def _make_request(
     path: str = "/api/v1/test",
@@ -652,15 +654,12 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
 ) -> None:
     from app.api import notifications as notif_api
 
-    now = dt.datetime.now(dt.UTC)
     lessons = [
-        SimpleNamespace(
-            id=uuid.uuid4(),
+        lesson_starting_in(
+            5 + i,
             subject=f"Lesson {i}",
             room="101",
             teacher="Prof",
-            start_time=now + dt.timedelta(minutes=5 + i),
-            end_time=now + dt.timedelta(minutes=50 + i),
             lesson_type="lecture",
         )
         for i in range(4)
@@ -1610,8 +1609,8 @@ async def test_api_diff_coverage_edge_paths(
     from app.services.storage import S3Storage
 
     # 1. Schema None / valid branch coverage (news, notifications, stories)
-    nu = NewsUpdate(title=None, content=None, image_url=None)
-    assert nu.title is None and nu.content is None and nu.image_url is None
+    nu = NewsUpdate(title_en=None, content_en=None, image_url=None)
+    assert nu.title_en is None and nu.content_en is None and nu.image_url is None
     nb = NotifyBody(title="Ok", ttl=60, urgency="high", actions=[])
     assert nb.ttl == 60 and nb.urgency == "high" and nb.actions == []
     with pytest.raises(ValidationError):

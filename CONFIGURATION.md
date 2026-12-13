@@ -265,8 +265,12 @@ and are not part of this inventory.
 | `EMBEDDING_DIMENSIONS` | Embedding dimensions. Defined in `app/core/config/app_gen.py`. | `1536` |
 | `EMBEDDING_MODEL` | Embedding model. Defined in `app/core/config/app_gen.py`. | `text-embedding-3-small` |
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |
+| `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects that no event references and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
+| `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` | Minimum age (hours) before an unreferenced event image upload is deleted. Defined in `app/core/config/app_gen.py`. | `24` |
 | `FAILED_LOGIN_RETENTION_DAYS` | Failed login retention (days). Defined in `app/core/config/app_gen.py`. | `30` |
 | `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` | Health storage probe min interval (seconds). Defined in `app/core/config/app_gen.py`. | `3600` |
+| `MAX_JSON_BODY_BYTES` | Largest request body (bytes) accepted for every content type except `multipart/form-data`, including the unauthenticated login, register and password-reset routes; larger bodies get 413 before the API parses them. Defined in `app/core/config/app_gen.py`. | `1048576` |
+| `MAX_UPLOAD_BODY_BYTES` | Largest `multipart/form-data` request body (bytes). Keep it equal to the ingress `proxy-body-size` (`50m`); each upload route applies its own smaller file limit. Defined in `app/core/config/app_gen.py`. | `52428800` |
 | `METRICS_ALLOWLIST` | Metrics allowlist. Defined in `app/core/config/app_gen.py`. | Empty |
 | `METRICS_BASIC_AUTH_PASSWORD` | Metrics basic auth password. Defined in `app/core/config/app_gen.py`. | Empty |
 | `METRICS_BASIC_AUTH_USERNAME` | Metrics basic auth username. Defined in `app/core/config/app_gen.py`. | Empty |

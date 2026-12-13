@@ -10724,6 +10724,9 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "Invalid pagination cursor"
+          },
           "422": {
             "content": {
               "application/json": {

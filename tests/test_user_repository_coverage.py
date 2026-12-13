@@ -535,6 +535,41 @@ async def test_list_users_keeps_profiles_without_a_status(user_repo, db_session)
 
 
 @pytest.mark.asyncio
+async def test_list_users_applies_offset_after_the_keyset_cursor(user_repo, db_session):
+    from app.models.users import UserPreferences, UserProfile
+    from app.schemas import schemas
+
+    users = [
+        models.User(
+            email=f"offset-{index}@example.com",
+            hashed_password="hashed_password",
+            is_active=True,
+            role=UserRole.STUDENT,
+            profile=UserProfile(full_name=f"Offset {index}"),
+            preferences=UserPreferences(),
+        )
+        for index in range(5)
+    ]
+    db_session.add_all(users)
+    await db_session.commit()
+
+    everyone = await user_repo.list_users(schemas.UserSearchFilter(limit=200))
+    ordered = [user.id for user in everyone]
+    assert ordered == sorted(ordered)
+
+    skipped = await user_repo.list_users(schemas.UserSearchFilter(limit=2, offset=2))
+    assert [user.id for user in skipped] == ordered[2:4]
+
+    after_first = await user_repo.list_users(
+        schemas.UserSearchFilter(limit=2, offset=1, after_id=ordered[0])
+    )
+    assert [user.id for user in after_first] == ordered[2:4]
+
+    beyond = await user_repo.list_users(schemas.UserSearchFilter(offset=len(ordered)))
+    assert beyond == []
+
+
+@pytest.mark.asyncio
 async def test_list_users_restricts_group_membership(
     user_repo, db_session, user_factory
 ):

@@ -5,7 +5,7 @@ from typing import Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 
 from .base import _DEVELOPMENT_ENVIRONMENTS, BaseAppSettings, _coerce_str_list
 
@@ -45,7 +45,18 @@ class AppGeneralSettings(BaseAppSettings):
     password_reset_cleanup_retention_minutes: int = 45
     email_change_cleanup_retention_minutes: int = 45
     password_reset_max_active_tokens: int = 1
+    # Request body ceilings enforced by ContentSizeLimitMiddleware. Keep the
+    # upload ceiling equal to the ingress ``proxy-body-size``. The JSON ceiling
+    # covers every body that is not multipart/form-data, including the
+    # unauthenticated login, register and password-reset routes.
+    max_upload_body_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
+    max_json_body_bytes: int = Field(default=1024 * 1024, gt=0)
     stories_cleanup_enabled: bool = True
+    # Event images are stored under tmp/event_images/ and stay there once an event
+    # references them, so the daily cleanup deletes only unreferenced objects
+    # older than this window.
+    event_image_cleanup_enabled: bool = True
+    event_image_orphan_retention_hours: int = Field(default=24, gt=0)
     privacy_cleanup_interval_seconds: int = 86_400
     session_retention_days: int = 90
     mfa_retention_days: int = 30

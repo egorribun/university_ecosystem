@@ -237,6 +237,12 @@ the credentialed backend image route `/api/v1/img/<key>`. Reconcile historical
 `/storage/uploads/...` or off-origin references with a tested migration;
 never add an implicit URL-to-key fallback or make the bucket public.
 
+`tmp/event_images` is not a temporary prefix: an event keeps pointing at its image
+there, so never add a bucket lifecycle rule to it, because that deletes the images
+of live events. The backend's daily event image cleanup deletes only abandoned
+uploads, meaning objects older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` that no
+event references (`EVENT_IMAGE_CLEANUP_ENABLED`, see `CONFIGURATION.md`).
+
 ## 6. Clean up and retention
 
 Remove the legacy server, the migration network and the scratch copy:

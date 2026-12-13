@@ -121,6 +121,22 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Размер запроса слишком велик (макс. {limit} МБ)",
         "en": "Payload Too Large (max {limit} MB)",
     },
+    "errors.users.role_not_assignable": {
+        "ru": "Эту роль нельзя назначить пользователю",
+        "en": "This role cannot be assigned to a user",
+    },
+    "errors.common.service_unavailable": {
+        "ru": "Сервис временно недоступен. Повторите попытку позже",
+        "en": "The service is temporarily unavailable. Please try again later",
+    },
+    "errors.common.invalid_characters": {
+        "ru": "Запрос содержит недопустимые символы",
+        "en": "The request contains invalid characters",
+    },
+    "errors.config.payload_too_large_kb": {
+        "ru": "Размер запроса слишком велик (макс. {limit} КБ)",
+        "en": "Payload Too Large (max {limit} KB)",
+    },
     "errors.config.invalid_content_length": {
         "ru": "Некорректный заголовок Content-Length",
         "en": "Invalid Content-Length header",
@@ -579,6 +595,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Новость не найдена",
         "en": "News item not found",
     },
+    "errors.pagination.invalid_cursor": {
+        "ru": "Некорректный курсор пагинации",
+        "en": "Invalid pagination cursor",
+    },
     "errors.notifications.bad_cursor": {
         "ru": "Некорректный курсор",
         "en": "Invalid cursor",
@@ -910,9 +930,17 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Время начала и окончания должно быть либо с часовым поясом, либо без него",
         "en": "Start and end times must either both include a timezone or both omit it",
     },
+    "validation.events.required_field": {
+        "ru": "Название и статус мероприятия не могут быть пустыми",
+        "en": "An event's title and status cannot be empty",
+    },
     "validation.events.times_required": {
         "ru": "Укажите время начала и окончания мероприятия одновременно",
         "en": "Provide both start and end times for the event",
+    },
+    "validation.news.required_field": {
+        "ru": "Заголовок и текст новости не могут быть пустыми",
+        "en": "A news item's title and content cannot be empty",
     },
     "validation.stories.expires_after_publish": {
         "ru": "Дата окончания публикации должна быть позже даты публикации",

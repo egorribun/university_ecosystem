@@ -6070,6 +6070,10 @@ export type NewsListApiV1NewsGetData = {
 
 export type NewsListApiV1NewsGetErrors = {
   /**
+   * Invalid pagination cursor
+   */
+  400: unknown
+  /**
    * Validation Error
    */
   422: HttpValidationError

@@ -34,6 +34,7 @@ from app.core.storage_urls import (
 _S3_WRITE_TIMEOUT: float = 30.0  # seconds — upload/put
 _S3_READ_TIMEOUT: float = 15.0  # seconds — get/head/delete
 _QUARANTINE_PAGE_SIZE_MAX = 1000
+_S3_LIST_PAGE_MAX = 1000
 _QUARANTINE_DIRECTORY_ENTRIES_MAX = 10_000
 _QUARANTINE_SCAN_STEPS_MAX = 10_000
 
@@ -60,6 +61,14 @@ class QuarantineStoragePage:
     next_cursor: str | None
 
 
+@dataclass(frozen=True)
+class StoredObject:
+    """One stored object found under a listing prefix."""
+
+    key: str
+    last_modified: datetime
+
+
 class UnsafeQuarantineInventoryKey(RuntimeError):
     """An object under the quarantine prefix cannot be safely managed."""
 
@@ -67,6 +76,18 @@ class UnsafeQuarantineInventoryKey(RuntimeError):
 def _has_control_chars(value: str) -> bool:
     """C0 controls and DEL can split or disguise object keys and URLs."""
     return any(ord(char) < 32 or ord(char) == 127 for char in value)
+
+
+def _validate_listing_prefix(prefix: str) -> str:
+    """Accept only a slash-terminated key prefix made of plain path segments."""
+    parts = prefix[:-1].split("/")
+    if (
+        not prefix.endswith("/")
+        or _has_control_chars(prefix)
+        or any(part in {"", ".", ".."} or "\\" in part for part in parts)
+    ):
+        raise ValueError("Listing prefix must be plain path segments ending in '/'")
+    return prefix
 
 
 @runtime_checkable
@@ -103,6 +124,9 @@ class QuarantineStorageBackend(StorageBackend, Protocol):
         self, cursor: str | None, *, limit: int
     ) -> QuarantineStoragePage:
         """List at most ``limit`` regular objects under ``quarantine/``."""
+
+    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+        """List up to ``limit`` objects directly under ``prefix``."""
 
     async def delete_quarantine_key(self, key: str) -> bool:
         """Delete one exact-prefix object and confirm it is absent."""
@@ -337,6 +361,33 @@ class StaticFSStorage(StorageBackend):
 
         next_cursor = self._encode_quarantine_cursor(stack) if stack else None
         return QuarantineStoragePage(tuple(objects), next_cursor)
+
+    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+        """List regular files directly under ``prefix``, without following links."""
+        directory = self._resolve_validated_path(
+            self._normalize_relative_path(_validate_listing_prefix(prefix))
+        )
+
+        def scan() -> list[StoredObject]:
+            if not directory.is_dir():
+                return []
+            found: list[StoredObject] = []
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if len(found) >= limit:
+                        break
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    modified = entry.stat(follow_symlinks=False).st_mtime
+                    found.append(
+                        StoredObject(
+                            f"{prefix}{entry.name}",
+                            datetime.fromtimestamp(modified, UTC),
+                        )
+                    )
+            return found
+
+        return await asyncio.to_thread(scan)
 
     async def delete_quarantine_key(self, key: str) -> bool:
         """Delete one file below the quarantine root without following links."""
@@ -872,6 +923,38 @@ class S3Storage(StorageBackend):
         if truncated and (not isinstance(next_cursor, str) or not next_cursor):
             raise RuntimeError("S3 omitted its quarantine continuation token")
         return QuarantineStoragePage(tuple(objects), next_cursor)
+
+    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+        """List up to ``limit`` objects directly under ``prefix``, page by page."""
+        _validate_listing_prefix(prefix)
+        found: list[StoredObject] = []
+        token: str | None = None
+        while len(found) < limit:
+            args: dict[str, Any] = {
+                "Bucket": self.bucket,
+                "Prefix": prefix,
+                "MaxKeys": min(limit, _S3_LIST_PAGE_MAX),
+            }
+            if token is not None:
+                args["ContinuationToken"] = token
+            async with asyncio.timeout(_S3_READ_TIMEOUT):
+                async with self._build_aioboto3_client() as s3:
+                    response = await s3.list_objects_v2(**args)
+            for item in response.get("Contents", []):
+                key = item["Key"]
+                # Direct children only: nested keys and the prefix marker are skipped.
+                if "/" in key[len(prefix) :] or key == prefix:
+                    continue
+                modified = item["LastModified"]
+                if modified.tzinfo is None:
+                    modified = modified.replace(tzinfo=UTC)
+                found.append(StoredObject(key, modified))
+                if len(found) >= limit:
+                    break
+            token = response.get("NextContinuationToken")
+            if not response.get("IsTruncated") or not token:
+                break
+        return found
 
     async def delete_quarantine_key(self, key: str) -> bool:
         """Delete one exact quarantine object and verify the key is absent."""
