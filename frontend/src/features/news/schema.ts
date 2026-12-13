@@ -5,24 +5,36 @@ import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
 
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"]
 
+/** Mirrors the backend `_NewsInput` bounds in `app/schemas/news.py`. */
+export const NEWS_TITLE_MAX_LENGTH = 512
+export const NEWS_CONTENT_MAX_LENGTH = 50_000
+
 export const newsFormSchema = v.object({
   title: v.pipe(
     v.string(),
     v.trim(),
     v.minLength(1, "news:form.validation.titleRequired"),
-    v.maxLength(100, "news:form.validation.titleMaxLength")
+    v.maxLength(NEWS_TITLE_MAX_LENGTH, "news:form.validation.titleMaxLength")
   ),
   content: v.pipe(
     v.string(),
     v.trim(),
     v.minLength(1, "news:form.validation.contentRequired"),
-    v.maxLength(3000, "news:form.validation.contentMaxLength")
+    v.maxLength(NEWS_CONTENT_MAX_LENGTH, "news:form.validation.contentMaxLength")
   ),
   title_en: v.optional(
-    v.pipe(v.string(), v.trim(), v.maxLength(100, "news:form.validation.titleEnMaxLength"))
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.maxLength(NEWS_TITLE_MAX_LENGTH, "news:form.validation.titleEnMaxLength")
+    )
   ),
   content_en: v.optional(
-    v.pipe(v.string(), v.trim(), v.maxLength(3000, "news:form.validation.contentEnMaxLength"))
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.maxLength(NEWS_CONTENT_MAX_LENGTH, "news:form.validation.contentEnMaxLength")
+    )
   ),
   image: v.nullable(
     v.optional(
