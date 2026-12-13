@@ -398,6 +398,8 @@ describe("EventDetailEditDialog", () => {
         queryKey: ["events", "detail", baseEvent.id],
       })
       expect(invalidateQueries).toHaveBeenNthCalledWith(2, { queryKey: ["events", "list"] })
+      // The dashboard's events widget lists events under its own key.
+      expect(invalidateQueries).toHaveBeenNthCalledWith(3, { queryKey: ["dashboard", "events"] })
     } finally {
       invalidateQueries.mockRestore()
     }

@@ -128,5 +128,9 @@ export const useDashboardEvents = () => {
   return useQuery(queryOptions)
 }
 
+/** Marks the dashboard's events widget stale after an event is created, changed or deleted. */
+export const invalidateDashboardEvents = (queryClient: QueryClient) =>
+  queryClient.invalidateQueries({ queryKey: dashboardEventsQueryKey })
+
 export const prefetchDashboardEvents = (queryClient: QueryClient) =>
   queryClient.prefetchQuery(createDashboardEventsQueryOptions(queryClient))
