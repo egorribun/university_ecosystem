@@ -32,6 +32,8 @@
 #   IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE=/etc/university/secrets/idempotency_hmac_secret
 #   TRUSTED_PROXIES=<comma-separated Caddy and gateway CIDRs, for example the
 #     service_net subnet>
+#   PUBLIC_HOSTNAME=<public host name that Caddy serves, without scheme or port;
+#     the API host check accepts it alongside the internal service names>
 # Every path above is required. Only VAPID private, Spotify client, and Spotify
 # OAuth-state sources may be empty regular files, and only while their respective
 # integrations are disabled. Spotify requires a client ID, client secret, and
@@ -200,6 +202,11 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES to the Caddy and gateway CIDRs for production}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
+      # Caddy and the gateway forward the public Host header, so the host check
+      # must name the public host Caddy serves. The internal names cover the
+      # healthcheck, JWKS reads from the Go services, frontend SSR, and Caddy's
+      # own /.well-known proxying.
+      ALLOWED_HOSTS: ${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public host name for production},backend,caddy,localhost,127.0.0.1
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
