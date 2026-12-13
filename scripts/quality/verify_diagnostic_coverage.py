@@ -73,9 +73,7 @@ def verify(report: Path) -> None:
         total_lines += len(lines)
         total_branches += len(branches)
     verify_summary(document.get("totals"), total_lines, total_branches)
-    print(
-        f"AUD346 strict coverage: {total_lines} statements, {total_branches} branches, 100%"
-    )
+    print(f"Strict coverage: {total_lines} statements, {total_branches} branches, 100%")
 
 
 def verify_summary(summary: object, lines: int, branches: int) -> None:
