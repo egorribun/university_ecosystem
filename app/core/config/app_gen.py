@@ -75,7 +75,6 @@ class AppGeneralSettings(BaseAppSettings):
     # mockable in tests via Settings overrides.
     ws_ticket_ttl_seconds: int = 15
 
-    api_v2_prefix: str = "/api/v2"
     # CFG-2 (audit 2026-03): audit_log_secret is defined and validated in
     # SecuritySettings (with a proper field_validator).  The duplicate here was
     # removed to avoid shadowing that validator if MRO changes.

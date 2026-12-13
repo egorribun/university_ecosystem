@@ -415,13 +415,13 @@ class TestHttpExceptionHandler:
     async def test_response_includes_instance(self):
         """All responses include the request URL as instance."""
         exc = HTTPException(status_code=400, detail="Bad request")
-        request = _make_request("/api/v2/users")
+        request = _make_request("/api/v1/users")
 
         with patch("app.core.exceptions.handlers.get_trace_id", return_value="trace"):
             response = await http_exception_handler(request, exc)
 
         body = json.loads(response.body)
-        assert "/api/v2/users" in body["instance"]
+        assert "/api/v1/users" in body["instance"]
 
     @pytest.mark.asyncio
     async def test_exception_headers_passed_through(self):

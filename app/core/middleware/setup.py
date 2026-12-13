@@ -87,7 +87,6 @@ def _configure_csrf_middleware(app: FastAPI, settings: Settings) -> None:
         exempt_prefixes=(
             "/internal",
             "/api/v1/csp-report",
-            "/api/v2/auth/token",
         ),
         cookie_secure=settings.cookie_secure,
         cookie_samesite=settings.cookie_samesite,
@@ -203,7 +202,7 @@ def configure_middleware(app: FastAPI, settings: Settings) -> None:
     # 8. CORS (inside ResponseHardening so Vary: Origin sees Access-Control-Allow-Origin)
     _configure_cors_middleware(app, settings)
 
-    # 9. Pure ASGI response hardening (Cache-Control, Sunset/Deprecation, CORS Vary)
+    # 9. Pure ASGI response hardening (Cache-Control, CORS Vary)
     app.add_middleware(ResponseHardeningMiddleware)
 
     # 10. Security headers (CSP, HSTS, XFO, COOP/COEP/CORP on ALL responses incl. errors)
