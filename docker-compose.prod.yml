@@ -383,8 +383,21 @@ services:
       # Schedule reminders use the same campus zone as the API.
       CAMPUS_TIMEZONE: Europe/Moscow
       MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
+      # This worker starts its own tracer, so it needs the trace endpoint the reset
+      # env_file no longer supplies; without it the exporter dials localhost:4317.
+      # The TLS overlay switches the endpoint to HTTPS.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      OTEL_SERVICE_NAME: notifications-worker
       ENABLE_OTEL_LOGS: "false"
       ENABLE_OTEL_METRICS: "false"
+      # The worker's monitoring endpoint is a FastAPI application, and FastAPI's
+      # native telemetry adds an HTTP/protobuf exporter per signal from the endpoint
+      # above (to the gRPC port, and for the logs and metrics switched off). The
+      # application exports through its own gRPC pipeline and ignores these three
+      # variables, so "none" removes only FastAPI's extra exporters.
+      OTEL_TRACES_EXPORTER: none
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
