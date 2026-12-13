@@ -30,6 +30,11 @@
 #   TOKEN_HMAC_SECRET_SOURCE_FILE=/etc/university/secrets/token_hmac_secret
 #   WS_HUB_INTERNAL_SECRET_SOURCE_FILE=/etc/university/secrets/ws_hub_internal_secret
 #   IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE=/etc/university/secrets/idempotency_hmac_secret
+#   CSRF_HMAC_SECRET_SOURCE_FILE=/etc/university/secrets/csrf_hmac_secret
+#   MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_email_otp_hmac_keys
+#   MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE=/etc/university/secrets/mfa_email_delivery_keks
+#   MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_trusted_device_hmac_keys
+#   SMTP_PASSWORD_SOURCE_FILE=/etc/university/secrets/smtp_password
 #   TRUSTED_PROXIES=<comma-separated Caddy and gateway CIDRs, for example the
 #     service_net subnet>
 # Every path above is required. Only VAPID private, Spotify client, and Spotify
@@ -45,6 +50,15 @@
 # 3310 setting. The scanner host must be reachable from the backend container;
 # 127.0.0.1 refers to that container. No scanner is provisioned here, and render
 # checks do not prove search, SpiceDB, or scanner connectivity or production readiness.
+# The reset env_file allowlists cannot supply the CSRF key, the email OTP and
+# trusted-device key rings, or outbound mail. The API requires SMTP_HOST,
+# SMTP_USER, MAIL_FROM, and the nonsecret active key IDs
+# MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID, MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID, and
+# MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID; each must name an entry of its file-backed
+# ring. SMTP_PORT defaults to 587 and SMTP_SECURITY to starttls (ssl is the other
+# accepted value). The outbox worker delivers MFA email, so it receives the same
+# SMTP settings and the delivery key ring only; notification and migration
+# containers receive none of these.
 #
 # The backend image runs as UID:GID 10001:10001. Backend, notification, outbox,
 # and migration containers must be able to read every mounted application secret
@@ -136,6 +150,17 @@ secrets:
   # that signs idempotency keys. It is file-backed like the other application keys.
   idempotency_hmac_secret:
     file: ${IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE:?Set IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE for production}
+  # The production API refuses to build its CSRF middleware without this key.
+  csrf_hmac_secret:
+    file: ${CSRF_HMAC_SECRET_SOURCE_FILE:?Set CSRF_HMAC_SECRET_SOURCE_FILE for production}
+  mfa_email_otp_hmac_keys:
+    file: ${MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE:?Set MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE for production}
+  mfa_email_delivery_keks:
+    file: ${MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE:?Set MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE for production}
+  mfa_trusted_device_hmac_keys:
+    file: ${MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE:?Set MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE for production}
+  smtp_password:
+    file: ${SMTP_PASSWORD_SOURCE_FILE:?Set SMTP_PASSWORD_SOURCE_FILE for production}
 
 services:
   backend:
@@ -166,6 +191,11 @@ services:
       - token_hmac_secret
       - idempotency_hmac_secret
       - ws_hub_internal_secret
+      - csrf_hmac_secret
+      - mfa_email_otp_hmac_keys
+      - mfa_email_delivery_keks
+      - mfa_trusted_device_hmac_keys
+      - smtp_password
     environment:
       ENVIRONMENT: production
       # Owner decision 2026-12-03: the production campus runs on Moscow time. The
@@ -223,6 +253,30 @@ services:
       TOKEN_HMAC_SECRET_FILE: /run/secrets/token_hmac_secret
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
+      CSRF_HMAC_SECRET: !reset null
+      MFA_EMAIL_OTP_HMAC_KEYS: !reset null
+      MFA_EMAIL_DELIVERY_KEKS: !reset null
+      MFA_TRUSTED_DEVICE_HMAC_KEYS: !reset null
+      SMTP_PASSWORD: !reset null
+      CSRF_HMAC_SECRET_FILE: /run/secrets/csrf_hmac_secret
+      MFA_EMAIL_OTP_HMAC_KEYS_FILE: /run/secrets/mfa_email_otp_hmac_keys
+      MFA_EMAIL_DELIVERY_KEKS_FILE: /run/secrets/mfa_email_delivery_keks
+      MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE: /run/secrets/mfa_trusted_device_hmac_keys
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      # Active key IDs are nonsecret, like the TOTP active ID above.
+      MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID: ${MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID:?Set MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID for production}
+      MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE: !reset null
+      MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID: ${MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID:?Set MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID for production}
+      MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE: !reset null
+      MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID: ${MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID:?Set MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID for production}
+      MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE: !reset null
+      # API startup rejects a missing SMTP host or port and, outside development,
+      # an unencrypted transport.
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST for production}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER for production}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM for production}
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -366,6 +420,8 @@ services:
       - token_hmac_secret
       - idempotency_hmac_secret
       - ws_hub_internal_secret
+      - mfa_email_delivery_keks
+      - smtp_password
     environment:
       ENVIRONMENT: production
       # Event notifications format their times in the campus zone.
@@ -410,6 +466,16 @@ services:
       TOKEN_HMAC_SECRET_FILE: /run/secrets/token_hmac_secret
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
+      # MFA email delivery decrypts leased envelopes and sends them over SMTP.
+      MFA_EMAIL_DELIVERY_KEKS: !reset null
+      SMTP_PASSWORD: !reset null
+      MFA_EMAIL_DELIVERY_KEKS_FILE: /run/secrets/mfa_email_delivery_keks
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST for production}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER for production}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM for production}
       RATE_LIMIT_STORAGE_URI_FILE: !reset null
       REVOCATION_REDIS_URL_FILE: !reset null
       VAPID_PRIVATE_KEY_FILE: !reset null
