@@ -36,6 +36,7 @@ from app.api import sessions as sessions_api
 from app.api import stories as stories_api
 from app.api.auth import mfa as mfa_api
 from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
+from app.core.config import settings
 from app.core.exceptions.domain import BusinessRuleViolation
 from app.core.localization import translate
 from app.core.tenant import get_bypass_rls, get_current_tenant
@@ -571,9 +572,7 @@ async def test_be_api_015_normalize_static_rolls_back_disk_renames_on_db_failure
 async def test_be_api_016_stories_cleanup_binds_rls_context(monkeypatch) -> None:
     observed: list[tuple[str, bool]] = []
     tenant_id = uuid.uuid4()
-    monkeypatch.setattr(
-        story_cleanup.settings, "mvp_tenant_id", tenant_id, raising=False
-    )
+    monkeypatch.setattr(settings, "mvp_tenant_id", tenant_id, raising=False)
 
     mock_db = AsyncMock()
     mock_result = MagicMock(rowcount=2)
@@ -612,7 +611,7 @@ def test_be_api_016_stories_cleanup_main_uses_bypass_when_no_tenant(
     monkeypatch,
 ) -> None:
     observed: list[tuple[str, bool]] = []
-    monkeypatch.setattr(story_cleanup.settings, "mvp_tenant_id", None, raising=False)
+    monkeypatch.setattr(settings, "mvp_tenant_id", None, raising=False)
 
     mock_db = AsyncMock()
     mock_result = MagicMock(rowcount=3)

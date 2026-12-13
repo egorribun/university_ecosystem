@@ -579,6 +579,20 @@ async def _require_event_permission(
         raise_forbidden(locale)
 
 
+async def _get_visible_event(
+    db: AsyncDatabaseSession, event_id: uuid.UUID | int, locale: str
+) -> models.Event:
+    """Load an event, treating a hidden one (``is_active`` false) as missing.
+
+    Matches the detail and ticket routes, so a hidden event's attachments are not
+    listed or served, and a missing id stays the standard event 404.
+    """
+    event = await db.get(models.Event, event_id)
+    return ensure_exists(
+        event if event is not None and event.is_active else None, "events", locale
+    )
+
+
 async def _require_event_file_view(
     repo: EventRepository,
     checker: PermissionChecker,
@@ -629,9 +643,7 @@ async def get_event_files(
     # callers who lack event visibility.  Keep the existence check separate so
     # missing ids retain the standard event 404 contract and cannot trigger an
     # unnecessary SpiceDB lookup.
-    event = await db.get(models.Event, event_id)
-    ensure_exists(event, "events", locale)
-    assert event is not None  # noqa: S101
+    event = await _get_visible_event(db, event_id, locale)
     repo = EventRepository(db)
     await _require_event_file_view(repo, checker, event.id, user.id, locale)
     return await repo.get_event_files(event_id)
@@ -665,9 +677,7 @@ async def download_event_file(
     except ValueError:
         raise_not_found("attachment", locale, exact_key="errors.not_found")
 
-    event = await db.get(models.Event, event_id)
-    ensure_exists(event, "events", locale)
-    assert event is not None  # noqa: S101
+    event = await _get_visible_event(db, event_id, locale)
     repo = EventRepository(db)
     await _require_event_file_view(repo, checker, event.id, user.id, locale)
     files = await repo.get_event_files(event_id)

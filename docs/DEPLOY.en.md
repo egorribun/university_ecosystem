@@ -219,6 +219,17 @@ reconciliation proof, and an explicit rollout applies the new values.
   (the default), blends in pgvector cosine similarity when a query embedding is
   available. There is no SQLite fallback: run search against PostgreSQL.
 
+### Search indices
+
+- `GET /api/v1/search` reads the Elasticsearch indices `news` and `events`. The
+  workers create them with the Russian and English analyzer mappings (and the
+  `title.suggest` field) when they first index a document, so a fresh deployment
+  needs no manual step.
+- Content that exists before its first indexing, such as a restored database, and
+  every later change to the mappings need one rebuild in a maintenance window with
+  content writes paused: `python -m app.cli search reindex` (it requires
+  `MVP_TENANT_ID`).
+
 ### Background task metrics
 
 - `/metrics` publishes counters and histograms for background cleanup jobs:

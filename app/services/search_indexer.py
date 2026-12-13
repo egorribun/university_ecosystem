@@ -43,6 +43,11 @@ logger = get_logger(__name__)
 NEWS_INDEX = "news"
 EVENTS_INDEX = "events"
 
+# Indices this process has already created or found. A live write to a missing
+# index would let Elasticsearch create it with dynamic mappings, without the
+# Russian analyzers or the suggest field that only ``reindex_all`` applied.
+_ENSURED_INDICES: set[str] = set()
+
 # Everything that can go wrong talking to Elasticsearch without it being a bug.
 _SEARCH_UNAVAILABLE = (
     OSError,
@@ -111,6 +116,18 @@ async def _guarded[T](
         await service.close()
 
 
+async def _index_document(
+    service: SearchService,
+    index: str,
+    mappings: dict[str, Any],
+    document: dict[str, Any],
+) -> None:
+    if index not in _ENSURED_INDICES:
+        await service.ensure_index(index, mappings)
+        _ENSURED_INDICES.add(index)
+    await service.index_document(index, document["id"], document)
+
+
 async def index_news(news_id: uuid.UUID | str | None) -> None:
     if news_id is None:
         return
@@ -122,7 +139,7 @@ async def index_news(news_id: uuid.UUID | str | None) -> None:
         return
     document = news_document(news)
     await _guarded(
-        lambda service: service.index_document(NEWS_INDEX, document["id"], document)
+        lambda service: _index_document(service, NEWS_INDEX, NEWS_MAPPINGS, document)
     )
 
 
@@ -139,7 +156,9 @@ async def index_event(event_id: uuid.UUID | str | None) -> None:
         return
     document = event_document(event)
     await _guarded(
-        lambda service: service.index_document(EVENTS_INDEX, document["id"], document)
+        lambda service: _index_document(
+            service, EVENTS_INDEX, EVENTS_MAPPINGS, document
+        )
     )
 
 

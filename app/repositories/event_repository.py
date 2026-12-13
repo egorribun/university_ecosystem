@@ -513,10 +513,10 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> list[tuple[Event, models.EventAttendance, int]]:
         """Fetch one bounded page after applying owner and display filters.
 
-        The owner attendance predicate and all user-visible predicates run in
-        SQL before LIMIT. The unique ``(user_id, event_id)`` constraint keeps
-        the join one-row-per-event, and no attendance/files collection is
-        eagerly loaded. Popularity uses the same correlated count strategy as
+        The owner attendance predicate and all user-visible predicates (a hidden
+        event is excluded, like in search) run in SQL before LIMIT. The unique
+        ``(user_id, event_id)`` constraint keeps the join one-row-per-event, and
+        no attendance/files collection is eagerly loaded. Popularity uses the same correlated count strategy as
         ``search_events`` so the page order does not aggregate the whole table.
         """
         if (
@@ -558,7 +558,12 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                 models.EventAttendance,
                 models.EventAttendance.event_id == Event.id,
             )
-            .where(models.EventAttendance.user_id == user_id)
+            .where(
+                models.EventAttendance.user_id == user_id,
+                # A hidden event is missing for detail and ticket, so its card
+                # must not be listed either.
+                Event.is_active.is_(True),
+            )
         )
         if category is not None:
             ordered_patterns = list(self._EVENT_CATEGORY_PATTERNS.items())
