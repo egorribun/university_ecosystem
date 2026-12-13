@@ -248,9 +248,9 @@ describe("NewsCardEditDialog mutation contracts", () => {
     await user.tab()
     await user.clear(content)
     await user.tab()
-    fireEvent.change(titleEn, { target: { value: "x".repeat(101) } })
+    fireEvent.change(titleEn, { target: { value: "x".repeat(513) } })
     fireEvent.blur(titleEn)
-    fireEvent.change(contentEn, { target: { value: "x".repeat(3001) } })
+    fireEvent.change(contentEn, { target: { value: "x".repeat(50_001) } })
     fireEvent.blur(contentEn)
     fireEvent.change(fileInput, {
       target: { files: [new File(["not-image"], "notes.txt", { type: "text/plain" })] },

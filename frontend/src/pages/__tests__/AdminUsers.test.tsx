@@ -168,6 +168,52 @@ describe("AdminUsers page", () => {
     await waitFor(() => expect(deletedIds).toEqual(["1"]))
   })
 
+  it("loads users past the first API page through the keyset cursor", async () => {
+    // Mirrors GET /users: ordered by id, `after_id` keyset cursor, 50 rows per
+    // page unless `limit` says otherwise.
+    const manyUsers = Array.from({ length: 60 }, (_, index) => {
+      const number = String(index + 1).padStart(2, "0")
+      return {
+        id: `user-${number}`,
+        full_name: `Person ${number}`,
+        email: `person${number}@example.org`,
+        role: "teacher",
+        group_id: null,
+        is_active: true,
+        avatar_url: null,
+      }
+    })
+    const requests: { limit: string | null; afterId: string | null }[] = []
+    server.use(
+      http.get("*/users", ({ request }) => {
+        const params = new URL(request.url).searchParams
+        const afterId = params.get("after_id")
+        const limit = Number(params.get("limit") ?? 50)
+        requests.push({ limit: params.get("limit"), afterId })
+        return HttpResponse.json(
+          manyUsers.filter((u) => afterId === null || u.id > afterId).slice(0, limit)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    await renderPage()
+
+    expect((await screen.findAllByText("Person 50"))[0]).toBeInTheDocument()
+    expect(screen.queryByText("Person 51")).not.toBeInTheDocument()
+
+    await user.click(await screen.findByRole("button", { name: /load more/i }))
+
+    expect((await screen.findAllByText("Person 60"))[0]).toBeInTheDocument()
+    expect(screen.getAllByText("Person 01")[0]).toBeInTheDocument()
+    expect(requests).toEqual([
+      { limit: "50", afterId: null },
+      { limit: "50", afterId: "user-50" },
+    ])
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument()
+    )
+  })
+
   it("sends the chosen group for the user whose select changed", async () => {
     const user = userEvent.setup()
     const patches: { id: string; body: unknown }[] = []

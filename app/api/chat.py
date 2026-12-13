@@ -521,10 +521,17 @@ async def get_reactors(
     )
 
 
+# The global limiter keeps the same budget in its own bucket (see
+# ``_configure_rate_limiting``), so typing pings never use up the chat budget that
+# message sends share.
 @router.post(
     "/{chat_id}/typing",
     dependencies=[
-        Depends(sensitive_route_limit(limit=180, window_sec=60, key_prefix="typing"))
+        Depends(
+            sensitive_route_limit(
+                limit_value=settings.rate_limit_chat_typing, key_prefix="typing"
+            )
+        )
     ],
 )
 @inject

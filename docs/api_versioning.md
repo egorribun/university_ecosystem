@@ -17,10 +17,13 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 ## Compatibility policy
 
 - Breaking request, response, or route changes require a new major API version
-  and a separately mounted router such as `/api/v2`.
+  and a separately mounted router under its own versioned prefix.
 - Backward-compatible endpoints and optional fields increment the minor
   version. Compatible fixes increment the patch version.
-- `/api/v1` remains mounted throughout any announced migration window.
+- `/api/v1` is the only API version and no successor is mounted, so its
+  responses carry no `Deprecation`, `Sunset` or successor-version `Link`
+  header. Add them only together with an announced migration window, during
+  which `/api/v1` remains mounted.
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
@@ -110,6 +113,9 @@ declares lengths; these request limits are therefore a deliberate narrowing,
 not merely enforcement of an already universal database constraint.
 This exception is limited to AUD-256 and does not authorize other breaking
 v1 changes. API 1.1.1 retains the separately verified timezone patch.
+Revision `202612130001` later added a matching `length(<column>) <= <limit>`
+CHECK constraint for each of these columns, so PostgreSQL now enforces the same
+limits as the request schemas; it changes no accepted request.
 
 After inherited whitespace trimming and the existing field sanitizers:
 - title, title_en, location, location_en and speaker are bounded to 512 characters;

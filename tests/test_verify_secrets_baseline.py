@@ -42760,7 +42760,11 @@ def _redesign_live_policy() -> dict[str, Any]:
 def test_redesign_rebind_restores_exact_source_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _REDESIGN_PINS.items():
-        live = _dompurify_source_predecessor(path, (root / path).read_bytes())
+        # The newer DOMPurify and request-failure layers restore their exact
+        # predecessors first.
+        live = _dompurify_source_predecessor(
+            path, _reqfail_source_predecessor(path, (root / path).read_bytes())
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _redesign_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -51141,6 +51145,8 @@ _HELPER1275_EVIDENCE = ("checkpoint 76566c6a;", "checkpoint 46dd7cb7;")
 
 
 def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer request-failure layer restores its exact predecessor first.
+    actual = _reqfail_source_if_current(path, actual)
     if path not in _HELPER1275_PINS:
         return actual
     previous, current = _HELPER1275_PINS[path]
@@ -51158,6 +51164,7 @@ def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _helper1275_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _reqfail_source_if_current(path, actual)
     pins = _HELPER1275_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _helper1275_source_predecessor(path, actual)
@@ -51693,3 +51700,104 @@ def test_frozen_rc_verifier_reserves_the_525th_slot() -> None:
             verifier.BaselineArtifactError, match="record list is invalid"
         ):
             verifier.validate_false_positive_dispositions(broken, today=today)
+
+
+# Request-failure path layer: the visual audit writes a separate sanitised
+# request-failure file. Only the audit script changed, so it maps back exactly.
+_REQFAIL_AUDIT = "frontend/scripts/authenticated-visual-audit.mjs"
+# (exact predecessor digest, exact current digest)
+_REQFAIL_PINS = (
+    bytes.fromhex(
+        "ef 18 0d a5 a7 8b 73 0a 97 8d dd 39 b4 b0 05 d5"
+        " f2 95 a8 66 48 12 b5 9c 7b c9 78 12 62 e6 7f 35"
+    ),
+    bytes.fromhex(
+        "30 3c a8 1b 29 85 a9 f5 92 00 27 74 0d 33 5f 3a"
+        " 05 48 b7 48 42 ce a2 92 19 59 ce 81 e5 56 f8 e8"
+    ),
+)
+# The added helper block: from its first line up to the untouched auditRoute.
+_REQFAIL_BLOCK = (
+    b"const VISUAL_REQUEST_PATH_LIMIT = 256\n",
+    b"async function auditRoute(\n",
+)
+_REQFAIL_CALL = (
+    b"  await writeAuthenticatedVisualRequestFailures(\n"
+    b"    outDir,\n"
+    b"    basename,\n"
+    b"    routePath,\n"
+    b"    captureConfig,\n"
+    b"    networkFailures\n"
+    b"  )\n"
+    b"  const sidecarPath = ",
+    b"  const sidecarPath = ",
+)
+
+
+def _reqfail_source_predecessor(path: str, actual: bytes) -> bytes:
+    if path != _REQFAIL_AUDIT:
+        return actual
+    previous, current = _REQFAIL_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    start, end = _REQFAIL_BLOCK
+    assert actual.count(start) == 1 and actual.count(end) == 1, message
+    begin = actual.index(start)
+    finish = actual.index(end)
+    assert begin < finish, message
+    historical = actual[:begin] + actual[finish:]
+    current_call, previous_call = _REQFAIL_CALL
+    assert historical.count(current_call) == 1, message
+    historical = historical.replace(current_call, previous_call, 1)
+    assert hashlib.sha256(historical).digest() == previous, message
+    return historical
+
+
+def _reqfail_source_if_current(path: str, actual: bytes) -> bytes:
+    if path == _REQFAIL_AUDIT and hashlib.sha256(actual).digest() == _REQFAIL_PINS[1]:
+        return _reqfail_source_predecessor(path, actual)
+    return actual
+
+
+def test_reqfail_rebind_restores_exact_source_predecessor() -> None:
+    previous, current = _REQFAIL_PINS
+    live = (Path(__file__).resolve().parents[1] / _REQFAIL_AUDIT).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _reqfail_source_predecessor(_REQFAIL_AUDIT, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _reqfail_source_predecessor(_REQFAIL_AUDIT, restored) == restored
+    assert _reqfail_source_if_current(_REQFAIL_AUDIT, live) == restored
+    assert _reqfail_source_if_current(_REQFAIL_AUDIT, restored) == restored
+    # The older redesign layer continues from the restored script.
+    assert _redesign_source_predecessor(_REQFAIL_AUDIT, live) == (
+        _redesign_source_predecessor(_REQFAIL_AUDIT, restored)
+    )
+    assert _reqfail_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _reqfail_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+@pytest.mark.parametrize("mutation", ["drift", "block", "call", "order"])
+def test_reqfail_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = (Path(__file__).resolve().parents[1] / _REQFAIL_AUDIT).read_bytes()
+    start, end = _REQFAIL_BLOCK
+    current_call, _previous_call = _REQFAIL_CALL
+    changed = {
+        "drift": live + b"\n",
+        "block": live.replace(start, b"", 1),
+        "call": live.replace(current_call, b"  const sidecarPath = ", 1),
+        "order": live.replace(start, b"", 1).replace(end, end + start, 1),
+    }[mutation]
+    if mutation != "drift":
+        # Pin the edited bytes as current so only the structural checks decide.
+        monkeypatch.setattr(
+            sys.modules[__name__],
+            "_REQFAIL_PINS",
+            (_REQFAIL_PINS[0], hashlib.sha256(changed).digest()),
+        )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _reqfail_source_predecessor(_REQFAIL_AUDIT, changed)

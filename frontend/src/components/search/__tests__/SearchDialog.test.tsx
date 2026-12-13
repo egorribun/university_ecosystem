@@ -1,6 +1,6 @@
 import { type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -392,12 +392,15 @@ describe("SearchDialog", () => {
     const dialog = screen.getByRole("dialog", { name: "common:search.title" })
     const input = screen.getByPlaceholderText("common:search.placeholder")
 
+    // Opening hands focus to the input in an animation frame. Moving focus before that
+    // frame runs lets it pull focus off the nested control, so Escape misses its handler.
+    await waitFor(() => expect(input).toHaveFocus())
+
     const onBubbleEscape = vi.fn((e: KeyboardEvent) => {
       if (e.key === "Escape") e.preventDefault()
     })
     input.addEventListener("keydown", onBubbleEscape)
 
-    input.focus()
     await user.keyboard("{Escape}")
 
     expect(onBubbleEscape).toHaveBeenCalledOnce()

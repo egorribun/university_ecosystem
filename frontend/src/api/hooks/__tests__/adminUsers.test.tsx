@@ -7,13 +7,14 @@
  *   - adminUsersQueryOptions(): staleTime, gcTime, queryFn shape,
  *     filter omission for empty values, non-array normalisation
  *   - adminGroupsQueryOptions(): queryFn shape, non-array normalisation
- *   - useAdminUsersQuery(): success, loading, error, enabled states
+ *   - useAdminUsersQuery(): success, loading, error, enabled states,
+ *     keyset paging via the after_id cursor
  *   - useAdminGroupsQuery(): success, error states
  *   - invalidateAdminUsers(): scoped invalidation
  *   - invalidateAllAdminUsers(): prefix-match invalidation
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -24,6 +25,7 @@ const apiMock = vi.hoisted(() => ({
 vi.mock("@/api/client", () => ({ default: apiMock }))
 
 import {
+  ADMIN_USERS_PAGE_SIZE,
   adminGroupsQueryKey,
   adminGroupsQueryOptions,
   adminUsersQueryKey,
@@ -72,6 +74,12 @@ const USERS_STUB: AdminUser[] = [
   },
 ]
 
+const makeUsers = (count: number, offset: number): AdminUser[] =>
+  Array.from({ length: count }, (_, index) => {
+    const id = `u-${String(offset + index).padStart(3, "0")}`
+    return { id, full_name: id, email: `${id}@example.com`, role: "teacher", group_id: null }
+  })
+
 const GROUPS_STUB: Group[] = [
   { id: "g1", name: "CS-101" },
   { id: "g2", name: "MATH-201" },
@@ -79,6 +87,7 @@ const GROUPS_STUB: Group[] = [
 
 afterEach(() => {
   vi.restoreAllMocks()
+  apiMock.get.mockReset()
 })
 
 // ── adminUsersQueryKey ──────────────────────────────────────────────────────
@@ -214,6 +223,63 @@ describe("useAdminUsersQuery", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
     expect(result.current.data).toEqual([])
+  })
+
+  it("sends the page size as limit and no cursor on the first page", async () => {
+    apiMock.get.mockResolvedValueOnce({ data: USERS_STUB })
+
+    const { result } = renderHook(() => useAdminUsersQuery(EMPTY_FILTERS), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+    expect(apiMock.get.mock.calls[0]?.[1]?.params).toEqual({ limit: ADMIN_USERS_PAGE_SIZE })
+    // A page shorter than the page size is the last one.
+    expect(result.current.hasNextPage).toBe(false)
+  })
+
+  it("loads the next page after the last user's id and appends it", async () => {
+    const firstPage = makeUsers(ADMIN_USERS_PAGE_SIZE, 0)
+    const secondPage = makeUsers(3, ADMIN_USERS_PAGE_SIZE)
+    apiMock.get.mockResolvedValueOnce({ data: firstPage })
+    apiMock.get.mockResolvedValueOnce({ data: secondPage })
+
+    const { result } = renderHook(() => useAdminUsersQuery(FILLED_FILTERS), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.hasNextPage).toBe(true)
+
+    await act(() => result.current.fetchNextPage())
+
+    await waitFor(() => expect(result.current.data).toHaveLength(ADMIN_USERS_PAGE_SIZE + 3))
+    expect(result.current.data).toEqual([...firstPage, ...secondPage])
+    expect(apiMock.get.mock.calls[1]?.[1]?.params).toEqual({
+      limit: ADMIN_USERS_PAGE_SIZE,
+      full_name: "John",
+      group_id: "group-1",
+      role: "student",
+      after_id: firstPage.at(-1)?.id,
+    })
+    expect(result.current.hasNextPage).toBe(false)
+  })
+
+  it("stops paging when a further page comes back empty", async () => {
+    apiMock.get.mockResolvedValueOnce({ data: makeUsers(ADMIN_USERS_PAGE_SIZE, 0) })
+    apiMock.get.mockResolvedValueOnce({ data: [] })
+
+    const { result } = renderHook(() => useAdminUsersQuery(EMPTY_FILTERS), {
+      wrapper: makeWrapper(queryClient),
+    })
+
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true))
+
+    await act(() => result.current.fetchNextPage())
+
+    await waitFor(() => expect(result.current.hasNextPage).toBe(false))
+    expect(result.current.data).toHaveLength(ADMIN_USERS_PAGE_SIZE)
   })
 
   it("enters error state when API call fails", async () => {

@@ -236,11 +236,11 @@ describe("NewsCardEditDialog", () => {
     )
 
     const titleEn = screen.getByLabelText("news:form.title_en")
-    fireEvent.change(titleEn, { target: { value: "x".repeat(101) } })
+    fireEvent.change(titleEn, { target: { value: "x".repeat(513) } })
     fireEvent.blur(titleEn)
 
     const contentEn = screen.getByLabelText("news:form.content_en")
-    fireEvent.change(contentEn, { target: { value: "x".repeat(3001) } })
+    fireEvent.change(contentEn, { target: { value: "x".repeat(50_001) } })
     fireEvent.blur(contentEn)
 
     await waitFor(() => {
@@ -271,6 +271,29 @@ describe("NewsCardEditDialog", () => {
     })
     expect(onSuccess).toHaveBeenCalledOnce()
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("saves existing news whose title and body exceed the old 100/3000 UI caps", async () => {
+    const user = userEvent.setup()
+    const longNews: NewsEditData = {
+      ...initialData,
+      title: "t".repeat(512),
+      content: "c".repeat(3001),
+      content_en: "e".repeat(50_000),
+    }
+    render(<NewsCardEditDialog {...baseProps} initialData={longNews} />)
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => {
+      expect(apiMocks.patch).toHaveBeenCalledWith("/news/news-1", {
+        title: longNews.title,
+        content: longNews.content,
+        title_en: longNews.title_en,
+        content_en: longNews.content_en,
+        image_url: longNews.image_url,
+      })
+    })
   })
 
   it("uploads a selected image, previews it, and revokes the previous preview", async () => {
