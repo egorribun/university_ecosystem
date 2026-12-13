@@ -35,6 +35,12 @@ import {
 export const API_UNAUTHORIZED_EVENT = "auth:unauthorized"
 export const SKIP_UNAUTHORIZED_HEADER = "X-Client-Skip-Unauthorized"
 const API_TIMEOUT_MS = 8000
+/**
+ * The timeout covers the whole request including the upload body. Chat
+ * attachments reach 15 MiB each and the server may still be scanning a file
+ * after the last byte, so a multipart request needs far longer than 8 s.
+ */
+const UPLOAD_TIMEOUT_MS = 120_000
 const SESSION_CHANGED_CANCEL_MESSAGE = "Request canceled because the browser session changed"
 
 /**
@@ -896,6 +902,8 @@ api.interceptors.request.use(async (config) => {
     const headers = AxiosHeaders.from(config.headers)
     headers.delete("Content-Type")
     config.headers = headers
+    // A caller that chose its own timeout keeps it.
+    if (config.timeout === API_TIMEOUT_MS) config.timeout = UPLOAD_TIMEOUT_MS
   }
 
   if (!isSsrRuntime) assertCurrentRequestSession(config)
