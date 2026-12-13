@@ -72,6 +72,22 @@ from app.utils.files import _get_storage_backend
 
 router = APIRouter(prefix="/chats", tags=["chats"])
 
+# Routine chat traffic gets its own per-user budgets instead of the 5/minute
+# sensitive tier meant for auth endpoints. The sensitive key omits the HTTP
+# method, so reads and writes use distinct prefixes and never share a bucket.
+_CHAT_READ_LIMIT = Depends(
+    sensitive_route_limit(
+        limit_value=settings.rate_limit_chat_read,
+        key_prefix="chat-read",
+    )
+)
+_CHAT_WRITE_LIMIT = Depends(
+    sensitive_route_limit(
+        limit_value=settings.rate_limit_chat_write,
+        key_prefix="chat-write",
+    )
+)
+
 
 def _chat_attachment_url_matches_resource(
     storage_url: str,
@@ -161,7 +177,7 @@ async def create_group(
 @router.get(
     "/{chat_id}",
     response_model=ChatResponse,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_chat(
@@ -280,7 +296,7 @@ async def download_chat_attachment(
 @router.get(
     "/{chat_id}/messages",
     response_model=MessagesListOut,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_messages(
@@ -300,7 +316,7 @@ async def get_messages(
 @router.post(
     "/{chat_id}/messages",
     response_model=MessageResponse,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def send_message(
@@ -336,7 +352,7 @@ async def send_message(
 @router.post(
     "/{dest_chat_id}/forward",
     response_model=list[MessageResponse],
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def forward_messages(
@@ -364,7 +380,7 @@ async def forward_messages(
 
 @router.post(
     "/{chat_id}/read",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def mark_read(
@@ -380,7 +396,7 @@ async def mark_read(
 
 @router.patch(
     "/{chat_id}/messages/{message_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def edit_message(
@@ -400,7 +416,7 @@ async def edit_message(
 
 @router.delete(
     "/{chat_id}/messages/{message_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def delete_message(
@@ -419,7 +435,7 @@ async def delete_message(
 
 @router.post(
     "/{chat_id}/messages/{message_id}/reactions",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def add_reaction(
@@ -444,7 +460,7 @@ async def add_reaction(
 
 @router.delete(
     "/{chat_id}/messages/{message_id}/reactions",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def remove_reaction(
@@ -480,7 +496,7 @@ async def remove_reaction(
 @router.get(
     "/{chat_id}/messages/{message_id}/reactions",
     response_model=list[ReactorOut],
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_reactors(
@@ -565,7 +581,7 @@ async def delete_chat(
 
 @router.post(
     "/{chat_id}/participants",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def add_participant(
@@ -584,7 +600,7 @@ async def add_participant(
 
 @router.delete(
     "/{chat_id}/participants/{user_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def remove_participant(
@@ -604,7 +620,7 @@ async def remove_participant(
 
 @router.patch(
     "/{chat_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def rename_chat(

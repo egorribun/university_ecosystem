@@ -616,3 +616,30 @@ class TestRateLimitSettingsMixin:
         monkeypatch.setenv("RATE_LIMIT_SENSITIVE", "   ")
         s = SecuritySettings()
         assert s.rate_limit_sensitive_value is None
+
+    def test_chat_read_and_write_budgets_default_above_sensitive(self, monkeypatch):
+        from app.core.ratelimit.utils import parse_rate_limit
+
+        for name in (
+            "RATE_LIMIT_CHAT_READ",
+            "RATE_LIMIT_CHAT_WRITE",
+            "RATE_LIMIT_SENSITIVE",
+        ):
+            monkeypatch.delenv(name, raising=False)
+        s = SecuritySettings()
+
+        assert s.rate_limit_chat_read == "120/minute"
+        assert s.rate_limit_chat_write == "60/minute"
+        assert parse_rate_limit(s.rate_limit_chat_read, fallback=(0, 0)) == (120, 60)
+        assert parse_rate_limit(s.rate_limit_chat_write, fallback=(0, 0)) == (60, 60)
+        assert s.rate_limit_sensitive == "5/minute"
+
+    def test_chat_read_and_write_budgets_follow_environment(self, monkeypatch):
+        from app.core.ratelimit.utils import parse_rate_limit
+
+        monkeypatch.setenv("RATE_LIMIT_CHAT_READ", "300/minute")
+        monkeypatch.setenv("RATE_LIMIT_CHAT_WRITE", "10/second")
+        s = SecuritySettings()
+
+        assert parse_rate_limit(s.rate_limit_chat_read, fallback=(0, 0)) == (300, 60)
+        assert parse_rate_limit(s.rate_limit_chat_write, fallback=(0, 0)) == (10, 1)

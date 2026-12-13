@@ -397,6 +397,8 @@ and are not part of this inventory.
 | `RATE_LIMIT_AUTH_PASSWORD_RESET` | Rate limit auth password reset. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `3/minute` |
 | `RATE_LIMIT_AUTH_REGISTER` | Rate limit auth register. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |
 | `RATE_LIMIT_CHAT` | Rate limit chat. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
+| `RATE_LIMIT_CHAT_READ` | Per-user, per-path limit of the chat read routes: open a chat, load its messages or reactors, and mark it read. Separate bucket from `RATE_LIMIT_CHAT_WRITE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
+| `RATE_LIMIT_CHAT_WRITE` | Per-user, per-path limit of the chat write routes: send, forward, edit or delete a message, add or remove a reaction, rename a group and change its members. Chat creation and the admin clear and delete actions keep `RATE_LIMIT_SENSITIVE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
 | `RATE_LIMIT_EVENTS` | Rate limit events. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_GRAPHQL` | Rate limit graphql. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
 | `RATE_LIMIT_HEADERS_ENABLED` | Rate limit headers enabled. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `true` |
