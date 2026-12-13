@@ -313,6 +313,57 @@ describe("AdminUsersFeature closure", () => {
     expect(screen.getByText("common:noResults")).toBeInTheDocument()
   })
 
+  it("offers the next page only while the API has more users", () => {
+    const fetchNextPage = vi.fn().mockResolvedValue(undefined)
+    usersQueryMock.mockReturnValue({
+      data: users,
+      isPending: false,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage,
+    } as never)
+    const { unmount } = renderFeature()
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.loadMore" }))
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+    unmount()
+
+    // While the next page loads, the button is busy and a click does nothing.
+    usersQueryMock.mockReturnValue({
+      data: users,
+      isPending: false,
+      hasNextPage: true,
+      isFetchingNextPage: true,
+      fetchNextPage,
+    } as never)
+    const loading = renderFeature()
+    const busyButton = screen.getByRole("button", { name: "common:buttons.loadMore" })
+    expect(busyButton).toHaveAttribute("aria-busy", "true")
+    fireEvent.click(busyButton)
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+    loading.unmount()
+
+    // A failed next page keeps the loaded rows, says so and can be retried.
+    usersQueryMock.mockReturnValue({
+      data: users,
+      isPending: false,
+      isError: true,
+      isFetchNextPageError: true,
+      hasNextPage: true,
+      fetchNextPage,
+    } as never)
+    const failed = renderFeature()
+    expect(screen.getByTestId("admin-users-table")).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("common:errors.generic")
+    expect(screen.getByRole("button", { name: "common:buttons.loadMore" })).toBeInTheDocument()
+    failed.unmount()
+
+    usersQueryMock.mockReturnValue({ data: users, isPending: false, hasNextPage: false } as never)
+    renderFeature()
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.loadMore" })
+    ).not.toBeInTheDocument()
+  })
+
   it("opens, confirms, and closes the delete dialog with invalidation", async () => {
     renderFeature()
 
