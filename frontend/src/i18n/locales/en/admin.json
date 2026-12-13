@@ -104,7 +104,8 @@
     "empty": "No audit logs found.",
     "filters": {
       "resourceType": "Resource Type",
-      "action": "Action"
+      "action": "Action",
+      "all": "All"
     },
     "table": {
       "aria": "Audit log",

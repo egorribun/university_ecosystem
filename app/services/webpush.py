@@ -11,7 +11,7 @@ from base64 import urlsafe_b64encode
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Lock
 from typing import (  # TD-23-04 (audit 2026-03-25 Wave 23)
@@ -22,7 +22,6 @@ from typing import (  # TD-23-04 (audit 2026-03-25 Wave 23)
 )
 from urllib.parse import urlparse
 from weakref import ReferenceType, WeakKeyDictionary, ref
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 from pywebpush import WebPushException, webpush
@@ -41,7 +40,7 @@ from app.core.ssrf import (
     validate_and_resolve,
     validate_public_https_url,
 )
-from app.models import PushSubscription, User
+from app.models import PushSubscription
 
 if TYPE_CHECKING:
     from ssl import SSLContext
@@ -435,39 +434,6 @@ def _log_event(event: str, *, level: int = logging.INFO, **fields: Any) -> None:
         extra["endpoint"] = _mask_endpoint(str(extra["endpoint"]))
     extra["event"] = event
     logger.log(level, "webpush.%s", event, extra=extra)
-
-
-def _current_local_time(user: User | None = None) -> time:
-    tz: Any = UTC
-    if user is not None:
-        preferences = getattr(user, "preferences", None)
-        raw = getattr(preferences, "timezone", None) if preferences else None
-        if isinstance(raw, str):
-            candidate = raw.strip()
-            if candidate:
-                try:
-                    tz = ZoneInfo(candidate)
-                except (ZoneInfoNotFoundError, ValueError):  # RZ-28-01
-                    tz = UTC
-    now = datetime.now(tz)
-    return now.timetz().replace(tzinfo=None)
-
-
-def _is_user_in_quiet_hours(user: User | None, *, now_time: time | None = None) -> bool:
-    preferences = getattr(user, "preferences", None) if user else None
-    if not preferences or not getattr(preferences, "dnd_enabled", False):
-        return False
-    start = getattr(preferences, "dnd_start", None)
-    end = getattr(preferences, "dnd_end", None)
-    if now_time is None:
-        now_time = _current_local_time(user)
-    if start is None or end is None:
-        return True
-    if start == end:
-        return True
-    if start < end:
-        return bool(start <= now_time < end)
-    return bool(now_time >= start or now_time < end)
 
 
 def _sanitize_vibrate(raw: Any) -> list[int]:

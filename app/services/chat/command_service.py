@@ -65,6 +65,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.api.validation import (
     ensure_exists,
     raise_forbidden,
+    raise_http_error,
     raise_not_found,
     raise_validation_error,
 )
@@ -74,6 +75,7 @@ from app.api.ws.presence import (
     invalidate_participant_caches_strict,
     invalidate_presence_audience_cache,
 )
+from app.core.chat_constants import CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
 from app.core.config import settings
 from app.core.events import EventEmitterMixin, MessageSent
 from app.core.localization import normalize_locale
@@ -449,6 +451,11 @@ class ChatMessageDispatcher:
         uploads = files or []
         if len(uploads) > int(settings.chat_attachment_max_files):
             raise_validation_error("errors.files.too_many_attachments", locale)
+        if any(
+            len(upload.filename or "") > CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
+            for upload in uploads
+        ):
+            raise_http_error(422, "errors.files.filename_too_long", locale)
 
         # TD-14-05 (audit 2026-03-23): Guard total payload size before any
         # S3 / ClamAV I/O.  Prevents 5 × 15 MB = 75 MB concurrent uploads
@@ -1213,6 +1220,7 @@ class ChatMaintenanceService:
         read_at, affected = await self.repository.mark_messages_read(
             chat_id, user.id, chat.chat_type
         )
+        await self.repository.mark_chat_notifications_read(chat_id, user.id)
         async with self.uow:
             await self.uow.commit()
 
@@ -1495,6 +1503,11 @@ class ChatMaintenanceService:
             target = await self.repository.get_user(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)
+            if added:
+                # The history before they joined is not unread for the new member.
+                await self.repository.seed_read_receipt(
+                    chat_id, new_user_id, datetime.now(UTC)
+                )
             await self.uow.commit()
         except (
             BaseException
@@ -1538,6 +1551,14 @@ class ChatMaintenanceService:
             participant_ids = sorted(set(snapshot.participant_ids) | {target_user_id})
             cache_version = current_cache_key_version()
             affected = await self.repository.remove_participant(chat_id, target_user_id)
+            if affected and snapshot.created_by == target_user_id:
+                # The owner left: hand the group to the member with the lowest id
+                # (the oldest account), so someone can still remove members.
+                heirs = [
+                    pid for pid in snapshot.participant_ids if pid != target_user_id
+                ]
+                if heirs:
+                    await self.repository.set_group_owner(chat_id, min(heirs))
             if affected:
                 removal_event_id = _generate_uuid7()
                 self.repository.add(

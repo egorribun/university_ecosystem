@@ -13,6 +13,9 @@ import {
 /** A record plus the month and year its date control shows. */
 type DraftRow = AchievementDraft & { key: string; month: string; year: string }
 
+/** The server's limit on the stored records; typing past it is refused like a field's maxLength. */
+const ACHIEVEMENTS_MAX_LENGTH = 2048
+
 const FULL_YEAR = /^\d{4}$/u
 const MONTH = /^(?:0[1-9]|1[0-2])$/u
 const DAY = /^\d{2}$/u
@@ -91,6 +94,7 @@ export function AchievementsEditor({ value, onChange, controlClassName }: Achiev
 
   const commit = (next: DraftRow[]) => {
     const serialized = serializeAchievementDrafts(next)
+    if (serialized.length > ACHIEVEMENTS_MAX_LENGTH) return
     setRows(next)
     setSynced(serialized)
     onChange(serialized)

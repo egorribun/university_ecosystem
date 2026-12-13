@@ -424,7 +424,7 @@ reconciliation proof, and an explicit rollout applies the new values.
   still write. Compose's `migrations` service and Helm's enabled migration Job
   provide the schema step; draining existing processes is an operator step.
 - For databases already at `202611200001`, apply `202612130001` before starting
-  the updated application, with application writers stopped: it locks 17 tables
+  the updated application, with application writers stopped: it locks 18 tables
   `ACCESS EXCLUSIVE` and fails after 10 seconds instead of waiting. It adds the
   length and domain CHECK constraints the models declare (ADR-036). A preflight
   names any row that violates one and changes nothing; correct those rows and
@@ -710,7 +710,10 @@ for the backend and outbox worker. Development, CI and staging keep `UTC`. For
 other local Compose stacks set it in `.env.docker`; in Helm use
 `backend.config.campusTimezone`, because staging and production reject
 `backend.env`. The server calculates lesson dates in the campus timezone, and
-the browser formats the resulting instants for display.
+the browser formats the resulting instants for display. Quiet hours are wall-clock
+times in the zone the user's browser reports with the notification preferences
+(`preferences.timezone`, validated as an IANA key); an account that has not
+reported one is evaluated in `CAMPUS_TIMEZONE`.
 
 ## Client-IP rate-limit configuration
 

@@ -566,6 +566,7 @@ async def test_periodic_scheduler_loop_jitter_stop() -> None:
                 "cleanup_notifications_task",
                 "cleanup_dead_letter_jobs_task",
                 "cleanup_privacy_artifacts_task",
+                "cleanup_event_images_task",
             },
         ),
         (3, 1, set()),
@@ -588,6 +589,7 @@ async def test_periodic_scheduler_loop_hours(
         "cleanup_notifications_task",
         "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
+        "cleanup_event_images_task",
     }
     tasks = {name: MagicMock(kick=AsyncMock()) for name in always | optional}
     for name, task in tasks.items():
@@ -1162,6 +1164,7 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
         patch("app.core.metrics.record_background_task_error") as mock_record,
     ):
         await _periodic_scheduler_loop()
@@ -1408,6 +1411,7 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
         await _periodic_scheduler_loop()
     mock_task.kick.assert_awaited_once_with()
@@ -1428,6 +1432,7 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
         await _periodic_scheduler_loop()
     mock_task.kick.assert_awaited_once_with()

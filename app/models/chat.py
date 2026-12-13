@@ -20,7 +20,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.chat_constants import CHAT_MAX_MESSAGE_LENGTH
+from app.core.chat_constants import (
+    CHAT_ATTACHMENT_FILENAME_MAX_LENGTH,
+    CHAT_MAX_MESSAGE_LENGTH,
+)
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
 from app.models.constraints import max_length_check
@@ -75,7 +78,8 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     # title (NULL for DMs — the FE derives a DM's label from the other
     # participant). created_by is the group owner; ondelete="SET NULL" so deleting
     # an owner account never cascade-deletes the group (it becomes ownerless —
-    # only self-leave removes members until a later ownership-transfer wave).
+    # only self-leave removes members). An owner who leaves hands the group to
+    # the remaining member with the lowest user id.
     # chat_participants stays a plain M2M Table (no per-member role): the model is
     # already N-participant capable, so G1 adds identity + a create/membership
     # flow, not roles.
@@ -291,13 +295,14 @@ class Attachment(Base, UUID7PrimaryKeyMixin):
         ),
         max_length_check("attachments", "url", 2048),
         max_length_check("attachments", "file_type", 255),
+        max_length_check(
+            "attachments", "filename", CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
+        ),
     )
 
     file_type: Mapped[str] = mapped_column(
         String(), nullable=False
     )  # 'image', 'video', 'file'
-    # The client chooses the file name and no upload route bounds it, so the
-    # column accepts whatever the multipart header carried.
     filename: Mapped[str] = mapped_column(String(), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

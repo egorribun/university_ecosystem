@@ -242,10 +242,8 @@ func chatRecoveryHub(t *testing.T, created time.Time) (*Hub, *scriptedSubscribeJ
 	h := setupTestHub()
 	h.Nats = &nats.Conn{}
 	h.enableJetStream = true
-	h.internalSecret = "recovery-signing-secret" // pragma: allowlist secret -- test fixture only
-	h.streamChat = "CHAT_EVENTS"
+	enableSecureReplayForTest(h)
 	h.chatStreamIncarnation = created.UTC().Format(time.RFC3339Nano)
-	h.chatReplayAvailable.Store(true)
 	var subjects []string
 	js := &scriptedSubscribeJetStream{
 		subscribe: func(subject string, _ nats.MsgHandler, _ ...nats.SubOpt) (*nats.Subscription, error) {

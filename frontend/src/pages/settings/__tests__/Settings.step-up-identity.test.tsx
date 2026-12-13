@@ -41,7 +41,7 @@ import { AuthContext, useAuth } from "@/contexts/AuthContext"
 import { useAuthApi } from "@/hooks/auth/useAuthApi"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import { useEmailChange } from "@/pages/settings/hooks/useEmailChange"
-import { useStepUpAction } from "@/pages/settings/hooks/useStepUpAction"
+import { useStepUpAction } from "@/hooks/useStepUpAction"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 

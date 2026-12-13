@@ -207,6 +207,24 @@ describe("GroupInfoPanel (W211 G4)", () => {
     expect(onRename).toHaveBeenCalledWith("Renamed Group")
   })
 
+  it("shows why the last rename, add or removal failed", () => {
+    const { rerender } = render(
+      <GroupInfoPanel {...baseProps} chat={groupChat(OWNER)} currentUserId={OWNER} />,
+      { wrapper }
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    rerender(
+      <GroupInfoPanel
+        {...baseProps}
+        chat={groupChat(OWNER)}
+        currentUserId={OWNER}
+        error="group update failed"
+      />
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent("group update failed")
+  })
+
   it("prefills the rename draft with the current group name", () => {
     render(<GroupInfoPanel {...baseProps} chat={groupChat(OWNER)} currentUserId={OWNER} />, {
       wrapper,

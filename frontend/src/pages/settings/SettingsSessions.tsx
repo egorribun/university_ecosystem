@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
+import { resolveAuthErrorMessage } from "@/hooks/auth/useLoginFlow"
 import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
 
 import { useSessionManagement } from "./hooks"
@@ -28,14 +29,11 @@ export function SettingsSessions({ setSnackbar, openStepUpFor, isActive }: Setti
     formatSessionTimestamp,
   } = useSessionManagement({ setSnackbar, tabActive: isActive, openStepUpFor })
 
-  const sessionsErrorMessage = useMemo(() => {
-    if (!sessionsIsError) return null
-    const err = sessionsError as {
-      response?: { data?: { detail?: string | string[] } }
-    }
-    if (err?.response?.data?.detail) return String(err.response.data.detail)
-    return sessionsError instanceof Error ? sessionsError.message : t("settings:sessions.error")
-  }, [sessionsIsError, sessionsError, t])
+  const sessionsErrorMessage = useMemo(
+    () =>
+      sessionsIsError ? resolveAuthErrorMessage(sessionsError, t("settings:sessions.error")) : null,
+    [sessionsIsError, sessionsError, t]
+  )
 
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) animate-fade-in delay-200">

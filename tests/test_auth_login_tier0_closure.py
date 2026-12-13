@@ -266,20 +266,16 @@ async def test_register_returns_success_and_maps_service_errors():
     assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
     db.rollback.assert_awaited()
 
+    # A failure nobody classified is a server fault, not a rejected form.
     compliance.register_user = AsyncMock(side_effect=RuntimeError("backend"))
-    with (
-        patch.object(login_api, "resolve_locale", return_value="en"),
-        patch.object(login_api, "translate", return_value="create failed"),
-    ):
-        with pytest.raises(HTTPException) as caught:
-            await _original("register")(
-                SimpleNamespace(email="student@example.com"),
-                request,
-                compliance,
-                MagicMock(),
-                db,
-            )
-    assert caught.value.status_code == status.HTTP_400_BAD_REQUEST
+    with pytest.raises(RuntimeError, match="backend"):
+        await _original("register")(
+            SimpleNamespace(email="student@example.com"),
+            request,
+            compliance,
+            MagicMock(),
+            db,
+        )
 
 
 @pytest.mark.asyncio

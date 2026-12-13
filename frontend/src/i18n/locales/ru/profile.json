@@ -11,14 +11,10 @@
     "page": "Профиль",
     "copyEmail": "Скопировать email",
     "copyTelegram": "Скопировать ник в Telegram",
-    "openEmail": "Открыть почтовый клиент",
-    "openTelegram": "Открыть Telegram",
     "avatarFallback": "Аватар пользователя"
   },
   "menu": {
-    "copy": "Скопировать",
-    "openEmail": "Открыть почтовый ящик",
-    "openTelegram": "Открыть Telegram"
+    "copy": "Скопировать"
   },
   "buttons": {
     "viewQR": "Показать QR",
@@ -52,7 +48,6 @@
   },
   "sections": {
     "nowPlaying": "Сейчас играет",
-    "profileDetails": "Детали профиля",
     "achievements": "Достижения"
   },
   "form": {

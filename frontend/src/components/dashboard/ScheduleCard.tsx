@@ -254,7 +254,14 @@ export const ScheduleCard = memo(function ScheduleCard({
           </p>
         )}
 
-        {!loadingSched &&
+        {/* Only a student with a group has a schedule here; for anyone else
+            "no classes" would be a claim about lessons nobody looked up. */}
+        {!shouldLoadSchedule && (
+          <p className="text-sm text-(--text-secondary)">{t("dashboard:scheduleInFullView")}</p>
+        )}
+
+        {shouldLoadSchedule &&
+          !loadingSched &&
           todayLessons.length === 0 &&
           (!scheduleQueryFailed || dashboardScheduleQuery.data !== undefined) && (
             <p className="text-sm text-(--text-secondary)">{t("dashboard:noClasses")}</p>

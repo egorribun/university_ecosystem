@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,7 +60,7 @@ func TestRejectIntrospectionMiddleware(t *testing.T) {
 		require.NoError(t, err)
 		forwarded = string(body)
 		assert.Equal(t, int64(len(body)), r.ContentLength)
-		_, _ = w.Write([]byte(`{"data":{"health":"OK"}}`)) //nolint:errcheck
+		_, _ = w.Write([]byte(`{"data":{"health":"OK"}}`))
 	})
 	handler := RejectIntrospectionMiddleware(next)
 
@@ -108,3 +109,28 @@ func TestRejectIntrospectionMiddleware(t *testing.T) {
 type iotestErrReader struct{}
 
 func (iotestErrReader) Read([]byte) (int, error) { return 0, errors.New("synthetic read failure") }
+
+type failingResponseWriter struct{ header http.Header }
+
+func (w *failingResponseWriter) Header() http.Header { return w.header }
+
+func (*failingResponseWriter) WriteHeader(int) {}
+
+func (*failingResponseWriter) Write([]byte) (int, error) {
+	return 0, errors.New("synthetic write failure")
+}
+
+func TestRejectIntrospectionMiddlewareLogsAFailedRejectionWrite(t *testing.T) {
+	var logs bytes.Buffer
+	original := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(original) })
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("must not execute") })
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/graphql",
+		strings.NewReader(`{"query":"{ __schema { queryType { name } } }"}`))
+
+	RejectIntrospectionMiddleware(next).ServeHTTP(&failingResponseWriter{header: http.Header{}}, req)
+
+	assert.Contains(t, logs.String(), "failed to write the GraphQL introspection rejection")
+	assert.Contains(t, logs.String(), "error_type")
+}

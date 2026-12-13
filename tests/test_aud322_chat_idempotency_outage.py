@@ -384,7 +384,7 @@ async def test_send_failure_after_cache_outage_preserves_original_error(
             chat_id,
             user,
             "message",
-            [SimpleNamespace(size=1)] if phase == "upload" else [],
+            [SimpleNamespace(filename="a.txt", size=1)] if phase == "upload" else [],
             "en",
             idempotency_key=uuid.uuid4().hex,
         )
@@ -433,7 +433,7 @@ async def test_outage_releasing_upload_lease_preserves_original_failure(
                 chat_id,
                 user,
                 "message",
-                [SimpleNamespace(size=1)],
+                [SimpleNamespace(filename="a.txt", size=1)],
                 "en",
                 idempotency_key=uuid.uuid4().hex,
             )
@@ -518,7 +518,9 @@ async def test_lost_lease_ack_releases_only_its_owner_after_send_failure(
                 chat_id,
                 user,
                 "message",
-                [SimpleNamespace(size=1)] if phase.endswith("upload") else [],
+                [SimpleNamespace(filename="a.txt", size=1)]
+                if phase.endswith("upload")
+                else [],
                 "en",
                 idempotency_key=client_key,
             )

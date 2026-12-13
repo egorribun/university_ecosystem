@@ -35,6 +35,9 @@ def _mock_uow():
     )
     uow.chats.prune_expired_send_receipts = AsyncMock(return_value=0)
     uow.chats.send_receipt_remaining_seconds = AsyncMock(return_value=86400)
+    uow.chats.mark_chat_notifications_read = AsyncMock(return_value=0)
+    uow.chats.seed_read_receipt = AsyncMock()
+    uow.chats.set_group_owner = AsyncMock(return_value=1)
 
     async def lock_snapshot(chat_id):
         chat = await uow.chats.get_by_id(chat_id)
@@ -264,6 +267,87 @@ class TestSendMessageValidation:
         with pytest.raises(Exception):  # noqa: B017  # noqa: B017
             await dispatcher.send_message(chat.id, user, "With files", files, "en")
 
+    @pytest.mark.asyncio
+    async def test_attachment_file_name_over_255_characters_is_unprocessable(self):
+        from app.core.localization import translate
+
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        attachments = _mock_attachment_service()
+        dispatcher = ChatMessageDispatcher(
+            uow, attachments, _mock_notification_service()
+        )
+        upload = MagicMock()
+        upload.filename = "f" * 256
+
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+
+        assert refusal.value.status_code == 422
+        assert refusal.value.detail == translate(
+            "errors.files.filename_too_long", locale="en"
+        )
+        attachments.process_upload.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_attachment_file_name_of_255_characters_passes_the_name_check(
+        self, monkeypatch
+    ):
+        from app.core.config import settings
+        from app.core.localization import translate
+
+        # The next guard after the name check refuses the upload instead, which
+        # shows that 255 characters were accepted without sending a real file.
+        monkeypatch.setattr(settings, "chat_attachment_max_total_bytes", -1)
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        dispatcher = ChatMessageDispatcher(
+            uow, _mock_attachment_service(), _mock_notification_service()
+        )
+        upload = MagicMock()
+        upload.filename = "f" * 255
+        upload.size = 0
+
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+
+        assert refusal.value.detail == translate(
+            "errors.files.total_size_exceeded", locale="en"
+        )
+
+    @pytest.mark.asyncio
+    async def test_attachment_without_a_file_name_passes_the_name_check(
+        self, monkeypatch
+    ):
+        from app.core.config import settings
+        from app.core.localization import translate
+
+        monkeypatch.setattr(settings, "chat_attachment_max_total_bytes", -1)
+        uow = _mock_uow()
+        user = _mock_user()
+        chat = _mock_chat(user.id)
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.check_participant = AsyncMock(return_value=True)
+        dispatcher = ChatMessageDispatcher(
+            uow, _mock_attachment_service(), _mock_notification_service()
+        )
+        upload = MagicMock()
+        upload.filename = None
+        upload.size = 0
+
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+
+        assert refusal.value.detail == translate(
+            "errors.files.total_size_exceeded", locale="en"
+        )
+
 
 # ---------------------------------------------------------------------------
 # ChatMessageDispatcher.send_message — success paths
@@ -487,6 +571,10 @@ class TestMarkRead:
         # Wave 210 G2 — chat_type is now threaded so groups mark-read via the
         # per-recipient high-water-mark; a DM (_mock_chat default) passes "dm".
         uow.chats.mark_messages_read.assert_called_once_with(chat.id, user.id, "dm")
+        # The bell's alerts for this chat are read in the same transaction.
+        uow.chats.mark_chat_notifications_read.assert_awaited_once_with(
+            chat.id, user.id
+        )
         uow.commit.assert_called_once()
         broadcast.assert_awaited_once()
         call = broadcast.await_args
@@ -1008,6 +1096,47 @@ class TestGroupMemberManagement:
         uow.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_add_participant_starts_the_new_members_read_mark_at_join_time(self):
+        owner = _mock_user()
+        newcomer = uuid.uuid4()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=_mock_user())
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+        before = datetime.now(UTC)
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.add_participant(chat.id, owner, newcomer, "en")
+
+        uow.chats.seed_read_receipt.assert_awaited_once()
+        chat_id, user_id, joined_at = uow.chats.seed_read_receipt.await_args.args
+        assert (chat_id, user_id) == (chat.id, newcomer)
+        assert before <= joined_at <= datetime.now(UTC)
+
+    @pytest.mark.asyncio
+    async def test_add_participant_already_a_member_keeps_their_read_mark(self):
+        owner = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user = AsyncMock(return_value=_mock_user())
+        uow.chats.add_participant = AsyncMock(return_value=False)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.add_participant(chat.id, owner, uuid.uuid4(), "en")
+
+        uow.chats.seed_read_receipt.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_add_participant_non_participant_forbidden(self):
         owner = _mock_user()
         outsider = _mock_user()
@@ -1052,6 +1181,74 @@ class TestGroupMemberManagement:
 
         uow.chats.remove_participant.assert_awaited_once()
         uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_owner_leaving_hands_the_group_to_the_lowest_member_id(self):
+        owner = _mock_user()
+        heirs = sorted([uuid.uuid4(), uuid.uuid4(), uuid.uuid4()])
+        chat = _mock_chat(
+            owner.id, *reversed(heirs), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.remove_participant = AsyncMock(return_value=1)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.remove_participant(chat.id, owner, owner.id, "en")
+
+        uow.chats.set_group_owner.assert_awaited_once_with(chat.id, heirs[0])
+        uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_a_member_leaving_or_removed_keeps_the_owner(self):
+        owner = _mock_user()
+        member = _mock_user()
+        chat = _mock_chat(owner.id, member.id, chat_type="group", created_by=owner.id)
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.remove_participant = AsyncMock(return_value=1)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.remove_participant(chat.id, member, member.id, "en")
+            await svc.remove_participant(chat.id, owner, member.id, "en")
+
+        uow.chats.set_group_owner.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_last_member_leaving_has_no_heir(self):
+        owner = _mock_user()
+        chat = _mock_chat(owner.id, chat_type="group", created_by=owner.id)
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.remove_participant = AsyncMock(return_value=1)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.remove_participant(chat.id, owner, owner.id, "en")
+
+        uow.chats.set_group_owner.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_leaving_when_already_gone_does_not_reassign_the_group(self):
+        owner = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.remove_participant = AsyncMock(return_value=0)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        p1, p2, p3, p4 = _patch_member_caches()
+        with p1, p2, p3, p4:
+            await svc.remove_participant(chat.id, owner, owner.id, "en")
+
+        uow.chats.set_group_owner.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_remove_participant_stages_outbox_and_best_effort_eviction_after_commit(

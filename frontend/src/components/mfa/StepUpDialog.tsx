@@ -1,10 +1,25 @@
 import { createPortal } from "react-dom"
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react"
 import { useTranslation } from "react-i18next"
+import { RotateCcw } from "lucide-react"
+import { resendEmailMfaChallenge } from "@/api/mfa"
+import { authInputClassName, authPrimaryButtonClassName } from "@/components/auth/AuthLayout"
+import { Button } from "@/components/ui/Button"
+import { Input } from "@/components/ui/Input"
 import { useAuth, ChallengeLockedError } from "@/contexts/AuthContext"
+import { describeMfaError } from "@/hooks/auth/describeMfaError"
+import { useResendCountdown } from "@/hooks/auth/useResendCountdown"
 import useFocusTrap from "@/hooks/useFocusTrap"
-import { resolveAuthErrorMessage } from "@/hooks/auth/useLoginFlow"
 import type { PendingMfaState, SubmitMfaChallengePayload } from "@/types/Auth"
+import { cn } from "@/utils/cn"
 import { OtpEntry } from "./OtpEntry"
 
 type StepUpDialogProps = {
@@ -16,10 +31,14 @@ type StepUpDialogProps = {
   onChallengeReset?: () => void
 }
 
-type ChallengeMethod = PendingMfaState["methods"][number] | null
+type Challenge = PendingMfaState["methods"][number]
+type ChallengeMethod = Challenge | null
 
 type ChallengeWithAttempts = NonNullable<ChallengeMethod> &
   Partial<{ attempt_limit: number | null; remaining_attempts: number | null }>
+
+const secondaryActionClassName =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xs px-3 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-medium"
 
 const NOOP_CALLBACK = () => undefined
 const subscribeToNothing = () => () => {}
@@ -39,6 +58,18 @@ export const StepUpDialog = ({
   const [pending, setPending] = useState<PendingMfaState | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The factor the user switched to; until then the account's default shows.
+  const [chosenMethod, setChosenMethod] = useState<Challenge["method"] | null>(null)
+  // A resend replaces the email challenge and invalidates its first token.
+  const [resentEmail, setResentEmail] = useState<Challenge | null>(null)
+  const [resending, setResending] = useState(false)
+  const [showRecovery, setShowRecovery] = useState(false)
+  const [recoveryCode, setRecoveryCode] = useState("")
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
+  const recoveryErrorId = useId()
+  const recoveryInputRef = useRef<HTMLInputElement>(null)
+  // A resend that settles after the dialog was closed must not seed the next opening.
+  const resendEpochRef = useRef(0)
   const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
   const dialogRef = useFocusTrap<HTMLDivElement>({
     active: open && isClient,
@@ -46,11 +77,17 @@ export const StepUpDialog = ({
     returnFocus: true,
   })
 
-  const challenge: ChallengeMethod = pending
-    ? (pending.methods.find((candidate) => candidate.method === pending.default_method) ??
-      pending.methods[0] ??
-      null)
-    : null
+  const methods = pending?.methods ?? []
+  const defaultChallenge =
+    methods.find((candidate) => candidate.method === pending?.default_method) ?? methods[0] ?? null
+  const shownChallenge =
+    methods.find((candidate) => candidate.method === chosenMethod) ?? defaultChallenge
+  const challenge: ChallengeMethod =
+    shownChallenge?.method === "email_otp" && resentEmail ? resentEmail : shownChallenge
+  const otherChallenge = methods.find((candidate) => candidate.method !== challenge?.method)
+  const resendSeconds = useResendCountdown(
+    challenge?.method === "email_otp" ? challenge.resend_available_at : null
+  )
   const refreshChallenges = useCallback(async () => {
     const result = await requireMfa()
     setPending(result)
@@ -59,9 +96,16 @@ export const StepUpDialog = ({
 
   useEffect(() => {
     if (!open) {
+      resendEpochRef.current += 1
       setPending(null)
       setError(null)
       setVerifying(false)
+      setChosenMethod(null)
+      setResentEmail(null)
+      setResending(false)
+      setShowRecovery(false)
+      setRecoveryCode("")
+      setRecoveryError(null)
       return
     }
 
@@ -76,13 +120,7 @@ export const StepUpDialog = ({
         }
       } catch (err) {
         if (!cancelled) {
-          setError(
-            resolveAuthErrorMessage(
-              err,
-              t("mfa.stepUp.requestFailed"),
-              t("messages.serviceUnavailable")
-            )
-          )
+          setError(describeMfaError(err, t, t("mfa.stepUp.requestFailed")))
         }
       }
     })()
@@ -125,23 +163,11 @@ export const StepUpDialog = ({
                 onChallengeReset()
               }
             } catch (refreshError) {
-              setError(
-                resolveAuthErrorMessage(
-                  refreshError,
-                  t("mfa.stepUp.requestFailed"),
-                  t("messages.serviceUnavailable")
-                )
-              )
+              setError(describeMfaError(refreshError, t, t("mfa.stepUp.requestFailed")))
             }
           }
         } else {
-          setError(
-            resolveAuthErrorMessage(
-              err,
-              t("mfa.stepUp.verifyFailed"),
-              t("messages.serviceUnavailable")
-            )
-          )
+          setError(describeMfaError(err, t, t("mfa.stepUp.verifyFailed")))
         }
       } finally {
         setVerifying(false)
@@ -161,6 +187,63 @@ export const StepUpDialog = ({
     },
     [challenge, handleSubmit]
   )
+
+  const handleResend = useCallback(async () => {
+    // The button exists only beside an email challenge whose wait has passed.
+    const emailChallenge = challenge!
+    const epoch = resendEpochRef.current
+    setResending(true)
+    setError(null)
+    try {
+      const rotated = await resendEmailMfaChallenge(emailChallenge.challenge_token)
+      if (epoch === resendEpochRef.current) setResentEmail(rotated)
+    } catch (err) {
+      if (epoch === resendEpochRef.current) {
+        setError(describeMfaError(err, t, t("mfa.errors.generic")))
+      }
+    } finally {
+      if (epoch === resendEpochRef.current) setResending(false)
+    }
+  }, [challenge, t])
+
+  const handleRecoverySubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const code = recoveryCode.trim()
+    if (!code) {
+      setRecoveryError(t("mfa.recovery.required"))
+      return
+    }
+    setRecoveryError(null)
+    // The recovery code redeems the challenge on screen, with its current token.
+    await handleSubmit({
+      method: "recovery_code",
+      code,
+      challengeToken: challenge!.challenge_token,
+    })
+  }
+
+  const openRecovery = () => {
+    setError(null)
+    setShowRecovery(true)
+  }
+
+  const closeRecovery = () => {
+    setError(null)
+    setRecoveryCode("")
+    setRecoveryError(null)
+    setShowRecovery(false)
+  }
+
+  const switchMethod = (method: Challenge["method"]) => {
+    setError(null)
+    setChosenMethod(method)
+  }
+
+  // The link that opens the code field is removed with the OTP view, so focus
+  // moves to the field instead of falling back to the page.
+  useEffect(() => {
+    if (showRecovery) recoveryInputRef.current?.focus()
+  }, [showRecovery])
 
   const formatRemainingAttempts = useCallback(
     (challenge: ChallengeMethod | null) => {
@@ -215,15 +298,109 @@ export const StepUpDialog = ({
               <p id="step-up-dialog-description" className="text-sm text-(--text-secondary)">
                 {description ?? t("mfa.stepUp.description")}
               </p>
-              {challenge ? (
-                <OtpEntry
-                  method={challenge.method}
-                  loading={verifying}
-                  error={error}
-                  helperText={helperText}
-                  onErrorClear={() => setError(null)}
-                  onSubmit={handleOtpSubmit}
-                />
+              {challenge && showRecovery ? (
+                <form className="flex flex-col gap-4" noValidate onSubmit={handleRecoverySubmit}>
+                  <div className="flex flex-col gap-1 text-center">
+                    <h3 className="text-base font-semibold text-text-primary">
+                      {t("mfa.recovery.heading")}
+                    </h3>
+                    <p className="text-sm text-text-secondary">{t("mfa.recovery.description")}</p>
+                  </div>
+                  <Input
+                    ref={recoveryInputRef}
+                    type="text"
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                    autoComplete="one-time-code"
+                    disabled={verifying}
+                    error={Boolean(recoveryError)}
+                    aria-describedby={recoveryError ? recoveryErrorId : undefined}
+                    className={cn(authInputClassName, "text-center font-mono tracking-widest")}
+                    aria-label={t("mfa.recovery.inputLabel")}
+                    value={recoveryCode}
+                    onChange={(event) => {
+                      setRecoveryCode(event.target.value)
+                      setRecoveryError(null)
+                      setError(null)
+                    }}
+                  />
+                  {recoveryError ? (
+                    <p
+                      id={recoveryErrorId}
+                      role="alert"
+                      className="text-center text-xs text-error-text"
+                    >
+                      {recoveryError}
+                    </p>
+                  ) : null}
+                  {error ? (
+                    <p role="alert" className="text-center text-xs font-medium text-error-text">
+                      {error}
+                    </p>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    disabled={verifying}
+                    loading={verifying}
+                    variant="solid"
+                    size="md"
+                    fullWidth
+                    className={authPrimaryButtonClassName}
+                  >
+                    {t("mfa.recovery.submit")}
+                  </Button>
+                  <button
+                    type="button"
+                    className={cn(secondaryActionClassName, "self-center")}
+                    onClick={closeRecovery}
+                  >
+                    {t("mfa.recovery.useOtp")}
+                  </button>
+                </form>
+              ) : challenge ? (
+                <>
+                  <OtpEntry
+                    key={challenge.method}
+                    method={challenge.method}
+                    loading={verifying}
+                    error={error}
+                    helperText={helperText}
+                    onErrorClear={() => setError(null)}
+                    onSubmit={handleOtpSubmit}
+                  />
+                  <div className="flex flex-col items-center gap-1">
+                    {challenge.method === "email_otp" ? (
+                      <button
+                        type="button"
+                        className={secondaryActionClassName}
+                        disabled={verifying || resending || resendSeconds > 0}
+                        onClick={() => void handleResend()}
+                      >
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                        {resendSeconds > 0
+                          ? t("mfa.email.resendIn", { seconds: resendSeconds })
+                          : t("mfa.email.resend")}
+                      </button>
+                    ) : null}
+                    {otherChallenge ? (
+                      <button
+                        type="button"
+                        className={secondaryActionClassName}
+                        disabled={verifying}
+                        onClick={() => switchMethod(otherChallenge.method)}
+                      >
+                        {t(`mfa.otp.methods.${otherChallenge.method}`)}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={secondaryActionClassName}
+                      disabled={verifying}
+                      onClick={openRecovery}
+                    >
+                      {t("mfa.recovery.useRecovery")}
+                    </button>
+                  </div>
+                </>
               ) : error ? (
                 <p role="alert" className="text-sm font-medium text-error-text">
                   {error}
