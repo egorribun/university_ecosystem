@@ -298,6 +298,11 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
   `https://minio:9000` and verify it against the internal CA (`AWS_CA_BUNDLE`).
 - Every long-running service restarts with `unless-stopped`, so a host reboot or an
   out-of-memory kill does not leave the stack half down.
+- The backend exports traces to the bundled Tempo only: its OTLP receiver rejects logs
+  and metrics, so `ENABLE_OTEL_LOGS` and `ENABLE_OTEL_METRICS` are `false` in the
+  production overlay. Turn them on only together with a collector that accepts them.
+  The read-only backend container gets `HOME=/tmp` (a tmpfs) so Gunicorn's control
+  socket has a writable place.
 
 ### Start and check
 

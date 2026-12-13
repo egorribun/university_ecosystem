@@ -9,13 +9,13 @@ crashes while it builds ``Settings``.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 import yaml
@@ -222,6 +222,40 @@ def test_every_long_running_production_service_restarts_after_a_host_reboot(
         assert model["services"][name]["restart"] == "unless-stopped", name
 
 
+def test_read_only_backend_keeps_gunicorn_state_on_a_writable_tmpfs(
+    tmp_path: Path,
+) -> None:
+    """Gunicorn's control socket lives under $HOME/.gunicorn and needs a writable HOME."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
+    backend = model["services"]["backend"]
+
+    assert backend["read_only"] is True
+    home = backend["environment"]["HOME"]
+    writable = [str(entry).split(":", 1)[0] for entry in backend["tmpfs"]]
+    assert home in writable
+    # Not an escape hatch: the image itself still ships the default control socket.
+    dockerfile = (ROOT / "backend.Dockerfile").read_text(encoding="utf-8")
+    assert "--no-control-socket" not in dockerfile
+
+
+@pytest.mark.parametrize(
+    "service_name", ["backend", "notifications-worker", "outbox-worker"]
+)
+def test_otlp_export_is_limited_to_traces_for_the_bundled_tempo(
+    tmp_path: Path, service_name: str
+) -> None:
+    """Tempo's OTLP receiver rejects logs and metrics with `unknown service`."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
+    environment = model["services"][service_name]["environment"]
+
+    assert environment["ENABLE_OTEL_LOGS"] == "false"
+    assert environment["ENABLE_OTEL_METRICS"] == "false"
+    # Trace export stays on and keeps pointing at the bundled Tempo.
+    assert str(environment.get("ENABLE_OTEL", "true")).lower() != "false"
+    if service_name == "backend":
+        assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"].endswith("tempo:4317")
+
+
 def test_single_organization_tenant_reaches_every_process_that_needs_it(
     tmp_path: Path,
 ) -> None:
@@ -426,9 +460,15 @@ def _boot_environment(tmp_path: Path, service_name: str) -> dict[str, str]:
     return environment
 
 
+class _ProbeResult(NamedTuple):
+    returncode: int | None
+    stdout: str
+    stderr: str
+
+
 def _run_boot_probe(
     tmp_path: Path, environment: dict[str, str], modules: tuple[str, ...]
-) -> subprocess.CompletedProcess[str]:
+) -> _ProbeResult:
     probe = "\n".join(
         [
             "import sys",
@@ -440,15 +480,26 @@ def _run_boot_probe(
             'print("settings-ok")',
         ]
     )
-    return subprocess.run(  # noqa: S603 - fixed interpreter and generated probe
-        [sys.executable, "-I", "-c", probe],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=180,
-    )
+
+    async def run() -> _ProbeResult:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            "-c",
+            probe,
+            cwd=tmp_path,
+            env=environment,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=180)
+        return _ProbeResult(
+            process.returncode,
+            stdout.decode("utf-8", errors="replace"),
+            stderr.decode("utf-8", errors="replace"),
+        )
+
+    return asyncio.run(run())
 
 
 @pytest.mark.parametrize("service_name", _PYTHON_SERVICES)

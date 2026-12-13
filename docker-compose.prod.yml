@@ -282,6 +282,13 @@ services:
       SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
       SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      # Tempo's OTLP receiver takes traces only; logs and metrics sent to it fail
+      # with "unknown service ...collector.logs" and fill the log. Traces stay on.
+      ENABLE_OTEL_LOGS: "false"
+      ENABLE_OTEL_METRICS: "false"
+      # The container root is read-only. Gunicorn keeps its control socket under
+      # $HOME/.gunicorn, so point HOME at the writable /tmp tmpfs below.
+      HOME: /tmp
       MINIO_SECURE: "true"
       STORAGE_BACKEND: minio
       STORAGE_S3_BUCKET: uploads
@@ -376,6 +383,8 @@ services:
       # Schedule reminders use the same campus zone as the API.
       CAMPUS_TIMEZONE: Europe/Moscow
       MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
+      ENABLE_OTEL_LOGS: "false"
+      ENABLE_OTEL_METRICS: "false"
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
@@ -475,6 +484,8 @@ services:
       # Event notifications format their times in the campus zone.
       CAMPUS_TIMEZONE: Europe/Moscow
       MVP_TENANT_ID: ${MVP_TENANT_ID:?Set MVP_TENANT_ID to the UUID of the production organization}
+      ENABLE_OTEL_LOGS: "false"
+      ENABLE_OTEL_METRICS: "false"
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
