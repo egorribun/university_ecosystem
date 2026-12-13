@@ -37,6 +37,53 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Ссылка для сброса пароля: {link}\nОна действует {minutes} минут.",
         "en": "Password reset link: {link}\nIt is valid for {minutes} minutes.",
     },
+    "email.email_change.subject": {
+        "ru": "Подтверждение нового email — Экосистема ГУУ",
+        "en": "Confirm your new email — GUU Ecosystem",
+    },
+    "email.email_change.heading": {
+        "ru": "Подтвердите новый email",
+        "en": "Confirm your new email",
+    },
+    "email.email_change.greeting": {
+        "ru": "Здравствуйте{name}!",
+        "en": "Hello{name}!",
+    },
+    "email.email_change.instructions": {
+        "ru": (
+            "Вы запросили смену email в Экосистеме ГУУ. "
+            "Подтвердите этот адрес по ссылке ниже. "
+            "Ссылка действует {minutes} минут."
+        ),
+        "en": (
+            "You asked to change the email address of your GUU Ecosystem "
+            "account to this one. Confirm the new address with the link "
+            "below. The link is valid for {minutes} minutes."
+        ),
+    },
+    "email.email_change.button": {
+        "ru": "Подтвердить email",
+        "en": "Confirm email",
+    },
+    "email.email_change.ignore": {
+        "ru": (
+            "Если вы не запрашивали смену email, проигнорируйте это письмо: "
+            "адрес не изменится."
+        ),
+        "en": (
+            "If you did not request this change, ignore this email and your "
+            "address will stay the same."
+        ),
+    },
+    "email.email_change.plain": {
+        "ru": (
+            "Ссылка для подтверждения нового email: {link}\n"
+            "Она действует {minutes} минут."
+        ),
+        "en": (
+            "Link to confirm your new email: {link}\nIt is valid for {minutes} minutes."
+        ),
+    },
     "email.lockout.subject": {
         "ru": "Учетная запись заблокирована — Экосистема ГУУ",
         "en": "Account locked — GUU Ecosystem",

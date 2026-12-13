@@ -9,6 +9,7 @@ const PAGE_TITLE_KEYS = {
   "/_public/reset-password": "auth:reset.title",
   "/_public/reset-password/$token": "auth:reset.title",
   "/_auth/settings": "settings:page.title",
+  "/_auth/settings_/email-confirm": "settings:emailConfirm.title",
   "/_auth/map": "system:map.title",
   "/_auth/messenger": "messenger:title",
   "/_auth/messenger/$chatId": "messenger:title",

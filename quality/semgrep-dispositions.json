@@ -398,7 +398,7 @@
         },
         {
           "path": "app/services/auth_service.py",
-          "sha256": "acc255dfbd2705242131eb88cc0b358d84d6912cb47c9f51ff7263980cb513c5"
+          "sha256": "b71541997cf531548765bc18cc6e74bd633cc8281e428c0dcc22e6137826446a"
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",

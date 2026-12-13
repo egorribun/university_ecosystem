@@ -231,20 +231,29 @@ async def _deliver_auth_email(
     full_name: str,
     locale: str | None,
     encrypted_link: bool,
+    template: str = "reset",
 ) -> Literal["sent", "failed", "cancelled"]:
     """Keep decrypted data out of traceback frames reported by the worker."""
     try:
         from app.core.config import settings
 
+        # An unknown template fails the delivery; it never falls back to another
+        # mail, so a confirmation link cannot go out worded as a reset.
+        if template == "reset":
+            build_content = email_utils.build_reset_email_content
+            events = "password.reset_email"
+        elif template == "email_change":
+            build_content = email_utils.build_email_change_email_content
+            events = "auth.email_change_email"
+        else:
+            raise ValueError("Unknown auth email template")
         if encrypted_link:
             # Import lazily: AuthService itself imports this task.
             from app.services.auth_service import _token_hmac_secret
 
             link = _open_auth_email_link(link, _token_hmac_secret())
         message = EmailMessage()
-        subject, plain, html = email_utils.build_reset_email_content(
-            link, full_name, locale=locale
-        )
+        subject, plain, html = build_content(link, full_name, locale=locale)
         message["Subject"] = subject
         message["From"] = settings.mail_from or "no-reply@example.com"
         message["To"] = to_email
@@ -253,9 +262,9 @@ async def _deliver_auth_email(
         await _deliver_email_message(
             to_email=to_email,
             message=message,
-            insecure_event="password.reset_email.insecure_smtp",
-            fallback_event="password.reset_email.fallback",
-            error_event="password.reset_email.error",
+            insecure_event=f"{events}.insecure_smtp",
+            fallback_event=f"{events}.fallback",
+            error_event=f"{events}.error",
             fallback_fields={"link": link},
             error_fields={"link": link},
         )
@@ -274,11 +283,12 @@ async def send_auth_email(
     locale: str | None = None,
     *,
     encrypted_link: bool = False,
+    template: Literal["reset", "email_change"] = "reset",
 ) -> None:
     """Distributed task for sending authentication-related emails."""
     try:
         outcome = await _deliver_auth_email(
-            to_email, link, full_name, locale, encrypted_link
+            to_email, link, full_name, locale, encrypted_link, template
         )
     finally:
         # Observability captures frame locals even when PII defaults are off.

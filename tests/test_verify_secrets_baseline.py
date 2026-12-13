@@ -39289,13 +39289,19 @@ def _auth_dead_code_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]
 def test_auth_dead_code_rebind_restores_exact_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _AUTH_DEAD_CODE_PINS.items():
-        actual = _push_probe_source_if_current(path, (root / path).read_bytes())
+        actual = _push_probe_source_if_current(
+            path, _email_change_mail_source_if_current(path, (root / path).read_bytes())
+        )
         assert hashlib.sha256(actual).digest() == current
         restored = _auth_dead_code_source_predecessor(path, actual)
         assert hashlib.sha256(restored).digest() == previous
         assert _auth_dead_code_source_predecessor(path, restored) == restored
     assert _auth_dead_code_source_predecessor("unrelated", b"unchanged") == b"unchanged"
-    ledger = json.loads((root / _AUTH_DEAD_CODE_LEDGER).read_bytes())
+    ledger = json.loads(
+        _email_change_mail_source_if_current(
+            _AUTH_DEAD_CODE_LEDGER, (root / _AUTH_DEAD_CODE_LEDGER).read_bytes()
+        )
+    )
     current_hex = _AUTH_DEAD_CODE_PINS[_AUTH_DEAD_CODE_SOURCE][1].hex()
     assert [
         item["sha256"]
@@ -39332,7 +39338,9 @@ def test_auth_dead_code_policy_rebind_changes_only_one_identity() -> None:
 def test_auth_dead_code_projection_rejects_spoofed_source(
     path: str, mutation: str
 ) -> None:
-    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    actual = _email_change_mail_source_if_current(
+        path, (Path(__file__).resolve().parents[1] / path).read_bytes()
+    )
     if mutation == "append":
         changed = actual + b"\n"
     elif path == _AUTH_DEAD_CODE_LEDGER:
@@ -50590,7 +50598,7 @@ def _go1275_restored(path: str) -> bytes:
 def test_go1275_rebind_restores_exact_source_predecessors() -> None:
     root = Path(__file__).resolve().parents[1]
     for path, (previous, current) in _GO1275_PINS.items():
-        live = (root / path).read_bytes()
+        live = _email_change_mail_source_if_current(path, (root / path).read_bytes())
         assert hashlib.sha256(live).digest() == current
         restored = _go1275_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -51141,6 +51149,8 @@ _HELPER1275_EVIDENCE = ("checkpoint 76566c6a;", "checkpoint 46dd7cb7;")
 
 
 def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer email-change layer restores its exact predecessor first.
+    actual = _email_change_mail_source_if_current(path, actual)
     if path not in _HELPER1275_PINS:
         return actual
     previous, current = _HELPER1275_PINS[path]
@@ -51158,6 +51168,7 @@ def _helper1275_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _helper1275_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _email_change_mail_source_if_current(path, actual)
     pins = _HELPER1275_PINS.get(path)
     if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
         return _helper1275_source_predecessor(path, actual)
@@ -51170,8 +51181,10 @@ def _helper1275_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
 
 def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     # In place, like the Go 1.27.5 layer it runs ahead of.
-    # The newer frozen-RC layer strips its one appended record first.
+    # The newer frozen-RC layer strips its one appended record first, then the
+    # email-change layer restores record 432.
     _frozen_rc_restore_rows(restored)
+    _email_change_mail_restore_rows(restored)
     records = restored["records"]
     rebound = [
         record
@@ -51208,8 +51221,11 @@ def _helper1275_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
 
 def _helper1275_live_policy() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
-    # The newer frozen-RC layer strips its one appended record first.
-    return json.loads(_frozen_rc_read_policy(root))
+    # The newer frozen-RC layer strips its one appended record first, then the
+    # email-change layer restores record 432.
+    return _email_change_mail_policy_predecessor(
+        json.loads(_frozen_rc_read_policy(root))
+    )
 
 
 def _helper1275_restored_policy() -> dict[str, Any]:
@@ -51693,3 +51709,211 @@ def test_frozen_rc_verifier_reserves_the_525th_slot() -> None:
             verifier.BaselineArtifactError, match="record list is invalid"
         ):
             verifier.validate_false_positive_dispositions(broken, today=today)
+
+
+# Owner-approved edit of AuthService.initiate_email_change (2026-12-13): the
+# confirmation mail for a new address passes template="email_change" to
+# send_auth_email instead of reusing the password-reset mail. auth_service.py is
+# a Semgrep companion, so this is a one-to-one rebind of that companion digest
+# and of its public-integrity identity (record 432). Restore the exact
+# predecessor before the helper-checkpoint layer; inventory and approvals are
+# unchanged.
+_EMAIL_CHANGE_MAIL_SOURCE = "app/services/auth_service.py"
+_EMAIL_CHANGE_MAIL_LEDGER = "quality/semgrep-dispositions.json"
+_EMAIL_CHANGE_MAIL_ROW = 432
+_EMAIL_CHANGE_MAIL_PINS = {
+    _EMAIL_CHANGE_MAIL_SOURCE: (
+        bytes.fromhex(
+            "ac c2 55 df bd 27 05 24 21 31 eb 88 cc 0b 35 8d"
+            " 84 d6 91 2c b4 7c 9f 51 ff 72 63 98 0c b5 13 c5"
+        ),
+        bytes.fromhex(
+            "b7 15 41 99 7c f5 31 54 87 65 bc 18 cc 6e 74 bd"
+            " 63 3c c8 28 1e 42 8c 0d cc 22 e6 13 78 26 44 6a"
+        ),
+    ),
+    _EMAIL_CHANGE_MAIL_LEDGER: (
+        bytes.fromhex(
+            "e9 45 d2 43 97 71 73 ee 35 87 31 de 63 54 b9 ab"
+            " 50 29 cd ac 70 db b0 5b 85 98 41 a1 8a fa b7 01"
+        ),
+        bytes.fromhex(
+            "34 88 47 15 b4 8a a3 8b 81 d8 a3 8e 96 06 22 c0"
+            " eb a6 3e e3 9a db 2d a0 a7 95 26 8a 84 41 7b d5"
+        ),
+    ),
+}
+_EMAIL_CHANGE_MAIL_ROW_BEFORE = bytes.fromhex(
+    "8e a9 5d 2f 52 17 22 d0 ae 2c 98 aa 8a bd 4e ff"
+    " 0d f6 5d 9c 3b 9d db ff e7 d7 c6 f3 cb 6f 9d 27"
+)
+_EMAIL_CHANGE_MAIL_ROW_AFTER = bytes.fromhex(
+    "92 53 1f b1 bc 92 f4 d9 5a c6 e1 47 e9 2b 2a 28"
+    " 6a 13 15 3f b3 3f 52 90 cb d7 ac 0f d7 f2 e4 d3"
+)
+_EMAIL_CHANGE_MAIL_REVERSALS = (
+    (
+        b'            encrypted_link=True,\n            template="email_change",\n',
+        b"            encrypted_link=True,\n",
+    ),
+)
+
+
+def _email_change_mail_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _EMAIL_CHANGE_MAIL_PINS.get(path)
+    if pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _EMAIL_CHANGE_MAIL_LEDGER:
+        old_source, new_source = _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE]
+        reversals = (
+            (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+        )
+    else:
+        reversals = _EMAIL_CHANGE_MAIL_REVERSALS
+    restored = actual
+    for current_fragment, predecessor_fragment in reversals:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _email_change_mail_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _EMAIL_CHANGE_MAIL_PINS.get(path)
+    if pins is not None and hashlib.sha256(actual).digest() == pins[1]:
+        return _email_change_mail_source_predecessor(path, actual)
+    return actual
+
+
+def _email_change_mail_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the helper-checkpoint layer it runs ahead of.
+    records = restored["records"]
+    if len(records) <= _EMAIL_CHANGE_MAIL_ROW:
+        return restored
+    row = records[_EMAIL_CHANGE_MAIL_ROW]
+    identity = row["identity"]
+    previous, current = _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE]
+    if identity["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "email-change mail disposition count changed"
+    assert _mvp_w1c_row_digest(row) == _EMAIL_CHANGE_MAIL_ROW_AFTER, (
+        "email-change mail disposition approval metadata changed"
+    )
+    assert identity["path"] == _EMAIL_CHANGE_MAIL_LEDGER
+    assert identity["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    identity["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _mvp_w1c_row_digest(row) == _EMAIL_CHANGE_MAIL_ROW_BEFORE, (
+        "email-change mail predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _email_change_mail_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _email_change_mail_restore_rows(copy.deepcopy(policy))
+
+
+def _email_change_mail_live_policy() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[1]
+    # The newer frozen-RC layer strips its one appended record first.
+    return json.loads(_frozen_rc_read_policy(root))
+
+
+def test_email_change_mail_rebind_restores_exact_predecessors() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path, (previous, current) in _EMAIL_CHANGE_MAIL_PINS.items():
+        actual = (root / path).read_bytes()
+        assert hashlib.sha256(actual).digest() == current
+        restored = _email_change_mail_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _email_change_mail_source_predecessor(path, restored) == restored
+        assert _email_change_mail_source_if_current(path, actual) == restored
+        assert _email_change_mail_source_if_current(path, restored) == restored
+    assert (
+        _email_change_mail_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    )
+    ledger = json.loads((root / _EMAIL_CHANGE_MAIL_LEDGER).read_bytes())
+    current_hex = _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE][1].hex()
+    assert [
+        item["sha256"]
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _EMAIL_CHANGE_MAIL_SOURCE
+    ] == [current_hex]
+
+
+def test_email_change_mail_edit_adds_only_the_template_argument() -> None:
+    root = Path(__file__).resolve().parents[1]
+    actual = (root / _EMAIL_CHANGE_MAIL_SOURCE).read_bytes()
+    restored = _email_change_mail_source_predecessor(_EMAIL_CHANGE_MAIL_SOURCE, actual)
+    assert len(actual) - len(restored) == len(b'            template="email_change",\n')
+    assert actual.count(b'template="email_change"') == 1
+    assert restored.count(b"template=") == 0
+
+
+def test_email_change_mail_policy_rebind_changes_only_one_identity() -> None:
+    policy = _email_change_mail_live_policy()
+    assert len(policy["records"]) == 524
+    restored = _email_change_mail_policy_predecessor(policy)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if current != previous
+    ] == [_EMAIL_CHANGE_MAIL_ROW]
+    previous_hex, current_hex = (
+        digest.hex() for digest in _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE]
+    )
+    identity = restored["records"][_EMAIL_CHANGE_MAIL_ROW]["identity"]
+    assert identity["hashed_secret_bytes"] == _nov15_identity(previous_hex)
+    live_identity = policy["records"][_EMAIL_CHANGE_MAIL_ROW]["identity"]
+    assert live_identity["hashed_secret_bytes"] == _nov15_identity(current_hex)
+    assert _email_change_mail_policy_predecessor(restored) == restored
+
+
+@pytest.mark.parametrize("path", sorted(_EMAIL_CHANGE_MAIL_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate"])
+def test_email_change_mail_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = (Path(__file__).resolve().parents[1] / path).read_bytes()
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif path == _EMAIL_CHANGE_MAIL_LEDGER:
+        token = (
+            _EMAIL_CHANGE_MAIL_PINS[_EMAIL_CHANGE_MAIL_SOURCE][1].hex().encode("ascii")
+        )
+        changed = actual.replace(token, token + b" " + token, 1)
+    else:
+        changed = actual + _EMAIL_CHANGE_MAIL_REVERSALS[0][0]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _email_change_mail_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("field", ["category", "identity", "digest"])
+def test_email_change_mail_policy_rejects_approval_drift(field: str) -> None:
+    policy = _email_change_mail_live_policy()
+    row = policy["records"][_EMAIL_CHANGE_MAIL_ROW]
+    if field == "identity":
+        row["identity"]["type"] = "Secret Keyword"
+    elif field == "category":
+        row["category"] = "test_fixture"
+    else:
+        row["reviewed_on"] = "2026-01-01"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _email_change_mail_policy_predecessor(policy)
+
+
+def test_email_change_mail_policy_layer_keeps_the_record_count() -> None:
+    policy = _email_change_mail_live_policy()
+    policy["records"].append(copy.deepcopy(policy["records"][0]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _email_change_mail_policy_predecessor(policy)

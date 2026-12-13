@@ -1,0 +1,139 @@
+import AxeBuilder from "@axe-core/playwright"
+import { expect, test } from "./test"
+import { useMockApi } from "./utils/mockApi"
+
+/**
+ * The confirmation mail for a new address links to /settings/email-confirm
+ * with a one-time token. The browser answers are synthetic: they check the
+ * page and the request it sends, not the backend.
+ */
+
+const COPY = {
+  en: {
+    title: "Confirm new email",
+    successTitle: "Email updated",
+    success: "Your account now uses new.student@example.com.",
+    rejectedTitle: "This link can't be used",
+    missing: "The link has no token.",
+    hint: "Request a new link in Settings, Security.",
+    toSecurity: "Security settings",
+    serverReason: "The email confirmation link is invalid or has expired",
+  },
+  ru: {
+    title: "Подтверждение нового email",
+    successTitle: "Email обновлён",
+    success: "Теперь аккаунт использует new.student@example.com.",
+    rejectedTitle: "Ссылка недействительна",
+    missing: "В ссылке нет токена.",
+    hint: "Запросите новую ссылку в «Настройки» → «Безопасность».",
+    toSecurity: "Настройки безопасности",
+    serverReason: "Ссылка для подтверждения email недействительна или устарела",
+  },
+} as const
+
+const CONFIRM_PATH = /\/users\/me\/email\/confirm$/u
+const PROFILE = {
+  id: "uuid-1",
+  email: "new.student@example.com",
+  full_name: "Иван Иванов",
+  role: "student",
+  is_active: true,
+}
+
+for (const language of ["en", "ru"] as const) {
+  const copy = COPY[language]
+
+  test.describe(`email change confirmation (${language.toUpperCase()})`, () => {
+    test(`confirms the mailed token once and clears it from the address bar (${language})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await useMockApi(page, { authenticated: true, language })
+      const confirmRequests: { token?: string }[] = []
+      await page.route("**/*", async (route) => {
+        const request = route.request()
+        if (request.method() !== "POST" || !CONFIRM_PATH.test(new URL(request.url()).pathname)) {
+          await route.fallback()
+          return
+        }
+        confirmRequests.push(request.postDataJSON() as { token?: string })
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(PROFILE),
+        })
+      })
+
+      await page.goto("/settings/email-confirm?token=mailed-token-123", {
+        waitUntil: "domcontentloaded",
+      })
+      await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+      await expect(page.getByRole("heading", { level: 1, name: copy.title })).toBeVisible()
+      await expect(page.getByText(copy.successTitle)).toBeVisible()
+      await expect(page.getByRole("status").filter({ hasText: copy.success })).toBeVisible()
+      await expect(page.getByRole("link", { name: copy.toSecurity })).toHaveAttribute(
+        "href",
+        /\/settings\?tab=security$/u
+      )
+      expect(confirmRequests).toEqual([{ token: "mailed-token-123" }])
+      // The one-time token must not stay in the URL, history or a bookmark.
+      await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
+
+      const violations = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .disableRules(["color-contrast", "color-contrast-enhanced"])
+        .analyze()
+      expect(violations.violations).toEqual([])
+    })
+
+    test(`explains a link the server rejects (${language})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await useMockApi(page, { authenticated: true, language })
+      await page.route("**/*", async (route) => {
+        const request = route.request()
+        if (request.method() !== "POST" || !CONFIRM_PATH.test(new URL(request.url()).pathname)) {
+          await route.fallback()
+          return
+        }
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: copy.serverReason }),
+        })
+      })
+
+      await page.goto("/settings/email-confirm?token=expired-token", {
+        waitUntil: "domcontentloaded",
+      })
+      await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+      const alert = page.getByRole("alert").filter({ hasText: copy.rejectedTitle })
+      await expect(alert).toBeVisible()
+      await expect(alert).toContainText(copy.serverReason)
+      await expect(alert).toContainText(copy.hint)
+      await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
+    })
+
+    test(`reports a link without a token and sends nothing (${language})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" })
+      await useMockApi(page, { authenticated: true, language })
+      let confirmRequests = 0
+      await page.route("**/*", async (route) => {
+        const request = route.request()
+        if (request.method() === "POST" && CONFIRM_PATH.test(new URL(request.url()).pathname)) {
+          confirmRequests += 1
+        }
+        await route.fallback()
+      })
+
+      await page.goto("/settings/email-confirm", { waitUntil: "domcontentloaded" })
+      await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+      const alert = page.getByRole("alert").filter({ hasText: copy.rejectedTitle })
+      await expect(alert).toBeVisible()
+      await expect(alert).toContainText(copy.missing)
+      expect(confirmRequests).toBe(0)
+    })
+  })
+}

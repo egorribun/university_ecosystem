@@ -338,6 +338,8 @@ async def test_aud447_email_change_queues_an_encrypted_link_with_the_record_expi
 
     kick.assert_awaited_once()
     assert kick.await_args.kwargs["encrypted_link"] is True
+    # The confirmation mail for a new address is not the password-reset mail.
+    assert kick.await_args.kwargs["template"] == "email_change"
     sealed_link = kick.await_args.args[1]
     protected = marker not in sealed_link
     assert protected

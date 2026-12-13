@@ -57,23 +57,15 @@ def _log_event(
 RESET_TOKEN_EXPIRY_MINUTES = 45
 
 
-def build_reset_email_content(
-    link: str, full_name: str = "", *, locale: str | None = None
-) -> tuple[str, str, str]:
-    resolved_locale = resolve_locale(locale=locale)
-    name_suffix = f", {escape(full_name)}" if full_name else ""
-    subject = translate("email.reset.subject", locale=resolved_locale)
-    heading = translate("email.reset.heading", locale=resolved_locale)
-    greeting = translate(
-        "email.reset.greeting", locale=resolved_locale, name=name_suffix
-    )
-    instructions = translate(
-        "email.reset.instructions",
-        locale=resolved_locale,
-        minutes=RESET_TOKEN_EXPIRY_MINUTES,
-    )
-    button = translate("email.reset.button", locale=resolved_locale)
-    ignore = translate("email.reset.ignore", locale=resolved_locale)
+def _link_email_html(
+    *,
+    heading: str,
+    greeting: str,
+    instructions: str,
+    button: str,
+    ignore: str,
+    link: str,
+) -> str:
     button_style = (
         "display:inline-block;padding:10px 16px;background:#1d5fff;"
         "color:#fff;border-radius:8px;text-decoration:none"
@@ -86,7 +78,7 @@ def build_reset_email_content(
         .replace("<", "&lt;")
         .replace(">", "&gt;")
     )
-    html = (
+    return (
         f'<div style="font-family:Onest,Arial,sans-serif">\n'
         f"  <h2>{heading}</h2>\n"
         f"  <p>{greeting}</p>\n"
@@ -95,8 +87,64 @@ def build_reset_email_content(
         f"  <p>{ignore}</p>\n"
         "</div>\n"
     )
+
+
+def build_reset_email_content(
+    link: str, full_name: str = "", *, locale: str | None = None
+) -> tuple[str, str, str]:
+    resolved_locale = resolve_locale(locale=locale)
+    name_suffix = f", {escape(full_name)}" if full_name else ""
+    subject = translate("email.reset.subject", locale=resolved_locale)
+    html = _link_email_html(
+        heading=translate("email.reset.heading", locale=resolved_locale),
+        greeting=translate(
+            "email.reset.greeting", locale=resolved_locale, name=name_suffix
+        ),
+        instructions=translate(
+            "email.reset.instructions",
+            locale=resolved_locale,
+            minutes=RESET_TOKEN_EXPIRY_MINUTES,
+        ),
+        button=translate("email.reset.button", locale=resolved_locale),
+        ignore=translate("email.reset.ignore", locale=resolved_locale),
+        link=link,
+    )
     plain = translate(
         "email.reset.plain",
+        locale=resolved_locale,
+        link=link,
+        minutes=RESET_TOKEN_EXPIRY_MINUTES,
+    )
+    return subject, plain, html
+
+
+def build_email_change_email_content(
+    link: str, full_name: str = "", *, locale: str | None = None
+) -> tuple[str, str, str]:
+    """Confirmation mail for the new address of an email change.
+
+    The link expires with the email-change token, which shares the reset
+    token's lifetime.
+    """
+    resolved_locale = resolve_locale(locale=locale)
+    name_suffix = f", {escape(full_name)}" if full_name else ""
+    subject = translate("email.email_change.subject", locale=resolved_locale)
+    html = _link_email_html(
+        heading=translate("email.email_change.heading", locale=resolved_locale),
+        greeting=translate(
+            "email.email_change.greeting", locale=resolved_locale, name=name_suffix
+        ),
+        instructions=translate(
+            "email.email_change.instructions",
+            locale=resolved_locale,
+            minutes=RESET_TOKEN_EXPIRY_MINUTES,
+        ),
+        button=translate("email.email_change.button", locale=resolved_locale),
+        ignore=translate("email.email_change.ignore", locale=resolved_locale),
+        link=link,
+    )
+    plain = translate(
+        "email.email_change.plain",
         locale=resolved_locale,
         link=link,
         minutes=RESET_TOKEN_EXPIRY_MINUTES,
