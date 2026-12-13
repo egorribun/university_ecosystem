@@ -3558,44 +3558,11 @@ export type ListAuditLogsAdminAuditGetData = {
     /**
      * Resource Type
      */
-    resource_type?:
-      "chat" | "event" | "file" | "news" | "notification" | "profile" | "semester" | "session"
+    resource_type?: string | null
     /**
      * Action
      */
-    action?:
-      | "access.denied"
-      | "access.rate_limit"
-      | "admin.role.change"
-      | "admin.user.create"
-      | "admin.user.delete"
-      | "admin.user.modify"
-      | "auth.login.failure"
-      | "auth.login.success"
-      | "auth.logout"
-      | "auth.logout.revoked"
-      | "auth.register"
-      | "auth.token.refresh"
-      | "data.delete"
-      | "data.export"
-      | "data.modify"
-      | "data.view"
-      | "delete"
-      | "export"
-      | "mfa.disable"
-      | "mfa.enroll.complete"
-      | "mfa.enroll.start"
-      | "mfa.recovery_code.used"
-      | "mfa.verify.failure"
-      | "mfa.verify.success"
-      | "password.change"
-      | "password.reset.complete"
-      | "password.reset.request"
-      | "read"
-      | "users.avatar.upload"
-      | "users.delete"
-      | "users.email.change"
-      | "users.profile.update"
+    action?: string | null
   }
   url: "/admin/audit"
 }
@@ -3731,44 +3698,11 @@ export type ListAuditLogsApiV1AdminAuditGetData = {
     /**
      * Resource Type
      */
-    resource_type?:
-      "chat" | "event" | "file" | "news" | "notification" | "profile" | "semester" | "session"
+    resource_type?: string | null
     /**
      * Action
      */
-    action?:
-      | "access.denied"
-      | "access.rate_limit"
-      | "admin.role.change"
-      | "admin.user.create"
-      | "admin.user.delete"
-      | "admin.user.modify"
-      | "auth.login.failure"
-      | "auth.login.success"
-      | "auth.logout"
-      | "auth.logout.revoked"
-      | "auth.register"
-      | "auth.token.refresh"
-      | "data.delete"
-      | "data.export"
-      | "data.modify"
-      | "data.view"
-      | "delete"
-      | "export"
-      | "mfa.disable"
-      | "mfa.enroll.complete"
-      | "mfa.enroll.start"
-      | "mfa.recovery_code.used"
-      | "mfa.verify.failure"
-      | "mfa.verify.success"
-      | "password.change"
-      | "password.reset.complete"
-      | "password.reset.request"
-      | "read"
-      | "users.avatar.upload"
-      | "users.delete"
-      | "users.email.change"
-      | "users.profile.update"
+    action?: string | null
   }
   url: "/api/v1/admin/audit"
 }

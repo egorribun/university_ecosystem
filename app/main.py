@@ -62,12 +62,19 @@ app = FastAPI(
     redoc_url="/api/redoc" if _is_dev else None,
     openapi_url="/api/openapi.json" if _is_dev else None,
     lifespan=lifespan,
-    # ``configure_observability`` owns OTLP export: gRPC, one pipeline per signal,
-    # honouring ENABLE_OTEL_LOGS and ENABLE_OTEL_METRICS. FastAPI's native telemetry
-    # would add a second HTTP/protobuf exporter per signal to the same providers
-    # from OTEL_EXPORTER_OTLP_ENDPOINT, sending the signals that are switched off
-    # and aiming at the gRPC port.
-    telemetry={"auto_configure": False},
+    # ``configure_observability`` owns OTLP export (gRPC, one pipeline per signal,
+    # honouring ENABLE_OTEL_LOGS and ENABLE_OTEL_METRICS) and ``FastAPIInstrumentor``
+    # produces the request spans and metrics. FastAPI's native telemetry stays off:
+    # its auto-configuration would add a second HTTP/protobuf exporter per signal
+    # from OTEL_EXPORTER_OTLP_ENDPOINT, and its own middleware would be a second
+    # source of server spans whenever the instrumentor is not detected.
+    telemetry={
+        "auto_configure": False,
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+    },
 )
 
 # Exception handlers

@@ -107,7 +107,13 @@ func postDeclaredLength(t *testing.T, url string, body io.Reader, length int64) 
 	transport := &http.Transport{DisableKeepAlives: true}
 	t.Cleanup(transport.CloseIdleConnections)
 	resp, err := (&http.Client{Transport: transport, Timeout: 20 * time.Second}).Do(req)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp == nil {
+		t.Fatal("HTTP request returned a nil response")
+		return 0
+	}
 	require.NoError(t, resp.Body.Close())
 	return resp.StatusCode
 }

@@ -56,11 +56,11 @@ def _exporters_built(
     application: FastAPI,
     *,
     environment: dict[str, str] | None = None,
-    auto_configure: bool | None = None,
+    overrides: TelemetryConfig | None = None,
 ) -> tuple[list[object], list[object]]:
     """Run FastAPI's startup hook with the application's own telemetry settings.
 
-    ``auto_configure=None`` keeps the application's value; a boolean forces it.
+    ``overrides`` replaces individual settings of the application's configuration.
     """
     for name in (
         "OTEL_SDK_DISABLED",
@@ -87,8 +87,7 @@ def _exporters_built(
         "meter_provider": meter_provider,
         "logs": False,
     }
-    if auto_configure is not None:
-        config["auto_configure"] = auto_configure
+    config.update(overrides or {})
     try:
         _configure_from_environment(config)
     finally:
@@ -100,7 +99,10 @@ def _exporters_built(
 def test_the_api_leaves_otlp_export_to_its_own_grpc_setup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    spans, metrics = _exporters_built(monkeypatch, api_app)
+    # Even with the native signals switched back on, auto-configuration stays off.
+    spans, metrics = _exporters_built(
+        monkeypatch, api_app, overrides={"tracing": True, "metrics": True}
+    )
 
     assert api_app._telemetry["auto_configure"] is False
     assert spans == []
@@ -111,7 +113,11 @@ def test_negative_control_framework_default_would_add_http_exporters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With auto-configuration on, the same environment builds HTTP exporters."""
-    spans, metrics = _exporters_built(monkeypatch, api_app, auto_configure=True)
+    spans, metrics = _exporters_built(
+        monkeypatch,
+        api_app,
+        overrides={"tracing": True, "metrics": True, "auto_configure": True},
+    )
 
     assert spans == [f"{_ENDPOINT}/v1/traces"]
     assert metrics == [f"{_ENDPOINT}/v1/metrics"]
