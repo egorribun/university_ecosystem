@@ -398,7 +398,7 @@ async def test_get_event_files_and_upload_image_paths() -> None:
     user = _user()
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
-    db.get.return_value = SimpleNamespace(id=event_id)
+    db.get.return_value = SimpleNamespace(id=event_id, is_active=True)
     with patch.object(api, "resolve_locale", return_value="en"):
         assert (
             await call_injected(

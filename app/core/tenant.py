@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING
 
@@ -72,6 +74,33 @@ def set_bypass_rls(bypass: bool) -> Token[bool]:
 def get_bypass_rls() -> bool:
     """Get RLS bypass flag from context."""
     return bypass_rls_ctx.get()
+
+
+@contextmanager
+def maintenance_tenant_scope() -> Iterator[None]:
+    """Give a background job that opens its own session a row-level-security scope.
+
+    A session without tenant context sees no rows of the FORCE ROW LEVEL SECURITY
+    tables, so the job silently does nothing. Bind the configured MVP tenant; with
+    none configured, run as an RLS bypass (the database role decides whether that
+    grants access). A caller that already set a tenant or a bypass keeps it.
+    """
+    from app.core.config import settings
+
+    tenant_token: Token[str] | None = None
+    bypass_token: Token[bool] | None = None
+    if not get_current_tenant() and not get_bypass_rls():
+        if settings.mvp_tenant_id is not None:
+            tenant_token = set_current_tenant(settings.mvp_tenant_id)
+        else:
+            bypass_token = set_bypass_rls(True)
+    try:
+        yield
+    finally:
+        if tenant_token is not None:
+            tenant_id_ctx.reset(tenant_token)
+        if bypass_token is not None:
+            bypass_rls_ctx.reset(bypass_token)
 
 
 async def require_mvp_tenant(
