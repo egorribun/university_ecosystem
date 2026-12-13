@@ -433,7 +433,10 @@ reconciliation proof, and an explicit rollout applies the new values.
   `ACCESS EXCLUSIVE` and fails after 10 seconds instead of waiting. It adds the
   length and domain CHECK constraints the models declare (ADR-036). A preflight
   names any row that violates one and changes nothing; correct those rows and
-  rerun. Downgrade drops only these constraints.
+  rerun. The locks are released when the constraints are added; they are then
+  validated one by one without blocking readers or writers, and an interrupted
+  validation is finished by rerunning the upgrade. Downgrade drops only these
+  constraints.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
