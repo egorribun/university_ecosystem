@@ -543,10 +543,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось создать событие: проверьте введённые данные",
         "en": "Could not create the event: check the submitted data",
     },
-    "errors.events.id_out_of_range": {
-        "ru": "Идентификатор выходит за допустимый диапазон",
-        "en": "The identifier is out of the allowed range",
-    },
     "errors.events.integer_id_unsupported": {
         "ru": "Целочисленные идентификаторы событий не поддерживаются; используйте UUID",
         "en": "Integer event identifiers are not supported; use a UUID",

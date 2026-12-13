@@ -1,4 +1,4 @@
-import { CancelledError, QueryClient } from "@tanstack/react-query"
+import { CancelledError, QueryClient, type QueryObserver } from "@tanstack/react-query"
 import { get, set, del, keys } from "idb-keyval"
 import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client"
 import { createSessionMutationCache } from "./sessionMutationCache"
@@ -228,7 +228,41 @@ export const getQueryCacheIdentity = (): string | null => cacheIdentity
 /** Whether the current query cache has been committed for this auth owner. */
 export const isQueryCacheIdentity = (owner: string | null): boolean => cacheIdentity === owner
 
-const retireBrowserQueryState = () => {
+/**
+ * QueryClient.clear() destroys every query without telling its observers: the
+ * in-flight request is aborted and a mounted observer keeps the destroyed query
+ * in a pending/fetching state that nothing ever settles, so a list whose first
+ * page was cancelled stays empty until its component happens to re-render.
+ * Clear, then let the observers that are still mounted rebuild their query.
+ *
+ * The rebuild waits one task so that components React unmounts in the same
+ * commit are gone first and an observer that already re-rendered onto a fresh
+ * query is left alone. Pass `refetchLive: false` when the observers are about
+ * to lose their session (sign-out): they must not request anything then.
+ */
+export function clearQueryClient(client: QueryClient, { refetchLive = true } = {}): void {
+  const observers = new Set<QueryObserver>()
+  if (refetchLive) {
+    for (const query of client.getQueryCache().getAll()) {
+      for (const observer of query.observers) observers.add(observer)
+    }
+  }
+  client.clear()
+  if (observers.size === 0) return
+  setTimeout(() => {
+    for (const observer of observers) {
+      const destroyed = observer.getCurrentQuery()
+      // Unmounted, or already re-rendered onto a query that lives in the cache.
+      if (!observer.hasListeners() || client.getQueryCache().get(destroyed.queryHash) === destroyed)
+        continue
+      // The same call a render makes: it builds the replacement query and
+      // fetches it when the observer is enabled and the new query is stale.
+      observer.setOptions(observer.options)
+    }
+  }, 0)
+}
+
+const retireBrowserQueryState = (refetchLive: boolean) => {
   cacheEpoch += 1
   invalidateSessionEpoch()
   // PersistQueryClientProvider hydrates after awaiting restoreClient. Invalidate
@@ -237,7 +271,7 @@ const retireBrowserQueryState = () => {
   restoredClient = undefined
   for (const reference of browserClients) {
     const client = reference.deref()
-    if (client) client.clear()
+    if (client) clearQueryClient(client, { refetchLive })
     else browserClients.delete(reference)
   }
 }
@@ -251,8 +285,10 @@ const updateQueryCacheIdentity = (
     beforeNotify?.()
     return false
   }
+  // Signing out ends the session the mounted observers fetch under.
+  const signedOut = owner === null && cacheIdentity !== null
   cacheIdentity = owner
-  retireBrowserQueryState()
+  retireBrowserQueryState(!signedOut)
   beforeNotify?.()
   for (const listener of cacheIdentityListeners) listener()
   return true
