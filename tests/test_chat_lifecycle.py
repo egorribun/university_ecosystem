@@ -129,3 +129,48 @@ async def test_chat_list_reads_do_not_consume_chat_creation_budget(
         "/chats", json={"participant_id": str(other.id)}, headers=headers
     )
     assert second_create_response.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_opening_a_chat_and_sending_messages_stays_within_default_budgets(
+    async_client, user_factory, monkeypatch
+):
+    """Routine chat use must not trip the 5/minute auth-tier sensitive budget."""
+    from app.core.config import settings
+    from app.core.ratelimit import clear_memory_state
+
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "5/minute")
+    clear_memory_state()
+
+    password = "Lifecycle123!"
+    user = await user_factory(hashed_password=await get_password_hash(password))
+    other = await user_factory()
+    headers = await _login(async_client, user.email, password)
+    headers["X-Disable-Query-Budget"] = "true"
+
+    create_response = await async_client.post(
+        "/chats", json={"participant_id": str(other.id)}, headers=headers
+    )
+    assert create_response.status_code == 200
+    chat_id = create_response.json()["id"]
+
+    opened = await async_client.get(f"/chats/{chat_id}", headers=headers)
+    assert opened.status_code == 200
+    marked = await async_client.post(f"/chats/{chat_id}/read", headers=headers)
+    assert marked.status_code == 200
+
+    # Before the fix GET and POST /messages shared one 5/minute bucket, so a
+    # user who opened a chat got 429 after about four messages.
+    for index in range(8):
+        sent = await async_client.post(
+            f"/chats/{chat_id}/messages",
+            data={"content": f"Message {index}"},
+            headers=headers,
+        )
+        assert sent.status_code == 200
+        listed = await async_client.get(f"/chats/{chat_id}/messages", headers=headers)
+        assert listed.status_code == 200
+
+    assert len(listed.json()["items"]) == 8
