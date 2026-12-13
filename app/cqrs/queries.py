@@ -50,7 +50,7 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
         payload: Sequence[Any],
         locale: str | None,
         *,
-        include_creator_id: bool,
+        include_creator_id: bool = False,
     ) -> list[dict[str, Any]]:
         localized: list[dict[str, Any]] = []
         for item in payload:
