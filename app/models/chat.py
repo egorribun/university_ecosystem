@@ -23,6 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.chat_constants import CHAT_MAX_MESSAGE_LENGTH
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
+from app.models.constraints import max_length_check
 from app.models.mixins import UUID7PrimaryKeyMixin
 
 
@@ -133,6 +134,9 @@ class Message(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     # AUD-269: per-chat timeline index restored by the MVP baseline.
     __table_args__ = (
         Index("idx_messages_chat_created", "chat_id", text("created_at DESC")),
+        # The cap matches the HTTP and WebSocket limits and keeps oversized
+        # payloads out of the table.
+        max_length_check("messages", "content", CHAT_MAX_MESSAGE_LENGTH),
     )
 
     chat_id: Mapped[uuid.UUID] = mapped_column(
@@ -141,11 +145,7 @@ class Message(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     sender_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    # DEBT-01 (RZ-W13): 32 KB cap matches frontend WS validation; prevents
-    # storage-amplification via oversized message payloads.
-    content: Mapped[str] = mapped_column(
-        String(CHAT_MAX_MESSAGE_LENGTH), nullable=False
-    )
+    content: Mapped[str] = mapped_column(String(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, server_default=func.now()
     )
@@ -281,21 +281,24 @@ class Attachment(Base, UUID7PrimaryKeyMixin):
         nullable=False,
         index=True,
     )
-    url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    url: Mapped[str] = mapped_column(String(), nullable=False)
 
     __table_args__ = (
-        # MED-W19: prevent javascript: and other non-http(s) URL schemes.
+        # Prevent javascript: and other non-http(s) URL schemes.
         CheckConstraint(
             "url LIKE 'http://%' OR url LIKE 'https://%'",
             name="ck_attachment_url_scheme",
         ),
+        max_length_check("attachments", "url", 2048),
+        max_length_check("attachments", "file_type", 255),
     )
 
-    # DEBT-01 (RZ-W13): bounded String columns prevent storage-amplification attacks.
     file_type: Mapped[str] = mapped_column(
-        String(255), nullable=False
+        String(), nullable=False
     )  # 'image', 'video', 'file'
-    filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    # The client chooses the file name and no upload route bounds it, so the
+    # column accepts whatever the multipart header carried.
+    filename: Mapped[str] = mapped_column(String(), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, server_default=func.now()

@@ -158,6 +158,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   the new binding-generation rules and no late result from an older process can
   still write. Compose's `migrations` service and Helm's enabled migration Job
   provide the schema step; draining existing processes is an operator step.
+- For databases already at `202611200001`, apply `202612130001` before starting
+  the updated application, with application writers stopped: it locks 17 tables
+  `ACCESS EXCLUSIVE` and fails after 10 seconds instead of waiting. It adds the
+  length and domain CHECK constraints the models declare (ADR-036). A preflight
+  names any row that violates one and changes nothing; correct those rows and
+  rerun. Downgrade drops only these constraints.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
