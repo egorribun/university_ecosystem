@@ -316,12 +316,6 @@ jobs:
         working-directory: frontend
         run: npm run test:e2e:coverage-tool
 
-      # W142 polish-v3 — taiki-e/install-action wasm-pack tool resolution
-      # broken: drager/wasm-pack 404 since v0.14.0 moved to rustwasm/wasm-pack;
-      # install-action hardcodes old repo. Pinned rustwasm canonical curl URL
-      # (HTTPS rustwasm.github.io, official wasm-pack installer — same trust
-      # boundary as the SHA-pinned action's upstream source). Same fix as
-      # W141 polish-v2 visual-audit.yml + W142 chromatic.yml.
       - name: Install wasm-pack
         if: ${{ inputs.wasm-artifact-id == '' && inputs.wasm-artifact-name == '' && inputs.wasm-artifact-digest == '' }}
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -442,7 +436,7 @@ jobs:
         id: aud375-receipt
         if: inputs.browser == 'chromium' && inputs.shard-index == 1
         working-directory: frontend
-        run: node scripts/aud375-evidence.mjs
+        run: node scripts/sw-replay-evidence.mjs
 
       - name: Archive source-bound AUD-375 evidence
         id: aud375-archive
@@ -463,46 +457,16 @@ jobs:
           test -n "$ARTIFACT_ID" && test -n "$ARTIFACT_DIGEST"
           printf 'AUD-375 artifact id=%s digest=%s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
-      # Wave 122 SW3: cross-env URL_STATE_E2E auto-managed mode.
-      # Playwright's webServer.command (per playwright.config.ts:73-110)
-      # spins up its own VITE_LHCI=true preview on port 4175 via cross-env,
-      # so this step is independent of the default preview started above.
-      # The URL-state suite remains Chromium-only because its auth bypass and
-      # route-specific diagnostics are intentionally separate from the
-      # cross-browser functional matrix. The regular E2E suite is invoked for
-      # all browser projects by the caller's advisory matrix job.
-      #
-      # Wave 147 SW5 + SW6 partial structural closure (was W146 polish-v7
-      # `continue-on-error: true` honest defer).
-      #
-      # The 5 pre-W147 failures were FOUR distinct root causes (NOT a
-      # single hypothesis as the W146 honest-defer text assumed):
-      #
-      #   1. /schedule schema bug — `scheduleSearchSchema.w: v.string()`
-      #      rejected TanStack Router's number-coerced `?w=1`. Closed
-      #      W147 SW5 via union(number | string→number-transform). Test
-      #      now passes (page mounts properly, not 500).
-      #
-      #   2. /activity test value bug — spec used `?p=month` but
-      #      `activitySearchSchema.p` picklist is ["30d", "90d", "180d"].
-      #      Closed W147 SW5 by changing test to `?p=90d` + removing the
-      #      h1 Suspense-boundary wait (test goal is URL persistence).
-      #
-      #   3. /events tab + /events search hydration timing — W148+
-      #      structural fix scope (~3-5h). Test.skip'd in spec with
-      #      W148+ rationale + paths inline. See url-state-persistence
-      #      .spec.ts for full diagnostic narrative.
-      #
-      #   4. /map MapLibre canvas headless mount — W148+ structural fix
-      #      scope (~2-4h). Test.skip'd similarly.
-      #
-      # Result: 3 active tests (news + activity + schedule) pass + 3
-      # test.skip'd. No failures. The `continue-on-error: true` of W146
-      # polish-v7 is removed — the step now succeeds cleanly with 3
-      # skipped (Playwright `test.skip` does not fail the step).
-      #
-      # W148+ work to close the remaining 3 deferrals is documented
-      # inline in `frontend/tests/e2e/url-state-persistence.spec.ts`.
+      # URL_STATE_E2E auto-managed mode: Playwright's webServer.command
+      # (playwright.config.ts) spins up its own VITE_LHCI=true preview on port
+      # 4175 via cross-env, so this step is independent of the default preview
+      # started above. The URL-state suite remains Chromium-only because its
+      # auth bypass and route-specific diagnostics are intentionally separate
+      # from the cross-browser functional matrix. The regular E2E suite is
+      # invoked for all browser projects by the caller's advisory matrix job.
+      # Skipped cases are explained inline in
+      # `frontend/tests/e2e/url-state-persistence.spec.ts`; Playwright
+      # `test.skip` does not fail the step.
       - name: Run URL-state e2e (cross-env auto-managed)
         if: inputs.browser == 'chromium' && inputs.shard-index == 1
         working-directory: frontend
@@ -519,15 +483,12 @@ jobs:
             --output=test-results/url-state \
             --reporter=html
 
-      # Wave 179 SW9: extend URL_STATE_E2E auto-managed mode to the new
-      # login-flow regression spec. Closes W174 §Honesty #4-playwright by
-      # adding chromium-only e2e for 3 W177 SW1 + W178 SW1 + W179 SW4
-      # redirect scenarios (authed /login → /dashboard, authed
+      # Login-flow redirect scenarios (authed /login → /dashboard, authed
       # /forgot-password → /dashboard via PublicLayout useEffect, and
-      # state.from preservation /login?redirect=/events → /events).
-      # Reuses the same VITE_LHCI=true preview on port 4175 from the
-      # URL_STATE_E2E webServer config in playwright.config.ts.
-      - name: Run wave179 login-flow e2e (cross-env auto-managed)
+      # state.from preservation /login?redirect=/events → /events) reuse the
+      # URL_STATE_E2E VITE_LHCI=true preview on port 4175 from
+      # playwright.config.ts.
+      - name: Run login-flow e2e (cross-env auto-managed)
         if: inputs.browser == 'chromium' && inputs.shard-index == 1
         working-directory: frontend
         env:
@@ -539,9 +500,9 @@ jobs:
             --output=test-results/login-flow \
             --reporter=html
 
-      # Phase 7.4: exercise the production Node SSR wrapper and assert that
-      # hashed assets are immutable while the HTML shell is never shared.
-      # AUD-432: the list reporter writes each named SSR outcome to the job log;
+      # Exercise the production Node SSR wrapper and assert that hashed
+      # assets are immutable while the HTML shell is never shared. The list
+      # reporter writes each named SSR outcome to the job log;
       # each invocation also retains its own HTML report through final upload.
       - name: Run production SSR cache-control contract
         if: inputs.browser == 'chromium' && inputs.shard-index == 1

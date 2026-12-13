@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { Event } from "@/types/Event"
 import EventCard from "./EventCard"
 
-// Wave 198 SW1 — EventCard Storybook fixture (CONTEXT-tier; ex-"A" card).
+// EventCard Storybook fixture (CONTEXT-tier; ex-"A" card).
 //
 // EventCard is a logic-only layer: it takes Partial<Event> props, runs
 // useEventCardLogic (NO network on mount — register/unregister are click-only and
@@ -17,7 +17,7 @@ import EventCard from "./EventCard"
 //
 // timeStatus ("soon"/"live"/"none") is COMPUTED from starts_at/ends_at, so the
 // status variants use dates relative to NOW. The relative-time text drifts across
-// Chromatic builds (collect-only auto-accepts; same class as the W194 heatmap).
+// Chromatic builds (collect-only auto-accepts; same class as the heatmap).
 //
 // Variants: Default (soon) / Live / Past / WithoutImage / DarkMode.
 
@@ -71,7 +71,7 @@ const themed = (dark: boolean): Decorator => {
 const meta: Meta<typeof EventCard> = {
   title: "Events/EventCard",
   component: EventCard,
-  // W201: Date.now()-relative dates → component-computed timeStatus + relative-time
+  // Date.now()-relative dates → component-computed timeStatus + relative-time
   // text drift day-over-day. Meta-level flag deep-merges into all variants. Skip snapshot.
   parameters: { layout: "centered", chromatic: { disableSnapshot: true } },
   tags: ["autodocs"],

@@ -6,10 +6,10 @@ import { EmptyState } from "@/components/ui/EmptyState"
 import { AdminTableScroll } from "./components/AdminTableScroll"
 
 /**
- * AdminFeatureFlagsFeature — Wave 164 SW2 orchestrator.
+ * AdminFeatureFlagsFeature — orchestrator.
  *
  * Migrated from `pages/AdminFeatureFlags.tsx` (194 lines) to match the
- * features/activity/ pattern (W112 SW2). The page is now a thin
+ * features/activity/ pattern. The page is now a thin
  * <Layout><FeatureErrorBoundary> wrapper; the feature owns content + state.
  *
  * This is deliberately a read-only diagnostics surface. Configuration is

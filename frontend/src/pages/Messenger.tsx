@@ -3,9 +3,9 @@ import { FeatureErrorBoundary } from "@/components/error/FeatureErrorBoundary"
 import { MessengerFeature } from "@/features/messenger"
 
 /**
- * Messenger page — Wave 145 SW2 thin wrapper.
+ * Messenger page — thin wrapper.
  *
- * Mirror of `pages/Activity.tsx` (W112 SW2 reference implementation): the page
+ * Mirror of `pages/Activity.tsx` (reference implementation): the page
  * owns FeatureErrorBoundary chrome; the feature (`features/messenger/MessengerFeature`)
  * owns content + state. Does NOT use `<PageLayout>` because chat fills viewport
  * (h-full + overflow-hidden + mobile safe-area paddingBottom semantics inside

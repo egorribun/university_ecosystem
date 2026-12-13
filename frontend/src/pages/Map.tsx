@@ -37,7 +37,7 @@ export default function MapPage() {
   return (
     <Layout>
       <PageFadeIn>
-        {/* Wave 112 — wrap MapLibre GL in FeatureErrorBoundary so a runtime
+        {/* Wrap MapLibre GL in FeatureErrorBoundary so a runtime
             error inside the heavy 3D renderer doesn't crash the navbar/layout. */}
         <FeatureErrorBoundary featureName="map">
           <Suspense fallback={<MapSkeleton />}>

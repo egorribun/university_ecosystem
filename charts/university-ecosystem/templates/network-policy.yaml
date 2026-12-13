@@ -1,4 +1,4 @@
-# RZ-04 (audit Wave 12): NetworkPolicy — default-deny + per-component allow-lists.
+# NetworkPolicy — default-deny + per-component allow-lists.
 {{- $internalJWKSURL := printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port -}}
 {{- $fileProcessorUsesBackendJWKS := and .Values.fileProcessor.enabled (or (not .Values.fileProcessor.config.jwksURL) (eq .Values.fileProcessor.config.jwksURL $internalJWKSURL)) -}}
 #
@@ -40,9 +40,9 @@
 {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs" "cidrs" .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) -}}
 {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs" "cidrs" .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) -}}
 {{- if and .Values.fileProcessor.enabled (not $fileProcessorUsesBackendJWKS) (eq (len .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) 0) -}}
-  {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs for an external HTTPS fileProcessor.config.jwksURL (AUD-188)" -}}
+  {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs for an external HTTPS fileProcessor.config.jwksURL" -}}
 {{- end -}}
-{{- /* AUD-189: file-processor MinIO egress. In-cluster MinIO is reached through the
+{{- /* file-processor MinIO egress. In-cluster MinIO is reached through the
        app.kubernetes.io/name=minio peer on port 9000; any other endpoint needs
        owner-declared TCP 443 CIDRs, otherwise uploads fail at runtime. */ -}}
 {{- $minioClass := include "university-ecosystem.endpointClass" (dict "endpoint" .Values.fileProcessor.config.minioEndpoint "namespace" .Release.Namespace) -}}
@@ -51,25 +51,25 @@
   {{- fail "fileProcessor.config.minioEndpoint must be set when fileProcessor is enabled" -}}
 {{- end -}}
 {{- if and .Values.fileProcessor.enabled (eq $minioClass "in-cluster") (ne $minioPort "9000") -}}
-  {{- fail (printf "fileProcessor.config.minioEndpoint %q names the in-cluster MinIO service and must use port 9000 (AUD-189)" .Values.fileProcessor.config.minioEndpoint) -}}
+  {{- fail (printf "fileProcessor.config.minioEndpoint %q names the in-cluster MinIO service and must use port 9000" .Values.fileProcessor.config.minioEndpoint) -}}
 {{- end -}}
 {{- if and .Values.fileProcessor.enabled (eq $minioClass "external") (ne $minioPort "") (ne $minioPort "443") -}}
-  {{- fail (printf "fileProcessor.config.minioEndpoint %q is external and must use TCP 443 (the only declared public egress port, AUD-189)" .Values.fileProcessor.config.minioEndpoint) -}}
+  {{- fail (printf "fileProcessor.config.minioEndpoint %q is external and must use TCP 443 (the only declared public egress port)" .Values.fileProcessor.config.minioEndpoint) -}}
 {{- end -}}
 {{- if and .Values.fileProcessor.enabled (eq $minioClass "external") (eq (len .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) 0) -}}
-  {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when fileProcessor.config.minioEndpoint is external (AUD-189: uploads would be blocked)" -}}
+  {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when fileProcessor.config.minioEndpoint is external (uploads would be blocked)" -}}
 {{- end -}}
-{{- /* AUD-189: outbox-worker runs event-driven Elasticsearch indexing; an external
+{{- /* outbox-worker runs event-driven Elasticsearch indexing; an external
        Elasticsearch endpoint needs owner-declared TCP 443 CIDRs. */ -}}
 {{- $elasticsearchClass := include "university-ecosystem.endpointClass" (dict "endpoint" .Values.backend.config.elasticsearchURL "namespace" .Release.Namespace) -}}
 {{- $elasticsearchPort := include "university-ecosystem.endpointPort" .Values.backend.config.elasticsearchURL -}}
 {{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "external") (ne $elasticsearchPort "") (ne $elasticsearchPort "443") -}}
-  {{- fail (printf "backend.config.elasticsearchURL %q is external and must use TCP 443 for outbox-worker (AUD-189)" .Values.backend.config.elasticsearchURL) -}}
+  {{- fail (printf "backend.config.elasticsearchURL %q is external and must use TCP 443 for outbox-worker" .Values.backend.config.elasticsearchURL) -}}
 {{- end -}}
 {{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "external") (eq (len .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) 0) -}}
-  {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when backend.config.elasticsearchURL is external (AUD-189: outbox-worker search indexing would be blocked)" -}}
+  {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when backend.config.elasticsearchURL is external (outbox-worker search indexing would be blocked)" -}}
 {{- end -}}
-{{- /* AUD-189: outbox-worker embedding calls. Embeddings run only when an API key
+{{- /* outbox-worker embedding calls. Embeddings run only when an API key
        is supplied through outboxWorker.env; the default base is an external HTTPS
        endpoint, so that combination needs owner-declared TCP 443 CIDRs. */ -}}
 {{- $outboxEnv := .Values.outboxWorker.env | default dict -}}
@@ -81,20 +81,20 @@
 {{- $embeddingClass := include "university-ecosystem.endpointClass" (dict "endpoint" $embeddingBase "namespace" .Release.Namespace) -}}
 {{- $embeddingPort := include "university-ecosystem.endpointPort" $embeddingBase -}}
 {{- if and $embeddingActive (eq $embeddingClass "in-cluster") -}}
-  {{- fail (printf "outboxWorker.env.EMBEDDING_API_BASE %q names an in-cluster service, but this chart has no NetworkPolicy peer for it; use an external HTTPS endpoint (AUD-189)" $embeddingBase) -}}
+  {{- fail (printf "outboxWorker.env.EMBEDDING_API_BASE %q names an in-cluster service, but this chart has no NetworkPolicy peer for it; use an external HTTPS endpoint" $embeddingBase) -}}
 {{- end -}}
 {{- if and $embeddingActive (eq $embeddingClass "external") (ne $embeddingPort "") (ne $embeddingPort "443") -}}
-  {{- fail (printf "outboxWorker.env.EMBEDDING_API_BASE %q is external and must use TCP 443 (AUD-189)" $embeddingBase) -}}
+  {{- fail (printf "outboxWorker.env.EMBEDDING_API_BASE %q is external and must use TCP 443" $embeddingBase) -}}
 {{- end -}}
 {{- if and $embeddingActive (eq $embeddingClass "external") (eq (len .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) 0) -}}
-  {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when outboxWorker.env enables embeddings against an external EMBEDDING_API_BASE (AUD-189)" -}}
+  {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when outboxWorker.env enables embeddings against an external EMBEDDING_API_BASE" -}}
 {{- end -}}
 {{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "in-cluster") -}}
   {{- if or (eq (len .Values.networkPolicy.elasticsearch.namespaceSelector) 0) (eq (len .Values.networkPolicy.elasticsearch.podSelector) 0) -}}
-    {{- fail (printf "backend.config.elasticsearchURL %q names an in-cluster service; set networkPolicy.elasticsearch.namespaceSelector and podSelector to its pods, or use an external HTTPS endpoint (AUD-189)" .Values.backend.config.elasticsearchURL) -}}
+    {{- fail (printf "backend.config.elasticsearchURL %q names an in-cluster service; set networkPolicy.elasticsearch.namespaceSelector and podSelector to its pods, or use an external HTTPS endpoint" .Values.backend.config.elasticsearchURL) -}}
   {{- end -}}
   {{- if eq $elasticsearchPort "" -}}
-    {{- fail (printf "backend.config.elasticsearchURL %q is in-cluster and must name an explicit port for its NetworkPolicy peer (AUD-189)" .Values.backend.config.elasticsearchURL) -}}
+    {{- fail (printf "backend.config.elasticsearchURL %q is in-cluster and must name an explicit port for its NetworkPolicy peer" .Values.backend.config.elasticsearchURL) -}}
   {{- end -}}
 {{- end -}}
 
@@ -324,7 +324,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.wsHub.service.port }}
     {{- end }}
-    # Prometheus scraping of the scrape-only metrics listener (AUD-438). Only
+    # Prometheus scraping of the scrape-only metrics listener. Only
     # the configured Prometheus pods are admitted, not every pod in the
     # monitoring namespace. The public WebSocket port above is never opened to
     # the monitoring namespace.
@@ -698,7 +698,7 @@ spec:
           port: {{ .Values.backend.config.flagdPort | int }}
     {{- end }}
     {{- if and (eq $elasticsearchClass "in-cluster") (gt (len .Values.networkPolicy.elasticsearch.namespaceSelector) 0) (gt (len .Values.networkPolicy.elasticsearch.podSelector) 0) (ne $elasticsearchPort "") }}
-    # In-cluster Elasticsearch (AUD-189): owner-declared pods on its explicit URL port.
+    # In-cluster Elasticsearch: owner-declared pods on its explicit URL port.
     - to:
         - namespaceSelector:
             matchLabels:
@@ -826,7 +826,7 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
-    # TCP 443 only to owner-declared external endpoints (AUD-189). No public
+    # TCP 443 only to owner-declared external endpoints. No public
     # destination is granted by default; in-cluster dependencies above are
     # selected by pod labels.
     {{- range $cidr := .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs }}
@@ -998,7 +998,7 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
-    # In-cluster Elasticsearch (AUD-189): only the owner-declared pods, on the port
+    # In-cluster Elasticsearch: only the owner-declared pods, on the port
     # named by backend.config.elasticsearchURL. The Elasticsearch pods themselves
     # need an ingress rule that admits this workload in their own policy.
     {{- if eq $elasticsearchClass "in-cluster" }}
@@ -1017,13 +1017,13 @@ spec:
         - protocol: TCP
           port: {{ $elasticsearchPort | int }}
     {{- end }}
-    # Web Push (AUD-189, ADR-054 addendum 2026-11-16): outbox-worker delivers
+    # Web Push: outbox-worker delivers
     # notification pushes to browser push services (FCM, Mozilla autopush, Apple,
     # WNS), which have no fixed address set. It gets the same public TCP/443 rule
     # as backend: any public address except the private, shared and link-local
     # ranges. Outbound requests still pass the application SSRF guard.
     {{- include "university-ecosystem.httpsEgressRules" . | nindent 4 }}
-    # Owner-declared external HTTPS endpoints (AUD-189), such as an external
+    # Owner-declared external HTTPS endpoints, such as an external
     # Elasticsearch used by search indexing. NATS, PostgreSQL, SpiceDB and OTLP
     # peers are selected by pod labels above.
     {{- range $cidr := .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs }}

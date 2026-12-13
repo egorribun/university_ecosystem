@@ -4,10 +4,10 @@ import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
 
 export type GreetingKey = "morning" | "afternoon" | "evening" | "night"
 
-/** Wave 47: Calendar-based special greeting keys */
+/** Calendar-based special greeting keys */
 export type SpecialGreetingKey = "newYear" | "newYearEve" | "knowledgeDay" | null
 
-/** Wave 48: Contextual emoji based on time-of-day + day-of-week */
+/** Contextual emoji based on time-of-day + day-of-week */
 const GREETING_EMOJI: Record<GreetingKey, Record<number | "default", string>> = {
   morning: { 1: "😴", 5: "🎉", default: "☀️" }, // Monday=sleepy, Friday=party
   afternoon: { 5: "🎉", default: "🌤️" },
@@ -38,7 +38,7 @@ export function getGreetingKey(hour: number): GreetingKey {
   return "night"
 }
 
-/** Wave 47: Check for special calendar dates */
+/** Check for special calendar dates */
 export function getSpecialGreeting(date: Date): SpecialGreetingKey {
   const month = date.getMonth() // 0-indexed
   const day = date.getDate()
@@ -69,7 +69,7 @@ export function useGreeting(time: Date, timeZone: string | null = null) {
       })
     : t(`dashboard:greeting.${greetingKey}`)
 
-  // Wave 48: Contextual emoji
+  // Contextual emoji
   const dayOfWeek = campusClock?.weekday ?? time.getDay()
   const emoji = useMemo(
     () => getContextualEmoji(greetingKey, dayOfWeek, specialKey),

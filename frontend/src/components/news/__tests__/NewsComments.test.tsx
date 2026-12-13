@@ -375,7 +375,7 @@ describe("NewsComments", () => {
     expect(busyRetryButton).toHaveAttribute("aria-busy", "true")
   })
 
-  it("hides the Edit button for non-author admins while keeping Delete moderation (FE-UI-012)", () => {
+  it("hides the Edit button for non-author admins while keeping Delete moderation", () => {
     render(<NewsComments {...baseProps} user={adminUser} />)
 
     expect(screen.queryByLabelText("news:actions.editComment")).not.toBeInTheDocument()

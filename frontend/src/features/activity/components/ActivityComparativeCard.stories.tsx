@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { ActivityComparativeCard } from "./ActivityComparativeCard"
 
-// Wave 196 SW3 — ActivityComparativeCard Storybook fixture (LEAF tier batch 2).
+// ActivityComparativeCard Storybook fixture (LEAF tier batch 2).
 //
 // Period-over-period comparison card (current vs previous + signed delta with
 // up/down/neutral icon). Renders from props alone (label/current/previous/delta/

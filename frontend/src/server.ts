@@ -1,5 +1,5 @@
-// Wave 125 Phase 2 — TanStack Start v1 server entry.
-// Wave 126 Phase 3 (this revision) — cookie-based auth-at-edge.
+// Phase 2 — TanStack Start v1 server entry.
+// Phase 3 (this revision) — cookie-based auth-at-edge.
 //
 // This file is the SSR / build-time prerender handler for our SPA shell.
 // `createServerEntry` produces a `{ fetch }` interface that:
@@ -11,17 +11,17 @@
 //     `@tanstack/react-start/server-entry`'s default `handler.fetch`
 //     (renders the matched route via `renderRouterToStream`).
 //
-// Wave 126 Phase 3 — auth-at-edge:
+// Phase 3 — auth-at-edge:
 //   1. Read `access_token_v2` HttpOnly cookie from request (issued by backend
-//      LoginSessionManager._set_access_token_cookie — see SW1 audit notes).
+//      LoginSessionManager._set_access_token_cookie — see audit notes).
 //   2. Validate JWT via jose + JWKS endpoint at `/.well-known/jwks.json`
 //      (RS256 public keys — app/api/well_known.py).
 //   3. Stash auth state in an AsyncLocalStorage scoped to the request, expose
 //      via globalThis getter so `src/router.ts:getRouter()` can read it
 //      synchronously when constructing the router for SSR.
-//   4. VITE_LHCI bypass mirrored from W116 SW3 (synthetic mock user).
+//   4. VITE_LHCI bypass mirrored (synthetic mock user).
 //
-// Per-route SSR opt-in (W126 SW5+) gates which routes actually consume this
+// Per-route SSR opt-in (+) gates which routes actually consume this
 // auth context server-side; until a route enables `ssr: true`, it stays SPA
 // and the auth context is irrelevant for that route.
 import { AsyncLocalStorage } from "node:async_hooks"
@@ -51,15 +51,15 @@ import {
 // node:async_hooks is server-only — Vite's environments build keeps this
 // import in the server chunk only; client bundle never loads it.
 //
-// Nine storages (W126 + W127 + W133 + W231 + CSP pre-paint URL):
-//   - requestAuthStorage: SSR auth state from access_token_v2 cookie (W126 SW3)
+// Nine storages (+ CSP pre-paint URL):
+//   - requestAuthStorage: SSR auth state from access_token_v2 cookie
 //   - requestCookieStorage: raw Cookie header for SSR-side authenticated
-//     backend calls via axios interceptor (W133 SW1 — see api/client.ts)
+//     backend calls via axios interceptor (— see api/client.ts)
 //   - requestFingerprintHeadersStorage: original browser UA/language for the
 //     same SSR backend calls, preserving the session security binding
-//   - requestThemeStorage: resolved theme from ue-mode cookie (W127 SW4)
-//   - requestLangStorage: resolved lang from ue:language cookie (W127 SW4)
-//   - requestNonceStorage: per-response CSP nonce passed to TanStack SSR (W231)
+//   - requestThemeStorage: resolved theme from ue-mode cookie
+//   - requestLangStorage: resolved lang from ue:language cookie
+//   - requestNonceStorage: per-response CSP nonce passed to TanStack SSR
 //   - requestOriginStorage: current request origin for same-origin shell assets
 //   - requestNowStorage: the request's instant, which the router dehydrates so
 //     clocks hydrate at the time the server rendered (useScheduleClock)
@@ -76,13 +76,13 @@ const requestNonceStorage = new AsyncLocalStorage<string>()
 const requestOriginStorage = new AsyncLocalStorage<string>()
 const requestNowStorage = new AsyncLocalStorage<number>()
 
-// Globally-accessible getters so `src/router.ts` (W126 SW4 / W231) and
-// `src/routes/__root.tsx` RootShell (W127 SW5) can read per-request state
+// Globally-accessible getters so `src/router.ts` and
+// `src/routes/__root.tsx` RootShell can read per-request state
 // without a circular import (router.ts + __root.tsx are also imported by
 // client code, so they cannot import server.ts directly). Getters set ONCE
 // at module load; the values they return are the per-request stores.
 declare global {
-  // `var` is required in `declare global` to type a globalThis property —
+  // `var` is required in `declare global` to type a globalThis property
   // `let`/`const` cannot augment the global namespace. ESLint's `no-var` /
   // `vars-on-top` rules do not flag declarations inside `declare global`.
   var __ssrAuthGetter__: (() => SsrAuthState | undefined) | undefined
@@ -108,9 +108,9 @@ globalThis.__ssrOriginGetter__ = () =>
 globalThis.__ssrNowGetter__ = () =>
   process.env.TSS_PRERENDERING === "true" ? undefined : requestNowStorage.getStore()
 
-// Wave 131 SW2 — Phase 4 deploy infrastructure /healthz endpoint.
-// Caddy `health_uri /healthz` (Caddyfile, W131 SW4) + k8s livenessProbe /
-// readinessProbe (deployment.yaml, W131 SW5) need a fast non-SSR endpoint
+// Phase 4 deploy infrastructure /healthz endpoint.
+// Caddy `health_uri /healthz` (Caddyfile,) + k8s livenessProbe /
+// readinessProbe (deployment.yaml,) need a fast non-SSR endpoint
 // that doesn't run JWT validation, theme/lang extraction, or full route
 // render. Probes typically have a 5s timeout; SSR cold-start can exceed
 // that on first request (router construction, JWKS fetch, etc.).
@@ -179,7 +179,7 @@ const augmentResponseForPrivateSsr = (response: Response): Response => {
 
 export default createServerEntry({
   async fetch(request, options) {
-    // Wave 131 SW2 — Phase 4 healthz fast path. URL parsing is cheap; we
+    // Phase 4 healthz fast path. URL parsing is cheap; we
     // explicitly do NOT hit `extractAuthFromRequest` (avoids JWKS network
     // round-trip on cold start) or `extractThemeFromRequest` /
     // `extractLangFromRequest` (cookie parse). Returns inside the worker
@@ -211,7 +211,7 @@ export default createServerEntry({
     const theme = extractThemeFromRequest(request)
     const lang = extractLangFromRequest(request)
     const requestI18n = createI18nInstance(lang)
-    // Wave 133 SW1 — raw Cookie header for SSR-side authenticated backend
+    // Raw Cookie header for SSR-side authenticated backend
     // calls. The axios client interceptor (frontend/src/api/client.ts)
     // forwards this header on outgoing /api/v1 requests when running on
     // Node SSR (typeof window === "undefined"). Stores empty string on

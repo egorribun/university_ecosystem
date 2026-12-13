@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { CSSProperties } from "react"
 import { StaggerChildren } from "./StaggerChildren"
 
-// Wave 198 SW3 — StaggerChildren Storybook fixture (ui/motion, CSS stagger).
+// StaggerChildren Storybook fixture (ui/motion, CSS stagger).
 //
 // Plain <div> + IntersectionObserver that sets data-visible="true" on `.stagger-item`
 // children when in view (or immediately under prefers-reduced-motion). On mount in

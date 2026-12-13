@@ -3,7 +3,7 @@ import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
 
 /**
- * Schedule offline behaviour specs — W24.
+ * Schedule offline behaviour specs.
  *
  * Tests that the schedule page degrades gracefully when the network is
  * unavailable:

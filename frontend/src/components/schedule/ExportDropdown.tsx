@@ -1,6 +1,6 @@
 /**
  * ExportDropdown — Multi-format export menu for schedule.
- * Wave 66 (Idea #9). Supports PDF, PNG, Google Calendar.
+ * (Idea #9). Supports PDF, PNG, Google Calendar.
  */
 import { useState, useCallback, useRef, useEffect, useId } from "react"
 import { useTranslation } from "react-i18next"
@@ -209,7 +209,7 @@ export function ExportDropdown({
 
   return (
     <div ref={dropdownRef} className={cn("relative z-30", className)}>
-      {/* FIX-68-27: plain button — no Button wrapper to avoid gap/wrap issues */}
+      {/* Plain button — no Button wrapper to avoid gap/wrap issues */}
       <button
         ref={triggerRef}
         type="button"

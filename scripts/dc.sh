@@ -2,12 +2,11 @@
 # scripts/dc.sh — Docker Compose wrapper that always resolves to the git repo
 # root regardless of caller cwd.
 #
-# Mitigates W169 (z) #1: `docker compose -f docker-compose.full.yml ...` is
-# path-sensitive. Bash cwd drift from `cd subdir && ...` chains caused silent
-# failure during Wave 169 SW4 (compose exited 0 with no rebuild because the
-# compose file was looked up relative to the drifted cwd `frontend/`). This
-# wrapper ALWAYS resolves to the git repo root via `git rev-parse --show-toplevel`
-# so cwd cannot drift the invocation.
+# `docker compose -f docker-compose.full.yml ...` is path-sensitive. Bash cwd
+# drift from `cd subdir && ...` chains causes silent failure (compose exits 0
+# with no rebuild because the compose file is looked up relative to the
+# drifted cwd, e.g. `frontend/`). This wrapper ALWAYS resolves to the git repo
+# root via `git rev-parse --show-toplevel` so cwd cannot drift the invocation.
 #
 # Usage examples:
 #   bash scripts/dc.sh up -d --build frontend
@@ -20,9 +19,8 @@
 # Storage-starting commands share the launcher's legacy MinIO volume guard
 # (ADR-042, docs/runbooks/s3-seaweedfs-cutover.md).
 #
-# Cross-reference: CLAUDE.md ## Gotchas "Docker compose helper scripts" + the
-# pre-existing W169 SW6-followup entry "`docker compose` exit code NOT a
-# reliable success signal — cwd drift causes silent failure".
+# Note: the `docker compose` exit code is not a reliable success signal when
+# cwd drift causes silent failure.
 
 set -e
 

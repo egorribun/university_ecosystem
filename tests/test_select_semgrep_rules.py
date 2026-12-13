@@ -1,4 +1,4 @@
-"""Unit tests for the deterministic Semgrep security rule selection (AUD-380)."""
+"""Unit tests for the deterministic Semgrep security rule selection."""
 
 from __future__ import annotations
 

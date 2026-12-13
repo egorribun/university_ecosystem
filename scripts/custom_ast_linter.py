@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Custom AST Linter for NotificationService DI exclusivity (TD-33-08).
+"""Custom AST Linter for NotificationService DI exclusivity.
 
 Enforces that:
 1. NotificationService is imported ONLY from 'app.core.di.content' (or from

@@ -1,6 +1,6 @@
 /**
  * useScheduleConfig — i18n-driven config parsing for weekdays & lesson types.
- * Extracted from useScheduleData (Wave 65) for separation of concerns.
+ * Extracted from useScheduleData for separation of concerns.
  * Pure memoized computations, no side effects.
  */
 import { useMemo, useCallback } from "react"
@@ -17,7 +17,7 @@ import {
 /**
  * Safely cast i18n returnObjects result to a Record. Returns empty object if
  * the value is not a plain object — prevents runtime crashes from unexpected
- * i18n structure (FIX-68-08).
+ * i18n structure.
  */
 function asRecord(val: unknown): Record<string, unknown> {
   if (val && typeof val === "object" && !Array.isArray(val)) return val as Record<string, unknown>

@@ -505,7 +505,7 @@ test("drawer probe preserves native transitions and captures the first bounded p
   }
 })
 
-test("the R10 scripted scroll bounds requestAnimationFrame gaps at 1440 and 390", async () => {
+test("the scripted scroll bounds requestAnimationFrame gaps at 1440 and 390", async () => {
   const deferredOverlays = await readFile(
     new URL("../../src/components/layout/DeferredGlobalOverlays.tsx", import.meta.url),
     "utf8"

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Wave 126 Phase 3 — SSR-side auth extraction.
+ * @fileoverview Phase 3 — SSR-side auth extraction.
  *
  * Pure utility module (no Node-specific imports) — safe to unit-test in jsdom.
  * Reads the HttpOnly `access_token_v2` cookie that backend issues via
@@ -9,14 +9,14 @@
  *
  * Used by `src/server.ts` to populate per-request auth state into
  * AsyncLocalStorage, which `src/router.ts:getRouter()` reads to construct
- * a router with real auth context for SSR-rendered routes (replaces W125
+ * a router with real auth context for SSR-rendered routes (replaces
  * Phase 2 SSR_STUB_AUTH placeholder).
  *
- * VITE_LHCI bypass preserved per W116 SW3 (mirrored in
+ * VITE_LHCI bypass preserved (mirrored in
  * `src/hooks/auth/useProfileSync.ts:877`): when env flag is "true", returns
  * a synthetic mock user without cookie validation. Tree-shakes from prod
  * via Rolldown DCE (verified `grep -l "lhci-mock-user" dist/client/assets/*.js`
- * empty in prod build per W116 SW3 contract).
+ * empty in prod build contract).
  */
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { resolveSsrBackendOrigin } from "@/api/backendOrigin"
@@ -46,7 +46,7 @@ export const SSR_AUTH_LHCI_MOCK: SsrAuthState = {
  * Parse a single named cookie value out of a `Cookie` request header.
  * Returns the URL-decoded value, or null if not present.
  *
- * Pattern matches W125 backend logout handler (app/auth/handlers/logout.py:44)
+ * Pattern matches backend logout handler (app/auth/handlers/logout.py:44)
  * which uses `request.cookies.get("access_token_v2")` — same cookie name.
  */
 export function parseCookie(header: string | null | undefined, name: string): string | null {
@@ -215,7 +215,7 @@ export async function validateJwt(token: string): Promise<SsrAuthState> {
  * The cookie name `access_token_v2` mirrors the backend's
  * `LoginSessionManager._set_access_token_cookie` chokepoint (issued for ALL
  * login flows: password, MFA verify, OAuth). No new cookie is added
- * by W126 — Phase 3 reuses existing infrastructure.
+ *  Phase 3 reuses existing infrastructure.
  */
 export async function extractAuthFromRequest(request: Request): Promise<SsrAuthState> {
   if (import.meta.env.VITE_LHCI === "true") {

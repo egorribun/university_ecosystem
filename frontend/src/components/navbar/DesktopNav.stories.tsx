@@ -10,7 +10,7 @@ import {
 import type { NavigationItem } from "@/config/navigation"
 import { DesktopNav } from "./DesktopNav"
 
-// Wave 198 SW4 — DesktopNav Storybook fixture (navbar family).
+// DesktopNav Storybook fixture (navbar family).
 //
 // Pure presentation: renders a <ul> of TanStack <Link>s from menuLinks; active
 // state + scroll callbacks are all props (no router-derived state), so the story

@@ -12,15 +12,15 @@ import Schedule from "@/pages/Schedule"
 
 export const Route = createFileRoute("/_auth/schedule")({
   ssr: true,
-  // Wave 130 SW2 / Wave 133 SW3 — full SSR via sequential prefetch chain.
-  // Inherits parent _auth.tsx ssr:true (W128 SW2). Schedule.tsx is
-  // verified SSR-safe per W130 plan exploration: all browser APIs
+  // Full SSR via sequential prefetch chain.
+  // Inherits parent _auth.tsx ssr:true. Schedule.tsx is
+  // verified SSR-safe plan exploration: all browser APIs
   // (IntersectionObserver, ResizeObserver, document.getElementById,
   // scrollIntoView, focus-trap) are guarded inside useEffect or
   // run only in conditionally-rendered dialogs.
   //
   // Phase 1 (parallel): /users/me + /groups. Both prefetches run via
-  // ensureQueryData; the underlying axios.get goes through the W133 SW1
+  // ensureQueryData; the underlying axios.get goes through the
   // cookie-forwarding interceptor which injects access_token_v2 from
   // requestCookieStorage on Node SSR.
   //

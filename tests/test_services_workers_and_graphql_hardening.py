@@ -1,19 +1,19 @@
-"""TDD regression tests for Wave 1b Batch 5: Services, Workers & GraphQL fixes.
+"""TDD regression tests for services, workers and GraphQL fixes.
 
 Covers:
-- BE-SVC-004: handle_chat_deleted validates IDs, sets evict_room=True & raise_on_failure=True
-- BE-SVC-005: handle_message_sent eager-loads Message.attachments for live WS frames
-- BE-SVC-006: QuarantineService bounds pending lease TTL and sweeps expired pending rows
-- BE-SVC-008: sanitize_url blocks xn-- non-ASCII IDN bypass & multicast/unspecified IPs
-- BE-SVC-009: FraudDetectionService, image_proxy, cache_warmup catch RedisError (+ SQLAlchemyError / str keys)
-- BE-SVC-010: S3Storage delete_file/exists/read_file handle botocore errors & NotFound
-- BE-SVC-011: EventService.get_events catches AttendanceTokenError gracefully
-- BE-SVC-012: ChatMaintenanceService.add_participant enforces chat_group_max_members
-- BE-SVC-013: ScheduleService time-order validation, UTC normalization, locked delete & actor_id
-- BE-SVC-014: schedule_reminders acquires lock_notification_dedupe & outbox-only push (+ NotificationService)
-- BE-SVC-015: DeadLetterQueue quarantined auth rows transition to FAILED without tripping circuit breaker
-- ARCH-015: GraphQL gateway HMAC verification fails closed in staging/non-dev environments
-- BE-SVC-021: GraphQLTokenValidator enforces active_session.user_id == user.id and catches SQLAlchemyError
+- handle_chat_deleted validates IDs, sets evict_room=True & raise_on_failure=True
+- handle_message_sent eager-loads Message.attachments for live WS frames
+- QuarantineService bounds pending lease TTL and sweeps expired pending rows
+- sanitize_url blocks xn-- non-ASCII IDN bypass & multicast/unspecified IPs
+- FraudDetectionService, image_proxy, cache_warmup catch RedisError (+ SQLAlchemyError / str keys)
+- S3Storage delete_file/exists/read_file handle botocore errors & NotFound
+- EventService.get_events catches AttendanceTokenError gracefully
+- ChatMaintenanceService.add_participant enforces chat_group_max_members
+- ScheduleService time-order validation, UTC normalization, locked delete & actor_id
+- schedule_reminders acquires lock_notification_dedupe & outbox-only push (+ NotificationService)
+- DeadLetterQueue quarantined auth rows transition to FAILED without tripping circuit breaker
+- GraphQL gateway HMAC verification fails closed in staging/non-dev environments
+- GraphQLTokenValidator enforces active_session.user_id == user.id and catches SQLAlchemyError
 """
 
 from __future__ import annotations

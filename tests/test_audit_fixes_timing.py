@@ -15,7 +15,7 @@ async def test_password_reset_timing_normalization(
     monkeypatch,
 ):
     """
-    RZ-002 Verification:
+    Verification:
     Ensures that initiate_password_reset takes roughly the same time
     for existing and non-existing users.
     """

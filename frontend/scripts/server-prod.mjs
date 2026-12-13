@@ -1,6 +1,6 @@
-// Wave 131 Phase 4 — production Node SSR wrapper.
+// Phase 4 — production Node SSR wrapper.
 //
-// This script is the runtime that the new frontend.Dockerfile (W131 SW3)
+// This script is the runtime that the new frontend.Dockerfile
 // executes via `node ./scripts/server-prod.mjs`. It binds the tanstackStart
 // server entry handler exported by `dist/server/server.js` (built by
 // vite + the tanstackStart plugin in spa mode) to a standard Node
@@ -10,14 +10,14 @@
 // see the comment block at the top of `vite.config.mts`. Adopting
 // nitro() restructures outputs from `dist/...` → `.output/...` which
 // cascades to vite-plugin-pwa's injectManifest glob (manifest goes
-// empty), wave127-build-x3.sh detection, LHCI staticDistDir, and
+// empty), build-script detection, LHCI staticDistDir, and
 // frontend.Dockerfile COPY paths. The wrapper preserves all those
-// pre-W131 paths.
+// previous paths.
 //
 // What this wrapper does:
 //   1. Imports `dist/server/server.js`'s default export, which is a
 //      TanStack Start `ServerEntry` shape: `{ fetch(request: Request)
-//      => Response | Promise<Response> }` (per W126 SW3 server.ts).
+//      => Response | Promise<Response> }` (server.ts).
 //   2. Binds it via Node's built-in `http.createServer` + a Web Standards
 //      Request → IncomingMessage adapter. Node 22+ has `Request` /
 //      `Response` / `ReadableStream` as globals; the adapter just
@@ -30,13 +30,13 @@
 //      Node exits. Matches the k8s `terminationGracePeriodSeconds: 30`
 //      in deployment.yaml.
 //
-// Health check: see SW2. The handler at `/healthz` is added inside
+// Health check: see. The handler at `/healthz` is added inside
 // `frontend/src/server.ts` (or as a route file) and short-circuits
 // before any auth / theme / lang extraction so it stays fast.
 //
 // Logging: simple stdout per-request log line. Production-grade
 // observability (Sentry server-side, OTEL traces) can be layered on
-// in a future polish wave; out of W131 Phase 4 scope.
+// in a future polish wave; out of Phase 4 scope.
 
 import { randomBytes } from "node:crypto"
 import { createReadStream, lstatSync, readFileSync, realpathSync } from "node:fs"
@@ -46,7 +46,7 @@ import { createGzip } from "node:zlib"
 import path from "node:path"
 import process from "node:process"
 import { pathToFileURL } from "node:url"
-// Wave 175 SW8 — CONTENT_TYPES extracted to a side-effect-free module
+// CONTENT_TYPES extracted to a side-effect-free module
 // (`scripts/contentTypes.mjs`) so regression tests can import the map
 // without triggering this script's top-level createServer + listen.
 import { CONTENT_TYPES } from "./contentTypes.mjs"
@@ -90,7 +90,7 @@ const HOST = process.env.HOST ?? "0.0.0.0"
 const cwd = process.cwd()
 const handlerEntryPath = path.resolve(cwd, "dist", "server", "server.js")
 const handlerEntryUrl = pathToFileURL(handlerEntryPath).href
-// Wave 131 SW7 — static file root. tanstackStart's server-entry handler
+// Static file root. tanstackStart's server-entry handler
 // only renders routes; static assets (`/assets/*`, `/favicon.ico`, `/sw.js`,
 // `/manifest.webmanifest`, `/icon-*.png`, `/maskable-icon-*.png`,
 // `/offline.html`, `/static-shell-i18n.js`, etc.) live in `dist/client/`
@@ -124,16 +124,16 @@ if (typeof handler?.fetch !== "function") {
   process.exit(1)
 }
 
-// Wave 131 SW7 — minimal content-type map. Covers what `dist/client/`
+// Minimal content-type map. Covers what `dist/client/`
 // actually contains; unknown extensions fall through to
 // `application/octet-stream` (browsers handle that gracefully for the
 // few stragglers like .map source-map files).
-// Wave 173 SW1 — `.wasm: application/wasm` invariant lives in
-// `./contentTypes.mjs` (imported above). Wave 175 SW8 extracted the map
+// `.wasm: application/wasm` invariant lives in
+// `./contentTypes.mjs` (imported above). extracted the map
 // to a side-effect-free module so regression tests can verify the
 // invariant without triggering server startup.
 //
-// Closes W131 SW7 omission that lay dormant ≥17 waves because /messenger
+//  omission that lay dormant because /messenger
 // (chat — the only feature exercising crypto.worker) was Phase 5 punted.
 
 function serveStatic(req, res, urlPath) {
@@ -314,7 +314,7 @@ const server = createServer(async (req, res) => {
   const start = Date.now()
   const logTarget = sanitizeRequestTarget(req.url)
   try {
-    // Wave 131 SW7 — static-first request flow:
+    // Static-first request flow:
     //   1. Try to serve from `dist/client/` (assets, sw.js, manifest, etc.).
     //   2. If no static match, delegate to tanstackStart server entry's
     //      `handler.fetch` which handles route SSR + auth + healthz.
@@ -337,7 +337,7 @@ const server = createServer(async (req, res) => {
     // The header lets operators measure the SSR layer independently from the
     // edge proxy and browser timings.
     //
-    // Skip for /healthz so the W131 SW2 fast-path response stays clean —
+    // Skip for /healthz so the fast-path response stays clean
     // probes shouldn't be tagged as SSR-pool traffic.
     const ssrStart = performance.now()
     let response = await handler.fetch(request)

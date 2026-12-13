@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from app.core.config import Settings
 
 
-# PERF-NEW-001 (audit 2026-03-19): Moved _StreamState from inside __call__ to module
+# Moved _StreamState from inside __call__ to module
 # level with __slots__. The dataclass was re-defined (and its descriptor re-compiled)
 # on every HTTP request, wasting ~200ns. __slots__ also eliminates the __dict__
 # per-instance allocation (~56 bytes), reducing GC pressure at high RPS.
@@ -27,7 +27,7 @@ class _StreamState:
         self.status_code: int = 200
 
 
-# PERF-NEW-002 (audit 2026-03-19): Exempt health/metrics routes from CSP header
+# Exempt health/metrics routes from CSP header
 # building. These endpoints are hit at very high frequency by load balancers and
 # monitoring systems, yet never return HTML, so CSP is irrelevant and wastes CPU.
 _CSP_EXEMPT_PATHS: frozenset[str] = frozenset(
@@ -48,7 +48,7 @@ class SecurityHeadersMiddleware:
     def __init__(self, app: ASGIApp, *, settings: Settings) -> None:
         self._app = app
         self._settings = settings
-        # PERF-05 (audit 2026-03-11): Build all non-CSP headers once at startup.
+        # Build all non-CSP headers once at startup.
         # HSTS, X-Frame-Options, Permissions-Policy, X-Content-Type-Options,
         # Referrer-Policy, and COOP/COEP/CORP are purely configuration-driven
         # and never vary per-request.  Pre-building them avoids redundant
@@ -62,7 +62,7 @@ class SecurityHeadersMiddleware:
 
         request = Request(scope, receive)
         nonce: str | None = None
-        # LOW-W19: Only generate a CSP nonce for paths that can return HTML.
+        # Only generate a CSP nonce for paths that can return HTML.
         # Generating a nonce unconditionally (including for /api/*, /metrics,
         # WebSocket upgrades, etc.) wastes entropy and CPU on every request
         # even though non-HTML responses never embed or use the nonce value.
@@ -76,28 +76,28 @@ class SecurityHeadersMiddleware:
             nonce = secrets.token_urlsafe(16)
             request.state.csp_nonce = nonce
 
-        # PERF-NEW-002 (audit 2026-03-19): Skip CSP header building for exempt paths
+        # Skip CSP header building for exempt paths
         # (health, metrics) and static files. These never return HTML and are called
         # at high frequency. However, we STILL apply base static headers (HSTS, etc.)
         # to ensure they are protected.
-        # LOW-W19: `path` is already set above (used for the nonce early-return).
+        # `path` is already set above (used for the nonce early-return).
         if path in _CSP_EXEMPT_PATHS or path.startswith("/static/"):
             csp_headers = []  # Omit CSP for performance/compatibility
         else:
-            # PERF-05: Combine pre-built static headers with the per-request CSP
+            # Combine pre-built static headers with the per-request CSP
             csp_headers = self._build_csp_header(nonce=nonce)
 
         extra_headers = [*csp_headers, *self._static_headers]
 
         _accumulated_html_bytes = 0
         html_body: list[bytes] = []
-        # RZ-W10-12: Reduced from 2 MB to 64 KB. The frontend SPA index.html is
+        # Reduced from 2 MB to 64 KB. The frontend SPA index.html is
         # typically <10 KB; larger values indicate an SSR page or misconfigured
         # route that should not be served via this middleware anyway. At 2 MB with
         # concurrent requests, buffering can spike worker RSS by hundreds of MB.
         _HTML_BUFFER_LIMIT = 64 * 1024  # 64 KB
 
-        # PERF-NEW-001 (audit 2026-03-19): Use module-level _StreamState (with
+        # Use module-level _StreamState (with
         # __slots__) instead of a per-request dataclass definition.
         state = _StreamState()
 
@@ -223,7 +223,7 @@ class SecurityHeadersMiddleware:
             # A single send() call is the correct ASGI contract — sending twice
             # would violate the protocol and cause duplicate response bodies
             # or Uvicorn assertion errors under concurrent load.
-            # (RZ-NEW-001: audit 2026-03-19)
+            #  (audit 2026-03-19)
             await send(message)
 
         await self._app(scope, receive, send_with_security_headers)
@@ -231,10 +231,10 @@ class SecurityHeadersMiddleware:
     def _build_csp_header(self, *, nonce: str | None) -> list[tuple[str, str]]:
         """Return the list of (name, value) pairs for CSP headers.
 
-        PERF-05: Called on every request because the nonce changes each time.
+        Called on every request because the nonce changes each time.
         All other security headers are pre-built in _build_static_headers().
 
-        MOD-W8-04: In production (report_only=False) returns two headers:
+        In production (report_only=False) returns two headers:
         - Content-Security-Policy (enforcing)
         - Content-Security-Policy-Report-Only (shadow policy + report-uri)
         The shadow omits only upgrade-insecure-requests, which has no
@@ -273,7 +273,7 @@ class SecurityHeadersMiddleware:
     def _build_static_headers(self) -> list[tuple[str, str]]:
         """Build all non-CSP security headers once at startup.
 
-        PERF-05 (audit 2026-03-11): These headers are purely configuration-driven
+        These headers are purely configuration-driven
         and never vary per request (no nonce, no user-specific values).
         Pre-building them in __init__ eliminates redundant conditional checks and
         string concatenation on every HTTP call.

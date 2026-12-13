@@ -1,4 +1,4 @@
-"""AUD-164: the coordinator that runs the fixed client-IP probe on an owned stand.
+"""The coordinator that runs the fixed client-IP probe on an owned stand.
 
 Docker is replaced by a fake over synthetic inspect records; a hosted run on a real
 stand is separate evidence.

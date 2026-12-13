@@ -761,7 +761,7 @@ describe("EventDetail", () => {
     expect(() => frameCallback?.(0)).not.toThrow()
   })
 
-  it("resets local dialog/snackbar state and remounts body when navigating to another event id (FE-UI-013)", () => {
+  it("resets local dialog/snackbar state and remounts body when navigating to another event id", () => {
     mocks.id = "event-1"
     const { rerender } = render(<EventDetail />)
 

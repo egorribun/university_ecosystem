@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import path from "node:path"
 
 /**
- * Public-page accessibility scan — Wave 112 SW4 / **Wave 147 SW2 structural**.
+ * Public-page accessibility scan — / ** structural**.
  *
  * The legacy `accessibility.spec.ts` is `describe.skip`'d because the mock
  * login flow times out under Playwright. This new suite hits routes that
@@ -21,7 +21,7 @@ import path from "node:path"
  * the end sets the application's own language and theme and checks that the
  * login and registration cards stay inside 390/768/1440 px viewports.
  *
- * Wave 115 SW1 — partial A11Y-113-04 closure (10 → 14 pass / 6 → 2 skip).
+ * Partial A11Y-113-04 closure (10 → 14 pass / 6 → 2 skip).
  * The WebKit skip (webkit /login × 2 + all mobile-webkit × 4) was mostly
  * lifted via three stacked fixes:
  *   1. The former auth particle canvas honored `VITE_E2E_MODE=1` (set in
@@ -30,23 +30,23 @@ import path from "node:path"
  *   2. `fullyParallel: false` on the `webkit` + `mobile-webkit` Playwright
  *      projects — prevents renderer memory accumulation across parallel
  *      axe runs. Tests within a WebKit project now run sequentially.
- *   3. Wave 115 used `AxeBuilder.setLegacyMode(true)` on WebKit to halve
+ *   3. used `AxeBuilder.setLegacyMode(true)` on WebKit to halve
  *      memory footprint by skipping the second axe injection that
  *      AxeBuilder's default `finishRun` flow does on a blank page. Under
- *      Wave 147 SW2 the structural axe.run() pattern (direct axe-core API
+ *      The structural axe.run() pattern (direct axe-core API
  *      call after init-script injection — see below) is already
  *      equivalent to legacy mode: ONE init-script injection + ONE
  *      `axe.run()` call, no blank-page hop. The WebKit memory benefit is
  *      preserved structurally without needing the legacyMode flag.
  *
- * Wave 116 SW1 — A11Y-113-04 FINAL closure via reduced MainLayout under
- * VITE_E2E_MODE. Wave 115 left mobile-webkit /404 × 2 themes skipped
+ * A11Y-113-04 FINAL closure via reduced MainLayout under
+ * VITE_E2E_MODE. left mobile-webkit /404 × 2 themes skipped
  * because /404 renders the full `MainLayout` (Navbar + Footer +
  * MobileBottomNav + BackToTop — 4 heavy components with glass effects,
  * Framer Motion, and i18n) while /login suppresses chrome via
  * `useRouteType().isCompactPage`. iPhone 15 WebKit emulation couldn't hold
- * that DOM + axe-core's 564 KB bundle even in legacy mode. Wave 116
- * extends the `VITE_E2E_MODE` gate (Wave 115 fix 1) to `MainLayout.tsx`:
+ * that DOM + axe-core's 564 KB bundle even in legacy mode.
+ * extends the `VITE_E2E_MODE` gate (fix 1) to `MainLayout.tsx`:
  * when the flag is set, chrome components
  * render as minimal landmark stubs (`<nav>`, `<footer role="contentinfo">`)
  * — enough to preserve WCAG 1.3.1 semantic structure for axe's a11y tree
@@ -54,18 +54,17 @@ import path from "node:path"
  * Tree-shakes in prod (VITE_E2E_MODE only set in Playwright webServer.env).
  * Result: 13p/2s/0f → 16p/0s/0f across 4 projects × 2 routes × 2 themes.
  *
- * ## Wave 147 SW2 — axe-injection structural closure (W140 NEW #5)
+ * ## — axe-injection structural closure (NEW #5)
  *
- * Pre-W147 this spec used `new AxeBuilder({page}).withTags(...).analyze()`
+ * Previously this spec used `new AxeBuilder({page}).withTags(...).analyze`
  * — the `@axe-core/playwright` v4.11.2 wrapper. AxeBuilder's `.analyze()`
  * internally invokes `page.evaluate` to inject its bundled `axe-core`
  * source then run the audit. The injection IPC-serializes the 564 KB
  * axe-core bundle per-evaluate-per-test, and consistently exceeded the
- * 90 s test timeout on chromium headless heavy DOM. W146 polish-v3 +
- * polish-v6 fixme'd chromium /login + /404 × light + dark (4 cases) as
- * the honest defer; W147 SW2 closes the structural gap.
+ * 90 s test timeout on chromium headless heavy DOM, so chromium /login + /404 × light + dark (4 cases) were
+ * deferred; this spec closes the structural gap.
  *
- * The new mechanism mirrors `a11y-cdn-axe.spec.ts` (W147 SW1 structural):
+ * The new mechanism mirrors `a11y-cdn-axe.spec.ts` (structural):
  *
  *   1. `test.beforeEach(async ({ context }) => context.addInitScript({
  *      path: AXE_SOURCE_PATH }))` — Playwright's browser-native injection
@@ -73,7 +72,7 @@ import path from "node:path"
  *      content cached per-context. `window.axe` is available the moment
  *      `page.goto()` resolves; no per-test IPC of the 564 KB source.
  *
- *   2. `await page.evaluate(async () => axe.run(document, { runOnly:
+ *   2. `await page.evaluate(async => axe.run(document, { runOnly:
  *      { type: "tag", values: [...] } }))` — direct call to the
  *      pre-injected `window.axe.run()`. This bypasses `AxeBuilder`
  *      entirely (lost: fluent `.withTags()` API; gained: structural
@@ -87,7 +86,7 @@ import path from "node:path"
  *      test timeout.
  *
  * Authenticated 6-page sweep (dashboard/news/schedule/events/activity/map)
- * lands in a future wave alongside the per-page e2e specs that need a
+ * lands later alongside the per-page e2e specs that need a
  * working login.
  */
 
@@ -96,12 +95,12 @@ type AxeImpact = "minor" | "moderate" | "serious" | "critical"
 type AxeViolation = { id: string; impact: AxeImpact; nodes: AxeNode[]; help: string }
 type AxeResult = { violations: AxeViolation[] }
 
-// Wave 147 SW1 + SW2 — Path resolution from `frontend/tests/e2e/<spec>.ts`
+// Path resolution from `frontend/tests/e2e/<spec>.ts`
 // up to `frontend/node_modules/axe-core/axe.min.js`. Three levels up
 // (file → e2e → tests → frontend) then descend. Mirrors a11y-cdn-axe
 // resolution exactly so both specs use the same canonical bundle.
 //
-// W147 SW2 iter 3 — read source SYNCHRONOUSLY at module load + pass via
+// Read source SYNCHRONOUSLY at module load + pass via
 // `{content}` instead of `{path}`. See a11y-cdn-axe.spec.ts for rationale.
 const AXE_SOURCE_PATH = path.resolve(
   fileURLToPath(import.meta.url),
@@ -127,9 +126,9 @@ const THEMES = [
   { scheme: "dark" as const, name: "dark" },
 ] as const
 
-// W147 SW2 — WCAG 2.0/2.1/2.2 AA tag set, extracted to module-scope const so
+// WCAG 2.0/2.1/2.2 AA tag set, extracted to module-scope const so
 // both axe.run invocations (default + WebKit legacy mode) share the same
-// rule selection. Same tags pre-W147 fed through AxeBuilder.withTags().
+// rule selection. Same tags previous fed through AxeBuilder.withTags.
 const AXE_RUN_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] as const
 
 test.describe("@a11y public routes axe scan", () => {
@@ -141,7 +140,7 @@ test.describe("@a11y public routes axe scan", () => {
   // while preserving the real service-worker behavior everywhere else.
   test.use({ serviceWorkers: "block" })
 
-  // Wave 147 SW2 — inject axe via `page.addInitScript({content})` BEFORE
+  // Inject axe via `page.addInitScript({content})` BEFORE
   // each `page.goto()`. See `a11y-cdn-axe.spec.ts` for the full
   // page-vs-context fixture timing rationale. TL;DR: Playwright's default
   // `page` fixture exists BEFORE `test.beforeEach` runs, so
@@ -166,14 +165,14 @@ test.describe("@a11y public routes axe scan", () => {
         await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: "reduce" })
         await page.goto(route.path, { waitUntil: "domcontentloaded", timeout: 30_000 })
 
-        // W147 SW2 — quiesce background API/realtime traffic so React Query
+        // Quiesce background API/realtime traffic so React Query
         // / useProfileSync / service workers can't starve the page event loop
         // and prevent axe.run from scheduling, while lazy application chunks
         // remain available. The DOM tree axe scans is already rendered
         // post-goto. See `a11y-cdn-axe.spec.ts` for the root-cause narrative.
         await blockBackgroundNetwork(page)
 
-        // Wave 146 polish-v4 — removed `page.waitForLoadState("networkidle")`
+        // removed `page.waitForLoadState("networkidle")`
         // which hung tests deterministically when backend is up and serving
         // pending API requests. The 1500ms settle covers Framer Motion
         // entrance animations + React Query observers under `emulateMedia({
@@ -182,13 +181,13 @@ test.describe("@a11y public routes axe scan", () => {
         // `frontend/scripts/authenticated-visual-audit.mjs` baseline.
         await page.waitForTimeout(1500)
 
-        // Wave 147 SW2 — `window.axe` is pre-injected by `test.beforeEach`.
+        // `window.axe` is pre-injected by `test.beforeEach`.
         // Promise.race wraps the `axe.run()` call as defense-in-depth: if
         // axe.run hangs on heavy DOM mid-scan (different failure mode from
-        // W146-era inject hang), the failure remains deterministic instead
+        // Era inject hang), the failure remains deterministic instead
         // of 90s test timeout. Mirrors a11y-cdn-axe.spec.ts pattern.
         //
-        // W147 SW2 iter 1: 60_000 ms ceiling (was 30_000 ms initial) after
+        // 60_000 ms ceiling (was 30_000 ms initial) after
         // local empirical: 30s capped axe.run pre-emptively on chromium
         // /login + /404 × light + dark with full WCAG 2.0/2.1/2.2 AA tag
         // set (heavy DOM even under VITE_E2E_MODE reductions
@@ -201,7 +200,7 @@ test.describe("@a11y public routes axe scan", () => {
         // structurally by this single-call pattern (no `finishRun` blank
         // page hop that AxeBuilder's default `.analyze()` does); no
         // explicit flag needed.
-        // W147 SW2 iter 2 — disable `color-contrast` rules + only return violations.
+        // Disable `color-contrast` rules + only return violations.
         //
         // iter 1 attempt (60s ceiling on full tag set) hung deterministically
         // on chromium because axe-core's `color-contrast` rule walks every
@@ -210,11 +209,11 @@ test.describe("@a11y public routes axe scan", () => {
         // canvas backdrop, full WCAG 2.x tag set can run 60-120s on chromium
         // headless (chromium throttles renderer in headless mode).
         //
-        // W116 SW3 already documented that **Lighthouse catches color-contrast
+        // Already documented that **Lighthouse catches color-contrast
         // on /news + other pages via its accessibility category gate** (which
         // axe-core in Playwright was already failing to catch consistently).
         // Lighthouse runs on every CI PR push via `Frontend Tests / Lighthouse
-        // Audit` job (W117 SW8 gate at categories:accessibility error@0.95).
+        // Audit` job (gate at categories:accessibility error@0.95).
         // So disabling color-contrast HERE doesn't reduce overall a11y
         // coverage — Lighthouse owns color-contrast; Playwright axe owns
         // everything else (structural, aria, semantic, target-size, etc.).

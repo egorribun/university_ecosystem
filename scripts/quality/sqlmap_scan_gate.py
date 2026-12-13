@@ -1,4 +1,4 @@
-"""Fail-closed gate for the two blocking SQLMap scans (AUD-381).
+"""Fail-closed gate for the two blocking SQLMap scans.
 
 The workflow runs two anonymous scans against the disposable backend:
 

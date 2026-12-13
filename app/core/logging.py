@@ -37,12 +37,12 @@ _configured = False
 
 
 # ---------------------------------------------------------------------------
-# RZ-29-02: PII redaction processor — strips emails, phones, and sensitive
+# PII redaction processor — strips emails, phones, and sensitive
 # field values from structured log events before they reach the renderer.
 # This is a defense-in-depth measure; application code should avoid logging
 # PII in the first place, but this processor catches accidental leaks.
 # ---------------------------------------------------------------------------
-# RZ-30-03: Require ≥2-char TLD and word boundaries to avoid masking
+# Require ≥2-char TLD and word boundaries to avoid masking
 # `redis@10.0.0.1`, `user@host`, and version strings.
 _EMAIL_LOCAL_CHARACTERS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-"
@@ -51,7 +51,7 @@ _EMAIL_DOMAIN_RE = re.compile(
     r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
     r"(?:\.[a-zA-Z]{2,})+\b"
 )
-# RZ-30-04: Anchored phone regex — negative lookbehind/lookahead reject
+# Anchored phone regex — negative lookbehind/lookahead reject
 # timestamps (2026-03-25), IPs (192.168.1.1), and version-like sequences.
 # The explicit seven-digit alternatives cover common local numbers such as
 # ``555-0199`` (with or without a country code) that are otherwise too short
@@ -556,7 +556,7 @@ def _add_service_context(
 ) -> dict[str, Any]:
     """Add static service context fields to every log record.
 
-    MED-W19: Replaces the lambda-with-side-effect pattern.  Using a named
+    Replaces the lambda-with-side-effect pattern.  Using a named
     function avoids the ``expr.update(...) or expr`` idiom which is
     non-obvious, harder to test, and cannot be inspected by structlog's
     processor introspection tools.
@@ -672,7 +672,7 @@ def configure_logging(
         # Pulls bound variables from structlog.contextvars into the event_dict.
         # This is where request_id, user_id, etc. are injected.
         structlog.contextvars.merge_contextvars,
-        _redact_pii,  # RZ-29-02: strip PII before any renderer sees the data
+        _redact_pii,  # Strip PII before any renderer sees the data
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         add_otel_context,
@@ -684,7 +684,7 @@ def configure_logging(
         # raises KeyError("event") for calls such as logger.info("size=%s", n).
         _format_safe_positional_args,
         structlog.processors.EventRenamer("message"),
-        # MED-W19: named processor instead of lambda with side-effect
+        # Named processor instead of lambda with side-effect
         _add_service_context,
         _format_safe_exc_info,
     ]

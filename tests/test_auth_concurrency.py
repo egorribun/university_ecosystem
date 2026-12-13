@@ -14,7 +14,7 @@ async def test_concurrent_sessions_enforced(
     monkeypatch,
 ):
     """
-    RZ-001 Verification:
+    Verification:
     Ensures that multiple concurrent login attempts for the same user
     respect the session limits.
     """

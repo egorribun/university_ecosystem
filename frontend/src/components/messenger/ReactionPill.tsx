@@ -21,12 +21,12 @@ import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { reactorsQueryOptions } from "@/api/hooks/messenger"
 
 /**
- * Wave 207 — one reaction pill with a "who reacted" popover.
+ * One reaction pill with a "who reacted" popover.
  *
  * Extracted as a component (not inlined in ChatWindow's `.map`) because each pill
  * needs its own `useFloating` + open-state hooks — hooks can't be called in a loop.
  *
- * Dual-purpose: tap/click TOGGLES the reaction (W206, preserved); the popover
+ * Dual-purpose: tap/click TOGGLES the reaction (preserved); the popover
  * listing reactors opens on desktop HOVER (mouse only), keyboard FOCUS (tooltip
  * a11y convention), and mobile LONG-PRESS (a `pointerType !== "mouse"` 500 ms timer,
  * which also suppresses the click that would otherwise toggle). Reactor identities
@@ -43,7 +43,7 @@ interface ReactionPillProps {
   emoji: string
   count: number
   reactedByMe: boolean
-  /** Toggle this emoji on this message (W206). No-op-safe when the parent omits the handler. */
+  /** Toggle this emoji on this message. No-op-safe when the parent omits the handler. */
   onToggle: (emoji: string) => void
 }
 

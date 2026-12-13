@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the deterministic security rule subset from a pinned semgrep-rules checkout (AUD-380).
+"""Select the deterministic security rule subset from a pinned semgrep-rules checkout.
 
 A rule is kept when its ``metadata.category`` is ``security`` and its
 ``metadata.subcategory`` is not exactly ``["audit"]`` (an unset subcategory is

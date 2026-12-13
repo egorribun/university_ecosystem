@@ -1,5 +1,5 @@
 # .spectral.yml — Spectral OpenAPI linting ruleset
-# MOD-03 (audit Wave 11): validates the FastAPI OpenAPI spec on every PR that
+# validates the FastAPI OpenAPI spec on every PR that
 # touches the app/ directory.  Caught issues surface as SARIF annotations in
 # GitHub Code Scanning → PRs → Security tab.
 #
@@ -35,7 +35,7 @@ rules:
   # All schema properties that carry PII should be marked with x-pii: true.
   # This enables downstream tooling (data lineage, access control docs) to
   # identify fields that require special handling under GDPR/FERPA.
-  # RZ-W17-06 (Wave 17): Raised from info → warn so PII exposure surfaces
+  # Raised from info → warn so PII exposure surfaces
   # as CI warnings in PR reviews, not silently ignored.
   pii-field-marker:
     description: "Fields named *email*, *phone*, *password* should be marked x-pii: true"

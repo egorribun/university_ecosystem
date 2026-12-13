@@ -31,7 +31,9 @@ try:
         Histogram,
         generate_latest,
     )
-except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — prometheus_client may not be installed (reviewed TD-27-04)
+except (
+    Exception
+):  # RZ-22-01-JUSTIFIED: optional dependency — prometheus_client may not be installed
     CONTENT_TYPE_LATEST = "text/plain; version=0.0.4; charset=utf-8"
     Counter: Any = None  # type: ignore[no-redef]
     Gauge: Any = None  # type: ignore[no-redef]
@@ -364,7 +366,7 @@ _CIRCUIT_BREAKER_TRIPS = _get_or_create_metric(
     labelnames=("service",),
 )
 
-# MOD-W10-08: Counter for background task failures.
+# Counter for background task failures.
 # Alert when rate(background_task_errors_total[5m]) > 0.
 _BACKGROUND_TASK_ERRORS = _get_or_create_metric(
     Counter,
@@ -399,7 +401,7 @@ _ABAC_ACCESS_DENIED = _get_or_create_metric(
 def record_background_task_error(task_name: str) -> None:
     """Increment the background task error counter.
 
-    MOD-W10-08: Call this in every background task's bare-except handler so
+    Call this in every background task's bare-except handler so
     failures are visible in Grafana / alerting even when the task swallows the
     exception silently.  Alert rule: rate(background_task_errors_total[5m]) > 0.
     """
@@ -581,13 +583,13 @@ _PLACEHOLDER_PASSWORDS: frozenset[str] = frozenset(
 _LOOPBACK_HOSTNAMES = {"localhost"}
 logger = get_logger(__name__)
 
-# RZ-33-28: Prime psutil CPU measurement so the first real call to
+# Prime psutil CPU measurement so the first real call to
 # cpu_percent(interval=None) returns a non-zero value (needs a prior baseline).
 psutil.cpu_percent(interval=None)
 
 
 class PrometheusRequestMetricsMiddleware:
-    """Pure ASGI HTTP request metrics middleware (PERF-012: zero body buffering)."""
+    """Pure ASGI HTTP request metrics middleware (zero body buffering)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -666,7 +668,7 @@ def _is_authorized(request: Request) -> bool:
     username = settings.metrics_basic_auth_username.strip()
     password = settings.metrics_basic_auth_password.strip()
     if not username and not password:
-        # LOW-W19: Intentional behaviour — when no credentials are configured,
+        # Intentional behaviour — when no credentials are configured,
         # access is granted only when the entire allowlist consists of loopback
         # addresses (127.0.0.1, ::1, localhost). This is safe for internal
         # scraping scenarios (e.g. prometheus running on the same host) but is
@@ -684,7 +686,9 @@ def _is_authorized(request: Request) -> bool:
     encoded = header[6:].strip()
     try:
         decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
-    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed auth — invalid base64 returns False (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: fail-closed auth — invalid base64 returns False
         return False
     provided_username, _, provided_password = decoded.partition(":")
     if not _:
@@ -764,12 +768,12 @@ def record_health_probe(component: str, status: str, elapsed_seconds: float) -> 
             _HEALTH_CHECK_DURATION.labels(component=component).observe(
                 max(elapsed_seconds, 0.0)
             )
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to record health check duration", exc_info=True)
     if _HEALTH_CHECK_STATUS is not None:
         try:
             _HEALTH_CHECK_STATUS.labels(component=component, status=status).inc()
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to record health check status", exc_info=True)
 
 
@@ -781,12 +785,12 @@ def record_redis_command(
             _REDIS_COMMAND_DURATION.labels(command=command).observe(
                 max(elapsed_seconds, 0.0)
             )
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to record redis command duration", exc_info=True)
     if not success and _REDIS_COMMAND_ERRORS is not None:
         try:
             _REDIS_COMMAND_ERRORS.labels(command=command).inc()
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to record redis command error", exc_info=True)
 
 
@@ -798,12 +802,12 @@ def record_db_operation(
             _DB_OPERATION_DURATION.labels(operation=operation).observe(
                 max(elapsed_seconds, 0.0)
             )
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to record db operation duration", exc_info=True)
     if not success and _DB_OPERATION_ERRORS is not None:
         try:
             _DB_OPERATION_ERRORS.labels(operation=operation).inc()
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to record db operation error", exc_info=True)
 
 
@@ -839,7 +843,7 @@ async def _record_cache_metrics() -> None:
                     _CACHE_MEMORY_BYTES.set(float(used_memory))
             if _REDIS_HEALTH is not None:
                 _REDIS_HEALTH.set(1)
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             if _REDIS_HEALTH is not None:
                 _REDIS_HEALTH.set(0)
             record_redis_command("ping", 0.0, success=False)
@@ -880,7 +884,7 @@ def _record_pool_metrics() -> None:
             if _DB_POOL_CHECKEDIN is not None:
                 _DB_POOL_CHECKEDIN.set(float(checked_in))
 
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         logger.debug("Failed to collect pool metrics", exc_info=True)
 
 
@@ -898,7 +902,7 @@ async def _record_db_metrics() -> None:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         success = True
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         success = False
     finally:
         elapsed = max(time.perf_counter() - start, 0.0)
@@ -925,7 +929,7 @@ def _record_system_metrics() -> None:
             # Non-blocking: uses delta from the previous call (primed at
             # module load time so the first scrape already has a baseline).
             _CPU_LOAD.set(float(psutil.cpu_percent(interval=None)))
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to collect CPU metrics", exc_info=True)
     if _GPU_LOAD is not None:
         try:
@@ -939,7 +943,7 @@ def _record_system_metrics() -> None:
                 _GPU_LOAD.labels(index=str(gpu.id), name=str(gpu.name)).set(
                     float(getattr(gpu, "load", 0.0)) * 100.0
                 )
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to collect GPU metrics", exc_info=True)
 
 
@@ -985,7 +989,7 @@ def _ensure_notification_queue_metrics_registry() -> None:
 
     try:
         from app.core import observability
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         return
 
     try:
@@ -1002,7 +1006,7 @@ def _ensure_notification_queue_metrics_registry() -> None:
 
     try:
         from app.services import notification_queue
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         return
 
     notification_queue._queue_metrics = fresh
@@ -1021,7 +1025,7 @@ def configure_metrics(app: FastAPI) -> None:
     # CFG-1 (audit 2026-03): Check BOTH username and password for placeholder
     # values.  The original code only checked the password.  Also check that
     # credentials aren't identical (admin:admin, metrics:metrics, etc.).
-    # BE-CORE-012: Loopback-only allowlists with both credentials empty are
+    # Loopback-only allowlists with both credentials empty are
     # explicitly permitted by _metrics_auth_config_is_invalid() and _is_authorized().
     if settings.enable_metrics_endpoint:
         pw = settings.metrics_basic_auth_password.strip().lower()
@@ -1029,7 +1033,7 @@ def configure_metrics(app: FastAPI) -> None:
         loopback_unauthenticated = not un and not pw and _allowlist_is_loopback_only()
         if not loopback_unauthenticated:
             if pw in _PLACEHOLDER_PASSWORDS or un in _PLACEHOLDER_PASSWORDS:
-                # LOW-W19: Log at WARNING (not just silent return) so operators can
+                # Log at WARNING (not just silent return) so operators can
                 # see in application logs that the /metrics endpoint has been
                 # DISABLED due to weak/placeholder credentials.
                 logger.warning(
@@ -1040,7 +1044,7 @@ def configure_metrics(app: FastAPI) -> None:
                 )
                 return
             if un == pw:
-                # LOW-W19: Same as above — warn explicitly that the endpoint is
+                # Same as above — warn explicitly that the endpoint is
                 # disabled so operators are not surprised by 404/503 responses.
                 logger.warning(
                     "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH_USERNAME "
@@ -1049,7 +1053,7 @@ def configure_metrics(app: FastAPI) -> None:
                 )
                 return
 
-    # MOD-23-05 (audit 2026-03-25 Wave 23): OTEL Metrics bridge.
+    # OTEL Metrics bridge.
     # Initializes OpenTelemetry MeterProvider with PrometheusMetricReader so that
     # new metrics written via the OTEL API are automatically exposed on the same
     # /metrics endpoint alongside existing prometheus_client metrics. This enables
@@ -1074,7 +1078,9 @@ def configure_metrics(app: FastAPI) -> None:
         logger.debug(
             "opentelemetry-exporter-prometheus not installed — OTEL metrics bridge skipped"
         )
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard — OTEL init must not crash the app (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: metrics guard — OTEL init must not crash the app
         logger.warning(
             "OTEL Metrics bridge initialization failed — falling back to prometheus_client only",
             exc_info=True,
@@ -1083,7 +1089,7 @@ def configure_metrics(app: FastAPI) -> None:
     app.add_middleware(PrometheusRequestMetricsMiddleware)
     try:
         from app.core.observability import get_notification_queue_metrics
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         get_notification_queue_metrics = None  # type: ignore[assignment]
     if get_notification_queue_metrics is not None:
         try:

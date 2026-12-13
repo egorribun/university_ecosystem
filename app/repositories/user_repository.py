@@ -53,7 +53,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     ) -> UserDTO | None:
         """Get user by ID, eagerly loading MFA collections in a single round-trip.
 
-        PERF-W9-01: Replaced the 2-query pattern (base user + conditional
+        Replaced the 2-query pattern (base user + conditional
         db.refresh for MFA users) with USER_AUTH_WITH_MFA_OPTIONS which issues
         one selectinload query per MFA collection type.  For non-MFA users these
         queries return 0 rows immediately; for MFA users the collections arrive
@@ -78,7 +78,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def get_by_email(self, email: str) -> UserDTO | None:
         """Get user by email (case-insensitive), eagerly loading MFA collections.
 
-        PERF-W9-01: See get() for rationale.
+        See get for rationale.
         """
         normalized = email.strip().lower()
         result = await self.db.execute(
@@ -92,7 +92,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def get_auth_by_email(self, email: str) -> UserAuthDTO | None:
         """Get user authentication data by email, eagerly loading MFA collections.
 
-        PERF-W9-01: See get() for rationale.
+        See get for rationale.
         """
         normalized = email.strip().lower()
         result = await self.db.execute(
@@ -106,7 +106,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def get_auth_by_id(self, id: uuid.UUID | str) -> UserAuthDTO | None:
         """Get user authentication data by ID, eagerly loading MFA collections.
 
-        PERF-W9-01: See get() for rationale.
+        See get for rationale.
         """
         if isinstance(id, str):
             try:
@@ -133,7 +133,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         ``if not user.<child>`` check to decide INSERT-vs-UPDATE; under noload
         that check is always truthy, so an existing-child user takes the INSERT
         branch -> a second row hits the ``user_id`` PK -> ``UNIQUE`` violation
-        (the W185 noload twin-bug, the sibling of the one fixed in ``update()``
+        (the noload twin-bug, the sibling of the one fixed in ``update``
         via ``_upsert_child``). Eager-loading here makes that check correct
         while leaving the relationship DEFAULT ``noload`` for every read path.
 
@@ -184,14 +184,14 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     ) -> list[UserDTO]:
         filters = filters or schemas.UserSearchFilter()
 
-        # PERF-001 (audit 2026-03-10): Replaced User.profile.has(...) correlated
+        # Replaced User.profile.has(...) correlated
         # subquery with an explicit INNER JOIN. SQLAlchemy's .has() generates an
         # EXISTS (SELECT 1 FROM user_profile WHERE ...) subquery evaluated per-row —
         # effectively an N+1 query pattern. The JOIN + contains_eager resolves the
         # filter in a single pass and tells SQLAlchemy the relationship is already
         # loaded so it does not issue a second round-trip.
         #
-        # RZ-14-02 (audit 2026-03-23): Changed INNER JOIN → LEFT OUTER JOIN.
+        # Changed INNER JOIN → LEFT OUTER JOIN.
         # The previous INNER JOIN silently excluded users whose UserProfile row has
         # not been created yet (e.g. newly registered accounts before the profile
         # creation event fires).  LEFT OUTER JOIN + NULL guard preserves the
@@ -211,7 +211,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 )
             )
             .options(
-                # PERF-001 (audit 2026-03-10): contains_eager() tells SQLAlchemy
+                # contains_eager tells SQLAlchemy
                 # that User.profile is already loaded via the explicit JOIN above.
                 # USER_LIST_LOAD_OPTIONS is intentionally excluded — it contains
                 # joinedload(User.profile) which conflicts with contains_eager on
@@ -223,7 +223,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         if filters.group_id:
             stmt = stmt.where(User.group_id == filters.group_id)
         if filters.full_name:
-            # CRIT-01 (audit 2026-03-11): Escape wildcards before embedding in LIKE.
+            # Escape wildcards before embedding in LIKE.
             # Unescaped % or _ turns this into a full-table scan (DoS) or allows
             # single-char brute-force enumeration of column values.
             # Profile is already joined above — filter directly on UserProfile column.
@@ -234,7 +234,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         if filters.role:
             stmt = stmt.where(User.role == filters.role)
 
-        # RZ-07 (audit 2026-03-04): Defense-in-depth cap — the schema already
+        # Defense-in-depth cap — the schema already
         # validates limit ≤ 200, but internal callers may bypass schema validation.
         _MAX_PAGE_SIZE = 200
         capped_limit = min(filters.limit, _MAX_PAGE_SIZE)
@@ -264,7 +264,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         self, query: str, *, skip: int = 0, limit: int = 20
     ) -> list[UserDTO]:
         """Search users by name (case-insensitive)."""
-        # CRIT-01 (audit 2026-03-11): Escape LIKE wildcards before embedding.
+        # Escape LIKE wildcards before embedding.
         safe_query = self._escape_like(query.strip().lower())
         pattern = f"%{safe_query}%"
         result = await self.db.execute(
@@ -313,7 +313,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .where(condition)
             .where(
                 models.ActiveSession.revoked_at.is_(None)
-            )  # MED-W19: exclude revoked sessions
+            )  # Exclude revoked sessions
             .order_by(
                 models.ActiveSession.created_at.desc(), models.ActiveSession.id.desc()
             )
@@ -362,7 +362,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         ]
         return challenge_count, enrollments
 
-    # RZ-12 (audit 2026-03-05): Hard-cap at 100. The old default of 1000 could
+    # Hard-cap at 100. The old default of 1000 could
     # return multi-MB payloads bypassing the router-level MAX_PAGE_SIZE=200.
     _NOTIFICATIONS_MAX_LIMIT: int = 100
 
@@ -410,7 +410,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def check_email_exists(
         self, email: str, exclude_user_id: uuid.UUID | str | None = None
     ) -> bool:
-        # RZ-W19-13: build the EXISTS subquery with both conditions INSIDE the exists()
+        # Build the EXISTS subquery with both conditions INSIDE the exists
         # Previously, exclude_user_id filter was applied to the outer SELECT (silently dropped)
         conditions = [func.lower(User.email) == email.lower()]
         if exclude_user_id:
@@ -438,7 +438,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     ) -> models.InviteCode | None:
         """Get invite code by value.
 
-        AUDIT-BE-03 (audit 2026-03-15): Uses SELECT FOR UPDATE without skip_locked.
+        Uses SELECT FOR UPDATE without skip_locked.
         SKIP LOCKED is correct for job-queue patterns where any worker can claim
         any item. For invite codes — a single-owner resource — it causes a TOCTOU
         race: a second concurrent transaction *skips* the locked row, receives None,
@@ -455,7 +455,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    # PERF-02 (audit 2026-03-11): Hoist field-set literals to class-level frozensets.
+    # Hoist field-set literals to class-level frozensets.
     # Recreating 3 plain sets on every _extract_cqrs_data() call (called for every
     # user update) allocates 3 objects needlessly @ high write throughput.
     _PROFILE_KEYS: frozenset[str] = frozenset(
@@ -525,7 +525,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     ) -> models.User:
         """Construct a User ORM aggregate with all nested sub-objects.
 
-        TD-004 (audit 2026-03-10): Extracted from the duplicate 14-line
+        Extracted from the duplicate 14-line
         construction block that appeared verbatim in both ``create()`` and
         ``create_with_invite()``. A single change point for the aggregate
         structure ensures both code paths stay consistent.
@@ -758,7 +758,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             delete(models.RecoveryCode).where(models.RecoveryCode.user_id == user_id)
         )
 
-    # RZ-12 (audit 2026-03-05): Hard-cap at 200. The old default of 2000 was an
+    # Hard-cap at 200. The old default of 2000 was an
     # OOM risk — a single GDPR export call could return multi-MB payloads.
     _ACCESS_LOGS_MAX_LIMIT: int = 200
 

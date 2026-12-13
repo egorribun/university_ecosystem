@@ -1,6 +1,6 @@
-# AUD-169/188/189 evidence consistency checker
+# NetworkPolicy runtime evidence consistency checker
 
-`aud169_188_189_evidence.py` is an **offline checker**, not a cluster test.
+`networkpolicy_evidence.py` is an **offline checker**, not a cluster test.
 It does not deploy, contact Kubernetes, attach a container, issue traffic,
 read a Secret, rotate a key, authenticate evidence, or accept an audit. A zero
 exit code says only that the supplied, normalized records meet these checks.
@@ -12,11 +12,11 @@ tokens, private keys, credentials, or Secret values in them.
 
 In an owner-authorized isolated environment, obtain the observations described
 in that protocol first. Normalize them to the JSON shape illustrated by
-`receipt()` in `test_aud169_188_189_evidence.py`; all values in that fixture are
+`receipt()` in `test_networkpolicy_evidence.py`; all values in that fixture are
 synthetic and are **not** evidence. Then run:
 
 ```sh
-python scripts/k8s/aud169_188_189_evidence.py /private/path/receipt.json \
+python scripts/k8s/networkpolicy_evidence.py /private/path/receipt.json \
   --expected-source <40-character-lowercase-source-commit>
 ```
 

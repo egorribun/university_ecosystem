@@ -167,7 +167,7 @@ func runMain(ctx context.Context) error {
 		return err
 	}
 
-	// TD-W18-01 (audit 2026-03-23 Wave 18): parse RSA public key for RS256 support.
+	// parse RSA public key for RS256 support.
 	rsaPublicKey, err := loadRSAPublicKey(ctx, cfg, logger)
 	if err != nil {
 		return err
@@ -398,10 +398,8 @@ func initSentry(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
 }
 
 func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logger) (client.Client, error) {
-	// Wave 141 SW5 — Path (a-auth): construct client options ONCE before the
-	// retry loop. Includes service token credentials when FP_TEMPORAL_API_KEY_FILE
-	// is set (W141 SW4 token minted by start-docker.ps1's
-	// New-TemporalServiceToken). Closes W137 §Honesty #5 + W140 NEW #6.
+	// Construct client options once before the retry loop. Includes service
+	// token credentials when FP_TEMPORAL_API_KEY_FILE is set.
 	opts := client.Options{
 		HostPort: cfg.TemporalHost,
 		ConnectionOptions: client.ConnectionOptions{
@@ -423,7 +421,7 @@ func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logge
 			if token == "" {
 				return nil, fmt.Errorf("temporal API key file is empty: %s", cfg.TemporalAPIKeyFile)
 			} else {
-				// W141 SW5 critical detail: client.NewAPIKeyStaticCredentials AUTO-ENABLES
+				// client.NewAPIKeyStaticCredentials AUTO-ENABLES
 				// TLS unless ConnectionOptions.TLSDisabled is true (verified at
 				// sdk-go/internal/client.go applyToOptions:
 				//   if opts.TLS == nil && !opts.TLSDisabled { opts.TLS = &tls.Config{} }
@@ -858,13 +856,10 @@ func nakWithDelay(ctx context.Context, msg processDeliveryMessage, logger *slog.
 	}
 }
 
-// W140 (z) #2: gRPC health probe (grpc.health.v1.Health) must be exempt
+// gRPC health probe (grpc.health.v1.Health) must be exempt
 // from auth interceptors. grpc-health-probe binary used in compose-level
-// healthcheck (W137 SW5) does not supply bearer tokens, matching the
-// standard Kubernetes gRPC health check protocol convention. Pre-W140 the
-// healthcheck was unreachable because file-processor never bound the gRPC
-// server (schema.graphql + GraphQL ID typing bugs blocked startup at
-// step 6), so this auth-blocked-health-probe bug was latent.
+// healthcheck does not supply bearer tokens, matching the
+// standard Kubernetes gRPC health check protocol convention.
 const healthMethodPrefix = "/grpc.health.v1.Health/"
 
 func selectiveUnaryAuth(authFn auth.AuthFunc) grpc.UnaryServerInterceptor {
@@ -1228,7 +1223,7 @@ func denyGraphQLIntrospection(context.Context) bool { return false }
 
 // grpcStopTimeout bounds how long shutdown waits for in-flight gRPC calls.
 // Health.Watch streams stay open until their client disconnects, so an
-// unbounded GracefulStop can block the process indefinitely (AUD-095).
+// unbounded GracefulStop can block the process indefinitely.
 const grpcStopTimeout = 10 * time.Second
 
 // stopGRPCServer drains gRPC calls gracefully for at most timeout, then forces
@@ -1293,9 +1288,9 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 
 	stopGRPCServer(grpcSrv, grpcStopTimeout, logger)
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // RZ-33-21: parent ctx is already cancelled
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // parent ctx is already cancelled
 	defer cancel()
-	if err := graphqlShutdownFunc(graphqlSrv, shutdownCtx); err != nil { //nolint:contextcheck // RZ-33-21: uses fresh context because parent is cancelled
+	if err := graphqlShutdownFunc(graphqlSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
 		logger.ErrorContext(ctx, "HTTP Server forced to shutdown", "err", err)
 	}
 	serveWg.Wait()
@@ -1304,7 +1299,7 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 }
 
 // parseRSAPublicKey parses a PEM-encoded RSA public key.
-// TD-W18-01 (audit 2026-03-23 Wave 18): enables RS256 token verification
+// enables RS256 token verification
 // for parity with ws-hub and gateway services.
 func parseRSAPublicKey(pemStr string) (*rsa.PublicKey, error) {
 	block, _ := pem.Decode([]byte(pemStr))
@@ -1521,7 +1516,7 @@ func initTracer(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*
 		sdktrace.WithResource(res),
 	)
 	otel.SetTracerProvider(tp)
-	// MOD-31-02: Register composite propagator so W3C Baggage headers propagate
+	// Register composite propagator so W3C Baggage headers propagate
 	// alongside TraceContext across service boundaries (user_id, request_id).
 	otel.SetTextMapPropagator(
 		propagation.NewCompositeTextMapPropagator(

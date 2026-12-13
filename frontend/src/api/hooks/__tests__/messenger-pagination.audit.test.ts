@@ -34,7 +34,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("AUD030 authoritative loaded chat extent", () => {
+describe("authoritative loaded chat extent", () => {
   it("rebuilds only the loaded extent and never retains an old deleted tail", async () => {
     const client = loadedClient()
     const before = client.getQueryData(["chats"])

@@ -25,7 +25,7 @@ _BASE_PAYLOAD = {
 
 
 def test_pre_state_payload_deserializes_with_compatibility_default() -> None:
-    """Payloads persisted before TD-W5-01 remain readable after the migration."""
+    """Payloads persisted before remain readable after the migration."""
     old_shape = json.loads(json.dumps(_BASE_PAYLOAD))
 
     parsed = MfaChallengeOut.model_validate(old_shape)

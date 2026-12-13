@@ -1,26 +1,26 @@
 /**
- * @fileoverview Wave 129 polish + Wave 130 SW3 — direct unit tests for the SSR factories.
+ * @fileoverview polish + — direct unit tests for the SSR factories.
  *
- * Closes part of the W129 vitest-delta-zero honesty caveat. Although the
+ * Closes part of the vitest-delta-zero honesty caveat. Although the
  * factories are pure pass-through wrappers (their queryFn behavior is
  * exercised indirectly through the existing hook tests), explicit shape
  * verification is still useful as a regression guard against accidental
  * queryKey shape changes (which would invalidate cache entries on
- * hydration — see W129 SW5 honest deferral #10).
+ * hydration — see honest deferral #10).
  *
  * Coverage:
  *   - eventDetailQueryOptions(id, language): locale-aware key + staleTime + retry
- *   - newsDetailQueryOptions(id, language): queryKey shape (W129 SW5
+ *   newsDetailQueryOptions(id, language): queryKey shape (
  *     deliberately preserves the legacy ["news", id, language] shape over
  *     a more-consistent ["news", "detail", id, language] for cache
  *     identity preservation)
  *   - prefetchNewsListQuery(qc, filters): invokes prefetchInfiniteQuery on
  *     the provided QueryClient with the cursor pagination shape
- *   - scheduleGroupsQueryOptions() (W130 SW1): queryKey shape + staleTime
- *     + retry + retryDelay (FIX-68-05) preservation
- *   - pageScheduleQueryOptions(groupId) (W130 SW1): queryKey shape with/
+ *   - scheduleGroupsQueryOptions(): queryKey shape + staleTime
+ *     + retry + retryDelay preservation
+ *   - pageScheduleQueryOptions(groupId): queryKey shape with/
  *     without groupId + enabled flag + staleTime
- *   - weatherQueryOptions(coordinates) (W130 SW3): queryKey shape with
+ *   - weatherQueryOptions(coordinates): queryKey shape with
  *     4-decimal coordinate precision + staleTime + placeholderData
  *     fallback path (sessionStorage cold-mount)
  */
@@ -48,7 +48,7 @@ type CapturedPrefetchOptions = {
   getNextPageParam: (lastPage: { next_cursor: string | null }) => string | null
 }
 
-describe("eventDetailQueryOptions (Wave 129 SW2 + AUD-136)", () => {
+describe("eventDetailQueryOptions", () => {
   it("queryKey includes event id and normalized request language", () => {
     const ru = eventDetailQueryOptions("abc-123", "ru")
     const en = eventDetailQueryOptions("abc-123", "en")
@@ -63,7 +63,7 @@ describe("eventDetailQueryOptions (Wave 129 SW2 + AUD-136)", () => {
     expect(opts.queryKey[2]).toBe("11111111-1111-1111-1111-111111111111")
   })
 
-  it("staleTime is 60_000 (60s — matches W129 SW2 plan)", () => {
+  it("staleTime is 60_000 (60s — matches plan)", () => {
     const opts = eventDetailQueryOptions("any-id", "ru")
     expect(opts.staleTime).toBe(60_000)
   })
@@ -118,13 +118,13 @@ describe("eventDetailQueryOptions (Wave 129 SW2 + AUD-136)", () => {
     expect(requests[0]?.signal).toBe(signal)
   })
 })
-describe("newsDetailQueryOptions (Wave 129 SW5)", () => {
+describe("newsDetailQueryOptions", () => {
   it("queryKey shape is legacy ['news', id, language] — backward-compat preserved", () => {
     const opts = newsDetailQueryOptions("abc-123", "ru")
     expect(opts.queryKey).toEqual(["news", "abc-123", "ru"])
   })
 
-  it("queryKey shape NOT modernized to ['news', 'detail', id, language] (W129 SW5 deferral #10)", () => {
+  it("queryKey shape NOT modernized to ['news', 'detail', id, language] (deferral #10)", () => {
     const opts = newsDetailQueryOptions("abc-123", "en")
     // The legacy shape is preserved deliberately to avoid invalidating
     // existing client-side cache entries on hydration. If a future wave
@@ -144,7 +144,7 @@ describe("newsDetailQueryOptions (Wave 129 SW5)", () => {
     expect(en.queryKey[2]).toBe("en")
   })
 
-  it("staleTime is 60_000 (matches in-component pre-W129 useQuery)", () => {
+  it("staleTime is 60_000 (matches in-component previous useQuery)", () => {
     const opts = newsDetailQueryOptions("any-id", "ru")
     expect(opts.staleTime).toBe(60_000)
   })
@@ -160,7 +160,7 @@ describe("newsDetailQueryOptions (Wave 129 SW5)", () => {
   })
 })
 
-describe("prefetchNewsListQuery (Wave 129 SW3)", () => {
+describe("prefetchNewsListQuery", () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -220,7 +220,7 @@ describe("prefetchNewsListQuery (Wave 129 SW3)", () => {
   })
 })
 
-describe("scheduleGroupsQueryOptions (Wave 130 SW1)", () => {
+describe("scheduleGroupsQueryOptions", () => {
   it("queryKey shape is ['schedule', 'groups']", () => {
     const opts = scheduleGroupsQueryOptions()
     expect(opts.queryKey).toEqual(["schedule", "groups"])
@@ -236,7 +236,7 @@ describe("scheduleGroupsQueryOptions (Wave 130 SW1)", () => {
     expect(opts.gcTime).toBe(5 * 60_000)
   })
 
-  it("retry is 2 (FIX-68-05 mobile flake budget preserved)", () => {
+  it("retry is 2 (mobile flake budget preserved)", () => {
     const opts = scheduleGroupsQueryOptions()
     expect(opts.retry).toBe(2)
   })
@@ -256,7 +256,7 @@ describe("scheduleGroupsQueryOptions (Wave 130 SW1)", () => {
   })
 })
 
-describe("pageScheduleQueryOptions (Wave 130 SW1)", () => {
+describe("pageScheduleQueryOptions", () => {
   it("queryKey for non-null groupId is ['schedule', 'group', groupId]", () => {
     const opts = pageScheduleQueryOptions("group-abc")
     expect(opts.queryKey).toEqual(["schedule", "group", "group-abc"])
@@ -293,7 +293,7 @@ describe("pageScheduleQueryOptions (Wave 130 SW1)", () => {
   })
 })
 
-describe("weatherQueryOptions (Wave 130 SW3)", () => {
+describe("weatherQueryOptions", () => {
   beforeEach(() => {
     if (typeof window !== "undefined" && window.sessionStorage) {
       window.sessionStorage.clear()
@@ -390,7 +390,7 @@ describe("weatherQueryOptions (Wave 130 SW3)", () => {
   })
 })
 
-describe("currentUserQueryOptions (Wave 133 SW2)", () => {
+describe("currentUserQueryOptions", () => {
   it("queryKey shape is the stable readonly tuple ['users', 'me']", () => {
     expect(currentUserQueryKey).toEqual(["users", "me"])
   })
@@ -415,7 +415,7 @@ describe("currentUserQueryOptions (Wave 133 SW2)", () => {
     expect(opts.networkMode).toBe("online")
   })
 
-  it("retry is 2 (mirrors schedule.ts; FIX-68-05 mobile flakiness)", () => {
+  it("retry is 2 (mirrors schedule.ts; mobile flakiness)", () => {
     const opts = currentUserQueryOptions()
     expect(opts.retry).toBe(2)
   })
@@ -447,7 +447,7 @@ describe("currentUserQueryOptions (Wave 133 SW2)", () => {
   })
 })
 
-describe("sessionsQueryOptions (Wave 134 SW2)", () => {
+describe("sessionsQueryOptions", () => {
   it("queryKey shape is ['auth', 'sessions', userId]", () => {
     const opts = sessionsQueryOptions("user-1")
     expect(opts.queryKey).toEqual(["auth", "sessions", "user-1"])
@@ -461,7 +461,7 @@ describe("sessionsQueryOptions (Wave 134 SW2)", () => {
   })
 
   it("queryKey shape preserved across factory refactor (cache identity)", () => {
-    // Pre-W134 useSessionManagement used inline ["auth", "sessions", user?.id ?? "me"].
+    // Previously useSessionManagement used inline ["auth", "sessions", user?.id ?? "me"].
     // The factory MUST produce the SAME tuple shape so SSR-prefetched entries
     // (loader-side ensureQueryData) hydrate cleanly into the client-side
     // useQuery consumer (useSessionManagement). Drift would silently break
@@ -470,7 +470,7 @@ describe("sessionsQueryOptions (Wave 134 SW2)", () => {
     expect(sessionsQueryOptions("user-1").queryKey).toEqual(sessionsQueryKey("user-1"))
   })
 
-  it("staleTime is 30_000 (matches pre-W134 useSessionManagement default)", () => {
+  it("staleTime is 30_000 (matches previous useSessionManagement default)", () => {
     expect(sessionsQueryOptions("user-1").staleTime).toBe(30_000)
   })
 
@@ -482,7 +482,7 @@ describe("sessionsQueryOptions (Wave 134 SW2)", () => {
     expect(sessionsQueryOptions("user-1").networkMode).toBe("online")
   })
 
-  it("retry is 2 with exponential retryDelay (FIX-68-05)", () => {
+  it("retry is 2 with exponential retryDelay", () => {
     const opts = sessionsQueryOptions("user-1")
     expect(opts.retry).toBe(2)
     expect(typeof opts.retryDelay).toBe("function")

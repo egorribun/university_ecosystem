@@ -7,7 +7,7 @@
  * first page from TanStack Query's cache, so a soft refetch never
  * re-renders empty pages.
  *
- * Query key shape: ``["news", "list", { language, limit }]`` —
+ * Query key shape: ``["news", "list", { language, limit }]``
  * ``newsListQueryKey()`` is the canonical factory; never hand-write
  * keys, otherwise cache invalidation across components misses.
  *
@@ -547,12 +547,12 @@ export const useNewsListQuery = (
  * (events.ts:261-272) — same cursor-pagination shape (`initialPageParam:
  * null`, `getNextPageParam: lastPage?.next_cursor ?? null`) so the SSR
  * pre-fetched page is the same identity that `useNewsListQuery` reads
- * on the client (per-request QueryClient via SsrRoot, W128 SW3).
+ * on the client (per-request QueryClient via SsrRoot,).
  *
  * First page only — `prefetchInfiniteQuery` defaults to `pages: 1`.
  * Multi-page prefetch is possible via `{ pages: 2 }` but adds
  * 200-400ms per extra page to server-time, with diminishing LCP
- * return; W129 sticks with first-page-only for the LCP-perf balance.
+ * return; sticks with first-page-only for the LCP-perf balance.
  *
  * Reuses `createNewsListQueryFn` (the same closure useNewsListQuery
  * builds inside `useMemo`) so ETag cache key resolution + 304-fallback
@@ -577,13 +577,13 @@ export const prefetchNewsListQuery = (queryClient: QueryClient, filters: NewsLis
 }
 
 // ---------------------------------------------------------------------------
-// NEWS DETAIL QUERY (Wave 129 SW5 factory extraction)
+// NEWS DETAIL QUERY (factory extraction)
 //
 // Pulled out of `pages/NewsDetail.tsx`'s inline `useQuery` + local `fetchNews`
 // helper so the same options shape is shared across:
 //   - The component (`useQuery({ ...newsDetailQueryOptions(id, language) })`)
 //   - The /news/$id route loader (`queryClient.ensureQueryData(...)`) for SSR
-//     pre-fetch into the per-request QueryClient (SsrRoot W128 SW3).
+//     pre-fetch into the per-request QueryClient (SsrRoot).
 //
 // Query key includes language because the article body has `title`/`content`
 // + locale fallbacks (`title_en`/`content_en`) — different language requests

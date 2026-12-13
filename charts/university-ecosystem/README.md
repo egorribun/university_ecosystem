@@ -220,7 +220,7 @@ backup-restore gates pass.
 When `fileProcessor.config.minioEndpoint` names an endpoint outside the release
 namespace, the chart requires owner-verified TCP/443 CIDRs in
 `networkPolicy.fileProcessorHTTPSEgress.egressCIDRs` and refuses to render
-without them (AUD-189). The in-cluster MinIO service must use port 9000. The
+without them. The in-cluster MinIO service must use port 9000. The
 same rule applies to `networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs` when
 `backend.config.elasticsearchURL` is external. CIDR prefixes must be /8 to /32
 for IPv4 and /16 to /128 for IPv6.
@@ -262,7 +262,7 @@ NATS chart mounts the existing `data` claim at `/data`; values therefore set
 JetStream files at their existing path on the retained PVC. The chart uses an
 existing Secret so the token never enters Helm release state.
 
-Internal backend HTTP (AUD-373) uses SPIFFE/SPIRE mTLS behind
+Internal backend HTTP uses SPIFFE/SPIRE mTLS behind
 `internalHttpMTLS.enabled`. The flag is off by default. `global.environment=production`
 refuses to render unless it is `true`; staging stays opt-in. When enabled, the
 values file must supply `internalHttpMTLS.trustDomain` and the four canonical
@@ -272,7 +272,7 @@ the exact client IDs. The public `/static` and `/.well-known` routes move from t
 backend Service to the gateway, which relays them over mTLS. Any other public route
 that still targets the backend makes the render fail. The gateway exempts anonymous
 GET/HEAD reads under `/static/` from its per-IP limiter, as the backend does.
-Closing AUD-373 still needs a SPIRE staging run (SVID issuance and rotation, mTLS
+The internal mTLS rollout still needs a SPIRE staging run (SVID issuance and rotation, mTLS
 handshake on each hop, and probe behaviour); render and unit proof do not replace it.
 
 The internal gateway-to-file-processor gRPC boundary uses conventional mTLS.

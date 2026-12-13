@@ -143,7 +143,7 @@ class Query:
         limit: int = 20,
         after: str | None = strawberry.UNSET,
     ) -> NewsConnection:
-        """Paginated news using keyset cursor (MOD-03, audit Wave 10).
+        """Paginated news using keyset cursor.
 
         ``after`` is an opaque base64-encoded cursor returned in PageInfo.cursor.
         Omit it (or pass null) to get the first page.  Keyset is O(log N) vs
@@ -160,7 +160,7 @@ class Query:
         # Normalise strawberry.UNSET → None
         cursor_str: str | None = None if after is strawberry.UNSET else after
 
-        # PERF-032: Skip COUNT(*) unless the GraphQL selection set asks for
+        # Skip COUNT(*) unless the GraphQL selection set asks for
         # totalCount; fall back to computing it when selected_fields is absent.
         total = 0
         if _requests_total_count(info):
@@ -168,7 +168,7 @@ class Query:
             count_result = await session.execute(count_stmt)
             total = count_result.scalar() or 0
 
-        # PERF-GQL-01 (audit Wave 10): add selectinload(News.author) so all
+        # Add selectinload(News.author) so all
         # authors are fetched in a single IN query instead of N lazy loads.
         stmt = (
             select(News)
@@ -176,7 +176,7 @@ class Query:
             .order_by(News.created_at.desc(), News.id.desc())
         )
 
-        # MOD-03 (audit Wave 10): keyset filter — eliminates O(N) OFFSET scan.
+        # Keyset filter — eliminates O(N) OFFSET scan.
         if cursor_str:
             decoded = decode_datetime_cursor(cursor_str)
             if decoded:
@@ -185,7 +185,7 @@ class Query:
 
                 try:
                     last_id = _uuid.UUID(last_id_str)
-                except (ValueError, AttributeError):  # RZ-28-01
+                except (ValueError, AttributeError):
                     last_id = None
                 if last_id is not None:
                     stmt = stmt.where(
@@ -233,7 +233,7 @@ class Query:
 
         try:
             uid = UUID(str(id))
-        except (ValueError, TypeError):  # RZ-28-01
+        except (ValueError, TypeError):
             return None
 
         result = await info.context.session.execute(
@@ -252,7 +252,7 @@ class Query:
         after: str | None = strawberry.UNSET,
         active_only: bool = True,
     ) -> EventsConnection:
-        """Paginated events using keyset cursor (MOD-03, audit Wave 10).
+        """Paginated events using keyset cursor.
 
         ``after`` is an opaque base64-encoded cursor returned in PageInfo.cursor.
         """
@@ -270,7 +270,7 @@ class Query:
         if active_only:
             filters.append(Event.is_active == True)  # noqa: E712
 
-        # PERF-032: Skip COUNT(*) unless the GraphQL selection set asks for totalCount.
+        # Skip COUNT(*) unless the GraphQL selection set asks for totalCount.
         total = 0
         if _requests_total_count(info):
             count_query = select(func.count(Event.id))
@@ -283,7 +283,7 @@ class Query:
         if filters:
             query = query.where(*filters)
 
-        # MOD-03 (audit Wave 10): keyset filter on (starts_at, id).
+        # Keyset filter on (starts_at, id).
         if cursor_str:
             decoded = decode_datetime_cursor(cursor_str)
             if decoded:
@@ -292,7 +292,7 @@ class Query:
 
                 try:
                     last_id = _uuid.UUID(last_id_str)
-                except (ValueError, AttributeError):  # RZ-28-01
+                except (ValueError, AttributeError):
                     last_id = None
                 if last_id is not None:
                     query = query.where(
@@ -340,7 +340,7 @@ class Query:
 
         try:
             uid = UUID(str(group_id))
-        except (ValueError, TypeError):  # RZ-28-01
+        except (ValueError, TypeError):
             return []
 
         # RZ-GQL-AUTH: Enforce ReBAC for group schedules.
@@ -360,7 +360,7 @@ class Query:
                 user_id=user_id,
             ):
                 return []
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — denies access on ReBAC check failure (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — denies access on ReBAC check failure
             # P1: Log auth degradation but don't leak schedule data.
             logger.warning("GraphQL ReBAC check failed for group %s: %s", uid, exc)
             return []

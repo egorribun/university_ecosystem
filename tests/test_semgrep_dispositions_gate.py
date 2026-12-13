@@ -1,4 +1,4 @@
-"""Unit tests for the fail-closed Semgrep dispositions gate (AUD-380)."""
+"""Unit tests for the fail-closed Semgrep dispositions gate."""
 
 from __future__ import annotations
 

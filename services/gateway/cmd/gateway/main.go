@@ -39,7 +39,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	// MOD-02 (audit Wave 10): semconv v1.27.0 for standardised OTel attributes.
+	// semconv v1.27.0 for standardised OTel attributes.
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
@@ -407,7 +407,7 @@ func main() {
 
 func run() error {
 	// 1. Initialize Logger
-	// TD-W17-02 (Wave 17): Migrated from uber-go/zap to log/slog, matching
+	// Migrated from uber-go/zap to log/slog, matching
 	// ws-hub and file-processor. Eliminates the EINVAL-on-Sync workaround
 	// and unifies structured logging across all three Go services.
 	logger := initLogger()
@@ -506,7 +506,7 @@ func initSentry(cfg *config.Config, logger *slog.Logger) {
 		Dsn:         cfg.SentryDSN,
 		Environment: cfg.Environment,
 		Release:     cfg.AppVersion,
-		// RZ-33-02: Configurable via SENTRY_TRACES_SAMPLE_RATE env var.
+		// Configurable via SENTRY_TRACES_SAMPLE_RATE env var.
 		// Default 1.0 (100%) for dev; recommend 0.1 (10%) for production.
 		TracesSampleRate: cfg.SentryTracesSampleRate,
 	})
@@ -548,10 +548,10 @@ func initGRPC(cfg *config.Config, logger *slog.Logger, spiffeClients ...*spiffe.
 		grpcCreds = grpc.WithTransportCredentials(insecure.NewCredentials())
 	}
 
-	// RZ-31-05: Set a default 30s per-RPC timeout via service config.  grpc.NewClient
+	// Set a default 30s per-RPC timeout via service config.  grpc.NewClient
 	// is lazy (no blocking dial), but RPCs without a deadline can hang indefinitely if
 	// file-processor is unresponsive.  30s matches the gateway ResponseHeaderTimeout.
-	// GO-016: Propagate outbound W3C traceparent/baggage to file-processor gRPC spans.
+	// Propagate outbound W3C traceparent/baggage to file-processor gRPC spans.
 	grpcConn, err := callNewGRPCClient(cfg.FileProcessorAddr, grpcCreds,
 		grpc.WithUnaryInterceptor(otelGRPCUnaryClientInterceptor()),
 		grpc.WithDefaultServiceConfig(`{"methodConfig":[{"name":[{}],"timeout":"30s"}]}`),
@@ -652,7 +652,7 @@ func isPublicCSPReportRoute(subPath, method string) bool {
 }
 
 // isPublicReadRoute matches only backend-verified anonymous GET/HEAD endpoints
-// (ARCH-001) without weakening any protected sibling or mutation route.
+// without weakening any protected sibling or mutation route.
 func isPublicReadRoute(subPath, method string) bool {
 	if method != http.MethodGet && method != http.MethodHead {
 		return false
@@ -741,7 +741,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
 
-	// TD-W17-02: Replace ginzap with gin.Recovery + otelgin.
+	// Replace ginzap with gin.Recovery + otelgin.
 	// gin.Recovery provides panic recovery; otelgin provides trace-correlated
 	// request logging via OpenTelemetry. This eliminates the uber-go/zap dependency.
 	router.Use(gin.Recovery())
@@ -911,13 +911,13 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 	jwtMiddleware := middleware.NewJWTMiddlewareWithConfigAndIssuer(cfg.JWTSecret, cfg.JWKSPublicKeyPEM, revocationRedisClient, middleware.DefaultL1CacheConfig(), jwtAudience, jwtIssuer)
 	lifecycle.jwtMiddleware = jwtMiddleware
-	// PERF-W17-02: Pre-populate L1 cache from Redis to avoid cold-start thundering herd.
+	// Pre-populate L1 cache from Redis to avoid cold-start thundering herd.
 	jwtMiddleware.WarmL1Cache(ctx)
 	jwtMiddleware.ListenForRevocations(ctx)
 	if revocationUnavailable {
 		lifecycle.reconnectRevocationRedis(ctx, logger, revocationRedisURL, redisReconnectPolicy)
 	}
-	// MOD-W17-03: Start JWKS hot-reload if endpoint is configured.
+	// Start JWKS hot-reload if endpoint is configured.
 	configureJWKSBackendTLS(jwtMiddleware, cfg, backendMTLSTLS)
 	if cfg.JWKSEndpoint != "" {
 		interval := time.Duration(cfg.JWKSRefreshInterval) * time.Second
@@ -1248,7 +1248,7 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 	metricsSrv := startMetricsServer(&serverWG, logger)
 	h3Server := startH3Server(&serverWG, cfg, router, logger)
 
-	// RZ-31-01: Replace os.Exit(1) with channel-based error propagation so that
+	// Replace os.Exit(1) with channel-based error propagation so that
 	// all defers in main() execute (OTEL flush, gRPC close, Sentry drain).
 	// os.Exit bypasses defers in ALL goroutines — traces and error reports are lost.
 	serverErr := make(chan error, 1)
@@ -1305,7 +1305,7 @@ func prepareTLSConfig(cfg *config.Config, logger *slog.Logger) (*tls.Config, err
 }
 
 func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvider, error) {
-	// RZ-02 (audit 2026-03-15 Wave 7): reuse cfg.GrpcUseTLS (already used for
+	// reuse cfg.GrpcUseTLS (already used for
 	// file-processor gRPC) so the same env variable (GRPC_USE_TLS=false) switches
 	// both connections to insecure mode for local dev.  Production default is TLS
 	// because config.go:52 makes GrpcUseTLS=true when GRPC_USE_TLS is absent.
@@ -1339,7 +1339,7 @@ func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 		sdktrace.WithResource(res),
 	)
 	otel.SetTracerProvider(tp)
-	// MOD-31-02: Register composite propagator so W3C Baggage headers (user_id,
+	// Register composite propagator so W3C Baggage headers (user_id,
 	// request_id) propagate alongside TraceContext across service boundaries.
 	otel.SetTextMapPropagator(
 		propagation.NewCompositeTextMapPropagator(

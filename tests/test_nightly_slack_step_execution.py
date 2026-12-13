@@ -1,4 +1,4 @@
-"""Executable proof of the nightly Slack notification steps (AUD-384).
+"""Executable proof of the nightly Slack notification steps.
 
 The original defect read a step-level ``env`` value in the step's own ``if``,
 which GitHub evaluates before that env is applied, so Slack never ran. The

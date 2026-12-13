@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { AttendanceStats, GradeStats, ParticipationStats } from "../types"
 import { ActivityTimeline } from "./ActivityTimeline"
 
-// Wave 198 SW5 — ActivityTimeline Storybook fixture (pure-props).
+// ActivityTimeline Storybook fixture (pure-props).
 //
 // Merges the recent attendance/grade/participation arrays into one date-sorted
 // feed of ActivityTimelineItem rows. `attendanceStatusLabel` + `formatDate` are

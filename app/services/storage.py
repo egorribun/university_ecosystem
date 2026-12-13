@@ -28,7 +28,7 @@ from app.core.storage_urls import (
     validate_static_storage_origin,
 )
 
-# RZ-29-01: Business-level timeout guards for S3 operations.
+# Business-level timeout guards for S3 operations.
 # DB already has command_timeout=15s (asyncpg), but aioboto3 HTTP calls
 # can hang indefinitely on network issues without an explicit deadline.
 _S3_WRITE_TIMEOUT: float = 30.0  # seconds — upload/put
@@ -169,7 +169,7 @@ class StaticFSStorage(StorageBackend):
         return candidate
 
     def _resolve_validated_path(self, relative_path: Path) -> Path:
-        """RZ-30-02: Reject symlinks and ensure resolved path stays within base_dir.
+        """Reject symlinks and ensure resolved path stays within base_dir.
 
         Defense-in-depth against ZipSlip-style attacks where a symlink inside
         the upload directory points to an arbitrary filesystem location.
@@ -416,7 +416,7 @@ class StaticFSStorage(StorageBackend):
     ) -> str:
         del content_type, cache_control  # unused for filesystem storage
         normalized = self._normalize_relative_path(relative_path)
-        target = self._resolve_validated_path(normalized)  # RZ-30-02
+        target = self._resolve_validated_path(normalized)
         # target is resolved and constrained to base_dir by _resolve_validated_path.
         await asyncio.to_thread(  # codeql[py/path-injection]
             target.parent.mkdir, parents=True, exist_ok=True
@@ -443,7 +443,7 @@ class StaticFSStorage(StorageBackend):
         """
         del content_type, cache_control
         normalized = self._normalize_relative_path(relative_path)
-        self._resolve_validated_path(normalized)  # RZ-30-02
+        self._resolve_validated_path(normalized)
         loop = asyncio.get_running_loop()
         ready: asyncio.Future[None] = loop.create_future()
         abort = threading.Event()
@@ -469,7 +469,7 @@ class StaticFSStorage(StorageBackend):
             try:
                 if abort.is_set():
                     return
-                target = self._resolve_validated_path(normalized)  # RZ-30-02
+                target = self._resolve_validated_path(normalized)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if abort.is_set():
                     return
@@ -593,7 +593,7 @@ class StaticFSStorage(StorageBackend):
         relative = self._extract_relative_path(file_url)
         if relative is None:
             return
-        target = self._resolve_validated_path(relative)  # RZ-30-02
+        target = self._resolve_validated_path(relative)
         await asyncio.to_thread(self._unlink_ignore_missing, target)
 
     async def exists(self, file_url_or_path: str) -> bool:
@@ -603,7 +603,7 @@ class StaticFSStorage(StorageBackend):
                 return False
             # Preserve the existing fallback for literal local keys only.
             relative = self._normalize_relative_path(file_url_or_path)
-        target = self._resolve_validated_path(relative)  # RZ-30-02
+        target = self._resolve_validated_path(relative)
         return await asyncio.to_thread(target.exists)
 
     @staticmethod
@@ -622,7 +622,7 @@ class StaticFSStorage(StorageBackend):
                 raise FileNotFoundError(f"File not found: {file_url_or_path}")
             # Preserve the existing fallback for literal local keys only.
             relative = self._normalize_relative_path(file_url_or_path)
-        target = self._resolve_validated_path(relative)  # RZ-30-02
+        target = self._resolve_validated_path(relative)
         if not await asyncio.to_thread(target.exists):
             raise FileNotFoundError(f"File not found: {file_url_or_path}")
         if max_bytes is None:
@@ -633,7 +633,7 @@ class StaticFSStorage(StorageBackend):
 class S3Storage(StorageBackend):
     """Store files in an S3-compatible object storage.
 
-    PERF-7 (audit 2026-03-05): Uses aioboto3 (async-native boto3 wrapper, v15.5.0)
+    Uses aioboto3 (async-native boto3 wrapper, v15.5.0)
     instead of synchronous boto3 + asyncio.to_thread. Native async removes the
     thread-pool overhead on every single S3 operation.
     """
@@ -717,11 +717,11 @@ class S3Storage(StorageBackend):
         if cache_control:
             args["CacheControl"] = cache_control
         try:
-            async with asyncio.timeout(_S3_WRITE_TIMEOUT):  # RZ-29-01
+            async with asyncio.timeout(_S3_WRITE_TIMEOUT):
                 async with self._build_aioboto3_client() as s3:
                     await s3.put_object(**args)
-        except (ConnectionError, TimeoutError, OSError):  # RZ-28-01
-            # RZ-20-04: Narrowed — S3/MinIO upload failures are infra issues.
+        except (ConnectionError, TimeoutError, OSError):
+            # Narrowed — S3/MinIO upload failures are infra issues.
             # Do not log object keys, bucket identifiers or provider error text.
             logger.warning("s3_upload_failed")
             raise
@@ -1021,7 +1021,7 @@ class S3Storage(StorageBackend):
         return self._validated_key(key)
 
     async def _delete_object_key(self, key: str) -> None:
-        async with asyncio.timeout(_S3_READ_TIMEOUT):  # RZ-29-01
+        async with asyncio.timeout(_S3_READ_TIMEOUT):
             async with self._build_aioboto3_client() as s3:
                 await s3.delete_object(Bucket=self.bucket, Key=key)
 
@@ -1039,7 +1039,7 @@ class S3Storage(StorageBackend):
             TimeoutError,
             OSError,
         ):  # RZ-22-01
-            # RZ-20-04: Narrowed — S3 delete is best-effort (fire-and-forget).
+            # Narrowed — S3 delete is best-effort (fire-and-forget).
             # Object keys and provider exception messages may contain private
             # user data. Durable callers verify object absence and retry.
             logger.warning("s3_delete_failed")
@@ -1049,12 +1049,12 @@ class S3Storage(StorageBackend):
         if not key:
             return False
         try:
-            async with asyncio.timeout(_S3_READ_TIMEOUT):  # RZ-29-01
+            async with asyncio.timeout(_S3_READ_TIMEOUT):
                 async with self._build_aioboto3_client() as s3:
                     await s3.head_object(Bucket=self.bucket, Key=key)
             return True
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — only swallows 404, re-raises others (reviewed TD-27-04)
-            # HIGH-W19 + RZ-20-04: Only swallow S3 "not found" (404/NoSuchKey);
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — only swallows 404, re-raises others
+            # Only swallow S3 "not found" (404/NoSuchKey);
             # re-raise everything else (credentials, network, programming errors).
             # We keep `except Exception` here intentionally because botocore may
             # raise non-ClientError types (EndpointConnectionError, etc.) that
@@ -1074,7 +1074,7 @@ class S3Storage(StorageBackend):
         if not key:
             raise FileNotFoundError(f"S3 file not found: {file_url_or_path}")
         try:
-            async with asyncio.timeout(_S3_READ_TIMEOUT):  # RZ-29-01
+            async with asyncio.timeout(_S3_READ_TIMEOUT):
                 async with self._build_aioboto3_client() as s3:
                     response = await s3.get_object(Bucket=self.bucket, Key=key)
                     body_stream = response["Body"]
@@ -1106,7 +1106,7 @@ class S3Storage(StorageBackend):
             BotoConnectionError,
             HTTPClientError,
         ) as exc:  # RZ-22-01
-            # RZ-20-04: Narrowed — S3 read errors. Converts to FileNotFoundError
+            # Narrowed — S3 read errors. Converts to FileNotFoundError
             # for uniform caller interface.
             logger.error("s3_read_failed")
             raise FileNotFoundError(f"S3 file not found: {file_url_or_path}") from exc

@@ -10,8 +10,8 @@ import {
 } from "../guards"
 
 /**
- * Wave 179 SW8 — Unit tests for route guard pure functions (closes W174
- * §Honesty #4-routeGuards). 11 test cases covering all branches:
+ * Unit tests for route guard pure functions (
+ * 11 test cases covering all branches:
  *  - loading short-circuit (3 guards × 1 case = 3 tests)
  *  - unauth/authed branches (auth: 2, public: 2, admin: 3)
  *  - VITE_LHCI bypass (auth: 1)
@@ -44,7 +44,7 @@ const mockLocation: ParsedLocation = {
   state: {},
 } as unknown as ParsedLocation
 
-describe("guards.ts (W179 SW8)", () => {
+describe("guards.ts", () => {
   describe("evaluateAuthGuard", () => {
     it("returns void on loading state (no throw)", () => {
       const state: GuardState = { user: null, loading: true }
@@ -80,7 +80,7 @@ describe("guards.ts (W179 SW8)", () => {
       vi.unstubAllEnvs()
     })
 
-    it("omits search.redirect when user explicitly signed out (FE-CORE-004)", () => {
+    it("omits search.redirect when user explicitly signed out", () => {
       const state: GuardState = { user: null, loading: false, signedOut: true }
       let caught: unknown
       try {

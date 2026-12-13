@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite"
 import { OfflineFallback } from "./OfflineFallback"
 import { fn } from "storybook/test"
 
-// Wave 115 SW5 — removed the per-story `<MemoryRouter>` decorator. The
+// Removed the per-story `<MemoryRouter>` decorator. The
 // global `.storybook/preview.tsx` decorator now provides a TanStack Router
 // context that covers all stories; adding a second router here created a
 // nested context that broke `<Link>` navigation semantics.

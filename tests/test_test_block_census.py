@@ -1,4 +1,4 @@
-"""Negative and positive controls for scripts/quality/test_block_census.py (AUD-428).
+"""Negative and positive controls for scripts/quality/test_block_census.py.
 
 Every control writes its fixture tree to tmp_path, so the census never reads the
 real repository from these tests.
@@ -707,7 +707,7 @@ def test_python_fixture_named_like_a_test_is_not_a_block() -> None:
 
 
 def test_repository_has_no_unreviewed_resultless_test_block(tmp_path: Path) -> None:
-    """AUD-428: a new test without a result check fails here, not in a later audit."""
+    """A new test without a result check fails here, not in a later audit."""
     report = tmp_path / "census.json"
 
     assert census.main(["--output", str(report)]) == 0

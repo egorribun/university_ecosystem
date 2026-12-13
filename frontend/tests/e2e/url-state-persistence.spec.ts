@@ -3,10 +3,10 @@ import { useMockApi } from "./utils/mockApi"
 import { expectIndicatorToMatchControl } from "../indicator-geometry"
 
 /**
- * URL-state persistence smoke spec — Wave 120 SW7 (Item #9).
+ * URL-state persistence smoke spec — (Item #9).
  *
- * Wave 112 SW3 introduced URL-synced filter/tab/sort state via the shared
- * `useURLState` hook for News/Events/Activity/Schedule. Wave 120 SW5 added
+ * Introduced URL-synced filter/tab/sort state via the shared
+ * `useURLState` hook for News/Events/Activity/Schedule. added
  * the same pattern to the Map page (zoom/center/pitch). None of these had
  * end-to-end coverage — this spec exercises the round-trip:
  *   click control → URL updates → reload → control state restored from URL.
@@ -15,13 +15,13 @@ import { expectIndicatorToMatchControl } from "../indicator-geometry"
  *
  * The default `playwright.config.ts` webServer builds without VITE_LHCI=true,
  * so authenticated routes (/events, /news, /activity, /schedule, /map)
- * redirect to /login. Wave 116 SW3 wired `VITE_LHCI=true` into `_auth.tsx`
+ * redirect to /login. wired `VITE_LHCI=true` into `_auth.tsx`
  * `beforeLoad` and `useProfileSync.ts` to bypass auth + inject a mock user
  * for LHCI sweeps. This spec reuses that mechanism.
  *
- * ## Recommended: auto-managed mode (Wave 121 SW3)
+ * ## Recommended: auto-managed mode
  *
- * Wave 121 SW3 added a `URL_STATE_E2E=true` branch to `playwright.config.ts`
+ * Added a `URL_STATE_E2E=true` branch to `playwright.config.ts`
  * that uses `cross-env` to propagate `VITE_LHCI=true` to `npm run build`
  * cross-platform (bash/zsh/cmd/PowerShell), then serves on port 4175
  * (matching `URL_STATE_E2E_BASE` default below). Single command runs the
@@ -34,7 +34,7 @@ import { expectIndicatorToMatchControl } from "../indicator-geometry"
  * `set URL_STATE_E2E=true && ...` or invoke via the cross-env-equipped
  * `npm run` script if added.
  *
- * ## Fallback: manual SKIP_WEBSERVER mode (Wave 120 SW7)
+ * ## Fallback: manual SKIP_WEBSERVER mode
  *
  * If the auto-managed `webServer.command` fails (port collision on 4175,
  * cross-env not installed, etc.), the original 3-step flow still works:
@@ -50,10 +50,10 @@ import { expectIndicatorToMatchControl } from "../indicator-geometry"
  *       URL_STATE_E2E_BASE=http://127.0.0.1:4175 \
  *       npx playwright test --project=chromium url-state-persistence.spec.ts`
  *
- * The `SKIP_WEBSERVER=true` flag (Wave 120 SW7) prevents the default
+ * The `SKIP_WEBSERVER=true` flag prevents the default
  * Playwright-managed `npm run build` from clobbering the LHCI dist.
  *
- * Wave 122 candidate: integrate a `URL_STATE_E2E=true` Playwright project
+ * Candidate: integrate a `URL_STATE_E2E=true` Playwright project
  * into CI workflow alongside a11y-public + a11y-cdn-axe.
  *
  * ## Coverage (6 routes)
@@ -61,13 +61,13 @@ import { expectIndicatorToMatchControl } from "../indicator-geometry"
  *   1. /events   ?tab=archive  — tab persistence
  *   2. /events   ?q=test       — search-query persistence
  *   3. /news     ?cat=&sort=   — category + sort persistence
- *   4. /activity ?p=90d        — period-selector persistence (W147 SW5: was
+ *   4. /activity ?p=90d — period-selector persistence (: was
  *                                "?p=month" but activitySearchSchema's picklist
  *                                is ["30d", "90d", "180d"] — "month" rejected
  *                                with 500 server-side; test only worked because
  *                                it checked URL state, not page rendering)
  *   5. /schedule ?w=1          — week-offset persistence
- *   6. /map      ?z&lat&lng    — viewport persistence (Wave 120 SW5)
+ *   6. /map      ?z&lat&lng    — viewport persistence
  *
  * Chromium-only — multi-browser coverage isn't necessary for URL-state
  * round-tripping (TanStack Router behavior is identical across engines).
@@ -76,7 +76,7 @@ import { expectIndicatorToMatchControl } from "../indicator-geometry"
 const ENABLED = process.env.URL_STATE_E2E === "true"
 const BASE = process.env.URL_STATE_E2E_BASE ?? "http://127.0.0.1:4175"
 
-test.describe("URL-state persistence (Wave 120 SW7)", () => {
+test.describe("URL-state persistence", () => {
   test.skip(!ENABLED, "set URL_STATE_E2E=true + run a VITE_LHCI=true preview to enable")
   test.skip(({ browserName }) => browserName !== "chromium", "chromium-only by design")
 
@@ -84,29 +84,29 @@ test.describe("URL-state persistence (Wave 120 SW7)", () => {
   // override use.baseURL so this spec hits the LHCI-mode preview.
   // Block service workers — the PWA injectManifest precache can serve a
   // STALE bundle (from previous build) and bypass the auth-bypass JS we
-  // need at runtime. Wave 120 SW7 found this empirically: tests
+  // need at runtime. found this empirically: tests
   // intermittently hit /login because cached SW returned non-VITE_LHCI
   // HTML/JS even after a fresh `VITE_LHCI=true npm run build`.
   test.use({ baseURL: BASE, serviceWorkers: "block" })
 
-  // W148 SW3 → W149 SW3 CLOSURE — /events × 2 URL-state coverage restored.
+  // → CLOSURE — /events × 2 URL-state coverage restored.
   //
-  // W148 framing was misleading: the audit said "sentinel-not-observable on
-  // /events specifically". W149 SW1 empirical diagnostic via page.on("console")
+  // Framing was misleading: the audit said "sentinel-not-observable on
+  // /events specifically". empirical diagnostic via page.on("console")
   // proved the sentinel DOES fire on /events (228 ms post-navigate). The real
-  // issue was W148 (z) #1 in a different form: page.evaluate / waitForFunction
+  // issue was page.evaluate / waitForFunction
   // CANNOT POLL on /events under React Query retry-storm event-loop starvation.
   //
-  // W149 fix: use the URL-only assertion pattern (same as /schedule + /news +
+  // Fix: use the URL-only assertion pattern (same as /schedule + /news +
   // /map). expect(page).toHaveURL() uses CDP frame-navigation events which are
   // immune to main-thread starvation. page.reload() with waitUntil:"load" or
   // "domcontentloaded" works because the load events ALSO arrive via CDP.
   //
-  // W149 SW2 hydrateRoot migration is ORTHOGONAL — closes /events × 2 was
-  // possible without it, but SW2 still ships for W125 Phase 5 SSR completion
+  // HydrateRoot migration is ORTHOGONAL — closes /events × 2 was
+  // possible without it, but still ships for Phase 5 SSR completion
   // milestone (true SSR HTML now REUSED by client instead of re-rendered).
   // Verified: 0 hydration warnings on /dashboard /events /news /activity /map
-  // /schedule per-route smoke test (SW2 commit).
+  // /schedule per-route smoke test (commit).
   test("/events tab persists across reload", async ({ page }) => {
     await page.route("**/api/v1/**", (route) => route.abort("internetdisconnected"))
     await page.goto("/events?tab=archive", { waitUntil: "domcontentloaded", timeout: 30_000 })
@@ -123,12 +123,12 @@ test.describe("URL-state persistence (Wave 120 SW7)", () => {
     await expect(page).toHaveURL(/[?&]q=test/)
   })
 
-  // W148 SW1 + SW3 polish — Scope B-/news closure via page.route abort
-  // pattern (W147 SW1 axe-fix pattern applied to URL-state tests).
+  // Scope B-/news closure via page.route abort
+  // pattern (axe-fix pattern applied to URL-state tests).
   //
-  // SW1's initial fix used `page.waitForResponse(/api/v1/news).catch()` but
-  // W148 SW3 (z) #1 controlled experiment proved this was unreliable —
-  // SW1's local 11.4s pass was a lucky-race outcome. Subsequent runs hit
+  // the initial fix used `page.waitForResponse(/api/v1/news).catch` but
+  // a controlled experiment proved this was unreliable
+  // the local 11.4s pass was a lucky-race outcome. Subsequent runs hit
   // 90s page.reload timeout because React Query retry storms against
   // unreachable /api/v1/* under VITE_LHCI preview starve the main thread,
   // blocking page.reload's "load" event. waitForResponse padded runtime but
@@ -137,8 +137,8 @@ test.describe("URL-state persistence (Wave 120 SW7)", () => {
   // Fix: register `page.route("**/api/v1/**", abort)` BEFORE goto. React
   // Query gets instant network errors → gives up after retry budget without
   // queuing pending promises → event loop stays free → page.reload completes
-  // reliably. Same mechanism W147 SW1+SW2 used for axe-injection structural
-  // closure (W140 NEW #5 chronic since Wave 140).
+  // reliably. Same mechanism used for axe-injection structural
+  // closure (NEW #5 chronic).
   test("/news category + sort persist across reload", async ({ page }) => {
     await page.route("**/api/v1/**", (route) => route.abort("internetdisconnected"))
     await page.goto("/news?cat=academic&sort=popular")
@@ -207,14 +207,14 @@ test.describe("URL-state persistence (Wave 120 SW7)", () => {
     })
   })
 
-  // W148 SW1 + SW3 polish — Scope B-/schedule closure via page.route abort
-  // pattern (W147 SW1 axe-fix pattern applied to URL-state tests).
+  // Scope B-/schedule closure via page.route abort
+  // pattern (axe-fix pattern applied to URL-state tests).
   //
-  // SW1's initial fix used `page.waitForResponse(/api/v1/groups).catch()`
-  // but W148 SW3 (z) #1 controlled experiment proved this unreliable. See
+  // the initial fix used `page.waitForResponse(/api/v1/groups).catch`
+  // but controlled experiment proved this unreliable. See
   // /news comment above for the full root-cause analysis. Same fix here.
   //
-  // W149 follow-up — waitUntil:"domcontentloaded" added to page.goto +
+  // Follow-up — waitUntil:"domcontentloaded" added to page.goto +
   // page.reload (same root cause as /events × 2: React Query retry-storm
   // under aborted API routes starves the event loop, blocking the "load"
   // event and triggering the 90 s page.reload timeout). DOMContentLoaded
@@ -227,16 +227,16 @@ test.describe("URL-state persistence (Wave 120 SW7)", () => {
     await expect(page).toHaveURL(/[?&]w=1/)
   })
 
-  // W148 SW1 — Scope C-/map closure (fix path (a) from W147 SW5 backlog,
+  // Scope C-/map closure (fix path (a) backlog,
   // RECOMMENDED): drop the `.maplibregl-canvas` visibility assertion that
-  // W120 SW7 originally included. The test's stated goal in url-state-
+  // Originally included. The test's stated goal in url-state-
   // persistence.spec.ts header is "control state restored from URL" — canvas
   // mount was an over-reaching assertion (flaky under chromium headless
   // without GPU). URL-only check aligns the test with its actual purpose.
   //
   // Coverage note: MapLibre canvas mount is no longer covered here. If
   // MapLibre breaks (e.g. tile-CDN config drift, react-map-gl/maplibre
-  // version regression), this test won't catch it. W150+ candidate: separate
+  // version regression), this test won't catch it. candidate: separate
   // `tests/e2e/map-canvas.spec.ts` with --use-gl=swiftshader for software
   // WebGL, OR mock tile fetches via page.route. For now, URL persistence is
   // what useURLState contract guarantees.

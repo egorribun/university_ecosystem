@@ -1,4 +1,4 @@
-"""Workflow contracts for the CI gate hardening of AUD-244, AUD-381, AUD-384 and AUD-483."""
+"""Workflow contracts for the CI gate hardening."""
 
 from __future__ import annotations
 

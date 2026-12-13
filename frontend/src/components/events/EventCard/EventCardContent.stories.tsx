@@ -1,12 +1,12 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import EventCardContent from "./EventCardContent"
 
-// Wave 196 SW4 — EventCardContent Storybook fixture (CONTEXT-tier kickoff).
+// EventCardContent Storybook fixture (CONTEXT-tier kickoff).
 //
 // Text-content section of an event card (title-as-Link, speaker, date range,
 // location, description, participant count + status). Renders from primitive props
 // + the global decorators alone: the title `<Link to="/events/$id">` resolves via
-// preview.tsx's TanStack RouterProvider (proven by the W195 NewsDetailNavigation
+// preview.tsx's TanStack RouterProvider (proven by the NewsDetailNavigation
 // story), and labels via I18nextProvider. `.events-theme` supplies the
 // `.events-card-*` tokens. No framer-motion. The `before:absolute` title overlay
 // needs a `relative group` host (provided by the decorator).

@@ -7,7 +7,7 @@ import {
   replayBackoffMs,
 } from "../replayPolicy"
 
-describe("AUD-375: replay retry policy", () => {
+describe(": replay retry policy", () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })

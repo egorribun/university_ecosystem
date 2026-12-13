@@ -26,7 +26,7 @@ const POLLING_IDLE_MS = 3_000
 const POLLING_PAUSED_MS = 2_000
 const POLLING_ACTIVE_MS = 500
 
-// RZ-43-03: Module-level rate limit state wrapped in object to avoid
+// Module-level rate limit state wrapped in object to avoid
 // race conditions with concurrent React Strict Mode double-invocations.
 // Object reference is stable; mutations are intentional (shared singleton).
 const rateLimit = { until: 0 }

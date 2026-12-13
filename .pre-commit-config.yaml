@@ -5,7 +5,7 @@ exclude: ^\.agents/skills/
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.14  # TD-29-03: pinned — v0.15.4 strips except-clause parens (SyntaxError on Python 3)
+    rev: v0.14.14  # pinned — v0.15.4 strips except-clause parens (SyntaxError on Python 3)
     hooks:
       - id: ruff
         name: ruff check
@@ -113,13 +113,13 @@ repos:
         files: "(\\.env(?:\\.[^/]+)?|docker-compose(?:\\.[^/]+)?\\.ya?ml)$"
         exclude: "^docker-compose\\.test\\.yml$"
 
-      # MOD-28-01: Local gate for Python 2 except syntax (mirrors CI gate MOD-27-01).
+      # Local gate for Python 2 except syntax (mirrors the CI gate).
       # Cross-platform Python implementation — no bash/WSL dependency (Windows safe).
       # Reads staged content via `git show :file` to avoid false positives from
       # pre-commit stash/restore when ruff-format also modifies staged files.
       - id: no-python2-except
         name: Reject Python 2 except syntax
-        stages: [pre-commit]  # RZ-33-27: was [manual] — must run on every commit
+        stages: [pre-commit]  # was [manual] — must run on every commit
         entry: python scripts/check_no_python2_except.py
         language: system
         pass_filenames: false

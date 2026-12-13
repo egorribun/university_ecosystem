@@ -71,16 +71,16 @@ def test_tenant_context_diagnostic_is_separate_bounded_and_fail_closed() -> None
     assert "trap 'rm -rf -- \"$probe_root\"' EXIT" in run
     assert "uv run pytest -v --tb=short --show-capture=no --no-cov --maxfail=0" in run
     selector = (
-        "tests/integration/test_aud197_198_notification_outbox_postgres.py::"
+        "tests/integration/test_notification_outbox_postgres.py::"
         "test_content_outbox_restores_tenant_scope"
     )
     assert run.count(selector) == 1
     assert selector not in migration["run"]
     additional_selectors = (
-        "tests/integration/test_aud197_198_notification_outbox_postgres.py::"
+        "tests/integration/test_notification_outbox_postgres.py::"
         "test_legacy_null_tenant_content_ignores_worker_ambient_scope",
         "tests/test_outbox_tenant_context.py",
-        "tests/integration/test_aud197_198_notification_outbox_postgres.py::"
+        "tests/integration/test_notification_outbox_postgres.py::"
         "test_unscoped_missing_content_retains_retry_and_dlq_evidence",
         "tests/test_event_handlers_behavior_closure.py::"
         "test_created_notification_handler_skips_deleted_source_record",
@@ -92,9 +92,9 @@ def test_tenant_context_diagnostic_is_separate_bounded_and_fail_closed() -> None
         "test_created_notification_handler_retries_unscoped_missing_source",
         "tests/test_event_handlers_behavior_closure.py::"
         "test_comment_notification_retries_unscoped_missing_protected_parent",
-        "tests/integration/test_aud197_198_notification_outbox_postgres.py::"
+        "tests/integration/test_notification_outbox_postgres.py::"
         "test_grade_committed_assignment_delivery_replay_sends_once",
-        "tests/integration/test_aud197_198_notification_outbox_postgres.py::"
+        "tests/integration/test_notification_outbox_postgres.py::"
         "test_grade_rollback_then_fresh_retry_sends_only_after_commit",
     )
     for additional in additional_selectors:
@@ -153,7 +153,7 @@ def _assert_renderer_lifecycle_contract(job):
     steps = job["steps"]
     original = next(s for s in steps if s.get("id") == "migration-squawk")
     assert steps[-1] is step
-    assert steps[-2]["name"] == "Check Alembic schema drift (MOD-14-03)"
+    assert steps[-2]["name"] == "Check Alembic schema drift"
     assert job["timeout-minutes"] == 15
     assert step["name"] == "Verify Alembic renderer lifecycle contracts"
     assert step["timeout-minutes"] == 3

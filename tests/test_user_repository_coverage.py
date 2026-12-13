@@ -340,7 +340,7 @@ async def test_get_orm_for_update_with_relations_loads_noload_children(
     user_repo, test_user, db_session
 ):
     """The eager-loading update-fetch loads the lazy="noload" children that a
-    bare _get_orm() reads as None — the W185 noload twin-bug condition.
+    bare _get_orm reads as None — the noload twin-bug condition.
 
     expunge_all() clears the identity map so both fetches genuinely re-query
     (otherwise the cached instance from the fixture would mask the difference).
@@ -369,7 +369,7 @@ async def test_get_orm_for_update_with_relations_loads_noload_children(
 async def test_update_user_attributes_via_eager_fetch_upserts_existing(
     user_repo, test_user, db_session
 ):
-    """Regression for the W185 noload twin-bug in the profile/media update path.
+    """Regression for the noload twin-bug in the profile/media update path.
 
     test_user HAS profile + preferences and NO education_path. Fetching via the
     eager-loading method (as profile_service/media_service now do) makes

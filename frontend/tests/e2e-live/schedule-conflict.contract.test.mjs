@@ -41,7 +41,7 @@ const seedUrl = new URL("../../../scripts/seed_demo_data.py", import.meta.url)
 const localeUrl = (language, namespace) =>
   new URL(`../../src/i18n/locales/${language}/${namespace}.json`, import.meta.url)
 
-// R78: the mocked UI cases stay in tests/e2e/schedule-conflict.spec.ts; these live
+// The mocked UI cases stay in tests/e2e/schedule-conflict.spec.ts; these live
 // acceptances observe the real backend 409 they model, through the API and through the
 // real edit dialog, with the same decision functions.
 
@@ -140,7 +140,7 @@ test("clock times and restore patches read backend timestamps as UTC", () => {
     }),
     null
   )
-  const edited = { ...original, room: "R78 edited", lesson_type: "Лекция" }
+  const edited = { ...original, room: "edited", lesson_type: "Лекция" }
   assert.deepEqual(lessonRestorePatch(original, edited), {
     subject: "analysis",
     teacher: null,

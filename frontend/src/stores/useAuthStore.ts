@@ -34,7 +34,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setAuthOperation: (authOperation) => set({ authOperation }),
 }))
 
-// PERF-01 (audit 2026-03): Strict selectors to prevent entire-tree re-renders
+// Strict selectors to prevent entire-tree re-renders
 // when authOperation or pendingMfa flash during background state syncs.
 export const useAuthUser = () => useAuthStore((state) => state.user)
 export const useAuthLoading = () => useAuthStore((state) => state.loading)

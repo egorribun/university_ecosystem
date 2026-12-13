@@ -37,7 +37,7 @@ async def delete_sessions_matching(
 ) -> int:
     """Delete sessions (and their MFA challenges) matching *whereclause*."""
 
-    # MED-W19: db.get_bind() was removed in SQLAlchemy 2.0; detect dialect from
+    # Db.get_bind was removed in SQLAlchemy 2.0; detect dialect from
     # the database URL string instead (same approach used in app/core/health.py).
     from app.core.config import settings
 
@@ -58,7 +58,7 @@ async def delete_sessions_matching(
     await db.execute(challenge_delete_stmt)
 
     delete_stmt = delete(ActiveSession).where(whereclause)  # type: ignore[arg-type]
-    # MED-W19: SQLite does not support RETURNING on DELETE; PostgreSQL does.
+    # SQLite does not support RETURNING on DELETE; PostgreSQL does.
     supports_returning = not _is_sqlite
     if supports_returning:
         delete_stmt = delete_stmt.returning(ActiveSession.id)  # type: ignore[assignment]
@@ -91,7 +91,7 @@ async def revoke_sessions_matching(
     refresh.  The default remains unlocked for the periodic cleanup callers.
     """
 
-    # MED-W20: db.stream() with yield_per triggers asyncpg's server-side cursor
+    # Db.stream with yield_per triggers asyncpg's server-side cursor
     # protocol, which reuses prepared statements from the same connection and
     # causes ProtocolViolationError when the statement cache is polluted by a
     # prior query with a different parameter count.  Sessions per user are a

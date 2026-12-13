@@ -3,13 +3,13 @@ import { useEffect } from "react"
 import type { MarkerInstance } from "react-map-gl/maplibre"
 
 /**
- * Wave 116 polish — axe `nested-interactive` suppression for MapLibre markers.
+ * axe `nested-interactive` suppression for MapLibre markers.
  *
  * Background: maplibre-gl's `Marker` class unconditionally sets `role="button"`
  * + `aria-label="Map marker"` on its wrapper element (inside its constructor,
  * independent of whether a click handler is attached). When the child we render
  * inside the wrapper is itself interactive (role="button" + tabIndex + onClick
- * for accessibility), axe flags `nested-interactive` on every single marker —
+ * for accessibility), axe flags `nested-interactive` on every single marker
  * a serious violation that drops the /map a11y score sharply.
  *
  * This hook runs on mount and strips the `role="button"` + `aria-label` from

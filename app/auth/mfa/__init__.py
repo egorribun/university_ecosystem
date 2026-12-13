@@ -109,7 +109,7 @@ __all__ = [
     "invalidate_email_change_tokens",
     "invalidate_password_reset_tokens",
     "issue_challenge",
-    # MED-W19: Removed "mfa_enrollments" — this name was never defined or
+    # Removed "mfa_enrollments" — this name was never defined or
     # imported in this package, making it a dangling __all__ entry that raises
     # AttributeError on wildcard imports.
     "publish_mfa_session_revocations",

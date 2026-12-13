@@ -1,7 +1,7 @@
 """Render the DDL one changed Alembic revision runs against live PostgreSQL.
 
 Offline ``alembic upgrade --sql`` has no database inspector, so inspector-guarded
-branches (drop guards) render nothing and Squawk cannot lint them (AUD-208). This
+branches (drop guards) render nothing and Squawk cannot lint them. This
 renderer migrates a throwaway database to the revision's parent, then records the
 DDL that the revision itself executes against that live state. A fresh template0
 database is dropped only after CREATE acknowledgement and identity confirmation.

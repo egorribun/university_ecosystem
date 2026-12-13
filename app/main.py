@@ -43,7 +43,7 @@ from app.services.file_scanner import (
 # Re-exports for test compatibility and internal use
 scan_for_malware = _scan_for_malware
 
-# Initialize Profiler (TD-003: audit 2026-03-10)
+# Initialize Profiler (audit 2026-03-10)
 from app.core.profiling import get_profiler
 
 get_profiler().configure()
@@ -76,7 +76,7 @@ app.add_exception_handler(
 async def _rate_limit_storage_unavailable_handler(
     request: object, exc: Exception
 ) -> JSONResponse:
-    """RZ-14-01: Fail-closed rate limit storage → HTTP 503 (not silent in-memory fallback)."""
+    """Fail-closed rate limit storage → HTTP 503 (not silent in-memory fallback)."""
     return JSONResponse(
         status_code=503,
         content={"detail": "Rate limit service temporarily unavailable"},
@@ -92,7 +92,7 @@ app.add_exception_handler(
 async def _rate_limit_exceeded_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
-    """RZ-14-02: Global handler for RateLimitExceeded → HTTP 429."""
+    """Global handler for RateLimitExceeded → HTTP 429."""
     if not isinstance(exc, RateLimitExceeded):
         if isinstance(exc, HTTPException):
             return await http_exception_handler(request, exc)  # Fallback
@@ -154,7 +154,7 @@ app.include_router(admin_api_router, prefix=API_V1_PREFIX, include_in_schema=Tru
 app.include_router(admin_api_router, include_in_schema=True)
 app.include_router(internal_api_router, include_in_schema=False)
 app.include_router(websocket_router)
-app.include_router(ws_ticket_router)  # RZ-W14-01: POST /ws/ticket
+app.include_router(ws_ticket_router)  # POST /ws/ticket
 install_custom_openapi(app)
 
 __all__ = ["_ensure_vary_header", "app", "scan_for_malware"]

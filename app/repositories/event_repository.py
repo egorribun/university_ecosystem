@@ -135,7 +135,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         after_id: uuid.UUID | None = None,
     ) -> list[EventDTO]:
         """Search events by title (case-insensitive) using keyset pagination."""
-        # CRIT-01 (audit 2026-03-11): Escape LIKE wildcards before embedding.
+        # Escape LIKE wildcards before embedding.
         safe_query = self._escape_like(query.strip().lower())
         pattern = f"%{safe_query}%"
 
@@ -198,7 +198,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             )
 
         if location:
-            # CRIT-01 (audit 2026-03-11): Escape ILIKE wildcards before embedding.
+            # Escape ILIKE wildcards before embedding.
             safe_loc = self._escape_like(location)
             conditions.append(
                 or_(
@@ -300,7 +300,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             else:
                 conditions.append(after_time)
 
-        # PERF-W10-02: Replaced the global aggregating CTE with a correlated
+        # Replaced the global aggregating CTE with a correlated
         # scalar subquery.  The CTE scanned the entire event_attendance table
         # in a single HashAggregate before the main query's LIMIT could apply —
         # O(total_attendance_rows) memory on the DB server.  With a composite

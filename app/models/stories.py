@@ -73,9 +73,7 @@ class Story(Base, UUID7PrimaryKeyMixin):
         index=True,
     )
 
-    created_by_user = relationship(
-        "User", lazy="noload"
-    )  # DEBT-W19: avoid implicit load
+    created_by_user = relationship("User", lazy="noload")  # Avoid implicit load
 
     def __repr__(self) -> str:
         return (
@@ -93,7 +91,7 @@ def _set_story_expiration(_: Any, __: Any, target: Story) -> None:
             target.expires_at = target.published_at + timedelta(hours=24)
 
 
-# LOW-W19: _ensure_story_expiration on "before_update" was a dead listener.
+# _ensure_story_expiration on "before_update" was a dead listener.
 # expires_at is NOT NULL with no Python default, so on update it can never be
 # None — the inner branch never fired.  published_at also has a server_default
 # which guarantees it is set before any UPDATE. Removed to avoid confusion.

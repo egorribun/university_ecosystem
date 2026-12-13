@@ -519,7 +519,7 @@ async def test_news_interactions_success() -> None:
 
 
 async def test_news_interactions_forwards_later_comment_pages() -> None:
-    """A later comment page must reach the service with its offset (AUD-030)."""
+    """A later comment page must reach the service with its offset."""
     handler = inspect.unwrap(news_api.get_news_interact)
     service = AsyncMock()
     service.get_news_item.return_value = _news_record()

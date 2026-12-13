@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	// MOD-02 (audit Wave 10): semconv v1.27.0 adds messaging.* attributes for
+	// semconv v1.27.0 adds messaging.* attributes for
 	// NATS/Kafka, enabling correlation between WebSocket events and NATS messages
 	// in Jaeger/Grafana Tempo.  v1.17.0 lacked messaging operation type keys.
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
@@ -39,7 +39,7 @@ func InitSentry(cfg *config.Config) error {
 
 // InitTracer set up OpenTelemetry gRPC exporter and TracerProvider.
 func InitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvider, error) {
-	// MOD-01 (audit 2026-03-15 Wave 7): Use OTel SDK env-based config instead
+	// Use OTel SDK env-based config instead
 	// of hardcoded endpoint + insecure flag.  The SDK automatically reads:
 	//   OTEL_EXPORTER_OTLP_ENDPOINT  — collector address (default: localhost:4317)
 	//   OTEL_EXPORTER_OTLP_INSECURE  — "true" for local dev, omit for prod (TLS)
@@ -68,7 +68,6 @@ func InitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 	// and P99 latency tracking at high fan-out without Jaeger write amplification.
 	// broadcastMessage creates one span per NATS message; at 1000 msg/s in a
 	// popular room this would generate ~1000 spans/s without sampling.
-	// (PERF-3: audit 2026-02-24)
 	sampler := sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0.01))
 
 	tp := sdktrace.NewTracerProvider(
@@ -77,7 +76,7 @@ func InitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 		sdktrace.WithSampler(sampler),
 	)
 	otel.SetTracerProvider(tp)
-	// MOD-31-02: Register composite propagator so W3C Baggage headers propagate
+	// Register composite propagator so W3C Baggage headers propagate
 	// alongside TraceContext across service boundaries (user_id, request_id).
 	otel.SetTextMapPropagator(
 		propagation.NewCompositeTextMapPropagator(

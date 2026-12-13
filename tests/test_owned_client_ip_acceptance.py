@@ -2,7 +2,7 @@
 
 Counterfactuals exercise the real admission/decoder/verdict functions, not mock
 network behavior. GREEN for these tests will prove only the harness contract.
-It cannot close AUD-164/AUD-167 or establish a deployed forwarding chain.
+It cannot establish a deployed forwarding chain.
 """
 
 from __future__ import annotations

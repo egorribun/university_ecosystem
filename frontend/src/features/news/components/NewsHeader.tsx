@@ -36,7 +36,7 @@ export const NewsHeader = ({
   const { t } = useTranslation(["news", "common"])
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  // Wave 116 SW3: the sort label includes the visible text ("Sort: Newest"),
+  // The sort label includes the visible text ("Sort: Newest"),
   // so axe label-content-name-mismatch does not fire.
   const currentSortLabel = sortMode === "newest" ? t("news:sort.newest") : t("news:sort.popular")
 

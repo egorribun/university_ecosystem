@@ -16,7 +16,7 @@ import (
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
 
-func TestWave2_GO008_CanonicalUUIDEnforced(t *testing.T) {
+func TestCanonicalUUIDEnforced(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, isValidUUID("550e8400-e29b-41d4-a716-446655440000"))
@@ -47,17 +47,17 @@ func TestWave2_GO008_CanonicalUUIDEnforced(t *testing.T) {
 	assert.Empty(t, client.Send, "sendAdmissionAck must reject non-canonical uppercase room UUID")
 }
 
-type wave2CloseCountingSession struct {
+type closeCountingSession struct {
 	Session
 	closes atomic.Int32
 }
 
-func (s *wave2CloseCountingSession) Close() error {
+func (s *closeCountingSession) Close() error {
 	s.closes.Add(1)
 	return nil
 }
 
-func TestWave2_GO010_HandleRegisterMaxClientsCancelsAndUsesCloseTransport(t *testing.T) {
+func TestHandleRegisterMaxClientsCancelsAndUsesCloseTransport(t *testing.T) {
 	t.Parallel()
 
 	h, err := NewHub(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
@@ -68,7 +68,7 @@ func TestWave2_GO010_HandleRegisterMaxClientsCancelsAndUsesCloseTransport(t *tes
 	h.Clients["existing"] = &Client{ID: "existing", UserID: "user-existing"}
 
 	connCtx, connCancel := context.WithCancel(context.Background())
-	sess := &wave2CloseCountingSession{}
+	sess := &closeCountingSession{}
 	client := &Client{
 		ID:     "rejected",
 		UserID: "user-rejected",
@@ -87,7 +87,7 @@ func TestWave2_GO010_HandleRegisterMaxClientsCancelsAndUsesCloseTransport(t *tes
 	assert.Equal(t, int32(1), sess.closes.Load(), "transportCloseOnce must prevent double close")
 }
 
-func TestWave2_GO012_DisconnectUserFencesSessionGateAndRevokedFlag(t *testing.T) {
+func TestDisconnectUserFencesSessionGateAndRevokedFlag(t *testing.T) {
 	t.Parallel()
 
 	h, err := NewHub(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
@@ -144,7 +144,7 @@ func TestWave2_GO012_DisconnectUserFencesSessionGateAndRevokedFlag(t *testing.T)
 	assert.Equal(t, "access_revoked", reason)
 }
 
-func TestWave2_GO013_WSUpgradeRateLimiterBoundedCapacity(t *testing.T) {
+func TestWSUpgradeRateLimiterBoundedCapacity(t *testing.T) {
 	t.Parallel()
 
 	defaultLimiter := &WSUpgradeRateLimiter{capacity: 2, ratePerSec: 0, idleTimeout: time.Minute}

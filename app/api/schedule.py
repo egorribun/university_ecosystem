@@ -188,7 +188,7 @@ async def update_schedule(
     except BusinessRuleViolation:
         raise_conflict("errors.schedule.conflict", locale)
     except PermissionError:
-        # SEC-BE-01: teacher tried to update another teacher's schedule
+        # Teacher tried to update another teacher's schedule
         raise_forbidden(locale)
     except ValueError:
         ensure_exists(None, "schedule", locale)  # Will raise 404

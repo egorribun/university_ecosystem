@@ -2,17 +2,17 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { ActivityTrendChart } from "./ActivityTrendChart"
 
-// Wave 194 SW1 — ActivityTrendChart Storybook fixture.
+// ActivityTrendChart Storybook fixture.
 //
 // First non-backdrop story under features/activity/ (discoverable via the
-// W193 second glob `../src/features/**`). The component is a custom SVG line
+// Second glob `../src/features/**`). The component is a custom SVG line
 // chart whose trend line draws in via framer-motion `m.polyline` pathLength.
 // Props: plain `data: {date,value}[]` + required `ariaLabel` (+ optional
 // colorVar/height/formatDate). No context beyond i18n (global preview
 // decorator) BUT it renders a flat `Card` + reads `--activity-*`
 // tokens scoped under `.activity-theme`, and `m.*` needs a
 // `LazyMotion features={domAnimation}` ancestor (preview.tsx provides
-// neither — mirror of AppProviders W124 SW1). `pauseAnimationAtEnd` lets
+// neither — mirror of AppProviders). `pauseAnimationAtEnd` lets
 // Chromatic settle the pathLength draw before snapshot.
 //
 // Variants: Default (7 points), TwoPoints (min length for a line),

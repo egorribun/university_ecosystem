@@ -1,4 +1,4 @@
-// Package middleware — extra benchmarks for Wave 8 coverage gates.
+// Package middleware — extra benchmarks.
 // WHY: auth_bench_test.go already covers header parsing and key derivation.
 // These benchmarks add JWKS HTTP round-trip and in-memory rate-limit fallback
 // to surface any per-allocation regressions in the hot paths.

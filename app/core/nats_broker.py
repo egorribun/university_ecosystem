@@ -134,7 +134,7 @@ nats_publish_core_skipped_total = Counter(
     "CORE-NATS publishes skipped because the broker is disconnected",
 )
 
-# HIGH-W19: Module-level reference to the FastAPI application instance.
+# Module-level reference to the FastAPI application instance.
 # Populated by set_app() during lifespan startup to avoid a circular import
 # (app.main → app.core.nats_broker → app.main).
 _app: Any = None
@@ -193,7 +193,7 @@ class _NatsTaskPayload(BaseModel):  # type: ignore[no-redef]
 
 
 class NatsTaskBroker:
-    """Consolidated background task broker using NATS JetStream. (MOD-3)
+    """Consolidated background task broker using NATS JetStream.
 
     Replaces legacy orchestrators to reduce infrastructure complexity and leverage
     JetStream's durable streams and at-least-once delivery.
@@ -206,10 +206,10 @@ class NatsTaskBroker:
         self._tasks: dict[str, Callable[..., Any]] = {}
         self._stream_name = "TASK_QUEUE"
         self._subject_prefix = "tasks"
-        # W140 SW1: file-processor consumes `files.process` as a separate stream.
+        # File-processor consumes `files.process` as a separate stream.
         # Backend (this broker) is the single source of truth for stream
-        # creation per W140 Q2 architecture (production parity); file-processor
-        # only subscribes and waits via compose depends_on (W140 SW3).
+        # creation per architecture (production parity); file-processor
+        # only subscribes and waits via compose depends_on.
         self._files_process_stream_name = "FILES_PROCESS"
         self._files_process_subject = "files.process"
         self._chat_events_stream_name = "CHAT_EVENTS"
@@ -247,7 +247,7 @@ class NatsTaskBroker:
             client = NATS()
             self._nc = client
 
-            # HIGH-W19: callbacks make connection lifecycle changes visible.
+            # Callbacks make connection lifecycle changes visible.
             async def _on_reconnected() -> None:
                 _logger.warning("NATS reconnected to server")
 
@@ -463,7 +463,7 @@ class NatsTaskBroker:
     ) -> None:
         """Publish via CORE NATS without waiting for a JetStream PubAck.
 
-        W204 SW1: mirrors in-process ``ws_manager`` chat broadcasts onto the
+        Mirrors in-process ``ws_manager`` chat broadcasts onto the
         ws-hub ``chat.*`` core subscription (``services/ws-hub`` hub.go:375) so
         frames reach browser clients LIVE — the browser connects to ws-hub, NOT
         the in-process FastAPI WebSocket, so the in-process fan-out never reaches
@@ -532,7 +532,7 @@ class NatsTaskBroker:
                 ConnectionError,
                 TimeoutError,
                 OSError,
-            ) as exc:  # RZ-20-04: narrowed — NATS infra errors; ephemeral frame self-heals via refetch
+            ) as exc:  # Narrowed — NATS infra errors; ephemeral frame self-heals via refetch
                 _logger.debug(
                     "publish_core failed (self-heal via refetch): subject=%s err=%s",
                     subject,
@@ -765,7 +765,7 @@ class NatsTaskBroker:
                 )
                 await asyncio.sleep(_WORKER_RETRY_DELAY_S)
 
-        # PERF-4 (audit 2026-03): Batch-fetch instead of fetch(1).
+        # Batch-fetch instead of fetch(1).
         # fetch(1) issues a separate JetStream FETCH request to the server for
         # every single message.  With 1 000 queued tasks this is ~1 000 network
         # round-trips vs. 50 with NATS_FETCH_BATCH_SIZE=20.  Processing remains
@@ -834,7 +834,7 @@ class NatsTaskBroker:
                                 )
                                 continue
 
-                            # HIGH-W19: Use the module-level _app reference set via
+                            # Use the module-level _app reference set via
                             # set_app() instead of importing app.main here, which
                             # would create a circular import at import time.
                             dishka_container = getattr(
@@ -905,12 +905,12 @@ class NatsTaskBroker:
 
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
-                    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry (reviewed TD-27-04)
+                    except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry
                         _log_worker_task_failure(task_name, exc)
                         await self._retry_or_dead_letter(msg, payload, str(exc))
             except nats.errors.TimeoutError:
                 continue
-            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — worker loop must survive any error (reviewed TD-27-04)
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — worker loop must survive any error
                 _logger.error(
                     "Broker worker error",
                     error_type=type(exc).__name__,

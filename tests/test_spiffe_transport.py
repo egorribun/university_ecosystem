@@ -605,7 +605,7 @@ def _missing_certificate() -> ssl.SSLError:
         None,
         "",
         "localhost",
-        "aud373-short.invalid",
+        "short.invalid",
         "aud373-" + "A" * 32 + ".invalid",
         "aud373-" + "0" * 32 + ".invalid\nsecret",
     ],

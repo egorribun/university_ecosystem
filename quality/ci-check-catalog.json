@@ -1366,9 +1366,9 @@
             "notes": "Source YAML contains retry-like behavior; prove transient-only classification before relaxing this entry."
           }
         },
-        "aud346-diagnostic-coverage": {
+        "chaos-diagnostic-coverage": {
           "profile": "internal",
-          "check_name_template": "AUD-346 Diagnostic Coverage",
+          "check_name_template": "Chaos Diagnostic Coverage",
           "expected_timeout_minutes": 5,
           "expected_duration_seconds": 300,
           "guard": "workflow trigger",
@@ -1389,7 +1389,7 @@
           "expected_duration_seconds": 600,
           "guard": "workflow trigger",
           "needs": [
-            "aud346-diagnostic-coverage"
+            "chaos-diagnostic-coverage"
           ],
           "artifacts": [],
           "retry_policy": {
@@ -1822,11 +1822,11 @@
       "events": [
         {
           "event": "push",
-          "guard": "{\"branches\":[\"main\"],\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/api/websocket.py\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/aud320_python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
+          "guard": "{\"branches\":[\"main\"],\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/api/websocket.py\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
         },
         {
           "event": "pull_request",
-          "guard": "{\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/api/websocket.py\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/aud320_python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
+          "guard": "{\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/api/websocket.py\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
         },
         {
           "event": "workflow_dispatch",
@@ -4119,7 +4119,7 @@
           "artifacts": [
             {
               "name_pattern": "full-stand-realtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}",
-              "path_pattern": "${{ runner.temp }}/aud429-realtime-summary.txt",
+              "path_pattern": "${{ runner.temp }}/live-realtime-summary.txt",
               "required": false,
               "provenance": "sha"
             },
@@ -4597,17 +4597,17 @@
         }
       ],
       "jobs": {
-        "aud373-kind-proof": {
+        "internal-mtls-kind-proof": {
           "profile": "advisory",
-          "check_name_template": "AUD-373 kind SPIFFE mTLS proof",
+          "check_name_template": "Internal mTLS kind SPIFFE proof",
           "expected_timeout_minutes": 40,
           "expected_duration_seconds": 2400,
           "guard": "workflow trigger",
           "needs": [],
           "artifacts": [
             {
-              "name_pattern": "aud373-internal-mtls-kind-diagnostics",
-              "path_pattern": "${{ runner.temp }}/aud373-diagnostics",
+              "name_pattern": "internal-mtls-kind-diagnostics",
+              "path_pattern": "${{ runner.temp }}/internal-mtls-kind-diagnostics",
               "required": false,
               "provenance": "none"
             }
@@ -5397,7 +5397,7 @@
       "events": [
         {
           "event": "pull_request",
-          "guard": "{\"paths\":[\"charts/**\",\"k8s/**\",\"backend.Dockerfile\",\"docker-compose.full.yml\",\"services/ws-hub/**\",\"services/pkg/logging/**\",\"services/pkg/spiffe/**\",\"gen/go/**\",\"go.mod\",\"go.sum\",\"scripts/k8s/networkpolicy_runtime_*.py\",\"scripts/k8s/networkpolicy_runtime_proof.sh\",\"tests/test_helm_staging_contract.py\",\"tests/test_aud438_real_ws_runtime.py\",\"tests/test_networkpolicy_runtime_real_prometheus.py\",\".github/workflows/k8s-networkpolicy-runtime.yml\"]}"
+          "guard": "{\"paths\":[\"charts/**\",\"k8s/**\",\"backend.Dockerfile\",\"docker-compose.full.yml\",\"services/ws-hub/**\",\"services/pkg/logging/**\",\"services/pkg/spiffe/**\",\"gen/go/**\",\"go.mod\",\"go.sum\",\"scripts/k8s/networkpolicy_runtime_*.py\",\"scripts/k8s/networkpolicy_runtime_proof.sh\",\"tests/test_helm_staging_contract.py\",\"tests/test_real_ws_runtime.py\",\"tests/test_networkpolicy_runtime_real_prometheus.py\",\".github/workflows/k8s-networkpolicy-runtime.yml\"]}"
         },
         {
           "event": "schedule",
@@ -5418,8 +5418,8 @@
           "needs": [],
           "artifacts": [
             {
-              "name_pattern": "aud169-188-189-networkpolicy-runtime-receipt",
-              "path_pattern": "${{ runner.temp }}/aud169-188-189-netpol",
+              "name_pattern": "networkpolicy-runtime-receipt",
+              "path_pattern": "${{ runner.temp }}/networkpolicy-runtime-diagnostics",
               "required": false,
               "provenance": "none"
             }

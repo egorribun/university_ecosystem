@@ -198,7 +198,7 @@ describe("chatApi", () => {
     )
   })
 
-  it("sendMessage appends reply_to_message_id when replying (W207)", async () => {
+  it("sendMessage appends reply_to_message_id when replying", async () => {
     vi.mocked(client.post).mockResolvedValueOnce({ data: { id: "m2" } })
     await chatApi.sendMessage("chat1", "re", undefined, "target-msg", "retry-key-2")
     expect(client.post).toHaveBeenCalledWith("/chats/chat1/messages", expect.any(FormData), {
@@ -208,7 +208,7 @@ describe("chatApi", () => {
     expect(formData.get("reply_to_message_id")).toBe("target-msg")
   })
 
-  it("forwardMessages POSTs source_chat_id + message_ids as JSON (W211)", async () => {
+  it("forwardMessages POSTs source_chat_id + message_ids as JSON", async () => {
     const forwarded = [{ id: "fwd1", content: "orig", forwarded_from_name: "Alice" }]
     vi.mocked(client.post).mockResolvedValueOnce({ data: forwarded })
     const result = await chatApi.forwardMessages("dest1", "src1", ["m1"])
@@ -219,7 +219,7 @@ describe("chatApi", () => {
     expect(result).toEqual(forwarded)
   })
 
-  it("editMessage PATCHes the message with FormData content (W205)", async () => {
+  it("editMessage PATCHes the message with FormData content", async () => {
     vi.mocked(client.patch).mockResolvedValueOnce({ data: { id: "msg1" } })
     await chatApi.editMessage("chat1", "msg1", "fixed")
     expect(client.patch).toHaveBeenCalledWith("/chats/chat1/messages/msg1", expect.any(FormData))
@@ -227,13 +227,13 @@ describe("chatApi", () => {
     expect(formData.get("content")).toBe("fixed")
   })
 
-  it("deleteMessage DELETEs the message (W205)", async () => {
+  it("deleteMessage DELETEs the message", async () => {
     vi.mocked(client.delete).mockResolvedValueOnce({ data: { ok: true } })
     await chatApi.deleteMessage("chat1", "msg1")
     expect(client.delete).toHaveBeenCalledWith("/chats/chat1/messages/msg1")
   })
 
-  it("addReaction POSTs the emoji as a Form field (W206)", async () => {
+  it("addReaction POSTs the emoji as a Form field", async () => {
     vi.mocked(client.post).mockResolvedValueOnce({ data: { ok: true } })
     await chatApi.addReaction("chat1", "msg1", "👍")
     expect(client.post).toHaveBeenCalledWith(
@@ -244,7 +244,7 @@ describe("chatApi", () => {
     expect(formData.get("emoji")).toBe("👍")
   })
 
-  it("removeReaction DELETEs with the emoji as a percent-encoded query param (W206 SW7)", async () => {
+  it("removeReaction DELETEs with the emoji as a percent-encoded query param", async () => {
     vi.mocked(client.delete).mockResolvedValueOnce({ data: { ok: true } })
     await chatApi.removeReaction("chat1", "msg1", "👍")
     expect(client.delete).toHaveBeenCalledWith(
@@ -252,7 +252,7 @@ describe("chatApi", () => {
     )
   })
 
-  it("getReactors GETs the reactor list with the emoji query param (W207)", async () => {
+  it("getReactors GETs the reactor list with the emoji query param", async () => {
     const reactors = [{ user_id: "u1", name: "Alice", avatar_url: null }]
     vi.mocked(client.get).mockResolvedValueOnce({ data: reactors })
     const result = await chatApi.getReactors("chat1", "msg1", "👍")
@@ -262,7 +262,7 @@ describe("chatApi", () => {
     expect(result).toEqual(reactors)
   })
 
-  it("sendTyping POSTs the fire-and-forget typing endpoint (W207)", async () => {
+  it("sendTyping POSTs the fire-and-forget typing endpoint", async () => {
     vi.mocked(client.post).mockResolvedValueOnce({ data: undefined })
     await chatApi.sendTyping("chat1")
     expect(client.post).toHaveBeenCalledWith("/chats/chat1/typing")

@@ -411,7 +411,7 @@ def test_all_external_production_dependencies_have_upper_bounds() -> None:
 
 
 def test_dependency_upper_bound_policy_is_recorded_in_adr_index() -> None:
-    """The SEC-09 decision and its exception policy must be discoverable."""
+    """The decision and its exception policy must be discoverable."""
 
     adr_path = ROOT / "docs/adr/ADR-035-python-dependency-compatibility-policy.md"
     index_path = ROOT / "docs/adr/README.md"

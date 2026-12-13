@@ -69,7 +69,7 @@ USER_AUTH_LOAD_OPTIONS: tuple[Any, ...] = (
     joinedload(User.education_path),
 )
 
-# PERF-W9-01: Combined auth + MFA load options — used in the auth hot-path so
+# Combined auth + MFA load options — used in the auth hot-path so
 # that MFA-enabled users are fully hydrated in a SINGLE round-trip instead of
 # the previous 2-query pattern (base user query + conditional db.refresh).
 #
@@ -163,7 +163,9 @@ async def ensure_mfa_relationships_loaded(
 
     try:
         state = inspect(user)
-    except Exception:  # RZ-22-01-JUSTIFIED: optional dependency — inspect() fails for non-ORM objects (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: optional dependency — inspect fails for non-ORM objects
         # Not a SQLAlchemy model (e.g. DTO), just return as-is
         return user
 
@@ -203,7 +205,7 @@ async def ensure_mfa_relationships_loaded(
     # state.  It is deliberately not trusted as an authorization cache.
     try:
         object.__setattr__(user, "_mfa_loaded", True)
-    except (TypeError, AttributeError):  # RZ-28-01
+    except (TypeError, AttributeError):
         pass  # DTO with frozen config — skip silently, overhead is minimal
 
     return user

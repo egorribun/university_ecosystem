@@ -4,7 +4,7 @@ import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageCo
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { LessonDetailsDialog } from "./LessonDetailsDialog"
 
-// Wave 197 SW6 — LessonDetailsDialog Storybook fixture (CONTEXT-tier, medium).
+// LessonDetailsDialog Storybook fixture (CONTEXT-tier, medium).
 //
 // Opened via <SchedulePageProvider> + a mount-effect harness that calls
 // openDialog("details", lesson) (isOpen = activeDialog === "details", body from

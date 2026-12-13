@@ -1,4 +1,4 @@
-"""Wave 209 G1 — ChatCreationService.create_group (mocked repo/uow/cache).
+"""ChatCreationService.create_group (mocked repo/uow/cache).
 
 Validation + happy-path orchestration. The repository's create_group is mocked
 here (it is real-DB-tested in test_chat_repository_groups); presence hydration +

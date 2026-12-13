@@ -1,12 +1,12 @@
 /**
- * Wave 179 SW4 — TanStack Router canonical `search.redirect` parsing helper.
+ * TanStack Router canonical `search.redirect` parsing helper.
  *
  * Resolves the post-login redirect target from `search.redirect` URL parameter
  * (written by `_auth.tsx:47` beforeLoad on unauth-deflect via
  * `search: { redirect: location.href }`) into a safe same-origin pathname for
  * `navigate({ to: target })`.
  *
- * Background — W177 §Honesty #3 race condition: writer-side at `_auth.tsx:47`
+ * Background — race condition: writer-side at `_auth.tsx:47`
  * used TanStack canonical `search.redirect`, but reader-side at
  * `useLoginFlow.ts:71` used LEGACY React Router pattern
  * `useRouterState({ select: (s) => s.location.state })` → `state?.from?.pathname`.

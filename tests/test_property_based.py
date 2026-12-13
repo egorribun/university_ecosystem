@@ -1,6 +1,6 @@
 """Property-based tests using Hypothesis.
 
-MOD-21-06 (audit 2026-03-25 Wave 21): Adds property-based tests for
+Adds property-based tests for
 serialization round-trips, auth invariants, and schedule conflict symmetry.
 """
 
@@ -176,7 +176,7 @@ def test_uuid_validation_rejects_non_uuids(s: str) -> None:
 def test_pagination_bounds_clamped(offset: int, limit: int) -> None:
     """Pagination parameters are clamped to safe ranges."""
     safe_offset = max(0, offset)
-    safe_limit = max(1, min(limit, 200))  # TD-14-02: defense-in-depth cap at 200
+    safe_limit = max(1, min(limit, 200))  # Defense-in-depth cap at 200
     assert safe_offset >= 0
     assert 1 <= safe_limit <= 200
 

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWave2_GO014_JWKSClientDisablesRedirectsWithoutMTLSAndFiltersUseAlg(t *testing.T) {
+func TestJWKSClientDisablesRedirectsWithoutMTLSAndFiltersUseAlg(t *testing.T) {
 	t.Run("non-mTLS JWKS HTTP client refuses redirects", func(t *testing.T) {
 		redirectTargetHit := false
 		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

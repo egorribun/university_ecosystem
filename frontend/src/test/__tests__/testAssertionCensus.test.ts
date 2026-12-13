@@ -1,4 +1,4 @@
-// AUD-428 (TypeScript part): unit tests for the census classification and the whole-repo
+// (TypeScript part): unit tests for the census classification and the whole-repo
 // census assertion. The logic lives in src/test/testAssertionCensus.ts.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -509,7 +509,7 @@ describe("census on temporary repositories", () => {
   })
 })
 
-describe("AUD-428 TypeScript test result census", () => {
+describe("TypeScript test result census", () => {
   // One whole-repository parse is shared by both assertions. It takes about
   // 30 s on a coverage-instrumented CI shard, so the hook gets its own budget
   // instead of re-parsing every source inside each 20 s test.

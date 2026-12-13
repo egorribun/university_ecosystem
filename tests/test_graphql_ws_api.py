@@ -1,4 +1,4 @@
-"""Wave 4 coverage: GraphQL, WebSocket, API deps, and repository utilities.
+"""Coverage: GraphQL, WebSocket, API deps, and repository utilities.
 
 Covers:
 - app/graphql/permissions.py

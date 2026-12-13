@@ -14,7 +14,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 /**
- * Wave 211 — ForwardModal unit tests.
+ * ForwardModal unit tests.
  *
  * Covers:
  *  - Renders nothing when open=false.

@@ -1,4 +1,4 @@
-"""Fail-closed gate for the ZAP DAST JSON report (AUD-381).
+"""Fail-closed gate for the ZAP DAST JSON report.
 
 The pinned zaproxy/action-full-scan runs ``zap-full-scan.py -J report_json.json``
 in the workspace. ZAP records each alert with a ``riskcode`` string: ``0``

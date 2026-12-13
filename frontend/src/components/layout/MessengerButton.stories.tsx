@@ -3,10 +3,10 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { MessengerContext } from "@/contexts/MessengerContext"
 import MessengerButton from "./MessengerButton"
 
-// Wave 198 SW4 — MessengerButton Storybook fixture (navbar action).
+// MessengerButton Storybook fixture (navbar action).
 //
 // Zero-prop nav button that calls useMessenger() for the unread badge, so the
-// decorator supplies a MessengerContext.Provider stub (W197 SW7 pattern). Uses
+// decorator supplies a MessengerContext.Provider stub (pattern). Uses
 // useNavigate (ambient Router) + an m.span badge (LazyMotion).
 //
 // Variants: Default (no unread) / WithUnread / DarkMode.

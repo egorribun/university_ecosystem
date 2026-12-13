@@ -1,10 +1,10 @@
 /**
- * Wave 135 SW1 — sessions factory exports.
+ * Sessions factory exports.
  *
  * Verifies the factory pattern shape (`sessionsQueryKey`,
  * `sessionsQueryOptions`) AND the new mutation cache helpers
  * (`updateSessionInCache`, `invalidateSessions`) introduced to close
- * W134 §Honesty #5 (mutation paths NOT migrated to factory).
+ *  (mutation paths NOT migrated to factory).
  */
 import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
@@ -44,7 +44,7 @@ describe("sessionsQueryKey", () => {
 })
 
 describe("sessionsQueryOptions", () => {
-  it("preserves the W134 SW2 baseline: staleTime 30_000, gcTime 5min, networkMode online, retry 2", () => {
+  it("preserves the baseline: staleTime 30_000, gcTime 5min, networkMode online, retry 2", () => {
     const opts = sessionsQueryOptions("user-y")
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
@@ -53,7 +53,7 @@ describe("sessionsQueryOptions", () => {
     expect(typeof opts.retryDelay).toBe("function")
   })
 
-  it("retryDelay caps at 10 seconds (FIX-68-05 mirror)", () => {
+  it("retryDelay caps at 10 seconds (mirror)", () => {
     const opts = sessionsQueryOptions("user-z")
     expect((opts.retryDelay as (n: number) => number)(0)).toBe(1_000)
     expect((opts.retryDelay as (n: number) => number)(1)).toBe(2_000)
@@ -61,7 +61,7 @@ describe("sessionsQueryOptions", () => {
   })
 })
 
-describe("updateSessionInCache (Wave 135 SW1)", () => {
+describe("updateSessionInCache", () => {
   it("replaces the matching session by id and preserves siblings", () => {
     const client = new QueryClient()
     const session1 = buildSession({ id: "s1" })
@@ -113,7 +113,7 @@ describe("updateSessionInCache (Wave 135 SW1)", () => {
   })
 })
 
-describe("invalidateSessions (Wave 135 SW1)", () => {
+describe("invalidateSessions", () => {
   it("invalidates the sessionsQueryKey(userId) slot only", async () => {
     const client = new QueryClient()
     const spy = vi.spyOn(client, "invalidateQueries")

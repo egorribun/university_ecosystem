@@ -532,7 +532,7 @@ def test_dry_run_reports_recovery_not_evaluated_without_traffic_or_faults(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # AUD-346: a dry-run never probes the target, applies no fault and never
+    # A dry-run never probes the target, applies no fault and never
     # records recovery as a pass. Its exit code reflects configuration checks
     # only. Coverage: tests/test_chaos_dry_run_gate.py (bad-input failures,
     # real manifests, no-probe subprocess run, in-process no-probe guard).

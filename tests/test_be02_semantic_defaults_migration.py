@@ -1,4 +1,4 @@
-"""BE-02 timestamp and role defaults on the fresh-only MVP baseline.
+"""Timestamp and role defaults on the fresh-only MVP baseline.
 
 Catalog preflight and contract-preserving downgrade belonged to the deleted
 phase migration. Its integration tests and loader are retired by ADR-051;

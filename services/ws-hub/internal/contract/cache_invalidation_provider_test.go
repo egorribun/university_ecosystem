@@ -3,7 +3,7 @@
 // Package contract_test contains Pact V4 schema checks for the remaining
 // university-backend NATS message interactions.
 //
-// MOD-07 (audit 2026-03-16 Wave 10): Consumer-Driven Contract Tests.
+// Consumer-Driven Contract Tests.
 //
 // The cache-invalidation contract is tested separately against the production
 // Python publisher and the real hub handler, using a generated wire artifact.

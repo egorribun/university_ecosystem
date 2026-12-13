@@ -91,7 +91,7 @@ interface MapSearchBarProps {
   buildings: CampusBuilding[]
   onSelectBuilding: (letter: BuildingId) => void
   onSelectRoom: (letter: BuildingId, floor: number, roomId: string) => void
-  /** External ref for keyboard shortcut "/" focus (Wave 108) */
+  /** External ref for keyboard shortcut "/" focus */
   searchInputRef?: React.RefObject<HTMLInputElement | null>
 }
 

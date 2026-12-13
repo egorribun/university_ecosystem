@@ -251,9 +251,9 @@ export const getClientQueueResetDelay = (target: number, now: number): number =>
 
 export const getClientQueueWindowTarget = (oldest: number): number => oldest + RATE_LIMIT_WINDOW_MS
 
-// RZ-31-04: Accept optional AbortSignal so callers (e.g. 429 retry in client.ts)
+// Accept optional AbortSignal so callers (e.g. 429 retry in client.ts)
 // can cancel the wait when the user navigates away or the component unmounts.
-// Follows the same pattern established by TD-26-02/03 in the WS ticket fetch.
+// Follows the same pattern established /03 in the WS ticket fetch.
 export const waitForRateLimitWindow = async (signal?: AbortSignal) => {
   if (rateLimitResetAt <= Date.now()) {
     return
@@ -283,7 +283,7 @@ export const waitForRateLimitWindow = async (signal?: AbortSignal) => {
 
 export const isRateLimited = () => rateLimitResetAt > Date.now()
 
-// DEBT-03 (audit Wave 11): Reset the server-side 429 rate-limit window when the
+// Reset the server-side 429 rate-limit window when the
 // network recovers.  Without this, a user who goes offline mid-window returns to
 // find the client still blocked — even though the server's window expired while they
 // were offline (e.g., 60s window, 30s offline = 30s of unnecessary client blocking).

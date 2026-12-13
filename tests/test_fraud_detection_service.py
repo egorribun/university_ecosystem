@@ -1,4 +1,4 @@
-"""Unit tests for FraudDetectionService (MOD-4 / audit 2026-02-24).
+"""Unit tests for FraudDetectionService.
 
 Uses AsyncMock to simulate Redis client responses without a real Redis instance.
 """
@@ -93,7 +93,7 @@ class TestCountRecentHighSeverity:
     async def test_counts_high_severity_events(
         self, service: FraudDetectionService, mock_redis: AsyncMock
     ) -> None:
-        # PERF-4: count_recent_high_severity now uses ZCOUNT on a sorted set
+        # count_recent_high_severity now uses ZCOUNT on a sorted set
         # instead of scanning the stream via XREVRANGE.
         mock_redis.zcount = AsyncMock(return_value=2)
         count = await service.count_recent_high_severity(user_id="5")

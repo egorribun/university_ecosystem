@@ -108,7 +108,7 @@ from app.core.di.users import NotificationService
 
 ## 4. Exception Handling & Narrowing
 
-### 4.1. Tuple Exception Syntax (Convention Enforced Since Wave 23)
+### 4.1. Tuple Exception Syntax
 - Always use the tuple form for multiple exception catches: `except (A, B):`.
 - The deprecated Python 2 comma syntax `except A, B:` is strictly blocked by pre-commit gate `no-python2-except` (`scripts/check_no_python2_except.py`).
 

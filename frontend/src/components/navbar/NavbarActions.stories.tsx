@@ -6,17 +6,17 @@ import { useNavbarLogic } from "./useNavbarLogic"
 import { useNavbarMorph } from "./useNavbarMorph"
 import { NavbarActions } from "./NavbarActions"
 
-// Wave 199 SW1 — NavbarActions story (CONTEXT-tier, no infra).
+// NavbarActions story (CONTEXT-tier, no infra).
 //
 // NavbarActions takes a full `NavbarLogicResult` + `NavbarMorphState` (~25
 // fields). Rather than hand-mock that surface, the harness calls the REAL
 // useNavbarLogic + useNavbarMorph (satisfied by the ambient AuthContext /
 // RouterProvider / i18n from preview.tsx) and passes them through — same
-// real-provider approach W197 used for context-coupled components.
+// real-provider approach used for context-coupled components.
 // useNavbarMorph → useScrollBehavior → useAppShell, so the real
 // <AppShellProvider> is needed; at the preview iframe width (<1350px
 // breakpoints.wide) the mobile actions row renders MessengerButton →
-// useMessenger, so a MessengerContext.Provider stub is supplied (W198 pattern).
+// useMessenger, so a MessengerContext.Provider stub is supplied (pattern).
 // Uses framer-motion `m.*` → LazyMotion required.
 //
 // Variants: Default / DarkMode.

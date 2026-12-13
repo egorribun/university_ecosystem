@@ -19,7 +19,7 @@ _log = get_logger(__name__)
 
 @functools.lru_cache(maxsize=4)
 def _get_redis_strategy(redis_url: str) -> RedisSlidingWindowStrategy:
-    """Return a cached strategy instance per redis_url (TD-14-01)."""
+    """Return a cached strategy instance per redis_url."""
     return RedisSlidingWindowStrategy(redis_url)
 
 
@@ -66,7 +66,7 @@ async def check_rate_limit(
         requests remain inside the current window, and the seconds until
         the oldest request slides out.
     """
-    # RZ-W19-05 (audit 2026-03-24 Wave 19): validate invariants to prevent
+    # Validate invariants to prevent
     # silent misconfiguration (e.g., limit=0 disables protection entirely,
     # negative window causes Lua script errors in Redis).
     if limit <= 0:
@@ -104,7 +104,7 @@ async def check_rate_limit(
                 extra={"state": cb.state.name},
             )
 
-        # PERF-30-01: Circuit open or Redis failure — fail-closed with 50% local limit.
+        # Circuit open or Redis failure — fail-closed with 50% local limit.
         fallback_limit = max(limit // 2, 1)
         fallback_strategy = MemorySlidingWindowStrategy("fallback")
         return await fallback_strategy.check(key, fallback_limit, window_seconds)
@@ -161,7 +161,7 @@ async def enforce_rate_limit(
                     "rate_limit_storage_unavailable_fallback",
                     extra={"error_type": type(exc).__name__},
                 )
-                # PERF-30-01: Circuit breaker recorded failure — use 50% fallback.
+                # Circuit breaker recorded failure — use 50% fallback.
                 fallback_limit = max(limit // 2, 1)
                 fallback_strategy = MemorySlidingWindowStrategy("fallback")
                 info = await fallback_strategy.check(
@@ -172,7 +172,7 @@ async def enforce_rate_limit(
         finally:
             cb.abandon_request(admission)
     else:
-        # PERF-30-01: Circuit open — skip Redis entirely, use fallback.
+        # Circuit open — skip Redis entirely, use fallback.
         fallback_limit = max(limit // 2, 1)
         fallback_strategy = MemorySlidingWindowStrategy("fallback")
         info = await fallback_strategy.check(

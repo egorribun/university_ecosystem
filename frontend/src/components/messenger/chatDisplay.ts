@@ -3,9 +3,9 @@ import type { Chat } from "@/api/chat"
 import type { ChatParticipant } from "@/api/generated"
 
 /**
- * Wave 211 G4 — resolved display identity for a chat row / header.
+ * resolved display identity for a chat row / header.
  *
- * Branches on `chat_type` (Wave 209 G1): a GROUP renders its `name` + a generic
+ * Branches on `chat_type`: a GROUP renders its `name` + a generic
  * GroupAvatar glyph (avatar = "" → the caller draws the matte Users circle); a DM
  * renders the OTHER participant's profile name + avatar. Centralizing this here
  * keeps the ContactList row, the ChatArea header, and the GroupInfoPanel in sync

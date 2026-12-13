@@ -2,7 +2,7 @@
 
 Hermetic — no DB/Redis/NATS. The handlers' service collaborators are
 ``AsyncMock`` doubles. These tests cover service delegation and the
-ownership-enforcement branches (SEC-BE-01 / RZ-W19-11).
+ownership-enforcement branches.
 """
 
 from __future__ import annotations

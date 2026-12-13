@@ -916,7 +916,7 @@ async def test_wait_for_signals_not_implemented(monkeypatch):
         ),
     ],
 )
-async def test_aud096_listener_reconnects_only_for_connection_loss(
+async def test_listener_reconnects_only_for_connection_loss(
     monkeypatch,
     error_name,
     closed_before_error,

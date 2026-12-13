@@ -4,8 +4,8 @@
  * WebGL-powered: 3D buildings (generic + custom campus colors), sky, fog,
  * walking paths, a campus fly-in intro, premium markers.
  *
- * Wave 100 — Leaflet → MapLibre; Wave 102-103 — premium visual masterpiece.
- * Wave 107 — reduced-motion, sky dedup, extrusion fix, timeout cleanup, POI perf.
+ * Leaflet → MapLibre; — premium visual masterpiece.
+ * Reduced-motion, sky dedup, extrusion fix, timeout cleanup, POI perf.
  */
 
 import {
@@ -162,7 +162,7 @@ const GENERIC_BUILDINGS_LAYER: LayerProps = {
 /**
  * Sky/fog configuration — MapLibre GL doesn't support CSS variables in paint
  * properties, so hex values are used with token equivalents documented.
- * Wave 108: period-aware sky colors (dawn=warm, dusk=orange, night=graphite).
+ * Period-aware sky colors (dawn=warm, dusk=orange, night=graphite).
  * Day presets are scene colors (a sky, not UI chrome); the night preset also
  * backs dark mode, so it uses the warm graphite ramp of the dark theme.
  */
@@ -224,11 +224,11 @@ interface MapLibreMapProps {
   timePeriod?: TimePeriod
   weatherCondition?: WeatherCondition
   mapEvents?: MapEvent[]
-  /** Wave 120 SW5 — restored viewport from URL `?z/lat/lng/p/b` (parsed
+  /** Restored viewport from URL `?z/lat/lng/p/b` (parsed
    *  upstream by MapFeature). When non-null, skips the campus intro
    *  and starts straight at this viewport. */
   urlInitialViewport?: MapViewport | null
-  /** Wave 120 SW5 — fires after pan/zoom/rotate/pitch settle. MapFeature
+  /** Fires after pan/zoom/rotate/pitch settle. MapFeature
    *  debounces the URL write (~500ms) so rapid panning doesn't spam history. */
   onMapMoveEnd?: (state: {
     zoom: number
@@ -267,12 +267,12 @@ export function MapLibreMapComponent({
   /** True until the intro has started or something cancelled it. */
   const introPendingRef = useRef(playIntro)
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
-  /** Single active popup — only one marker popup open at a time (FIX-109-07). */
+  /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
   // pixelRatio is a MapLibre init option, so read it once when the map mounts.
   // A server render has no devicePixelRatio, which getMapPixelRatio maps to 1.
   const [mapPixelRatio] = useState(() => getMapPixelRatio(globalThis.devicePixelRatio))
-  /** Wave 120 SW5: latches when URL sync should fire. Programmatic moves
+  /** Latches when URL sync should fire. Programmatic moves
    *  during the campus intro (or building easeTo before any user input) must
    *  NOT write to URL — only user-initiated panning/zooming should. After
    *  the first user-initiated move, all subsequent moves (including
@@ -309,7 +309,7 @@ export function MapLibreMapComponent({
     })
   }, [selectedBuilding, buildings, mapRef])
 
-  /* ── POI data — hardcoded campus POIs (Overpass integration removed Wave 110) ── */
+  /* ── POI data — hardcoded campus POIs (Overpass integration removed) ── */
 
   /** Event counts per building — used for indicator badges on markers. */
   const eventCountByBuilding = useMemo(() => {
@@ -464,7 +464,7 @@ export function MapLibreMapComponent({
     if (evt.originalEvent) enableUrlSyncRef.current = true
   }, [])
 
-  /* ── URL-sync onMoveEnd handler (Wave 120 SW5) ── */
+  /* ── URL-sync onMoveEnd handler ── */
   const handleMoveEnd = useCallback(
     (evt: { originalEvent?: unknown }) => {
       const map = mapRef?.current?.getMap()
@@ -509,7 +509,7 @@ export function MapLibreMapComponent({
       aria-roledescription={t("a11y.mapRoleDescription")}
     >
       {/*
-        Wave 112 SW4 — sr-only keyboard instructions. WCAG 2.1.1 +
+         sr-only keyboard instructions. WCAG 2.1.1 +
         SC 4.1.2: the application role removes implicit interaction model,
         so we MUST surface available keys to screen reader users. Visible
         in DOM only for AT; sighted users see the dedicated `?` overlay.
@@ -580,7 +580,7 @@ export function MapLibreMapComponent({
           />
         ))}
 
-        {/* Event markers — always visible (FIX-109-11) */}
+        {/* Event markers — always visible */}
         {mapEvents?.map((event) => (
           <EventMarker
             key={event.id}

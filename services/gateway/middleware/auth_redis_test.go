@@ -248,7 +248,7 @@ func TestValidate_RedisDownFailsSecure(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
-	// GW-P1-03: Validate uses failSecure=true → Redis outage → 503, never a pass.
+	// Validate uses failSecure=true → Redis outage → 503, never a pass.
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.Contains(t, rec.Body.String(), "session verification temporarily unavailable")
 }
@@ -314,7 +314,7 @@ func TestOptional_RedisDownFailsOpenUnauthenticated(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
-	// GW-P1-03 fail-safe: Optional() passes failSecure=false to verifySession, so a
+	// fail-safe: Optional() passes failSecure=false to verifySession, so a
 	// Redis error yields (isValid=false, shouldDeny=false) → the request continues
 	// as UNAUTHENTICATED (200, no user context). It never treats a possibly-revoked
 	// token as valid, and the 503 branch is unreachable for the optional path.

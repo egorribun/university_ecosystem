@@ -22,7 +22,7 @@ services:
       DATABASE_URL: "postgresql+asyncpg://ue_app:${UE_APP_DB_PASSWORD:?UE_APP_DB_PASSWORD is required - run start-docker.ps1}@postgres:5432/university"
       FRONTEND_ORIGIN: http://localhost:8081
       FRONTEND_ORIGINS: http://localhost:8081,http://localhost:8080
-      # Wave 137 SW4: TrustedHostMiddleware allowlist. Default in dev is
+      # TrustedHostMiddleware allowlist. Default in dev is
       # "localhost,127.0.0.1,testserver" which rejects requests from inside
       # the docker network whose Host header is the docker-compose service-name
       # DNS (e.g. frontend SSR fetches backend:8000/.well-known/jwks.json with
@@ -35,7 +35,7 @@ services:
       # `trusted_hosts_list` property is a separate read-only computation,
       # `allowed_hosts_list` is what TrustedHostMiddleware consumes).
       ALLOWED_HOSTS: "localhost,127.0.0.1,backend,caddy,gateway,0.0.0.0,testserver"
-      # Wave 137 SW4: dev-only — bump max sessions per user from 5 to 50 so
+      # dev-only — bump max sessions per user from 5 to 50 so
       # repeated smoke runs during diagnostic don't hit the per-user cap.
       # Production K8s should keep default (5) for credential-stuffing defense.
       MAX_SESSIONS_PER_USER: "50"
@@ -76,7 +76,7 @@ services:
       EMBEDDED_OUTBOX_WORKER_ENABLED: "false"
     volumes:
       - static-data:/app/app/static
-      # Wave 137 SW1: RS256 private key mount (read-only).
+      # RS256 private key mount (read-only).
       # start-docker.ps1's New-JwtRs256Key generates ./.secrets/jwt_rs256.pem on host.
       # Backend reads it at startup via jwt_settings.py:202-205 when ALGORITHM=RS256.
       - type: bind
@@ -100,7 +100,7 @@ services:
         condition: service_completed_successfully
       flagd-healthprobe:
         condition: service_healthy
-    # LOW-W19: bind to loopback only — backend should only be reached via the gateway
+    # bind to loopback only — backend should only be reached via the gateway
     ports:
       - "127.0.0.1:8000:8000"
     networks:
@@ -108,18 +108,18 @@ services:
       - public
       - revocation_net
       - frontend_net
-    # Wave 140 SW3-fix: override Dockerfile HEALTHCHECK (which uses /healthz Full
-    # Check requiring ES/SpiceDB/Tempo all reachable) with /health/ready (Lean
-    # readiness probe: just DB connectivity + not shutting down). Two reasons:
-    #   1. file-processor depends_on backend: service_healthy (W140 SW3) must
-    #      resolve reliably. `/healthz` returns 503 in dev compose when any of
-    #      ES/SpiceDB/Tempo is slow to start (W139 (z) #4 backend lifespan
-    #      blocker family), which prevents file-processor from ever starting
-    #      even though backend's lifespan startup (including NATS broker
-    #      connect + stream creation per W140 SW1) is fully complete.
+    # Override the Dockerfile HEALTHCHECK (/healthz, a full check requiring
+    # ES/SpiceDB/Tempo all reachable) with /health/ready (lean readiness probe:
+    # DB connectivity and not shutting down). Reasons:
+    #   1. file-processor depends_on backend: service_healthy must resolve
+    #      reliably. `/healthz` returns 503 in dev compose when any of
+    #      ES/SpiceDB/Tempo is slow to start, which would prevent
+    #      file-processor from starting even though the backend lifespan
+    #      startup (including NATS broker connect and stream creation) is
+    #      complete.
     #   2. `/health/ready` matches the K8s readinessProbe pattern (production
-    #      uses K8s readiness probes from manifest, not Docker HEALTHCHECK).
-    # Python stdlib urllib (same as Dockerfile pattern) — no curl/wget needed.
+    #      uses K8s readiness probes from the manifest, not Docker HEALTHCHECK).
+    # Python stdlib urllib (same as Dockerfile pattern) - no curl/wget needed.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
       interval: 10s
@@ -205,11 +205,8 @@ services:
     restart: unless-stopped
 
   frontend:
-    # Wave 132 SW1 — port + healthcheck aligned to W131 SW3 Node SSR runtime.
-    # Pre-W131 nginx EXPOSE was 8080; W131 SW3 frontend.Dockerfile sets ENV
-    # PORT=3000 + EXPOSE 3000 to match server-prod.mjs default. Compose port
-    # mapping + healthcheck were W131 carry-overs not caught because Docker
-    # stack runtime verification was deferred to W132 (W131 §Honesty #1+#2).
+    # Port and healthcheck match the Node SSR runtime: frontend.Dockerfile sets
+    # ENV PORT=3000 and EXPOSE 3000 to match the server-prod.mjs default.
     build:
       context: .
       dockerfile: frontend.Dockerfile
@@ -218,63 +215,20 @@ services:
         # Build-time fallback for browser media/CSP helpers. Node SSR uses the
         # runtime BACKEND_ORIGIN below, so the image remains deployment-portable.
         VITE_BACKEND_ORIGIN: "http://backend:8000"
-        # W153 SW1 — unminified bundle + linked source maps for /login wedge
-        # diagnosis (W150-polish-followup caveat #14, W152 iter-5 honest defer).
-        # KEEPS mode=production so JSX transform stays at production runtime
-        # (jsx not jsxDEV) — SSR-compatible. Strip this line + rebuild to
-        # return to production-minified output. NEVER set in production
-        # compose / CI deploy configs (would expose source maps + ship
-        # unminified bundle).
-        #
-        # W158 SW1 — wedge resolved via W156 SW3 hydrateRoot(document) + user
-        # real-Chrome × 3 browsers verified rendering at W157 close. Diagnostic
-        # flag now defaults OFF. Flip "" → "true" + rebuild if future
-        # client-side stack-trace debug needs the unminified bundle + linked
-        # source maps. Tree-shake invariants preserved per W157 SW1:
-        # 0 react-dom-client.development refs in PROD; 0 jsxDEV in server.js.
-        #
-        # W169 SW1+SW4 — Path D text-content investigation (B-full scope).
-        # SW1 enabled "true" + SW2 ran admin smoke with diagnostic bundle +
-        # SW2 found 0 React #418 firings across all 10 captures (diagnostic
-        # build did NOT reproduce W168 SW2 finding). Per W141 anti-pattern #1
-        # STRICT 1-iter cap, SW3 was a NO-OP (no mismatch to fix). SW4 reverts
-        # to "" + rebuilds for production-minified verification in SW5. Flag
-        # defaults OFF in long-lived branches.
-        # W180 polish-v2 (2026-05-21) — diagnostic build captured FULL unminified
-        # React #418 error on data-only routes; root cause identified as W152 SW2
-        # `import.meta.env.SSR ? null : <div>` legacy guard in router.ts
-        # defaultPendingComponent (post-W156 SW3 hydrateRoot(document) the
-        # hasRealSsrContent detection target no longer exists; guard became
-        # active harm on data-only routes' Suspense fallback DOM divergence).
-        # Fix applied in router.ts:102 + re-verified by the visual audit:
-        # ALL 9 SSR routes now show 0 hydration errors under diagnostic build.
-        # Flag flipped back to "" + rebuilt for production-minified verification.
+        # Diagnostic flag: unminified bundle with linked source maps. Keeps
+        # mode=production so the JSX transform stays at the production runtime
+        # (jsx, not jsxDEV) and remains SSR-compatible. Defaults OFF; flip "" ->
+        # "true" and rebuild only for client-side stack-trace debugging. NEVER
+        # set in production compose / CI deploy configs (would expose source
+        # maps and ship an unminified bundle).
         FRONTEND_BUILD_UNMINIFIED: ""
-        # W156 SW1 Tier 1 #1 — opt-in development React for /login wedge
-        # diagnosis (W155 NAMED React #418 + getParentHydrationBoundary
-        # mechanisms but minified error args [text, ""] hide exact mismatch).
-        # Aliases react-dom/client → development cjs bundle + scopes
-        # NODE_ENV=development to client environment only (server stays
-        # production → no W152 SW1 jsxDEV trap). NEVER set in production
-        # compose / CI deploy configs (would ship dev React ~150 KB larger).
-        #
-        # W157 SW1 — wedge resolved via W156 SW3 hydrateRoot(document) fix;
-        # diagnostic flag now defaults OFF. Flip to "true" + rebuild if
-        # future hydration debugging needs the dev React bundle's full
-        # error messages. Tree-shake invariant verified W157 SW1: PROD
-        # bundle has 0 react-dom-client.development refs.
-        #
-        # W169 SW1+SW4 — Path D paired diagnostic flag. SW1 enabled "true" +
-        # SW2 ran 10-capture admin smoke against dev React bundle; sidecars
-        # contained 0 unminified "Hydration failed because" phrases (dev
-        # React vendor bundle confirmed via grep to ship the phrase × 2
-        # internally). Conclusion: W168 SW2 finding NOT reproducible with
-        # diagnostic build → bundle-mode-dependent OR transient timing fluke.
-        # SW4 reverts to "" + rebuilds production-minified for SW5 verify.
-        #
-        # W180 polish-v2 (2026-05-21) — diagnostic React dev mode captured the
-        # exact element-type mismatch component stack pointing to defaultPendingComponent.
-        # Fix applied in router.ts:102; diagnostic flag reverted to "" for PROD verification.
+        # Opt-in development React for hydration debugging: aliases
+        # react-dom/client to the development cjs bundle and scopes
+        # NODE_ENV=development to the client environment only (the server stays
+        # production). Defaults OFF; flip to "true" and rebuild when hydration
+        # debugging needs the dev React bundle's full error messages. NEVER set
+        # in production compose / CI deploy configs (would ship a dev React
+        # ~150 KB larger).
         FRONTEND_REACT_DEV_MODE: ""
     environment:
       # Runtime override makes the immutable SSR image portable across networks.
@@ -288,8 +242,8 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      # /healthz is the W131 SW2 fast-path early-return (<10ms response,
-      # bypasses SSR + JWT + theme/lang). Probes never run full SSR.
+      # /healthz is a fast-path early return (<10ms response, bypasses SSR +
+      # JWT + theme/lang). Probes never run full SSR.
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1"]
       interval: 30s
       timeout: 10s
@@ -420,7 +374,7 @@ services:
   # Infrastructure Services
   # ============================================================================
   postgres:
-    # TD-W10-07: Pinned to a specific minor version to prevent surprise upgrades.
+    # Pinned to a specific minor version to prevent surprise upgrades.
     # Major version (pg17) floats within the same PostgreSQL release; to pin to a
     # patch update check https://hub.docker.com/r/pgvector/pgvector/tags
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
@@ -433,11 +387,10 @@ services:
       - "127.0.0.1:15433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      # Wave 132 polish — multi-database init. Single postgres container
-      # backs TWO logical databases: `university` (POSTGRES_DB env, auto-
-      # created) + `spicedb` (created via init script). Init scripts run
-      # ONLY on first postgres startup (empty data dir); re-trigger via
-      # `docker compose down -v && up`.
+      # Multi-database init. A single postgres container backs TWO logical
+      # databases: `university` (POSTGRES_DB env, auto-created) + `spicedb`
+      # (created via init script). Init scripts run ONLY on first postgres
+      # startup (empty data dir); re-trigger via `docker compose down -v && up`.
       - ./infrastructure/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}" ]
@@ -556,11 +509,11 @@ services:
       - "--maxmemory"
       - "200mb"
       - "--maxmemory-policy"
-      # RZ-21-02 (Wave 21): volatile-lru — only evict keys with TTL set.
+      # volatile-lru — only evict keys with TTL set.
       - "volatile-lru"
       - "--hz"
       - "20"
-      # LOW-W19: require a password so unauthenticated access is blocked
+      # require a password so unauthenticated access is blocked
       - "--requirepass"
       - "${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}"
     healthcheck:
@@ -811,7 +764,7 @@ services:
     image: nats:2.15.0-alpine@sha256:ac8f88a6494bffc2c2a5289a0ca61cb28a9145c11ba5677cf24265d07f46d8d4
     labels:
       com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
-    # TD-09 (audit 2026-03-06): credentials via config file, not CLI args.
+    # credentials via config file, not CLI args.
     # Render credentials as escaped NATS string literals; never place their values in process arguments.
     # The generated config is private to the container and is not persisted.
     entrypoint:
@@ -917,11 +870,11 @@ services:
       REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/3"
       REVOCATION_REDIS_URL: "redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - run start-docker.ps1}@revocation-redis:6379/0"
       # JWT_SECRET kept for defense-in-depth: gateway falls back to HS256 if RS256
-      # verify fails. Pre-W137 in-flight HS256 tokens decode via this until expiry.
+      # verify fails, so in-flight HS256 tokens decode via this until expiry.
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY is required - run start-docker.ps1}
       JWT_AUDIENCE: "${JWT_AUDIENCE:-university-ecosystem-api}"
       JWT_ISSUER: "${JWT_ISSUER:-university-ecosystem}"
-      # Wave 137 SW1: enable RS256 verification via JWKS hot-reload (MOD-W17-03).
+      # enable RS256 verification via JWKS hot-reload.
       # Gateway polls backend's /.well-known/jwks.json every JWKS_REFRESH_INTERVAL
       # seconds; atomic public-key swap on rotation. ws-hub already uses JWKS_URL
       # default http://backend:8000/.well-known/jwks.json (no compose change needed).
@@ -933,7 +886,7 @@ services:
       FILE_PROCESSING_CAPABILITY_SECRET: "${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - run start-docker.ps1}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "tempo:4317"
       OTEL_SERVICE_NAME: "gateway"
-      # AUDIT-INFRA-05: explicit opt-out for local dev — production K8s must NOT set this
+      # explicit opt-out for local dev — production K8s must NOT set this
       GRPC_USE_TLS: "false"
     depends_on:
       backend:
@@ -965,43 +918,30 @@ services:
       WS_HUB_PORT: "8081"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY is required - run start-docker.ps1}
-      # AUDIT-INFRA-02: required — ws-hub fails to start if empty
+      # required — ws-hub fails to start if empty
       WS_HUB_INTERNAL_SECRET: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
       INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - run start-docker.ps1}
-      # Wave 173 polish-v1: ws-hub reads REDIS_URL + REDIS_PASSWORD per
-      # `services/ws-hub/pkg/config/config.go:120-121` (defaults: addr
-      # `redis:6379`, no password). Pre-W173-polish-v1, REDIS_PASSWORD
-      # was missing from compose env → ws-hub connected to Redis without
-      # auth → `NOAUTH Authentication required` startup error → fell back
-      # to "L2 cache disabled" mode → handlers.go:195 `redisClient.GetDel`
-      # for OTT validation returned error → ALL real tickets received 401
-      # at WS upgrade. Closes the second half of the chat flow chain
-      # (W173 SW1 Fix B closed /ws/ticket HTTP routing; this closes the
-      # downstream WS upgrade ticket validation that depends on Redis).
-      # Same-mechanism sub-fix per W138 Lesson #1 (ws-hub infra config
-      # gaps from W131-era multi-service split).
+      # ws-hub reads REDIS_URL + REDIS_PASSWORD per
+      # `services/ws-hub/pkg/config/config.go` (defaults: addr `redis:6379`, no
+      # password). Without REDIS_PASSWORD ws-hub cannot authenticate to Redis,
+      # falls back to "L2 cache disabled" mode, and one-time WS upgrade ticket
+      # validation fails, so every real ticket would receive 401.
       REDIS_URL: "redis:6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}
       REDIS_DB: "0"
       REVOCATION_REDIS_URL: "redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - run start-docker.ps1}@revocation-redis:6379/0"
-      # Wave 173 polish-v3: ws-hub default ALLOWED_ORIGINS per
-      # `services/ws-hub/pkg/config/config.go:103` = ["http://localhost:3000",
-      # "http://localhost:5173"] (Vite dev server ports). Production-like
-      # Docker setup accesses frontend via `http://localhost` (port 80, via
-      # Caddy reverse proxy) — browser sends `Origin: http://localhost` (no
-      # port). gorilla/websocket Upgrader CheckOrigin (handlers.go:40)
-      # rejected mismatch → 403 Forbidden on WS upgrade. Closes the THIRD
-      # ws-hub infra config gap from W131-era multi-service split arc.
-      # Same-mechanism polish-v3 sub-fix per W138 Lesson #1. Includes all
-      # common dev access patterns: `http://localhost` (Caddy port 80
-      # canonical), `http://localhost:8081` (direct frontend Node SSR port
-      # mapping per W132 SW1-fix), plus the legacy Vite dev defaults
-      # `http://localhost:3000` (Vite dev) + `http://localhost:5173` (Vite
-      # preview default) for parity with non-Docker dev workflows.
+      # ws-hub's default ALLOWED_ORIGINS are the Vite dev server ports. The
+      # production-like Docker setup serves the frontend via `http://localhost`
+      # (port 80, Caddy reverse proxy), so the browser sends
+      # `Origin: http://localhost` (no port) and the gorilla/websocket Upgrader
+      # CheckOrigin would reject it with 403 on upgrade. This list covers all
+      # common dev access patterns: Caddy port 80, the direct frontend Node SSR
+      # port mapping (8081), and the Vite dev (3000) and preview (5173)
+      # defaults for parity with non-Docker dev workflows.
       ALLOWED_ORIGINS: "http://localhost,http://localhost:8081,http://localhost:3000,http://localhost:5173"
       # Trust only operator-supplied proxy peers; the default remains loopback-only.
       TRUSTED_PROXIES: "${WS_HUB_TRUSTED_PROXIES:-127.0.0.1,::1}"
-      # MOD-01 (audit 2026-03-15 Wave 7): Standard OTel env vars — SDK reads
+      # Standard OTel env vars — SDK reads
       # these automatically so no hardcoded endpoint in telemetry.go code.
       # OTEL_EXPORTER_OTLP_INSECURE=true is correct for local dev (tempo has
       # no TLS); production pods omit this so TLS is enforced by default.
@@ -1051,25 +991,11 @@ services:
       FP_RSA_PUBLIC_KEY_FILE: "/app/.secrets/jwt_rs256.pub.pem"
       FP_OTLP_ENDPOINT: "tempo:4317"
       FP_OTLP_INSECURE: "true"
-      # Wave 144 SW2 Step 3 — Path (a-auth) full ACTIVATION.
-      # W141 SW5 Go credentials chain (config.go TemporalAPIKeyFile field +
-      # main.go connectTemporal reading token from this path then attaching
-      # via `client.NewAPIKeyStaticCredentials(token)` + `ConnectionOptions.
-      # TLSDisabled: true` for plaintext dev gRPC) was scaffolded but kept
-      # disabled (empty env) through W141-W143 while temporal auth was
-      # blocked by (z) #10 root cause investigation.
-      #
-      # W143 SW2 contract test DISPROVED crypto root cause (Temporal uses
-      # go-jose/v4 + golang-jwt/jwt/v4 v4.5.2; encoding canonical; Python
-      # end-to-end verify passes). W144 SW2 plain temporalio/server:1.30.2
-      # + config.yaml JWT auth is the runtime verification step per W141
-      # anti-pattern #2.
-      #
-      # Token at .secrets/temporal_api_key (W141 SW4 minted with kid='primary'
-      # header) is mounted r/o via the volume below. If file-processor's
-      # connectTemporal logs "Using Temporal credentials from file" + then
-      # "Connected to Temporal addr=temporal:7233", W137 §Honesty #5 +
-      # W140 NEW #6 CLOSE.
+      # Temporal service token authentication. The token at
+      # .secrets/temporal_api_key (minted with kid='primary') is mounted r/o
+      # via the volume below. file-processor's connectTemporal reads it from
+      # this path and attaches it via `client.NewAPIKeyStaticCredentials(token)`
+      # with `ConnectionOptions.TLSDisabled: true` for plaintext dev gRPC.
       FP_TEMPORAL_API_KEY_FILE: "/app/.secrets/temporal_api_key"
       FP_TEMPORAL_TLS_DISABLED: "true"
       FP_ENVIRONMENT: "${ENVIRONMENT:-development}"
@@ -1097,25 +1023,23 @@ services:
         condition: service_completed_successfully
       temporal:
         condition: service_healthy
-      # Wave 144 SW2: default namespace must be registered before file-processor
+      # default namespace must be registered before file-processor
       # connects (Temporal SDK uses namespace="default" by default; if it
       # doesn't exist the client.Connect call fails with "namespace not found").
       temporal-namespace-init:
         condition: service_completed_successfully
       tempo-healthprobe:
         condition: service_healthy
-      # Wave 140 SW3: backend MUST be healthy before file-processor starts.
-      # Architectural contract per W140 Q2 (production parity):
+      # backend MUST be healthy before file-processor starts (production parity):
       #   - Backend's NatsTaskBroker.connect() (called via app/core/lifespan.py
-      #     Stage 5 _startup_background_workers → dishka_container.get(
-      #     NatsTaskBroker)) creates both TASK_QUEUE and FILES_PROCESS streams
-      #     (W140 SW1).
+      #     Stage 5 _startup_background_workers) creates both TASK_QUEUE and
+      #     FILES_PROCESS streams.
       #   - Backend's `/health/ready` (Dockerfile HEALTHCHECK at backend.Dockerfile
       #     using Python stdlib urllib) only returns 200 after the lifespan
       #     startup completes (FastAPI doesn't accept HTTP traffic until lifespan
       #     finishes), so `service_healthy` means streams have been provisioned.
-      #   - file-processor's NATS QueueSubscribe at main.go:214 then finds the
-      #     stream and subscribes successfully (closes the chain W139 §Honesty #6).
+      #   - file-processor's NATS QueueSubscribe then finds the stream and
+      #     subscribes successfully.
       backend:
         condition: service_healthy
       revocation-redis:
@@ -1123,55 +1047,16 @@ services:
     networks:
       - internal
       - revocation_net
-    # Wave 137 SW5: gRPC healthcheck via grpc_health_probe binary baked into
+    # gRPC healthcheck via grpc_health_probe binary baked into
     # distroless runtime (services/file-processor/Dockerfile health-probe stage).
     # main.go:277-280 already registers grpc_health_v1.HealthCheckResponse_SERVING
     # for the FileProcessingService at :50051. Same pattern as authzed/spicedb.
     #
-    # Wave 139 SW2 — Temporal connectivity restored (Path (a-rebind only)):
-    # file-processor's Temporal::Connect() now succeeds in the startup retry
-    # loop because the temporal entrypoint binds 0.0.0.0 (see temporal block
-    # ~line 539). Verified empirically via `docker logs file-processor`:
-    # `INFO Connected to Temporal addr=temporal:7233`.
-    #
-    # § Honesty pre-existing dev-stack gaps unmasked by W139 SW2:
-    # The rebind closes the FIRST blocker in startup sequence; two pre-existing
-    # blockers (always there, just masked by the Temporal blocker firing earlier)
-    # are now visible:
-    #   1. NATS subscribe failure: `Failed to subscribe to NATS queue —
-    #      nats: no stream matches subject`. NATS stream `files.process` is
-    #      not provisioned in dev compose. (Backend code likely creates
-    #      streams on-demand at startup, but there's a race / missing init.)
-    #   2. schema.graphql missing: `schema.graphql not found: open
-    #      schema.graphql: no such file or directory`. The distroless runtime
-    #      Dockerfile (services/file-processor/Dockerfile) does not COPY the
-    #      GraphQL schema file into the final image.
-    # Both cause file-processor's startup to abort BEFORE the gRPC server
-    # binds → healthcheck (`grpc_health_probe -addr=:50051`) fails → Docker
-    # restart loop. NOT regressions caused by W139 SW2 — pre-existing
-    # gaps newly-visible per W138 Lesson #2 (empirical findings disprove plan
-    # assumptions; the "5th unanticipated path" was that file-processor depends
-    # on more than Temporal).
-    #
-    # W137 §Honesty #5 closure status post-W139 SW2:
-    #   - Temporal connectivity blocker: CLOSED (verified)
-    #   - NATS stream provisioning gap: NEW W139 §Honesty caveat — W140+ scope
-    #   - schema.graphql Dockerfile gap: NEW W139 §Honesty caveat — W140+ scope
-    #   - Path (a-auth) full token validation: deferred per Context7 finding
-    #     (Temporal dev-server has no auth flag — needs image switch)
-    #
-    # Operational note: file-processor is currently `docker compose stop`'d
-    # (W139 SW2 wave-end state) to halt the restart loop. Run
-    # `docker compose -f docker-compose.full.yml start file-processor`
-    # to restart it (will still crash-loop until W140+ closes NATS + schema
-    # gaps; tail logs to confirm the unmasked errors).
-    #
-    # In PRODUCTION K8s the picture is unchanged — production deployments
-    # use external/managed Temporal cluster with its own auth (mTLS / API
-    # key), unaffected by this dev-compose-only change. Production NATS
-    # streams are provisioned via separate K8s manifests + CD pipeline; the
-    # schema.graphql Dockerfile gap may or may not affect production builds
-    # (W140 audit will determine).
+    # file-processor's Temporal::Connect() succeeds in the startup retry loop
+    # because the temporal entrypoint binds 0.0.0.0 (see the temporal service
+    # below). Startup also requires the NATS stream and schema.graphql to be
+    # present in the image; a failure of either aborts startup before the gRPC
+    # server binds and the healthcheck below fails.
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=:50051"]
       interval: 10s
@@ -1248,7 +1133,7 @@ services:
           memory: 128M
 
   spicedb:
-    # P1-06 (audit 2026-03-06): Fixed hardcoded "dev-key" + memory datastore.
+    # P1-06 (): Fixed hardcoded "dev-key" + memory datastore.
     # memory datastore → ACLs lost on restart; "dev-key" → brute-forceable.
     # Now uses env var (invisible to `docker ps`) and PostgreSQL for persistence.
     image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
@@ -1293,7 +1178,7 @@ services:
           memory: 256M
     restart: unless-stopped
 
-  # ─── Temporal admin-tools schema bootstrap (W144 SW2 Step 2 sidecar) ───────
+  # ─── Temporal admin-tools schema bootstrap ───────
   #
   # One-shot sidecar that runs `temporal-sql-tool` to create the `temporal`
   # and `temporal_visibility` PostgreSQL databases + schema. Required before
@@ -1344,50 +1229,23 @@ services:
           cpus: '0.25'
           memory: 512M
 
-  # ─── Temporal Server (plain image, W144 SW2 Path B) ────────────────────────
+  # ─── Temporal Server (plain image) ─────────────────────────────────────────
   #
-  # W144 SW2 — Path B plain `temporalio/server:1.30.2` runtime swap.
-  #
-  # Previous history preserved:
-  #   - W139 SW2 baseline: `temporalio/admin-tools:1.30.2` + `temporal server
-  #     start-dev --ip 0.0.0.0 --db-filename /tmp/temporal.db` (SQLite, no
-  #     auth). file-processor connected via service-name DNS without JWT.
-  #   - W142 SW3-SW5 Path A (auto-setup with JWT) attempted + (z) #6-#10
-  #     cascade + SW5b honest rollback to W139 baseline.
-  #   - JWKS round-trip contract (tests/test_jwks_roundtrip.py) disproved this.
-  #     Agent 2 "JWKS byte-encoding mismatch" hypothesis: Temporal uses
-  #     go-jose/v4 + golang-jwt/jwt/v4 v4.5.2 (NOT lestrrat-go/jwx); encoding
-  #     IS canonical RFC 7518 § 6.3.1.1; end-to-end Python verify of real
-  #     .secrets/temporal_api_key PASSES against both PEM-derived AND JWKS-
-  #     reconstructed pub keys.
-  #
-  # W144 SW2 strategy (W141 anti-pattern #2 — runtime swap IS verification):
-  #   - Replace admin-tools start-dev with plain `temporalio/server:1.30.2`
-  #   - Mount services/temporal/config.yaml — VERIFIED schema per upstream
-  #     development-postgres12.yaml + common/config/config.go Authorization
-  #     struct YAML tags (jwtKeyProvider, claimMapper, authorizer, audience)
-  #   - Schema bootstrap via temporal-admin-tools sidecar (above)
-  #   - Default namespace registration via temporal-namespace-init sidecar
-  #     (below)
+  # Plain `temporalio/server` runtime configured through
+  # services/temporal/config.yaml:
   #   - JWT auth wired via config.yaml global.authorization.jwtKeyProvider.
   #     keySourceURIs pointing at backend's /.well-known/jwks.json (RS256
   #     pub key fetch via go-jose; refresh interval 1m).
+  #   - Schema bootstrap via temporal-admin-tools sidecar (above).
+  #   - Default namespace registration via temporal-namespace-init sidecar
+  #     (below).
   #
-  # If (z) #10 "crypto/rsa: verification error" re-appears post-runtime-swap,
-  # walk the 6-phase diagnostic decision tree per W144 Phase 1 Agent 2 report:
+  # If "crypto/rsa: verification error" appears, check in order:
   #   1. Token structure (kid='primary', alg=RS256, decoded payload)
   #   2. JWKS endpoint reachability from temporal container
   #   3. JWKS content match (kid='primary', kty=RSA, n+e present)
   #   4. Temporal JWKS cache refresh timing
   #   5. Audience claim validation (aud="temporal")
-  #   6. NEW (z) discovery + escalation
-  #
-  # W141/W142 scaffolding PRESERVED (config.yaml is additive, not subtractive):
-  #   - start-docker.ps1 New-JwtRs256Key (RSA-2048 private key, .NET 8 PSx7)
-  #   - start-docker.ps1 New-JwtRs256PublicKey (W142 SW3 scaffolding)
-  #   - start-docker.ps1 New-TemporalServiceToken (W141 SW4; kid='primary' header)
-  #   - file-processor Go credentials chain (W141 SW5; config.go +
-  #     main.go connectTemporal)
   temporal:
     image: temporalio/server:1.30.7@sha256:dc8dc6fffa29de3bad7f5c39cb406db3104053fbb0c2494e7c76016211bc99b0
     labels:
@@ -1396,7 +1254,7 @@ services:
       - "127.0.0.1:7233:7233"  # gRPC: localhost only; access via SSH tunnel
       - "127.0.0.1:7243:7243"  # frontend HTTP (Temporal Web UI etc)
     environment:
-      # W144 SW2 NEW (z) #17: Temporal v1.30.2 plain server does NOT do env-var
+      # Temporal's plain server does NOT
       # substitution in YAML config (unlike auto-setup which renders via
       # envsubst). Custom entrypoint at services/temporal/entrypoint.sh does
       # sed-based substitution of ${POSTGRES_USER} + ${POSTGRES_PWD} before
@@ -1414,14 +1272,14 @@ services:
       # only, unauthenticated) serves the worker scanner's system client; the
       # entrypoint rejects any other list.
       TEMPORAL_SERVICES: "frontend,history,matching,worker,internal-frontend"
-      # AUD-506: JWT signing keys are fetched over TLS from Caddy's internal JWKS
+      # JWT signing keys are fetched over TLS from Caddy's internal JWKS
       # listener; the certificate chains to the root copied by temporal-jwks-ca.
       TEMPORAL_JWKS_URL: "https://caddy:8443/.well-known/jwks.json"
-    entrypoint: ["/bin/sh", "/etc/temporal/wave144-entrypoint.sh"]
+    entrypoint: ["/bin/sh", "/etc/temporal/entrypoint.sh"]
     volumes:
       - ./services/temporal/config.yaml:/etc/temporal/config/docker.yaml:ro
-      - ./services/temporal/entrypoint.sh:/etc/temporal/wave144-entrypoint.sh:ro
-      # Public root of Caddy's internal CA for the JWKS listener (AUD-506).
+      - ./services/temporal/entrypoint.sh:/etc/temporal/entrypoint.sh:ro
+      # Public root of Caddy's internal CA for the JWKS listener.
       - temporal-jwks-ca:/etc/temporal/jwks-ca:ro
     depends_on:
       # The JWT key provider fetches JWKS during Temporal startup. Starting
@@ -1445,11 +1303,11 @@ services:
       # intentionally suppresses published ports on internal-only networks.
       - published_ports
     healthcheck:
-      # W144 SW2 NEW (z) #19: `temporalio/server:1.30.7` image ships only
+      # The `temporalio/server` image ships only
       # `temporal-server` binary (no `temporal` CLI, no `grpc_health_probe`),
       # and busybox sh lacks /dev/tcp + busybox `nc -z` returns spurious
-      # non-zero exit codes even when the port is listening (W142 (z) #9
-      # repeat). gRPC port 7233 is bound to the container IP (not 127.0.0.1)
+      # non-zero exit codes even when the port is listening.
+      # gRPC port 7233 is bound to the container IP (not 127.0.0.1)
       # so wget against localhost fails too. Probe Prometheus metrics on
       # 0.0.0.0:8000; it has no Temporal JWT auth and is bridge-reachable. Use
       # 127.0.0.1 here to keep the health check container-local.
@@ -1465,7 +1323,7 @@ services:
           memory: 1G
     restart: unless-stopped
 
-  # ─── Temporal JWKS trust anchor (AUD-506) ─────────────────────────────────
+  # ─── Temporal JWKS trust anchor ─────────────────────────────────
   #
   # Copies only the public root certificate of Caddy's internal CA into a volume
   # that Temporal mounts read-only. Temporal never mounts caddy-data, which also
@@ -1562,7 +1420,7 @@ services:
     environment:
       IMGPROXY_KEY: ${IMGPROXY_KEY:?IMGPROXY_KEY is required - run start-docker.ps1}
       IMGPROXY_SALT: ${IMGPROXY_SALT:?IMGPROXY_SALT is required - run start-docker.ps1}
-      # P1-09 (audit 2026-03-06): Restrict to known sources only — open allowlist
+      # P1-09 (): Restrict to known sources only — open allowlist
       # enables SSRF to AWS IMDS (169.254.169.254) or any internal host.
       IMGPROXY_ALLOWED_SOURCES: "http://backend:8000/static/"
       # SECURITY: NEVER enable in production — leaks internal paths and stacktraces
@@ -1573,7 +1431,7 @@ services:
     networks:
       - internal
       - public
-    # W136 SW7: imgproxy ships its own `imgproxy health` CLI subcommand
+    # imgproxy ships its own `imgproxy health` CLI subcommand
     # (v3.18+). The container is distroless except for the imgproxy binary,
     # so this is the only viable healthcheck path.
     healthcheck:
@@ -1625,7 +1483,7 @@ services:
         condition: service_healthy
       pyroscope:
         condition: service_started
-    # W136 SW7: grafana base image (alpine) has wget. /api/health endpoint
+    # grafana base image (alpine) has wget. /api/health endpoint
     # returns JSON with database/version status; HTTP 200 = healthy.
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
@@ -1656,7 +1514,7 @@ services:
     environment:
       METRICS_BASIC_AUTH_PASSWORD: ${METRICS_BASIC_AUTH_PASSWORD:?METRICS_BASIC_AUTH_PASSWORD is required - run start-docker.ps1}
     ports:
-      # P1-07 (audit 2026-03-06): Bind to localhost — unauthenticated Prometheus
+      # P1-07 (): Bind to localhost — unauthenticated Prometheus
       # exposes latency histograms, queue depths, internal IPs.
       - "127.0.0.1:9090:9090"
     volumes:
@@ -1675,7 +1533,7 @@ services:
         condition: service_healthy
       redis-exporter:
         condition: service_started
-    # W136 SW7: prom/prometheus base image is busybox-based with wget.
+    # prom/prometheus base image is busybox-based with wget.
     # /-/healthy returns 200 OK when ready to serve queries.
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9090/-/healthy"]
@@ -1700,7 +1558,7 @@ services:
       - tempo-data:/var/tempo
     networks:
       - internal
-    # W136 SW7 → W137 SW6: tempo's distroless image lacks any HTTP client to
+    # tempo's distroless image lacks any HTTP client to
     # probe its own /ready endpoint on :3200. Sidecar pattern (tempo-healthprobe
     # below) does the probing via shared network namespace. By-design caveat:
     # sidecar healthcheck reflects PROBE health, NOT tempo container health
@@ -1714,7 +1572,7 @@ services:
           memory: 512M
     restart: unless-stopped
 
-  # W137 SW6: distroless healthcheck via curl sidecar pattern.
+  # distroless healthcheck via curl sidecar pattern.
   # network_mode: service:tempo shares the network namespace (probes
   # localhost:3200/ready directly). curl base image is ~5MB so overhead is
   # small. Sidecar keeps running via `sleep infinity` so its healthcheck
@@ -1748,7 +1606,7 @@ services:
       - loki-data:/loki
     networks:
       - internal
-    # W136 SW7 → W137 SW6: same sidecar pattern as tempo — see loki-healthprobe.
+    # same sidecar pattern as tempo — see loki-healthprobe.
     # /ready endpoint on :3100 probed via curlimages/curl through shared
     # network_mode. Same by-design caveat about sidecar-vs-container health.
     deploy:
@@ -1884,7 +1742,7 @@ services:
       - "443:443"
     volumes:
       - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
-      # Caddy's local CA. temporal-jwks-ca copies only its public root (AUD-506).
+      # Caddy's local CA. temporal-jwks-ca copies only its public root.
       - caddy-data:/data
     depends_on:
       backend:
@@ -1926,7 +1784,7 @@ volumes:
   static-data:
   seaweedfs_data:
   nats-data:
-  # Caddy's local CA state. Only the one-shot temporal-jwks-ca reads it (AUD-506).
+  # Caddy's local CA state. Only the one-shot temporal-jwks-ca reads it.
   caddy-data:
   # Public root certificate of Caddy's internal CA, read-only for Temporal.
   temporal-jwks-ca:

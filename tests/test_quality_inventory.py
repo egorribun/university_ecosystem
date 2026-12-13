@@ -2328,7 +2328,7 @@ def test_mjs_source_stem_match_is_exact_and_nearby() -> None:
         ),
     ],
 )
-def test_aud508_dynamic_skip_syntax_is_detected(
+def test_dynamic_skip_syntax_is_detected(
     tmp_path: Path, source: str, expected_message: str
 ) -> None:
     suffix = (
@@ -2347,7 +2347,7 @@ def test_aud508_dynamic_skip_syntax_is_detected(
     assert any(expected_message in error for error in errors)
 
 
-def test_aud508_skip_exemptions_require_real_comment_evidence(tmp_path: Path) -> None:
+def test_skip_exemptions_require_real_comment_evidence(tmp_path: Path) -> None:
     cases = {
         "commented.py": ('# pytest.skip("example")\n', False),
         "string.py": ('message = "pytest.skip(\\"reason\\")"\n', False),
@@ -2375,7 +2375,7 @@ def test_aud508_skip_exemptions_require_real_comment_evidence(tmp_path: Path) ->
         assert any("dynamic skip" in error for error in errors) is should_error, name
 
 
-def test_aud509_source_matching_requires_exact_module_relationships(
+def test_source_matching_requires_exact_module_relationships(
     tmp_path: Path, monkeypatch
 ) -> None:
     assert not matches_source("tests/test_auth.py", {"app/subauth.py"}, [])
@@ -2408,7 +2408,7 @@ def test_aud509_source_matching_requires_exact_module_relationships(
     )
 
 
-def test_aud509_go_test_matches_its_same_package_without_a_sibling_name(
+def test_go_test_matches_its_same_package_without_a_sibling_name(
     tmp_path: Path, monkeypatch
 ) -> None:
     repository = tmp_path / "repository"
@@ -2435,7 +2435,7 @@ def test_aud509_go_test_matches_its_same_package_without_a_sibling_name(
     )
 
 
-def test_aud509_go_external_test_requires_exact_package_ownership(
+def test_go_external_test_requires_exact_package_ownership(
     tmp_path: Path, monkeypatch
 ) -> None:
     repository = tmp_path / "repository"
@@ -2470,7 +2470,7 @@ def test_aud509_go_external_test_requires_exact_package_ownership(
     )
 
 
-def test_aud509_imports_match_only_the_exact_inventoried_module() -> None:
+def test_imports_match_only_the_exact_inventoried_module() -> None:
     assert not matches_source(
         "tests/test_auth.py",
         {"app/unrelated.py"},
@@ -2487,7 +2487,7 @@ def test_aud509_imports_match_only_the_exact_inventoried_module() -> None:
     )
 
 
-def test_aud509_typescript_import_must_resolve_to_an_inventoried_module(
+def test_typescript_import_must_resolve_to_an_inventoried_module(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository = tmp_path / "repo"
@@ -2513,7 +2513,7 @@ def test_aud509_typescript_import_must_resolve_to_an_inventoried_module(
     )
 
 
-def test_aud509_relative_python_import_resolves_inside_its_package(
+def test_relative_python_import_resolves_inside_its_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository = tmp_path / "repo"
@@ -2539,7 +2539,7 @@ def test_aud509_relative_python_import_resolves_inside_its_package(
     )
 
 
-def test_aud509_python_name_match_prefers_exact_and_rejects_ambiguity() -> None:
+def test_python_name_match_prefers_exact_and_rejects_ambiguity() -> None:
     assert matches_source(
         "tests/test_report_api.py",
         {"app/report.py", "app/report_api.py"},
@@ -2565,7 +2565,7 @@ def test_aud509_python_name_match_prefers_exact_and_rejects_ambiguity() -> None:
         ),
     ],
 )
-def test_aud508_non_python_skip_scanner_ignores_comments_and_strings(
+def test_non_python_skip_scanner_ignores_comments_and_strings(
     tmp_path: Path, filename: str, source: str
 ) -> None:
     test_file = tmp_path / filename
@@ -2584,7 +2584,7 @@ def test_aud508_non_python_skip_scanner_ignores_comments_and_strings(
         ("tracked_skip.mjs", 'describe.skip("reason") // QUALITY-123 @owner\n'),
     ],
 )
-def test_aud508_non_python_skip_accepts_tracking_comments(
+def test_non_python_skip_accepts_tracking_comments(
     tmp_path: Path, filename: str, source: str
 ) -> None:
     test_file = tmp_path / filename

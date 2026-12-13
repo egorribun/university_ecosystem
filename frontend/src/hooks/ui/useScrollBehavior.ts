@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { NAVBAR_SCROLL_ENTER_THRESHOLD, NAVBAR_SCROLL_EXIT_THRESHOLD } from "@/constants/scroll"
 
-// Wave 124 SW1 — Refactored from framer-motion useScroll/useMotionValueEvent
+// Refactored from framer-motion useScroll/useMotionValueEvent
 // to native scroll listener so this hook (used in navbar morph + scroll
 // restoration) can run under LazyMotion+domAnimation strict mode. Window
 // scroll is the source of truth (matches framer's default useScroll() with

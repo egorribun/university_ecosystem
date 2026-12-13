@@ -1,4 +1,4 @@
-"""BE-02: the push subscription topics default must match the PostgreSQL catalog."""
+"""The push subscription topics default must match the PostgreSQL catalog."""
 
 from __future__ import annotations
 

@@ -46,7 +46,7 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         index=True,
     )
 
-    # TD-20-05 (audit 2026-03-24): Explicit noload prevents N+1 on list endpoints.
+    # Explicit noload prevents N+1 on list endpoints.
     author = relationship("User", lazy="noload")
 
     __table_args__ = (
@@ -63,7 +63,7 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         max_length_check("news", "image_url", 2048),
     )
 
-    # PERF-W19-OOM: changed from lazy="selectin" to lazy="noload" — selectin on
+    # Changed from lazy="selectin" to lazy="noload" — selectin on
     # these collections caused O(N) eager loads on list endpoints, risking OOM.
     # Callers that need likes/comments must explicitly joinedload or selectinload.
     likes = relationship(
@@ -131,7 +131,7 @@ class NewsLike(Base, UUID7PrimaryKeyMixin, UserFK):
         index=True,
     )
 
-    # TD-20-05: noload on back-references — load explicitly when needed.
+    # Noload on back-references — load explicitly when needed.
     news = relationship("News", back_populates="likes", lazy="noload")
     user = relationship("User", lazy="noload")
 
@@ -158,7 +158,7 @@ class NewsComment(Base, EventEmitterMixin, UUID7PrimaryKeyMixin, UserFK):
         index=True,
     )
 
-    # TD-20-05: noload on back-references — load explicitly when needed.
+    # Noload on back-references — load explicitly when needed.
     news = relationship("News", back_populates="comments", lazy="noload")
     user = relationship("User", lazy="noload")
 

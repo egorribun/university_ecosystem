@@ -1,4 +1,4 @@
-"""DI container smoke-test — MOD-W10-06.
+"""DI container smoke-test —.
 
 Verifies that all critical APP-scoped services can be resolved from the Dishka
 container without errors.  A failed resolve indicates a mis-registered provider
@@ -56,7 +56,7 @@ async def test_di_app_singletons_are_same_instance() -> None:
 
 @pytest.mark.asyncio
 async def test_read_component_resolves_query_services_against_the_replica() -> None:
-    """BE-04: the read component expresses what the type system cannot.
+    """The read component expresses what the type system cannot.
 
     ``get_db`` and ``get_read_db`` both yield ``AsyncDatabaseSession``, so the
     container cannot distinguish a read service from a write one by type. The
@@ -156,7 +156,7 @@ async def test_read_component_covers_every_legacy_read_factory() -> None:
 async def test_read_component_query_bus_resolves_handlers_from_read_replica_and_omits_command_bus() -> (
     None
 ):
-    """BE-CORE-008: READ_COMPONENT QueryBus must use read-replica handlers and not expose CommandBus."""
+    """READ_COMPONENT QueryBus must use read-replica handlers and not expose CommandBus."""
     import uuid
     from unittest.mock import AsyncMock
 

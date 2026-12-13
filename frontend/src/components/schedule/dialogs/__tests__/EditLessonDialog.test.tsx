@@ -224,7 +224,7 @@ describe("EditLessonDialog", () => {
     expect(screen.getByRole("dialog", { name })).toBeInTheDocument()
   })
 
-  it("rejects inverted/equal time ranges and keeps EditLessonDialog open until PATCH settles (FE-UI-008)", async () => {
+  it("rejects inverted/equal time ranges and keeps EditLessonDialog open until PATCH settles", async () => {
     const user = userEvent.setup()
     let resolvePatch!: () => void
     vi.spyOn(api, "patch").mockImplementationOnce(
@@ -271,7 +271,7 @@ describe("EditLessonDialog", () => {
     )
   })
 
-  it("keeps EditLessonDialog open with inline error feedback when PATCH rejects (FE-UI-008)", async () => {
+  it("keeps EditLessonDialog open with inline error feedback when PATCH rejects", async () => {
     const user = userEvent.setup()
     vi.spyOn(api, "patch").mockRejectedValueOnce(new Error("422"))
     vi.spyOn(logger, "logError").mockImplementation(() => undefined)

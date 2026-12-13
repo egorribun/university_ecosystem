@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import type { Chat } from "@/api/chat"
 
 /**
- * Wave 211 G4 (SW10) — GroupInfoPanel unit tests.
+ * GroupInfoPanel unit tests.
  *
  * The security-relevant UI logic is the kick-button gating (owner-only) +
  * the always-present leave action; rename is any-member. Mirrors NewChatModal's
@@ -77,7 +77,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("GroupInfoPanel (W211 G4)", () => {
+describe("GroupInfoPanel", () => {
   it("renders no panel when closed or when no group chat is selected", () => {
     const { rerender } = render(
       <GroupInfoPanel {...baseProps} open={false} chat={groupChat(OWNER)} currentUserId={OWNER} />,

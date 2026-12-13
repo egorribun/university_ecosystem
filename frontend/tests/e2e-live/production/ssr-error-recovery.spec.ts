@@ -30,12 +30,12 @@ const labels = {
     retry: "Try again",
   },
 } as const
-const privateQuery = "R67_PRIVATE_QUERY_DO_NOT_REFLECT"
+const privateQuery = "SSR_RECOVERY_PRIVATE_QUERY_DO_NOT_REFLECT"
 const forbiddenDetails = [
-  "R67_SYNTHETIC_PRIVATE_RENDER_ERROR",
+  "SSR_RECOVERY_SYNTHETIC_PRIVATE_RENDER_ERROR",
   "fixtureRenderer",
-  "/private/r67-renderer.ts",
-  "__r67_error__",
+  "/private/ssr-recovery-renderer.ts",
+  "__ssr_recovery_error__",
   privateQuery,
 ]
 
@@ -101,14 +101,14 @@ async function stopChild(child: ChildProcess): Promise<void> {
 }
 
 async function startFailureServer(): Promise<FailureServer> {
-  const root = await mkdtemp(path.join(os.tmpdir(), "ue-r67-ssr-"))
+  const root = await mkdtemp(path.join(os.tmpdir(), "ue-ssr-recovery-"))
   let child: ChildProcess | undefined
   try {
     const serverDir = path.join(root, "dist", "server")
     await mkdir(serverDir, { recursive: true })
     await writeFile(path.join(root, "package.json"), '{"type":"module"}\n')
     await copyFile(
-      fileURLToPath(new URL("./fixtures/r67-renderer.mjs", import.meta.url)),
+      fileURLToPath(new URL("./fixtures/ssr-recovery-renderer.mjs", import.meta.url)),
       path.join(serverDir, "server.js")
     )
     const port = await reservePort()
@@ -134,7 +134,7 @@ async function startFailureServer(): Promise<FailureServer> {
     const origin = `http://127.0.0.1:${port}`
     const processToStop = child
     const release = async () => {
-      const response = await fetch(`${origin}/__r67_release__`, {
+      const response = await fetch(`${origin}/__ssr_recovery_release__`, {
         method: "POST",
         signal: AbortSignal.timeout(2_000),
       })
@@ -143,7 +143,7 @@ async function startFailureServer(): Promise<FailureServer> {
     return {
       origin,
       attempts: async () => {
-        const response = await fetch(`${origin}/__r67_attempts__`, {
+        const response = await fetch(`${origin}/__ssr_recovery_attempts__`, {
           signal: AbortSignal.timeout(2_000),
         })
         expect(response.status).toBe(200)
@@ -260,7 +260,7 @@ test.describe("Production wrapper SSR error recovery", () => {
           await context.addCookies([
             { name: "ue:language", value: language, url: failureServer.origin },
           ])
-          const target = `${failureServer.origin}/__r67_error__?private=${privateQuery}`
+          const target = `${failureServer.origin}/__ssr_recovery_error__?private=${privateQuery}`
           const navigations: string[] = []
           page.on("request", (request) => {
             if (request.isNavigationRequest() && request.url() === target)
@@ -282,9 +282,9 @@ test.describe("Production wrapper SSR error recovery", () => {
           await retry.evaluate((element) => {
             if (!(element instanceof HTMLButtonElement)) throw new Error("Retry is not a button")
             element.addEventListener("click", () => {
-              const previous = Number(sessionStorage.getItem("r67-click-count") ?? 0)
-              sessionStorage.setItem("r67-click-count", String(previous + 1))
-              sessionStorage.setItem("r67-click-disabled", String(element.disabled))
+              const previous = Number(sessionStorage.getItem("ssr-recovery-click-count") ?? 0)
+              sessionStorage.setItem("ssr-recovery-click-count", String(previous + 1))
+              sessionStorage.setItem("ssr-recovery-click-disabled", String(element.disabled))
             })
           })
           const box = await retry.boundingBox()
@@ -301,10 +301,12 @@ test.describe("Production wrapper SSR error recovery", () => {
           expect(page.url()).toBe(target)
           expect(navigations).toHaveLength(3)
           expect(await failureServer.attempts()).toBe(3)
-          expect(await page.evaluate(() => sessionStorage.getItem("r67-click-count"))).toBe("1")
-          expect(await page.evaluate(() => sessionStorage.getItem("r67-click-disabled"))).toBe(
-            "true"
-          )
+          expect(
+            await page.evaluate(() => sessionStorage.getItem("ssr-recovery-click-count"))
+          ).toBe("1")
+          expect(
+            await page.evaluate(() => sessionStorage.getItem("ssr-recovery-click-disabled"))
+          ).toBe("true")
         })
       }
     })
@@ -313,7 +315,7 @@ test.describe("Production wrapper SSR error recovery", () => {
   test("navigation away wins over a pending retry", async ({ page, context, failureServer }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await context.addCookies([{ name: "ue:language", value: "en", url: failureServer.origin }])
-    const target = `${failureServer.origin}/__r67_error__?private=${privateQuery}`
+    const target = `${failureServer.origin}/__ssr_recovery_error__?private=${privateQuery}`
     await assertFailure(page, await page.goto(target), "en")
     const [second] = await Promise.all([
       page.waitForResponse(
@@ -331,7 +333,7 @@ test.describe("Production wrapper SSR error recovery", () => {
     )
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     await expect.poll(failureServer.attempts).toBe(3)
-    const destination = `${failureServer.origin}/__r67_safe__`
+    const destination = `${failureServer.origin}/__ssr_recovery_safe__`
     expect((await page.goto(destination))?.status()).toBe(200)
     expect((await cancelledRetry).failure()?.errorText).toContain("ERR_ABORTED")
     await failureServer.release()

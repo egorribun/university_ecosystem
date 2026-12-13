@@ -18,7 +18,7 @@ const newChatUrl = new URL("../../src/components/messenger/NewChatModal.tsx", im
 const messengerLocaleUrl = new URL("../../src/i18n/locales/ru/messenger.json", import.meta.url)
 const userModelUrl = new URL("../../../app/models/users.py", import.meta.url)
 
-// R74: user-controlled chat text and display names must render as text. The payloads and
+// User-controlled chat text and display names must render as text. The payloads and
 // the verdict are the same functions the live spec applies to the real DOM.
 
 test("markers are short, unique-per-UUID and searchable", () => {

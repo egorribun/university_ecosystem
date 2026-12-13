@@ -11,7 +11,7 @@ class IntegrationSettings(BaseAppSettings):
     spotify_client_id: str = ""
     spotify_client_secret: str = ""
     spotify_token_secret: str = ""
-    # RZ-002 (audit 2026-03-04): dedicated secret for short-lived OAuth2 state
+    # Dedicated secret for short-lived OAuth2 state
     # JWTs.  Must NOT be the main JWT signing key — state tokens are externally
     # supplied by the Spotify callback and a confused-deputy attack could allow
     # crafting a valid access token if both use the same key.
@@ -31,19 +31,19 @@ class IntegrationSettings(BaseAppSettings):
     elasticsearch_user: str = "elastic"
     elasticsearch_password: str = ""
 
-    # ws-hub internal API (TD-NEW-07: cache invalidation on participant removal)
+    # ws-hub internal API (cache invalidation on participant removal)
     ws_hub_internal_secret: str = (
         ""  # Must match WS_HUB_INTERNAL_SECRET in ws-hub config
     )
 
-    # RZ-W10-11: HMAC secret for idempotency key generation.
+    # HMAC secret for idempotency key generation.
     # Signs (chat_id:user_id:client_key) so that idempotency keys cannot be
     # enumerated by an observer who can read the Idempotency-Key request header.
     # The empty default falls back to plain BLAKE2b for local runs only; staging
-    # and production reject it (AUD-490, _enforce_production_secrets).
+    # and production reject it (_enforce_production_secrets).
     idempotency_hmac_secret: str = ""
 
-    # RZ-20-02 (audit 2026-03-24): Support Docker Secrets / Kubernetes Secrets
+    # Support Docker Secrets / Kubernetes Secrets
     # via the *_FILE convention.  This keeps plaintext secrets out of environment
     # variables (visible in `docker inspect` and `/proc/*/environ`).
     @field_validator("spotify_client_secret", mode="before")
@@ -88,7 +88,7 @@ class IntegrationSettings(BaseAppSettings):
 
         errors: list[str] = []
 
-        # RZ-W9-05: Enforce Elasticsearch authentication in production.
+        # Enforce Elasticsearch authentication in production.
         # An empty password means unauthenticated ES access regardless of env.
         # Network-level isolation (docker-compose removing port 9200 from the
         # public network) is defence-in-depth, not a substitute for auth.
@@ -131,7 +131,7 @@ class IntegrationSettings(BaseAppSettings):
                 "confused-deputy attacks (state token → access token forgery)."
             )
 
-        # RZ-W8-04: ws-hub cache invalidation endpoint is protected by this secret.
+        # Ws-hub cache invalidation endpoint is protected by this secret.
         # An empty value makes the endpoint unauthenticated — any internal actor
         # can POST to /internal/cache/invalidate and force all users offline.
         if not self.ws_hub_internal_secret:
@@ -141,7 +141,7 @@ class IntegrationSettings(BaseAppSettings):
                 "unauthenticated, allowing any internal actor to force users offline."
             )
 
-        # AUD-490: an empty secret silently downgrades idempotency keys to unkeyed
+        # An empty secret silently downgrades idempotency keys to unkeyed
         # BLAKE2b, so an observer of the Idempotency-Key header can enumerate pairs.
         if not self.idempotency_hmac_secret:
             errors.append(

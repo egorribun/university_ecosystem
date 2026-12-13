@@ -1,4 +1,4 @@
-"""Private, fail-closed server evidence for the AUD-373 no-client-SVID probe.
+"""Private, fail-closed server evidence for the no-client-SVID probe.
 
 This collector never changes TLS enforcement. It uses the current authenticated
 kubectl context, freezes the serving workload before the probe, and accepts only

@@ -26,10 +26,10 @@ import { useTranslation } from "react-i18next"
 const CONNECTION_BANNER_DELAY_MS = 2_000
 
 /**
- * MessengerFeature — Wave 145 SW2 orchestrator.
+ * MessengerFeature — orchestrator.
  *
  * Mirror of `features/activity/ActivityFeature.tsx` + `features/events/EventsFeature.tsx`
- * convention (W112 SW2). Owns content + state; page wrapper (pages/Messenger.tsx)
+ * convention. Owns content + state; page wrapper (pages/Messenger.tsx)
  * owns FeatureErrorBoundary chrome.
  *
  * Routes `messenger.tsx` (list) + `messenger.$chatId.tsx` (detail) both lazy-import
@@ -132,9 +132,9 @@ function MessengerFeatureContent() {
     messages,
     firstUnreadMessageId,
     unreadDividerPending,
-    // Wave 184 SW2 (Path B) — lifted query loading flags from useMessengerController
+    // lifted query loading flags from useMessengerController
     // return value (chatsLoading + messagesLoading already exposed at lines 451-452
-    // pre-W184 but never consumed by orchestrator). Now threaded through
+    // previous but never consumed by orchestrator). Now threaded through
     // MessengerSidebar → ContactList and ChatArea → ChatWindow so skeleton rows
     // can render while async fetches are in-flight. Defensive UX for low-bandwidth
     // users + first-paint feedback.
@@ -145,9 +145,9 @@ function MessengerFeatureContent() {
     moreChatsError,
     handleLoadMoreChats,
     messagesLoading,
-    // Wave 184 SW3 (Path B) — lifted query error flags + refetch handles
+    // lifted query error flags + refetch handles
     // for ContactList + ChatWindow fetch-failure empty-state branches with
-    // retry CTA. Pre-W184 fetch failures flashed the "No conversations
+    // retry CTA. Previously fetch failures flashed the "No conversations
     // yet" / "Say hi" empty states wrongly — user had no way to distinguish
     // "empty" from "network error" + no path to retry without page reload.
     chatsError,
@@ -192,7 +192,7 @@ function MessengerFeatureContent() {
     handleClearChat,
     handleDeleteChat,
 
-    // Wave 205 SW6 — inline message edit + soft-delete. editingMessageId/
+    // Inline message edit + soft-delete. editingMessageId/
     // editingMessageContent drive the inline editor in ChatWindow; the four
     // handlers open/save/cancel the editor + open the delete confirm dialog.
     editingMessageId,
@@ -203,15 +203,15 @@ function MessengerFeatureContent() {
     handleCancelEdit,
     handleDeleteMessage,
 
-    // Wave 206 — emoji reaction toggle (optimistic + live).
+    // Emoji reaction toggle (optimistic + live).
     handleToggleReaction,
 
-    // Wave 207 — reply/quote compose state + handlers.
+    // Reply/quote compose state + handlers.
     replyingTo,
     handleStartReply,
     handleCancelReply,
 
-    // Wave 211 — forward compose state + handlers. forwardSourceMessageId !== null
+    // Forward compose state + handlers. forwardSourceMessageId !== null
     // opens the ForwardModal; handleStartForward wires each bubble's forward
     // button; handleForwardToChat dispatches the snapshot-copy forward to the
     // chosen destination; isForwarding disables the picker rows in-flight.
@@ -223,9 +223,9 @@ function MessengerFeatureContent() {
     forwardError,
   } = useMessengerController()
 
-  // Wave 183 SW6 — surface WS connection status. useMessenger().isConnected
+  // Surface WS connection status. useMessenger().isConnected
   // flips false when ws-hub disconnects (e.g., backend down, network blip,
-  // or W183 SW3 MAX_RECONNECT_ATTEMPTS cap reached). Banner gives user
+  // or MAX_RECONNECT_ATTEMPTS cap reached). Banner gives user
   // visual feedback that messages may be delayed; ARIA live region
   // announces status change to screen-reader users.
   const { isConnected } = useMessenger()
@@ -236,12 +236,12 @@ function MessengerFeatureContent() {
 
   const isBottomNavVisible = isMobile
 
-  // Wave 203 SW1 — extract the two panes (props written once) so the
+  // Extract the two panes (props written once) so the
   // mobile/desktop branch below doesn't duplicate the prop lists. Both panes
   // are keyed so AnimatePresence (mobile) tracks the single-pane swap cleanly
   // and the desktop fragment reconciles them by stable key. `key="chat-area"`
-  // is on the ChatArea instance (stable across chat switches); the W202
-  // polish-v1 `key={selectedChatId}` lives on <ChatWindow> INSIDE ChatArea —
+  // is on the ChatArea instance (stable across chat switches); the
+  // `key={selectedChatId}` lives on <ChatWindow> INSIDE ChatArea
   // different level, unaffected.
   const sidebarPane = (
     <MessengerSidebar
@@ -322,10 +322,10 @@ function MessengerFeatureContent() {
     >
       <ConnectionStatusBanner isConnected={isConnected} />
 
-      {/* Wave 203 SW1 — mobile: one keyed pane at a time inside
+      {/* Mobile: one keyed pane at a time inside
           AnimatePresence mode="wait" (sidebar XOR chat-area, swap on
           selectedChatId). Desktop: both panes render side-by-side in a plain
-          fragment (no AnimatePresence). Fixes the W202 §Honesty "multiple
+          fragment (no AnimatePresence). Fixes the §Honesty "multiple
           children with the same key" console warning that fired when both
           unkeyed panes rendered together inside mode="wait" on desktop. */}
       <div className="flex min-h-0 flex-1">
@@ -350,7 +350,7 @@ function MessengerFeatureContent() {
         groupError={groupError}
       />
 
-      {/* Wave 211 — forward destination picker. Open when a message is selected
+      {/* Forward destination picker. Open when a message is selected
           for forwarding; lists the user's chats; a row tap dispatches the
           single-message snapshot-copy forward (the controller navigates to the
           destination on success, which closes this modal). */}
@@ -375,7 +375,7 @@ function MessengerFeatureContent() {
         onClose={handleCloseProfile}
       />
 
-      {/* Wave 211 G4 (SW10) — group info / member-management panel. Opened from
+      {/* group info / member-management panel. Opened from
           the group header (onOpenGroupInfo); rename + add/remove members + leave. */}
       <GroupInfoPanel
         open={showGroupInfo && activeChatDisplay?.isGroup === true}

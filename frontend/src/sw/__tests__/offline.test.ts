@@ -324,7 +324,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
     })
   })
 
-  describe("Session binding (AUD-375)", () => {
+  describe("Session binding", () => {
     it("records the supplied session nonce on navigations, reports and mutations", async () => {
       await storePendingNavigation({
         url: "http://localhost/a",

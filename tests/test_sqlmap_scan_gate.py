@@ -1,4 +1,4 @@
-"""Fail-closed tests for the SQLMap completion and injection gate (AUD-381)."""
+"""Fail-closed tests for the SQLMap completion and injection gate."""
 
 from __future__ import annotations
 
@@ -232,7 +232,7 @@ def test_workflow_scans_full_openapi_and_keeps_news_scope_as_a_separate_proof() 
         for argument in news_arguments
     )
     assert (
-        "--headers=Accept-Encoding: identity\\nX-Request-ID: sqlmap-aud-381"
+        "--headers=Accept-Encoding: identity\\nX-Request-ID: sqlmap-probe"
         in news_arguments
     )
     scopes = [
@@ -267,7 +267,7 @@ def test_workflow_retains_both_raw_scans_and_the_sanitized_receipt() -> None:
     assert "> sqlmap-openapi-output/scan-console.log 2>&1" in full_scan["run"]
     assert "> sqlmap-output/scan-console.log 2>&1" in news_scan["run"]
     assert ": > sqlmap-output/db-query-evidence.log" in news_scan["run"]
-    assert 'request_id_ctx.get() == "sqlmap-aud-381"' in startup["run"]
+    assert 'request_id_ctx.get() == "sqlmap-probe"' in startup["run"]
     assert "SQLMap seed one" in startup["run"]
     assert "SQLMap seed two" in startup["run"]
     assert "scope-full-openapi" in startup["run"]

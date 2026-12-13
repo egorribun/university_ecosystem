@@ -5,10 +5,10 @@ The pre-squash chain (``alembic/`` and ``app/`` at commit 3ff5375fb, extracted w
 PostgreSQL databases. The pre-squash monthly partition window follows the wall clock,
 so that one revision's clock is pinned to the baseline revision instant, whose window
 the baseline froze. Only the statements and catalog rows listed below may differ,
-compared exactly: the AUD-269 restored indexes, the AUD-272 claim ledger, the partition
+compared exactly: the restored indexes, the claim ledger, the partition
 children of the restored index, the approved ix-to-ux email-index replacement
 (owner approval recorded 2026-11-05 UTC), and
-the AUD-272 removal of the redundant ``uq_notification_delivery_once`` constraint.
+the removal of the redundant ``uq_notification_delivery_once`` constraint.
 Statements are compared after collapsing unquoted layout, since ``pg_dump`` wraps
 long statements; quoted values and function bodies remain byte-sensitive. Other catalog facts that ``pg_dump`` omits must be identical, and
 ``alembic_version`` is the only other allowed difference. The baseline is checked
@@ -133,7 +133,7 @@ if len(pinned) != 1:
     sys.exit("pre-squash partition revision clock was not pinned exactly once")
 """
 
-# The 3 claim-ledger statements, the 8 restored AUD-269 parent indexes and the 26
+# The 3 claim-ledger statements, the 8 restored parent indexes and the 26
 # partition children (index and ATTACH) are the only statements the baseline adds.
 _DELIVERY_ONCE_STATEMENTS: Final = (
     (
@@ -267,7 +267,7 @@ APPROVED_ADDED_STATEMENTS: Final = (
     ),
     _MESSAGES_PARTICIPANT_STATEMENT_AFTER,
 )
-# Owner decision, 2026-11-04 (approved in chat), AUD-272: the redundant
+# The redundant
 # uq_notification_delivery_once UNIQUE (notification_id, channel, subscription_id,
 # attempted_at) constraint is removed from notification_deliveries. Delivery-once is
 # enforced by the claim ledger keyed on (notification_id, subscription_id, channel).
@@ -318,7 +318,7 @@ _DELIVERY_ONCE_REMOVED_STATEMENTS: Final = (
         )
     ),
 )
-# Provenance: the 2026-11-01 AUD269 review records ux_users_lower_email as
+# Provenance: the 2026-11-01 review records ux_users_lower_email as
 # source-equivalent to ix_users_email_lower (UNIQUE lower(email)).
 # ADR-051 records owner approval of this exact replacement (2026-11-05 UTC).
 # This is storage-schema provenance only. The pinned pre-squash service handles
@@ -349,7 +349,7 @@ _DELIVERY_ONCE_COLUMNS: Final = (
     ("channel", None, "NO", "character varying", 50),
     ("created_at", "now()", "NO", "timestamp with time zone", None),
 )
-# Stable pg_index projection for the exact AUD-269 index-name replacement.
+# Stable pg_index projection for the exact index-name replacement.
 _USER_EMAIL_INDEX_BEFORE: Final = repr(
     (
         "users",
@@ -411,7 +411,7 @@ APPROVED_CATALOG_ADDITIONS: Final[Mapping[str, tuple[str, ...]]] = {
     ),
 }
 
-# Catalog rows the replacement above removes, and the AUD-272 constraint removal.
+# Catalog rows the replacement above removes, and the constraint removal.
 # The constraint's index inheritance rows disappear from pg_inherits as well.
 APPROVED_CATALOG_REMOVALS: Final[Mapping[str, tuple[str, ...]]] = {
     "policies": (_MESSAGES_PARTICIPANT_ROW_BEFORE,),
@@ -1084,7 +1084,7 @@ def test_catalog_facts_outside_the_additions_are_identical(built: _Built) -> Non
 
 
 def _rls_table_names(relations: tuple[str, ...]) -> frozenset[str]:
-    """Return the public relations with row-level security enabled (AUD-277)."""
+    """Return the public relations with row-level security enabled."""
     rows = (ast.literal_eval(rendered) for rendered in relations)
     return frozenset(row[0] for row in rows if row[2] is True)
 
@@ -1117,7 +1117,7 @@ def _unconditional_permissive_policies(
 
 
 def test_no_permissive_using_true_policy_exists_on_any_rls_table(built: _Built) -> None:
-    """AUD-277: the baseline catalog has no RLS policy that admits every row."""
+    """The baseline catalog has no RLS policy that admits every row."""
     catalog = dict(built.baseline_capture.catalog)
     rls_tables = _rls_table_names(catalog["relations"])
     assert rls_tables, "the baseline catalog reports no RLS-enabled table"

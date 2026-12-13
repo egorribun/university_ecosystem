@@ -1,6 +1,6 @@
 """Chat message and maintenance commands.
 
-TD-W9-01 (audit 2026-03-16): Chat *creation* logic (Redis DM lock, presence
+Chat *creation* logic (Redis DM lock, presence
 hydration) lives in ChatCreationService.  This service owns message dispatch
 and maintenance operations (mark-read, clear-history, delete-chat).
 """
@@ -13,7 +13,7 @@ import json
 import ssl
 import uuid
 from datetime import UTC, datetime
-from typing import (  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import (
     TYPE_CHECKING,
     Any,
     Never,
@@ -143,7 +143,7 @@ def _make_idempotency_key(
 ) -> str:
     """Build a Redis idempotency key whose components cannot be reverse-enumerated.
 
-    RZ-W10-11: When IDEMPOTENCY_HMAC_SECRET is set, the raw string is signed
+    When IDEMPOTENCY_HMAC_SECRET is set, the raw string is signed
     with HMAC-BLAKE2b so that an observer of the Idempotency-Key header cannot
     enumerate (chat_id, user_id) pairs by brute-forcing client_key values.
     Falls back to plain BLAKE2b when the secret is empty (backward-compat).
@@ -262,7 +262,7 @@ class AttachmentProcessorProtocol(Protocol):
 class ChatMessageDispatcher:
     """Message dispatch commands.
 
-    TD-W9-01: Refactored from the legacy ChatCommandService to satisfy the Single
+    Refactored from the legacy ChatCommandService to satisfy the Single
     Responsibility Principle. Maintenance tasks extracted to ChatMaintenanceService.
     """
 
@@ -360,7 +360,7 @@ class ChatMessageDispatcher:
         ensure_exists(chat, "chat", locale)
         assert chat is not None  # noqa: S101
 
-        # Check participation (TD-4 security audit)
+        # Check participation (security audit)
         is_participant = await self.repository.check_participant(chat_id, user_id)
         if not is_participant:
             raise_forbidden(locale, "errors.chat.not_participant")
@@ -397,7 +397,7 @@ class ChatMessageDispatcher:
                 try:
                     _hit = json.loads(_cached)
                     _msg_id = uuid.UUID(_hit["message_id"])
-                except (ValueError, KeyError, TypeError):  # RZ-28-01
+                except (ValueError, KeyError, TypeError):
                     # Pending or malformed values are not ownership grants.
                     pass
                 else:
@@ -436,7 +436,7 @@ class ChatMessageDispatcher:
                                 ),
                             )
 
-        # Wave 207 — if this is a reply, the target must exist AND be in THIS chat.
+        # If this is a reply, the target must exist AND be in THIS chat.
         # message_exists_in_chat checks both (id == … AND chat_id == …) via EXISTS,
         # so a reply to a message in another chat — or a bogus id — 404s before any
         # DB write. The 404-before-insert also avoids a mid-transaction FK error on
@@ -457,7 +457,7 @@ class ChatMessageDispatcher:
         ):
             raise_http_error(422, "errors.files.filename_too_long", locale)
 
-        # TD-14-05 (audit 2026-03-23): Guard total payload size before any
+        # Guard total payload size before any
         # S3 / ClamAV I/O.  Prevents 5 × 15 MB = 75 MB concurrent uploads
         # that would saturate the scanner and object-storage pipeline.
         # UploadFile.size is set by FastAPI from the Content-Length of each
@@ -470,7 +470,7 @@ class ChatMessageDispatcher:
         if not content.strip() and not uploads:
             raise_validation_error("errors.chat.empty_message", locale)
 
-        # RZ-W10-10: Reject oversized messages before any DB or S3 I/O to
+        # Reject oversized messages before any DB or S3 I/O to
         # prevent storage DoS via multi-MB message bodies.
         if len(content) > settings.chat_max_message_length:
             raise_validation_error("errors.chat.message_too_long", locale)
@@ -563,7 +563,7 @@ class ChatMessageDispatcher:
         # ── Phase 1 + Phase 2 wrapped together ───────────────────────────────
         # Both phases share the same exception handler so that a Phase-2 failure
         # also triggers file cleanup and idempotency slot release — closing the
-        # RACE-BE-01 window.
+        # Window.
 
         processed_attachments: list[dict[str, Any]] = []
         saved_urls: list[str] = []
@@ -574,7 +574,7 @@ class ChatMessageDispatcher:
             if uploads:
                 sem = asyncio.Semaphore(3)
 
-                # MOD-23-04 (audit 2026-03-25 Wave 23): structured concurrency via TaskGroup
+                # Structured concurrency via TaskGroup
                 # — if any upload fails the remaining uploads are cancelled immediately,
                 # which is the correct all-or-nothing semantic for Phase 1 (no partial
                 # attachment sets).  Replaces gather(return_exceptions=True) + manual
@@ -657,7 +657,7 @@ class ChatMessageDispatcher:
                     if cleanup_task.done():
                         break
             raise
-        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — cleans up partial uploads then re-raises (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — cleans up partial uploads then re-raises
             # Phase 1 failure: clean up any partial uploads and release slot.
             if saved_urls:
                 await self.attachment_service.cleanup_files(saved_urls)
@@ -700,11 +700,11 @@ class ChatMessageDispatcher:
                 chat_id=chat_id,
                 sender_id=user_id,
                 content=content,
-                reply_to_message_id=reply_to_message_id,  # Wave 207
+                reply_to_message_id=reply_to_message_id,
             )
             await self.repository.create_message(message)
 
-            # ARCH-BE-01 (audit Wave 10): record_event() MUST be called BEFORE any
+            # record_event MUST be called BEFORE any
             # SQL query that could trigger an autoflush (e.g. update_timestamp_by_id
             # below issues an UPDATE which causes SQLAlchemy to autoflush the session
             # before executing it).  Once the autoflush fires, `message` leaves
@@ -713,7 +713,7 @@ class ChatMessageDispatcher:
             # event registered after that flush is silently dropped and never lands in
             # the `stored_events` (outbox) table.
             #
-            # W205 SW-A: that premise was in fact FALSE here — repository.create_message()
+            # That premise was in fact FALSE here — repository.create_message
             # (above) ALREADY flushes the message, so by this point it is persistent
             # (out of session.new), and record_event sets a non-mapped attr (no dirty
             # mark), so capture missed it and the outbox stayed empty. The real fix is
@@ -774,7 +774,7 @@ class ChatMessageDispatcher:
             Exception,
             asyncio.CancelledError,
         ) as error:  # RZ-22-01-JUSTIFIED: rollback and cleanup before propagating failure or cancellation
-            # RACE-BE-01: Phase 2 failed — rollback first, then preserve any file
+            # Phase 2 failed — rollback first, then preserve any file
             # that a possibly committed Attachment row still references.
             rollback_succeeded = True
             try:
@@ -893,22 +893,22 @@ class ChatMessageDispatcher:
                 content=message.content,
                 created_at=message.created_at,
                 read_status=message.read_status,
-                edited_at=message.edited_at,  # Wave 205 SW4 — W203 SW8 gotcha
-                deleted_at=message.deleted_at,  # Wave 205 SW4 — W203 SW8 gotcha
-                forwarded_from_name=message.forwarded_from_name,  # Wave 211 — W203 SW8
+                edited_at=message.edited_at,
+                deleted_at=message.deleted_at,
+                forwarded_from_name=message.forwarded_from_name,
                 sender=message.sender,
                 attachments=cast("list[AttachmentResponse]", message.attachments),
                 sender_presence=PresenceStatus(
                     active=ws_manager.is_online(message.sender_id)
                 ),
-                # Wave 207 — degraded rare path (get_last_messages returned nothing);
+                # Degraded rare path (get_last_messages returned nothing);
                 # replied_to isn't loaded here, so the quote preview is omitted. The
                 # main + cache-hit paths carry it.
                 reply_to=None,
             )
         else:
             msg_data = MessageResponse(
-                # Wave 207 — exclude the raw replied_to DTO from the spread
+                # Exclude the raw replied_to DTO from the spread
                 # (MessageResponse is extra="forbid"); inject the lean preview built
                 # from the selectinload'd replied_to.
                 **full_message.model_dump(exclude={"replied_to"}),
@@ -918,7 +918,7 @@ class ChatMessageDispatcher:
                 ),
             )
 
-        # RZ-F-11: Notification handling moved to OutboxWorker / EventHandlers
+        # Notification handling moved to OutboxWorker / EventHandlers
         # for reliability. Direct call removed.
         # await self.notification_service.notify_new_message(
         #     message, chat.participants, user
@@ -934,7 +934,7 @@ class ChatMessageDispatcher:
         message_ids: list[uuid.UUID],
         locale: str,
     ) -> list[MessageResponse]:
-        """Forward 1..N messages from a source chat into a destination chat (Wave 211).
+        """Forward 1..N messages from a source chat into a destination chat.
 
         Snapshot-copy model: each source message's content + attachments are COPIED
         into a fresh message in the destination chat, plus a denormalized
@@ -943,18 +943,18 @@ class ChatMessageDispatcher:
         so a destination viewer with no rights in the source chat cannot see source
         content. Reactions are NOT copied (they belong to the source's context).
 
-        Authorization is authz-first (W209 discipline):
+        Authorization is authz-first (discipline):
           1. dest exists + actor is a dest participant (can send here) — 404/403;
           2. actor is a SOURCE participant (can read there) — 403 BEFORE any source
              read, so a non-participant never learns whether a source id exists
              (the cross-chat-leak gate);
           3. each id belongs to the source chat — 404, validated for ALL ids before
-             any message is created (all-or-nothing, mirroring the W207 reply
+             any message is created (all-or-nothing, mirroring the reply
              404-before-insert, looped).
 
         All N forwards + their attachment copies are written in ONE transaction; each
-        emits ``MessageSent`` so the existing outbox → broadcast (W204) → notification
-        (W210 group context) rail fans them out unchanged.
+        emits ``MessageSent`` so the existing outbox → broadcast → notification
+        (group context) rail fans them out unchanged.
         """
         # Dedupe while preserving order (a client could repeat an id).
         ordered_ids = list(dict.fromkeys(message_ids))
@@ -996,7 +996,7 @@ class ChatMessageDispatcher:
 
         # Resolve the ORIGINAL senders' display names for the "Forwarded from X"
         # label. full_name lives on UserProfile, NOT the bare User selectinload'd
-        # into MessageDTO.sender (which yields full_name=None — the W207 SW5
+        # into MessageDTO.sender (which yields full_name=None — the
         # gotcha), so resolve it via a profile-loaded lookup. Batched: ONE SELECT
         # for all distinct source senders, never an N+1.
         sender_names = await self.repository.get_user_display_names(
@@ -1042,8 +1042,8 @@ class ChatMessageDispatcher:
                     forwarded_from_message_id=src.id,
                 )
                 await self.repository.create_message(message)
-                # Record the event right after the flush (see send_message ARCH-BE-01 /
-                # W205 SW-A): central capture tracks the emitter on session.info, so the
+                # Record the event right after the flush (see send_message /
+                # ): central capture tracks the emitter on session.info, so the
                 # outbox lands regardless of later autoflush ordering. sender = the
                 # FORWARDER, chat = the DEST — a forward is a normal new message.
                 message.record_event(
@@ -1215,7 +1215,7 @@ class ChatMaintenanceService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
-        # Wave 210 G2 — pass chat_type so groups mark-read via the per-recipient
+        # Pass chat_type so groups mark-read via the per-recipient
         # ChatReadReceipt high-water-mark (DMs keep Message.read_status).
         read_at, affected = await self.repository.mark_messages_read(
             chat_id, user.id, chat.chat_type
@@ -1224,7 +1224,7 @@ class ChatMaintenanceService:
         async with self.uow:
             await self.uow.commit()
 
-        # Wave 203 SW4 — broadcast a chat-level read receipt so the other
+        # Broadcast a chat-level read receipt so the other
         # participant's sent bubbles flip to "seen" live. Ephemeral tier
         # (inline ws_manager, like typing/presence) — NOT a domain event; a
         # missed frame self-heals on the next message refetch (read_at is a
@@ -1316,7 +1316,7 @@ class ChatMaintenanceService:
     ) -> None:
         """Add an emoji reaction (any participant, any message) and broadcast live.
 
-        Wave 206 — same synchronous-broadcast pattern as mark_read/edit. Reactions
+        Same synchronous-broadcast pattern as mark_read/edit. Reactions
         are NOT author-gated, so a missing message can't surface as affected == 0;
         an explicit message_exists_in_chat check raises 404 BEFORE the INSERT (also
         avoids a mid-transaction FK IntegrityError on a bogus message_id). The
@@ -1340,7 +1340,7 @@ class ChatMaintenanceService:
         async with self.uow:
             await self.uow.commit()
 
-        # Wave 206 — DELTA frame (the W203 read-frame archetype): carries the actor
+        # DELTA frame (the read-frame archetype): carries the actor
         # + the change, NOT the resolved aggregate (reacted_by_me is per-viewer).
         # Gated on is_new so a duplicate reaction doesn't double-count downstream.
         # exclude_user_id excludes the actor from the in-process fan-out; the NATS
@@ -1372,7 +1372,7 @@ class ChatMaintenanceService:
     ) -> None:
         """Remove an emoji reaction and broadcast the delta live.
 
-        Wave 206 — idempotent: removing a non-existent reaction is a benign no-op
+        Idempotent: removing a non-existent reaction is a benign no-op
         (affected == 0 ⇒ no broadcast, 200; no existence 404 needed). Broadcast +
         exclude_user_id semantics mirror add_reaction.
         """
@@ -1410,13 +1410,13 @@ class ChatMaintenanceService:
     async def broadcast_typing(
         self, chat_id: uuid.UUID, user: User, locale: str
     ) -> None:
-        """Broadcast a 'typing' indicator to the OTHER chat participants (Wave 207).
+        """Broadcast a 'typing' indicator to the OTHER chat participants.
 
         The frontend WS connects to ws-hub, whose allowedMessageTypes drops "typing"
         at its parse boundary (services/ws-hub client.go) — so a typing frame sent over
         the socket goes nowhere. This REST endpoint does the participant authz +
         broadcast the (now frontend-unreachable) in-process WS typing handler did
-        (app/api/ws/dispatcher.py): broadcast_to_chat → W204 bridge → ws-hub chat.*
+        (app/api/ws/dispatcher.py): broadcast_to_chat → bridge → ws-hub chat.*
         fan-out → the other participants' live TypingIndicator. No DB write — typing is
         ephemeral. check_participant (a single EXISTS) is the light authz for this
         ~2/sec hot path; a non-participant (or unknown chat) → 403, no existence leak.
@@ -1448,7 +1448,7 @@ class ChatMaintenanceService:
     def _require_group_participant(
         self, chat: Any, user: User, locale: str
     ) -> set[uuid.UUID]:
-        """Authz gate for group member-management (Wave 209 G1).
+        """Authz gate for group member-management.
 
         Authz-first: a non-participant gets 403 (no chat existence/type leak)
         BEFORE the chat-type check; a DM then gets 400 not_a_group. Returns the
@@ -1481,7 +1481,7 @@ class ChatMaintenanceService:
         new_user_id: uuid.UUID,
         locale: str,
     ) -> None:
-        """Add a member to a group (Wave 209 G1 — any participant may add).
+        """Add a member to a group (any participant may add).
 
         After commit, invalidate the chat-participant cache + the new + existing
         members' presence-audience caches — the SECURITY invariant: broadcast_to_chat
@@ -1529,7 +1529,7 @@ class ChatMaintenanceService:
         target_user_id: uuid.UUID,
         locale: str,
     ) -> None:
-        """Remove a member from a group (Wave 209 G1).
+        """Remove a member from a group.
 
         The owner (created_by) may remove anyone; any member may remove themselves
         (leave); anyone else → 403 remove_forbidden. After commit, invalidate the
@@ -1661,7 +1661,7 @@ class ChatMaintenanceService:
     async def rename_chat(
         self, chat_id: uuid.UUID, user: User, name: str, locale: str
     ) -> None:
-        """Rename a group's display title (Wave 209 G1 — any participant may rename).
+        """Rename a group's display title (any participant may rename).
 
         No cache invalidation — the rename changes only the display name, not the
         roster (the participant cache holds ids). FE refetches the chat list. The
@@ -1825,7 +1825,7 @@ class ChatMaintenanceService:
                 logger.warning("chat_delete_rollback_failed")
             raise
 
-        # LOW-W19: cache invalidation moved to after commit so that a failure
+        # Cache invalidation moved to after commit so that a failure
         # in the invalidation calls does not trigger an erroneous rollback of
         # an already-committed transaction.
         await invalidate_chat_participants_cache(chat_id)

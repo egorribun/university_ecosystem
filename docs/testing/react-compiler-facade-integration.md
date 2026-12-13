@@ -1,6 +1,6 @@
 # React Compiler facade integration evidence
 
-> **Status (2026-11-26): activated.** `frontend/package.json` declares
+> **Status: activated.** `frontend/package.json` declares
 > `@university-ecosystem/react-compiler-zod-compat` and overrides `zod` with it
 > ([ADR-048](../adr/ADR-048-react-compiler-schema-compatibility.md)). Sections below that call the facade
 > staged or not activated are dated evidence entries.

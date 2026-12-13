@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { NewsCardEditDialog, type NewsEditData } from "./NewsCardEditDialog"
 
-// Wave 199 SW1 — NewsCardEditDialog Storybook fixture (CONTEXT-tier, no infra).
+// NewsCardEditDialog Storybook fixture (CONTEXT-tier, no infra).
 //
 // Edit form in the @/components/ui Dialog, which renders via createPortal to
 // document.body — so the dialog escapes any `.dark` decorator → **default-theme

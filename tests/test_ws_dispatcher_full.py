@@ -343,7 +343,7 @@ class TestDispatchGetOnline:
         mock_websocket.send_json.assert_called_once()
         msg = mock_websocket.send_json.call_args[0][0]
         assert msg["type"] == "online_list"
-        # RZ-33-08: UUIDs are now serialized to strings before send_json
+        # UUIDs are now serialized to strings before send_json
         assert msg["users"] == [str(u) for u in online_ids]
         checker.check_admin.assert_awaited_once_with(
             str(admin_mock_user.id), user=admin_mock_user

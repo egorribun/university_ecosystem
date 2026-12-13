@@ -1,4 +1,4 @@
-"""BE-04: the HTTP layer resolves services and sessions through Dishka only.
+"""The HTTP layer resolves services and sessions through Dishka only.
 
 The legacy ``Depends(get_*_service)`` / ``Depends(get_db)`` factories opened
 their own session per dependency.  On a route that also injected a service the

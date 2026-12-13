@@ -68,7 +68,7 @@ func TestInitializeTracerShutdown_UsesBoundedUncanceledContextAndLogsError(t *te
 }
 
 func TestRun_CancelsContextBeforeClosingDependencies(t *testing.T) {
-	t.Setenv("WS_HUB_INTERNAL_SECRET", "wave1b-lifecycle-test-secret-32-chars")
+	t.Setenv("WS_HUB_INTERNAL_SECRET", "lifecycle-test-secret-32-chars")
 	t.Setenv("VITE_ENVIRONMENT", "development")
 
 	mr := miniredis.RunT(t)

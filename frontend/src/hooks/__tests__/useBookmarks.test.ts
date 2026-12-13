@@ -645,7 +645,7 @@ describe("useBookmarks", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
   })
 
-  it("scopes bookmarks per authenticated user and prevents cross-account leakage after logout (FE-CORE-008)", async () => {
+  it("scopes bookmarks per authenticated user and prevents cross-account leakage after logout", async () => {
     await withTrackedBroadcastChannels(async () => {
       vi.resetModules()
       const { useAuthStore: freshAuthStore } = await import("@/stores/useAuthStore")

@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
-# Issue patterns in comments (e.g. QUALITY-123, TD-456, FIX-789, RZ-10-02)
+# Issue patterns in comments (e.g. QUALITY-123, FIX-789)
 ISSUE_PATTERN = re.compile(
     r"\b(QUALITY|TD|FIX|RZ|MOD|DESIGN|CQ|INFRA|A11Y)-\d+(\w+)?\b", re.IGNORECASE
 )

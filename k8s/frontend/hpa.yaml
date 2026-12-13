@@ -1,4 +1,4 @@
-# TD-25-02 (audit 2026-03-25 Wave 25): HorizontalPodAutoscaler for frontend.
+# HorizontalPodAutoscaler for frontend.
 # Backend has HPA; frontend was missing one, risking capacity during enrollment spikes.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

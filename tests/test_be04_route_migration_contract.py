@@ -1,4 +1,4 @@
-"""Bounded BE-04 route migration contracts.
+"""Bounded route migration contracts.
 
 The Stories write slice is intentionally small: it exercises the existing
 request-scoped ``StoryService`` provider without changing read-replica

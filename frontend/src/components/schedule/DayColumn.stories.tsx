@@ -2,13 +2,13 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { DayColumn } from "./DayColumn"
 import type { Lesson } from "./scheduleUtils"
 
-// Wave 196 SW1 — DayColumn Storybook fixture (LEAF tier batch 2).
+// DayColumn Storybook fixture (LEAF tier batch 2).
 //
 // Single-day vertical card stack for the mobile schedule view. Heaviest LEAF
 // in the batch (18 props) but renders entirely from props + the `.schedule-theme`
 // token scope (matches Schedule.tsx:212). Stories use `userRole="student"` so
 // `canEdit` is false → the inner LessonList returns a plain <div> WITHOUT
-// @dnd-kit's DndContext (PERF-70-06), keeping the story provider-free.
+// @dnd-kit's DndContext, keeping the story provider-free.
 // No framer-motion — the day-complete confetti is pure CSS, so no LazyMotion.
 //
 // Variants: Default (3 lessons) / Today (current-lesson glow) / EmptyDay

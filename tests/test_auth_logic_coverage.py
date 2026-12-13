@@ -523,7 +523,7 @@ async def test_verify_totp_for_user_edge_cases(db_session, user_factory):
     )
     await db_session.commit()
 
-    # Success — RZ-W8-05: always provide a challenge to exercise replay protection
+    # Success — always provide a challenge to exercise replay protection
     challenge_for_success = await mfa.issue_challenge(
         db_session, user_id=user.id, challenge_type=CHALLENGE_TYPE_TOTP_VERIFY
     )
@@ -536,7 +536,7 @@ async def test_verify_totp_for_user_edge_cases(db_session, user_factory):
     )
     assert res_enr.id == enrollment.id
 
-    # No challenge provided — should raise ValueError (RZ-W8-05 enforcement)
+    # No challenge provided — should raise ValueError (enforcement)
     with pytest.raises(ValueError, match="challenge_token is required"):
         await mfa.verify_totp_for_user(db_session, user=user, code=totp.now())
 
@@ -661,7 +661,7 @@ async def test_enrollment_secret_none(db_session, user_factory):
                     db_session, enrollment=enrollment, code="123456"
                 )
 
-            # verify_totp_for_user skipping — also enforce challenge requirement (RZ-W8-05)
+            # verify_totp_for_user skipping — also enforce challenge requirement
             with pytest.raises(ValueError, match="challenge_token is required"):
                 await mfa.verify_totp_for_user(db_session, user=user, code="123456")
 
@@ -669,7 +669,7 @@ async def test_enrollment_secret_none(db_session, user_factory):
 async def test_legacy_enrollment_check(db_session, user_factory):
     user = await user_factory()
     user.mfa_default_method = "totp"
-    # Active and confirmed enrollment (MED-W19 removed legacy unconfirmed fallback)
+    # Active and confirmed enrollment (removed legacy unconfirmed fallback)
     enrollment = models.MfaTotpEnrollment(
         user_id=user.id,
         secret="JBSWY3DPEHPK3PXP",  # pragma: allowlist secret
@@ -683,7 +683,7 @@ async def test_legacy_enrollment_check(db_session, user_factory):
     import pyotp
 
     totp = pyotp.TOTP("JBSWY3DPEHPK3PXP")
-    # RZ-W8-05: always provide a challenge token
+    # Always provide a challenge token
     legacy_challenge = await mfa.issue_challenge(
         db_session, user_id=user.id, challenge_type=CHALLENGE_TYPE_TOTP_VERIFY
     )
@@ -969,7 +969,7 @@ async def test_user_has_confirmed_interactive_factor_relationship_not_loaded(
 async def test_user_has_confirmed_interactive_factor_rejects_plain_noload_select(
     db_session, user_factory
 ):
-    """BE-CORE-003: plain SELECT under lazy='noload' must fail closed, not return False."""
+    """Plain SELECT under lazy='noload' must fail closed, not return False."""
     from sqlalchemy.orm import noload, selectinload
 
     from app.models.user_loaders import (

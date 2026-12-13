@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 _logger = get_logger(__name__)
 
 
-# MED-W19: converted from BaseHTTPMiddleware to a raw ASGI middleware class to
+# Converted from BaseHTTPMiddleware to a raw ASGI middleware class to
 # avoid BaseHTTPMiddleware's full-body buffering, which prevents streaming
 # responses from reaching the client incrementally.
 class InternalAccessMiddleware:

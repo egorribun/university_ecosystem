@@ -101,19 +101,19 @@ export const useNavbarLogic = () => {
   const [mobileMenuStart, setMobileMenuStart] = useState(false)
   const { isScrolled } = useScrollBehavior()
 
-  // Wave 167 SW2 (Tier 1 Path B) — mounted-state pattern (W156 SW3
+  // Mounted-state pattern (
   // LiveRegionProvider canonical at frontend/src/components/ui/
-  // LiveRegionProvider.tsx:50-115, W166 SW2 applied to AdminLayout at
+  // LiveRegionProvider.tsx:50-115, applied to AdminLayout at
   // _admin.tsx:30-51) closes the React #418 hydration mismatch caused by
   // these two `useMediaQuery()` calls returning SSR defaults (`false` +
   // `false`) vs CSR browser values (`true` on narrow viewports / under
-  // prefers-reduced-motion). Pre-W167 SW2, `isMobile` divergence
+  // prefers-reduced-motion). Previously, `isMobile` divergence
   // cascaded through Navbar.tsx:91 `{isMobile && <MobileMenu>}` (fragment
   // child count differs server vs client), NavbarActions.tsx:43
   // `if (isMobile) ... <div> ... else ... <ul>` (element-type swap),
   // and multiple subcomponents receiving `isMobile` + `prefersReducedMotion`
   // props (NavbarLogo, NavbarPill, NavbarActions, DesktopNav, UserMenu,
-  // NavbarOverflowMenu). Verified empirically W167 SW2 via Path B
+  // NavbarOverflowMenu). Verified empirically via Path B
   // NODE_ENV=development build admin-visual-smoke.mjs re-run:
   // dev React bundle emitted full unminified error message with diff
   // showing `<ul>` (server) vs `<div>` (client) for NavbarActions
@@ -123,13 +123,13 @@ export const useNavbarLogic = () => {
   // → both pass safe defaults (matching DOM output). useEffect fires
   // post-hydration → setMounted(true) triggers re-render with real hook
   // values. Single-frame visual flicker on mobile (~16ms at 60fps) is
-  // imperceptible and acceptable per W156 SW3 trade-off.
+  // imperceptible and acceptable trade-off.
   //
   // Because Navbar mounts on EVERY non-compact route (not just /admin/*),
-  // this fix benefits all SSR-rendered authenticated routes (W128+ SSR
+  // this fix benefits all SSR-rendered authenticated routes (SSR
   // arc covered /dashboard + /events + /news + /schedule + /profile +
   // /settings — same React #418 was firing × 2 there too but smoke was
-  // admin-scoped per W165 SW3).
+  // admin-scoped).
   const [mounted, setMounted] = useState(false)
   // Disable "scrolled" state on mobile to avoid layout shifts or too much blur
   const rawIsPhone = useMediaQuery(`(max-width: ${breakpoints.tablet})`)

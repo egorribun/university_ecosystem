@@ -1,4 +1,4 @@
-"""Helm render contract for TCP 443 egress scope of the workload NetworkPolicies (AUD-189)."""
+"""Helm render contract for TCP 443 egress scope of the workload NetworkPolicies."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts" / "university-ecosystem"
 STAGING_VALUES = CHART / "values-staging.yaml"
 
-# Public TCP/443 is granted only where a public dependency is declared (AUD-189):
+# Public TCP/443 is granted only where a public dependency is declared:
 # backup and backend, and outbox-worker for Web Push (ADR-054 addendum 2026-11-16).
 HTTPS_EGRESS_POLICIES = (
     "-backup-policy",

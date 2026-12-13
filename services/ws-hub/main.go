@@ -59,7 +59,7 @@ var (
 		return client.Ping(ctx).Err()
 	}
 	healthJWKSReadyFunc = func(h *hub.Hub) bool { return h.HasJWKSCache() }
-	// AUD-478: a replica whose cache.revoke replay is still draining is not ready.
+	// a replica whose cache.revoke replay is still draining is not ready.
 	healthRevocationCatchingUpFunc = func(h *hub.Hub) bool { return h.AdmissionClosed() }
 	loadTLSCertFunc                = tls.LoadX509KeyPair
 	listenUDPFunc                  = net.ListenUDP
@@ -135,7 +135,7 @@ func run() error {
 		return err
 	}
 	// Cancel ctx BEFORE closing SPIFFE, Redis, and NATS (LIFO defer order) so
-	// background goroutines stop before transport clients close (GO-005).
+	// background goroutines stop before transport clients close.
 	defer cancel()
 	mux := http.NewServeMux()
 	setupHandlers(mux, h, cfg, logger, nc, rdb, revocationRDB)
@@ -379,7 +379,7 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 		}
 	}
 	authClient.StartEviction(ctx)
-	// RZ-W14-01: pass rdb so the Hub can validate one-time WS upgrade tickets
+	// pass rdb so the Hub can validate one-time WS upgrade tickets
 	//nolint:contextcheck
 	h, err := newRuntimeHubFunc(nc, logger, authClient, cfg, rdb, revocationRDB)
 	if err != nil {
@@ -480,7 +480,7 @@ func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *re
 		if !healthJWKSReadyFunc(h) {
 			checks["jwks"] = "not initialized"
 		}
-		// AUD-478: a replica whose revocation replay is still draining is not ready.
+		// a replica whose revocation replay is still draining is not ready.
 		if healthRevocationCatchingUpFunc(h) {
 			checks["revocation_replay"] = "catching up"
 		}
@@ -514,7 +514,7 @@ func setupHandlers(mux *http.ServeMux, h *hub.Hub, cfg *config.Config, logger *s
 		h.HandleWebTransport(w, r, cfg)
 	}), "webtransport_upgrade"))
 
-	// MOD-W17-05 (Wave 17): Separated liveness from readiness.
+	// Separated liveness from readiness.
 	// /health/live — always returns 200 if the process is running (K8s liveness).
 	// /health/ready — checks NATS, Redis, and JWKS (K8s readiness).
 	// /health — backward-compatible alias for /health/live.
@@ -536,7 +536,7 @@ func setupHandlers(mux *http.ServeMux, h *hub.Hub, cfg *config.Config, logger *s
 
 // newMetricsServer builds the scrape-only Prometheus listener. It is kept out
 // of the public WebSocket mux, so unauthenticated metrics are reachable only
-// through the metrics bind address and its network policy (AUD-438).
+// through the metrics bind address and its network policy.
 func newMetricsServer(addr string) *http.Server {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
@@ -684,9 +684,9 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 	quit, stopSignals := setupSignalChannel(signalChannels...)
 	defer stopSignals()
 
-	// RZ-33-07: Use channel-based error propagation instead of os.Exit in
+	// Use channel-based error propagation instead of os.Exit in
 	// goroutine — ensures deferred cleanup (NATS close, Redis close, tracer
-	// shutdown) always executes. Matches gateway pattern (RZ-31-01).
+	// shutdown) always executes. Matches gateway pattern.
 	errChan := make(chan error, 3)
 	hub.StartTrackedGoroutine(func() {
 		logger.InfoContext(context.Background(), "Starting WebSocket Hub (TCP)", "port", cfg.Port)

@@ -7,15 +7,15 @@
  *   CI Linux full vite-plugin-pwa pipeline)
  * - frontend/scripts/build-orchestrated.mjs (Windows local standalone
  *   workbox-build.injectManifest invocation; vite-plugin-pwa is disabled
- *   via BUILD_SKIP_PWA=true env flag per W135 SW3 strategy)
+ *   via BUILD_SKIP_PWA=true env flag strategy)
  *
  * ## Why this exists
  *
- * Wave 135 SW3 introduced build-orchestrated.mjs which mirrored the
- * Workbox config inline (W135 §Honesty #5: "Workbox config drift risk").
+ * Introduced build-orchestrated.mjs which mirrored the
+ * Workbox config inline (: "Workbox config drift risk").
  * If the Vite-side config drifted, dev mode + CI Linux builds used the
  * real plugin invocation with vite-config values, while
- * `npm run build` (Windows local) used the hard-coded mirror. Wave 136 SW6
+ * `npm run build` (Windows local) used the hard-coded mirror.
  * eliminates the drift by extracting to this shared module.
  *
  * The precache set is intentionally kept below a conservative browser
@@ -25,7 +25,7 @@
  *
  * ## Note on dynamic-import excluded chunks
  *
- * Wave 122 SW2 documented the rationale for excluding pdf-lib chunks from
+ * Documented the rationale for excluding pdf-lib chunks from
  * precache. The chunks (jspdf, html2canvas, purify) are used ONLY by
  * Activity export + Schedule export via dynamic `await import()`.
  * Including them in __WB_MANIFEST forced the SW to fetch them on install
@@ -38,7 +38,7 @@
  * the browser's offline storage budget. They remain available through the
  * normal network fetch path whenever the map is opened online.
  *
- * Wave 116 SW-Stretch raised maximumFileSizeToCacheInBytes from 2 MB → 5 MB
+ * raised maximumFileSizeToCacheInBytes from 2 MB → 5 MB
  * to unblock `build-storybook` (Storybook's sb-manager/globals-runtime.js
  * is 3.25 MB). That per-file limit remains independent from the smaller
  * aggregate browser CacheStorage budget handled by the map exclusions above.

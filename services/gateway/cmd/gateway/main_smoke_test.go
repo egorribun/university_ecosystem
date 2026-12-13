@@ -215,7 +215,7 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 		}
 	})
 
-	t.Run("AUD374 authenticated requests use verified per-user buckets behind the IP gate", func(t *testing.T) {
+	t.Run("authenticated requests use verified per-user buckets behind the IP gate", func(t *testing.T) {
 		// The front-door bucket remains per-IP and runs before authentication;
 		// verified users also consume per-user buckets after auth.
 		mr.FlushAll()
@@ -271,17 +271,17 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 		}
 		request := func(token string) int { return requestPath("/api/v1/users/me", token) }
 
-		seedUserBucket("aud374-user-a")
-		validUserA := makeToken("aud374-user-a", "aud374-jti-a", cfg.JWTSecret)
-		validUserB := makeToken("aud374-user-b", "aud374-jti-b", cfg.JWTSecret)
-		invalidUserA := makeToken("aud374-user-a", "aud374-jti-forged", "wrong-signing-secret")
+		seedUserBucket("user-a")
+		validUserA := makeToken("user-a", "jti-a", cfg.JWTSecret)
+		validUserB := makeToken("user-b", "jti-b", cfg.JWTSecret)
+		invalidUserA := makeToken("user-a", "jti-forged", "wrong-signing-secret")
 
 		assert.Equal(t, http.StatusTooManyRequests, request(validUserA), "a user's saturated identity bucket must reject that user")
 		assert.Equal(t, http.StatusBadGateway, request(validUserB), "another user from the same client IP should pass the identity bucket")
 		assert.Equal(t, http.StatusUnauthorized, request(invalidUserA), "an unverified subject must not select a user's bucket")
 
 		mr.FlushAll()
-		seedUserBucket("aud374-user-b")
+		seedUserBucket("user-b")
 		assert.Equal(t, http.StatusTooManyRequests, request(validUserB), "the second user's own saturated identity bucket must reject that user")
 
 		mr.FlushAll()
@@ -289,26 +289,26 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 		assert.Equal(t, http.StatusTooManyRequests, request(invalidUserA), "the unchanged pre-auth IP gate must reject before JWT validation")
 
 		mr.FlushAll()
-		validAdmin := makeToken("aud374-admin", "aud374-jti-admin", cfg.JWTSecret)
+		validAdmin := makeToken("admin", "jti-admin", cfg.JWTSecret)
 		assert.Equal(t, http.StatusBadGateway, requestPath("/api/admin/users", validAdmin), "a verified admin route request should reach the backend")
 		mr.FlushAll()
-		seedUserBucket("aud374-admin")
+		seedUserBucket("admin")
 		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/admin/users", validAdmin), "a saturated verified admin identity should abort at the user limiter")
 
 		mr.FlushAll()
-		validPublic := makeToken("aud374-public", "aud374-jti-public", cfg.JWTSecret)
+		validPublic := makeToken("public", "jti-public", cfg.JWTSecret)
 		assert.Equal(t, http.StatusBadGateway, requestPath("/api/public/config", validPublic), "optional public auth should preserve verified identity when a token is present")
 		mr.FlushAll()
-		seedUserBucket("aud374-public")
+		seedUserBucket("public")
 		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/public/config", validPublic), "optional public auth should enforce a saturated verified user bucket")
 
 		mr.FlushAll()
 		assert.Equal(t, http.StatusBadGateway, requestPath("/ws/socket", ""), "non-ticket websocket routes remain owned by ws-hub")
 		assert.Equal(t, http.StatusUnauthorized, requestPath("/ws/ticket", ""), "the ticket route requires a valid JWT")
-		validTicket := makeToken("aud374-ticket", "aud374-jti-ticket", cfg.JWTSecret)
+		validTicket := makeToken("ticket", "jti-ticket", cfg.JWTSecret)
 		assert.Equal(t, http.StatusBadGateway, requestPath("/ws/ticket", validTicket), "a verified ticket request should reach the backend")
 		mr.FlushAll()
-		seedUserBucket("aud374-ticket")
+		seedUserBucket("ticket")
 		assert.Equal(t, http.StatusTooManyRequests, requestPath("/ws/ticket", validTicket), "a saturated ticket identity should abort at the user limiter")
 	})
 }

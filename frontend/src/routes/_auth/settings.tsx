@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_auth/settings")({
   // route loader SSR-active ("data-only") while rendering the lazy page only on
   // the client so hydration never suspends on React.lazy (#418).
   ssr: "data-only",
-  // Wave 133 SW5 — SSR loader prefetches user + sessions.
+  // SSR loader prefetches user + sessions.
   // Top-level component is a tab-routing shell; only
   // useSearch + useState + useRef at render. Spotify-callback handler
   // (Settings.tsx) lives inside useEffect → SSR-safe.
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/_auth/settings")({
   // focused tablist. On a direct Sessions deep link, the loader still
   // prefetches its query. The default Account tab is omitted from the URL.
   //
-  // Browser path uses withCredentials. Node SSR uses W133 SW1
+  // Browser path uses withCredentials. Node SSR uses
   // requestCookieStorage via the axios interceptor.
   search: {
     middlewares: [stripSearchParams({ tab: DEFAULT_SETTINGS_TAB })],
@@ -48,7 +48,7 @@ export const Route = createFileRoute("/_auth/settings")({
       // failure (backend down, expired session) does not block the
       // loader, the sessions tab will fall back to its client-side
       // useQuery which fires when tabActive becomes true. Mirrors
-      // W128 SW3-followup Promise.allSettled pattern.
+      // Followup Promise.allSettled pattern.
       await context.queryClient
         .ensureQueryData(sessionsQueryOptions(userResult.id))
         .catch(() => undefined)

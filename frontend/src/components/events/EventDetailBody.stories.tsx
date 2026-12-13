@@ -3,10 +3,10 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { Event } from "@/types/Event"
 import { EventDetailBody } from "./EventDetailBody"
 
-// Wave 199 SW1 — EventDetailBody Storybook fixture (CONTEXT-tier, no infra).
+// EventDetailBody Storybook fixture (CONTEXT-tier, no infra).
 //
 // Integration story: composes EventAboutEditor + EventFileManager into the
-// detail-page body (About / divider / Files). No portal, no network on mount —
+// detail-page body (About / divider / Files). No portal, no network on mount
 // the children's save/upload/delete are fire-and-forget try/catch wired to
 // no-op callbacks. `isAdmin` toggles edit affordances in both sections.
 //

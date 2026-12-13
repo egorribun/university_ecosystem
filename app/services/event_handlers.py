@@ -351,7 +351,6 @@ async def _set_message_rls_identity(db: AsyncSession, chat_id: UUID) -> UUID | N
 async def handle_message_sent(event: MessageSent) -> None:
     """
     Handle message sent events by triggering notifications.
-    (RZ-F-11 Outbox Pattern implementation)
     """
     if event.message_id is None or event.chat_id is None:
         logger.error("Message sent event is missing its identifiers")
@@ -424,7 +423,7 @@ async def handle_message_sent(event: MessageSent) -> None:
             )
             return
 
-        # 2b. Wave 207 — if this message is a reply, load the replied-to message
+        # 2b. if this message is a reply, load the replied-to message
         # (get_message_by_id selectinloads its sender) so serialize_message can
         # embed the quote preview in the live new_message frame — the recipient
         # sees the quote immediately, not just on the next refetch. None when not
@@ -441,7 +440,7 @@ async def handle_message_sent(event: MessageSent) -> None:
         )
 
         # 3. Trigger notifications
-        # Wave 210 G3 — pass the chat's identity so a GROUP push is titled by the
+        # Pass the chat's identity so a GROUP push is titled by the
         # group name + sender-prefixed body (DMs keep the sender-name title). chat
         # is a ChatDTO from get_by_id, so chat_type/name are already loaded.
         service = ChatNotificationService(db)
@@ -617,7 +616,7 @@ async def handle_attachment_cleanup_requested(
 ) -> None:
     """Delete files from static/S3 storage after chat history clear or chat delete.
 
-    PERF-W10-05: Called by OutboxWorker with at-least-once delivery semantics.
+    Called by OutboxWorker with at-least-once delivery semantics.
     If the delete fails, the OutboxWorker retries until max_retries is reached,
     at which point the event moves to the Dead Letter Queue for explicit
     operator remediation. There is no automatic orphan-file GC for these
@@ -750,7 +749,7 @@ def configure_event_handlers() -> None:
         "chat.participant_cache_invalidation",
         handle_chat_participant_cache_invalidation,  # type: ignore[arg-type]
     )
-    # PERF-W10-05: OutboxWorker delivers file cleanup with at-least-once guarantees.
+    # OutboxWorker delivers file cleanup with at-least-once guarantees.
     event_bus.subscribe(
         "chat.attachment_cleanup_requested",
         handle_attachment_cleanup_requested,  # type: ignore[arg-type]

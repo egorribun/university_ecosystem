@@ -17,7 +17,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(configDirectory, "src"),
-      // Wave 116 polish — removed dead aliases for @mui/material/styles/
+      // removed dead aliases for @mui/material/styles/
       // CssVarsProvider + useColorScheme. MUI was uninstalled long ago;
       // these pointed to src/shims/ which doesn't exist. No source file
       // imports @mui/* (verified via grep). Legacy test-harness residue.

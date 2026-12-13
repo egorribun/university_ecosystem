@@ -14,7 +14,7 @@ function getTimePeriod(): TimePeriod {
 /**
  * Reactive time-of-day period — updates every minute.
  * Returns dawn/morning/afternoon/dusk/night for CSS atmosphere tokens.
- * Wave 108
+ *
  */
 export function useTimeOfDay(): TimePeriod {
   const [period, setPeriod] = useState(getTimePeriod)

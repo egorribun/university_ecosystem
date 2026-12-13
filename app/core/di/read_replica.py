@@ -1,6 +1,6 @@
 """Read-replica component for the Dishka container.
 
-This is what let BE-04 delete the legacy factories. They exposed each query
+This is what let delete the legacy factories. They exposed each query
 service twice -- ``get_news_service`` and ``get_read_news_service`` built the
 *same* class and differed only in which session they received. The container
 cannot express that distinction by type, because ``app/core/database.py``

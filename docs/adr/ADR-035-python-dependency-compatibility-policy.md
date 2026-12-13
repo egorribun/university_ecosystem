@@ -45,7 +45,7 @@ not express which future versions are expected to remain compatible.
 
 Lower bounds preserve update velocity but permit silent major-version and ABI
 breakage during a routine lock refresh. This is the condition identified by
-SEC-09 and is rejected.
+the dependency audit and is rejected.
 
 ### Option 3: Reviewed lower-and-upper ranges (selected)
 
@@ -133,4 +133,4 @@ installation, vulnerability, SBOM and provenance gates.
 - [`uv.lock`](../../uv.lock)
 - [`tests/test_dependency_resolution_policy.py`](../../tests/test_dependency_resolution_policy.py)
 - [`docs/DEPENDENCY_COOLDOWN_EMERGENCY.md`](../DEPENDENCY_COOLDOWN_EMERGENCY.md)
-- [SEC-09 in the findings ledger](../audits/INDEX.md#findings-ledger) (historical classification; not release evidence).
+- [Findings ledger](../audits/INDEX.md#findings-ledger) (historical classification; not release evidence).

@@ -8,7 +8,7 @@ import pytest
 from dishka import make_async_container
 
 from tests.fixtures import owned_baseline_postgres as owned
-from tests.test_aud360_postgres_cohort_receipt import execute, receipt, validator
+from tests.test_postgres_cohort_receipt import execute, receipt, validator
 
 initialize_database_for_tests = owned.initialize_database_for_tests
 prepare_database = owned.prepare_database

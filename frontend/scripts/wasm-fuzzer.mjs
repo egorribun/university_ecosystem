@@ -459,7 +459,7 @@ export async function runFuzzCampaign({
   seed = DEFAULT_SEED,
   iterations = DEFAULT_ITERATIONS,
 } = {}) {
-  // AUD-416: a zero-iteration campaign still runs the fixed rejection probes,
+  // A zero-iteration campaign still runs the fixed rejection probes,
   // so it must be refused here rather than reported as a pass.
   const parameterProblem = campaignParameterProblem({ seed, iterations })
   if (parameterProblem) return { ok: false, executed: 0, failures: [parameterProblem] }

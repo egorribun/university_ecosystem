@@ -299,7 +299,7 @@ async def test_mark_read_logic(async_client, user_factory, db_session):
 
 @pytest.mark.asyncio
 async def test_forward_cross_chat_leak_403(async_client, user_factory, db_session):
-    # Wave 211 track F — the headline cross-chat-leak guard end-to-end. The actor
+    # Track F — the headline cross-chat-leak guard end-to-end. The actor
     # is a participant of the DEST chat (can send) but NOT of the SOURCE chat, so
     # forwarding a source message must 403 (the source participant check fires
     # before any source message is read).
@@ -338,7 +338,7 @@ async def test_forward_cross_chat_leak_403(async_client, user_factory, db_sessio
 
 @pytest.mark.asyncio
 async def test_forward_snapshot_lands_in_dest(async_client, user_factory, db_session):
-    # Wave 211 track F — a forwarded message is a snapshot copy in the dest chat:
+    # Track F — a forwarded message is a snapshot copy in the dest chat:
     # the content is copied and the message lands in the destination's message list.
     password = "TestPassword123!"
     actor = await user_factory(hashed_password=await get_password_hash(password))
@@ -379,7 +379,7 @@ async def test_forward_snapshot_lands_in_dest(async_client, user_factory, db_ses
     assert body[0]["sender_id"] == str(actor.id)
     # The "Forwarded from X" label snapshots the ORIGINAL sender's display name,
     # resolved from UserProfile.full_name (not the forwarder's). A bare
-    # selectinload(Message.sender) would leave this None (W207 SW5 gotcha) — this
+    # selectinload(Message.sender) would leave this None (gotcha) — this
     # guards the get_user_display_names profile-loaded fix at the real-repo level.
     assert body[0]["forwarded_from_name"] == "Source Author"
 
@@ -394,7 +394,7 @@ async def test_forward_snapshot_lands_in_dest(async_client, user_factory, db_ses
 async def test_forward_message_not_in_source_404(
     async_client, user_factory, db_session
 ):
-    # Wave 211 track F — a message id that is not in the source chat 404s before
+    # Track F — a message id that is not in the source chat 404s before
     # any message is created (all-or-nothing validation).
     password = "TestPassword123!"
     actor = await user_factory(hashed_password=await get_password_hash(password))
@@ -489,7 +489,7 @@ async def test_messaging_flow_success(async_client, user_factory, db_session):
     headers = await _login(async_client, user.email, password)
     headers["X-Disable-Query-Budget"] = "true"
 
-    # Override read dependencies to use same session (TD-W9-05: ChatService removed)
+    # Override read dependencies to use same session (ChatService removed)
     def _get_mock_query_service():
         from app.repositories.unit_of_work import uow_from_session
 
@@ -533,7 +533,7 @@ async def test_messaging_flow_success(async_client, user_factory, db_session):
 
 
 # ---------------------------------------------------------------------------
-# Group chats (Wave 209 G1)
+# Group chats
 # ---------------------------------------------------------------------------
 
 _GROUP_PASSWORD = "TestPassword123!"
@@ -590,7 +590,7 @@ async def test_rename_group(async_client, user_factory):
         f"/chats/{chat_id}", json={"name": "New Name"}, headers=headers
     )
     assert resp.status_code == 200
-    # Persistence is covered by the SW2 repo test (test_rename_chat_persists);
+    # Persistence is covered by the repo test (test_rename_chat_persists);
     # GET /chats/{id} (get_unread_count → SET LOCAL RLS) is PostgreSQL-only and
     # can't run on the SQLite test DB, so the integration test asserts the
     # endpoint contract (status + routing + authz) only.
@@ -617,7 +617,7 @@ async def test_add_participant(async_client, user_factory):
         headers=headers,
     )
     assert resp.status_code == 200
-    # Count persistence covered by SW2 (test_add_participant_is_idempotent);
+    # Count persistence covered by (test_add_participant_is_idempotent);
     # GET /chats/{id} is PostgreSQL-RLS-only (see test_rename_group note).
 
 
@@ -636,7 +636,7 @@ async def test_owner_removes_member(async_client, user_factory):
         f"/chats/{chat_id}/participants/{m1.id}", headers=headers
     )
     assert resp.status_code == 200
-    # Count persistence covered by SW2 (test_remove_participant_is_idempotent);
+    # Count persistence covered by (test_remove_participant_is_idempotent);
     # GET /chats/{id} is PostgreSQL-RLS-only (see test_rename_group note).
 
 

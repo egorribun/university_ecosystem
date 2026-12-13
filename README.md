@@ -241,7 +241,7 @@ These HTTP and WebSocket addresses describe the local full-Compose stack; produc
 ## 🛡️ Security & Quality Pillars
 
 - **Multi-factor Auth**: **TOTP**, email OTP and one-time recovery codes alongside **Argon2id** password hashing.
-- **Strict Input Validation**: Client-side **Valibot** schemas and gRPC path traversal guards (RZ-27-04).
+- **Strict Input Validation**: Client-side **Valibot** schemas and gRPC path traversal guards.
 - **Malware & SSRF Protection**: Configurable `clamd` malware scanning for uploads (enabled and required according to environment configuration) plus strict URL validation blocking internal IP ranges. Verify scanner health before relying on upload acceptance.
 - **Zero-Trust Network Policies**: Kubernetes **Kyverno** admission policies and pod security profiles (`RuntimeDefault`).
 - **Sanitized Logging**: Automated PII redaction (`_redact_pii`) stripping emails and phone numbers from logs.

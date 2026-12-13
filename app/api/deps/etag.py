@@ -160,7 +160,7 @@ def cached_endpoint(
                 # identity is reintroduced after filtering because some payloads
                 # contain private fields such as `is_registered` or `is_liked`.
                 # Omitting it would let one user's response populate a shared
-                # cache key for every other user (SEC-09).
+                # cache key for every other user.
                 cacheable_kwargs = {
                     k: v
                     for k, v in kwargs.items()
@@ -186,7 +186,7 @@ def cached_endpoint(
                 # Tenant-scoped rows are protected by RLS at the database layer,
                 # but a cache hit bypasses that query entirely. Include the
                 # request's tenant context so one tenant can never receive a
-                # cached payload populated by another tenant (SEC-09).
+                # cached payload populated by another tenant.
                 cacheable_kwargs["__tenant_id"] = tenant_id
 
                 cache_key = generate_cache_key(
@@ -231,7 +231,7 @@ def cached_endpoint(
                     payload.headers["Cache-Control"] = cache_control
                 return payload
 
-            # 4. Process the Payload (PERF-02 Optimization)
+            # 4. Process the Payload
             # Instead of jsonable_encoder + json_codec.dumps, we use Pydantic's Rust-backed serializer if possible.
             import hashlib
 

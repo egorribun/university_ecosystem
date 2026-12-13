@@ -1,4 +1,4 @@
-"""Wave 6 coverage tests: Feature Flags, Storage backends, Spotify API.
+"""Coverage tests: Feature Flags, Storage backends, Spotify API.
 
 Targets uncovered paths in:
 - app/core/feature_flags.py: FeatureFlag model, OpenFeature provider,

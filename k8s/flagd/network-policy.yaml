@@ -29,7 +29,7 @@ spec:
         - protocol: TCP
           port: 8014
   egress:
-    # AUD-189: DNS only to the cluster DNS pods, not every pod in kube-system.
+    # DNS only to the cluster DNS pods, not every pod in kube-system.
     - to:
         - namespaceSelector:
             matchLabels:

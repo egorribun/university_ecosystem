@@ -1,7 +1,7 @@
 # ADR-008: SpiceDB for Relationship-Based Access Control (ReBAC)
 
 ## Status
-Accepted (Wave 13, 2026-03-17)
+Accepted (2026-03-17)
 
 ## Context
 

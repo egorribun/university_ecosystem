@@ -1,6 +1,6 @@
 """WebSocket auth — JWT / cookie token validation, subprotocol handling.
 
-TD-9 / MOD-9 (audit 2026-03-05): Extracted from app/api/websocket.py.
+Extracted from app/api/websocket.py.
 Single responsibility: authenticate WebSocket upgrade requests.
 """
 
@@ -102,7 +102,7 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
     except _JWT_DECODE_ERRORS as exc:
         logger.debug("websocket.jwt_rejected", error_type=type(exc).__name__)
         return None, None
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — returns None on unexpected failure (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — returns None on unexpected failure
         logger.error(
             "WebSocket token validation: unexpected infrastructure failure",
             error_type=type(exc).__name__,
@@ -121,7 +121,7 @@ async def get_user_from_cookie(cookie_value: str) -> tuple[User | None, str | No
 async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
     """Validate a one-time WS upgrade ticket and return (user, jti).
 
-    RZ-W14-01 (audit 2026-03-23 Wave 14): atomically consumes the ticket via
+    Atomically consumes the ticket via
     Redis GETDEL so it cannot be replayed.  The ticket was issued by
     POST /ws/ticket stores "{user_id}:{jti}:{expires_at_unix_seconds}"
     under "ott:ws:{ticket}".
@@ -132,14 +132,14 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
     from app.api.ws.ticket import TICKET_KEY_PREFIX
 
     try:
-        # RZ-W19-07 (audit 2026-03-24 Wave 19): validate ticket is exactly 64
+        # Validate ticket is exactly 64
         # lowercase hex chars before hitting Redis. Matches Go ws-hub's
-        # validateUpgradeTicket() charset check (Wave 16).
+        # validateUpgradeTicket charset check.
         if len(ticket) != 64 or not all(c in "0123456789abcdef" for c in ticket):
             logger.warning("WS ticket rejected: invalid format (len=%d)", len(ticket))
             return None, None
 
-        # SEC-001: consume one-time WS upgrade tickets from the isolated,
+        # Consume one-time WS upgrade tickets from the isolated,
         # durable revocation Redis (REVOCATION_REDIS_URL), matching ws-hub.
         redis = await get_revocation_redis_client()
         # GETDEL: atomic read + delete — prevents replay of the same ticket
@@ -177,7 +177,7 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
         ):
             return None, None
 
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — ticket validation failure returns None (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — ticket validation failure returns None
         logger.warning("WS ticket validation error", error_type=type(exc).__name__)
         return None, None
 
@@ -228,7 +228,7 @@ async def _resolve_user_from_ids(
 
             return cast("User | None", user), jti
 
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — user resolution failure returns None (reviewed TD-27-04)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — user resolution failure returns None
         logger.error(
             "WS ticket: unexpected error resolving user",
             error_type=type(exc).__name__,

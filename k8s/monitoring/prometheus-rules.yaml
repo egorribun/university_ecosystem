@@ -10,7 +10,7 @@ spec:
     - name: application-alerts
       rules:
         - alert: ContainerMemoryHigh
-          # HIGH-W19: guard against division by zero for unlimited containers (limit=0)
+          # guard against division by zero for unlimited containers (limit=0)
           expr: container_memory_usage_bytes{namespace="university-ecosystem"} / (container_spec_memory_limit_bytes{namespace="university-ecosystem"} > 0) > 0.85
           for: 2m
           labels:
@@ -20,7 +20,7 @@ spec:
             description: "Pod {{ $labels.pod }} is nearing its memory limit."
 
         - alert: OutboxStagnant
-          # HIGH-W19: increase() is invalid on a gauge; use direct threshold instead
+          # increase() is invalid on a gauge; use direct threshold instead
           expr: outbox_pending_events_total > 100
           for: 5m
           labels:
@@ -47,7 +47,7 @@ spec:
             summary: "ws-hub Memory > 512MB"
             description: "WebSocket hub is consuming excessive memory."
 
-        # PERF-21-02 (audit 2026-03-25 Wave 21): DB connection pool saturation.
+        # DB connection pool saturation.
         # Pool exhaustion causes request timeouts without early warning.  This
         # alert fires when utilization exceeds 80% for 5 minutes, giving ops
         # time to scale up or investigate before requests start queueing.
@@ -69,7 +69,7 @@ spec:
             summary: "DB connection pool fully exhausted"
             description: "All database connections are in use. New requests will queue or timeout."
 
-        # PERF-21-02: Valkey eviction monitoring (relates to RZ-21-02).
+        # Valkey eviction monitoring.
         # A spike in evictions may indicate the volatile-lru policy is under
         # memory pressure — potential precursor to security-key loss.
         - alert: ValkeyEvictionSpike

@@ -22,7 +22,7 @@ class ContentSecurityPolicy:
     # Base policies for development and production
     _DEV_POLICY_TEMPLATE: ClassVar[str] = (
         "default-src 'self' http://localhost:5173; "
-        # RZ-W10-08: 'unsafe-eval' removed — Vite HMR uses ES modules natively
+        # 'unsafe-eval' removed — Vite HMR uses ES modules natively
         # and does not require eval(). A malicious npm dep could abuse eval()
         # to exfiltrate env vars or inject backdoors during local development.
         "script-src 'self' 'unsafe-inline' "

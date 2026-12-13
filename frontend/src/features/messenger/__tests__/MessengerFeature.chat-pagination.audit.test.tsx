@@ -157,7 +157,7 @@ afterEach(async () => {
   }
 })
 
-describe("AUD030 chat-list cursor reachability", () => {
+describe("chat-list cursor reachability", () => {
   it("reaches the twenty-first chat once and stops when the cursor is exhausted", async () => {
     let resolveNext!: (page: ChatsListResponse) => void
     const nextPage = new Promise<ChatsListResponse>((resolve) => {
@@ -313,7 +313,7 @@ describe("AUD030 chat-list cursor reachability", () => {
   })
 })
 
-describe("AUD030 loaded chat-list lifetime", () => {
+describe("loaded chat-list lifetime", () => {
   it("refetches the loaded extent without dropping the tail during read invalidation", async () => {
     const refreshedFirst: ChatsListResponse = {
       ...firstPage,
@@ -451,7 +451,7 @@ function renderChatListController() {
   }
 }
 
-describe("AUD030 cursor response ownership", () => {
+describe("cursor response ownership", () => {
   it.each(["canonical write", "refetch"] as const)(
     "rejects a stale page after a %s and retries from the retained list",
     async (collision) => {
@@ -652,7 +652,7 @@ describe("AUD030 cursor response ownership", () => {
   })
 })
 
-describe("AUD030 queued-page ownership", () => {
+describe("queued-page ownership", () => {
   it("does not dispatch a queued page after same-tick session rotation", async () => {
     const { invalidateSessionEpoch } = await import("@/stores/sessionEpoch")
     const requests = vi

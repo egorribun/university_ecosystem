@@ -1,5 +1,5 @@
 /*
- * Modern CSS Features — Wave 39
+ * Modern CSS Features
  *
  * 1. @container queries — parent-aware responsive design
  * 2. @starting-style — CSS-only entrance animations
@@ -307,7 +307,7 @@
 }
 
 /* ═══════════════════════════════════════════════ */
-/* 4. CARD MORPH NAVIGATION (Wave 48)               */
+/* 4. CARD MORPH NAVIGATION               */
 /* ═══════════════════════════════════════════════ */
 
 /* Dashboard cards get unique view-transition-name for morph effect */
@@ -350,7 +350,7 @@
 }
 
 /* ═══════════════════════════════════════════════ */
-/* 5. CARD BORDER HOVER (Wave 48)                   */
+/* 5. CARD BORDER HOVER                   */
 /* ═══════════════════════════════════════════════ */
 
 /* Flat hover cue: a 1px brand ring that follows border-radius exactly. */

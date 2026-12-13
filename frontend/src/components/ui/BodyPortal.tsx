@@ -33,7 +33,7 @@ function getServerSnapshot() {
  * Mount it only while the overlay is open or exiting (inside AnimatePresence it
  * stays mounted for the exit animation). The server renders nothing, and neither
  * does hydration, so the client's first render matches the server markup (the
- * `mounted` pattern of frontend/AGENTS.md §6.2). Any later client render portals
+ * `mounted` pattern of frontend/AGENTS.md). Any later client render portals
  * in the same commit, so a focus trap activated by the same `open` change finds
  * its container.
  */

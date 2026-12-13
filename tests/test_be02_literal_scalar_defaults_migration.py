@@ -1,4 +1,4 @@
-"""BE-02 scalar defaults on the fresh-only, irreversible MVP baseline.
+"""Scalar defaults on the fresh-only, irreversible MVP baseline.
 
 ADR-051 retires the historical populated-database preflight and backfill.
 Historical phase-only PostgreSQL tests and their lazy loaders are retired;

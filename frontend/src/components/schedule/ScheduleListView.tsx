@@ -33,7 +33,7 @@ type ScheduleListViewProps = Pick<
   onDeleteLesson: (id: string) => void
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
-  /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional */
+  /** Lesson note indicators.: non-optional */
   notesMap: Map<string, boolean>
 }
 
@@ -61,13 +61,13 @@ export const ScheduleListView = memo(function ScheduleListView({
 
   const canEdit = user?.role === "admin" || user?.role === "teacher"
 
-  /* ── Group lessons by day, sorted by time (CQ-71-05: shared utility) ── */
+  /* ── Group lessons by day, sorted by time (: shared utility) ── */
   const lessonsByDay = useMemo(
     () => buildLessonsByDay(schedule, weekdayBackend),
     [schedule, weekdayBackend]
   )
 
-  // CQ-71-01: no useMemo needed for primitive .length access
+  // No useMemo needed for primitive .length access
   const totalLessons = schedule.length
 
   const handleAdd = useCallback(
@@ -79,7 +79,7 @@ export const ScheduleListView = memo(function ScheduleListView({
   )
 
   // Pre-compute cumulative lesson counts per day for stable stagger index
-  // FIX-65-LINT: moved before early returns to satisfy rules-of-hooks
+  // LINT: moved before early returns to satisfy rules-of-hooks
   const dayCumulativeCounts = useMemo(() => {
     const counts: number[] = []
     let total = 0
@@ -195,7 +195,7 @@ export const ScheduleListView = memo(function ScheduleListView({
                           <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
                         </div>
                       )}
-                      {/* FIX-71-01: thread currentProgress for glow urgency */}
+                      {/* Thread currentProgress for glow urgency */}
                       <LessonCard
                         lesson={lesson}
                         isConflict={isConflict}

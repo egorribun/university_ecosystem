@@ -28,7 +28,7 @@ from app.services.auth import redis_session as service_rs
 
 class _EvalFailRedis:
     """Delegates to a real FakeRedis but forces the Lua ``eval`` to fail, so
-    ``revoke_session`` takes the pipeline fallback (RZ-25-06)."""
+    ``revoke_session`` takes the pipeline fallback."""
 
     def __init__(self, inner: FakeRedis, *, publish_error: bool = False) -> None:
         self._inner = inner
@@ -177,7 +177,7 @@ async def test_get_session_backend_returns_redis_backend_when_available(monkeypa
 
 @pytest.mark.asyncio
 async def test_get_session_backend_unwraps_tiered_cache_l2_in_production(monkeypatch):
-    """BE-CORE-007: TieredCache(l1=MemoryCache, l2=RedisCache) must unwrap l2."""
+    """TieredCache(l1=MemoryCache, l2=RedisCache) must unwrap l2."""
     from app.deps.cache import MemoryCache, TieredCache
 
     fake_client = FakeRedis(decode_responses=True)

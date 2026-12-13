@@ -101,7 +101,7 @@ def _mock_chat(
     chat.created_at = datetime.now(UTC)
     chat.updated_at = datetime.now(UTC)
     chat.messages = []
-    # Wave 209 G1 — explicit so MagicMock auto-attrs don't break the group authz
+    # Explicit so MagicMock auto-attrs don't break the group authz
     # gate (chat.chat_type) or the owner check (chat.created_by).
     chat.chat_type = chat_type
     chat.name = name
@@ -394,9 +394,7 @@ class TestSendMessageSuccess:
                 "sender": None,
                 "attachments": [],
             }
-            mock_resp.replied_to = (
-                None  # Wave 207 — avoid truthy auto-mock in from_message
-            )
+            mock_resp.replied_to = None  # Avoid truthy auto-mock in from_message
             return {m.id: mock_resp}
 
         uow.chats.get_last_messages = AsyncMock(side_effect=_get_last)
@@ -448,9 +446,7 @@ class TestSendMessageSuccess:
             "attachments": [],
         }
         cached_msg.sender_id = user.id
-        cached_msg.replied_to = (
-            None  # Wave 207 — avoid truthy auto-mock in from_message
-        )
+        cached_msg.replied_to = None  # Avoid truthy auto-mock in from_message
         uow.chats.get_message_by_id = AsyncMock(return_value=cached_msg)
 
         dispatcher = ChatMessageDispatcher(
@@ -518,7 +514,7 @@ class TestSendMessageSuccess:
                 "sender": None,
                 "attachments": [],
             }
-            mr.replied_to = None  # Wave 207 — avoid truthy auto-mock in from_message
+            mr.replied_to = None  # Avoid truthy auto-mock in from_message
             return {m.id: mr}
 
         uow.chats.get_last_messages = AsyncMock(side_effect=_get_last)
@@ -551,7 +547,7 @@ class TestSendMessageSuccess:
 class TestMarkRead:
     @pytest.mark.asyncio
     async def test_mark_read_success(self):
-        # Wave 203 SW4 — mark_messages_read returns (read_at, affected); when
+        # mark_messages_read returns (read_at, affected); when
         # affected > 0 a chat-level read receipt is broadcast to the other
         # participant after commit.
         uow = _mock_uow()
@@ -568,7 +564,7 @@ class TestMarkRead:
         ) as broadcast:
             await svc.mark_read(chat.id, user, "en")
 
-        # Wave 210 G2 — chat_type is now threaded so groups mark-read via the
+        # Chat_type is now threaded so groups mark-read via the
         # per-recipient high-water-mark; a DM (_mock_chat default) passes "dm".
         uow.chats.mark_messages_read.assert_called_once_with(chat.id, user.id, "dm")
         # The bell's alerts for this chat are read in the same transaction.
@@ -608,7 +604,7 @@ class TestMarkRead:
 
     @pytest.mark.asyncio
     async def test_mark_read_group_passes_chat_type(self):
-        # Wave 210 G2 — a group chat threads chat_type="group" so the repo
+        # A group chat threads chat_type="group" so the repo
         # marks-read via the ChatReadReceipt high-water-mark, not read_status.
         uow = _mock_uow()
         user = _mock_user()
@@ -1050,7 +1046,7 @@ class TestDeleteChat:
 
 
 # ---------------------------------------------------------------------------
-# Group member management (Wave 209 G1)
+# Group member management
 # ---------------------------------------------------------------------------
 
 

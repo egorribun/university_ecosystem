@@ -42,7 +42,7 @@ def _extract_token(request: Request) -> str | None:
 
 
 def _extract_jti(request: Request) -> str | None:
-    # BE-API-003: prefer the verified active_session populated by auth deps
+    # Prefer the verified active_session populated by auth deps
     # (works for both gateway HMAC X-User-ID/X-Session-ID and direct JWT auth).
     active_session = getattr(request.state, "active_session", None)
     session_jti = getattr(active_session, "jti", None)
@@ -77,7 +77,7 @@ async def _resolve_target_user(
         raise_http_error(
             status.HTTP_404_NOT_FOUND, "errors.auth.user_not_found", locale
         )
-    # MED-W19: ensure_exists removed — unreachable after raise_http_error above.
+    # ensure_exists removed — unreachable after raise_http_error above.
     return target.id, target
 
 
@@ -128,12 +128,12 @@ async def revoke_session(
         raise_http_error(
             status.HTTP_404_NOT_FOUND, "errors.auth.session_not_found", locale
         )
-    # MED-W19: ensure_exists removed — unreachable after raise_http_error above.
+    # ensure_exists removed — unreachable after raise_http_error above.
     if session.user_id != current_user.id:
         await ensure_admin(checker, current_user, request)
 
     revoked_session = await session_service.revoke_session_by_id(session_id)
-    # LOW-W19: removed dead `raise ValueError("Unreachable")` — revoke_session_by_id
+    # Removed dead `raise ValueError("Unreachable")` — revoke_session_by_id
     # always returns a session at this point (session existence is verified above).
     if revoked_session is None:
         raise_http_error(

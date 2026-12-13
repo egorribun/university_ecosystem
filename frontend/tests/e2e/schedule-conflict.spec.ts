@@ -145,7 +145,7 @@ for (const language of ["ru", "en"] as const) {
         await lessonDetails.getByRole("button", { name: copy.edit, exact: true }).click()
         const editDialog = page.getByRole("dialog", { name: copy.editTitle, exact: true })
         await expect(editDialog).toBeVisible()
-        await editDialog.getByLabel(copy.subject, { exact: true }).fill("Updated R78 subject")
+        await editDialog.getByLabel(copy.subject, { exact: true }).fill("Updated subject")
 
         const requestPromise = page.waitForRequest(
           (request) =>
@@ -154,10 +154,10 @@ for (const language of ["ru", "en"] as const) {
         )
         await editDialog.getByRole("button", { name: copy.save, exact: true }).click()
         const request = await requestPromise
-        expect(request.postDataJSON()).toMatchObject({ subject: "Updated R78 subject" })
-        await expect(card.getByRole("heading", { name: "Updated R78 subject" })).toBeVisible()
+        expect(request.postDataJSON()).toMatchObject({ subject: "Updated subject" })
+        await expect(card.getByRole("heading", { name: "Updated subject" })).toBeVisible()
         expect(patchCount).toBe(1)
-        // FE-UI-008 (1ae7e15c7): the editor stays open until the PATCH settles and,
+        // (1ae7e15c7): the editor stays open until the PATCH settles and,
         // when it is refused, keeps the draft with the error shown inline.
         await expect(editDialog).toBeVisible()
 
@@ -195,7 +195,7 @@ for (const language of ["ru", "en"] as const) {
         await expect(page.getByRole("alert").filter({ hasText: copy.genericError })).toHaveCount(0)
         await expect(card.getByRole("heading", { name: "Математика" })).toBeVisible()
         await expect(editDialog.getByLabel(copy.subject, { exact: true })).toHaveValue(
-          "Updated R78 subject"
+          "Updated subject"
         )
         await page.keyboard.press("Escape")
         await expect(page.getByRole("dialog", { name: copy.editTitle, exact: true })).toHaveCount(0)

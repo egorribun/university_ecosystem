@@ -1,4 +1,4 @@
-"""Gate OpenSSF Scorecard results on per-check score floors (AUD-381).
+"""Gate OpenSSF Scorecard results on per-check score floors.
 
 The gate reads the native Scorecard JSON result and compares each gated check
 with the floor recorded in ``quality/scorecard-floors.json``.  It does not use

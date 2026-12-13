@@ -1,4 +1,4 @@
-"""AUD-426: one MFA challenge is consumed once under real PostgreSQL contention.
+"""One MFA challenge is consumed once under real PostgreSQL contention.
 
 The requests travel over a real loopback TCP socket: the application runs under
 a uvicorn server started inside the test loop, and every request is an HTTP
@@ -37,7 +37,7 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(
         not _DATABASE_URL.startswith("postgresql"),
-        reason="AUD-426 requires a PostgreSQL DATABASE_URL (row-lock contention)",
+        reason="Requires a PostgreSQL DATABASE_URL (row-lock contention)",
     ),
 ]
 
@@ -60,7 +60,7 @@ async def live_client(app) -> AsyncIterator[httpx.AsyncClient]:
         deadline = loop.time() + _SERVER_START_TIMEOUT_SECONDS
         while not server.started:
             if serving.done() or loop.time() > deadline:
-                raise RuntimeError("uvicorn did not start for the AUD-426 race test")
+                raise RuntimeError("uvicorn did not start for the race test")
             await asyncio.sleep(0.01)
         sockets = server.servers[0].sockets
         port = sockets[0].getsockname()[1]

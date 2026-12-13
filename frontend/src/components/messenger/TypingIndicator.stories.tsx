@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { TypingIndicator } from "./TypingIndicator"
 
-// Wave 192 SW2 — TypingIndicator Storybook fixture.
+// TypingIndicator Storybook fixture.
 //
-// Pattern source: `frontend/src/components/layout/Footer.stories.tsx` (W176
-// SW5 canonical template). Global preview decorator (`.storybook/preview.tsx`)
+// Pattern source: `frontend/src/components/layout/Footer.stories.tsx` (
+// Canonical template). Global preview decorator (`.storybook/preview.tsx`)
 // supplies I18nextProvider + LanguageProvider for the `useTranslation` hook
-// inside TypingIndicator (W181 SW4 component). Wrapper decorator below
+// inside TypingIndicator (component). Wrapper decorator below
 // provides a chat-area-like container so the typing chip renders against
 // the page surface (`bg-page`) with sufficient horizontal width.
 //
@@ -20,12 +20,12 @@ import { TypingIndicator } from "./TypingIndicator"
 //     (via `messenger:typingMultiple` i18n key with count interpolation).
 //   • ReducedMotion — `prefersReducedMotion: true` swaps the animated
 //     3-dot pulse for static text ("Typing" via `messenger:isTyping` key).
-//     Demonstrates the W181 SW4 reduced-motion swap pattern (defense-in-
+//     Demonstrates the reduced-motion swap pattern (defense-in-
 //     depth alongside `@media (prefers-reduced-motion)` in
 //     `tokens/messenger.css`).
 //
 // a11y notes: TypingIndicator uses `role="status"` + `aria-live="polite"`
-// + sr-only label backup (W181 SW4 design). Storybook a11y addon should
+// + sr-only label backup (design). Storybook a11y addon should
 // confirm 0 critical/serious violations across all variants.
 
 const meta: Meta<typeof TypingIndicator> = {

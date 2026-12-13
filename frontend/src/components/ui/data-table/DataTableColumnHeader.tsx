@@ -36,7 +36,7 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
         ? t("tableSort.descending")
         : t("tableSort.none")
 
-  // Wave 120 polish-v2 — `aria-sort` moved to the parent `<TableHead>`
+  // `aria-sort` moved to the parent `<TableHead>`
   // (`<th>`) in DataTable.tsx where it's valid per ARIA spec. Setting it on
   // an inner `<div>` triggered axe `aria-allowed-attr` (only allowed on
   // `<th>` or elements with role="columnheader"/"rowheader"). Button's

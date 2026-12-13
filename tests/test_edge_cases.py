@@ -1,4 +1,4 @@
-"""Wave 5 — Parametrized edge-case tests for improved branch coverage.
+"""Parametrized edge-case tests for improved branch coverage.
 
 Targets uncovered branches in:
 - app/utils/sanitization.py  (OWASP XSS vectors, URL edge cases, filename truncation)

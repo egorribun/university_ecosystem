@@ -11,7 +11,7 @@ import (
 	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
-// AUD-373: SPIFFE mTLS on the backend hop is only effective over https. An
+// SPIFFE mTLS on the backend hop is only effective over https. An
 // http base URL must fail closed instead of sending the internal token in clear.
 func TestWithSPIFFERejectsNonHTTPSBackendURL(t *testing.T) {
 	previous := authClientTLSConfigFunc

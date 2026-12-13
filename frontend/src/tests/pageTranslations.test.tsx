@@ -698,7 +698,7 @@ describe("page translations", () => {
   it("switches news page translations", async () => {
     const { user } = await renderWithProviders(<News />, { initialPath: "/news" })
 
-    // Wave 55+ added an optional newsCount badge inside the h1, so the
+    // + added an optional newsCount badge inside the h1, so the
     // accessible name is "University news <n>" at render time. Match the
     // leading translation instead of the full composite.
     expect(await screen.findByRole("heading", { name: /^University news/ })).toBeInTheDocument()

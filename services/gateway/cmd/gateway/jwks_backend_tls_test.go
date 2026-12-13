@@ -10,7 +10,7 @@ import (
 	"github.com/university-ecosystem/gateway/middleware"
 )
 
-// AUD-373: the SPIFFE client identity may only be presented to the internal
+// the SPIFFE client identity may only be presented to the internal
 // backend origin; a public JWKS endpoint must not receive it.
 func TestConfigureJWKSBackendTLSPresentsIdentityOnlyToBackendOrigin(t *testing.T) {
 	backendTLS := &tls.Config{MinVersion: tls.VersionTLS13}

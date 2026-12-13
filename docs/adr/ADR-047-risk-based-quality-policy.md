@@ -485,9 +485,9 @@ their own evidence; this approval establishes no release or visual acceptance.
 
 ## Owner-approved finite scanner-policy additions (2026-10-23)
 
-The owner approved exactly nine additional finite path/type/finding-digest dispositions: seven records associated with AUD-253/Trivy and two SEO identities. Together with the existing 301 records, the approved union is exactly 310. The exact identities, categories, evidence and expiry dates are recorded in `quality/security-false-positive-dispositions.json`; only those nine additions are covered by this approval.
+The owner approved exactly nine additional finite path/type/finding-digest dispositions: seven Trivy-related records and two SEO identities. Together with the existing 301 records, the approved union is exactly 310. The exact identities, categories, evidence and expiry dates are recorded in `quality/security-false-positive-dispositions.json`; only those nine additions are covered by this approval.
 
-Separately, Trivy v4 test-fixture handling is approved only for the exact fixture findings `KSV0008` and `KSV0024`, through 2026-11-22. This fixture boundary is separate from the nine disposition records and does not authorize a general rule exclusion, production-image exception, or workflow identity. No new workflow identity is approved or included. Neither approval closes AUD-253 or AUD-297.
+Separately, Trivy v4 test-fixture handling is approved only for the exact fixture findings `KSV0008` and `KSV0024`, through 2026-11-22. This fixture boundary is separate from the nine disposition records and does not authorize a general rule exclusion, production-image exception, or workflow identity. No new workflow identity is approved or included. Neither approval closes the related audit findings.
 
 The detect-secrets baseline remains at 319 identities; Gitleaks remains at 25 immutable fingerprints; all 78 required context/app pairs, blocking CodeQL, hooks, and existing thresholds remain unchanged. These approvals establish no scan, test, hosted-check, or release result. See the [dated audit supplement](../audits/AUDIT-2026-10.md#owner-approved-finite-scanner-policy-additions-2026-10-23).
 
@@ -523,8 +523,8 @@ This approval adds no category-wide match, baseline identity, pragma, reclassifi
 ## Global GHSA allowlist removal (2026-10-23)
 
 The owner's instruction to close all October audit findings includes the exact
-removal of the two global vulnerability suppressions identified by AUD-379 and
-AUD-479: `GHSA-4c8g-83qw-93j6` and `GHSA-v2hh-gcrm-f6hx`. Dependency Review now
+removal of the two global vulnerability suppressions
+`GHSA-4c8g-83qw-93j6` and `GHSA-v2hh-gcrm-f6hx`. Dependency Review now
 requires an empty global `allow-ghsas` list. Its delta guard permits removals
 and rejects additions; all other policy lists and scalar settings retain their
 existing restrictions. This tightens vulnerability detection and grants no new
@@ -540,7 +540,7 @@ closure of either finding; the final source still needs its required checks.
 
 ## Owner-approved two exact AUD-495 cache-key canaries (2026-10-23)
 
-The owner explicitly approved exactly two new `aud495_cache_key_redaction_test_fixture` dispositions and the reviewed validator/test diff. The exact path/type/digest identities are the synthetic logger-redaction canaries in `tests/test_cache_object_keys_aud495.py` at source lines 109 and 159. The policy preserves the ordered prior 315 records and appends only these two, for exactly 317 records; both expire on 2027-01-10. This category accepts only those two immutable identities and their evidence markers.
+The owner explicitly approved exactly two new `aud495_cache_key_redaction_test_fixture` dispositions and the reviewed validator/test diff. The exact path/type/digest identities are the synthetic logger-redaction canaries in `tests/test_cache_object_keys.py` at source lines 109 and 159. The policy preserves the ordered prior 315 records and appends only these two, for exactly 317 records; both expire on 2027-01-10. This category accepts only those two immutable identities and their evidence markers.
 
 The 319-identity detect-secrets baseline, 25 historical Gitleaks fingerprints, 78 required context/app pairs, blocking CodeQL, hooks and coverage floors remain unchanged. No baseline entry, broad match, expiry extension or automatic approval is authorized. A new or changed identity remains blocking. Policy adoption alone does not prove a final-source scan or hosted check. See the [audit checkpoint](../audits/AUDIT-2026-10.md#owner-approved-two-exact-aud-495-cache-key-canaries-2026-10-23).
 
@@ -560,10 +560,10 @@ expiry 2027-01-10.
 
 - `tests/integration/test_aud350_stored_event_timestamp_migration.py`:
   one `Hex High Entropy String` under `public_integrity_digest`, binding the
-  frozen historical AUD-350 migration bytes independently of the candidate.
+  frozen historical stored-event timestamp migration bytes independently of the candidate.
 - `tests/test_verify_secrets_baseline.py`: two `Hex High Entropy String`
   identities under `independent_contract_fingerprint`, binding the first and
-  second historical AUD-495 cache-canary finding identities. These are new
+  second historical cache-canary finding identities. These are new
   fingerprints of quoted public finding hashes, not the original canary
   credentials or a reclassification of their existing dispositions.
 
@@ -1086,7 +1086,7 @@ The owner authorized development and checks for a staged, forward-recoverable mi
 
 The owner authorized the early security update to exactly `curl=8.23.0-r0` and `libcurl=8.23.0-r0` in the project Caddy runtime. Every other dependency cooldown rule remains unchanged. Builds, installed-version checks, compatibility tests and the blocking image scan remain required; no scanner waiver or deployment is authorized.
 
-### AUD-247 public integrity digest
+### Security-hardening workflow contract public integrity digest
 
 The owner approved one exact append-only `public_integrity_digest` after the existing 346-record prefix; the approved integration bundle yields 347 records. Its identity is the single appended entry in [the disposition policy](../../quality/security-false-positive-dispositions.json), for `tests/test_security_hardening_workflow_contract.py` and detector type `Hex High Entropy String`. The exact digest and evidence remain authoritative in that record and its finite validator; this decision permits no other identity. The record is owned by `egorribun`, evidence review date 2026-10-26, owner approval date 2026-10-27, expiry 2027-01-10. It becomes effective only with the exact source-bound validator, test and policy integration and final-source checks; it grants no other disposition and closes no audit or coverage item.
 
@@ -1265,7 +1265,7 @@ unchanged expiry **2027-01-10**. The manifest contains:
 - two in `scripts/quality/validate_historical148_squawk.py`;
 - 27 each in the retained `35aeedeb`, `36f70a0f` and `3d83fb27`
   historical148 capture fixtures;
-- one in `tests/test_aud427_428_contract_quality.py`.
+- one in `tests/test_contract_quality.py`.
 
 These are 37 Git source identities, 39 SQL digests, six trace-source digests,
 three Squawk binary checksums, two compiled canonical-document digests and two
@@ -1295,7 +1295,7 @@ authorize deployment. The historical148 preparation's 2026-11-13 expiry is
 separate and unchanged. No audit finding is accepted by this policy update.
 
 
-## AUD-447 owned CI allocation: five-identity disposition — 2026-10-31
+## Owned CI allocation: five-identity disposition — 2026-10-31
 
 The owner approved exactly five public test identities at 17:29 UTC and
 explicitly approved publication of the complete policy artifact at 17:39 UTC.
@@ -1393,7 +1393,7 @@ No new raw-scan export, scanner exclusion or inline pragma is introduced.
 This source change appends exactly **three** records: **499 → 502**.
 The previous 499 records retain their bytes, order, categories, evidence,
 owners and individual expiry dates. Their canonical 494-record prefix and
-the subsequent exact five AUD-447 records remain independently checked;
+the subsequent exact five owned-CI-allocation records remain independently checked;
 no historical record is retired, renewed or replaced.
 
 The new records require the exact evidence text, owner `egorribun`, review
@@ -1434,10 +1434,10 @@ The owner activated one finite Squawk admission for the unchanged historical rev
 - Expiry: `2026-11-13T00:00:00Z`, read from the real UTC clock by `scripts/quality/historical148_squawk_admission.py`, which accepts no caller clock. Extension or widening requires a new owner decision.
 - Mechanism: the `Historical 148642dd1207 ordinary Squawk admission input` step renders the unchanged revision and records its raw exits and JSON run. The evidence step binds the migration by `git hash-object` of the working-tree file and fails unless both raw exits are `1`, both JSON runs exit `1` with empty stderr, and each scenario's warning multiset equals the policy exactly. A new, changed, missing, duplicate or extra warning fails, as do a changed SQL digest, migration object, scanner digest, version or argument list, and an expired policy. Changed migrations keep the fatal raw gate.
 - Raw visibility: the raw Squawk output and exit codes stay in the logs. A raw failure is never converted into scanner success.
-- Policy pins: `status` becomes `owner-activated-finite`, and an `activation` record is appended after the existing keys, so no existing line reference moves. The `alembic/env.py` provenance pin is rebound to the reviewed AUD-434 blob `ac2f50a2…` (was `e8d54326…`). The immutable 3d83fb27 capture is unchanged. The validator's compiled `_POLICY_SHA256` is rebound to `1c43d246…` (was `8df4a533…`).
+- Policy pins: `status` becomes `owner-activated-finite`, and an `activation` record is appended after the existing keys, so no existing line reference moves. The `alembic/env.py` provenance pin is rebound to the reviewed blob `ac2f50a2…` (was `e8d54326…`). The immutable 3d83fb27 capture is unchanged. The validator's compiled `_POLICY_SHA256` is rebound to `1c43d246…` (was `8df4a533…`).
 - Disposition rebinds (owner decision 2026-10-31; one-to-one, same path and type, no identity added): record 351 (`quality/historical148-squawk-policy.json`, env.py pin, `e8d54326…` → `ac2f50a2…`); record 376 (`scripts/quality/validate_historical148_squawk.py`, historical-148 policy fingerprint, `cbf0c9d7…` → `00fb9655…`, which changes because the historical reconstruction hashes the activated policy bytes with only the recapture fields restored); and record 410 (`scripts/quality/validate_historical148_squawk.py`, compiled policy fingerprint, `8df4a533…` → `1c43d246…`). The disposition count stays **502**. Evidence text and line references are unchanged.
-- Verifier and contract pins: the historical-148 and October-30 identity tables, the pinned policy and validator blobs, the October-30 405-record and AUD-447 494-record prefix digests, and the single exact env.py difference allowed against the 3d83fb27 capture are updated for exactly these rebinds. The migration workflow contracts expect the admission verdict as the final decision and the unchanged-148 input step as the source of the ordinary outputs; the squawk shell harness again exercises the admission stub, with collector failures first. All negative tests are kept.
-- Limits: this is not scanner success, deployment or merge approval, populated-database admission, or a suppression of the 37 raw findings. It does not accept AUD-327, AUD-348 or AUD-433. Any change to `148642dd1207`, to its rendered SQL, or to a pinned scanner input needs a new source-bound capture and a new owner decision.
+- Verifier and contract pins: the historical-148 and October-30 identity tables, the pinned policy and validator blobs, the October-30 405-record and owned-CI-allocation 494-record prefix digests, and the single exact env.py difference allowed against the 3d83fb27 capture are updated for exactly these rebinds. The migration workflow contracts expect the admission verdict as the final decision and the unchanged-148 input step as the source of the ordinary outputs; the squawk shell harness again exercises the admission stub, with collector failures first. All negative tests are kept.
+- Limits: this is not scanner success, deployment or merge approval, populated-database admission, or a suppression of the 37 raw findings. It does not accept the three related open migration findings. Any change to `148642dd1207`, to its rendered SQL, or to a pinned scanner input needs a new source-bound capture and a new owner decision.
 
 
 ## Ten obsolete test baseline identities retired (2026-11-01)
@@ -1493,7 +1493,7 @@ The owner approved exactly two append-only `public_integrity_digest`
 identities of detector type `Hex High Entropy String`: the public pre-squash
 commit in `tests/integration/test_mvp_baseline_schema_equivalence.py` and
 the official slsa-verifier v2.7.1 linux-amd64 attestation checksum in
-`tests/test_aud378_slsa_provenance_attestation.py`. The exact path/type/digest
+`tests/test_slsa_provenance_attestation.py`. The exact path/type/digest
 triples and provenance are authoritative in the two appended policy records.
 The unchanged 502-record prefix becomes 504 records; the cap remains 512.
 
@@ -1836,7 +1836,7 @@ OpenPGP. The Caddy graph must not reintroduce that separate module. Module
 verification, readonly build and final-source vulnerability scanning remain
 required before acceptance.
 
-## Addendum 2026-11-04: AUD-245 path-scoped KSV misconfiguration exceptions
+## Addendum 2026-11-04: path-scoped KSV misconfiguration exceptions
 
 Owner decision (2026-11-04): every KSV misconfiguration exception in `.trivyignore.yaml` is scoped to the exact manifests it applies to, with a reason and an expiry of 2027-01-10. Rules that no longer fire are removed. The plain `.trivyignore` carries no KSV rule. Changes are tighten-only: no identity was added and no path was widened.
 
@@ -1864,7 +1864,7 @@ Expiry: the owner decision of 2026-11-04 sets expiry 2027-01-10 for every path-s
 
 Policy digest: `scripts/quality/validate_trivy_kyverno_fixture.py` pins `EXPECTED_IGNORE_POLICY_SHA256 = 6f245662816c8e99877d2d8b36567b6bfcffaeb479b4b3310ef5cb519499bf02` (previously `38cc6ca3...`). The 1:1 detect-secrets digest-identity rebind (same path, type and category, total count unchanged) is applied in `scripts/verify_secrets_baseline.py`, `quality/security-false-positive-dispositions.json` and the live NEW constant of `tests/test_verify_secrets_baseline.py`. The historical `4eef1ee1...` snapshot constant is unchanged. At this decision, the disposition record retained its existing `expires_on` of 2026-11-22.
 
-Proof (local, Trivy 0.75.0 in Docker, container names `ue-r7-w3-*`):
+Proof (local, Trivy 0.75.0 in Docker):
 - Repository with the new policy, CRITICAL,HIGH, CI-equivalent scope: 0 unignored findings outside the local-only `frontend/node_modules` tree (the same single DS-0002 finding that the previous policy also reports there).
 - Probe (copies outside the scoped paths, same rules, with the new policy): `k8s/spire-elsewhere/spire-agent-probe.yaml` reports KSV-0009 and KSV-0010; `k8s/kyverno/tests/probe-outside/flagd-probe.yaml` reports KSV-0014 and KSV-0118. Positive controls at the scoped paths (`k8s/spire/spire-agent.yaml`, `restrict-image-registries/flagd-pod.yaml`) report nothing.
 
@@ -1905,7 +1905,7 @@ baseline entry, category change or scanner bypass.
 
 In a separate decision, the owner approved exactly one
 `public_integrity_digest` disposition for the `Hex High Entropy String` at the
-SPIRE chart archive checksum in `scripts/kind/aud373_internal_mtls_proof.sh`.
+SPIRE chart archive checksum in `scripts/kind/internal_mtls_proof.sh`.
 The official SPIRE 0.30.4 release archive bytes fetched on 2026-11-04 UTC
 matched that local SHA-256 pin; the proof verifies downloaded bytes against it
 before use. The upstream release is mutable and this does not claim a signed
@@ -2069,7 +2069,7 @@ Before activation, build a fresh source census and render provenance from the fr
 
 On 2026-11-06, the owner approved a rationale refresh and six source/test companions for exact Semgrep finding #11, `python.lang.security.audit.regex-dos.regex_dos` at `app/core/logging.py:50`. Its rule, path, line/span identity, owner, approval date and expiry are unchanged; expiry remains 2027-01-10. The rationale is limited to catastrophic regex backtracking in the bounded email/phone/UUID patterns and monotonic local email scanning. The OTel bridge adds no regex and reuses the central redactors with a fixed number of passes. Inputs have no enforced maximum length, so no bounded processing cost is claimed for arbitrarily long logs. The approved 15-row postimage preserves the other 14 rows. Scoped evidence records 207 tests across five logging/OTel modules and 22 focused ReDoS tests; the v4 result is only a preview exact-disposition pass over a supplied report, not full SAST or hosted validation. No new identity, rule-wide exclusion, inline suppression, bypass or expiry extension is approved; final-source SAST and required checks remain necessary.
 
-Public references: [Semgrep ledger, row #11](../../quality/semgrep-dispositions.json), [app/core/logging.py:50](../../app/core/logging.py#L50), [app/core/observability.py](../../app/core/observability.py), [app/core/otel_logging.py](../../app/core/otel_logging.py), [app/worker.py](../../app/worker.py), [ReDoS tests](../../tests/test_logging_redos_aud380.py), [PII redaction tests](../../tests/test_logging_pii_redaction_contract.py), and [OTel bridge tests](../../tests/test_otel_logging_bridge.py).
+Public references: [Semgrep ledger, row #11](../../quality/semgrep-dispositions.json), [app/core/logging.py:50](../../app/core/logging.py#L50), [app/core/observability.py](../../app/core/observability.py), [app/core/otel_logging.py](../../app/core/otel_logging.py), [app/worker.py](../../app/worker.py), [ReDoS tests](../../tests/test_logging_redos.py), [PII redaction tests](../../tests/test_logging_pii_redaction_contract.py), and [OTel bridge tests](../../tests/test_otel_logging_bridge.py).
 
 ## Owner-approved Helm registry LF pin amendment (2026-11-06)
 
@@ -2148,9 +2148,7 @@ The scan was a direct one-file preview with detect-secrets 1.5.0, 27 plugins and
 
 This decision leaves the seven-day npm release-age rule, `.npmrc`, Renovate policy, the 242-entry baseline, Gitleaks inventory, all other policy records and their expiry values, Semgrep rule behavior, hooks, thresholds and required contexts unchanged. It authorizes no other dependency update, new identity, baseline addition, broad exclusion, bypass, expiry extension, merge or deployment. See [ADR-050](ADR-050-security-release-cooldown-exceptions.md) for the exact cooldown boundary and [the disposition policy](../../quality/security-false-positive-dispositions.json).
 
-<a id="proposed-aud-378-decision-verify-the-frontend-ci-application-artifact"></a>
-
-## Owner-approved AUD-378 decision: verify the frontend CI application artifact
+## Owner-approved decision: verify the frontend CI application artifact
 
 **Status: explicitly owner-approved on 2026-11-06 UTC; hosted attestation and final-source validation remain pending.**
 
@@ -2212,10 +2210,10 @@ A direct detect-secrets 1.5.0 preview used 27 plugins, 14 filters, verification 
 This update changes neither ADR-050's one-time Undici maturity decision nor the global seven-day release-age rule. Gitleaks remains at 27 historical fingerprints, and the existing required checks and thresholds remain unchanged. See [the Semgrep ledger](../../quality/semgrep-dispositions.json), [the detect-secrets disposition policy](../../quality/security-false-positive-dispositions.json), and [the validator contract](../../tests/test_verify_secrets_baseline.py).
 
 
-## Owner-approved AUD-427/428 current-source binding (2026-11-07 UTC)
+## Owner-approved contract-quality test current-source binding (2026-11-07 UTC)
 
 The owner explicitly approved the exact current-source binding for
-`tests/test_aud427_428_contract_quality.py` (SHA-256 prefix `590bbac160e2`)
+`tests/test_contract_quality.py` (SHA-256 prefix `590bbac160e2`)
 and guard patch `3a3de5a1ab6c`. The contract now checks the reviewed sourced
 `scripts/ci/backend-run-integration-tests.ps1` helper instead of the previous
 inline workflow body. The guard retains the immutable historical source pin
@@ -2263,10 +2261,10 @@ required checks, coverage floors, or mutation-stage policy.
 
 Merge fbddf32 omitted the eight exact zlib APK integrity dispositions published in 2cfa54cc. Reintegration preserves all 497 current records in order and appends those same eight records, for 505 total and 309 public_integrity_digest records. The paths, detector types, finding digests, owner egorribun, reviewed date 2026-11-06 and expiry 2027-01-10 remain unchanged. This restores the existing finite approval, not new identities or an expiry extension. The baseline remains 242 and Gitleaks remains 27. Signed Alpine archives preserve zlib 1.3.2-r1 after moving indexes stop listing it; SHA-256 and ordinary APK signature verification remain mandatory, with no allow-untrusted or mutable fallback. Source-line evidence is updated only to the exact restored locations. Every new source SHA still requires its own checks.
 
-## Owner-approved AUD-373 Kind source binding (2026-11-07 UTC)
+## Owner-approved Kind mTLS proof source binding (2026-11-07 UTC)
 
 The owner approved the exact current-source test guard for
-`scripts/kind/aud373_internal_mtls_proof.sh` in commit `f03b62ba7`. The
+`scripts/kind/internal_mtls_proof.sh` in commit `f03b62ba7`. The
 SHA-256 binding moved from `99db5a3d...88a96f` to `5c255778...b84ecb6` for
 the script with a bounded arithmetic retry loop and explicit error handling
 for probe capture. The guard matches the full digest, retained with the
@@ -2278,11 +2276,11 @@ revisions and the Seed, Temporal and zlib 1.4 proposals require separate
 decisions. The hosted A/B/C/D Kind proof still requires passing evidence from
 the reviewed source.
 
-## Owner-approved AUD-373 diagnostics source bindings (2026-11-07 UTC)
+## Owner-approved Kind mTLS proof diagnostics source bindings (2026-11-07 UTC)
 
 The owner approved two exact current-source bindings for published
 commit `31da75db`. The SHA-256 of
-`scripts/kind/aud373_internal_mtls_proof.sh` moved from
+`scripts/kind/internal_mtls_proof.sh` moved from
 `5c255778...b84ecb6` to `84878536...78d5226`. The SHA-256 of
 `tests/test_internal_mtls_kind_contract.py` moved from
 `06d18a29...f8ebae` to `071d3336...fd2c12`. The private decision
@@ -2295,11 +2293,11 @@ remains open. This decision covers only the two bindings. Scanner
 inventories, expiries, required checks and the separate Temporal and
 ADR-052 decisions retain their existing scope.
 
-## Owner-approved AUD-373 rollout source bindings (2026-11-07 UTC)
+## Owner-approved Kind mTLS proof rollout source bindings (2026-11-07 UTC)
 
 The owner approved the two exact source bindings in published commit
 `1f532f35`. The SHA-256 for
-`scripts/kind/aud373_internal_mtls_proof.sh` moved from
+`scripts/kind/internal_mtls_proof.sh` moved from
 `84878536...78d5226` to `a2721732...3973ddf1`. The SHA-256 for
 `tests/test_internal_mtls_kind_contract.py` moved from
 `071d3336...fd2c12` to `4bef0e32...939d2a7e`. The private decision
@@ -2312,14 +2310,14 @@ Semgrep dispositions, scanner inventories, required checks and ADR-052
 under their existing decision scopes.
 
 
-### 2026-11-07: AUD-428 row13 MapLibre and RLS receipt companion rebind
+### 2026-11-07: row13 MapLibre and RLS receipt companion rebind
 
 Status: OWNER APPROVED 2026-11-07; exact source and policy activation is pending normal integration.
 
 This owner-approved change binds Semgrep row 13 to the exact MapLibre workflow
 contract postimage, including the current RLS PostgreSQL receipt contract. The
 receipt contract names the 14 existing cohort tests and 41 total tests; this
-change does not include the separate AUD-360 fifteenth test. The Semgrep ledger
+change does not include the separate fifteenth tenant-scope test. The Semgrep ledger
 changes only the row13 companion SHA-256 field for
 `tests/test_quality_workflow_contract.py`; row14 and its companions remain
 byte-exact. The separate N7/HIBP work is not included.
@@ -2342,7 +2340,7 @@ index 505. The policy inventory is 506, the detect-secrets baseline remains
 inventory counts do not establish current whole-source scan results or passing
 required checks. Every final source SHA still requires its own validation.
 
-## Owner-approved AUD-373 server-correlated evidence (2026-11-07 UTC)
+## Owner-approved Kind mTLS proof server-correlated evidence (2026-11-07 UTC)
 
 The owner approved published commit `47da3ae6` as disclosed, including the
 alternate server-correlated case B in the Kind proof. The current-source
@@ -2367,7 +2365,7 @@ server missing-certificate event. The run proves the approved alternate
 case for that source. The client alert remains outstanding.
 [Hosted Kind job](https://github.com/egorribun/university_ecosystem/actions/runs/42378979206/job/128422376885).
 
-## Owner-approved AUD-373 Kind chart image bindings (2026-11-07 UTC)
+## Owner-approved Kind mTLS proof chart image bindings (2026-11-07 UTC)
 
 The owner approved the two exact source bindings in the Kind Helm repair.
 The proof script SHA-256 moves from `f6d26624...7c5fc872` to
@@ -2383,7 +2381,7 @@ to the values generator and checks the helper image binding. The proof
 criteria and scanner inventories retain their existing scope. A hosted Kind
 run on the final source is still required.
 
-## Owner-approved AUD-373 line-preserving Kind bindings (2026-11-07 UTC)
+## Owner-approved Kind mTLS proof line-preserving bindings (2026-11-07 UTC)
 
 The owner approved the two exact v3 source bindings for the same Kind Helm
 repair. The proof script SHA-256 moves from `849665fe...e0943` to
@@ -2397,14 +2395,14 @@ context bindings. The shared backend/init image digest, pull policy and
 mTLS proof criteria are unchanged from the approved repair. The full
 source still needs its own scanner and hosted Kind results.
 
-## Owner-approved AUD-313 seed test source binding (2026-11-08)
+## Owner-approved seed test source binding (2026-11-08)
 
 The owner approved the current-source SHA-256 binding for
 `tests/test_seed_demo_data.py` from `9e764210...ea33ce` to
 `33a2aafb...a3652a`. The test provides a read-only mount fixture for the
 owned seed record. The approval covers only the whole-file test binding.
 The existing source-line and context bindings, scanner inventories and
-disposition expiries retain their scope. AUD-313 still needs the owned
+disposition expiries retain their scope. The seed finding still needs the owned
 Compose mount and cleanup proof.
 
 ## Decisions recorded on 2026-11-08
@@ -2498,7 +2496,8 @@ measured score and only moves up.
 
 ### ADR-052
 
-The owner accepted ADR-052. AUD-373 still needs its hosted kind proof.
+The owner accepted ADR-052. The internal mTLS finding still needs its hosted
+kind proof.
 
 ## Decisions recorded on 2026-11-11
 
@@ -2519,7 +2518,7 @@ and expiry dates remain unchanged. Exact source-bound contracts preserve the
 historical records and reject changed or unmatched findings. This inventory is
 not evidence of a passing scanner or hosted check.
 
-The existing AUD-428 row13 companion is rebound one-to-one to the combined
+The existing row13 companion is rebound one-to-one to the combined
 Go fuzz-contract and toolchain-pin source. Only that public companion digest
 and its existing scanner identity change; the path, type, line, category,
 owner, evidence and expiry remain the same. No new Semgrep row is added.
@@ -2644,7 +2643,7 @@ inventory remains 512 dispositions and 15 Semgrep rows.
 
 ### SPIRE agent RBAC without nodes/proxy
 
-For AUD-251 the owner selected Kubernetes with kubelet fine-grained
+For the SPIRE agent RBAC finding the owner selected Kubernetes with kubelet fine-grained
 authorization (stable and enabled by default in 1.36; the gate must be set
 explicitly on 1.33 to 1.35). The SPIRE workload attestor only reads the
 kubelet `/pods` endpoint, which then maps to `nodes/pods`, so the
@@ -2654,7 +2653,7 @@ KSV-0047 for that file is removed, which tightens the 2026-11-04 table above.
 The Trivy fixture's ignore-policy digest is rebound one-to-one: the validator
 pins `299aeb3d...` in place of `6f245662...`, and the single existing
 public-integrity record changes only its hashed bytes, with the total still 512.
-The AUD-373 kind job on Kubernetes v1.36.4 remains the functional proof that
+The internal mTLS kind job on Kubernetes v1.36.4 remains the functional proof that
 attestation and mTLS still work.
 
 ### Code-scanning alert decisions
@@ -2765,7 +2764,7 @@ source SHA still needs its own evidence.
 
 ### Bounded ZAP full-scan phases on the ephemeral DAST stand
 
-- **Evidence.** The first hosted runs of the AUD-381 DAST lane on `main`
+- **Evidence.** The first hosted runs of the DAST lane on `main`
   (43338648755, 43387407982) produced no ZAP report. The second run stopped
   after about 60 minutes, at zap-full-scan's own `-T 60` limit. The AJAX
   spider's default `ajaxSpider.maxDuration` is 60 minutes and the active scan is
@@ -2803,10 +2802,10 @@ passing scan, hosted check, merge or deployment.
 
 ## Decisions recorded on 2026-11-16
 
-### Twelve exact AUD-189 backup/restore test identities
+### Twelve exact backup/restore test identities
 
 The owner explicitly approved twelve exact detect-secrets identities in the new
-AUD-189 runtime-proof unit tests as false positives. Nine are Kubernetes Secret
+backup/restore runtime-proof unit tests as false positives. Nine are Kubernetes Secret
 object names or keys (`external_kubernetes_secret_reference`) in
 `tests/test_networkpolicy_runtime_backup_postgres.py` and
 `tests/test_networkpolicy_runtime_backup_restore.py`. Three are test-only
@@ -2841,8 +2840,8 @@ probes, and ZAP plans to deprecate the rule.
   bounds, the 60-minute limit and the medium+ gate are unchanged.
 - **Owner and expiry.** `egorribun`, expires 2027-01-10. Re-enable the rule
   or replace it with a bounded browser-based DOM XSS check before then.
-- **Not established.** This exclusion is not a passing scan; AUD-381 still
-  needs a green hosted ZAP run on `main` with a verified report.
+- **Not established.** This exclusion is not a passing scan; the DAST lane
+  still needs a green hosted ZAP run on `main` with a verified report.
 
 ### Push observation display fields and live stand companion rebind
 
@@ -2858,11 +2857,11 @@ tell apart. The runner parser and the `live E2E push` line carry both fields.
 2026-10-31 approval for one-to-one rebinds applies: its ledger digest and the
 SHA-1 identity of that digest in policy row 495 bind the new bytes, and the
 NOV16 projection layer in `tests/test_verify_secrets_baseline.py` restores the
-exact predecessor ahead of the nov15 and AUD-189 layers. The same standing
+exact predecessor ahead of the nov15 and backup/restore layers. The same standing
 approval covers one comment line in `charts/university-ecosystem/values.yaml`
 (the TCP/443 egress note now names outbox-worker for Web Push, ADR-054 addendum
 2026-11-16): the line count is unchanged, and a dedicated NOV16 chart layer at the
-head of the AUD-154 chain restores the exact predecessor before the NOV12 chart
+head of the live-acceptance chain restores the exact predecessor before the NOV12 chart
 pin is checked. No identity is added; the inventory stays at 524 dispositions,
 242 baseline identities, 27 Gitleaks fingerprints and 15 Semgrep rows. This adds
 no threshold, required check or audit status.
@@ -2958,9 +2957,9 @@ SHA still decide merge readiness; local runs are not CI evidence.
 
 ## Decisions recorded on 2026-11-19
 
-### Wave-2 integration companion rebinds
+### Second automated pull request batch companion rebinds
 
-Integrating the second wave of automated pull requests changed four files whose
+Integrating the second batch of automated pull requests changed four files whose
 bytes are bound as Semgrep companions: `scripts/live_stand.py` (#1431 on top of
 #1447), `frontend/package.json` (#1431), `scripts/tests/prepare-release-version.test.mjs`
 (#1453) and `tests/test_quality_workflow_contract.py` (the four RLS pull
@@ -2975,7 +2974,7 @@ and the older mutation tests again report their own layer. No identity, category
 owner, expiry, threshold or required check changes; the inventory stays at 524
 dispositions. The rebind is not a passing scan or CI run.
 
-### AUD-154 live acceptance diagnostics
+### Live acceptance diagnostics
 
 The Core runner reports bounded layout measurements and fixed outcome classes
 for browser push diagnostics. The existing one-to-one approval binds the new
@@ -2985,7 +2984,7 @@ their approved values. The inventory is 524 dispositions and 242 baseline identi
 
 The predecessor tests restore the previous runner, Semgrep ledger and disposition
 policy byte for byte before applying the historical checks. Acceptance requires
-the scanner and hosted checks on the resulting source commit. AUD-154 remains open.
+the scanner and hosted checks on the resulting source commit. Live acceptance remains open.
 
 
 ### Owned Core Windows Chrome and push cleanup observations
@@ -2999,7 +2998,7 @@ Under the owner's standing one-to-one approval, the existing Semgrep row 7
 companion pin for `scripts/live_stand.py` and its corresponding public-integrity
 identity in disposition record index 495 bind the combined runner bytes. The
 new predecessor layer reconstructs the exact previous runner, Semgrep ledger
-and disposition policy before the AUD-154 and earlier historical checks run.
+and disposition policy before the live-acceptance and earlier historical checks run.
 Only that approved integrity digest changes with the runner. Its path, type,
 category, owner, approval scope and expiry remain unchanged, as do all other
 identities. No exception is added. The inventory remains 242 baseline identities,
@@ -3022,8 +3021,8 @@ sends HSTS. `.zap/rules.tsv` sets the rule to `IGNORE`.
   owner.
 - **Owner and expiry.** `egorribun`, expires 2027-01-10, together with the
   rule 40026 exclusion. Remove it if the DAST stand gains TLS.
-- **Not established.** This exclusion is not a passing scan; AUD-381 still
-  needs a green hosted ZAP run on `main` with a verified report.
+- **Not established.** This exclusion is not a passing scan; the DAST lane
+  still needs a green hosted ZAP run on `main` with a verified report.
 
 ## Decisions recorded on 2026-11-20
 
@@ -3054,7 +3053,7 @@ successor head, including a negative control for unrelated schema drift.
 Under the owner's standing one-to-one approval, the existing public-integrity
 identity in disposition record index 483 binds the updated historical proof
 source. Its path, detector type, category, owner, evidence and expiry remain
-unchanged. Predecessor projection restores the exact prior proof, AUD-433 test
+unchanged. Predecessor projection restores the exact prior proof, notifications baseline partition test
 and policy record before earlier checks. No identity is added: the inventory
 remains 242 baseline identities, 524 dispositions, 27 Gitleaks fingerprints and
 15 Semgrep rows. This record does not establish a passing scan or hosted checks.
@@ -3098,8 +3097,8 @@ cannot install the filter stops the scan, so no report is produced.
   keep ZAP's own risk. The contract test binds the backend and Node SSR policies
   to the filter's evidence pattern.
 - **Owner and expiry.** `egorribun`, expires 2027-01-10.
-- **Not established.** Neither decision is a passing scan. AUD-381 still needs a
-  green hosted ZAP run on `main` with a verified report.
+- **Not established.** Neither decision is a passing scan. The DAST lane still
+  needs a green hosted ZAP run on `main` with a verified report.
 
 ### ZAP CSP wildcard 10055-4 fixed by narrowing img-src
 
@@ -3148,7 +3147,7 @@ disposition record 443 bind the new policy bytes. The newest projection layer in
 visual audit, ledger and record before older checks run. No identity is added.
 The inventories remain 524 dispositions, 242 baseline identities, 27 Gitleaks
 fingerprints and 15 Semgrep rows. This record does not establish a passing scan;
-AUD-381 still needs a green hosted ZAP run on `main`.
+the DAST lane still needs a green hosted ZAP run on `main`.
 
 ### Registration releases its tenant lookup before password work
 
@@ -3265,8 +3264,8 @@ Implementation (2026-11-21):
 - The newest test layer restores the whole-file pins `4b63abcb…` and `ba7718ef…`
   in the ledger and maps records 451 and 494 back. It always returns the two
   manifests sealed, after both the gate projector and an independent
-  re-implementation agree on the pinned digest. The NOV17, rust-lock, AUD-375
-  and AUD-154 layers map the sealed digest; they no longer rebuild manifest
+  re-implementation agree on the pinned digest. The NOV17, rust-lock, earlier
+  historical and live-acceptance layers map the sealed digest; they no longer rebuild manifest
   content.
 - Both projection digests are unchanged on the #1520 manifests (3,139 added and
   3,146 removed lock lines). With those manifests applied, the verify-secrets,
@@ -3288,7 +3287,7 @@ expiry. The inventory contains 242 baseline identities, 524 dispositions,
 27 Gitleaks fingerprints and 15 Semgrep rows. Scanner, CI and live acceptance
 results are verified separately for each source revision.
 
-### AUD-154 push rotation diagnostic companion rebind (2026-11-21)
+### Live push rotation diagnostic companion rebind (2026-11-21)
 
 The bounded push rotation diagnostic adds browser endpoint fingerprint
 observations to the Core runner. The standing one-to-one approval binds the
@@ -3298,7 +3297,7 @@ category, owner, evidence and expiry remain unchanged. The exact predecessor
 projection restores the NATS diagnostic source, ledger and policy before the
 earlier layers. The inventory remains 242 baseline identities, 524 dispositions
 and 15 Semgrep rows. This record is not scanner, hosted-check or live-acceptance
-evidence; AUD-154 remains open.
+evidence; live acceptance remains open.
 
 ## Decisions recorded on 2026-12-03
 
@@ -3367,13 +3366,13 @@ passes `Europe/Moscow`. Production Compose sets the same value; the code
 default, development and CI stay on UTC.
 
 `charts/university-ecosystem/values.yaml` and its `values.schema.json` are
-digest-pinned in the AUD-380 source chain. A newest `_campus_timezone`
+digest-pinned in the original source-pin chain. A newest `_campus_timezone`
 projection layer heads that chart source chain. `_CAMPUS_TIMEZONE_PINS` binds
 the exact current and predecessor SHA-256 of each file, and
 `_CAMPUS_TIMEZONE_INSERTIONS` names the anchor line and the exact five-line
 block inserted after it. The layer removes exactly that block, requires the
 predecessor digest and hands the result to the NOV16 comment and NOV12 chart
-layers, which continue to the unchanged AUD-380 pins. A file that already
+layers, which continue to the unchanged original pins. A file that already
 matches its predecessor passes through; any other content fails closed. The
 inserted blocks hold no digest, credential or key reference.
 
@@ -3662,25 +3661,25 @@ hosted-check or release evidence.
   approved this route on 2026-12-07. This record is not scanner, hosted-check
   or release evidence.
 
-### MVP Audit Wave 1b Helm chart values & schema source projection (owner approved 2026-12-08)
+### Helm chart values & schema source projection (owner approved 2026-12-08)
 
 The owner approved a source-only predecessor projection on 2026-12-08 for
 `charts/university-ecosystem/values.yaml` and
 `charts/university-ecosystem/values.schema.json` to close three infrastructure
 audit findings without altering any security disposition or scanner baseline:
 
-- `INFRA-010`: declare `global.security.allowInsecureImages: false` explicitly
+- Declare `global.security.allowInsecureImages: false` explicitly
   in `charts/university-ecosystem/values.yaml` (matching the nil-safe guard in
   `validate-config.yaml`).
-- `INFRA-004`: declare typed `backend.config.eventFileScannerHost` (`"clamav"`)
+- Declare typed `backend.config.eventFileScannerHost` (`"clamav"`)
   and `backend.config.eventFileScannerPort` (`3310`) in `values.yaml` and
   `values.schema.json` so staging/production deployments render explicit clamd
   endpoints and NetworkPolicy egress rules.
-- `INFRA-007`: synchronize `backup.postgresImage` in `values.yaml` with the
+- Synchronize `backup.postgresImage` in `values.yaml` with the
   pinned `pgvector/pgvector:pg17` digest already used by Docker Compose and
   enforced by Kyverno `cluster-policies.yaml`.
 
-The reversible source projection `_w1b_helm_values_source_predecessor` in
+The reversible Helm values source projection in
 `tests/test_verify_secrets_baseline.py` restores the exact 2026-12-03
 `campusTimezone` chart predecessors before any older chain layer runs. No
 disposition, baseline finding, Gitleaks fingerprint, Semgrep row or expiry
@@ -3688,7 +3687,7 @@ changes: the inventory remains 524 dispositions, 242 baseline entries, 27
 Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
 hosted-check or release evidence.
 
-### MVP Audit Wave 1c owner-approved rebinds & RustSec retirement (owner approved 2026-12-08)
+### Owner-approved MVP audit rebinds & RustSec retirement (owner approved 2026-12-08)
 
 The owner explicitly approved Packages A, B, C (excluding `.agents/hooks/*`)
 and the retirement of the `native/rust_ext` `serde_json 1.0.151` advisory
@@ -3696,35 +3695,35 @@ exception on 2026-12-08:
 
 - **Package A (Semgrep companion hardening):**
   - `frontend/src/utils/trustedTypes.ts` (Semgrep row 15, policy record `441`):
-    enforce strict Trusted Types policy sanitization (`RUST-003`).
+    enforce strict Trusted Types policy sanitization.
   - `app/schemas/users.py` (Semgrep row 14, policy record `434`): reject
     immutable `created_at` and unknown nested `preferences` keys while
-    preserving exact OpenAPI v1 schema compatibility (`BE-API-001`).
+    preserving exact OpenAPI v1 schema compatibility.
   - `app/services/user/compliance_service.py` (Semgrep row 14, policy record
     `431`): pass `original_email` into full GDPR erasure across all PII tables
-    and route admin creation through `create_admin_user` (`BE-SVC-003`).
+    and route admin creation through `create_admin_user`.
   - `app/core/observability.py` (Semgrep row 11, policy record `475`) and
     `app/worker.py` (Semgrep row 11, policy record `415`): harden telemetry and
-    worker shutdown lifecycles (`BE-CORE-011/013/014/018/031`).
+    worker shutdown lifecycles.
 - **Package B (WASM sanitizer/crypto hardening & deterministic rebuild):**
   - `frontend/wasm-sanitizer/src/lib.rs` (Semgrep row 15, policy record `445`):
-    remove unsound unused `sanitize_rich_text_raw` (`RUST-002`).
+    remove unsound unused `sanitize_rich_text_raw`.
   - `frontend/rust-crypto/` & `native/rust_ext/`: enforce Scrypt DoS/OOM caps
-    and complete `zeroize` cleanup (`RUST-004/005`).
+    and complete `zeroize` cleanup.
   - Deterministic Linux Docker `wasm-builder` rebuild regenerating
     `frontend/wasm-sanitizer/pkg/wasm_sanitizer.js` (policy record `449`),
     `frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm` (policy record `450`),
     and `frontend/WASM_SOURCE_PROVENANCE.json` (policy record `444`).
 - **Package C (CI supply-chain hardening, ZAP fail-closed gate & approved action pins):**
   - `.github/workflows/dependency-review.yml` (Semgrep row 2, policy record
-    `374`): harden dependency review scope (`CI-001`).
+    `374`): harden dependency review scope.
   - `.github/workflows/deploy.yml` (Semgrep rows 8, 9, 10, policy record `476`)
     and `.github/workflows/reusable-backend-tests.yml`: apply owner-approved
     PR #1787 action bumps (`astral-sh/setup-uv` `v10.3.3` -> `v10.4.0`,
     `aws-actions/configure-aws-credentials` `v6.3.0` -> `v6.3.1`, holding
     `github/codeql-action/*` at `v4.39.3` and `trufflehog` at `v3.99.9`),
-    enforce `uv sync --frozen --group dev` (`CI-006`), and introduce
-    fail-closed `quality/zap-dispositions.json` (expiry `2027-01-10`, `CI-002`).
+    enforce `uv sync --frozen --group dev`, and introduce
+    fail-closed `quality/zap-dispositions.json` (expiry `2027-01-10`).
   - `.agents/hooks/*` remains completely untouched per owner decision.
 - **RustSec `RUSTSEC-2026-0659` (`serde_json`) retirement:**
   - Upgrade `serde_json` from `1.0.151` to `1.0.157` in
@@ -3739,7 +3738,7 @@ Exactly eleven existing Semgrep companion digests in
 `431`, `434`, `441`, `444`, `445`, `449`, `450`, `475` and `476`) are rebound
 one-to-one. Only the SHA-1 `identity.hashed_secret_bytes` fields change; every
 path, detector type, category, owner, review date, evidence string and expiry
-(`2027-01-10`) is preserved unchanged. A newest `_mvp_w1c` layer in
+(`2027-01-10`) is preserved unchanged. A newest MVP audit rebind layer in
 `tests/test_verify_secrets_baseline.py` heads the historical chain ahead of
 `_serde_json`, restoring the exact predecessor ledger, policy records, text
 sources and binary WASM seal (`_ProjectedDigest`). No identity is added and no
@@ -3789,8 +3788,8 @@ rebind on 2026-12-11: that single companion digest changes, and policy record
 date, evidence and expiry (`2027-01-10`) are unchanged, as are the ledger
 row's finding, reason, line and span digests. A newest `_stdlib_json` layer in
 `tests/test_verify_secrets_baseline.py` heads the historical chain ahead of
-`_mvp_w1c`, restoring the exact predecessor ledger, record `474` and the
-AUD-380-pinned bytes of `app/core/logging.py` and `app/core/otel_logging.py`.
+the MVP audit rebind layer, restoring the exact predecessor ledger, record `474` and the
+originally pinned bytes of `app/core/logging.py` and `app/core/otel_logging.py`.
 No identity is added and no expiry is extended: the inventory remains 524
 dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep
 rows. This record is not scanner, hosted-check or release evidence.
@@ -3934,3 +3933,63 @@ is repinned in a separate change once a commit containing this helper exists. No
 identity is added and no expiry is extended: the inventory remains 524
 dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep
 rows. This record is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-13
+
+### Repository cleanup rebinds (owner-approved 1:1)
+
+- **Context.** On 2026-12-12 the owner approved cleaning the whole repository
+  of process history before the v1.0.0 freeze: wave names, audit and
+  requirement identifiers and history comments left file names, identifiers,
+  test titles, comments and documentation. Behaviour, assertions, thresholds
+  and budgets are unchanged. Files that carry a disposition, a Semgrep
+  companion digest or a digest pin were renamed or edited, so the owner also
+  approved rebinding every moved or changed identity one to one.
+- **Decision.** The rebinds below change only a path, a digest literal and the
+  path text in a record's evidence. Detector type, category, owner, review
+  date, expiry (`2027-01-10`) and approval are unchanged, and no identity is
+  added, removed or reclassified.
+  - Eleven bound sources were renamed (for example
+    `scripts/kind/aud373_internal_mtls_proof.sh` is now
+    `scripts/kind/internal_mtls_proof.sh`, and the private-environment,
+    cache-key, SLSA, contract-quality, notification-partition and logging
+    ReDoS tests dropped their audit numbers). Policy records `300`-`304`,
+    `314`, `315`, `340`, `347`, `362`, `480`, `481` and `483`-`485` follow the
+    new paths; the verifier's path pins follow them too.
+  - Sixteen distinct Semgrep companion digests changed because their files
+    lost process comments. The ledger rows and policy records `367`, `374`,
+    `415`, `417`, `422`, `427`, `433`-`435`, `437`, `441`, `451`, `475`, `476`,
+    `418`, `495` and `505` are rebound to the new SHA-256 values (record `418` binds
+    the reported-span digest of the regex-DoS row for `app/core/logging.py`, whose
+    in-span comments were cleaned; record `451` binds
+    the npm manifest sanitizer projection of `frontend/package.json`, whose
+    selected `test:wasm` script now names the renamed evidence scripts).
+    Records `483` and `485` bind the digests pinned by the notification
+    partition test for the baseline migration and the schema-equivalence
+    proof, which lost process comments; the test pins follow.
+  - `.secrets.baseline` keeps its 242 identities; four `line_number` values
+    moved with removed comment lines. The 27 Gitleaks fingerprints and the 15
+    Semgrep rows are unchanged.
+  - `frontend/rust-crypto/**` and `.trivyignore.yaml` stay byte-identical to
+    their previous generation because the WASM provenance and the Trivy
+    ignore-policy digest pin their exact bytes; their remaining comments are
+    deliberately kept.
+- **Mechanics.** A newest `_cleanup1212` layer in
+  `tests/test_verify_secrets_baseline.py` heads the chain between the
+  frozen-RC layer, which still strips its one appended record first, and the
+  helper checkpoint layer. It maps every changed bound source back to its
+  exact predecessor by reverse line hunks that must reproduce the previous
+  SHA-256, reads renamed sources at their new paths, restores the exact
+  predecessor policy records and ledger companions, and projects predecessor
+  records forward for the live verifier. Older layers therefore keep judging
+  the generation they pinned. The freeze change still adds exactly the
+  manifest and one record.
+- **Request-failure diagnostics (owner approved #1819).** The cleanup change is
+  merged with the owner-approved request-failure diagnostics of the
+  authenticated visual audit. Its `_REQFAIL` layer in
+  `tests/test_verify_secrets_baseline.py` restores the exact predecessor of the
+  audit script, and the `_cleanup1212` layer heads the chain above it. Counts
+  unchanged: 524/242/27/15.
+- **Inventory.** 524 dispositions, 242 baseline entries, 27 Gitleaks
+  fingerprints and 15 Semgrep rows. This record is not scanner, hosted-check or
+  release evidence.

@@ -14,7 +14,7 @@ pkg:
     - library
 
 vulnerability:
-  # AUD-480: Keep ignore-unfixed: true for container image scans (Debian Bookworm /
+  # Keep ignore-unfixed: true for container image scans (Debian Bookworm /
   # Alpine OS packages); trivy_fs CI and local trivyfs-docker override with
   # TRIVY_IGNORE_UNFIXED=false / --ignore-unfixed=false.
   ignore-unfixed: true

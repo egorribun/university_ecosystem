@@ -69,7 +69,7 @@ def _valid_staging_environment_settings() -> dict[str, object]:
     return {
         "rate_limit_storage_backend": "redis",
         "rate_limit_storage_uri": "redis://localhost",
-        "smtp_host": "relay.aud471.invalid",
+        "smtp_host": "relay.invalid",
         "smtp_port": 587,
         "smtp_security": "starttls",
         "smtp_user": "",
@@ -77,7 +77,7 @@ def _valid_staging_environment_settings() -> dict[str, object]:
         "elasticsearch_password": secrets.token_urlsafe(32),
         "spicedb_preshared_key": secrets.token_urlsafe(32),
         "ws_hub_internal_secret": secrets.token_urlsafe(32),
-        # AUD-164 explicit API peers and AUD-490 idempotency HMAC key.
+        # Explicit API peers and idempotency HMAC key.
         "trusted_proxies": "10.0.0.0/8",
         "idempotency_hmac_secret": secrets.token_urlsafe(32),
         "spotify_token_secret": spotify_key,
@@ -911,7 +911,7 @@ def oidc_export_identity(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     )
 
 
-async def _aud446_export_report(token: str, db: MagicMock) -> dict[str, object]:
+async def _export_report(token: str, db: MagicMock) -> dict[str, object]:
     return await call_injected(
         cwv_api.export_cwv_report,
         release_sha=SHA,
@@ -968,7 +968,7 @@ async def test_cwv_export_jwks_connection_failure_returns_generic_503_without_db
     )
 
     with pytest.raises(HTTPException) as error_info:
-        await _aud446_export_report(oidc_export_identity.token, db)
+        await _export_report(oidc_export_identity.token, db)
 
     assert error_info.value.status_code == 503
     assert error_info.value.detail == "CWV exporter unavailable"
@@ -1012,7 +1012,7 @@ async def test_cwv_export_invalid_identity_remains_401_without_db(
     )
 
     with pytest.raises(HTTPException) as error_info:
-        await _aud446_export_report(token, db)
+        await _export_report(token, db)
 
     assert error_info.value.status_code == 401
     assert error_info.value.detail == "Invalid exporter identity"
@@ -1035,7 +1035,7 @@ async def test_cwv_export_disabled_oidc_policy_remains_503_without_db(
     )
 
     with pytest.raises(HTTPException) as error_info:
-        await _aud446_export_report(oidc_export_identity.token, db)
+        await _export_report(oidc_export_identity.token, db)
 
     assert error_info.value.status_code == 503
     assert error_info.value.detail == "CWV exporter unavailable"
@@ -1064,7 +1064,7 @@ async def test_cwv_export_valid_signed_identity_still_returns_evidence(
     result.scalars.return_value.all.return_value = [row]
     db = MagicMock(execute=AsyncMock(return_value=result))
 
-    report = await _aud446_export_report(oidc_export_identity.token, db)
+    report = await _export_report(oidc_export_identity.token, db)
 
     assert report["schema_version"] == 1
     assert report["release_sha"] == SHA

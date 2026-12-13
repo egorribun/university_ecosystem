@@ -187,7 +187,7 @@ export function ActivityTrendChart({
       </svg>
 
       {/*
-        Wave 112 SW4 — sr-only data table for screen readers (WCAG 1.1.1
+         sr-only data table for screen readers (WCAG 1.1.1
         non-text content + WCAG 1.3.1 info-and-relationships). The SVG above
         carries `role="img"` + `aria-label`, which announces the chart's
         purpose; this table announces the actual values.

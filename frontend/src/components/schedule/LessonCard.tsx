@@ -17,7 +17,7 @@ import {
 } from "./scheduleUtils"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 
-/* ── Lesson-type → CSS accent class mapping (FIX-70-02: Map for O(1) direct lookup) ── */
+/* ── Lesson-type → CSS accent class mapping (: Map for O(1) direct lookup) ── */
 const ACCENT_MAP = new Map<string, string>([
   ["lecture", "sched-accent-lecture"],
   ["practice", "sched-accent-practice"],
@@ -47,7 +47,7 @@ export interface LessonCardProps {
   lesson: Lesson
   isConflict: boolean
   isCurrent?: boolean
-  /** Current lesson progress 0-100, used for glow urgency (FIX-68-11) */
+  /** Current lesson progress 0-100, used for glow urgency */
   currentProgress?: number
   index?: number
   compact?: boolean

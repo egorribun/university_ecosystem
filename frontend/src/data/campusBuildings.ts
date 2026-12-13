@@ -4,9 +4,9 @@
  * Structural data (rooms, floors, geo coords) is locale-independent.
  * Localized metadata (names, descriptions) is loaded from map.json.
  *
- * Wave 88 — foundation; Wave 99 — real GUU data; Wave 101 — verified coordinates from
+ * Foundation; — real GUU data; — verified coordinates from
  * 2GIS/Yandex Maps/totadres.ru, real floor counts, SVG fields removed.
- * Wave 106 — expanded to ~120 rooms with real GUU room numbers (ГУ/ЛК/У/А prefixes).
+ * Expanded to ~120 rooms with real GUU room numbers (ГУ/ЛК/У/А prefixes).
  */
 
 import enMapData from "../i18n/locales/en/map.json"
@@ -149,7 +149,7 @@ export const BUILDING_COLORS: Record<
 /**
  * All coordinates verified via 2GIS, Yandex Maps, totadres.ru (April 2026).
  * Floor counts from totadres.ru building registry data.
- * Rooms are representative samples — will be expanded in Wave 102.
+ * Rooms are representative samples — will be expanded.
  */
 const CAMPUS_STRUCTURE: BuildingStructure[] = [
   ...CAMPUS_STRUCTURE_ACADEMIC,
@@ -198,7 +198,7 @@ function resolveLocaleData(locale?: string): LocalizedMapData {
  * Structural data (rooms, floors, geo coords) is always the same;
  * only names, descriptions, and amenities change per locale.
  */
-/** Module-level cache — getCampusBuildings is pure for a given locale (PERF-109-02). */
+/** Module-level cache — getCampusBuildings is pure for a given locale. */
 const _buildingsCache = new Map<string, CampusBuilding[]>()
 
 export function getCampusBuildings(locale?: string): CampusBuilding[] {

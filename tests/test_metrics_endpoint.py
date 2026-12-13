@@ -198,7 +198,7 @@ def test_metrics_reset_isolation():
     assert metrics_bundle.queue_size._value.get() == 0.0
 
 
-def test_aud103_alert_inputs_are_real_exported_gauges():
+def test_alert_inputs_are_real_exported_gauges():
     from prometheus_client import CollectorRegistry, generate_latest
     from prometheus_client.parser import text_string_to_metric_families
 
@@ -229,7 +229,7 @@ def test_aud103_alert_inputs_are_real_exported_gauges():
 def test_configure_metrics_enables_endpoint_for_loopback_allowlist_without_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BE-CORE-012: loopback-only allowlist with empty credentials must stay enabled."""
+    """Loopback-only allowlist with empty credentials must stay enabled."""
     from fastapi import FastAPI
     from starlette.middleware.base import BaseHTTPMiddleware
 

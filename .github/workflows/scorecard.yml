@@ -123,16 +123,15 @@ jobs:
               --expected-commit "$EVENT_SHA" --validate-source-only
           fi
 
-      # AUD-381: every check is published to Code Scanning before the floor gate
-      # runs. The filter that previously removed policy checks from the upload
-      # is removed, so gated checks are visible in the Security tab too.
+      # Every check is published to Code Scanning before the floor gate
+      # runs, so gated checks are visible in the Security tab too.
       - name: Upload SARIF results to GitHub Security tab
         if: ${{ always() && steps.scorecard-sarif.outcome == 'success' && steps.report_source.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: scorecard-results.sarif
 
-      # AUD-381: gate per key check on the score floors recorded in
+      # Gate per key check on the score floors recorded in
       # quality/scorecard-floors.json, not on the aggregate score. Checks that
       # the repository cannot change are published and never gated.
       - name: Gate Scorecard key-check floors

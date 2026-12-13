@@ -47,7 +47,7 @@ class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
     read_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True
     )
-    created_at: Mapped[datetime] = mapped_column(  # MED-W19: was Mapped[DateTime]
+    created_at: Mapped[datetime] = mapped_column(  # Was Mapped[DateTime]
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
@@ -61,7 +61,7 @@ class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
         Index("ix_notifications_dupe_check", "user_id", "title", "url", "created_at"),
         Index("ix_notifications_user_dedupe", "user_id", "dedupe_key"),
         Index("ix_notifications_user_id_read", "user_id", "read"),
-        # AUD-269: unread cursor index restored by the MVP baseline. The partitioned
+        # Unread cursor index restored by the MVP baseline. The partitioned
         # parent index propagates to every monthly partition.
         Index(
             "idx_notifications_user_unread_created",
@@ -78,7 +78,7 @@ class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
         {"postgresql_partition_by": "RANGE (created_at)"},
     )
 
-    # TD-20-05 (audit 2026-03-24): Explicit noload prevents N+1.
+    # Explicit noload prevents N+1.
     user = relationship("User", back_populates="notifications", lazy="noload")
     deliveries = relationship(
         "NotificationDelivery",
@@ -149,7 +149,7 @@ class NotificationQueueJob(Base, UUID7PrimaryKeyMixin):
     )
 
     def __repr__(self) -> str:
-        # LOW-W19: fixed missing opening bracket and class name in format string
+        # Fixed missing opening bracket and class name in format string
         return f"<NotificationQueueJob(kind='{self.kind}', record_id={self.record_id})>"
 
     def __init__(self, **kwargs: Any) -> None:
@@ -164,10 +164,8 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         UUID(as_uuid=True),
         index=True,
     )
-    notification_created_at: Mapped[datetime] = (
-        mapped_column(  # MED-W19: was Mapped[DateTime]
-            DateTime(timezone=True), nullable=False
-        )
+    notification_created_at: Mapped[datetime] = mapped_column(  # Was Mapped[DateTime]
+        DateTime(timezone=True), nullable=False
     )
     channel: Mapped[str] = mapped_column(
         String(),
@@ -176,7 +174,7 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         server_default="inapp",
         index=True,
     )
-    # DEBT-03: subscription_id records which push subscription received this delivery.
+    # Subscription_id records which push subscription received this delivery.
     # NULL = in-app notification or skipped-no-subscription rows.
     subscription_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -190,7 +188,7 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         server_default="delivered",
         index=True,
     )
-    attempted_at: Mapped[datetime] = mapped_column(  # MED-W19: was Mapped[DateTime]
+    attempted_at: Mapped[datetime] = mapped_column(  # Was Mapped[DateTime]
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
@@ -215,9 +213,9 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
             ondelete="CASCADE",
         ),
         Index("ix_notification_deliveries_notif_channel", "notification_id", "channel"),
-        # DEBT-03: Dedup index for fast duplicate detection. It is non-unique on
-        # every dialect. Delivery-once is enforced by NotificationDeliveryOnce
-        # (AUD-272), keyed on (notification_id, subscription_id, channel), not by
+        # Dedup index for fast duplicate detection. It is non-unique on
+        # every dialect. Delivery-once is enforced by NotificationDeliveryOnce,
+        # keyed on (notification_id, subscription_id, channel), not by
         # a constraint that includes attempted_at.
         Index(
             "ix_notification_deliveries_dedup",
@@ -231,7 +229,7 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
     )
 
     def __repr__(self) -> str:
-        # LOW-W19: fixed missing opening bracket and class name in format string
+        # Fixed missing opening bracket and class name in format string
         return (
             f"<NotificationDelivery(channel='{self.channel}', status='{self.status}')>"
         )
@@ -244,7 +242,7 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
 class NotificationDeliveryOnce(Base, UUID7PrimaryKeyMixin):
     """Claim ledger that admits one Web Push send per notification and subscription.
 
-    AUD-272: ``notification_deliveries`` uniqueness includes ``attempted_at``, so repeated
+    ``notification_deliveries`` uniqueness includes ``attempted_at``, so repeated
     attempts for the same pair were admitted. This ledger has no timestamp in its key.
     Delivery inserts a claim with ``ON CONFLICT DO NOTHING`` before sending, skips pairs
     that are already claimed, and releases a claim whose send did not succeed.

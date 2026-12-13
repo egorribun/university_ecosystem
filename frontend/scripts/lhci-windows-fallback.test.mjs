@@ -198,7 +198,7 @@ test("runCommand captures output, attaches close metadata, and rejects spawn err
     }
   )
 
-  const missingExecutable = path.join(tmpdir(), `aud486-missing-${process.pid}.exe`)
+  const missingExecutable = path.join(tmpdir(), `lhci-missing-${process.pid}.exe`)
   await assert.rejects(
     () => runCommand(missingExecutable, [], "missing child", { silent: true }),
     (error) => error.code === "ENOENT"
@@ -210,7 +210,7 @@ test("runLighthouse uses the installed CLI identified by the lockfile", async ()
   const lockfile = JSON.parse(await readFile(path.join(frontendRoot, "package-lock.json"), "utf8"))
   const lighthouse = lockfile.packages["node_modules/lighthouse"]
   const cliPath = path.join(frontendRoot, "node_modules", "lighthouse", lighthouse.bin.lighthouse)
-  const url = `http://127.0.0.1:4174/aud405-${process.pid}`
+  const url = `http://127.0.0.1:4174/lhci-plain-${process.pid}`
   const root = await mkdtemp(path.join(tmpdir(), "lhci-locked-run-test-"))
   const directory = path.join(root, "reports")
   let outputPath
@@ -290,7 +290,7 @@ test("runLighthouse rejects a version override that differs from the lockfile", 
     process.env.LIGHTHOUSE_VERSION = "12.8.2"
     await assert.rejects(
       () =>
-        runLighthouse(`http://127.0.0.1:4174/aud405-override-${process.pid}`, 1, async () => {
+        runLighthouse(`http://127.0.0.1:4174/lhci-override-${process.pid}`, 1, async () => {
           launched = true
         }),
       /LIGHTHOUSE_VERSION.*lockfile/u
@@ -306,7 +306,7 @@ test(
   "runLighthouse recovers only a complete report after the known cleanup error",
   { skip: process.platform !== "win32" },
   async () => {
-    const url = `http://127.0.0.1:4174/aud486-${process.pid}`
+    const url = `http://127.0.0.1:4174/lhci-${process.pid}`
     const runIndex = 1
     const root = await mkdtemp(path.join(tmpdir(), "lhci-recovery-run-test-"))
     const directory = path.join(root, "reports")
@@ -381,10 +381,10 @@ test(
   "runLighthouse rejects a cleanup failure when only a stale report exists",
   { skip: process.platform !== "win32" },
   async () => {
-    const url = `http://127.0.0.1:4174/aud486-stale-${process.pid}`
+    const url = `http://127.0.0.1:4174/lhci-stale-${process.pid}`
     const root = await mkdtemp(path.join(tmpdir(), "lhci-stale-run-test-"))
     const directory = path.join(root, "reports")
-    const stalePath = path.join(directory, `lhr_aud486-stale-${process.pid}_run1.json`)
+    const stalePath = path.join(directory, `lhr_lhci-stale-${process.pid}_run1.json`)
     const cleanupError = lighthouseCleanupError({
       description: `lighthouse ${url} run 1`,
       tempPath: path.win32.join(tmpdir(), "lighthouse.Abc123"),
@@ -417,7 +417,7 @@ test(
   "real child status permits only a fresh complete report after the cleanup failure",
   { skip: process.platform !== "win32" },
   async () => {
-    const url = `http://127.0.0.1:4174/aud486-child-${process.pid}`
+    const url = `http://127.0.0.1:4174/lhci-child-${process.pid}`
     const root = await mkdtemp(path.join(tmpdir(), "lhci-child-run-test-"))
     const directory = path.join(root, "reports")
     const cleanupError = lighthouseCleanupError({
@@ -466,7 +466,7 @@ test(
 )
 
 async function exerciseOverlappingAttempts(startSecondAfterWrite, sameUrl = false) {
-  const route = `aud486-race-${process.pid}-${startSecondAfterWrite ? "late" : "early"}`
+  const route = `lhci-race-${process.pid}-${startSecondAfterWrite ? "late" : "early"}`
   const firstUrl = `http://127.0.0.1:4174/${route}`
   const secondUrl = sameUrl ? firstUrl : `http://127.0.0.1:4175/${route}`
   const root = await mkdtemp(path.join(tmpdir(), "lhci-overlapping-run-test-"))

@@ -1,6 +1,6 @@
 import { Skeleton } from "@/components/ui/Skeleton"
 
-// FIX-69-10: removed min-h-screen — the skeleton-morph-skeleton wrapper is absolute,
+// Removed min-h-screen — the skeleton-morph-skeleton wrapper is absolute,
 // so min-h-screen overflowed and inflated page scrollHeight (empty space below schedule).
 export function ScheduleSkeleton() {
   return (

@@ -1,4 +1,4 @@
-"""Real subprocess timeout and cleanup controls for the live stand (AUD-309)."""
+"""Real subprocess timeout and cleanup controls for the live stand."""
 
 from __future__ import annotations
 

@@ -171,6 +171,10 @@ test("authenticated profile update rejects missing and invalid CSRF proof", asyn
     expect(missingCsrfStatus, "missing CSRF header is rejected").toBe(403)
     expect((await readOwnerProfile(page)).full_name).toBe(initialName)
 
+    // The app shell's background GETs carry the forged cookie and are answered with a
+    // freshly signed replacement. Run the attempt on a same-origin document with no app,
+    // so only the rejected request can touch the cookie.
+    await page.goto("/api/v1/auth/csrf-cookie")
     const invalidCsrfAttempt = await page.evaluate(async (candidateName) => {
       const csrfCookie = document.cookie
         .split(";")

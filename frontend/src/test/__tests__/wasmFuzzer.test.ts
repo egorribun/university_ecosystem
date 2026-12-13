@@ -16,7 +16,7 @@ import {
 } from "../../../scripts/wasm-fuzzer.mjs"
 
 /**
- * AUD-416: the WASM fuzzer must never report success for artifacts it did not
+ * The WASM fuzzer must never report success for artifacts it did not
  * exercise. These checks run the shipped script without the compiled modules.
  */
 describe("wasm fuzzer artifact gate", () => {
@@ -309,7 +309,7 @@ function runStubCampaign(mode: string, iterations = 1) {
       sanitizerScript,
       `import * as real from "./real-sanitizer.js"
        const mode = ${JSON.stringify(mode)}
-       export const calls = globalThis.__aud416SanitizerCalls ??= { basic: 0, rich: 0, strip: 0 }
+       export const calls = globalThis.__sanitizerCalls ??= { basic: 0, rich: 0, strip: 0 }
        export const initSync = (args) => mode === "passthrough" ? undefined : real.initSync(args)
        const skip = mode === "init-only" || mode === "skip-sanitizer"
        function safeText(input) {
@@ -338,7 +338,7 @@ function runStubCampaign(mode: string, iterations = 1) {
       `import * as real from "./real-crypto.js"
        import { createHmac, pbkdf2Sync, scryptSync } from "node:crypto"
        const mode = ${JSON.stringify(mode)}
-       export const calls = globalThis.__aud416CryptoCalls ??= { hex: 0, base64: 0, pbkdf2: 0, scrypt: 0 }
+       export const calls = globalThis.__cryptoCalls ??= { hex: 0, base64: 0, pbkdf2: 0, scrypt: 0 }
        export const initSync = (args) => mode === "passthrough" ? undefined : real.initSync(args)
        const skip = mode === "init-only" || mode === "skip-crypto"
        export function hmac_sha256_sign(key, message) {

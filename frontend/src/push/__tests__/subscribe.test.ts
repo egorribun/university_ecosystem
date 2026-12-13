@@ -703,7 +703,7 @@ describe("subscribe", () => {
       expect(key).toBe("api-key-456")
     })
 
-    it("does not cache null on transient VAPID fetch failure and deduplicates concurrent requests (FE-CORE-011)", async () => {
+    it("does not cache null on transient VAPID fetch failure and deduplicates concurrent requests", async () => {
       vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
       vi.mocked(getVapidPublicKey).mockRejectedValueOnce(new Error("vapid unavailable"))
 
@@ -1733,7 +1733,7 @@ describe("subscribe", () => {
     })
   })
 
-  // ─── W16 extended coverage ──────────────────────────────────────────────────
+  // ─── extended coverage ──────────────────────────────────────────────────
 
   describe("Notification permission denied → early return", () => {
     it("returns null without touching pushManager when permission is denied", async () => {

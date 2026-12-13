@@ -11,8 +11,8 @@ contract. Reactions ride the same rail with three differences from edit/delete:
     reaction (affected == 0) commits but does NOT broadcast (no state change).
 
 The repo-level ON CONFLICT DO NOTHING idempotency is DB-enforced by the
-(user_id, message_id, emoji) unique constraint — verified at SW1 (migration) and
-live at SW7. Here the SERVICE handling of is_new / affected is what's asserted.
+(user_id, message_id, emoji) unique constraint — verified at (migration) and
+live at. Here the SERVICE handling of is_new / affected is what's asserted.
 The pure _aggregate_reactions helper (the REST reacted_by_me computation) is
 unit-tested directly.
 """

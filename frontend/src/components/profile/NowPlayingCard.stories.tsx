@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { NowPlaying } from "@/types/spotify"
 import { NowPlayingCard } from "./NowPlayingCard"
 
-// Wave 198 SW6 — NowPlayingCard Storybook fixture (profile, pure-props).
+// NowPlayingCard Storybook fixture (profile, pure-props).
 //
 // Spotify "now playing" card driven entirely by the `data: NowPlaying` prop. The
 // rAF progress loop only runs while is_playing + duration > 0; the album image

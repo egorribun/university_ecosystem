@@ -95,7 +95,6 @@ def _get_client_ip(request: Request) -> str:
     ``X-Forwarded-For`` or ``X-Real-IP`` directly here would allow an
     attacker who can craft arbitrary headers to spoof their IP address and
     bypass IP-based rate limiting and fingerprinting.
-    (RZ-1b: audit 2026-02-24)
     """
     # Resolved by the central trusted-proxy resolver, so forwarded headers
     # count only when the direct peer is a configured proxy.
@@ -160,7 +159,7 @@ def extract_fingerprint(request: Request) -> SessionFingerprint:
 class SuspiciousActivityEvent:
     """Record of a suspicious activity detection."""
 
-    # RZ-006 (audit 2026-03-10): user_id and session_id are UUID in all models.
+    # user_id and session_id are UUID in all models.
     # The previous `int` annotation caused TypeError at runtime when real UUIDs
     # were passed, silently disabling the entire fingerprint detection system.
     user_id: uuid.UUID
@@ -193,9 +192,8 @@ class SuspiciousActivityDetector:
     Events are stored in a bounded ring buffer (``deque(maxlen=_MAX_EVENTS)``)
     to prevent unbounded memory growth under sustained attack traffic.
     At 10 000 entries × ~600 bytes each the ceiling is ~6 MB.
-    (RZ-1a: audit 2026-02-24)
 
-    RZ-004 (audit 2026-03-10): A per-user index (defaultdict of lists) provides
+    A per-user index (defaultdict of lists) provides
     O(1) lookup by user_id in get_recent_events(), eliminating the timing oracle
     where filtering 10 000 events was measurably slower for active users than
     for non-existent ones, enabling user enumeration via response timing.
@@ -270,7 +268,7 @@ class SuspiciousActivityDetector:
         )
 
         with self._lock:
-            # MED-W19: Remove stale _user_index entry for the event being evicted
+            # Remove stale _user_index entry for the event being evicted
             # from the ring buffer before appending the new one.  When deque is at
             # capacity, appendleft evicts the oldest event; we must mirror that
             # removal in the per-user index to prevent unbounded index growth.
@@ -327,7 +325,7 @@ class SuspiciousActivityDetector:
         logger.info("Rapid IP change detected", extra=event.to_log_record())
 
         with self._lock:
-            # MED-W19: Mirror ring-buffer eviction in _user_index (check_rapid_location_change).
+            # Mirror ring-buffer eviction in _user_index (check_rapid_location_change).
             if len(self._events) == self._MAX_EVENTS:
                 evicted = self._events[0]
                 uid = evicted.user_id
@@ -351,7 +349,7 @@ class SuspiciousActivityDetector:
     ) -> list[SuspiciousActivityEvent]:
         """Return up to *limit* most-recent suspicious activity events.
 
-        RZ-004 (audit 2026-03-10): When ``user_id`` is provided, use the O(1)
+        When ``user_id`` is provided, use the O(1)
         per-user index instead of O(n) linear scan of the full ring buffer.
         This eliminates the timing oracle where event-dense users had measurably
         longer response times than non-existent users, enabling enumeration.

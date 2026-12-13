@@ -24,7 +24,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from app.core import json_codec
 from app.core.logging import get_logger
 
-# TD-30-05: Prometheus counters for L1 cache observability.
+# Prometheus counters for L1 cache observability.
 # Thread-safe by design (atomic inc), feed Grafana dashboards directly.
 _L1_CACHE_HITS = Counter("cache_l1_hits_total", "L1 in-memory cache hits")
 _L1_CACHE_MISSES = Counter("cache_l1_misses_total", "L1 in-memory cache misses")
@@ -65,7 +65,7 @@ class LRUCache[T]:
         self._default_ttl = default_ttl
         self._hits = 0
         self._misses = 0
-        # MOD-20-01 (audit 2026-03-24): threading.Lock protects _hits/_misses
+        # Threading.Lock protects _hits/_misses
         # and _cache mutations against PEP 703 free-threading.  `+= 1` is NOT
         # atomic under free-threading — two threads can read the same value,
         # increment locally, and write back, losing one increment.
@@ -82,19 +82,19 @@ class LRUCache[T]:
 
             if entry is None:
                 self._misses += 1
-                _L1_CACHE_MISSES.inc()  # TD-30-05
+                _L1_CACHE_MISSES.inc()
                 return None
 
             if entry.is_expired():
                 del self._cache[key]
                 self._misses += 1
-                _L1_CACHE_MISSES.inc()  # TD-30-05
+                _L1_CACHE_MISSES.inc()
                 return None
 
             # Move to end (most recently used)
             self._cache.move_to_end(key)
             self._hits += 1
-            _L1_CACHE_HITS.inc()  # TD-30-05
+            _L1_CACHE_HITS.inc()
             return entry.value
 
     def set(self, key: str, value: T, ttl: float | None = None) -> None:
@@ -130,9 +130,7 @@ class LRUCache[T]:
 
     def clear(self) -> None:
         """Clear all entries."""
-        with (
-            self._lock
-        ):  # RZ-33-03: acquire lock — prevent data race under free-threading
+        with self._lock:  # Acquire lock — prevent data race under free-threading
             self._cache.clear()
 
     def invalidate_prefix(self, prefix: str) -> int:
@@ -141,9 +139,7 @@ class LRUCache[T]:
 
         Returns number of keys invalidated.
         """
-        with (
-            self._lock
-        ):  # RZ-33-03: acquire lock — prevent data race under free-threading
+        with self._lock:  # Acquire lock — prevent data race under free-threading
             keys_to_delete = [k for k in self._cache if k.startswith(prefix)]
             for key in keys_to_delete:
                 del self._cache[key]
@@ -217,7 +213,7 @@ class MultiLayerCache:
             try:
                 raw = await self._redis.get(key)
                 if raw is not None:
-                    # PERF-W19-01: deserialize JSON bytes from L2 before returning
+                    # Deserialize JSON bytes from L2 before returning
                     value = json_codec.loads(raw)
                     # Populate L1 from L2
                     self.l1.set(key, value)
@@ -236,7 +232,7 @@ class MultiLayerCache:
                 RedisTimeoutError,
             ) as e:  # RZ-22-01: narrowed — Redis errors
                 logger.warning("L2 cache get failed (%s)", type(e).__name__)
-                # PERF-14-04 (audit 2026-03-23): Increment redis_command_errors_total
+                # Increment redis_command_errors_total
                 # so Alertmanager can fire on sustained L2 degradation.
                 # Deferred import avoids circular-import risk (core.metrics imports
                 # core.config which imports core.cache transitively on some paths).
@@ -244,7 +240,7 @@ class MultiLayerCache:
                     from app.core.metrics import record_redis_command
 
                     record_redis_command("get", 0.0, success=False)
-                except Exception:  # nosec B110  # noqa: S110  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+                except Exception:  # nosec B110  # noqa: S110  # RZ-22-01-JUSTIFIED: metrics guard
                     pass  # metrics unavailable — never block cache logic
 
         return None
@@ -259,7 +255,7 @@ class MultiLayerCache:
         # Set in L2 if available
         if self._redis is not None:
             try:
-                # PERF-W19-01: serialize as JSON so Redis stores valid bytes,
+                # Serialize as JSON so Redis stores valid bytes,
                 # not the str() representation of a Python object.
                 l2_ttl_seconds = int(self.l2_ttl)
                 if l2_ttl_seconds > 0:
@@ -279,12 +275,12 @@ class MultiLayerCache:
                 RedisTimeoutError,
             ) as e:  # RZ-22-01: narrowed — Redis errors
                 logger.warning("L2 cache set failed (%s)", type(e).__name__)
-                # PERF-14-04 (audit 2026-03-23): Same pattern as get() above.
+                # Same pattern as get above.
                 try:
                     from app.core.metrics import record_redis_command
 
                     record_redis_command("set", 0.0, success=False)
-                except Exception:  # nosec B110  # noqa: S110  # RZ-22-01-JUSTIFIED: metrics guard (reviewed TD-27-04)
+                except Exception:  # nosec B110  # noqa: S110  # RZ-22-01-JUSTIFIED: metrics guard
                     pass
 
     async def delete(self, key: str) -> None:

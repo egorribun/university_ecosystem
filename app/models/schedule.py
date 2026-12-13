@@ -38,7 +38,7 @@ class Group(Base, UUID7PrimaryKeyMixin):
         max_length_check("groups", "faculty", 256),
     )
 
-    # PERF-W19-OOM: changed from lazy="selectin" to lazy="noload" — eagerly
+    # Changed from lazy="selectin" to lazy="noload" — eagerly
     # loading all users per group on list endpoints risks OOM for large groups.
     users = relationship(
         "User", back_populates="group", passive_deletes=True, lazy="noload"
@@ -56,7 +56,7 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         ForeignKey("groups.id", ondelete="CASCADE"),
         index=True,
     )
-    # SEC-BE-01 (audit Wave 10): creator_id tracks ownership for IDOR protection.
+    # creator_id tracks ownership for IDOR protection.
     # Nullable so pre-existing rows without an owner can still be managed by admins.
     creator_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 def _ensure_vary_on_headers(headers: MutableHeaders, header_name: str) -> None:
-    # PERF-14-02 (audit Wave 14): Use a set for O(1) membership check instead
+    # Use a set for O(1) membership check instead
     # of the previous list + linear scan.  Called 1-3 times per response with
     # CORS, so the micro-optimisation accumulates across all HTTP traffic.
     existing = headers.get("Vary")
@@ -53,7 +53,7 @@ def _apply_response_hardening_headers(
 
 
 class ResponseHardeningMiddleware:
-    """Pure ASGI response hardening middleware (PERF-012: zero body buffering)."""
+    """Pure ASGI response hardening middleware (zero body buffering)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app

@@ -53,8 +53,8 @@ export function LiveRegionProvider({ children }: LiveRegionProviderProps) {
   const [assertiveMessage, setAssertiveMessage] = useState("")
   const politeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const assertiveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // W156 SW3 — defer portal rendering until after mount to avoid SSR vs client
-  // hydration mismatch. Pre-W156 SW3 the portal was gated on
+  // Defer portal rendering until after mount to avoid SSR vs client
+  // hydration mismatch. Previously the portal was gated on
   // `typeof document !== "undefined"` which produced different output on
   // server (null) vs client (live region divs), triggering React #418
   // hydration mismatch + subtree re-render that defeats SSR perf gains.

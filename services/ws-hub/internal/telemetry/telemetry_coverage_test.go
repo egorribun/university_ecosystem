@@ -1,4 +1,4 @@
-// Package telemetry — extra coverage tests for Wave 8 coverage gate.
+// Package telemetry — extra coverage tests.
 // WHY: telemetry_test.go covers only the success path of InitTracer and the
 // three InitSentry branches. The two error-return branches inside InitTracer
 // (exporter creation failure and resource detection failure) are left uncovered

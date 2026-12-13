@@ -451,10 +451,10 @@ def test_offline_alembic_does_not_require_runtime_idempotency_hmac(
 def test_migration_job_partition_step_still_uses_runtime_validation(
     isolated_alembic_probe, environment: str
 ) -> None:
-    """Track R7's remaining runtime-settings dependency until isolation lands.
+    """Track the remaining runtime-settings dependency until isolation lands.
 
     Expire this characterization when the partition-maintenance command uses
-    database-only settings; see R7 in docs/audits/AUDIT-2026-11-01-review.md.
+    database-only settings; see docs/audits/AUDIT-2026-11-01-review.md.
     The migration Job launches Alembic and partition maintenance separately.
     """
     migration = isolated_alembic_probe("migration-without-idempotency", environment)

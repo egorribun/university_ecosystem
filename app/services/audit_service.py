@@ -179,7 +179,7 @@ class AuditService:
         if request:
             from app.core.ratelimit.utils import resolve_client_ip
 
-            # RZ-05: Use getattr guard — request.client can be None on unix socket
+            # Use getattr guard — request.client can be None on unix socket
             # transports or certain ASGI test clients (AttributeError at runtime).
             _client = getattr(request, "client", None)
             payload["ip"] = (
@@ -249,7 +249,7 @@ def auditable(
 
     @functools.cache
     def _get_signature(func: Callable[..., Any]) -> inspect.Signature:
-        """Cache signature per decorated function — avoid per-request overhead (TD-02)."""
+        """Cache signature per decorated function — avoid per-request overhead."""
         return inspect.signature(func)
 
     from functools import wraps
@@ -297,8 +297,8 @@ def auditable(
                     **denial_context,
                 )
                 raise
-            except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — audit decorator must not alter exception propagation (reviewed TD-27-04)
-                # RZ-20-04: KEEP broad — audit decorator must not alter exception
+            except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — audit decorator must not alter exception propagation
+                # KEEP broad — audit decorator must not alter exception
                 # propagation. Re-raises unconditionally.
                 raise
 
@@ -308,7 +308,7 @@ def auditable(
             if include_args:
                 log_kwargs["args"] = kwargs
             if include_result:
-                # RZ-05: Redact the result string if it contains sensitive patterns
+                # Redact the result string if it contains sensitive patterns
                 # before logging to prevent accidental PII leakage from model __str__.
                 res_str = str(result)
                 # Simple heuristic: if any sensitive key is in the result string,
@@ -1279,7 +1279,7 @@ class SecureAuditService:
             return None, 0, verify_chain
 
         # 2. Verify chain integrity up to target_timestamp in-memory without
-        # rescanning stored_events a second time (PERF-016).
+        # rescanning stored_events a second time.
         is_valid = False
         if verify_chain:
             is_valid, _failed_id, _err_msg = self._verify_events_batch(events, {})
@@ -1373,15 +1373,15 @@ class SecureAuditService:
 
 
 _secure_audit_service: SecureAuditService | None = None
-_secure_audit_service_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+_secure_audit_service_lock = threading.Lock()  # DCL
 
 
 def get_secure_audit_service() -> SecureAuditService:
     """Get or create the global secure audit service instance."""
     global _secure_audit_service
-    if _secure_audit_service is not None:  # RZ-33-29: fast path — no lock after init
+    if _secure_audit_service is not None:  # Fast path — no lock after init
         return _secure_audit_service
-    with _secure_audit_service_lock:  # RZ-33-29: slow path — double-checked locking
+    with _secure_audit_service_lock:  # Slow path — double-checked locking
         if _secure_audit_service is None:
             _secure_audit_service = SecureAuditService()
         return _secure_audit_service

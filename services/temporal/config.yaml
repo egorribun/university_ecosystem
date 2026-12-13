@@ -1,6 +1,6 @@
-# Temporal Server v1.30.7 — plain server config for Wave 144 SW2 Path B
+# Temporal Server v1.30.7 — plain server config
 #
-# References (per W141 anti-pattern #3 — VERIFIED upstream sources):
+# References:
 #   - Upstream development-postgres12.yaml:
 #     https://github.com/temporalio/temporal/blob/v1.30.7/config/development-postgres12.yaml
 #   - Authorization struct YAML tags:
@@ -10,20 +10,15 @@
 #     https://github.com/temporalio/temporal/blob/v1.30.7/common/authorization/default_token_key_provider.go
 #     uses github.com/go-jose/go-jose/v4 (JWKS) + github.com/golang-jwt/jwt/v4 v4.5.2 (verify)
 #
-# CRITICAL schema correction vs W144 Phase 1 Agent 2 (which quoted Context7's
-# `tokenKeyProvider`): the actual upstream key is `jwtKeyProvider` (per
-# config.go:605 `yaml:"jwtKeyProvider"`). `claimMapper`, `authorizer`, and
-# `audience` are SIBLING fields at the same level (NOT nested inside
-# jwtKeyProvider). Confirmed by reading the Go struct + YAML tags.
+# Schema note: the key is `jwtKeyProvider` (per config.go `yaml:"jwtKeyProvider"`),
+# not `tokenKeyProvider`. `claimMapper`, `authorizer`, and `audience` are SIBLING
+# fields at the same level (NOT nested inside jwtKeyProvider).
 #
-# The JWKS round-trip contract (tests/test_jwks_roundtrip.py) disproved this.
-# Agent 2 W142's "JWKS byte-encoding mismatch" hypothesis: encoding IS
-# canonical RFC 7518 § 6.3.1.1; end-to-end Python verify against real
-# .secrets/temporal_api_key PASSES against both PEM-derived AND JWKS-
-# reconstructed pub keys. W144 SW2 plain-server runtime swap is the
-# verification step (per W141 anti-pattern #2) — if the same "crypto/rsa:
-# verification error" appears, it is structurally Temporal-runtime-specific,
-# walk the 6-phase diagnostic decision tree per Phase 1 Agent 2 report.
+# The JWKS round-trip contract (tests/test_jwks_roundtrip.py) shows the JWKS
+# encoding is canonical RFC 7518 § 6.3.1.1; end-to-end Python verify against the
+# real .secrets/temporal_api_key passes against both PEM-derived and JWKS-
+# reconstructed pub keys. If "crypto/rsa: verification error" appears, it is
+# Temporal-runtime-specific.
 
 log:
   stdout: true
@@ -33,7 +28,7 @@ log:
 #
 # Two PostgreSQL databases: `temporal` (primary) + `temporal_visibility`
 # (visibility queries). Schema bootstrap is performed once by the
-# `temporal-admin-tools` sidecar in docker-compose.full.yml (W144 SW2 Step 2)
+# `temporal-admin-tools` sidecar in docker-compose.full.yml
 # via `temporal-sql-tool` commands before this server starts.
 persistence:
   defaultStore: postgres-default
@@ -79,7 +74,7 @@ global:
       framework: "tally"
       timerType: "histogram"
       listenAddress: "0.0.0.0:8000"
-  # ─── JWT authorization (W144 SW2 Path B closure target) ───────────────────
+  # ─── JWT authorization ───────────────────
   #
   # The default JWT claim mapper validates the JWT signature against keys
   # fetched from `jwtKeyProvider.keySourceURIs`. Refresh interval re-fetches
@@ -91,10 +86,10 @@ global:
   # - `authorizer: "default"` selects `defaultAuthorizer`, which enforces the
   #   roles carried by the verified claims. The empty value selects
   #   `noopAuthorizer` (every signature-verified caller is allowed) and is
-  #   intentionally not used (AUD-506).
+  #   intentionally not used.
   # - `keySourceURIs` is rendered from TEMPORAL_JWKS_URL by entrypoint.sh and
   #   must use https. Plain-HTTP key discovery lets a network attacker replace
-  #   the signing keys that the claim mapper trusts (AUD-506).
+  #   the signing keys that the claim mapper trusts.
   # - `audience: "temporal"` matches the `aud` claim minted by
   #   start-docker.ps1's New-TemporalServiceToken function (default audience
   #   value is "temporal").
@@ -201,8 +196,8 @@ clusterMetadata:
 dcRedirectionPolicy:
   policy: "noop"
 
-# Default namespace registered by `temporal-namespace-init` sidecar (W144 SW2
-# Step 2). file-processor's Go client connects with namespace="default".
+# Default namespace registered by the `temporal-namespace-init` sidecar.
+# file-processor's Go client connects with namespace="default".
 namespaceDefaults:
   archival:
     history:

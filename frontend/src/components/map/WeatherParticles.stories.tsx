@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { WeatherParticles } from "./WeatherParticles"
 
-// Wave 199 SW1 — WeatherParticles story (CONTEXT-tier, no infra).
+// WeatherParticles story (CONTEXT-tier, no infra).
 //
 // Canvas particle overlay for the campus map. Self-contained: a ResizeObserver
 // sizes the canvas to its container + a rAF loop draws rain/snow/storm/fog from
@@ -38,7 +38,7 @@ const framed = (dark: boolean): Decorator => {
 const meta: Meta<typeof WeatherParticles> = {
   title: "Map/WeatherParticles",
   component: WeatherParticles,
-  // W201: canvas Math.random() particles never settle → skip Chromatic snapshot.
+  // Canvas Math.random() particles never settle → skip Chromatic snapshot.
   parameters: { layout: "centered", chromatic: { disableSnapshot: true } },
   tags: ["autodocs"],
   args: { condition: "rain", isDark: false },

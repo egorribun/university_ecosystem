@@ -192,7 +192,7 @@ function writeBookmarkRecords(): void {
       )
     }
   } catch {
-    // RZ-31-03: Safari private browsing guard
+    // Safari private browsing guard
   }
 }
 

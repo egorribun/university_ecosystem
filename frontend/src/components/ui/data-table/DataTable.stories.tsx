@@ -2,9 +2,9 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { DataTable } from "./DataTable"
 import type { DataTableColumnDef } from "./dataTableFeatures"
 
-// Wave 199 SW1 — DataTable Storybook fixture (CONTEXT-tier, no infra).
+// DataTable Storybook fixture (CONTEXT-tier, no infra).
 //
-// Generic TanStack-Table wrapper. Unlike the W196 DataTablePagination story
+// Generic TanStack-Table wrapper. Unlike the DataTablePagination story
 // (which builds its own `useReactTable`), DataTable takes `{ columns, data }`
 // and manages core/filtered/sorted/paginated/faceted row models + selection
 // internally — so the story just passes a column def + sample rows. 18 rows →

@@ -10,7 +10,7 @@ import { extractFloorFromRoomId, BUILDING_IDS, type BuildingId } from "@/data/ca
  * floor, and room for map highlighting/navigation. It is empty unless the
  * schedule is the signed-in student's own group.
  *
- * Wave 95
+ *
  */
 
 interface NextLessonMapInfo {

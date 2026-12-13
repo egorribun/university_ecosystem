@@ -1,12 +1,12 @@
 /**
  * Runtime validation schemas for WebSocket messages.
  *
- * RZ-NEW-05 (audit 2026-03): Previously the WS onmessage handler cast
+ * Previously the WS onmessage handler cast
  * JSON.parse output directly to WebSocketMessage without any runtime check.
  * A malicious or malformed server frame could inject arbitrary data into
  * the TanStack Query cache (XSS vector, corrupted UI state).
  *
- * TD-21-03 (audit 2026-03-25 Wave 21): Migrated from Zod v4 to Valibot to
+ * Migrated from Zod v4 to Valibot to
  * standardise on a single validation library across the frontend.  Valibot's
  * variant() uses a discriminator key for O(1) dispatch (same as Zod's
  * discriminatedUnion) and is fully tree-shakeable (~6 KB vs Zod's ~12 KB).
@@ -43,31 +43,31 @@ const MessageSchema = v.object({
   content: MessageContent,
   created_at: IsoTimestampString,
   read_status: v.boolean(),
-  // Wave 203 SW5 — read-receipt timestamp. optional+nullable so a cached
+  // Read-receipt timestamp. optional+nullable so a cached
   // new_message frame serialized before the column existed still parses.
   read_at: v.optional(v.nullable(v.string())),
-  // Wave 205 SW9 — serialize_message (the new_message broadcast) emits edited_at/
+  // Serialize_message (the new_message broadcast) emits edited_at/
   // deleted_at (null on a fresh message). Declared optional+nullable so the wire
   // value passes + threads into the cache; without these they'd be silently
   // stripped as unknown keys.
   edited_at: v.optional(v.nullable(v.string())),
   deleted_at: v.optional(v.nullable(v.string())),
-  // Wave 211 — forwarded message attribution name. optional+nullable so real-time
+  // Forwarded message attribution name. optional+nullable so real-time
   // new_message frames for forwarded messages preserve forwarded_from_name upon
   // parsing without being stripped.
   forwarded_from_name: v.optional(v.nullable(v.string())),
   // Optional attachment list — just validate shape, not individual entries
   attachments: v.optional(v.array(v.record(v.string(), v.unknown()))),
-  // Wave 205 SW9 — serialize_message emits sender:null when the Message.sender
+  // Serialize_message emits sender:null when the Message.sender
   // relationship isn't eager-loaded (e.g. the outbox handle_message_sent path,
   // which db.get's the message with lazy="noload" sender). MUST be nullable, not
   // just optional: v.optional alone accepts `undefined` but REJECTS `null`, so a
   // new_message frame with "sender": null was dropped by parseWsMessage as invalid
   // (the whole reason new_message never rendered live until this fix).
   sender: v.optional(v.nullable(v.record(v.string(), v.unknown()))),
-  // Wave 207 — reply/quote preview (the lean ReplyPreview the backend's
+  // Reply/quote preview (the lean ReplyPreview the backend's
   // serialize_message embeds when this message replies to an earlier one).
-  // optional+nullable per the W205 pattern: serialize_message emits "reply_to":
+  // optional+nullable per the pattern: serialize_message emits "reply_to":
   // null on a non-reply frame (v.optional alone REJECTS null). The inner
   // sender_name + deleted_at are always-present keys with possibly-null values,
   // so they're v.nullable (not optional). content matches the message content cap.
@@ -95,7 +95,7 @@ const ErrorSchema = v.object({
   // Backend direct-route errors use `message`; ws-hub control errors use
   // `detail`. Preserve both payload spellings for backward-compatible clients.
   message: v.optional(v.pipe(v.string(), v.maxLength(1024))),
-  // Wave 204 SW3 — ws-hub control frames carry a `code` (e.g. "message_too_large")
+  // Ws-hub control frames carry a `code` (e.g. "message_too_large")
   // alongside detail (services/ws-hub client.go:158-162). Optional so plain
   // backend error frames without a code still validate.
   code: v.optional(v.pipe(v.string(), v.maxLength(256))),
@@ -103,7 +103,7 @@ const ErrorSchema = v.object({
   room: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),
 })
 
-// Wave 204 SW3 — ws-hub emits this directly to the client socket when a client
+// Ws-hub emits this directly to the client socket when a client
 // exceeds its outgoing message rate (client.go:178). Acknowledged in the union
 // so the hook accepts it and can correlate a recent resume join for bounded retry.
 const RateLimitExceededSchema = v.object({ type: v.literal("rate_limit_exceeded") })
@@ -121,7 +121,7 @@ const TypingSchema = v.object({
   user_name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
 })
 
-// Wave 203 SW5 — chat-level read receipt. The reader (user_id) marked the whole
+// Chat-level read receipt. The reader (user_id) marked the whole
 // chat read at read_at; the per-message message_id field is gone (the backend
 // bulk-marks + broadcasts one chat-level frame — see mark_read / dispatcher).
 const ReadSchema = v.object({
@@ -165,7 +165,7 @@ const RoomAdmittedSchema = v.object({
   nonce: HeartbeatNonceSchema,
 })
 
-// Wave 205 — REST-initiated server→client broadcasts (the author edited / soft-deleted
+// REST-initiated server→client broadcasts (the author edited / soft-deleted
 // a message). The frame field is `message_id` (NOT `id`); the cache-update matches on
 // it. No self-echo guard needed: the author already updated optimistically and the
 // cache-update is idempotent (the echo just reconciles to the server value).
@@ -184,7 +184,7 @@ const MessageDeletedSchema = v.object({
   deleted_at: NonEmptyString,
 })
 
-// Wave 206 — DELTA reaction frame (the W203 read-frame archetype): carries the
+// DELTA reaction frame (the read-frame archetype): carries the
 // actor (user_id) + the change, NOT the resolved aggregate (reacted_by_me is
 // per-viewer, so it can never travel in a broadcast). applyReactionChangedFrame
 // patches the matched message's emoji count ±1; the case-handler's self-echo
@@ -257,7 +257,7 @@ export function parseWsMessage(raw: string): WsServerMessage | null {
     return null
   }
   const parsed = parseResult.value
-  // Wave 204 SW3 — ws-hub fans out the `{type, room, payload}` envelope
+  // Ws-hub fans out the `{type, room, payload}` envelope
   // (services/ws-hub hub.go:323 marshals the whole Message struct), where
   // `payload` is the flat frame the backend published to chat.{chat_id}.
   // Unwrap it before validation so the existing discriminated-union schema

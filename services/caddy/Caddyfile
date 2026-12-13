@@ -51,7 +51,7 @@
 
 # Main HTTPS site — matches the public hostname or falls back to :443.
 {$PUBLIC_HOSTNAME} {
-	# --- WebSocket upgrade rate limit (MED-05) --------------------------------
+	# --- WebSocket upgrade rate limit --------------------------------
 	# Throttle WebSocket connection creation to 120 upgrades / minute per IP unless
 	# WS_UPGRADE_RATE_PER_MINUTE sets another budget.
 	# This is a network-layer guard before the request reaches the Python backend,
@@ -69,7 +69,7 @@
 		}
 	}
 
-	# AUD-381: TRACE and TRACK echo request headers back through the proxy
+	# TRACE and TRACK echo request headers back through the proxy
 	# chain, and the Fetch API behind Node SSR cannot represent them or CONNECT.
 	# Reject them at the edge, before any route, so every path answers the same.
 	@unsupported_method method TRACE TRACK CONNECT
@@ -84,7 +84,7 @@
 		respond "OK" 200
 	}
 
-	# AUD-178: a legacy reset link carries the bearer token in the query string
+	# a legacy reset link carries the bearer token in the query string
 	# or the path. Move it to a legacy-only fragment at the edge, before a document
 	# that still contains the token can reach access logs, CSP reports or a
 	# Referer header. Browsers never send URL fragments to the server.
@@ -117,12 +117,9 @@
 	# Compression
 	encode zstd gzip
 
-	# --- Multi-service routing (Wave 131 SW4 Phase 4 deploy infrastructure) -
-	# Pre-W131: a single root-level reverse_proxy sent ALL traffic to backend
-	# — internal-only configuration that never had a frontend service. Phase
-	# 4 introduces a Node SSR frontend runtime, so prefixes now route
-	# explicitly: /api/* and /ws/* go to backend services; /sw.js
-	# plus the default handle go to frontend:3000.
+	# --- Multi-service routing -
+	# Prefixes route explicitly: /api/* and /ws/* go to backend services;
+	# /sw.js plus the default handle go to the Node SSR frontend:3000.
 	# Public key discovery bypasses the gateway so edge and service clients can
 	# refresh the backend's RS256 key without an authentication dependency.
 	handle /.well-known/* {
@@ -278,7 +275,7 @@
 	}
 }
 
-# AUD-506: Temporal verifies its JWT signing keys only over TLS. This listener is
+# Temporal verifies its JWT signing keys only over TLS. This listener is
 # not published to the host, uses a certificate from Caddy's local CA, and serves
 # nothing except the JWKS document.
 caddy:8443 {

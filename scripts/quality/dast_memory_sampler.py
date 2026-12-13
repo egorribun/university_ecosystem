@@ -1,4 +1,4 @@
-"""Record runner memory telemetry around the DAST ZAP scan (AUD-381).
+"""Record runner memory telemetry around the DAST ZAP scan.
 
 Telemetry only: this module never changes scan coverage, rules, thresholds or
 pass/fail semantics. It records host memory and, when identifiable, sampled

@@ -64,7 +64,7 @@ async def check_database_health(db: AsyncSession) -> DatabaseHealthResult:
         latency_ms = (time.perf_counter() - start_time) * 1000.0
 
         # Get pool stats if available
-        # HIGH-W19: db.get_bind() was removed in SQLAlchemy 2.0; read pool stats
+        # Db.get_bind was removed in SQLAlchemy 2.0; read pool stats
         # directly from the engine obtained via get_read_engine() instead.
         pool_size = None
         pool_checked_out = None
@@ -76,7 +76,9 @@ async def check_database_health(db: AsyncSession) -> DatabaseHealthResult:
             if pool is not None:
                 pool_size = pool.size()
                 pool_checked_out = pool.checkedout()
-        except Exception as e:  # RZ-22-01-JUSTIFIED: health probe — pool stats are optional (reviewed TD-27-04)
+        except (
+            Exception
+        ) as e:  # RZ-22-01-JUSTIFIED: health probe — pool stats are optional
             logger.debug("Failed to fetch pool stats: %s", e)
 
         # Determine status based on latency
@@ -118,7 +120,7 @@ async def check_database_connectivity(
     Returns True if database is reachable, False otherwise.
     """
     try:
-        # HIGH-W19: enforce the caller-supplied timeout instead of ignoring it
+        # Enforce the caller-supplied timeout instead of ignoring it
         await asyncio.wait_for(
             db.execute(text("SELECT 1")),
             timeout=timeout_ms / 1000,
@@ -127,7 +129,7 @@ async def check_database_connectivity(
     except TimeoutError:
         logger.warning("Database connectivity check timed out after %.0fms", timeout_ms)
         return False
-    except Exception as e:  # RZ-22-01-JUSTIFIED: health probe — reports connectivity failure for any error (reviewed TD-27-04)
+    except Exception as e:  # RZ-22-01-JUSTIFIED: health probe — reports connectivity failure for any error
         logger.warning("Database connectivity check failed: %s", e)
         return False
 
@@ -160,12 +162,14 @@ async def check_spicedb_health(timeout_s: float = 2.0) -> tuple[str, float]:
                 timeout=timeout_s,
             )
             status = "ok"
-        except (TimeoutError, grpc.RpcError):  # RZ-28-01 + TD-25-06
+        except (TimeoutError, grpc.RpcError):
             status = "error"
 
         latency_ms = (time.perf_counter() - start) * 1000.0
         return status, latency_ms
-    except Exception:  # RZ-22-01-JUSTIFIED: health probe — SpiceDB probe reports error for any failure (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: health probe — SpiceDB probe reports error for any failure
         latency_ms = (time.perf_counter() - start) * 1000.0
         return "error", latency_ms
     finally:

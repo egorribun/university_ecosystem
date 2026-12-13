@@ -1,4 +1,4 @@
-"""Regression tests for GDPR PII erasure (BE-SVC-003) and admin create_user delegation."""
+"""Regression tests for GDPR PII erasure and admin create_user delegation."""
 
 from __future__ import annotations
 

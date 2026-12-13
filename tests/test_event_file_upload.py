@@ -761,7 +761,7 @@ async def test_event_image_cleanup_preserves_another_authors_shared_reference(
     await db_session.commit()
     monkeypatch.setattr(settings, "static_dir", str(tmp_path))
 
-    # The API refuses another author's owner-shaped URL (AUD-180). Legacy rows
+    # The API refuses another author's owner-shaped URL. Legacy rows
     # can still hold one, so the shared reference is written to the database.
     referencing_event.image_url = reference_url
     await db_session.commit()

@@ -294,7 +294,7 @@ describe("schedule keyboard interaction", () => {
     expect(opts.onSelect).not.toHaveBeenCalled()
   })
 
-  it("ignores keys dispatched from contentEditable and ARIA interactive widgets (QA-020)", () => {
+  it("ignores keys dispatched from contentEditable and ARIA interactive widgets", () => {
     const widgetSelectors: Array<[string, Record<string, string>]> = [
       ["div", { contenteditable: "true" }],
       ["div", { role: "combobox" }],
@@ -325,7 +325,7 @@ describe("schedule keyboard interaction", () => {
     }
   })
 
-  it("invokes onClear when Escape clears the active cell (FE-UI-007)", () => {
+  it("invokes onClear when Escape clears the active cell", () => {
     const onClear = vi.fn()
     const opts = { ...options(), onClear }
     const { result } = renderHook(() => useScheduleKeyboardNav(opts))

@@ -611,7 +611,7 @@ describe("AddLessonDialog", () => {
     expect(screen.getByRole("combobox", { name: "schedule:form.week" })).toBeInTheDocument()
   })
 
-  it("rejects inverted/equal time ranges and resets draft on cancel or day switch (FE-UI-008)", async () => {
+  it("rejects inverted/equal time ranges and resets draft on cancel or day switch", async () => {
     const user = userEvent.setup()
     expect(isAddLessonFormValid({ subject: "Math", startTime: "10:30", endTime: "09:00" })).toBe(
       false
@@ -639,7 +639,7 @@ describe("AddLessonDialog", () => {
     expect(screen.getByLabelText("schedule:form.endTime")).toHaveValue("")
   })
 
-  it("resets the add draft when addDay changes (FE-UI-008)", () => {
+  it("resets the add draft when addDay changes", () => {
     const props = makeBaseProps()
     const { rerender } = renderDialog(props, "monday")
     fillRequiredFields()

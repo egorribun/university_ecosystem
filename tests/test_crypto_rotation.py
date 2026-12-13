@@ -1,4 +1,4 @@
-"""MOD-22-01 (Wave 22): Cryptographic rotation and parameter validation tests.
+"""Cryptographic rotation and parameter validation tests.
 
 Tests cover:
   - JWT ``kid`` rotation: valid kid accepted, unknown kid rejected, missing kid rejected
@@ -29,7 +29,7 @@ from app.core.csrf import (
 )
 
 # ---------------------------------------------------------------------------
-# JWT kid rotation (MOD-22-01)
+# JWT kid rotation
 # ---------------------------------------------------------------------------
 
 
@@ -118,7 +118,7 @@ class TestJWTKidRotation:
         assert payload is None
 
     def test_missing_kid_rejected(self) -> None:
-        """Token without a kid header is rejected (RZ-10 enforcement)."""
+        """Token without a kid header is rejected (enforcement)."""
         token = self._mint_token(include_kid=False, secret=self._ACTIVE_SECRET)
         with patch("app.auth.security.settings", **self._settings_patch()):
             payload = decode_token(token)
@@ -143,7 +143,7 @@ class TestJWTKidRotation:
 
 
 # ---------------------------------------------------------------------------
-# CSRF HMAC session binding (MOD-22-01)
+# CSRF HMAC session binding
 # ---------------------------------------------------------------------------
 
 
@@ -185,7 +185,7 @@ class TestCSRFSessionBinding:
 
 
 # ---------------------------------------------------------------------------
-# Argon2id parameter validation (MOD-22-01)
+# Argon2id parameter validation
 # ---------------------------------------------------------------------------
 
 

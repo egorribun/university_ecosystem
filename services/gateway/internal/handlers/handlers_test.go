@@ -201,7 +201,7 @@ func TestProxyHandler_AddsUserIDHeader(t *testing.T) {
 // TestProxyHandler_SetsInternalSignature verifies that when an HMAC secret is
 // configured, ProxyHandler computes X-Internal-Signature as
 // HMAC-SHA256("{user_id}:{session_id}") and that client-supplied forgeries are
-// stripped before a fresh signature is added. (RZ-14-05)
+// stripped before a fresh signature is added.
 func TestProxyHandler_SetsInternalSignature(t *testing.T) {
 	const (
 		testUserID    = "550e8400-e29b-41d4-a716-446655440000"

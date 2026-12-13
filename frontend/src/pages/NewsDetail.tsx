@@ -101,9 +101,9 @@ function NewsDetailArticle({ id }: { id: string }) {
     setSnackbar({ message, severity })
 
   /* ── Query ── */
-  // Wave 129 SW5 — uses the shared `newsDetailQueryOptions` factory so the
+  // Uses the shared `newsDetailQueryOptions` factory so the
   // SSR loader at `/news/$id` and this client component pull from the same
-  // queryKey identity (per-request QueryClient via SsrRoot W128 SW3).
+  // queryKey identity (per-request QueryClient via SsrRoot).
   const query = useQuery<NewsItem, Error>({
     ...newsDetailQueryOptions(id, language, anonymous),
     enabled: !!id,
@@ -333,7 +333,7 @@ function NewsDetailArticle({ id }: { id: string }) {
   /* ══════════════ MAIN RENDER ══════════════ */
   return (
     <>
-      {/* Reading progress — CSS scroll-driven animation (JS fallback for Firefox via W59-19) */}
+      {/* Reading progress — CSS scroll-driven animation (JS fallback for Firefox) */}
       <div ref={progressRef} className="news-reading-progress" aria-hidden="true" />
 
       <div

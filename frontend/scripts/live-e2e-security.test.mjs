@@ -27,7 +27,7 @@ test("live audit case selection maps exact files, titles, and projects", () => {
   assert.deepEqual(selection.files, [
     "tests/e2e-live/messenger-realtime.live.spec.ts",
     "tests/e2e-live/messenger-membership-revocation.live.spec.ts",
-    "tests/e2e/audit375-service-worker.spec.ts",
+    "tests/e2e/sw-offline-replay.spec.ts",
     "tests/e2e/rate-limit-ux.spec.ts",
   ])
   assert.deepEqual(selection.projects, ["desktop"])
@@ -36,7 +36,7 @@ test("live audit case selection maps exact files, titles, and projects", () => {
     [
       "a message is delivered, edited, and tombstoned in the other authenticated session",
       "a removed member loses detail, history, reactor, attachment, send, and live access",
-      "AUD-375 real service-worker replay",
+      "real service-worker replay",
       "Rate limit UX",
     ]
   )
@@ -52,7 +52,7 @@ test("live audit case selection maps exact files, titles, and projects", () => {
   ])
 })
 
-test("AUD-154 Enter selection preserves the separate button path and both projects", () => {
+test("Enter selection preserves the separate button path and both projects", () => {
   const selection = selectLiveAuditCases(["aud154-enter-sent-confirmation"])
   assert.deepEqual(selection.files, ["tests/e2e-live/messenger-realtime.live.spec.ts"])
   assert.deepEqual(selection.projects, ["desktop", "mobile"])
@@ -91,12 +91,12 @@ test("live audit selection rejects raw paths, raw grep, empty, unknown, and dupl
   assert.equal(selectLiveAuditCasesFromEnvironment(undefined), undefined)
 })
 
-test("AUD-432 lockout and registration retain desktop and mobile projects", () => {
+test("lockout and registration retain desktop and mobile projects", () => {
   assert.deepEqual(selectLiveAuditCases(["aud432-login-lockout"]).projects, ["desktop", "mobile"])
   assert.deepEqual(selectLiveAuditCases(["aud432-registration"]).projects, ["desktop", "mobile"])
 })
 
-test("AUD-501 selects only the seeded story clock case on desktop and mobile", () => {
+test("selects only the seeded story clock case on desktop and mobile", () => {
   const selection = selectLiveAuditCases(["aud501-hidden-clock"])
   assert.deepEqual(selection.files, ["tests/e2e-live/story-viewer-keyboard.live.spec.ts"])
   assert.deepEqual(selection.projects, ["desktop", "mobile"])
@@ -152,11 +152,11 @@ test("audit Playwright collection binds the eight cases to exact files and proje
   const expectedRows = {
     desktop: [
       [
-        "e2e/audit375-service-worker.spec.ts",
+        "e2e/sw-offline-replay.spec.ts",
         "an abandoned worker's lease blocks its successor until forced expiry, then the successor drains the row",
       ],
       [
-        "e2e/audit375-service-worker.spec.ts",
+        "e2e/sw-offline-replay.spec.ts",
         "forwards the cookie proof and deletes a terminal 403 while two active workers contend",
       ],
       [
@@ -387,7 +387,7 @@ test("live admin password resolver fails closed when TEST_PASSWORD is missing or
 test("live Playwright fails CI runs that pass only after retrying and disables retained artifacts", async () => {
   const config = await readFile(new URL("../playwright.live.config.ts", import.meta.url), "utf8")
   assert.match(config, /failOnFlakyTests:\s*Boolean\(process\.env\.CI\)/u)
-  assert.match(config, /reporter:\s*\[\["list"\], \["\.\/scripts\/live-aud154-reporter\.mjs"\]\]/u)
+  assert.match(config, /reporter:\s*\[\["list"\], \["\.\/scripts\/live-case-reporter\.mjs"\]\]/u)
   assert.doesNotMatch(config, /["']html["']/u)
   assert.match(config, /trace:\s*["']off["']/u)
   assert.match(config, /screenshot:\s*["']off["']/u)
@@ -618,7 +618,7 @@ test("live Playwright collection has a closed source inventory", async (t) => {
     const reviewed = new Set()
     const auditCaseSources = new Set()
     const expectedAuditCaseSources = new Set([
-      "tests/e2e/audit375-service-worker.spec.ts",
+      "tests/e2e/sw-offline-replay.spec.ts",
       "tests/e2e/rate-limit-ux.spec.ts",
     ])
     for (const line of inventory[1].trimEnd().split("\n")) {
@@ -897,7 +897,7 @@ function assertAud154EnterAcceptance(source) {
   assert.match(body, /receiverContext\.close\(\)/u)
 }
 
-test("AUD-154 live Enter acceptance binds real POST, sender visibility, status, peer and cleanup", async () => {
+test("live Enter acceptance binds real POST, sender visibility, status, peer and cleanup", async () => {
   const source = await readFile(
     new URL("../tests/e2e-live/messenger-realtime.live.spec.ts", import.meta.url),
     "utf8"
@@ -905,7 +905,7 @@ test("AUD-154 live Enter acceptance binds real POST, sender visibility, status, 
   assertAud154EnterAcceptance(source)
 })
 
-test("AUD-154 live Enter acceptance rejects inherited or widened sender visibility budgets", async () => {
+test("live Enter acceptance rejects inherited or widened sender visibility budgets", async () => {
   const source = await readFile(
     new URL("../tests/e2e-live/messenger-realtime.live.spec.ts", import.meta.url),
     "utf8"

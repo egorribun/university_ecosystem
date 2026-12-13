@@ -1,4 +1,4 @@
-"""Wave 5 coverage tests for auth module gaps.
+"""Coverage tests for auth module gaps.
 
 Targets:
 - app/auth/security.py: _container_cpu_count, validate_password_hibp

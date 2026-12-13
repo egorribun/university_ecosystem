@@ -97,7 +97,7 @@ services:
         limits:
           cpus: "1.00"
           memory: 2G
-    # LOW-W19: removed stale --ignore=tests/performance (directory has no Python tests)
+    # removed stale --ignore=tests/performance (directory has no Python tests)
     command: >
       sh -c "alembic upgrade head && pytest tests/ -v --tb=short"
 

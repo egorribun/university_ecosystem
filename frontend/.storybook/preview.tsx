@@ -13,7 +13,7 @@ import { AppShellProvider } from "../src/contexts/AppShellContext"
 import { AuthContext } from "../src/contexts/AuthContext"
 import { LanguageProvider } from "../src/contexts/LanguageContext"
 
-// Wave 116 SW-Stretch — dropped stale `@mui/material` CssVarsProvider +
+// Dropped stale `@mui/material` CssVarsProvider +
 // CssBaseline + `../src/theme` + `../src/assets/themes.css` imports.
 // MUI was uninstalled long ago (Tailwind v4 + CSS tokens replaced it) and
 // src/assets/themes.css never existed in this codebase. Residue from an
@@ -29,7 +29,7 @@ const queryClient = new QueryClient({
 })
 
 /**
- * Wave 115 SW5 — replaced the global `<MemoryRouter>` decorator (from
+ * Replaced the global `<MemoryRouter>` decorator (from
  * `react-router-dom`) with a TanStack Router memory-history equivalent.
  * Stories that use `<Link>`, `useLocation`, `useNavigate`, etc. from
  * `@tanstack/react-router` now have a real router context instead of the

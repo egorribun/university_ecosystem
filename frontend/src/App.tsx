@@ -1,14 +1,14 @@
 import { StartClient } from "@tanstack/react-start/client"
 
-// Wave 127 SW1 — App.tsx is now a thin client-entry mount. AppProviders +
+// App.tsx is now a thin client-entry mount. AppProviders +
 // ThemeProvider were hoisted to __root.tsx RootComponent so they're available
 // during SSR. Auth context is populated by router.ts createAppRouter() which
-// reads globalThis.__ssrAuthGetter__ on server (W126 SW4 pattern); on client
+// reads globalThis.__ssrAuthGetter__ on server (pattern); on client
 // it falls back to DEFAULT_AUTH and AuthProvider in __root.tsx (which mounts
 // inside the router tree) reads useAuthStore directly for real-time updates.
 //
-// Wave 152 Phase 1 — REMOVED outer `<Suspense>` wrapper around RouterProvider.
-// It caused two symptoms that the W150 polish-followup-v2 debug pass missed:
+// Phase 1 — REMOVED outer `<Suspense>` wrapper around RouterProvider.
+// It caused two symptoms that the polish-followup-v2 debug pass missed:
 //
 //   (1) DEV-MODE hydration mismatch: `npm run dev` SSR pipeline emits the route
 //       tree directly inside `<div id="root">` (no App-level Suspense markers),
@@ -21,15 +21,15 @@ import { StartClient } from "@tanstack/react-start/client"
 //   (2) PRODUCTION silent blank: with no `fallback` prop the Suspense rendered
 //       `null` while RouterProvider's route chain mounted. If anything in the
 //       route tree (auth, lazy chunk, query) triggered Suspense even briefly,
-//       the user saw a blank screen. Per W150 polish-followup hypothesis #7
+//       the user saw a blank screen. Per polish-followup hypothesis #7
 //       (App.tsx:24 `<Suspense fallback={null}>` defaults to invisible). The
 //       wrapper was redundant — TanStack Router has its own internal Suspense
 //       boundaries for `lazy:` routes, and AuthProvider in __root.tsx renders
 //       children unconditionally (AuthContext.tsx:145 — no `initializing` gate).
 //
-// Wave 152 Phase 1.7 — ADOPTED TanStack Start v1's official `<StartClient />`
-// client entry per the W125 design doc deferral: "Phase 3 (W126+) may switch
-// to <StartClient /> + hydrateRoot + auth-at-edge." Pre-W152, main.tsx mounted
+// Phase 1.7 — ADOPTED TanStack Start v1's official `<StartClient />`
+// client entry per the design doc deferral: "Phase 3 may switch
+// to <StartClient /> + hydrateRoot + auth-at-edge." Previously, main.tsx mounted
 // `<App>` with `<RouterProvider router={router} />` directly. That bypassed
 // TanStack Start's `hydrateStart()` flow which is responsible for aligning
 // the client router state with the server's prerendered TSR stream (the

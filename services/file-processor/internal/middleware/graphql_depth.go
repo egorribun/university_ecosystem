@@ -20,7 +20,7 @@ type graphqlRequest struct {
 const maxGraphQLBodyBytes = 1 << 20
 
 // MaxQueryDepthMiddleware rejects GraphQL queries exceeding the given depth.
-// RZ-24-05: Parity with Python backend's QueryDepthLimiter defense layer.
+// Parity with Python backend's QueryDepthLimiter defense layer.
 func MaxQueryDepthMiddleware(maxDepth int, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The relay handler decodes JSON and executes GraphQL for every method, so
@@ -47,7 +47,7 @@ func MaxQueryDepthMiddleware(maxDepth int, next http.Handler) http.Handler {
 			return
 		}
 
-		// RZ-33-22: Read at most one byte beyond the 1MB limit. Reading only the
+		// Read at most one byte beyond the 1MB limit. Reading only the
 		// limit silently truncated oversized JSON and accepted a shorter request.
 		bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxGraphQLBodyBytes+1))
 		if err != nil {
@@ -97,8 +97,8 @@ func estimateQueryDepth(query string) int {
 	currentDepth := 0
 	inString := false
 	inBlockString := false
-	escaped := false   // RZ-26-05: track backslash escapes inside strings
-	inComment := false // PERF-27-01: skip GraphQL # line comments
+	escaped := false   // track backslash escapes inside strings
+	inComment := false // skip GraphQL # line comments
 
 	for i := 0; i < len(query); {
 		if escaped {
@@ -174,7 +174,7 @@ func advanceQuotedString(ch byte) (escaped bool, inString bool) {
 }
 
 // RequestTimeoutMiddleware applies a hard deadline to GraphQL requests.
-// RZ-24-05: Prevents long-running queries from consuming server resources.
+// Prevents long-running queries from consuming server resources.
 func RequestTimeoutMiddleware(timeout time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)

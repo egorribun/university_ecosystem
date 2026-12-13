@@ -18,7 +18,7 @@ interface MainLayoutProps {
   overlays?: React.ReactNode
 }
 
-// Wave 116 SW1 — reduced chrome for e2e accessibility scans. The iPhone 15
+// Reduced chrome for e2e accessibility scans. The iPhone 15
 // WebKit renderer (Playwright's `mobile-webkit` project) OOMs on MainLayout's
 // 4 full chrome components (Navbar + Footer + BackToTop + MobileBottomNav)
 // plus axe-core's 564 KB bundle on non-compact routes. /login suppresses
@@ -55,18 +55,18 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children, overlays }) =>
       {!isCompactPage && E2E_MODE && <nav data-e2e-stub="main-nav" />}
 
       {/*
-       * Wave 118 SW1 (CLS-118-01): replaced `flex-1` with `min-h-dvh`.
+       *: replaced `flex-1` with `min-h-dvh`.
        * `flex-1` made main fill remaining column space (~dvh−164px on short
        * initial-paint content), seating the footer AT viewport bottom.
        * Content growing past that pushed footer from visible (~y=dvh−100) to
        * offscreen (~y=content+64), which LHCI measured as a 0.813 shift
-       * (94% of authenticated-route CLS 0.87 per Wave 118 Phase 0 baseline).
+       * (94% of authenticated-route CLS 0.87 Phase 0 baseline).
        * With `min-h-dvh` main is always ≥ viewport height from first paint,
        * so the footer sits at y ≥ dvh — offscreen — and content growth keeps
        * it offscreen. Per web.dev CLS spec, shifts outside the viewport do
        * not count toward CLS.
        *
-       * Wave 183 SW1 (FIX-183-01): for `isMessenger`, swap `min-h-dvh` for
+       * For `isMessenger`, swap `min-h-dvh` for
        * `h-[calc(100dvh-var(--navbar-h-base,4rem))]`. User-reported Issue #2
        * "вся структура мессенджера находится высоко и очень много пустого
        * пространства остается снизу" had two contributing causes:
@@ -84,9 +84,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children, overlays }) =>
        * Fix: explicit `h-[calc(100dvh-var(--navbar-h-base,4rem))]` gives main
        * an exact height that exactly fills viewport minus navbar (so no
        * scroll) AND provides an explicit containing block for the messenger's
-       * `h-full` to resolve against. CLS protection from Wave 118 SW1 is not
+       * `h-full` to resolve against. CLS protection is not
        * compromised because footer is HIDDEN on /messenger per
-       * `useRouteType.hideFooter` (W176 SW1 single source of truth).
+       * `useRouteType.hideFooter` (single source of truth).
        */}
       <main
         id="main-content"

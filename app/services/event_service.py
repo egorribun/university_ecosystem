@@ -327,7 +327,7 @@ class EventService:
 
         Returns None when the event does not exist.  API controllers MUST use
         this method instead of accessing ``self.repo.get()`` directly to keep
-        service-layer indirection intact (TD-002).
+        service-layer indirection intact.
         """
         return await self.repo.get(event_id)
 
@@ -494,7 +494,7 @@ class EventService:
                     ValueError,
                     TypeError,
                 ) as exc:  # RZ-22-01
-                    # TD-W19-03 / BE-SVC-011: narrowed from bare Exception.
+                    # Narrowed from bare Exception.
                     # Token issuance can fail due to AttendanceTokenError
                     # (missing qr_secret / invalid config), KeyError, ValueError,
                     # or TypeError.
@@ -595,7 +595,7 @@ class EventService:
         file_urls = await self.repo.get_event_file_urls(event_id)
         image_url = event.image_url
 
-        # MED-W19: Delete DB records first, then clean up storage after a
+        # Delete DB records first, then clean up storage after a
         # successful commit. This prevents orphaned DB rows when the commit
         # fails; a failed storage delete is non-fatal (logged only).
         await self.repo.delete_event_files(event_id)
@@ -618,7 +618,7 @@ class EventService:
                         db_session=self.uow.session,
                     )
             except (OSError, SQLAlchemyError) as exc:
-                # RZ-20-04: Retain the object if post-commit cleanup cannot proceed.
+                # Retain the object if post-commit cleanup cannot proceed.
                 logger.warning(
                     "Failed to safely clean event image",
                     object_ref=log_reference("event-image", image_url),
@@ -629,7 +629,7 @@ class EventService:
             try:
                 await delete_static_file(url)
             except (FileNotFoundError, OSError) as exc:
-                # RZ-20-04: Narrowed — file deletion is best-effort.
+                # Narrowed — file deletion is best-effort.
                 logger.warning(
                     "Failed to delete event file",
                     object_ref=log_reference("event-file", url),

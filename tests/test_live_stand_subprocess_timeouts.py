@@ -1,4 +1,4 @@
-"""The owned live stand bounds every subprocess and lifecycle lock wait (AUD-309)."""
+"""The owned live stand bounds every subprocess and lifecycle lock wait."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def test_playwright_timeout_becomes_a_stand_error(
         )
 
 
-_AUD309_DESCENDANT_CHILD = r"""import ctypes
+_DESCENDANT_CHILD = r"""import ctypes
 import json
 import os
 import subprocess
@@ -269,7 +269,7 @@ def test_playwright_timeout_returns_before_descendant_releases_captured_stdout(
     timeout = 2.0
     monkeypatch.setattr(live_stand, "LIVE_E2E_TIMEOUT_SECONDS", timeout)
     child_script = tmp_path / "aud309_descendant_child.py"
-    child_script.write_text(_AUD309_DESCENDANT_CHILD, encoding="utf-8")
+    child_script.write_text(_DESCENDANT_CHILD, encoding="utf-8")
     base_executable = str(Path(sys._base_executable).resolve())
     assert Path(base_executable).is_file()
     command = (base_executable, str(child_script), "parent", str(tmp_path))

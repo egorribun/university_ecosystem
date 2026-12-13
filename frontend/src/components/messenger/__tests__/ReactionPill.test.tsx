@@ -10,12 +10,12 @@ import enMessenger from "@/i18n/locales/en/messenger.json"
 import ruMessenger from "@/i18n/locales/ru/messenger.json"
 
 /**
- * Wave 207 SW9 (coverage follow-up) — ReactionPill unit tests.
+ * (coverage follow-up) — ReactionPill unit tests.
  *
- * ReactionPill (W207 SW6) shipped as the highest-LoC untested FE file (the
+ * ReactionPill shipped as the highest-LoC untested FE file (the
  * per-pill `useFloating` + long-press + on-demand reactor popover), which dropped
  * the global functions coverage 0.04% under the 70% gate (CI caught it; local
- * `vitest run` without `--coverage` did not — the W198 §Honesty lesson). These
+ * `vitest run` without `--coverage` did not). These
  * cover ReactionPill's own functions (render + clearLongPress + handlePointerDown
  * + handleClick + the long-press timer/popover branch) so the new feature code is
  * genuinely tested, not gate-gamed.
@@ -74,7 +74,7 @@ describe("ReactionPill", () => {
     expect(screen.getByRole("button")).toHaveAttribute("aria-pressed", "true")
   })
 
-  it("fires onToggle(emoji) on a plain click (tap = toggle, W206 preserved)", () => {
+  it("fires onToggle(emoji) on a plain click (tap = toggle, preserved)", () => {
     const { onToggle } = renderPill()
     fireEvent.click(screen.getByRole("button"))
     expect(onToggle).toHaveBeenCalledWith("👍")

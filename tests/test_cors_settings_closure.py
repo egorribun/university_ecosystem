@@ -176,7 +176,7 @@ class TestCorsSettingsClosure:
         assert settings.internal_auth_token == "configured-token"
 
     def test_trusted_proxies_rejects_malformed_entries(self, monkeypatch):
-        """AUD-164: a malformed proxy entry fails startup instead of trusting less."""
+        """A malformed proxy entry fails startup instead of trusting less."""
         from pydantic import ValidationError
 
         monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.0/33")

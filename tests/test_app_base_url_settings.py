@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from tests.test_aud467_settings_integration_environment import (
+from tests.test_settings_integration_environment import (
     _valid_production_settings,
 )
 

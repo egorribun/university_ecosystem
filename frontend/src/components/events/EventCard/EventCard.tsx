@@ -4,7 +4,7 @@
  * to EventCardView (lazy-loaded).
  *
  * Pattern source: components/news/NewsCard.tsx
- * PERF-27-02-KEPT: custom areEqual comparator (React Compiler can't infer for memo'd components)
+ * KEPT: custom areEqual comparator (React Compiler can't infer for memo'd components)
  */
 
 import { memo, lazy, Suspense, type FC } from "react"
@@ -26,7 +26,7 @@ interface EventCardProps extends Partial<Event> {
   onChange?: () => void
   qrStorage?: EventQrStorageMode
   maxWidth?: string
-  /** First card in grid — forwards LCP priority to SmartImage (Wave 113 PERF-113-01) */
+  /** First card in grid — forwards LCP priority to SmartImage */
   priority?: boolean
 }
 
@@ -149,5 +149,5 @@ const areEventCardPropsEqual = (prev: EventCardProps, next: EventCardProps) =>
   prev.event_type_en === next.event_type_en &&
   prev.priority === next.priority
 
-// PERF-27-02-KEPT: custom areEqual comparator
+// KEPT: custom areEqual comparator
 export default memo(EventCardComponent, areEventCardPropsEqual)
