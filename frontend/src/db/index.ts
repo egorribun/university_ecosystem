@@ -6,6 +6,11 @@ import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 import { scheduleSchema, type ScheduleDoc } from "./schemas/schedule"
 import { notesSchema, type NoteDoc } from "./schemas/notes"
 import { messagesSchema, type MessageDoc } from "./schemas/messages"
+import {
+  OFFLINE_DATABASE_NAME,
+  pendingOfflineDatabasePurge,
+  registerOfflineDatabaseCloser,
+} from "./purge"
 
 if (import.meta.env.DEV && import.meta.env.MODE !== "test") {
   // Keep the dev-mode checks but drop their console banner, which otherwise
@@ -26,10 +31,22 @@ export type AppDatabase = RxDatabase<AppCollections>
 
 let dbPromise: Promise<AppDatabase> | null = null
 
+// A purge deletes the database from under this module, so it releases the
+// instance first and the next getDatabase() opens a fresh one.
+registerOfflineDatabaseCloser(async () => {
+  const pending = dbPromise
+  dbPromise = null
+  const db = await pending?.catch(() => null)
+  await db?.close()
+})
+
 export async function getDatabase(): Promise<AppDatabase> {
+  for (let purge = pendingOfflineDatabasePurge(); purge; purge = pendingOfflineDatabasePurge()) {
+    await purge
+  }
   if (!dbPromise) {
     const pending: Promise<AppDatabase> = createRxDatabase<AppCollections>({
-      name: "university_ecosystem_rxdb",
+      name: OFFLINE_DATABASE_NAME,
       // The Ajv validator compiles with new Function, which the production CSP blocks.
       storage: wrappedValidateZSchemaStorage({ storage: getRxStorageDexie() }),
     }).then(

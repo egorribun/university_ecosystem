@@ -412,7 +412,10 @@ for the backend and outbox worker. Development, CI and staging keep `UTC`. For
 other local Compose stacks set it in `.env.docker`; in Helm use
 `backend.config.campusTimezone`, because staging and production reject
 `backend.env`. The server calculates lesson dates in the campus timezone, and
-the browser formats the resulting instants for display.
+the browser formats the resulting instants for display. Quiet hours are wall-clock
+times in the zone the user's browser reports with the notification preferences
+(`preferences.timezone`, validated as an IANA key); an account that has not
+reported one is evaluated in `CAMPUS_TIMEZONE`.
 
 ## Client-IP rate-limit configuration
 

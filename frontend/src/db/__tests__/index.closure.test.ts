@@ -174,6 +174,42 @@ describe("RxDB database lifecycle", () => {
     await expect(getDatabase()).resolves.toBe(replacement)
   })
 
+  it("releases the open database before a purge and opens a fresh one afterwards", async () => {
+    const close = vi.fn().mockResolvedValue(undefined)
+    const first = makeDatabase({ close })
+    createRxDatabase.mockResolvedValueOnce(first)
+    await getDatabase()
+    const { purgeOfflineDatabase } = await import("../purge")
+
+    await purgeOfflineDatabase()
+
+    expect(close).toHaveBeenCalledOnce()
+    const replacement = makeDatabase()
+    createRxDatabase.mockResolvedValueOnce(replacement)
+    await expect(getDatabase()).resolves.toBe(replacement)
+  })
+
+  it("purges while no database was opened", async () => {
+    const { purgeOfflineDatabase } = await import("../purge")
+
+    await expect(purgeOfflineDatabase()).resolves.toBeUndefined()
+    expect(createRxDatabase).not.toHaveBeenCalled()
+  })
+
+  it("purges while the database is still being created and that creation fails", async () => {
+    const creation = deferredDatabaseOperation<ReturnType<typeof makeDatabase>>()
+    createRxDatabase.mockReturnValueOnce(creation.promise)
+    const failed = getDatabase().catch((error: unknown) => error)
+    const { purgeOfflineDatabase } = await import("../purge")
+
+    const purging = purgeOfflineDatabase()
+    const originalError = new Error("initialization failed")
+    creation.reject(originalError)
+
+    await expect(purging).resolves.toBeUndefined()
+    await expect(failed).resolves.toBe(originalError)
+  })
+
   it("clears the cached promise when database initialization rejects", async () => {
     createRxDatabase.mockRejectedValueOnce(new Error("initialization failed"))
 

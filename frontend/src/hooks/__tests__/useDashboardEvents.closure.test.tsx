@@ -33,6 +33,7 @@ const dashboardEvent = (id: string, starts_at: string, location?: string | null)
   id,
   title: id,
   starts_at,
+  ends_at: "2026-01-15T11:00:00.000Z",
   ...(location === undefined ? {} : { location }),
 })
 
@@ -113,6 +114,19 @@ describe("useDashboardEvents closure", () => {
     await expect(options.queryFn(context(client))).rejects.toThrow("304 Not Modified")
   })
 
+  it("projects a fetched event without an end as a single instant", async () => {
+    const client = new QueryClient()
+    const options = createDashboardEventsQueryOptions(client)
+    mockGet.mockResolvedValueOnce({
+      status: 200,
+      data: { items: [{ ...event("open-ended"), ends_at: undefined } as unknown as Event] },
+    })
+
+    await expect(options.queryFn(context(client))).resolves.toEqual({
+      items: [{ id: "open-ended", title: "open-ended", starts_at: "2026-01-15T10:00:00.000Z" }],
+    })
+  })
+
   it("projects valid display fields and rejects malformed cached snapshots", () => {
     expect(
       projectDashboardEventsSnapshot({
@@ -124,6 +138,7 @@ describe("useDashboardEvents closure", () => {
           id: "projected",
           title: "projected",
           starts_at: "2026-03-01",
+          ends_at: "2026-01-15T11:00:00.000Z",
           location: null,
         },
       ],
@@ -148,8 +163,16 @@ describe("useDashboardEvents closure", () => {
       items: [dashboardEvent("string-location", "2026-03-01", "Hall A")],
     })
 
+    // Snapshots stored before the end was kept have no ends_at and stay valid.
+    expect(
+      projectDashboardEventsSnapshot({
+        items: [{ id: "legacy", title: "Legacy", starts_at: "2026-03-01" }],
+      })
+    ).toEqual({ items: [{ id: "legacy", title: "Legacy", starts_at: "2026-03-01" }] })
+
     const validEvent = event("valid")
     const invalidSnapshots: unknown[] = [
+      { items: [{ ...validEvent, ends_at: 7 }] },
       null,
       [],
       {},

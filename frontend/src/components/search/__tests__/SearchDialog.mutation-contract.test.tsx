@@ -45,8 +45,12 @@ vi.mock("@tanstack/react-query", () => ({
 }))
 
 import { SearchDialog } from "@/components/search/SearchDialog"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { UserState } from "@/types/Auth"
 
-const RECENT_SEARCHES_KEY = "ue:recent-searches"
+const RECENT_SEARCHES_KEY = "ue:recent-searches:user-1"
+const signIn = (id = "user-1") =>
+  useAuthStore.setState({ user: { id } as UserState, loading: false })
 
 function openDialog() {
   act(() => {
@@ -77,6 +81,7 @@ function makeResult(
 
 describe("SearchDialog mutation contracts", () => {
   beforeEach(() => {
+    signIn()
     queryState.data = undefined
     queryState.isLoading = false
     queryState.options = undefined

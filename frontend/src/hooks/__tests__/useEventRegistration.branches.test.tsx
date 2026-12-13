@@ -673,14 +673,15 @@ describe("useEventRegistration (branches)", () => {
     type Props = {
       eventId: string
       user: typeof mockUser
-      initialRegistered: boolean
+      initialRegistered?: boolean
       initialParticipantCount: number
       initialQrToken?: string
     }
+    // The server has not answered yet, so the cached flag is restored.
     const initialProps: Props = {
       eventId: eventA,
       user: mockUser,
-      initialRegistered: false,
+      initialRegistered: undefined,
       initialParticipantCount: 8,
       initialQrToken: "qr-A",
     }
