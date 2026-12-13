@@ -126,6 +126,22 @@ describe("RxDB database lifecycle", () => {
     })
   })
 
+  it("tolerates a failed removal of the previous account's cached messages", async () => {
+    const remove = vi.fn().mockRejectedValue(new Error("IndexedDB unavailable"))
+    const find = vi.fn(() => ({ remove }))
+    createRxDatabase.mockResolvedValue(makeDatabase({ messages: { find } }))
+    const { useAuthStore } = await import("@/stores/useAuthStore")
+    await getDatabase()
+
+    useAuthStore.setState({
+      user: { id: "user-b" } as NonNullable<ReturnType<typeof useAuthStore.getState>["user"]>,
+      loading: false,
+    })
+
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce())
+    await expect(getDatabase()).resolves.toMatchObject({ messages: { find } })
+  })
+
   it("removes a database when the testing double exposes remove", async () => {
     const remove = vi.fn().mockResolvedValue(undefined)
     const database = makeDatabase({ remove })

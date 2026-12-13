@@ -3,6 +3,9 @@ import { getRxStorageDexie } from "rxdb/plugins/storage-dexie"
 import { disableWarnings, RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 
+import { getConfirmedUserId } from "@/stores/authIdentity"
+import { useAuthStore } from "@/stores/useAuthStore"
+
 import { scheduleSchema, type ScheduleDoc } from "./schemas/schedule"
 import { notesSchema, type NoteDoc } from "./schemas/notes"
 import { messagesSchema, type MessageDoc } from "./schemas/messages"
@@ -62,6 +65,20 @@ export async function getDatabase(): Promise<AppDatabase> {
   }
   return dbPromise
 }
+
+// Chat messages are stored without an owner in a database shared by every
+// account of this browser. Drop them whenever the confirmed account changes,
+// so a sign-out the server never confirmed (and so never sent Clear-Site-Data
+// for) leaves no private messages behind for the next account.
+let messagesOwner = getConfirmedUserId(useAuthStore.getState())
+useAuthStore.subscribe((state) => {
+  // A refresh marks the same account loading for a moment; it keeps its cache.
+  if (state.loading && state.user?.id === messagesOwner) return
+  const owner = getConfirmedUserId(state)
+  if (owner === messagesOwner) return
+  messagesOwner = owner
+  void dbPromise?.then((db) => db.messages.find().remove()).catch(() => undefined)
+})
 
 export async function resetDatabaseForTesting(): Promise<void> {
   // Keep the reset operation total even when initialization has not started or
