@@ -592,6 +592,13 @@ services:
       - ue_spicedb_db_password
       - ue_temporal_db_password
 
+  # The hub matches the WebSocket Origin header exactly against ALLOWED_ORIGINS
+  # and otherwise falls back to localhost-only defaults, which reject every
+  # browser on the public site. Allow the same frontend origins as the API.
+  ws-hub:
+    environment:
+      ALLOWED_ORIGINS: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production},${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
+
   # Preserve client login identity: no forced user, auth_user or bootstrap secret.
   pgbouncer:
     image: edoburu/pgbouncer:v1.26.0-p0@sha256:b17551c776ef7e5769ef80b956d20f85e2fd25dd8912d31d58f782aad495b711
