@@ -77,21 +77,46 @@ vi.mock("@/components/messenger", async () => {
       open?: boolean
       onClose?: () => void
       onSelect?: (userId: string) => void
+      currentUserId?: string | null
+      chatError?: string | null
+      groupError?: string | null
     }) => (
-      <div data-testid="mock-new-chat-modal" data-open={String(!!props.open)}>
+      <div
+        data-testid="mock-new-chat-modal"
+        data-open={String(!!props.open)}
+        data-current-user={String(props.currentUserId)}
+        data-chat-error={props.chatError ?? ""}
+        data-group-error={props.groupError ?? ""}
+      >
         <button data-testid="mock-new-chat-close" onClick={props.onClose} />
         <button data-testid="mock-new-chat-select" onClick={() => props.onSelect?.("user-1")} />
       </div>
     ),
     // Wave 211 — ForwardModal + GroupInfoPanel mocked (GroupInfoPanel uses
     // useQuery for the add-member search → would need a QueryClientProvider).
-    ForwardModal: (props: { open?: boolean; onClose?: () => void }) => (
-      <div data-testid="mock-forward-modal" data-open={String(!!props.open)}>
+    ForwardModal: (props: {
+      open?: boolean
+      onClose?: () => void
+      error?: string | null
+      hasMoreChats?: boolean
+      onLoadMoreChats?: () => void
+    }) => (
+      <div
+        data-testid="mock-forward-modal"
+        data-open={String(!!props.open)}
+        data-error={props.error ?? ""}
+        data-has-more={String(!!props.hasMoreChats)}
+      >
+        <button data-testid="mock-forward-load-more" onClick={props.onLoadMoreChats} />
         <button data-testid="mock-forward-close" onClick={props.onClose} />
       </div>
     ),
-    GroupInfoPanel: (props: { open?: boolean; onClose?: () => void }) => (
-      <div data-testid="mock-group-info-panel" data-open={String(!!props.open)}>
+    GroupInfoPanel: (props: { open?: boolean; onClose?: () => void; error?: string | null }) => (
+      <div
+        data-testid="mock-group-info-panel"
+        data-open={String(!!props.open)}
+        data-error={props.error ?? ""}
+      >
         <button data-testid="mock-group-info-close" onClick={props.onClose} />
       </div>
     ),
@@ -408,5 +433,45 @@ describe("MessengerFeature", () => {
     expect(setShowGroupInfo).toHaveBeenCalledWith(false)
     expect(onConfirm).toHaveBeenCalledTimes(1)
     expect(setConfirmDialog).toHaveBeenCalledWith(null)
+  })
+
+  it("hands each dialog the failure and paging state of its action", () => {
+    const handleLoadMoreChats = vi.fn()
+    mockController.mockReturnValue(
+      makeController({
+        chatError: "chat failed",
+        groupError: "group failed",
+        forwardError: "forward failed",
+        groupActionError: "group update failed",
+        hasMoreChats: true,
+        handleLoadMoreChats,
+        forwardSourceMessageId: "message-1",
+        activeChatDisplay: { isGroup: true },
+      })
+    )
+
+    render(<MessengerFeature />)
+
+    const newChat = screen.getByTestId("mock-new-chat-modal")
+    expect(newChat).toHaveAttribute("data-current-user", "current-user-id")
+    expect(newChat).toHaveAttribute("data-chat-error", "chat failed")
+    expect(newChat).toHaveAttribute("data-group-error", "group failed")
+    const forward = screen.getByTestId("mock-forward-modal")
+    expect(forward).toHaveAttribute("data-error", "forward failed")
+    expect(forward).toHaveAttribute("data-has-more", "true")
+    fireEvent.click(screen.getByTestId("mock-forward-load-more"))
+    expect(handleLoadMoreChats).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("mock-group-info-panel")).toHaveAttribute(
+      "data-error",
+      "group update failed"
+    )
+  })
+
+  it("offers no excluded user to the new-chat dialog before the account is known", () => {
+    mockController.mockReturnValue(makeController({ currentUserId: undefined }))
+
+    render(<MessengerFeature />)
+
+    expect(screen.getByTestId("mock-new-chat-modal")).toHaveAttribute("data-current-user", "null")
   })
 })

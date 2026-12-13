@@ -39,6 +39,7 @@ import { suggestEmailDomain } from "@/utils/authUtils"
 import { resolveRedirectPath } from "@/utils/redirect"
 import { loginSchema, type LoginValues } from "@/features/auth/schemas"
 import { describeRateLimit } from "@/features/auth/serverErrors"
+import { describeMfaError } from "./describeMfaError"
 import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 import {
@@ -330,7 +331,7 @@ export function useMfaFlow() {
           setMfaError(error.message)
           setMfaErrorSource("general")
         } else {
-          setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))
+          setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
           setMfaErrorSource("totp")
         }
       } finally {
@@ -361,7 +362,7 @@ export function useMfaFlow() {
         if (accepted !== true) return
         navigate({ href: redirectPath, replace: true })
       } catch (error) {
-        setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))
+        setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
         setMfaErrorSource(error instanceof ChallengeLockedError ? "general" : "email_otp")
       } finally {
         setMfaBusy(false)
@@ -380,7 +381,7 @@ export function useMfaFlow() {
       setEmailChallenge(rotated)
       setResendNow(Date.now())
     } catch (error) {
-      setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))
+      setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
       setMfaErrorSource("general")
     } finally {
       setMfaBusy(false)
@@ -391,7 +392,12 @@ export function useMfaFlow() {
 
   const handleRecoveryVerify = useCallback(
     async (code: string) => {
-      const challengeToken = loginChallenge?.methods?.[0]?.challenge_token
+      const primaryChallenge = loginChallenge?.methods?.[0]
+      // A resend replaces the email challenge and invalidates its first token.
+      const challengeToken =
+        primaryChallenge?.method === "email_otp"
+          ? emailChallenge?.challenge_token
+          : primaryChallenge?.challenge_token
       if (!loginChallenge || !challengeToken) {
         setMfaError(t("auth:mfa.errors.expired"))
         setMfaErrorSource("general")
@@ -412,13 +418,13 @@ export function useMfaFlow() {
         navigate({ href: redirectPath, replace: true })
       } catch (error) {
         // Every recovery failure, a locked challenge included, is a banner error.
-        setMfaError(resolveAuthErrorMessage(error, t("auth:mfa.errors.generic")))
+        setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
         setMfaErrorSource("general")
       } finally {
         setMfaBusy(false)
       }
     },
-    [loginChallenge, navigate, submitMfaChallenge, t, redirectPath]
+    [emailChallenge, loginChallenge, navigate, submitMfaChallenge, t, redirectPath]
   )
 
   return {

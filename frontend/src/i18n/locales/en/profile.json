@@ -11,14 +11,10 @@
     "page": "Profile",
     "copyEmail": "Copy email",
     "copyTelegram": "Copy Telegram handle",
-    "openEmail": "Open email",
-    "openTelegram": "Open Telegram",
     "avatarFallback": "User avatar"
   },
   "menu": {
-    "copy": "Copy",
-    "openEmail": "Open email",
-    "openTelegram": "Open Telegram"
+    "copy": "Copy"
   },
   "buttons": {
     "viewQR": "Show QR",
@@ -52,7 +48,6 @@
   },
   "sections": {
     "nowPlaying": "Now playing",
-    "profileDetails": "Profile details",
     "achievements": "Achievements"
   },
   "form": {

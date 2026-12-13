@@ -35,7 +35,6 @@
     "disabled": "Notifications disabled",
     "disabledLocal": "Notifications disabled locally",
     "disableFailed": "Couldn't disable notifications",
-    "subscriptionPermissionHint": "Subscription unavailable: check your browser permissions",
     "topicEnabled": "Topic “{{label}}” enabled",
     "topicDisabled": "Topic “{{label}}” disabled",
     "updateFailed": "Couldn't update notification preferences",

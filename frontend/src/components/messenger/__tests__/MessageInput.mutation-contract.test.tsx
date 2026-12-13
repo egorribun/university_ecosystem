@@ -247,13 +247,15 @@ describe("MessageInput motion and DOM contract", () => {
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     vi.spyOn(input, "click").mockImplementation(() => undefined)
     fireEvent.click(screen.getByRole("button", { name: "messenger:attachPhoto" }))
-    expect(input.accept).toBe("image/png,image/jpeg,image/gif,image/webp")
+    expect(input.accept).toBe("image/jpeg,image/png,image/webp,image/gif")
     fireEvent.click(screen.getByRole("button", { name: "messenger:aria.attachments" }))
     fireEvent.click(screen.getByRole("button", { name: "messenger:attachDocument" }))
-    expect(input.accept).toBe(".pdf,.doc,.docx,.txt")
+    expect(input.accept).toBe(".pdf,.txt")
     fireEvent.click(screen.getByRole("button", { name: "messenger:aria.attachments" }))
     fireEvent.click(screen.getByRole("button", { name: "messenger:attachFile" }))
-    expect(input.accept).toBe("*")
+    expect(input.accept).toBe(
+      ".jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.pdf,.txt,image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,application/pdf,text/plain"
+    )
   })
 
   it("keeps attachment and send state classes tied to their actual state", () => {

@@ -14,6 +14,7 @@ import {
 } from "@/api/hooks/sessions"
 import { useAuth } from "@/contexts/AuthContext"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
+import { resolveAuthErrorMessage } from "@/hooks/auth/useLoginFlow"
 import type { ActiveSession } from "@/types/Session"
 import type { SetSnackbar } from "@/pages/settings/types"
 
@@ -34,13 +35,6 @@ export interface UseSessionManagementReturn {
   revokeSessionBusy: boolean
   revokeAllSessionsBusy: boolean
   formatSessionTimestamp: (value: string | null) => string
-}
-
-const resolveDetailMessage = (error: unknown, fallback: string): string => {
-  if (isAxiosError(error) && error.response?.data?.detail) {
-    return String(error.response.data.detail)
-  }
-  return error instanceof Error ? error.message : fallback
 }
 
 const isStepUpError = (error: unknown): boolean =>
@@ -161,7 +155,7 @@ export function useSessionManagement({
           return
         }
         setSnackbar({
-          text: resolveDetailMessage(error, t("settings:sessions.snackbar.failed")),
+          text: resolveAuthErrorMessage(error, t("settings:sessions.snackbar.failed")),
           severity: "error",
         })
       }
@@ -204,7 +198,7 @@ export function useSessionManagement({
           return
         }
         setSnackbar({
-          text: resolveDetailMessage(error, t("settings:sessions.snackbar.revokeAllFailed")),
+          text: resolveAuthErrorMessage(error, t("settings:sessions.snackbar.revokeAllFailed")),
           severity: "error",
         })
       }

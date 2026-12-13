@@ -157,6 +157,7 @@ async def start_totp_enrollment(
     user: User,
     label: str | None = None,
     reuse_existing: bool = False,
+    locale: str = "en",
 ) -> tuple[MfaTotpEnrollment, str, str]:
     # P1-W5-06: Lock the User row to serialize all enrollment operations for this
     # user. SELECT FOR UPDATE on pending enrollments doesn't help when no pending
@@ -175,7 +176,7 @@ async def start_totp_enrollment(
     pending = result.scalars().first()
     if pending:
         if not reuse_existing:
-            raise_validation_error("errors.mfa.totp_enrollment_pending", "en")
+            raise_validation_error("errors.mfa.totp_enrollment_pending", locale)
         if label and label != pending.label:
             pending.label = label
             await db.flush()
@@ -197,7 +198,7 @@ async def start_totp_enrollment(
         raise_http_error(
             status.HTTP_400_BAD_REQUEST,
             "errors.mfa.totp_limit_reached",
-            "en",
+            locale,
         )
 
     secret = create_totp_secret()
@@ -219,6 +220,7 @@ async def complete_totp_enrollment(
     *,
     enrollment: MfaTotpEnrollment,
     code: str,
+    locale: str = "en",
 ) -> MfaTotpEnrollment:
     with _tracer.start_as_current_span("mfa.totp.enroll.complete") as span:
         span.set_attribute("mfa.method", "totp")
@@ -243,11 +245,11 @@ async def complete_totp_enrollment(
             .first()
         )
         if locked_enrollment is None:
-            raise_validation_error("errors.mfa.no_enrollment", "en")
+            raise_validation_error("errors.mfa.no_enrollment", locale)
         if locked_enrollment.revoked_at is not None:
             # Confirmation may only complete an enrollment that is still valid;
             # never clear a durable revocation and reactivate its old secret.
-            raise_validation_error("errors.mfa.no_enrollment", "en")
+            raise_validation_error("errors.mfa.no_enrollment", locale)
 
         if getattr(locked_enrollment, "secret", None) is None:
             logger.warning(
@@ -259,19 +261,19 @@ async def complete_totp_enrollment(
             )
             span.set_attribute("mfa.result", "invalid_code")
             span.set_status(Status(StatusCode.ERROR))
-            raise_validation_error("errors.mfa.invalid_code", "en")
+            raise_validation_error("errors.mfa.invalid_code", locale)
         # SEC-007: enforce dedicated enrollment confirmation budget before
         # testing the code so brute-force confirmation guesses are bounded
         # without consuming the separate login verification attempt budget.
         await _enforce_totp_attempt_budget(
-            user_id=locked_user.id, locale="en", scope="enroll"
+            user_id=locked_user.id, locale=locale, scope="enroll"
         )
 
         matched_timecode = _ct_match_totp_timecode(str(locked_enrollment.secret), code)
         if matched_timecode is None:
             span.set_attribute("mfa.result", "invalid_code")
             span.set_status(Status(StatusCode.ERROR))
-            raise_validation_error("errors.mfa.invalid_code", "en")
+            raise_validation_error("errors.mfa.invalid_code", locale)
 
         # The User row is locked above before counting. This serializes two
         # distinct pending enrollment confirmations, so only one can consume the
@@ -288,7 +290,7 @@ async def complete_totp_enrollment(
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST,
                 "errors.mfa.totp_limit_reached",
-                "en",
+                locale,
             )
 
         now = _utcnow()

@@ -62,6 +62,8 @@ it("keeps actual trap navigation on destination buttons and activates them with 
     await user.tab()
     expect(screen.getByRole("button", { name: "common:buttons.close" })).toHaveFocus()
     await user.tab()
+    expect(screen.getByRole("textbox", { name: "messenger:search" })).toHaveFocus()
+    await user.tab()
     expect(screen.getByRole("button", { name: "First chat" })).toHaveFocus()
     await user.tab()
     expect(screen.getByRole("button", { name: "Second chat" })).toHaveFocus()

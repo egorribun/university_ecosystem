@@ -89,7 +89,7 @@ describe("MessageInput branch coverage", () => {
       fireEvent.click(screen.getByRole("button", { name: "messenger:aria.attachments" }))
       fireEvent.click(screen.getByText("messenger:attachPhoto"))
 
-      expect(fileInput.accept).toBe("image/png,image/jpeg,image/gif,image/webp")
+      expect(fileInput.accept).toBe("image/jpeg,image/png,image/webp,image/gif")
       expect(clickSpy).toHaveBeenCalledTimes(1)
       // Menu closed after selection.
       expect(screen.queryByText("messenger:attachPhoto")).toBeNull()
@@ -108,12 +108,12 @@ describe("MessageInput branch coverage", () => {
       fireEvent.click(screen.getByRole("button", { name: "messenger:aria.attachments" }))
       fireEvent.click(screen.getByText("messenger:attachDocument"))
 
-      expect(fileInput.accept).toBe(".pdf,.doc,.docx,.txt")
+      expect(fileInput.accept).toBe(".pdf,.txt")
       expect(clickSpy).toHaveBeenCalledTimes(1)
       clickSpy.mockRestore()
     })
 
-    it("clicking 'file' sets the wildcard accept filter (136-137)", () => {
+    it("clicking 'file' sets the server's allowlist as the accept filter (136-137)", () => {
       const { container } = render(<MessageInput onSend={() => {}} />)
       const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
       const clickSpy = vi.spyOn(fileInput, "click").mockImplementation(() => {})
@@ -121,7 +121,9 @@ describe("MessageInput branch coverage", () => {
       fireEvent.click(screen.getByRole("button", { name: "messenger:aria.attachments" }))
       fireEvent.click(screen.getByText("messenger:attachFile"))
 
-      expect(fileInput.accept).toBe("*")
+      expect(fileInput.accept).toBe(
+        ".jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.pdf,.txt,image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,application/pdf,text/plain"
+      )
       expect(clickSpy).toHaveBeenCalledTimes(1)
       clickSpy.mockRestore()
     })

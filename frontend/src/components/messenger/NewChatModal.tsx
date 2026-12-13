@@ -27,6 +27,12 @@ interface NewChatModalProps {
   onCreateGroup?: (name: string, participantIds: string[]) => void
   /** Group-create mutation in-flight — disables the Create button + rows. */
   isCreatingGroup?: boolean
+  /** The signed-in user, who is never offered as a participant of their own chat. */
+  currentUserId?: string | null
+  /** Why the last attempt to start a direct chat failed. */
+  chatError?: string | null
+  /** Why the last attempt to create a group failed. */
+  groupError?: string | null
 }
 
 const USERS_PAGE_LIMIT = 10
@@ -42,6 +48,9 @@ export function NewChatModal({
   onSelect,
   onCreateGroup,
   isCreatingGroup = false,
+  currentUserId = null,
+  chatError = null,
+  groupError = null,
 }: NewChatModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const [search, setSearch] = useState("")
@@ -209,6 +218,9 @@ export function NewChatModal({
   const hasSearchQuery = Array.from(search.trim()).length >= MIN_SEARCH_LENGTH
   const showCurrentSearch = hasSearchQuery && search === debouncedSearch
   const isSearchLoading = hasSearchQuery && (!showCurrentSearch || isLoading)
+  // The server rejects a chat with yourself, so the search never offers you.
+  const candidates = users.filter((candidate) => String(candidate.id) !== currentUserId)
+  const createError = isGroupMode ? groupError : chatError
 
   // The overlay is portalled to <body>. MainLayout's <main> has a view-transition-name,
   // which makes it a stacking context: rendered inside it, even a z-modal overlay paints
@@ -454,7 +466,7 @@ export function NewChatModal({
                   </div>
                 )}
 
-                {showCurrentSearch && !isLoading && !isError && users.length === 0 && (
+                {showCurrentSearch && !isLoading && !isError && candidates.length === 0 && (
                   <div
                     className="text-center py-12 px-4 space-y-2"
                     role="status"
@@ -487,7 +499,7 @@ export function NewChatModal({
                   aria-busy={isSearchLoading}
                   aria-multiselectable={isGroupMode}
                 >
-                  {(showCurrentSearch ? users : []).map((user) => {
+                  {(showCurrentSearch ? candidates : []).map((user) => {
                     // Wave 211 G4 — group mode: a row tap toggles selection (the
                     // Check indicator + accent tint reflect it); DM mode keeps the
                     // single-select onSelect.
@@ -544,6 +556,12 @@ export function NewChatModal({
                   })}
                 </div>
               </div>
+
+              {createError ? (
+                <p role="alert" className="mt-3 text-sm font-medium text-error-text">
+                  {createError}
+                </p>
+              ) : null}
 
               {/* Wave 211 G4 — group-create CTA + the min-members hint. Disabled
                   until a non-empty name + ≥2 selected (backend ≥3 total). */}

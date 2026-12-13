@@ -7,7 +7,8 @@ import { extractFloorFromRoomId, BUILDING_IDS, type BuildingId } from "@/data/ca
  * useNextLesson — bridge between schedule data and campus map.
  *
  * Wraps useScheduleData() to extract the next lesson's building,
- * floor, and room for map highlighting/navigation.
+ * floor, and room for map highlighting/navigation. It is empty unless the
+ * schedule is the signed-in student's own group.
  *
  * Wave 95
  */
@@ -26,10 +27,11 @@ interface NextLessonMapInfo {
 }
 
 export function useNextLesson(): NextLessonMapInfo | null {
-  const { nextLesson, timeLeftShort } = useScheduleData()
+  const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
 
   return useMemo(() => {
-    if (!nextLesson?.room) return null
+    // Only the user's own group has a "next lesson" worth highlighting.
+    if (!isOwnGroupSelected || !nextLesson?.room) return null
 
     const parsed = parseBuildingRoom(nextLesson.room)
     if (!parsed) return null
@@ -48,5 +50,5 @@ export function useNextLesson(): NextLessonMapInfo | null {
       subject: nextLesson.subject ?? "",
       timeLeft: timeLeftShort,
     }
-  }, [nextLesson, timeLeftShort])
+  }, [isOwnGroupSelected, nextLesson, timeLeftShort])
 }

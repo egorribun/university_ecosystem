@@ -78,7 +78,8 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     # title (NULL for DMs — the FE derives a DM's label from the other
     # participant). created_by is the group owner; ondelete="SET NULL" so deleting
     # an owner account never cascade-deletes the group (it becomes ownerless —
-    # only self-leave removes members until a later ownership-transfer wave).
+    # only self-leave removes members). An owner who leaves hands the group to
+    # the remaining member with the lowest user id.
     # chat_participants stays a plain M2M Table (no per-member role): the model is
     # already N-participant capable, so G1 adds identity + a create/membership
     # flow, not roles.

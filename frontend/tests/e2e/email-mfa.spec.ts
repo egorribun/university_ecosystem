@@ -19,6 +19,7 @@ const locales = {
     firstTick: "Повторная отправка через 59 с",
     lastSecond: "Повторная отправка через 1 с",
     invalid: "Неверный код подтверждения",
+    rejected: "Не удалось подтвердить запрос безопасности. Попробуйте снова.",
     recovery: "Использовать резервный код",
     recoveryInput: "Резервный код",
     useOtp: "Использовать обычный код подтверждения",
@@ -31,6 +32,7 @@ const locales = {
     firstTick: "Send again in 59s",
     lastSecond: "Send again in 1s",
     invalid: "Invalid verification code",
+    rejected: "Couldn't verify the security challenge. Try again.",
     recovery: "Use a recovery code",
     recoveryInput: "Recovery code",
     useOtp: "Use a regular verification code",
@@ -169,7 +171,9 @@ for (const locale of ["ru", "en"] as const) {
       expect(api.resendRequests).toEqual([{ challenge_token: INITIAL_TOKEN }])
 
       await fillCode(page, "000000")
-      await expect(page.getByText(copy.invalid, { exact: true })).toBeVisible()
+      // The API's detail is English-only text; the page shows its own wording.
+      await expect(page.getByText(copy.rejected, { exact: true })).toBeVisible()
+      await expect(page.getByText(copy.invalid, { exact: true })).toHaveCount(0)
       await expect(page).toHaveURL(/\/login$/)
       const inputs = page.getByRole("textbox", { name: /(?:digit|цифра) \d/i })
       for (let index = 0; index < 6; index++) await expect(inputs.nth(index)).toHaveValue("")

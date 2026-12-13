@@ -54,21 +54,29 @@ vi.mock("react-i18next", () => ({
   },
 }))
 
+const mfaApi = vi.hoisted(() => ({ resendEmailMfaChallenge: vi.fn() }))
+
+vi.mock("@/api/mfa", () => ({
+  resendEmailMfaChallenge: mfaApi.resendEmailMfaChallenge,
+}))
+
 vi.mock("@/components/mfa/OtpEntry", () => ({
   OtpEntry: ({
+    method,
     loading,
     error,
     helperText,
     onSubmit,
     onErrorClear,
   }: {
+    method?: string
     loading?: boolean
     error?: string | null
     helperText?: string | null
     onSubmit: (code: string) => Promise<void> | void
     onErrorClear?: () => void
   }) => (
-    <div data-testid="otp-entry">
+    <div data-testid="otp-entry" data-method={method}>
       {error && <p>{error}</p>}
       {helperText && <p>{helperText}</p>}
       <button type="button" onClick={() => onErrorClear?.()}>
@@ -150,6 +158,7 @@ const openStepUpDialogFromTrigger = async () => {
 beforeEach(() => {
   auth.value.requireMfa = vi.fn()
   auth.value.submitMfaChallenge.mockReset()
+  mfaApi.resendEmailMfaChallenge.mockReset()
   i18n.language = "en"
   i18n.namespaces.length = 0
 })
@@ -356,7 +365,7 @@ describe("StepUpDialog closure", () => {
     expect(screen.getByRole("button", { name: "otp-submit" })).not.toBeDisabled()
   })
 
-  it("shows the server's reason or the dialog's own copy for HTTP failures", async () => {
+  it("shows the dialog's own localized copy, never the English API detail, for HTTP failures", async () => {
     const user = userEvent.setup()
     const httpError = (status: number, data: unknown) =>
       new AxiosError(
@@ -379,7 +388,7 @@ describe("StepUpDialog closure", () => {
 
     auth.value.requireMfa.mockRejectedValueOnce(httpError(501, { error: "not implemented" }))
     const second = renderDialog()
-    expect(await screen.findByRole("alert")).toHaveTextContent("messages.serviceUnavailable")
+    expect(await screen.findByRole("alert")).toHaveTextContent("auth:messages.serviceUnavailable")
     second.unmount()
 
     auth.value.requireMfa.mockResolvedValue(makePending())
@@ -388,9 +397,10 @@ describe("StepUpDialog closure", () => {
       .mockRejectedValueOnce(httpError(502, "<html>Bad Gateway</html>"))
     renderDialog()
     await user.click(await screen.findByRole("button", { name: "otp-submit" }))
-    expect(await screen.findByText("Invalid code")).toBeInTheDocument()
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    expect(screen.queryByText("Invalid code")).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "otp-submit" }))
-    expect(await screen.findByText("messages.serviceUnavailable")).toBeInTheDocument()
+    expect(await screen.findByText("auth:messages.serviceUnavailable")).toBeInTheDocument()
     expect(screen.queryByText(/Request failed/)).not.toBeInTheDocument()
   })
 
@@ -837,5 +847,266 @@ describe("StepUpDialog closure", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("verified")
     await waitFor(() => expect(opener).toHaveFocus())
+  })
+})
+
+describe("StepUpDialog factors", () => {
+  const totp = {
+    method: "totp" as const,
+    challenge_token: "totp-token",
+    challenge_expires_at: "2026-08-01T12:00:00Z",
+    attempt_count: 0,
+    attempt_limit: 5,
+    remaining_attempts: 5,
+  }
+  const email = {
+    method: "email_otp" as const,
+    challenge_token: "email-token",
+    challenge_expires_at: "2026-08-01T12:00:00Z",
+    delivery_hint: "u***@example.com",
+    resend_available_at: "2020-01-01T00:00:00Z",
+  }
+  const both = (defaultMethod: "totp" | "email_otp" = "totp"): PendingMfaState => ({
+    ...makePending(),
+    default_method: defaultMethod,
+    methods: [totp, email],
+  })
+  const httpError = (status: number, data: unknown) =>
+    new AxiosError("failed", "ERR_BAD_RESPONSE", undefined, null, {
+      status,
+      statusText: "",
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data,
+    })
+
+  it("switches between the available factors and submits the one on screen", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both())
+    auth.value.submitMfaChallenge.mockResolvedValue(true)
+    renderDialog()
+
+    expect(await screen.findByTestId("otp-entry")).toHaveAttribute("data-method", "totp")
+    expect(screen.queryByRole("button", { name: "mfa.otp.methods.totp" })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "mfa.otp.methods.email_otp" }))
+    expect(screen.getByTestId("otp-entry")).toHaveAttribute("data-method", "email_otp")
+
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+    await waitFor(() =>
+      expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith({
+        method: "email_otp",
+        code: "123456",
+        challengeToken: "email-token",
+      })
+    )
+
+    await user.click(screen.getByRole("button", { name: "mfa.otp.methods.totp" }))
+    expect(screen.getByTestId("otp-entry")).toHaveAttribute("data-method", "totp")
+  })
+
+  it("offers no switch when the account has one factor", async () => {
+    auth.value.requireMfa.mockResolvedValue(makePending())
+    renderDialog()
+
+    await screen.findByTestId("otp-entry")
+    expect(screen.queryByRole("button", { name: "mfa.otp.methods.email_otp" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "mfa.email.resend" })).toBeNull()
+  })
+
+  it("sends a new email code and verifies it with the rotated token", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    auth.value.submitMfaChallenge.mockResolvedValue(true)
+    mfaApi.resendEmailMfaChallenge.mockResolvedValue({
+      ...email,
+      challenge_token: "email-token-rotated",
+      resend_available_at: new Date(Date.now() + 60_000).toISOString(),
+    })
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    expect(mfaApi.resendEmailMfaChallenge).toHaveBeenCalledWith("email-token")
+    expect(await screen.findByRole("button", { name: /mfa\.email\.resendIn/ })).toBeDisabled()
+
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+    await waitFor(() =>
+      expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith({
+        method: "email_otp",
+        code: "123456",
+        challengeToken: "email-token-rotated",
+      })
+    )
+  })
+
+  it("keeps the authenticator challenge when only the email code was resent", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    auth.value.submitMfaChallenge.mockResolvedValue(true)
+    mfaApi.resendEmailMfaChallenge.mockResolvedValue({ ...email, challenge_token: "rotated" })
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.otp.methods.email_otp" }))
+    await user.click(screen.getByRole("button", { name: "mfa.email.resend" }))
+    await waitFor(() => expect(mfaApi.resendEmailMfaChallenge).toHaveBeenCalled())
+    await user.click(await screen.findByRole("button", { name: "mfa.otp.methods.totp" }))
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+
+    await waitFor(() =>
+      expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith({
+        method: "totp",
+        code: "123456",
+        challengeToken: "totp-token",
+      })
+    )
+  })
+
+  it("explains a rejected or rate-limited resend in the dialog's language", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    mfaApi.resendEmailMfaChallenge
+      .mockRejectedValueOnce(httpError(429, { detail: "MFA request rejected" }))
+      .mockRejectedValueOnce(httpError(400, { detail: "MFA request rejected" }))
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    expect(await screen.findByText("auth:messages.rateLimited")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "mfa.email.resend" }))
+    expect(await screen.findByText("mfa.errors.generic")).toBeInTheDocument()
+    expect(screen.queryByText("MFA request rejected")).toBeNull()
+  })
+
+  it("disables the resend while the server's wait has not passed", async () => {
+    auth.value.requireMfa.mockResolvedValue({
+      ...makePending(),
+      default_method: "email_otp",
+      methods: [{ ...email, resend_available_at: new Date(Date.now() + 60_000).toISOString() }],
+    })
+    renderDialog()
+
+    expect(await screen.findByRole("button", { name: /mfa\.email\.resendIn/ })).toBeDisabled()
+  })
+
+  it("ignores a resend that settles after the dialog was closed", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    const pendingResend = deferred<typeof email>()
+    mfaApi.resendEmailMfaChallenge.mockReturnValue(pendingResend.promise)
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    pendingResend.resolve({ ...email, challenge_token: "late-token" })
+    await act(async () => {
+      await pendingResend.promise
+    })
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    await user.click(await screen.findByRole("button", { name: "otp-submit" }))
+    expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ challengeToken: "email-token" })
+    )
+  })
+
+  it("ignores a resend failure that settles after the dialog was closed", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    const pendingResend = deferred<typeof email>()
+    mfaApi.resendEmailMfaChallenge.mockReturnValue(pendingResend.promise)
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    pendingResend.reject(httpError(400, {}))
+    await act(async () => {
+      await pendingResend.promise.catch(() => undefined)
+    })
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    await screen.findByTestId("otp-entry")
+    expect(screen.queryByText("mfa.errors.generic")).toBeNull()
+  })
+
+  it("redeems a recovery code against the challenge on screen", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    auth.value.submitMfaChallenge.mockResolvedValue(true)
+    mfaApi.resendEmailMfaChallenge.mockResolvedValue({
+      ...email,
+      challenge_token: "email-token-rotated",
+    })
+    const onCompleted = vi.fn()
+    renderDialog({ onCompleted })
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    await waitFor(() => expect(mfaApi.resendEmailMfaChallenge).toHaveBeenCalled())
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    const input = screen.getByLabelText("mfa.recovery.inputLabel")
+    await waitFor(() => expect(input).toHaveFocus())
+    await user.type(input, "  AAAA-BBBB  ")
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.submit" }))
+
+    await waitFor(() =>
+      expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith({
+        method: "recovery_code",
+        code: "AAAA-BBBB",
+        challengeToken: "email-token-rotated",
+      })
+    )
+    expect(onCompleted).toHaveBeenCalled()
+  })
+
+  it("requires a recovery code and shows a rejected one", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    auth.value.submitMfaChallenge.mockRejectedValueOnce(
+      httpError(400, { detail: "MFA verification failed" })
+    )
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.submit" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("mfa.recovery.required")
+    expect(auth.value.submitMfaChallenge).not.toHaveBeenCalled()
+
+    await user.type(screen.getByLabelText("mfa.recovery.inputLabel"), "WRONG")
+    expect(screen.queryByText("mfa.recovery.required")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    expect(screen.queryByText("MFA verification failed")).toBeNull()
+    expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "recovery_code", challengeToken: "totp-token" })
+    )
+
+    await user.type(screen.getByLabelText("mfa.recovery.inputLabel"), "X")
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).toBeNull()
+  })
+
+  it("returns from the recovery field to the code entry and clears it", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(screen.queryByTestId("otp-entry")).toBeNull()
+    await user.type(screen.getByLabelText("mfa.recovery.inputLabel"), "ABC")
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useOtp" }))
+    expect(await screen.findByTestId("otp-entry")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(screen.getByLabelText("mfa.recovery.inputLabel")).toHaveValue("")
+  })
+
+  it("starts from the default factor again after the dialog is reopened", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.otp.methods.email_otp" }))
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useRecovery" }))
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    expect(await screen.findByTestId("otp-entry")).toHaveAttribute("data-method", "totp")
+    expect(screen.queryByLabelText("mfa.recovery.inputLabel")).toBeNull()
   })
 })

@@ -1220,6 +1220,7 @@ class ChatMaintenanceService:
         read_at, affected = await self.repository.mark_messages_read(
             chat_id, user.id, chat.chat_type
         )
+        await self.repository.mark_chat_notifications_read(chat_id, user.id)
         async with self.uow:
             await self.uow.commit()
 
@@ -1502,6 +1503,11 @@ class ChatMaintenanceService:
             target = await self.repository.get_user(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)
+            if added:
+                # The history before they joined is not unread for the new member.
+                await self.repository.seed_read_receipt(
+                    chat_id, new_user_id, datetime.now(UTC)
+                )
             await self.uow.commit()
         except (
             BaseException
@@ -1545,6 +1551,14 @@ class ChatMaintenanceService:
             participant_ids = sorted(set(snapshot.participant_ids) | {target_user_id})
             cache_version = current_cache_key_version()
             affected = await self.repository.remove_participant(chat_id, target_user_id)
+            if affected and snapshot.created_by == target_user_id:
+                # The owner left: hand the group to the member with the lowest id
+                # (the oldest account), so someone can still remove members.
+                heirs = [
+                    pid for pid in snapshot.participant_ids if pid != target_user_id
+                ]
+                if heirs:
+                    await self.repository.set_group_owner(chat_id, min(heirs))
             if affected:
                 removal_event_id = _generate_uuid7()
                 self.repository.add(
