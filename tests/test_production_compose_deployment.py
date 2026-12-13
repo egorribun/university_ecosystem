@@ -63,23 +63,6 @@ def _documented_files(document: str) -> tuple[str, ...]:
 DOCUMENTED_FILES = _documented_files("DEPLOY.md")
 
 
-def _split_documented_files() -> tuple[str, list[str], str, list[str]]:
-    """The base file, the overlays before and after the production file, and it."""
-    production = DOCUMENTED_FILES.index("docker-compose.prod.yml")
-    return (
-        DOCUMENTED_FILES[0],
-        list(DOCUMENTED_FILES[1:production]),
-        DOCUMENTED_FILES[production],
-        list(DOCUMENTED_FILES[production + 1 :]),
-    )
-
-
-def _overlay_orders() -> list[tuple[str, ...]]:
-    """The documented order and the one that moves the production file earlier."""
-    base, before, production, after = _split_documented_files()
-    return [DOCUMENTED_FILES, (base, production, *before, *after)]
-
-
 def _model(
     tmp_path: Path, files: tuple[str, ...], **extra: str
 ) -> tuple[dict[str, Any], dict[str, str]]:
@@ -97,19 +80,19 @@ def _model(
 
 def test_both_deploy_guides_document_the_same_command() -> None:
     assert _documented_files("DEPLOY.en.md") == DOCUMENTED_FILES
-    base, _, production, after = _split_documented_files()
-    assert base == "docker-compose.yml"
-    assert production == "docker-compose.prod.yml"
-    # The TLS overlay (ADR-058) is the only file that may follow the production file.
-    assert after == ["docker-compose.prod-tls.yml"]
+    assert DOCUMENTED_FILES == (
+        "docker-compose.yml",
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.prod-tls.yml",
+    )
 
 
-@pytest.mark.parametrize("files", _overlay_orders(), ids=" ".join)
 def test_rendered_production_stack_keeps_no_plaintext_secret_or_insecure_spicedb(
-    tmp_path: Path, files: tuple[str, ...]
+    tmp_path: Path,
 ) -> None:
-    """Compose v5 drops the last file's `!reset` when a middle overlay shares the map."""
-    model, _ = _model(tmp_path, files)
+    """Compose 5.6 ignores `!reset` in the third and later file; nothing may rely on it."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
 
     for service_name in _PYTHON_SERVICES:
         environment = model["services"][service_name]["environment"]
@@ -118,20 +101,92 @@ def test_rendered_production_stack_keeps_no_plaintext_secret_or_insecure_spicedb
         assert "SPICEDB_INSECURE" not in environment, service_name
 
 
-def test_no_overlay_before_the_production_file_edits_the_backend_environment() -> None:
-    """The Compose merge bug needs two files that both change `backend.environment`."""
-    _, before, _, _ = _split_documented_files()
-    assert before, "the Go overlay sits between the base and production files"
-    for relative in before:
-        services = yaml.safe_load(
-            (ROOT / relative)
-            .read_text(encoding="utf-8")
-            .replace("!override", "")
-            .replace("!reset", "")
-        )["services"]
-        for service_name in _PYTHON_SERVICES:
-            service = services.get(service_name) or {}
-            assert "environment" not in service, f"{relative}:{service_name}"
+def test_no_service_renders_a_plain_secret_beside_its_file_twin(
+    tmp_path: Path,
+) -> None:
+    """For every service of the documented command, `X_FILE` excludes a plain `X`."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
+
+    survivors = {
+        service_name: sorted(
+            key.removesuffix("_FILE")
+            for key in environment
+            if key.endswith("_FILE")
+            and str(environment[key]).startswith(("/run/secrets/", "/app/.secrets/"))
+            and str(environment.get(key.removesuffix("_FILE")) or "") != ""
+        )
+        for service_name, service in model["services"].items()
+        if (environment := service.get("environment") or {})
+    }
+
+    assert {name: keys for name, keys in survivors.items() if keys} == {}
+
+
+def _backend_environment(model: dict[str, Any]) -> dict[str, str]:
+    return {
+        key: str(value)
+        for key, value in model["services"]["backend"]["environment"].items()
+    }
+
+
+# Base-file backend settings the production file deliberately does not carry over
+# (plain secrets, development switches) or sets itself (production origins).
+_BASE_BACKEND_SETTINGS_NOT_CARRIED = frozenset(
+    {
+        "DATABASE_URL",
+        "SECRET_KEY",
+        "NATS_AUTH_TOKEN",
+        "CACHE_REDIS_URL",
+        "REVOCATION_REDIS_URL",
+        "RATE_LIMIT_STORAGE_URI",
+        "VAPID_PRIVATE_KEY",
+        "SPOTIFY_CLIENT_SECRET",
+        "SPICEDB_INSECURE",
+        "INTERNAL_AUTH_TOKEN",
+        "FRONTEND_ORIGIN",
+        "FRONTEND_ORIGINS",
+        "ALLOWED_HOSTS",
+        "TRUSTED_PROXIES",
+        # The TLS overlay moves the exporter to HTTPS.
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+    }
+)
+
+
+def test_production_backend_environment_restates_every_other_base_setting(
+    tmp_path: Path,
+) -> None:
+    """`environment: !override` must not silently drop a setting the base file adds."""
+    production, _ = _model(tmp_path, DOCUMENTED_FILES)
+    base = _rendered(
+        tmp_path, "prod-deployment-base", "docker-compose.yml", environment_overrides={}
+    )
+
+    restated = _backend_environment(production)
+    # The rendered base model also inlines the env_file allowlist, so take the keys
+    # from the base file's explicit `environment:` mapping.
+    explicit = yaml.safe_load(
+        (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    )["services"]["backend"]["environment"]
+    expected = {
+        key: value
+        for key, value in _backend_environment(base).items()
+        if key in explicit and key not in _BASE_BACKEND_SETTINGS_NOT_CARRIED
+    }
+    assert expected, "the base file defines non-secret backend settings"
+    assert {key: restated.get(key) for key in expected} == expected
+
+
+def test_production_file_replaces_instead_of_resetting_the_backend_environment() -> (
+    None
+):
+    source = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    block = source.split("\n  backend:\n", 1)[1].split("\n  notifications-worker:", 1)[
+        0
+    ]
+
+    assert "\n    environment: !override\n" in block
+    assert "!reset null" not in block.split("\n    environment: !override\n", 1)[1]
 
 
 def test_every_long_running_production_service_restarts_after_a_host_reboot(

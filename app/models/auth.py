@@ -31,6 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db.base import Base
 from app.core.db.encryption import TotpEncryptedString
+from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
 
@@ -69,13 +70,12 @@ class ActiveSession(Base, UUID7PrimaryKeyMixin, UserFK):
             "created_at",
             postgresql_where=text("revoked_at IS NULL"),
         ),
+        # The JTI is a UUID4 string (36 characters); the bound keeps crafted
+        # values out of its unique index.
+        max_length_check("active_sessions", "jti", 36),
     )
 
-    # DEBT-01 (RZ-W13): JTI is a UUID4 string — 36 chars. Explicit bound prevents
-    # index bloat and storage-amplification via crafted JTI values.
-    jti: Mapped[str] = mapped_column(
-        String(36), nullable=False, unique=True, index=True
-    )
+    jti: Mapped[str] = mapped_column(String(), nullable=False, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -330,12 +330,13 @@ class FailedLoginAttempt(Base, UUID7PrimaryKeyMixin, UserFK):
 
 class PasswordResetToken(Base, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "password_reset_tokens"
+    __table_args__ = (max_length_check("password_reset_tokens", "token_hash", 255),)
 
     token_hash: Mapped[str] = mapped_column(
-        String(255),
+        String(),
         unique=True,
         index=True,
-        nullable=False,  # LOW-W19: bounded String
+        nullable=False,
     )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
@@ -363,13 +364,14 @@ class PasswordResetToken(Base, UUID7PrimaryKeyMixin, UserFK):
 
 class EmailChangeToken(Base, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "email_change_tokens"
+    __table_args__ = (max_length_check("email_change_tokens", "token_hash", 255),)
 
     new_email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(
-        String(255),
+        String(),
         unique=True,
         index=True,
-        nullable=False,  # LOW-W19: bounded String
+        nullable=False,
     )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True

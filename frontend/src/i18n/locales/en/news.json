@@ -56,11 +56,11 @@
     },
     "validation": {
       "titleRequired": "Title is required",
-      "titleMaxLength": "Title must be less than 100 characters",
+      "titleMaxLength": "Title must be less than 512 characters",
       "contentRequired": "Content is required",
-      "contentMaxLength": "Content must be less than 3000 characters",
-      "titleEnMaxLength": "Title (EN) must be less than 100 characters",
-      "contentEnMaxLength": "Content (EN) must be less than 3000 characters",
+      "contentMaxLength": "Content must be less than 50000 characters",
+      "titleEnMaxLength": "Title (EN) must be less than 512 characters",
+      "contentEnMaxLength": "Content (EN) must be less than 50000 characters",
       "imageMaxSize": "Max image size is 5MB.",
       "imageFormats": "Only .jpg, .jpeg, .png and .webp formats are supported."
     }

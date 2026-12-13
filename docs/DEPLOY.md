@@ -30,6 +30,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - Разделяйте три подключения: `DATABASE_URL_SOURCE_FILE` передаёт backend/outbox логин `ue_app`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` передаёт notifications логин `ue_worker`, а `MIGRATION_DATABASE_URL_SOURCE_FILE` передаёт логин `ue_migrator` только миграциям. Файлы `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE` и `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` должны содержать пароли соответствующих URL: в строках подключения применяйте URL-encoding пароля, а в файлах паролей ролей сохраняйте исходное значение. Bootstrap также требует отдельные `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` и `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Несекретный `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` задайте напрямую. Кольцо TOTP и ID получает backend и миграция; не-auth workers остаются без них.
   - Так же напрямую задайте несекретные `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID` и `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` (каждый называет запись своего файлового кольца) и настройки почты `SMTP_HOST`, `SMTP_USER` и `MAIL_FROM` (`SMTP_PORT` по умолчанию 587, `SMTP_SECURITY` по умолчанию `starttls`). Backend получает ключ CSRF, все три кольца MFA и SMTP; outbox worker получает только кольцо доставки почты и SMTP, потому что отправляет письма MFA.
+  - Положите ключ подписи RS256 в `./.secrets/jwt_rs256.pem` (монтируется как `/app/.secrets/jwt_rs256.pem`; gateway, ws-hub и file-processor читают парный `./.secrets/jwt_rs256.pub.pem`). Backend работает от UID 10001, поэтому приватный ключ должен быть доступен этому пользователю на чтение (например, владелец `10001`, режим `0400`). В production backend останавливается при старте с ошибкой `Failed to load JWT_PRIVATE_KEY_PATH`, если файл отсутствует или недоступен, а `/health/ready` отвечает 503, пока ключ подписи недоступен.
   - Путь к файлу bootstrap-пароля PostgreSQL передайте через `POSTGRES_PASSWORD_SOURCE_FILE`. Runtime URL используют `pgbouncer:5432`, а migration URL напрямую `postgres:5432`, без transaction pooler. Не передавайте runtime-сервисам учётные данные мигратора или bootstrap.
   - Задайте `PUBLIC_HOSTNAME`: публичное имя хоста без схемы и порта. Его обслуживает Caddy, а проверка хоста в backend (`ALLOWED_HOSTS`) принимает его вместе с внутренними именами `backend`, `caddy`, `localhost` и `127.0.0.1`. Caddy и gateway передают публичный заголовок `Host` без изменений, поэтому любое другое публичное имя получит 400.
   - Задайте `GATEWAY_TRUSTED_PROXIES` и `WS_HUB_TRUSTED_PROXIES`: адрес Caddy в сети `public` (например, подсеть `public` из `UE_PUBLIC_NET_SUBNET`, по умолчанию `10.210.12.0/24`, или `/32` самого Caddy, если вы фиксируете его адрес). Без них gateway и ws-hub принимают Caddy за каждого клиента, и все пользователи делят один лимит (100 запросов/с на gateway, 120 WebSocket-апгрейдов в минуту на ws-hub). Пока любая из переменных не задана, рендер Compose завершается ошибкой. `TRUSTED_PROXIES` остаётся отдельным списком для backend.
@@ -62,12 +63,14 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 ```
 
 Используйте Docker Compose v5.6 или новее (на этой версии репозиторий рендерит
-конфигурацию в тестах). Сохраняйте этот порядок файлов и не добавляйте между базовым
-файлом и `docker-compose.prod.yml` overlay, который меняет `backend.environment`:
-иначе Compose игнорирует записи `!reset` production-файла, и возвращаются открытые
-секреты и `SPICEDB_INSECURE=true`. Overlay-файлы репозитория этого не делают, а
-`tests/test_production_compose_deployment.py` рендерит именно эту команду, в
-документированном и в обратном порядке overlay.
+конфигурацию в тестах). Сохраняйте этот порядок файлов. Compose 5.6 игнорирует `!reset` в третьем и
+последующих файлах `-f`, поэтому `docker-compose.prod.yml` заменяет окружение
+backend через `environment: !override`, а не сбрасывает открытые секреты базового
+файла и `SPICEDB_INSECURE=true`. Переменная, которую overlay после него добавляет в
+`backend.environment`, возвращается в это окружение, поэтому не кладите туда секреты.
+`tests/test_production_compose_deployment.py` рендерит именно эту команду и падает,
+если у какого-либо сервиса открытый секрет остаётся рядом с двойником `*_FILE` или
+backend теряет несекретную настройку базового файла.
 
 Compose не отрендерит конфигурацию, пока не заданы все входы ниже, поэтому для
 первого запуска нужны все.
@@ -421,6 +424,12 @@ Workflow проверяет эти права до мутаций и прину�
   и запоздавший результат старого процесса больше не может записаться. Шаг схемы
   обеспечивают сервис `migrations` в Compose и включённый migration Job в Helm;
   завершение работы старых процессов обеспечивает оператор.
+- Для баз с `202611200001` примените `202612130001` до запуска обновлённого
+  приложения при остановленных процессах записи: ревизия блокирует 17 таблиц
+  (`ACCESS EXCLUSIVE`) и через 10 секунд завершается ошибкой, не ожидая дольше.
+  Она добавляет CHECK по длине и доменные CHECK, которые объявляют модели
+  (ADR-036). Предпроверка называет строки, нарушающие их, и ничего не меняет;
+  исправьте строки и повторите. Downgrade удаляет только эти ограничения.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 
@@ -475,6 +484,16 @@ Workflow проверяет эти права до мутаций и прину�
   `tsvector` и GIN-индекс, а при включённом `SEMANTIC_SEARCH_ENABLED` (по
   умолчанию) и наличии эмбеддинга запроса добавляет косинусную близость pgvector.
   Fallback для SQLite нет: поиск выполняется только на PostgreSQL.
+
+### Поисковые индексы
+
+- `GET /api/v1/search` читает индексы Elasticsearch `news` и `events`. Воркеры
+  создают их с русскими и английскими анализаторами (и полем `title.suggest`) при
+  первой индексации документа, поэтому на новом развёртывании ручной шаг не нужен.
+- Контент, появившийся до первой индексации (например, восстановленная база), и
+  любое последующее изменение маппингов требуют одной перестройки в окно
+  обслуживания при остановленной записи контента:
+  `python -m app.cli search reindex` (нужен `MVP_TENANT_ID`).
 
 ### Метрики фоновых задач
 

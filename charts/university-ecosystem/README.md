@@ -31,12 +31,6 @@ public frontend. `backend.config.frontendOrigin` may override the derived value
 in development; staging and production fail rendering unless it is empty or
 equal to the ingress origin.
 
-`backend.config.mvpTenantID` renders `MVP_TENANT_ID` for the backend and the outbox
-worker (ADR-053). Row-level security hides every user until that tenant row exists
-and is active, so create it before the first login with
-`python -m app.services.tenant_bootstrap` (`MVP_TENANT_NAME` and `MVP_TENANT_SLUG`
-set) under the migration login; the chart does not create tenants.
-
 `backend.config.campusTimezone` renders `CAMPUS_TIMEZONE` for the backend and
 the outbox worker. It is empty by default, which keeps the application default
 `UTC`; `.github/scripts/deploy-helm.sh` sets `Europe/Moscow` for production

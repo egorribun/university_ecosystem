@@ -19,15 +19,15 @@ describe("news public schemas", () => {
       const parsed = v.parse(
         newsFormSchema,
         validForm({
-          title: `  ${"t".repeat(100)}  `,
-          content: ` ${"c".repeat(3000)} `,
+          title: `  ${"t".repeat(512)}  `,
+          content: ` ${"c".repeat(50_000)} `,
           title_en: "  English title  ",
           content_en: " English content ",
         })
       )
 
-      expect(parsed.title).toBe("t".repeat(100))
-      expect(parsed.content).toBe("c".repeat(3000))
+      expect(parsed.title).toBe("t".repeat(512))
+      expect(parsed.content).toBe("c".repeat(50_000))
       expect(parsed.title_en).toBe("English title")
       expect(parsed.content_en).toBe("English content")
     })
@@ -59,12 +59,12 @@ describe("news public schemas", () => {
     it.each([
       {
         field: "title_en" as const,
-        max: 100,
+        max: 512,
         message: "news:form.validation.titleEnMaxLength",
       },
       {
         field: "content_en" as const,
-        max: 3000,
+        max: 50_000,
         message: "news:form.validation.contentEnMaxLength",
       },
     ])("preserves the $field length boundary", ({ field, max, message }) => {
@@ -84,10 +84,26 @@ describe("news public schemas", () => {
       }
     )
 
+    it("accepts news longer than the old 100/3000 UI caps up to the backend limits", () => {
+      // Regression: news created via API/seed with a 3001+ character body or a
+      // 101+ character title could not be re-saved from the edit dialog.
+      const result = v.safeParse(
+        newsFormSchema,
+        validForm({
+          title: "t".repeat(101),
+          content: "c".repeat(3001),
+          title_en: "e".repeat(512),
+          content_en: "x".repeat(50_000),
+        })
+      )
+
+      expect(result.success).toBe(true)
+    })
+
     it("reports the title and content limits when input exceeds them", () => {
       const result = v.safeParse(
         newsFormSchema,
-        validForm({ title: "t".repeat(101), content: "c".repeat(3001) })
+        validForm({ title: "t".repeat(513), content: "c".repeat(50_001) })
       )
 
       expect(result.success).toBe(false)

@@ -38,6 +38,7 @@ import {
   createRollbackUpdater,
   EditLessonDialog,
   getLessonDatePart,
+  getLessonTimeZoneSuffix,
   isEditLessonFormValid,
   replaceLessonById,
   updateLessonField,
@@ -78,6 +79,14 @@ const RESPONSE_ROW: Lesson = Object.assign({}, ISO_SAMPLE, {
   created_at: "2026-01-10T08:00:00Z",
   lesson_type_display: "Лекция",
 })
+
+// GET /schedule serializes stored UTC times with a "Z" suffix (timezone-aware).
+const AWARE_ROW: Lesson = {
+  ...SAMPLE,
+  id: "l3",
+  start_time: "1970-01-05T09:00:00Z",
+  end_time: "1970-01-05T10:30:00Z",
+}
 
 const RESPONSE_ROW_UPDATE = {
   subject: "Линейная алгебра",
@@ -585,4 +594,46 @@ describe("EditLessonDialog — branches", () => {
       })
     )
   })
+
+  it("keeps the zone suffix of the time it replaces", () => {
+    const now = new Date("2026-02-03T12:00:00.000Z")
+    expect(getLessonTimeZoneSuffix("1970-01-05T09:00:00Z")).toBe("Z")
+    expect(getLessonTimeZoneSuffix("1970-01-05T09:00:00+03:00")).toBe("+03:00")
+    expect(getLessonTimeZoneSuffix("1970-01-05T09:00:00-05:00")).toBe("-05:00")
+    expect(getLessonTimeZoneSuffix("2026-01-15T09:00:00")).toBe("")
+    expect(getLessonTimeZoneSuffix("09:00")).toBe("")
+    expect(getLessonTimeZoneSuffix(null)).toBe("")
+    expect(updateLessonTimeField(AWARE_ROW, "start_time", "08:30", now).start_time).toBe(
+      "1970-01-05T08:30:00Z"
+    )
+    expect(
+      updateLessonTimeField(
+        { ...AWARE_ROW, end_time: "1970-01-05T10:30:00+03:00" },
+        "end_time",
+        "11:00",
+        now
+      ).end_time
+    ).toBe("1970-01-05T11:00:00+03:00")
+  })
+
+  it.each([
+    ["start_time", "schedule:form.startTime", "08:30"],
+    ["end_time", "schedule:form.endTime", "11:00"],
+  ] as const)(
+    "sends both times timezone-aware after editing only %s",
+    async (field, label, value) => {
+      renderDialog(makeBaseProps(), AWARE_ROW)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+      fireEvent.submit(screen.getByRole("button", { name: "common:buttons.save" }).closest("form")!)
+
+      await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
+      expect(apiMocks.patch).toHaveBeenCalledWith(
+        `/schedule/${AWARE_ROW.id}`,
+        expect.objectContaining({
+          start_time: field === "start_time" ? `1970-01-05T${value}:00Z` : AWARE_ROW.start_time,
+          end_time: field === "end_time" ? `1970-01-05T${value}:00Z` : AWARE_ROW.end_time,
+        })
+      )
+    }
+  )
 })

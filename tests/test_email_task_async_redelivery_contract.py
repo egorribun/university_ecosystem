@@ -160,6 +160,7 @@ async def test_missing_smtp_keeps_both_task_fallback_logs(
 
     monkeypatch.setattr(configured_smtp, "smtp_host", "")
     monkeypatch.setattr(configured_smtp, "smtp_port", 0)
+    monkeypatch.setattr(configured_smtp, "is_development", True)
     log_event = MagicMock()
     smtp_factory = MagicMock()
     monkeypatch.setattr(email_tasks.email_utils, "_log_event", log_event)
@@ -208,7 +209,8 @@ async def test_insecure_authenticated_transport_still_fails_closed(
     inner = getattr(
         email_tasks.send_lockout_alert, "__wrapped__", email_tasks.send_lockout_alert
     )
-    await inner("user@example.test", "Student")
+    with pytest.raises(email_tasks.EmailDeliveryError):
+        await inner("user@example.test", "Student")
 
     smtp_factory.assert_not_called()
     assert log_event.call_args.args[1] == "auth.lockout_email.insecure_smtp"
@@ -256,8 +258,10 @@ async def test_smtp_errors_keep_task_logging_and_suppression_contract(
     lockout_inner = getattr(
         email_tasks.send_lockout_alert, "__wrapped__", email_tasks.send_lockout_alert
     )
-    await auth_inner("user@example.test", "https://example.test/reset", "Student")
-    await lockout_inner("user@example.test", "Student")
+    with pytest.raises(RuntimeError):
+        await auth_inner("user@example.test", "https://example.test/reset", "Student")
+    with pytest.raises(email_tasks.EmailDeliveryError):
+        await lockout_inner("user@example.test", "Student")
 
     assert log_event.call_count == 2
     assert log_event.call_args_list[0].args[1] == "password.reset_email.error"
@@ -301,7 +305,7 @@ async def test_lockout_delivery_logs_only_safe_smtp_diagnostics(
         email_tasks.send_lockout_alert, "__wrapped__", email_tasks.send_lockout_alert
     )
 
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.ERROR), pytest.raises(email_tasks.EmailDeliveryError):
         await handler("student@example.test", "Student")
 
     records = [
@@ -332,7 +336,8 @@ async def test_connect_failure_without_transport_does_not_abort(
     inner = getattr(
         email_tasks.send_lockout_alert, "__wrapped__", email_tasks.send_lockout_alert
     )
-    await inner("user@example.test", "Student")
+    with pytest.raises(email_tasks.EmailDeliveryError):
+        await inner("user@example.test", "Student")
 
     assert log_event.call_args.args[1] == "auth.lockout_email.error"
     client.close.assert_called_once()
@@ -611,6 +616,7 @@ async def test_each_missing_smtp_coordinate_uses_fallback_independently(
     assert missing_value == ("" if missing_field == "smtp_host" else 0)
     monkeypatch.setattr(configured_smtp, missing_field, missing_value)
     monkeypatch.setattr(configured_smtp, present_field, present_value)
+    monkeypatch.setattr(configured_smtp, "is_development", True)
     monkeypatch.setattr(
         email_tasks.email_utils,
         "build_lockout_email_content",
@@ -739,6 +745,7 @@ async def test_missing_smtp_fallback_redacts_reset_token_in_log(
     from app.tasks import email as email_tasks
 
     monkeypatch.setattr(configured_smtp, "smtp_host", "")
+    monkeypatch.setattr(configured_smtp, "is_development", True)
     log_event = MagicMock()
     smtp_factory = MagicMock()
     monkeypatch.setattr(email_tasks.email_utils, "_log_event", log_event)
@@ -783,6 +790,7 @@ async def test_shared_delivery_fallback_preserves_non_link_metadata(
     from app.tasks import email as email_tasks
 
     monkeypatch.setattr(configured_smtp, "smtp_host", "")
+    monkeypatch.setattr(configured_smtp, "is_development", True)
     log_event = MagicMock()
     smtp_factory = MagicMock()
     monkeypatch.setattr(email_tasks.email_utils, "_log_event", log_event)
@@ -837,14 +845,15 @@ async def test_shared_delivery_error_preserves_non_link_metadata_without_credent
     monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", smtp_factory)
     monkeypatch.setattr(email_tasks.email_utils, "_log_event", log_event)
 
-    await email_tasks._deliver_email_message(
-        to_email="user@example.test",
-        message=EmailMessage(),
-        insecure_event="test.email.insecure",
-        fallback_event="test.email.fallback",
-        error_event="test.email.error",
-        error_fields={"delivery_id": "mail-task-43"},
-    )
+    with pytest.raises(email_tasks.EmailDeliveryError):
+        await email_tasks._deliver_email_message(
+            to_email="user@example.test",
+            message=EmailMessage(),
+            insecure_event="test.email.insecure",
+            fallback_event="test.email.fallback",
+            error_event="test.email.error",
+            error_fields={"delivery_id": "mail-task-43"},
+        )
 
     smtp_factory.assert_called_once()
     client.login.assert_awaited_once_with(smtp_user, smtp_password)

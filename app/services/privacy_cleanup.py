@@ -16,6 +16,7 @@ from app.models import (
     FailedLoginAttempt,
     MfaChallenge,
     MfaTotpEnrollment,
+    TrustedDevice,
 )
 from app.services.data_access import cleanup_access_logs
 
@@ -63,6 +64,13 @@ async def _cleanup_mfa_enrollments(db: AsyncSession, retention_days: int) -> int
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
+async def _cleanup_trusted_devices(db: AsyncSession, retention_days: int) -> int:
+    cutoff = _cutoff(retention_days)
+    stmt = delete(TrustedDevice).where(TrustedDevice.expires_at < cutoff)
+    result = await db.execute(stmt.execution_options(synchronize_session=False))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 async def _cleanup_failed_logins(db: AsyncSession, retention_days: int) -> int:
     cutoff = _cutoff(retention_days)
     stmt = delete(FailedLoginAttempt).where(FailedLoginAttempt.attempted_at < cutoff)
@@ -98,6 +106,9 @@ async def cleanup_privacy_artifacts(
             db, config.mfa_retention_days
         )
         counts["mfa_enrollments"] = await _cleanup_mfa_enrollments(
+            db, config.mfa_retention_days
+        )
+        counts["trusted_devices"] = await _cleanup_trusted_devices(
             db, config.mfa_retention_days
         )
         counts["failed_logins"] = await _cleanup_failed_logins(

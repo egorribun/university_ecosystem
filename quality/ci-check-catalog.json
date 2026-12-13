@@ -4134,6 +4134,12 @@
               "path_pattern": "${{ env.VISUAL_OUT_DIR }}/**/*.png",
               "required": false,
               "provenance": "sha"
+            },
+            {
+              "name_pattern": "full-stand-visual-request-failures-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}",
+              "path_pattern": "${{ env.VISUAL_OUT_DIR }}/**/*.request-failures.json",
+              "required": false,
+              "provenance": "sha"
             }
           ],
           "retry_policy": {

@@ -229,25 +229,19 @@ services:
       - smtp_password
       - storage_s3_access_key_id
       - storage_s3_secret_access_key
-    environment:
+    # Compose 5.6 ignores `!reset` in the third and later -f file, and the Go overlay
+    # (second file) also edits `backend.environment`. The plain development secrets
+    # of the base file therefore cannot be reset here; this mapping replaces the
+    # inherited one and restates the base file's non-secret settings below.
+    # tests/test_production_compose_deployment.py pins that the restated settings
+    # keep the base file's values and that no secret survives beside its *_FILE twin.
+    environment: !override
       ENVIRONMENT: production
       # Owner decision 2026-12-03: the production campus runs on Moscow time. The
       # reset env_file cannot supply it; development and CI keep the UTC default.
       CAMPUS_TIMEZONE: Europe/Moscow
-      DATABASE_URL: !reset null
-      SECRET_KEY: !reset null
-      NATS_AUTH_TOKEN: !reset null
-      VAPID_PRIVATE_KEY: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
-      MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: ${MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID:?Set MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID for production}
       MFA_TOTP_ENCRYPTION_KEYS_FILE: /run/secrets/mfa_totp_encryption_keys
-      MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE: !reset null
-      SPICEDB_INSECURE: !reset null
-      CACHE_REDIS_URL: !reset null
-      REVOCATION_REDIS_URL: !reset null
       CACHE_REDIS_URL_FILE: /run/secrets/cache_redis_url
       REVOCATION_REDIS_URL_FILE: /run/secrets/revocation_redis_url
       SECRET_KEY_FILE: /run/secrets/secret_key
@@ -271,6 +265,23 @@ services:
       # healthcheck, JWKS reads from the Go services, frontend SSR, and Caddy's
       # own /.well-known proxying.
       ALLOWED_HOSTS: ${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME to the public host name for production},backend,caddy,localhost,127.0.0.1
+      # Non-secret settings of docker-compose.yml, restated because this mapping
+      # replaces the base one.
+      ENABLE_METRICS_ENDPOINT: "false"
+      METRICS_ALLOWLIST: 127.0.0.1,::1
+      CACHE_ENABLED: "true"
+      RATE_LIMIT_STORAGE_BACKEND: redis
+      RATE_LIMIT_HEADERS_ENABLED: "true"
+      NATS_URL: nats://nats:4222
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
+      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
+      EMBEDDED_OUTBOX_WORKER_ENABLED: "false"
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
+      SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       MINIO_SECURE: "true"
       STORAGE_BACKEND: minio
       STORAGE_S3_BUCKET: uploads
@@ -284,14 +295,6 @@ services:
       EVENT_FILE_SCANNER_ENABLED: "true"
       EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
       EVENT_FILE_SCANNER_PORT: ${EVENT_FILE_SCANNER_PORT:-3310}
-      INTERNAL_HMAC_SECRET: !reset null
-      WS_HUB_INTERNAL_SECRET: !reset null
-      SPICEDB_PRESHARED_KEY: !reset null
-      TOKEN_HMAC_SECRET: !reset null
-      INTERNAL_AUTH_TOKEN: !reset null
-      RATE_LIMIT_STORAGE_URI: !reset null
-      AUDIT_LOG_SECRET: !reset null
-      ELASTICSEARCH_PASSWORD: !reset null
       RATE_LIMIT_STORAGE_URI_FILE: /run/secrets/rate_limit_storage_uri
       AUDIT_LOG_SECRET_FILE: /run/secrets/audit_log_secret
       ELASTICSEARCH_PASSWORD_FILE: /run/secrets/elasticsearch_password
@@ -301,11 +304,6 @@ services:
       TOKEN_HMAC_SECRET_FILE: /run/secrets/token_hmac_secret
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
-      CSRF_HMAC_SECRET: !reset null
-      MFA_EMAIL_OTP_HMAC_KEYS: !reset null
-      MFA_EMAIL_DELIVERY_KEKS: !reset null
-      MFA_TRUSTED_DEVICE_HMAC_KEYS: !reset null
-      SMTP_PASSWORD: !reset null
       CSRF_HMAC_SECRET_FILE: /run/secrets/csrf_hmac_secret
       MFA_EMAIL_OTP_HMAC_KEYS_FILE: /run/secrets/mfa_email_otp_hmac_keys
       MFA_EMAIL_DELIVERY_KEKS_FILE: /run/secrets/mfa_email_delivery_keks
@@ -313,11 +311,8 @@ services:
       SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       # Active key IDs are nonsecret, like the TOTP active ID above.
       MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID: ${MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID:?Set MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID for production}
-      MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE: !reset null
       MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID: ${MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID:?Set MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID for production}
-      MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE: !reset null
       MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID: ${MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID:?Set MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID for production}
-      MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE: !reset null
       # API startup rejects a missing SMTP host or port and, outside development,
       # an unencrypted transport.
       SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST for production}
@@ -577,6 +572,14 @@ services:
 
   migrations:
     profiles: ["prod"]
+    # Schema, partition maintenance, then the configured MVP tenant row, all as
+    # ue_migrator. The runtime never creates a tenant (ADR-053); the last step
+    # inserts the MVP_TENANT_ID row from MVP_TENANT_NAME and MVP_TENANT_SLUG when it
+    # is missing and leaves an existing active row alone.
+    command: !override
+      - sh
+      - -c
+      - alembic upgrade head && python -m app.services.partition_manager && python -m app.services.tenant_bootstrap
     env_file: !reset []
     secrets:
       - secret_key

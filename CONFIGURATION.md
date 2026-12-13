@@ -63,7 +63,7 @@ corresponding plaintext variable.
 | `AUDIT_LOG_SECRET` | HMAC key for audit log signatures (min 32 chars) | Development placeholder; must be overridden outside development |
 | `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests | Required in staging/prod |
 | `PASSWORD_HIBP_CHECK_ENABLED` | Screens new passwords against the Have I Been Pwned range API (k-anonymity prefix only). Staging and production turn it on when unset and reject an explicit `false` | `false` in development; forced `true` in staging/production |
-| `JWT_PRIVATE_KEY_PATH` | RS256 private key path used to mint access tokens | `.secrets/jwt_rs256.pem` |
+| `JWT_PRIVATE_KEY_PATH` | RS256 private key path used to mint access tokens. Outside development the API refuses to start when the file is missing, unreadable by the container user (UID 10001 in the published image) or not a valid RSA private key, and `/health/ready` answers 503 while the active signing key cannot be resolved. Development logs a warning and falls back to `SECRET_KEY`. | `.secrets/jwt_rs256.pem` |
 | `JWT_AUDIENCE` | Expected JWT audience for zero-trust consumers | `university-ecosystem-api` |
 | `JWT_ISSUER` | Stable JWT issuer for zero-trust consumers | `university-ecosystem` |
 | `JWT_SIGNING_KEYS` | Comma-separated `kid:secret` rotation entries | Empty (uses the RS256 private key or local fallback) |
@@ -87,7 +87,7 @@ corresponding plaintext variable.
 | `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID` | Active email delivery encryption key ID | Empty locally |
 | `MFA_TRUSTED_DEVICE_HMAC_KEYS` | Trusted-device HMAC key ring | Empty locally; required when trusted devices are enabled |
 | `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` | Active trusted-device HMAC key ID | Empty locally |
-| `TRUSTED_DEVICE_EXPIRE_DAYS` | Remember device period | `30` |
+| `TRUSTED_DEVICE_EXPIRE_DAYS` | Remember device period. The `trusted_device` cookie deliberately survives sign-out for this whole period (logout clears the cache and storage but not every cookie); the server revokes a user's trusted devices when MFA is reset, disabled or changed and when the account email changes. | `30` |
 
 ---
 
@@ -99,6 +99,8 @@ corresponding plaintext variable.
 | `CACHE_ENABLED` | Enable caching | `true` |
 | `CACHE_REDIS_URL` | Redis URL | `redis://127.0.0.1:6379/0` |
 | `REVOCATION_REDIS_URL` | Dedicated persistent/noeviction Redis URL for session revocation. The Go gateway defaults to `redis://redis:6379/0`, while ws-hub defaults to `redis://revocation-redis:6379/0`; deployment configuration must supply the intended store. | Required outside development |
+| `SHARED_REDIS_SOCKET_TIMEOUT_SECONDS` | Read/write timeout of the shared Redis client used by the revocation check, the rate limiter, the progressive login delay and the session cache. A stalled instance fails the call after this long: authenticated requests then get `503 session_verification_unavailable` (revocation is never skipped), rate limiting falls back to the stricter in-process limiter, and the session cache degrades to a miss. Must be above 0 and at most 30. | `2.0` |
+| `SHARED_REDIS_CONNECT_TIMEOUT_SECONDS` | Connect timeout of the same shared Redis client; same failure behaviour and limits. | `2.0` |
 | `NATS_URL` | NATS message bus endpoint | `nats://127.0.0.1:4222` |
 | `NATS_AUTH_TOKEN` | NATS authentication token | Empty locally; required in production |
 | `NATS_TASK_MAX_DELIVERIES` | Delivery attempts of a background task before it is parked in the dead-letter queue (`/admin/dlq`). Read directly from the process environment in `app/core/nats_broker.py`, not through `Settings`. | `5` |
@@ -401,6 +403,7 @@ and are not part of this inventory.
 | `RATE_LIMIT_CHAT` | Rate limit chat. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_CHAT_READ` | Per-user, per-path limit of the chat read routes: open a chat, load its messages or reactors, and mark it read. Separate bucket from `RATE_LIMIT_CHAT_WRITE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_CHAT_WRITE` | Per-user, per-path limit of the chat write routes: send, forward, edit or delete a message, add or remove a reaction, rename a group and change its members. Chat creation and the admin clear and delete actions keep `RATE_LIMIT_SENSITIVE`. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
+| `RATE_LIMIT_CHAT_TYPING` | Per-user limit of the chat typing ping (`POST /chats/{id}/typing`), applied by the global limiter in its own bucket and again on the route. Typing pings therefore never use up the `RATE_LIMIT_CHAT` budget that message sends share. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `180/minute` |
 | `RATE_LIMIT_EVENTS` | Rate limit events. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_GRAPHQL` | Rate limit graphql. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
 | `RATE_LIMIT_HEADERS_ENABLED` | Rate limit headers enabled. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `true` |

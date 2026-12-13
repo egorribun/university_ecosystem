@@ -65,7 +65,10 @@ unchanged and fails on an inactive row or a slug owned by another tenant, so it
 never reactivates or adopts a tenant. `docker-compose.prod.yml` requires all three,
 and `docs/DEPLOY.md` describes the first-administrator step. The step is skipped
 while any of them is empty, which keeps owned stands that seed their own project
-tenant unaffected.
+tenant unaffected. The Helm chart does not render `MVP_TENANT_ID` yet (staging and
+production reject free-form `backend.env`, and the values schema is a pinned
+source), so Helm deployments stay outside this bootstrap until a reviewed change
+adds a chart value.
 
 The existing `/health/ready` probes database connectivity through the engine;
 it does not acquire an application request session and is not a claim that the

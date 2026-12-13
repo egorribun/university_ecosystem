@@ -189,9 +189,10 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202611200001 (head)\nParent: 202611020000\n" in result.stdout
+    assert "Rev: 202612130001 (head)\nParent: 202611200001\n" in result.stdout
+    assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 2
+    assert result.stdout.count("Rev: ") == 3
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -284,6 +285,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
     assert [path.name for path in sorted(BASELINE_PATH.parent.glob("*.py"))] == [
         "202611020000_mvp_baseline.py",
         "202611200001_push_binding_version.py",
+        "202612130001_bound_text_columns_and_add_checks.py",
     ]
 
 

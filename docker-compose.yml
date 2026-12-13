@@ -81,12 +81,6 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required - set in .env file}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
       JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
-      # The backend protects the exact room-participant callback with the same
-      # secret that ws-hub uses for its internal control channel. It lives in this
-      # file, not in docker-compose.go.yml: a middle overlay that touches
-      # `backend.environment` makes Compose ignore the `!reset` entries of the
-      # production overlay that follows it (docker/compose#11816).
-      INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
       EMBEDDED_OUTBOX_WORKER_ENABLED: "false"
       # SpiceDB: dev stack runs plaintext gRPC (no TLS). SPICEDB_INSECURE=true
       # disables the forced-TLS default in app/core/spicedb.py so /healthz returns 200.
@@ -693,12 +687,9 @@ services:
       context: .
       dockerfile: backend.Dockerfile
       target: runtime
-    # Schema changes, partition maintenance, then the configured MVP tenant row, all
-    # as ue_migrator. The runtime never runs partition DDL (see
-    # app/services/partition_manager.py) and never creates a tenant (ADR-053); the
-    # last step is a no-op unless MVP_TENANT_ID, MVP_TENANT_NAME and MVP_TENANT_SLUG
-    # are set.
-    command: ["sh", "-c", "alembic upgrade head && python -m app.services.partition_manager && python -m app.services.tenant_bootstrap"]
+    # Schema changes, then partition maintenance, both as ue_migrator. The runtime
+    # never runs partition DDL; see app/services/partition_manager.py.
+    command: ["sh", "-c", "alembic upgrade head && python -m app.services.partition_manager"]
     # One-shot Alembic has no HTTP server; completion is checked by exit status.
     healthcheck:
       disable: true

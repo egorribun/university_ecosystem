@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import CheckConstraint
 
 import app.core.config.storage as storage_config
 from app.api.websocket import (
@@ -43,7 +44,14 @@ def test_message_limit_is_one_canonical_backend_value() -> None:
 
     assert getattr(storage_config, "CHAT_MAX_MESSAGE_LENGTH", None) == EXPECTED_LIMIT
     assert settings.chat_max_message_length == EXPECTED_LIMIT
-    assert Message.__table__.c.content.type.length == EXPECTED_LIMIT
+    bounds = {
+        constraint.name: constraint.sqltext.text
+        for constraint in Message.__table__.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert bounds["ck_messages_content_max_length"] == (
+        f"length(content) <= {EXPECTED_LIMIT}"
+    )
 
 
 @pytest.mark.parametrize("size", [EXPECTED_LIMIT - 1, EXPECTED_LIMIT])

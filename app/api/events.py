@@ -170,15 +170,16 @@ def _event_attachment_url_matches_resource(
     return False
 
 
-def _validate_id_type(id_val: uuid.UUID | int, request: Request) -> None:
+def _validate_id_type(id_val: uuid.UUID | int, request: Request) -> uuid.UUID:
     if isinstance(id_val, int):
-        # Prevent SQLite/Postgres 64-bit signed integer overflow
-        if not (-9223372036854775808 <= id_val <= 9223372036854775807):
-            raise_http_error(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "errors.events.id_out_of_range",
-                resolve_locale(request=request),
-            )
+        # Event ids are UUIDs; an integer would fail inside the UUID column
+        # bind on PostgreSQL and surface as an unhandled 500.
+        raise_http_error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "errors.events.integer_id_unsupported",
+            resolve_locale(request=request),
+        )
+    return id_val
 
 
 _EVENTS_LIST_CACHE_PREFIX = events_cache_version.prefix
@@ -578,6 +579,20 @@ async def _require_event_permission(
         raise_forbidden(locale)
 
 
+async def _get_visible_event(
+    db: AsyncDatabaseSession, event_id: uuid.UUID | int, locale: str
+) -> models.Event:
+    """Load an event, treating a hidden one (``is_active`` false) as missing.
+
+    Matches the detail and ticket routes, so a hidden event's attachments are not
+    listed or served, and a missing id stays the standard event 404.
+    """
+    event = await db.get(models.Event, event_id)
+    return ensure_exists(
+        event if event is not None and event.is_active else None, "events", locale
+    )
+
+
 async def _require_event_file_view(
     repo: EventRepository,
     checker: PermissionChecker,
@@ -628,9 +643,7 @@ async def get_event_files(
     # callers who lack event visibility.  Keep the existence check separate so
     # missing ids retain the standard event 404 contract and cannot trigger an
     # unnecessary SpiceDB lookup.
-    event = await db.get(models.Event, event_id)
-    ensure_exists(event, "events", locale)
-    assert event is not None  # noqa: S101
+    event = await _get_visible_event(db, event_id, locale)
     repo = EventRepository(db)
     await _require_event_file_view(repo, checker, event.id, user.id, locale)
     return await repo.get_event_files(event_id)
@@ -664,9 +677,7 @@ async def download_event_file(
     except ValueError:
         raise_not_found("attachment", locale, exact_key="errors.not_found")
 
-    event = await db.get(models.Event, event_id)
-    ensure_exists(event, "events", locale)
-    assert event is not None  # noqa: S101
+    event = await _get_visible_event(db, event_id, locale)
     repo = EventRepository(db)
     await _require_event_file_view(repo, checker, event.id, user.id, locale)
     files = await repo.get_event_files(event_id)
@@ -746,7 +757,7 @@ async def update_event(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.EventOut:
-    _validate_id_type(event_id, request)
+    ev_id = _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
     q = await db.get(models.Event, event_id)
     ensure_exists(q, "events", locale)
@@ -770,13 +781,6 @@ async def update_event(
             status.HTTP_400_BAD_REQUEST, "errors.events.image_not_owned", locale
         )
     old_image_url = q.image_url
-    if isinstance(event_id, int):
-        raise_http_error(
-            status.HTTP_400_BAD_REQUEST,
-            "errors.events.integer_id_unsupported",
-            locale,
-        )
-    ev_id = event_id
     try:
         event_dto = await events.update_event(ev_id, data)
     except ValueError as exc:

@@ -210,9 +210,13 @@ class TestGetChatDetails:
         chat = _mock_chat(user.id)
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(
+            return_value={user.id: ("Profile Name", "/static/avatar.png")}
+        )
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=3)
         repo.get_last_message = AsyncMock(return_value=None)
+        repo.get_user_display_names = AsyncMock(return_value={user.id: "Profile Name"})
 
         session = AsyncMock()
         svc = ChatQueryService(session, repo)
@@ -226,8 +230,12 @@ class TestGetChatDetails:
 
         assert result.id == chat.id
         assert result.unread_count == 3
+        repo.get_message_sender_profiles.assert_awaited_once_with([user.id])
+        assert [p.avatar_url for p in result.participants] == ["/static/avatar.png"]
         repo.get_unread_count.assert_awaited_once_with(chat.id, user.id, chat.chat_type)
         repo.get_last_message.assert_awaited_once_with(chat.id, user_id=user.id)
+        repo.get_user_display_names.assert_awaited_once_with([user.id])
+        assert [p.full_name for p in result.participants] == ["Profile Name"]
 
     @pytest.mark.asyncio
     async def test_returns_group_identity(self):
@@ -241,9 +249,11 @@ class TestGetChatDetails:
         )
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
         repo.get_last_message = AsyncMock(return_value=None)
+        repo.get_user_display_names = AsyncMock(return_value={})
         # Wave 210 G2 — a group detail-fetch queries per-member read receipts.
         repo.get_read_receipts = AsyncMock(return_value=[])
 
@@ -271,8 +281,10 @@ class TestGetChatDetails:
         chat = _mock_chat(user.id, chat_type="group", name="Team", created_by=user.id)
 
         repo = MagicMock()
+        repo.get_message_sender_profiles = AsyncMock(return_value={})
         repo.get_by_id = AsyncMock(return_value=chat)
         repo.get_unread_count = AsyncMock(return_value=0)
+        repo.get_user_display_names = AsyncMock(return_value={})
         repo.get_last_message = AsyncMock(return_value=None)
         repo.get_read_receipts = AsyncMock(return_value=[(reader, read_at)])
 

@@ -1978,13 +1978,8 @@ def test_go_overlay_uses_the_base_nats_credential_contract() -> None:
     services = _compose("docker-compose.go.yml")["services"]
 
     expected_internal_token = "${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}"
-    # The backend side lives in the base file: a middle overlay that edits
-    # `backend.environment` defeats the production overlay's `!reset` entries.
-    assert "backend" not in services
     assert (
-        _compose("docker-compose.yml")["services"]["backend"]["environment"][
-            "INTERNAL_AUTH_TOKEN"
-        ]
+        services["backend"]["environment"]["INTERNAL_AUTH_TOKEN"]
         == expected_internal_token
     )
     assert (
@@ -3664,18 +3659,10 @@ def test_migrations_disable_inherited_backend_runtime_healthcheck(
 
     assert migrations["build"]["dockerfile"] == "backend.Dockerfile"
     assert migrations["build"]["target"] == "runtime"
-    # The base file also provisions the configured MVP tenant (ADR-053), a no-op
-    # until MVP_TENANT_ID, MVP_TENANT_NAME and MVP_TENANT_SLUG are set.
-    tenant_step = (
-        " && python -m app.services.tenant_bootstrap"
-        if relative_path == "docker-compose.yml"
-        else ""
-    )
     assert migrations["command"] == [
         "sh",
         "-c",
-        "alembic upgrade head && python -m app.services.partition_manager"
-        + tenant_step,
+        "alembic upgrade head && python -m app.services.partition_manager",
     ]
     assert re.search(r"^HEALTHCHECK\b", runtime, re.MULTILINE)
     assert migrations.get("healthcheck") == {"disable": True}

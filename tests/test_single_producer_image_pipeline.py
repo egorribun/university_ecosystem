@@ -199,3 +199,27 @@ def test_staging_receipt_and_cwv_certificate_bind_the_canonical_manifest() -> No
     assert "image_manifest_sha256" in cwv_text
     assert "image_build_run_id" in cwv_text
     assert "image_build_run_attempt" in cwv_text
+
+
+def test_producer_jobs_grant_the_read_scopes_of_their_api_calls() -> None:
+    jobs = _workflow(PRODUCER)["jobs"]
+
+    certify = jobs["certify"]
+    certify_text = _run_text(certify)
+    assert "/check-runs" in certify_text
+    assert "/actions/runs/" in certify_text
+    assert certify["permissions"] == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+    }
+
+    aggregate = jobs["aggregate-image-provenance"]
+    aggregate_text = _run_text(aggregate)
+    assert "/actions/runs/$GITHUB_RUN_ID/artifacts" in aggregate_text
+    assert any(
+        str(step.get("uses", "")).startswith("actions/download-artifact@")
+        and "github-token" in step.get("with", {})
+        for step in aggregate["steps"]
+    )
+    assert aggregate["permissions"]["actions"] == "read"
