@@ -3,7 +3,9 @@ package middleware
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -34,7 +36,10 @@ func RejectIntrospectionMiddleware(next http.Handler) http.Handler {
 		if json.Unmarshal(body, &req) == nil && selectsIntrospection(req.Query) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"errors":[{"message":"GraphQL introspection is disabled"}]}`)) //nolint:errcheck
+			if _, writeErr := w.Write([]byte(`{"errors":[{"message":"GraphQL introspection is disabled"}]}`)); writeErr != nil {
+				slog.Default().WarnContext(r.Context(), "failed to write the GraphQL introspection rejection",
+					"error_type", fmt.Sprintf("%T", writeErr))
+			}
 			return
 		}
 		next.ServeHTTP(w, r)

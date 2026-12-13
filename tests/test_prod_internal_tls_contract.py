@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -560,6 +563,25 @@ def test_the_temporal_entrypoint_renders_and_guards_the_frontend_tls_paths() -> 
     assert "must be set together" in entrypoint
 
 
+def _run_temporal_entrypoint(environment: dict[str, str]) -> tuple[int | None, bytes]:
+    """Run the entrypoint with exactly ``environment``; return its status and stderr."""
+    shell = shutil.which("sh")
+    assert shell, "POSIX sh is required to exercise the Temporal entrypoint"
+
+    async def run() -> tuple[int | None, bytes]:
+        process = await asyncio.create_subprocess_exec(
+            shell,
+            str(ROOT / "services/temporal/entrypoint.sh"),
+            env=environment,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+        return process.returncode, stderr
+
+    return asyncio.run(run())
+
+
 @pytest.mark.parametrize(
     ("environment", "message"),
     [
@@ -584,33 +606,23 @@ def test_the_temporal_entrypoint_renders_and_guards_the_frontend_tls_paths() -> 
 def test_the_temporal_entrypoint_refuses_a_half_configured_frontend_certificate(
     tmp_path: Path, environment: dict[str, str], message: str
 ) -> None:
-    import os
-    import shutil
-    import subprocess
-
-    shell = shutil.which("sh")
-    assert shell, "POSIX sh is required to exercise the Temporal entrypoint"
     root_ca = tmp_path / "root.crt"
     root_ca.write_text("synthetic trust anchor\n", encoding="utf-8")
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "POSTGRES_USER": "temporal",
-        "POSTGRES_PWD": tmp_path.name,
-        "TEMPORAL_JWKS_URL": "https://caddy:8443/.well-known/jwks.json",
-        "TEMPORAL_JWKS_CA_FILE": str(root_ca),
-        "TEMPORAL_SERVICES": "frontend,history,matching,worker,internal-frontend",
-        **environment,
-    }
-    result = subprocess.run(  # noqa: S603 - fixed shell running the repository entrypoint
-        [shell, str(ROOT / "services/temporal/entrypoint.sh")],
-        capture_output=True,
-        env=env,
-        check=False,
-        timeout=30,
+
+    status, stderr = _run_temporal_entrypoint(
+        {
+            "PATH": os.environ.get("PATH", ""),
+            "POSTGRES_USER": "temporal",
+            "POSTGRES_PWD": tmp_path.name,
+            "TEMPORAL_JWKS_URL": "https://caddy:8443/.well-known/jwks.json",
+            "TEMPORAL_JWKS_CA_FILE": str(root_ca),
+            "TEMPORAL_SERVICES": "frontend,history,matching,worker,internal-frontend",
+            **environment,
+        }
     )
 
-    assert result.returncode == 1
-    assert message.encode() in result.stderr
+    assert status == 1
+    assert message.encode() in stderr
 
 
 def test_the_namespace_initializer_switches_to_tls_only_with_a_trust_anchor() -> None:
