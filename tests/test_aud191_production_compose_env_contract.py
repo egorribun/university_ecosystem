@@ -271,3 +271,35 @@ def test_compose_environment_scalar_tags(tmp_path, value, expected):
     source.write_text(f"environment:\n  KEY: {value}\n", encoding="utf-8")
     merged = _merged_environment({"environment": {"KEY": "base"}}, _compose(source))
     assert merged == ({} if expected is None else {"KEY": expected})
+
+
+def test_production_ws_hub_accepts_the_public_frontend_origins(
+    tmp_path: Path,
+) -> None:
+    from tests.test_s3_cutover_compose_contract import (
+        _production_secret_source_overrides,
+        _rendered,
+    )
+
+    overrides = _production_secret_source_overrides(tmp_path)
+    overrides["FRONTEND_ORIGIN"] = "https://campus.synthetic.invalid"
+    overrides["FRONTEND_ORIGINS"] = (
+        "https://campus.synthetic.invalid,https://www.campus.synthetic.invalid"
+    )
+    model = _rendered(
+        tmp_path,
+        "aud164-ws-origins",
+        "docker-compose.yml",
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        profiles=("prod",),
+        environment_overrides=overrides,
+    )
+
+    origins = model["services"]["ws-hub"]["environment"]["ALLOWED_ORIGINS"]
+    # The hub compares the Origin header exactly, entry by entry.
+    assert set(origins.split(",")) == {
+        "https://campus.synthetic.invalid",
+        "https://www.campus.synthetic.invalid",
+    }
+    assert "localhost" not in origins
