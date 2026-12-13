@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202611200001"
+CURRENT_HEAD = "202612130001"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
