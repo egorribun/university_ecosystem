@@ -252,14 +252,17 @@ describe("EventCard logic wrapper closure paths", () => {
     expect(screen.getByTestId("event-card-location")).toHaveTextContent("Room 2")
   })
 
-  it("grants event administration controls to teachers", async () => {
+  it("grants event administration controls to a teacher only on their own event", async () => {
     useEventCardLogicMock.mockReturnValue({
       ...makeLogic(),
       user: { id: "teacher-1", role: "teacher" },
     })
 
-    render(<EventCard {...baseProps} />)
+    const { unmount } = render(<EventCard {...baseProps} created_by="teacher-2" />)
+    await waitFor(() => expect(screen.getByTestId("event-card-admin")).toHaveTextContent("false"))
+    unmount()
 
+    render(<EventCard {...baseProps} created_by="teacher-1" />)
     await waitFor(() => expect(screen.getByTestId("event-card-admin")).toHaveTextContent("true"))
   })
 

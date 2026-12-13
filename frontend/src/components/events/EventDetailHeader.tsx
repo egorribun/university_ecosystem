@@ -23,6 +23,8 @@ interface EventDetailHeaderProps {
   isRegistered: boolean
   isEnded: boolean
   isAdmin: boolean
+  /** Shows edit/delete; true only when the backend allows changing this event. */
+  canManage: boolean
   registering: boolean
   onShare: () => void
   onRegister: () => void
@@ -45,6 +47,7 @@ export function EventDetailHeader({
   isRegistered,
   isEnded,
   isAdmin,
+  canManage,
   registering,
   onShare,
   onRegister,
@@ -164,7 +167,7 @@ export function EventDetailHeader({
           ))}
 
         {/* Admin actions */}
-        {isAdmin && (
+        {canManage && (
           <>
             <div className="hidden sm:block h-5 w-px bg-border-subtle" aria-hidden="true" />
             <Button
