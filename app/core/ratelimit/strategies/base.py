@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 from redis.asyncio import Redis
 
+from app.core.config import settings
+
 if TYPE_CHECKING:
     pass
 
@@ -13,10 +15,19 @@ type _RedisFactory = Callable[[str], Redis[Any]]
 
 
 def _create_redis_pool(url: str) -> Redis[Any]:
+    # redis-py's socket timeout defaults differ between releases, so a stalled
+    # instance is bounded explicitly. Retries stay at the from_url default of
+    # zero: one stalled call costs one timeout, and callers fail closed or
+    # degrade on the resulting RedisError.
     return cast(
         "Redis[Any]",
         Redis.from_url(
-            url, encoding="utf-8", decode_responses=False, health_check_interval=30
+            url,
+            encoding="utf-8",
+            decode_responses=False,
+            health_check_interval=30,
+            socket_timeout=settings.shared_redis_socket_timeout_seconds,
+            socket_connect_timeout=settings.shared_redis_connect_timeout_seconds,
         ),
     )
 
