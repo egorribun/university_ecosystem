@@ -21,6 +21,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { buildAvatarUrl } from "@/utils/avatar"
 import { cn } from "@/utils/cn"
 import { SectionCard, Avatar, Alert, Snackbar } from "@/components/settings"
+import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { DataTable } from "@/components/ui/data-table/DataTable"
 import { DataTableColumnHeader } from "@/components/ui/data-table/DataTableColumnHeader"
@@ -404,6 +405,26 @@ export function AdminUsersFeature() {
                   </SectionCard>
                 ))}
               </div>
+
+              {/* The list is paged by the API; further pages load on request. */}
+              {usersQuery.isFetchNextPageError ? (
+                <div className="mt-4">
+                  <Alert severity="error">{t("common:errors.generic")}</Alert>
+                </div>
+              ) : null}
+              {usersQuery.hasNextPage ? (
+                <div className="mt-4 flex justify-center">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    loading={usersQuery.isFetchingNextPage}
+                    onClick={() => void usersQuery.fetchNextPage()}
+                  >
+                    {t("common:buttons.loadMore")}
+                  </Button>
+                </div>
+              ) : null}
             </>
           )}
         </div>
