@@ -157,7 +157,7 @@ def test_real_baseline_rows_survive_upgrade_downgrade_and_reupgrade() -> None:
             with engine.begin() as connection:
                 config.attributes["connection"] = connection
                 try:
-                    command.upgrade(config, "head")
+                    command.upgrade(config, migration.revision)
                 finally:
                     config.attributes.pop("connection", None)
                 assert (

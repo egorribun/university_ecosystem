@@ -256,6 +256,35 @@ async def test_missing_parent_never_checks_membership_or_graph(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["list", "download"])
+async def test_hidden_event_attachments_are_not_found_even_with_view_access(
+    file_authorization_case, monkeypatch, route
+):
+    """A hidden event is missing like on its detail route: no listing, no bytes."""
+    case = file_authorization_case
+    case.state["other"] = True
+    case.event.is_active = False
+    await case.db.commit()
+    scalar = AsyncMock(
+        side_effect=AssertionError("Membership read before event visibility")
+    )
+    with monkeypatch.context() as hidden_event_patch:
+        hidden_event_patch.setattr(case.db, "scalar", scalar)
+        with pytest.raises(HTTPException) as hidden:
+            await case.invoke(route)
+
+    assert hidden.value.status_code == 404
+    scalar.assert_not_awaited()
+    assert case.permissions == []
+    case.reader.assert_not_awaited()
+    case.storage.read_file.assert_not_awaited()
+
+    case.event.is_active = True
+    await case.db.commit()
+    assert await case.invoke(route) is not None
+
+
+@pytest.mark.asyncio
 async def test_invalid_download_path_precedes_membership_read(
     file_authorization_case, monkeypatch
 ):

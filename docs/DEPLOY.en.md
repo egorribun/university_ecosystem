@@ -161,6 +161,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   the new binding-generation rules and no late result from an older process can
   still write. Compose's `migrations` service and Helm's enabled migration Job
   provide the schema step; draining existing processes is an operator step.
+- For databases already at `202611200001`, apply `202612130001` before starting
+  the updated application, with application writers stopped: it locks 17 tables
+  `ACCESS EXCLUSIVE` and fails after 10 seconds instead of waiting. It adds the
+  length and domain CHECK constraints the models declare (ADR-036). A preflight
+  names any row that violates one and changes nothing; correct those rows and
+  rerun. Downgrade drops only these constraints.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -213,6 +219,17 @@ reconciliation proof, and an explicit rollout applies the new values.
   `tsvector` type with a GIN index and, while `SEMANTIC_SEARCH_ENABLED` is on
   (the default), blends in pgvector cosine similarity when a query embedding is
   available. There is no SQLite fallback: run search against PostgreSQL.
+
+### Search indices
+
+- `GET /api/v1/search` reads the Elasticsearch indices `news` and `events`. The
+  workers create them with the Russian and English analyzer mappings (and the
+  `title.suggest` field) when they first index a document, so a fresh deployment
+  needs no manual step.
+- Content that exists before its first indexing, such as a restored database, and
+  every later change to the mappings need one rebuild in a maintenance window with
+  content writes paused: `python -m app.cli search reindex` (it requires
+  `MVP_TENANT_ID`).
 
 ### Background task metrics
 

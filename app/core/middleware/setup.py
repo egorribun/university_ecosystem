@@ -111,29 +111,33 @@ def _configure_rate_limiting(app: FastAPI, settings: Settings) -> None:
         fallback=_DEFAULT_RATE_LIMIT_FALLBACK,
     )
 
-    limit_map = {
-        "/api/v1/news": settings.rate_limit_news,
-        "/api/v1/events": settings.rate_limit_events,
-        "/api/v1/chat": settings.rate_limit_chat,
-        "/api/v1/auth/login": settings.rate_limit_auth_login,
-        "/api/v1/auth/register": settings.rate_limit_auth_register,
-        "/api/v1/password/forgot": settings.rate_limit_auth_password_reset,
-        "/api/v1/users/me": settings.rate_limit_users_me,
+    # (path prefix, required path suffix, limit); the first match wins.
+    limit_map = (
+        ("/api/v1/news", "", settings.rate_limit_news),
+        ("/api/v1/events", "", settings.rate_limit_events),
+        # Typing pings must precede the chat prefix below: they would otherwise
+        # fill the per-user chat bucket and starve message sends.
+        ("/api/v1/chats/", "/typing", settings.rate_limit_chat_typing),
+        ("/api/v1/chat", "", settings.rate_limit_chat),
+        ("/api/v1/auth/login", "", settings.rate_limit_auth_login),
+        ("/api/v1/auth/register", "", settings.rate_limit_auth_register),
+        ("/api/v1/password/forgot", "", settings.rate_limit_auth_password_reset),
+        ("/api/v1/users/me", "", settings.rate_limit_users_me),
         # One page loads many proxied images; give them their own budget so
         # they do not exhaust the default API budget of the same client.
-        "/api/v1/img": settings.rate_limit_static,
-        "/ws": settings.rate_limit_websocket,
-    }
+        ("/api/v1/img", "", settings.rate_limit_static),
+        ("/ws", "", settings.rate_limit_websocket),
+    )
 
     endpoint_limits = []
-    for pattern, limit_str in limit_map.items():
+    for pattern, suffix, limit_str in limit_map:
         if limit_str:
             limit_val, window_val = parse_rate_limit(
                 limit_str, fallback=_DEFAULT_RATE_LIMIT_FALLBACK
             )
             if limit_val is not None:
                 endpoint_limits.append(
-                    EndpointRateLimit(pattern, limit_val, window_val)
+                    EndpointRateLimit(pattern, limit_val, window_val, suffix)
                 )
 
     storage_backend = "redis" if rate_limit_backend == "redis" else "memory"

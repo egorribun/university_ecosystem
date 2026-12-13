@@ -726,7 +726,6 @@ class ChatMessageDispatcher:
                     message_id=message.id,
                     chat_id=message.chat_id,
                     sender_id=message.sender_id,
-                    content_preview=message.content[:50],
                 )
             )
 
@@ -1045,7 +1044,6 @@ class ChatMessageDispatcher:
                         message_id=message.id,
                         chat_id=message.chat_id,
                         sender_id=message.sender_id,
-                        content_preview=message.content[:50],
                     )
                 )
                 for metadata in copied[mid]:

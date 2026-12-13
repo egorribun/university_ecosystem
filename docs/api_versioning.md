@@ -113,6 +113,9 @@ declares lengths; these request limits are therefore a deliberate narrowing,
 not merely enforcement of an already universal database constraint.
 This exception is limited to AUD-256 and does not authorize other breaking
 v1 changes. API 1.1.1 retains the separately verified timezone patch.
+Revision `202612130001` later added a matching `length(<column>) <= <limit>`
+CHECK constraint for each of these columns, so PostgreSQL now enforces the same
+limits as the request schemas; it changes no accepted request.
 
 After inherited whitespace trimming and the existing field sanitizers:
 - title, title_en, location, location_en and speaker are bounded to 512 characters;

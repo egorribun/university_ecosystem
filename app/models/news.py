@@ -19,26 +19,23 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
+from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
 
 class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     __tablename__ = "news"
 
-    title: Mapped[str] = mapped_column(
-        String(512), nullable=False, index=True
-    )  # LOW-W19: bounded String
+    title: Mapped[str] = mapped_column(String(), nullable=False, index=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     author_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         index=True,
     )
-    title_en: Mapped[str | None] = mapped_column(String(512))  # LOW-W19: bounded String
+    title_en: Mapped[str | None] = mapped_column(String())
     content_en: Mapped[str | None] = mapped_column(Text)
-    image_url: Mapped[str | None] = mapped_column(
-        String(2048)
-    )  # LOW-W19: bounded String
+    image_url: Mapped[str | None] = mapped_column(String())
     embedding: Mapped[Any | None] = mapped_column(
         Text().with_variant(Vector(1536), "postgresql"), nullable=True
     )
@@ -60,6 +57,10 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
             postgresql_with={"m": 16, "ef_construction": 64},
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        # The request schema caps these fields at the same limits.
+        max_length_check("news", "title", 512),
+        max_length_check("news", "title_en", 512),
+        max_length_check("news", "image_url", 2048),
     )
 
     # PERF-W19-OOM: changed from lazy="selectin" to lazy="noload" — selectin on
