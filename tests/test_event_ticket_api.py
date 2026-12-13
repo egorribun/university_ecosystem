@@ -254,6 +254,30 @@ async def test_ticket_is_not_found_without_own_registration(
 
 
 @pytest.mark.asyncio
+async def test_hidden_event_detail_and_ticket_are_not_found(
+    async_client, db_session, user_factory
+) -> None:
+    student, password = await _student(user_factory)
+    event = await _event(db_session, user_factory)
+    headers = await _login(async_client, student, password)
+    registered = await async_client.post(
+        "/events/attendance", headers=headers, json={"event_id": str(event.id)}
+    )
+    assert registered.status_code == status.HTTP_200_OK
+
+    event.is_active = False
+    await db_session.commit()
+
+    detail = await async_client.get(f"/events/{event.id}", headers=headers)
+    assert detail.status_code == status.HTTP_404_NOT_FOUND
+    assert "my_qr_token" not in detail.text
+    ticket = await async_client.get(f"/events/{event.id}/ticket", headers=headers)
+    assert ticket.status_code == status.HTTP_404_NOT_FOUND
+    assert "short_code" not in ticket.text
+    assert "qr_token" not in ticket.text
+
+
+@pytest.mark.asyncio
 async def test_ticket_is_gone_after_unregistering(
     async_client, db_session, user_factory
 ) -> None:

@@ -156,6 +156,22 @@ async def test_get_event_with_details(event_repo_db, db_session, user_factory):
 
 
 @pytest.mark.asyncio
+async def test_get_event_with_details_treats_hidden_event_as_missing(
+    event_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    event = await _add_event(db_session, user.id)
+    await event_repo_db.create_attendance(
+        event_id=event.id, user_id=user.id, qr_secret="s", qr_hmac="h"
+    )
+    event.is_active = False
+    await db_session.flush()
+
+    assert await event_repo_db.get_event_with_details(event.id, user.id) is None
+    assert await event_repo_db.get_event_with_details(event.id, None) is None
+
+
+@pytest.mark.asyncio
 async def test_search_events_filter_branches(event_repo_db, db_session, user_factory):
     user = await user_factory()
     await _add_event(

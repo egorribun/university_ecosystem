@@ -373,7 +373,11 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     async def get_event_with_details(
         self, event_id: uuid.UUID | int | str, user_id: uuid.UUID | int | str | None
     ) -> EventSearchResultDTO | None:
-        """Fetch event with participant count and specific user attendance."""
+        """Fetch a visible event with participant count and user attendance.
+
+        A hidden event (``is_active`` false) is treated as missing, like the
+        listings do, so its detail and the attendee ticket are not served.
+        """
         event_id = self._cast_id(event_id)
         if user_id:
             user_id = self._cast_id(user_id)
@@ -395,7 +399,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                     user_attendance_alias.user_id == user_id,
                 ),
             )
-            .where(Event.id == event_id)
+            .where(Event.id == event_id, Event.is_active.is_(True))
         )
 
         result = await self.db.execute(stmt)
