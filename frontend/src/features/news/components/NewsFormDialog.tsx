@@ -11,7 +11,12 @@ import SmartImage from "@/components/media/SmartImage"
 import { createNews, uploadNewsImage } from "@/api/news"
 import { resetEtagCache } from "@/api/client"
 import { cn } from "@/utils/cn"
-import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
+import {
+  NEWS_CONTENT_MAX_LENGTH,
+  NEWS_TITLE_MAX_LENGTH,
+  newsFormSchema,
+  type NewsFormValues,
+} from "@/features/news/schema"
 import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
@@ -201,7 +206,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 aria-invalid={Boolean(errors.title)}
                 aria-describedby={errors.title ? "news-title-error" : undefined}
                 className={cn(inputClass, errors.title && "border-error-text/50")}
-                maxLength={100}
+                maxLength={NEWS_TITLE_MAX_LENGTH}
                 {...register("title")}
               />
             </Field>
@@ -218,7 +223,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 aria-invalid={Boolean(errors.content)}
                 aria-describedby={errors.content ? "news-content-error" : undefined}
                 className={cn(textareaClass, errors.content && "border-error-text/50")}
-                maxLength={3000}
+                maxLength={NEWS_CONTENT_MAX_LENGTH}
                 rows={6}
                 {...register("content")}
               />
@@ -238,7 +243,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 aria-invalid={Boolean(errors.title_en)}
                 aria-describedby={errors.title_en ? "news-title-en-error" : undefined}
                 className={cn(inputClass, errors.title_en && "border-error-text/50")}
-                maxLength={100}
+                maxLength={NEWS_TITLE_MAX_LENGTH}
                 {...register("title_en")}
               />
             </Field>
@@ -254,7 +259,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 aria-invalid={Boolean(errors.content_en)}
                 aria-describedby={errors.content_en ? "news-content-en-error" : undefined}
                 className={cn(textareaClass, errors.content_en && "border-error-text/50")}
-                maxLength={3000}
+                maxLength={NEWS_CONTENT_MAX_LENGTH}
                 rows={6}
                 {...register("content_en")}
               />

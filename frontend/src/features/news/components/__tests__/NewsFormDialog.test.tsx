@@ -320,15 +320,15 @@ describe("NewsFormDialog", () => {
     expect(screen.getByText("Content is required")).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText(/Title \(English\)/i), {
-      target: { value: "x".repeat(101) },
+      target: { value: "x".repeat(513) },
     })
     fireEvent.change(screen.getByLabelText(/News text \(English\)/i), {
-      target: { value: "x".repeat(3001) },
+      target: { value: "x".repeat(50_001) },
     })
     expect(
-      await screen.findByText("Title (EN) must be less than 100 characters")
+      await screen.findByText("Title (EN) must be less than 512 characters")
     ).toBeInTheDocument()
-    expect(screen.getByText("Content (EN) must be less than 3000 characters")).toBeInTheDocument()
+    expect(screen.getByText("Content (EN) must be less than 50000 characters")).toBeInTheDocument()
   })
 })
 
