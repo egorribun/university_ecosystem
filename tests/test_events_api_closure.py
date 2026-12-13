@@ -97,11 +97,12 @@ def _result(*, rows: list[object] | None = None, scalar: object = 0) -> MagicMoc
 
 def test_id_and_cache_helpers_cover_boundaries() -> None:
     request = SimpleNamespace(query_params={})
-    api._validate_id_type(-(2**63), request)
-    api._validate_id_type(2**63 - 1, request)
-    with pytest.raises(HTTPException) as exc:
-        api._validate_id_type(2**63, request)
-    assert exc.value.status_code == 422
+    event_id = uuid.uuid4()
+    assert api._validate_id_type(event_id, request) == event_id
+    for integer_id in (1, -(2**63), 2**63):
+        with pytest.raises(HTTPException) as exc:
+            api._validate_id_type(integer_id, request)
+        assert exc.value.status_code == 422
 
 
 def test_event_attachment_storage_key_rejects_unrecognized_nested_layout() -> None:
@@ -632,7 +633,7 @@ async def test_update_event_success_permissions_and_errors() -> None:
             )
     assert exc.value.status_code == 400
 
-    db.get.return_value = existing
+    db = AsyncMock()
     service.update_event = AsyncMock(return_value=updated)
     with patch.object(api, "resolve_locale", return_value="en"):
         with pytest.raises(HTTPException) as exc:
@@ -645,7 +646,9 @@ async def test_update_event_success_permissions_and_errors() -> None:
                 checker=checker,
                 provides={"AsyncDatabaseSession": db, "EventService": service},
             )
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
+    db.get.assert_not_awaited()
+    service.update_event.assert_not_awaited()
 
 
 @pytest.mark.asyncio

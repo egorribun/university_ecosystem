@@ -170,15 +170,16 @@ def _event_attachment_url_matches_resource(
     return False
 
 
-def _validate_id_type(id_val: uuid.UUID | int, request: Request) -> None:
+def _validate_id_type(id_val: uuid.UUID | int, request: Request) -> uuid.UUID:
     if isinstance(id_val, int):
-        # Prevent SQLite/Postgres 64-bit signed integer overflow
-        if not (-9223372036854775808 <= id_val <= 9223372036854775807):
-            raise_http_error(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "errors.events.id_out_of_range",
-                resolve_locale(request=request),
-            )
+        # Event ids are UUIDs; an integer would fail inside the UUID column
+        # bind on PostgreSQL and surface as an unhandled 500.
+        raise_http_error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "errors.events.integer_id_unsupported",
+            resolve_locale(request=request),
+        )
+    return id_val
 
 
 _EVENTS_LIST_CACHE_PREFIX = events_cache_version.prefix
@@ -746,7 +747,7 @@ async def update_event(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.EventOut:
-    _validate_id_type(event_id, request)
+    ev_id = _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
     q = await db.get(models.Event, event_id)
     ensure_exists(q, "events", locale)
@@ -770,13 +771,6 @@ async def update_event(
             status.HTTP_400_BAD_REQUEST, "errors.events.image_not_owned", locale
         )
     old_image_url = q.image_url
-    if isinstance(event_id, int):
-        raise_http_error(
-            status.HTTP_400_BAD_REQUEST,
-            "errors.events.integer_id_unsupported",
-            locale,
-        )
-    ev_id = event_id
     try:
         event_dto = await events.update_event(ev_id, data)
     except ValueError as exc:
