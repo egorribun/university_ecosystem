@@ -84,6 +84,7 @@ def _production_secret_source_overrides(tmp_path: Path) -> dict[str, str]:
     overrides["MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID"] = "synthetic-active-key-id"
     # RFC 5737 documentation range: a placeholder edge CIDR for render checks only.
     overrides["TRUSTED_PROXIES"] = "203.0.113.0/24"
+    overrides["PUBLIC_HOSTNAME"] = "campus.synthetic.invalid"
     overrides["ELASTICSEARCH_URL"] = "https://search.synthetic.invalid:9243"
     overrides["SPICEDB_ENDPOINT"] = "grpcs://spicedb.synthetic.invalid:443"
     overrides["EVENT_FILE_SCANNER_HOST"] = "clamd.synthetic.invalid"
