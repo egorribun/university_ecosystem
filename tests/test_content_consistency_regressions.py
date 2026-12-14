@@ -26,6 +26,7 @@ from app.schemas import schemas
 from app.services import attendance_tokens, event_handlers, search_indexer
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
+from app.services.search import EVENTS_MAPPINGS, NEWS_MAPPINGS
 from app.services.vector_service import SemanticSearchUnavailableError
 from app.workers import outbox
 
@@ -35,6 +36,8 @@ async def projection_io(db_session, monkeypatch):
     """Real sessions and HTTP client; replace only remote transports/SQLite vector binding."""
     state = SimpleNamespace(
         documents={},
+        indices={},
+        operations=[],
         clients=[],
         provider_error=False,
         status=200,
@@ -69,9 +72,17 @@ async def projection_io(db_session, monkeypatch):
 
     monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
 
+    # The indexer creates each index once per process; start every test unensured.
+    monkeypatch.setattr(search_indexer, "_ENSURED_INDICES", set())
+
     class Projection:
+        async def ensure_index(self, index, mappings=None):
+            state.indices.setdefault(index, mappings)
+            state.operations.append(("ensure_index", index))
+
         async def index_document(self, index, document_id, document):
             state.documents[(index, document_id)] = document
+            state.operations.append(("index_document", index))
 
         async def close(self):
             pass
@@ -139,6 +150,13 @@ async def test_content_service_writes_reach_outbox_and_search(
     index = "events" if kind == "event" else "news"
     await outbox.OutboxWorker()._dispatch_event(created)
     assert (index, str(record.id)) in projection_io.documents
+    # The first write creates the index with its analyzer mappings, exactly once.
+    expected_mappings = EVENTS_MAPPINGS if kind == "event" else NEWS_MAPPINGS
+    assert projection_io.indices == {index: expected_mappings}
+    assert projection_io.operations == [
+        ("ensure_index", index),
+        ("index_document", index),
+    ]
     if kind == "event":
         assert (
             projection_io.documents[(index, str(record.id))]["title_en"]
@@ -146,6 +164,7 @@ async def test_content_service_writes_reach_outbox_and_search(
         )
     await outbox.OutboxWorker()._dispatch_event(rows[1])
     assert projection_io.documents[(index, str(record.id))]["title"] == "Updated"
+    assert projection_io.operations.count(("ensure_index", index)) == 1
     model = Event if kind == "event" else News
     embedding = await db_session.scalar(
         select(model.embedding).where(model.id == record.id)

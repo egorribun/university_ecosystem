@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import * as v from "valibot"
 
-import { EVENTS_PAGE_SIZE, prefetchEventsListQuery } from "@/api/hooks/events"
 import { eventsSearchSchema } from "@/features/events/schema"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 
@@ -18,6 +17,9 @@ export const Route = createFileRoute("/_auth/events/")({
     // hydration allowlist. Keep SSR pending instead of fetching unusable data
     // or warming an empty server projection that the client cannot reproduce.
     if (import.meta.env.SSR) return
+
+    // The events hooks load with this route, not with the application shell.
+    const { EVENTS_PAGE_SIZE, prefetchEventsListQuery } = await import("@/api/hooks/events")
 
     // Best-effort browser warmup for the default active/newest feed. The query
     // factory enforces confirmed ownership before and after its request.

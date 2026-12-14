@@ -299,11 +299,35 @@ function assertEnterSenderContract(sourceText) {
   const fill = find(/^await input\.fill\(message\);$/u)
   const press = find(/^await input\.press\("Enter"\);$/u)
   assert.ok(input < fill && fill < press, "fill and Enter use the accessible textbox")
+  // A touch keyboard has no Shift+Enter, so on a coarse pointer Enter must start
+  // a new line and send nothing; the send button then sends the draft.
+  const coarse = find(
+    /^const coarsePointer = await page\.evaluate\(\(\) => matchMedia\("\(pointer: coarse\)"\)\.matches\);$/u
+  )
+  assert.ok(coarse < press, "the pointer type is read before Enter")
+  const touch = find(/^if \(coarsePointer\) \{/u)
+  assert.equal(touch, press + 1, "the touch branch follows Enter immediately")
+  const touchAwaits = []
+  const collectTouchAwaits = (node) => {
+    if (ts.isAwaitExpression(node)) touchAwaits.push(print(node.expression))
+    ts.forEachChild(node, collectTouchAwaits)
+  }
+  collectTouchAwaits(statements[touch])
+  assert.deepEqual(
+    touchAwaits.map((text) => text.replace(/\s+/gu, " ")),
+    [
+      "expect(input).toHaveValue(`${message}\\n`)",
+      "expect(senderLog.getByText(message, { exact: true })).toHaveCount(0)",
+      "input.fill(message)",
+      'page.getByRole("button", { name: "Отправить сообщение", exact: true }).click()',
+    ],
+    "Enter adds a newline and sends nothing; the send button sends the draft"
+  )
   const accepted = find(/^expect\(created\.content\)\.toBe\(message\);$/u)
   const sender = find(/^const senderText = senderLog\.getByText\(message, \{ exact: true \}\);$/u)
   assert.equal(sender, accepted + 1, "sender observation starts immediately after POST validation")
   const response = find(/^const messageResponse = await messageResponsePromise;$/u)
-  assert.equal(response, press + 1, "await the response immediately after Enter")
+  assert.equal(response, touch + 1, "await the response immediately after the touch branch")
   assert.ok(response < accepted)
   const pendingWork = []
   function collectAwaits(node) {
@@ -343,7 +367,7 @@ function assertEnterSenderContract(sourceText) {
   ]
   assert.ok(allowedAwaits.every(ts.isAwaitExpression))
   pendingWork.length = 0
-  for (const statement of statements.slice(press + 1, status + 1)) collectAwaits(statement)
+  for (const statement of statements.slice(response, status + 1)) collectAwaits(statement)
   assert.ok(
     pendingWork.length === allowedAwaits.length &&
       pendingWork.every((node, index) => node === allowedAwaits[index]),
@@ -433,6 +457,28 @@ test("Enter sender contract rejects weakened disposable source variants", () => 
       ),
     ],
     [
+      "touch branch without the newline check",
+      spec.replace("        await expect(input).toHaveValue(`${message}\\n`)\n", ""),
+    ],
+    [
+      "touch branch without the nothing-sent check",
+      spec.replace(
+        "        await expect(senderLog.getByText(message, { exact: true })).toHaveCount(0)\n",
+        ""
+      ),
+    ],
+    [
+      "touch branch that never presses the send button",
+      spec.replace(
+        '        await page.getByRole("button", { name: "Отправить сообщение", exact: true }).click()\n',
+        ""
+      ),
+    ],
+    [
+      "touch branch that is not keyed on the pointer type",
+      spec.replace("if (coarsePointer) {", "if (mobile) {"),
+    ],
+    [
       "looser bubble budget",
       spec.replace(
         "senderText).toBeVisible({ timeout: 5_000 })",
@@ -513,6 +559,11 @@ for (const [name, original, replacement] of [
     "receiver delay after Enter",
     'await input.press("Enter")',
     'await input.press("Enter")\n      await receiverPage.waitForTimeout(60_000)',
+  ],
+  [
+    "receiver delay in the touch branch",
+    "        await input.fill(message)\n        await page.getByRole",
+    "        await receiverPage.waitForTimeout(60_000)\n        await input.fill(message)\n        await page.getByRole",
   ],
   ["spread overrides bubble timeout", "timeout: 5_000", "timeout: 5_000, ...{ timeout: 60_000 }"],
   ["duplicate overrides status timeout", "timeout: 10_000", "timeout: 10_000, timeout: 60_000"],

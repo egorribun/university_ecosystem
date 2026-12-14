@@ -159,7 +159,8 @@ it("discards an in-flight loader response if account ownership changes", async (
   )
   const queryClient = client()
   const loading = load(queryClient)
-  expect(sdk.list).toHaveBeenCalledTimes(1)
+  // The loader loads the events hooks on demand, then starts the request.
+  await vi.waitFor(() => expect(sdk.list).toHaveBeenCalledTimes(1))
   useAuthStore.setState({ user: null, loading: false })
   finish({
     status: 200,
@@ -223,7 +224,8 @@ it("discards a response after the same owner moves to another browser session ge
   sdk.list.mockRejectedValueOnce(new Error("Fresh retry unavailable"))
   const queryClient = client()
   const loading = load(queryClient)
-  expect(sdk.list).toHaveBeenCalledTimes(1)
+  // The loader loads the events hooks on demand, then starts the request.
+  await vi.waitFor(() => expect(sdk.list).toHaveBeenCalledTimes(1))
   localStorage.setItem(
     "ecosystem.session.generation.v1",
     JSON.stringify({ nonce: "new-session-generation", hash: null })

@@ -252,8 +252,69 @@ def test_otlp_export_is_limited_to_traces_for_the_bundled_tempo(
     assert environment["ENABLE_OTEL_METRICS"] == "false"
     # Trace export stays on and keeps pointing at the bundled Tempo.
     assert str(environment.get("ENABLE_OTEL", "true")).lower() != "false"
-    if service_name == "backend":
-        assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"].endswith("tempo:4317")
+    if service_name in {"backend", "notifications-worker"}:
+        assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://tempo:4317"
+        assert environment["OTEL_EXPORTER_OTLP_CERTIFICATE"] == (
+            "/run/secrets/internal_tls_ca"
+        )
+        mounted = {
+            secret["source"] for secret in model["services"][service_name]["secrets"]
+        }
+        assert "internal_tls_ca" in mounted
+
+
+def test_the_notifications_worker_disables_fastapis_extra_exporters(
+    tmp_path: Path,
+) -> None:
+    """Its monitoring app is FastAPI; the native exporters must stay switched off."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
+    worker = model["services"]["notifications-worker"]["environment"]
+    backend = model["services"]["backend"]["environment"]
+
+    for signal in ("TRACES", "METRICS", "LOGS"):
+        assert worker[f"OTEL_{signal}_EXPORTER"] == "none"
+        # The API disables FastAPI's auto-configuration in code instead.
+        assert f"OTEL_{signal}_EXPORTER" not in backend
+
+
+@pytest.mark.parametrize(
+    ("service_name", "service_label"),
+    [
+        ("backend", "university-ecosystem"),
+        ("notifications-worker", "notifications-worker"),
+    ],
+)
+def test_the_trace_exporter_settings_come_from_the_rendered_environment(
+    tmp_path: Path, service_name: str, service_label: str
+) -> None:
+    """Both tracing processes read the Tempo endpoint and export traces only."""
+    environment = _boot_environment(tmp_path, service_name)
+
+    result = _run_boot_probe(
+        tmp_path,
+        environment,
+        _BOOT_PROBES[service_name],
+        report=(
+            "settings.otel_exporter_otlp_endpoint, settings.otel_service_name, "
+            "settings.enable_otel, settings.enable_otel_logs, "
+            "settings.enable_otel_metrics"
+        ),
+    )
+
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert (
+        f"https://tempo:4317 {service_label} True False False"
+        in result.stdout.replace("'", "").replace(",", "")
+    )
+
+
+def test_the_outbox_worker_starts_no_exporter_of_its_own() -> None:
+    """Only processes that call the observability setup need an OTLP endpoint."""
+    outbox = (ROOT / "app/workers/outbox.py").read_text(encoding="utf-8")
+    notifications = (ROOT / "app/workers/notifications.py").read_text(encoding="utf-8")
+
+    assert "configure_worker_observability" not in outbox
+    assert "configure_worker_observability(" in notifications
 
 
 def test_single_organization_tenant_reaches_every_process_that_needs_it(
@@ -467,7 +528,10 @@ class _ProbeResult(NamedTuple):
 
 
 def _run_boot_probe(
-    tmp_path: Path, environment: dict[str, str], modules: tuple[str, ...]
+    tmp_path: Path,
+    environment: dict[str, str],
+    modules: tuple[str, ...],
+    report: str | None = None,
 ) -> _ProbeResult:
     probe = "\n".join(
         [
@@ -477,6 +541,7 @@ def _run_boot_probe(
             "from app.core.config import Settings",
             "settings = Settings(_env_file=None)",
             'assert settings.environment == "production"',
+            *([f"print({report})"] if report else []),
             'print("settings-ok")',
         ]
     )
