@@ -4,11 +4,21 @@ import { URL } from "node:url"
 import { runInNewContext } from "node:vm"
 import test from "node:test"
 
+import {
+  REPLY_ENTRY_PINS,
+  assertChatNotificationPins,
+  assertChatNotificationPinsRejectDrift,
+} from "./chat-notification-pins.mjs"
+
 const specUrl = new URL("./push-delivery.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const serviceWorkerUrl = new URL("../../src/sw/push.ts", import.meta.url)
 const chatNotificationUrl = new URL(
   "../../../app/services/chat/notification_service.py",
+  import.meta.url
+)
+const chatNotificationKeysUrl = new URL(
+  "../../../app/core/chat_notification_keys.py",
   import.meta.url
 )
 const deliveryUrl = new URL("../../../app/services/notifications/delivery.py", import.meta.url)
@@ -36,6 +46,7 @@ test("live Chromium proves post-action permission and real service-worker Web Pu
     config,
     serviceWorker,
     chatNotification,
+    chatNotificationKeys,
     delivery,
     notificationContract,
     notificationSchema,
@@ -46,6 +57,7 @@ test("live Chromium proves post-action permission and real service-worker Web Pu
     readFile(configUrl, "utf8"),
     readFile(serviceWorkerUrl, "utf8"),
     readFile(chatNotificationUrl, "utf8"),
+    readFile(chatNotificationKeysUrl, "utf8"),
     readFile(deliveryUrl, "utf8"),
     readFile(notificationContractUrl, "utf8"),
     readFile(notificationSchemaUrl, "utf8"),
@@ -256,10 +268,12 @@ test("live Chromium proves post-action permission and real service-worker Web Pu
     chatNotification,
     /if chat_type == "group":[\s\S]*?notif_title = chat_name or "Group"[\s\S]*?f"\{sender_name\}: \{body_preview\}"/u
   )
-  assert.match(
-    chatNotification,
-    /type="chat\.reply"[\s\S]*?topic="chat\.message\.created"[\s\S]*?push_via_outbox_only=True/u
-  )
+  // The reply entry's type, key and link come from the module the deletion paths
+  // also read, and its site keeps the topic and outbox-only push.
+  assertChatNotificationPins(REPLY_ENTRY_PINS, {
+    keys: chatNotificationKeys,
+    producer: chatNotification,
+  })
   assert.match(notificationContract, /"chat\.": "chat\.message\.created"/u)
   assert.match(notificationsApi, /topic = infer_notification_topic\(type_raw\)/u)
   assert.match(notificationSchema, /topic: SanitizedInput/u)
@@ -673,4 +687,12 @@ test("permission setup failures never delete an unattempted account and close on
     assert.equal(result.cleanupCalls.length, 1)
     assert.equal(result.events.at(-1), "close")
   }
+})
+
+test("the chat reply pins reject a drifted key module or producer", async () => {
+  const [keys, producer] = await Promise.all([
+    readFile(chatNotificationKeysUrl, "utf8"),
+    readFile(chatNotificationUrl, "utf8"),
+  ])
+  assertChatNotificationPinsRejectDrift(REPLY_ENTRY_PINS, { keys, producer })
 })
