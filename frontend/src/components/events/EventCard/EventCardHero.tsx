@@ -30,6 +30,26 @@ interface EventCardHeroProps {
   priority?: boolean
 }
 
+/**
+ * The first card's image is the LCP candidate, so it loads eagerly. An eager
+ * image is requested as soon as React creates the <img>, which is while it
+ * renders, before the commit. At the commit React assigns `img.src` again, and
+ * when the service worker takes the page over in between (its first activation
+ * claims the open pages), the browser treats that assignment as a new load: it
+ * cancels the first request (net::ERR_ABORTED) and sends the same one through
+ * the worker. The card starts lazy, so React's assignments find nothing in
+ * flight, and is promoted to eager and high priority once it is committed.
+ */
+function useEagerAfterCommit(priority: boolean | undefined) {
+  const [committed, setCommitted] = useState(false)
+  useIsomorphicLayoutEffect(() => {
+    setCommitted(Boolean(priority))
+  }, [priority])
+  return priority && committed
+    ? { loading: "eager" as const, fetchPriority: "high" as const }
+    : undefined
+}
+
 const subscribeToHydration = () => () => undefined
 const getClientSnapshot = () => true
 const getServerSnapshot = () => false
@@ -50,6 +70,7 @@ const EventCardHero = ({
   const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [loadedSource, setLoadedSource] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const eagerProps = useEagerAfterCommit(priority)
 
   const src = imageUrl || ""
   const ready = !src || loadedSource === src
@@ -130,8 +151,8 @@ const EventCardHero = ({
           className="absolute inset-0 h-full w-full object-cover"
           onLoad={onLoad}
           onError={onLoad}
-          // First-card LCP override.
-          {...(priority ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
+          // First-card LCP override, applied after the commit.
+          {...eagerProps}
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center">
