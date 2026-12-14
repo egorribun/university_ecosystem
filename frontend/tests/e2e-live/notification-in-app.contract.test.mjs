@@ -3,11 +3,21 @@ import { readFile } from "node:fs/promises"
 import { URL } from "node:url"
 import test from "node:test"
 
+import {
+  GENERIC_ENTRY_PINS,
+  assertChatNotificationPins,
+  assertChatNotificationPinsRejectDrift,
+} from "./chat-notification-pins.mjs"
+
 const specUrl = new URL("./notification-in-app.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const chatApiUrl = new URL("../../../app/api/chat.py", import.meta.url)
 const chatNotificationsUrl = new URL(
   "../../../app/services/chat/notification_service.py",
+  import.meta.url
+)
+const chatNotificationKeysUrl = new URL(
+  "../../../app/core/chat_notification_keys.py",
   import.meta.url
 )
 const quietHoursUrl = new URL("../../../app/services/notifications/quiet_hours.py", import.meta.url)
@@ -25,23 +35,34 @@ test("live in-app chat notification stays unique and read after reload", async (
     assert.fail("the executable live in-app notification scenario must exist")
   }
 
-  const [config, chatApi, chatNotifications, quietHours, notificationsApi, notificationsBell] =
-    await Promise.all([
-      readFile(configUrl, "utf8"),
-      readFile(chatApiUrl, "utf8"),
-      readFile(chatNotificationsUrl, "utf8"),
-      readFile(quietHoursUrl, "utf8"),
-      readFile(notificationsApiUrl, "utf8"),
-      readFile(notificationsBellUrl, "utf8"),
-    ])
+  const [
+    config,
+    chatApi,
+    chatNotifications,
+    chatNotificationKeys,
+    quietHours,
+    notificationsApi,
+    notificationsBell,
+  ] = await Promise.all([
+    readFile(configUrl, "utf8"),
+    readFile(chatApiUrl, "utf8"),
+    readFile(chatNotificationsUrl, "utf8"),
+    readFile(chatNotificationKeysUrl, "utf8"),
+    readFile(quietHoursUrl, "utf8"),
+    readFile(notificationsApiUrl, "utf8"),
+    readFile(notificationsBellUrl, "utf8"),
+  ])
 
   assert.match(config, /testDir:\s*["']\.\/tests\/e2e-live["']/u)
   assert.match(config, /testMatch:\s*\/\.\*\\\.live\\\.spec\\\.ts\$\//u)
   assert.match(chatApi, /router = APIRouter\(prefix=["']\/chats["']/u)
   assert.match(chatApi, /@router\.post\(\s*["']\/\{chat_id\}\/messages["']/u)
-  assert.match(chatNotifications, /generic_key = f["']chat-message:\{message\.id\}["']/u)
-  assert.match(chatNotifications, /type=["']chat\.message["']/u)
-  assert.match(chatNotifications, /url=f["']\/messenger\/\{message\.chat_id\}["']/u)
+  // The entry's key, type and link are written by the producer and found again by
+  // the message-deletion paths, so both read them from one module.
+  assertChatNotificationPins(GENERIC_ENTRY_PINS, {
+    keys: chatNotificationKeys,
+    producer: chatNotifications,
+  })
   assert.match(
     spec,
     /await enableAllDayQuietHours\(recipientPage,\s*recipientEmail\)/u,
@@ -114,6 +135,14 @@ test("live in-app chat notification stays unique and read after reload", async (
   assert.match(spec, /credentials:\s*["']same-origin["']/u)
   assert.match(spec, /["']X-CSRF-Token["']:\s*csrfToken/u)
   assert.doesNotMatch(spec, /asyncpg|sqlalchemy|nats|jetstream|webpush/iu)
+})
+
+test("the chat entry pins reject a drifted key module or producer", async () => {
+  const [keys, producer] = await Promise.all([
+    readFile(chatNotificationKeysUrl, "utf8"),
+    readFile(chatNotificationsUrl, "utf8"),
+  ])
+  assertChatNotificationPinsRejectDrift(GENERIC_ENTRY_PINS, { keys, producer })
 })
 
 // Topic delivery regressions share the established live-contract CI entrypoint.
