@@ -104,6 +104,31 @@ func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nat
 	return h, subs, notif
 }
 
+// The recovery loop calls probeAndMarkLostConsumers on every tick. With every
+// consumer present it must neither close admission nor log; once the server drops
+// one it must close admission for exactly the lost consumers and keep any that
+// were already pending.
+func TestProbeAndMarkLostConsumersClosesAdmissionOnlyForLostConsumers(t *testing.T) {
+	t.Run("every consumer present", func(t *testing.T) {
+		h, _, _ := consumerProbeHub(t, true)
+
+		assert.Zero(t, h.probeAndMarkLostConsumers(t.Context()))
+		assert.Zero(t, h.staleConsumers.Load(), "no consumer is marked stale")
+	})
+
+	t.Run("a dropped consumer is marked and joins the pending set", func(t *testing.T) {
+		h, subs, _ := consumerProbeHub(t, true)
+		reportConsumerInfo(t, subs[consumerRevocation], nats.ErrConsumerNotFound)
+		h.markConsumersStale(uint32(consumerChat))
+
+		pending := h.probeAndMarkLostConsumers(t.Context())
+
+		want := uint32(consumerChat | consumerRevocation)
+		assert.Equal(t, want, pending)
+		assert.Equal(t, want, h.staleConsumers.Load())
+	})
+}
+
 func TestProbeConsumersReportsOnlyConsumersTheServerDropped(t *testing.T) {
 	notFound := nats.ErrConsumerNotFound
 
