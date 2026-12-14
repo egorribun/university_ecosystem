@@ -3220,22 +3220,35 @@ func (h *Hub) HasJWKSCache() bool {
 // membership mutex. The caller validates its captured revocation epoch before
 // committing the local membership change.
 func (h *Hub) authorizeRoomJoin(ctx context.Context, userID, room string, pending bool) (allowed, refreshed bool) {
+	allowed, refreshed, _ = h.authorizeRoomJoinStatus(ctx, userID, room, pending)
+	return allowed, refreshed
+}
+
+// authorizeRoomJoinStatus is authorizeRoomJoin plus whether a refusal only means
+// the authorization backend could not answer. That refusal must not leave an
+// eligible member silently outside the room, so the caller asks the client to
+// reconnect and join again.
+func (h *Hub) authorizeRoomJoinStatus(ctx context.Context, userID, room string, pending bool) (allowed, refreshed, unavailable bool) {
 	if pending {
 		refresher, ok := h.authClient.(RoomAuthorizationRefresher)
 		if !ok {
-			return false, false
+			return false, false, false
 		}
 		allowed, err := refresher.RefreshRoomAuthorization(ctx, userID, room)
-		return allowed && err == nil, err == nil
+		return allowed && err == nil, err == nil, err != nil
 	}
 	if h.authClient == nil {
 		if h.Logger != nil {
 			h.Logger.WarnContext(ctx, "AuthorizeRoomJoin: no auth client configured, denying",
 				"user", userID, "room", room)
 		}
-		return false, false
+		return false, false, false
 	}
-	return h.authClient.CanJoinRoom(ctx, userID, room), false
+	if checker, ok := h.authClient.(RoomJoinStatusClient); ok {
+		allowed, unavailable = checker.CheckRoomJoin(ctx, userID, room)
+		return allowed, false, unavailable
+	}
+	return h.authClient.CanJoinRoom(ctx, userID, room), false, false
 }
 
 // authorizeRoomJoinLocked remains for the existing lock-contract test helper;

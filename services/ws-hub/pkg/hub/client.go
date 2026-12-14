@@ -540,6 +540,9 @@ func (c *Client) handleJoin(ctx context.Context, msg Message) {
 		if retryConnection && c.roomJoinContextActive(ctx) {
 			// A still-open socket would never resend this join on recovery. Let
 			// ReadPump perform unregister after the retryable close is delivered.
+			if logger := c.log(); logger != nil {
+				logger.WarnContext(ctx, "Room join could not be decided; closing the socket so the client rejoins")
+			}
 			c.closeTransportWithControlFrame(websocket.CloseTryAgainLater, "room admission temporarily unavailable")
 			c.cancelConnection()
 			return
@@ -803,7 +806,7 @@ func (c *Client) authorizeRoomJoinWithStatus(
 		if !ready || lock == nil {
 			return false, false
 		}
-		allowed, refreshed := c.Hub.authorizeRoomJoin(ctx, c.UserID, room, pending)
+		allowed, refreshed, backendDown := c.Hub.authorizeRoomJoinStatus(ctx, c.UserID, room, pending)
 		finished, retry, unavailable := c.finishRoomJoinAuthorization(
 			ctx,
 			room,
@@ -817,7 +820,9 @@ func (c *Client) authorizeRoomJoinWithStatus(
 		if retry {
 			continue
 		}
-		return finished, unavailable
+		// A refusal because the backend could not answer is not a denial: report
+		// it as unavailable so the join is retried over a fresh connection.
+		return finished, unavailable || backendDown
 	}
 }
 

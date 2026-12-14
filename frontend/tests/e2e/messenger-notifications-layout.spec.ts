@@ -12,6 +12,7 @@ import { useMockApi } from "./utils/mockApi"
  * - At exactly 768 px the messenger uses its two-pane layout (the bottom nav
  *   is already hidden there).
  * - The notification panel fits a short landscape phone and takes focus.
+ * - Clearing every notification asks first; only the confirmation deletes.
  * - A long push toast wraps inside a 360 px viewport.
  */
 
@@ -211,6 +212,80 @@ test.describe("messenger and notification layout", () => {
     await expect(newest).toHaveAttribute("title", /\d{4}.*\d{2}:\d{2}/u)
     await expect(newest).toBeVisible()
     await expect(times.nth(3)).toHaveAttribute("datetime", notifications[3]!.created_at)
+  })
+
+  test("clearing every notification asks first, and cancelling deletes nothing", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await useMockApi(page, { authenticated: true, language: "ru" })
+    await routeMessengerData(page)
+    const deletions: string[] = []
+    await page.route(
+      (url) => /^\/api(\/v1)?\/notifications$/u.test(url.pathname),
+      (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback()
+        deletions.push(route.request().url())
+        return fulfillJson(route, { ok: true })
+      }
+    )
+    await page.goto("/dashboard")
+
+    const bell = page.getByRole("button", { name: "Открыть уведомления: 3 непрочитанных" })
+    await bell.click()
+    const panel = page.getByRole("dialog", { name: "Уведомления" })
+    const clear = panel.getByRole("button", { name: "Очистить" })
+    await clear.click()
+
+    const confirmation = page.getByRole("alertdialog", { name: "Удалить все уведомления?" })
+    await expect(confirmation).toBeVisible()
+    // Focus is inside the question, and the panel behind it stays open.
+    await expect(confirmation.getByRole("button", { name: "Отмена" })).toBeFocused()
+    await expect(panel).toBeVisible()
+
+    await page.keyboard.press("Escape")
+    await expect(confirmation).toBeHidden()
+    await expect(panel).toBeVisible()
+    await expect(clear).toBeFocused()
+    await expect(panel.getByText("Уведомление 1", { exact: true })).toBeVisible()
+    expect(deletions).toEqual([])
+
+    await clear.click()
+    await confirmation.getByRole("button", { name: "Отмена" }).click()
+    await expect(confirmation).toBeHidden()
+    await expect(clear).toBeFocused()
+    expect(deletions).toEqual([])
+  })
+
+  test("confirming the question deletes every notification once and closes the panel", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await useMockApi(page, { authenticated: true, language: "ru" })
+    await routeMessengerData(page)
+    const deletions: string[] = []
+    await page.route(
+      (url) => /^\/api(\/v1)?\/notifications$/u.test(url.pathname),
+      (route) => {
+        if (route.request().method() !== "DELETE") return route.fallback()
+        deletions.push(route.request().url())
+        return fulfillJson(route, { ok: true })
+      }
+    )
+    await page.goto("/dashboard")
+
+    const bell = page.getByRole("button", { name: "Открыть уведомления: 3 непрочитанных" })
+    await bell.click()
+    const panel = page.getByRole("dialog", { name: "Уведомления" })
+    await panel.getByRole("button", { name: "Очистить" }).click()
+    await page
+      .getByRole("alertdialog", { name: "Удалить все уведомления?" })
+      .getByRole("button", { name: "Удалить" })
+      .click()
+
+    await expect(panel).toBeHidden()
+    await expect(bell).toBeFocused()
+    expect(deletions).toHaveLength(1)
   })
 
   test("a long push toast wraps inside a 360 px viewport", async ({ page }) => {

@@ -17,6 +17,7 @@ import {
 } from "@/api/chat"
 // Auth token storage handled natively via cookies
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
+import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { logError } from "@/app/logger"
 import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOrder"
 import { parseWsMessage, type WsClientHeartbeatPing } from "@/api/schemas/wsMessage"
@@ -676,6 +677,28 @@ export function useChatWebSocket({
       }
   )
 
+  // A message published after a join frame was sent but before the server commits
+  // the join is never delivered to that socket, and a history request that began
+  // earlier may not contain it either. Once the join is confirmed, ask for the
+  // room's history again. The query merges the page into its live cache by id, so
+  // rows neither duplicate nor reorder. Only an observed (open) history is fetched;
+  // any other cached copy is just marked stale.
+  const resyncAdmittedRoom = useConstant(
+    () => (room: string, stillCurrent: () => boolean | undefined) => {
+      const filters = { queryKey: ["messages", room], refetchType: "active" } as const
+      const earlier = queryClient.getQueryState(filters.queryKey)
+      // A refetch cancels a running request that already has data and starts a new
+      // one. A running request without data is shared instead, and it began before
+      // the join committed, so it is repeated once it settles.
+      const sharesEarlierRequest = earlier?.fetchStatus === "fetching" && earlier.data === undefined
+      const refresh = queryClient.invalidateQueries(filters)
+      if (!sharesEarlierRequest) return
+      void refresh.then(() => {
+        if (stillCurrent()) void queryClient.invalidateQueries(filters)
+      })
+    }
+  )
+
   const hasReplayRejection = useConstant(() => () => {
     const rejection = replayRejectionRef.current
     if (rejection === null) return false
@@ -1083,6 +1106,10 @@ export function useChatWebSocket({
                   identity: attempt.identity,
                   userId: currentUserId,
                 })
+                resyncAdmittedRoom(
+                  attempt.room,
+                  () => ownsTransport() && activeRoomRef.current === attempt.room
+                )
                 break
               }
 
@@ -1382,6 +1409,9 @@ export function useChatWebSocket({
                 // Refetching an active sidebar restores the previous latest
                 // message if the deleted row was only its current preview.
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
+                // The server removed the message's bell entries with it, so an
+                // open bell must not keep showing the deleted text.
+                queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
                 break
               }
 
@@ -1545,6 +1575,7 @@ export function useChatWebSocket({
     hasReplayRejection,
     replayRestRecoveryRef,
     queryClient,
+    resyncAdmittedRoom,
     sendRoomJoin,
     wsStore,
   ])

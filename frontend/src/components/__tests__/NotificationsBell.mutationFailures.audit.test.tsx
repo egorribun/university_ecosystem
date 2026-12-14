@@ -166,6 +166,7 @@ describe("NotificationsBell mutation failure feedback and retry", () => {
     await openBell(user)
 
     await user.click(screen.getByTitle("Clear"))
+    await user.click(await screen.findByRole("button", { name: "Delete" }))
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Something went wrong: Clear")
     expect(requests.mutationRequests()).toBe(1)

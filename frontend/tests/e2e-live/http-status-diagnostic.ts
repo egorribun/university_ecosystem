@@ -331,7 +331,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "messenger-group-isolation.live.spec.ts": [275],
   "messenger-keyboard-focus.live.spec.ts": [58, 140],
   "messenger-map-memory.live.spec.ts": [37, 65],
-  "messenger-membership-revocation.live.spec.ts": [317],
+  "messenger-membership-revocation.live.spec.ts": [340],
   "messenger-realtime.live.spec.ts": [260, 426, 890, 1131, 1368, 1712, 2093],
   "messenger-reconnect-ordering.live.spec.ts": [352],
   "messenger-reconnect.live.spec.ts": [261],

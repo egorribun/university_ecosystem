@@ -1460,6 +1460,7 @@ async def test_clear_history_commit_failure_rolls_back():
     uow.chats.lock_participant_ids_for_maintenance = AsyncMock(return_value=[admin.id])
     uow.chats.get_messages = AsyncMock(return_value=([message], False, None))
     uow.chats.delete_messages = AsyncMock()
+    uow.chats.delete_message_notifications = AsyncMock(return_value=0)
     uow.chats.update_timestamp_by_id = AsyncMock()
     uow.chats.add = MagicMock()
     commit_error = ConnectionError("commit acknowledgement lost")
@@ -1497,6 +1498,7 @@ async def test_delete_chat_commit_failure_rolls_back():
         return_value=[admin.id, other.id]
     )
     uow.chats.get_messages = AsyncMock(return_value=([message], False, None))
+    uow.chats.delete_message_notifications = AsyncMock(return_value=0)
     uow.chats.delete_chat = AsyncMock()
     uow.chats.add = MagicMock()
     commit_error = ConnectionError("commit acknowledgement lost")

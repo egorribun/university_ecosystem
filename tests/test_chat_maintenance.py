@@ -37,6 +37,7 @@ def _service(participant_ids: list[uuid.UUID]):
     )
     uow.chats.get_messages = AsyncMock()
     uow.chats.delete_messages = AsyncMock()
+    uow.chats.delete_message_notifications = AsyncMock(return_value=0)
     uow.chats.delete_chat = AsyncMock()
     uow.chats.update_timestamp_by_id = AsyncMock()
     uow.chats.add = MagicMock()

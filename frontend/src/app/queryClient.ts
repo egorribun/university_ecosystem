@@ -11,7 +11,7 @@ import {
 import { useAuthStore } from "@/stores/useAuthStore"
 import { purgeOfflineDatabase } from "@/db/purge"
 import { logError } from "@/app/logger"
-import { clearRecentSearches } from "@/utils/recentSearches"
+import { clearAccountLocalStorage, isStaleLessonNoteKey } from "@/utils/accountLocalData"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
   SSR_STUB_USER_ID,
@@ -280,13 +280,15 @@ const retireBrowserQueryState = (refetchLive: boolean) => {
 }
 
 /**
- * Drops what the browser keeps at rest for an account that left: recent
- * searches, every persisted query snapshot except the incoming owner's own, and
- * the offline RxDB store. The snapshot removal is queued behind pending
- * snapshot writes so none can outlive it.
+ * Drops what the browser keeps at rest for an account that left, except what
+ * belongs to the incoming owner: the account's localStorage data (recent
+ * searches, bookmarks, the now-playing snapshot, event registration flags and QR
+ * tokens), the persisted query snapshots, the lesson notes in idb-keyval and the
+ * offline RxDB store. The idb-keyval removals are queued behind pending snapshot
+ * writes so none can outlive them.
  */
 function wipeOfflineAccountData(incomingOwner: string | null): void {
-  clearRecentSearches(incomingOwner)
+  clearAccountLocalStorage(incomingOwner)
   if (typeof indexedDB === "undefined") return
   const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
   const wipe = persistenceQueue.then(async () => {
@@ -296,14 +298,15 @@ function wipeOfflineAccountData(incomingOwner: string | null): void {
         .filter(
           (key): key is string =>
             typeof key === "string" &&
-            key !== keep &&
-            (key === LEGACY_SNAPSHOT_KEY || key.startsWith(SNAPSHOT_KEY_PREFIX))
+            ((key !== keep &&
+              (key === LEGACY_SNAPSHOT_KEY || key.startsWith(SNAPSHOT_KEY_PREFIX))) ||
+              isStaleLessonNoteKey(key, incomingOwner))
         )
         .map((key) => del(key))
     )
   })
   persistenceQueue = wipe.catch((error: unknown) => {
-    logError("[offline] Removing the persisted query snapshots failed", error)
+    logError("[offline] Removing the persisted account data failed", error)
   })
   void purgeOfflineDatabase()
 }

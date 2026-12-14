@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,6 +38,15 @@ type RoomAuthClient interface {
 	Invalidate(userID, roomID string)
 }
 
+// RoomJoinStatusClient is implemented by authorization clients that can tell a
+// backend that could not answer from a healthy denial. A join that fails because
+// the backend was unavailable is not a denial: the member stays eligible, so the
+// hub asks the client to reconnect and join again instead of dropping the join
+// without a word.
+type RoomJoinStatusClient interface {
+	CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool)
+}
+
 // RoomAuthorizationRefresher performs a cache-bypassing authorization check
 // after confirming that stale shared cache entries were removed. It is used
 // for durable membership-revocation events, where an unknown result must be
@@ -69,10 +79,11 @@ type RoomAuthCacheResetter interface {
 
 // call represents an in-flight request to the backend.
 type call struct {
-	done       chan struct{}
-	res        bool
-	generation uint64
-	retired    bool // guarded by genMu; targeted invalidation retires publication
+	done        chan struct{}
+	res         bool
+	unavailable bool // the backend could not answer; res is then false but not a denial
+	generation  uint64
+	retired     bool // guarded by genMu; targeted invalidation retires publication
 }
 
 // InternalAPIAuthClient implements RoomAuthClient using backend HTTP calls.
@@ -101,6 +112,11 @@ type InternalAPIAuthClient struct {
 	callMu sync.Mutex
 	calls  map[string]*call
 
+	// retryDelays and retryWait pace repeat lookups after a backend failure. They
+	// are fixed at construction; tests replace them on their own client.
+	retryDelays []time.Duration
+	retryWait   func(ctx context.Context, delay time.Duration) error
+
 	// Circuit breaker prevents goroutine
 	// accumulation when the backend is consistently unavailable.  Each
 	// timed-out HTTP call occupies a goroutine for up to 3 s (httpClient
@@ -114,6 +130,23 @@ type InternalAPIAuthClient struct {
 // error testing. Production delegates directly to the configured client.
 var authHTTPDoFunc = func(client *http.Client, req *http.Request) (*http.Response, error) {
 	return client.Do(req)
+}
+
+// defaultAuthBackendRetryDelays paces the extra attempts at a backend lookup that
+// failed for a reason other than a denial (timeout, connection error, HTTP 5xx).
+// One slow answer under load must not leave a member who is allowed out of a room.
+var defaultAuthBackendRetryDelays = []time.Duration{100 * time.Millisecond, 300 * time.Millisecond}
+
+// waitForAuthRetry waits out a retry delay and stops early with the context's error.
+func waitForAuthRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 var authClientTLSConfigFunc = func(client *spiffe.Client, backendSpiffeID string) (*tls.Config, error) {
@@ -181,6 +214,9 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 		keysByUser: make(map[string]map[string]struct{}),
 		calls:      make(map[string]*call),
 		cb:         cb,
+
+		retryDelays: defaultAuthBackendRetryDelays,
+		retryWait:   waitForAuthRetry,
 	}
 	return client, nil
 }
@@ -535,15 +571,22 @@ func (c *InternalAPIAuthClient) withAuthorizationCacheGeneration(generation uint
 // to prevent URL parameter injection via crafted WebSocket messages.
 // ctx propagated to doRequest.
 func (c *InternalAPIAuthClient) CanJoinRoom(ctx context.Context, userID, roomID string) bool {
+	allowed, _ := c.CheckRoomJoin(ctx, userID, roomID)
+	return allowed
+}
+
+// CheckRoomJoin is CanJoinRoom plus whether a false answer only means the backend
+// could not be reached. An unavailable backend never produces a cached decision.
+func (c *InternalAPIAuthClient) CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool) {
 	// Reject malformed IDs before they pollute the cache or reach the backend URL.
 	if !isValidUUID(userID) || !isValidUUID(roomID) {
-		return false
+		return false, false
 	}
 
 	key := userID + ":" + roomID
 	generation, allowed, cached := c.cachedRoomAuthorization(ctx, userID, key)
 	if cached {
-		return allowed
+		return allowed, false
 	}
 	return c.requestRoomAuthorization(ctx, userID, roomID, key, generation)
 }
@@ -621,14 +664,14 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 	ctx context.Context,
 	userID, roomID, key string,
 	generation uint64,
-) bool {
+) (allowed, unavailable bool) {
 	// 3. Slow path: single-flight request
 	// Keep the generation stable through map insertion: an older lookup cannot
 	// replace a flight that was created after a reset.
 	c.genMu.RLock()
 	if c.generation != generation || c.invalidationActive(userID, key) {
 		c.genMu.RUnlock()
-		return false
+		return false, false
 	}
 	c.callMu.Lock()
 	if activeCall := c.calls[key]; activeCall != nil && activeCall.generation == generation && !activeCall.retired {
@@ -652,8 +695,26 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 	}()
 
 	// Backend failures deny this request, but are not cacheable decisions.
-	allowed, authErr := c.doRequestWithBreakerResult(ctx, userID, roomID)
-	return c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr)
+	allowed, authErr := c.requestBackendWithRetry(ctx, userID, roomID)
+	newCall.unavailable = authErr != nil
+	return c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr), newCall.unavailable
+}
+
+// requestBackendWithRetry repeats a lookup that failed because the backend could
+// not answer in time. A healthy denial is not an error and is never retried, and
+// neither is an open circuit breaker: that backend is already known to be down.
+func (c *InternalAPIAuthClient) requestBackendWithRetry(ctx context.Context, userID, roomID string) (bool, error) {
+	allowed, err := c.doRequestWithBreakerResult(ctx, userID, roomID)
+	for _, delay := range c.retryDelays {
+		if err == nil || errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
+			break
+		}
+		if waitErr := c.retryWait(ctx, delay); waitErr != nil {
+			break
+		}
+		allowed, err = c.doRequestWithBreakerResult(ctx, userID, roomID)
+	}
+	return allowed, err
 }
 
 // awaitRoomAuthorization joins an in-flight lookup. Its answer is accepted only
@@ -662,15 +723,16 @@ func (c *InternalAPIAuthClient) awaitRoomAuthorization(
 	ctx context.Context,
 	userID, key string,
 	activeCall *call,
-) bool {
+) (allowed, unavailable bool) {
 	select {
 	case <-activeCall.done:
 	case <-ctx.Done():
-		return false
+		return false, false
 	}
 	c.genMu.RLock()
 	defer c.genMu.RUnlock()
-	return ctx.Err() == nil && c.roomFlightCurrent(userID, key, activeCall) && activeCall.res
+	current := ctx.Err() == nil && c.roomFlightCurrent(userID, key, activeCall)
+	return current && activeCall.res, current && activeCall.unavailable
 }
 
 // roomFlightCurrent requires genMu: neither a reset nor a targeted

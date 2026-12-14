@@ -112,9 +112,11 @@
 # Runtime connectivity and role isolation still require deployment-owner proof.
 # Source values for NATS, Redis, PostgreSQL, and SpiceDB must match the credentials
 # configured for those existing services. INTERNAL_AUTH_TOKEN_SOURCE_FILE and
-# WS_HUB_INTERNAL_SECRET_SOURCE_FILE must both hold the WS_HUB_INTERNAL_SECRET value
-# that ws-hub reads from `.env`; a mismatch breaks the backend/ws-hub callbacks while
-# HTTP keeps working. docs/DEPLOY.md lists every required input and equality.
+# WS_HUB_INTERNAL_SECRET_SOURCE_FILE hold one value that equals WS_HUB_INTERNAL_SECRET
+# in `.env`. The backend and, through docker-compose.prod-tls.yml, ws-hub read both
+# files, so those two cannot disagree; the `.env` entry is only needed to render the
+# stack. ws-hub runs as UID 65532 and needs read access to both files.
+# docs/DEPLOY.md lists every required input and equality.
 # The TOTP active key ID is nonsecret and
 # must be supplied directly as MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID. File-backed
 # Python values use the explicitly supported base loader or their field validators.

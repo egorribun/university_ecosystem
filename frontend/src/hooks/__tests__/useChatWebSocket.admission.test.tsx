@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { type ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -58,6 +58,11 @@ const ack = (join: Join) => ({
   room: join.room,
   nonce: join.payload!.admission_nonce,
 })
+const resync = (room: string) => ({ queryKey: ["messages", room], refetchType: "active" })
+const resyncsOf = (invalidate: { mock: { calls: unknown[][] } }, room: string) =>
+  invalidate.mock.calls.filter(
+    ([filters]) => JSON.stringify(filters) === JSON.stringify(resync(room))
+  ).length
 const drain = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -92,11 +97,11 @@ async function connect(options: UseChatWebSocketOptions = {}) {
   await waitFor(() => expect(Socket.instances).toHaveLength(1))
   const socket = Socket.instances[0]!
   act(() => socket.open())
-  return { ...hook, socket, invalidate, cancel }
+  return { ...hook, socket, invalidate, cancel, queryClient }
 }
 
 describe("room admission hook", () => {
-  it("sends one join and exposes membership only after a matching ACK without a GET", async () => {
+  it("sends one join, exposes membership only after a matching ACK, then resyncs that room's history once", async () => {
     const session = await connect()
     act(() => session.result.current.sendJoin(ROOM))
     expect(session.result.current.isConnected).toBe(true)
@@ -108,10 +113,14 @@ describe("room admission hook", () => {
       room: ROOM,
       payload: { admission_nonce: expect.stringMatching(/^[a-f0-9]{32}$/) },
     })
+    expect(session.invalidate).not.toHaveBeenCalled()
     act(() => session.socket.receive(ack(join)))
     expect(session.result.current.admittedRoom).toBe(ROOM)
     await drain()
-    expect(session.invalidate).not.toHaveBeenCalled()
+    // A message published between the join frame and its commit was never sent to
+    // this socket, so the confirmed join asks for the room's history once.
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
     expect(session.cancel).not.toHaveBeenCalled()
   })
 
@@ -146,12 +155,16 @@ describe("room admission hook", () => {
       socket.receive({ type: "broadcast", payload: ack(current) })
     })
     expect(result.current.admittedRoom).toBeNull()
+    // Rejected frames never touch the cache.
+    expect(invalidate).not.toHaveBeenCalled()
     act(() => socket.receive(ack(current)))
     expect(result.current.admittedRoom).toBe(ROOM)
     act(() => socket.receive(ack(current)))
     expect(result.current.admittedRoom).toBe(ROOM)
     await drain()
-    expect(invalidate).not.toHaveBeenCalled()
+    // A repeated ACK for the same join is one resync, not two.
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(invalidate).toHaveBeenCalledWith(resync(ROOM))
   })
 
   it("rejects queued ACKs after leave or socket replacement", async () => {
@@ -240,7 +253,9 @@ describe("room admission hook", () => {
     act(() => session.socket.receive(ack(join)))
     expect(session.result.current.admittedRoom).toBe(ROOM)
     await drain()
-    expect(session.invalidate).not.toHaveBeenCalled()
+    // Admission still proves membership only; the resync is what recovers the gap.
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
   })
 
   it("retires admitted state on leave and a generic server denial", async () => {
@@ -431,9 +446,11 @@ it("keeps replay retry correlation on a fresh nonce and never claims replay comp
   expect(retry.payload?.admission_nonce).not.toBe(first.payload?.admission_nonce)
   act(() => session.socket.receive(ack(first)))
   expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
   act(() => session.socket.receive(ack(retry)))
   expect(session.result.current.admittedRoom).toBe(ROOM)
-  expect(session.invalidate).not.toHaveBeenCalled()
+  expect(session.invalidate).toHaveBeenCalledTimes(1)
+  expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
 })
 
 it("does not revive an attempt superseded synchronously while send throws", async () => {
@@ -451,4 +468,188 @@ it("does not revive an attempt superseded synchronously while send throws", asyn
   expect(session.socket.sent.map((payload) => JSON.parse(payload))).toEqual([
     { type: "leave", room: ROOM },
   ])
+})
+
+type History = { items: { id: string }[]; has_more: boolean; next_cursor: null }
+const history = (...ids: string[]): History => ({
+  items: ids.map((id) => ({ id })),
+  has_more: false,
+  next_cursor: null,
+})
+const deferred = () => {
+  let resolve!: (page: History) => void
+  const promise = new Promise<History>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+const idsOf = (queryClient: QueryClient, room: string) =>
+  queryClient.getQueryData<History>(["messages", room])?.items.map((item) => item.id)
+
+// An open chat's history query: each request takes the next scripted answer, the
+// way each GET sees the server as it was when that request read it.
+function openHistory(
+  queryClient: QueryClient,
+  room: string,
+  answer: (request: number) => Promise<History>
+) {
+  const signals: AbortSignal[] = []
+  const observer = new QueryObserver<History>(queryClient, {
+    queryKey: ["messages", room],
+    queryFn: ({ signal }) => {
+      signals.push(signal)
+      return answer(signals.length - 1)
+    },
+    staleTime: 30_000,
+  })
+  const unsubscribe = observer.subscribe(() => undefined)
+  return { observer, signals, unsubscribe }
+}
+
+describe("room admission resync", () => {
+  it("without an admission a message published before the join committed never appears", async () => {
+    const session = await connect()
+    const first = deferred()
+    const open = openHistory(session.queryClient, ROOM, () => first.promise)
+    act(() => session.result.current.sendJoin(ROOM))
+    // The only request read the history before "m2" was published, and no live
+    // frame was sent to this socket: nothing brings "m2" in.
+    await act(async () => first.resolve(history("m1")))
+    await drain()
+    expect(idsOf(session.queryClient, ROOM)).toEqual(["m1"])
+    expect(open.signals).toHaveLength(1)
+    open.unsubscribe()
+  })
+
+  it("repeats the history a request began before the join, once it settles, without duplicate rows", async () => {
+    const session = await connect()
+    const first = deferred()
+    const second = deferred()
+    const open = openHistory(
+      session.queryClient,
+      ROOM,
+      (request) => [first, second][request]!.promise
+    )
+    act(() => session.result.current.sendJoin(ROOM))
+    act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
+    // A request with no data to show is shared with the invalidation, not doubled.
+    await drain()
+    expect(open.signals).toHaveLength(1)
+    // It read the history before "m2" was published, so the settled result is
+    // followed by a request that starts after the join committed.
+    await act(async () => first.resolve(history("m1")))
+    await waitFor(() => expect(open.signals).toHaveLength(2))
+    expect(open.signals[1]?.aborted).toBe(false)
+    await act(async () => second.resolve(history("m1", "m2")))
+    await waitFor(() => expect(idsOf(session.queryClient, ROOM)).toEqual(["m1", "m2"]))
+    await drain()
+    expect(open.signals).toHaveLength(2)
+    open.unsubscribe()
+  })
+
+  it("replaces a request that already holds data instead of running two", async () => {
+    const session = await connect()
+    const stale = deferred()
+    const fresh = deferred()
+    session.queryClient.setQueryData(["messages", ROOM], history("m1"))
+    const open = openHistory(
+      session.queryClient,
+      ROOM,
+      (request) => [stale, fresh][request]!.promise
+    )
+    await act(async () => {
+      void open.observer.refetch()
+    })
+    expect(open.signals).toHaveLength(1)
+    act(() => session.result.current.sendJoin(ROOM))
+    act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
+    await waitFor(() => expect(open.signals).toHaveLength(2))
+    // The earlier request may have read before the join committed: it is cancelled.
+    expect(open.signals[0]?.aborted).toBe(true)
+    expect(open.signals[1]?.aborted).toBe(false)
+    await act(async () => fresh.resolve(history("m1", "m2")))
+    await waitFor(() => expect(idsOf(session.queryClient, ROOM)).toEqual(["m1", "m2"]))
+    await act(async () => stale.resolve(history("m1")))
+    await drain()
+    expect(idsOf(session.queryClient, ROOM)).toEqual(["m1", "m2"])
+    expect(open.signals).toHaveLength(2)
+    open.unsubscribe()
+  })
+
+  it("does not repeat a shared request once the room was left", async () => {
+    const session = await connect()
+    const first = deferred()
+    const open = openHistory(session.queryClient, ROOM, () => first.promise)
+    act(() => session.result.current.sendJoin(ROOM))
+    act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
+    act(() => session.result.current.sendLeave(ROOM))
+    await act(async () => first.resolve(history("m1")))
+    await drain()
+    expect(open.signals).toHaveLength(1)
+    open.unsubscribe()
+  })
+
+  it("only marks a history nobody is looking at stale, and ignores a room it has none for", async () => {
+    const session = await connect()
+    session.queryClient.setQueryData(["messages", ROOM], history("m1"))
+    act(() => session.result.current.sendJoin(ROOM))
+    act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
+    await drain()
+    expect(session.queryClient.getQueryState(["messages", ROOM])).toMatchObject({
+      isInvalidated: true,
+      fetchStatus: "idle",
+    })
+    act(() => session.result.current.sendJoin(OTHER_ROOM))
+    act(() => session.socket.receive(ack(joins(session.socket)[1]!)))
+    await drain()
+    expect(session.queryClient.getQueryState(["messages", OTHER_ROOM])).toBeUndefined()
+  })
+
+  it("resyncs only the room whose join was confirmed", async () => {
+    const session = await connect()
+    act(() => session.result.current.sendJoin(ROOM))
+    const first = joins(session.socket)[0]!
+    act(() => session.result.current.sendJoin(OTHER_ROOM))
+    const second = joins(session.socket)[1]!
+    act(() => session.socket.receive(ack(first)))
+    expect(session.invalidate).not.toHaveBeenCalled()
+    act(() => session.socket.receive(ack(second)))
+    expect(resyncsOf(session.invalidate, ROOM)).toBe(0)
+    expect(resyncsOf(session.invalidate, OTHER_ROOM)).toBe(1)
+  })
+
+  it.each([1006, 1013])(
+    "resyncs again when the rejoin is confirmed after a %i close",
+    async (closeCode) => {
+      vi.spyOn(Math, "random").mockReturnValue(0)
+      const session = await connect()
+      let published = false
+      session.queryClient.setQueryData(["messages", ROOM], history("m1"))
+      const open = openHistory(session.queryClient, ROOM, () =>
+        Promise.resolve(history(...(published ? ["m1", "m2"] : ["m1"])))
+      )
+      act(() => session.result.current.sendJoin(ROOM))
+      act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
+      await drain()
+      expect(resyncsOf(session.invalidate, ROOM)).toBe(1)
+
+      act(() => session.socket.close(closeCode))
+      await waitFor(() => expect(Socket.instances).toHaveLength(2))
+      const replacement = Socket.instances[1]!
+      act(() => replacement.open())
+      const rejoin = joins(replacement)[0]!
+      expect(rejoin.room).toBe(ROOM)
+      await drain()
+      // The reopened socket refreshes on connect, but its join is not committed yet.
+      const beforeAck = resyncsOf(session.invalidate, ROOM)
+      // "m2" is published while the rejoin is in flight: no frame reaches this socket.
+      published = true
+      const requestsBeforeAck = open.signals.length
+      act(() => replacement.receive(ack(rejoin)))
+      expect(resyncsOf(session.invalidate, ROOM)).toBe(beforeAck + 1)
+      await waitFor(() => expect(open.signals.length).toBeGreaterThan(requestsBeforeAck))
+      await waitFor(() => expect(idsOf(session.queryClient, ROOM)).toEqual(["m1", "m2"]))
+      open.unsubscribe()
+    }
+  )
 })

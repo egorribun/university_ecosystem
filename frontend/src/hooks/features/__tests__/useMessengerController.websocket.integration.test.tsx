@@ -837,39 +837,133 @@ it("keeps HTTP message sending available while a legacy hub has not acknowledged
   }
 })
 
-it("publishes confirmed membership through the real MessengerProvider without fetching history again", async () => {
-  const room = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+const ROOM = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+// ws-hub rooms are UUIDs; the join carries an admission nonce only for those.
+async function withUuidRoom(run: () => Promise<void>) {
   const previousRoom = chat.id
-  chat.id = room
-  initialMessage.chat_id = room
-  missedMessage.chat_id = room
-  mocks.chatId = room
+  chat.id = ROOM
+  initialMessage.chat_id = ROOM
+  missedMessage.chat_id = ROOM
+  mocks.chatId = ROOM
   try {
-    const session = renderHook(() => useMessengerController(), { wrapper: createWrapper() })
-    await waitFor(() => expect(ControlledWebSocket.instances).toHaveLength(1))
-    const socket = ControlledWebSocket.instances[0]!
-    await act(async () => socket.open())
-    await waitFor(() => expect(session.result.current.messagesLoading).toBe(false))
-    const before = mocks.chatApi.getMessages.mock.calls.length
-    const join = framesOfType(socket, "join").at(-1)
-    expect(join?.payload?.admission_nonce).toMatch(/^[0-9a-f]{32}$/)
-    expect(observedAdmittedRoom).toBeNull()
-    await act(async () =>
-      socket.onmessage?.({
-        data: JSON.stringify({
-          type: "room_admitted",
-          room,
-          nonce: join?.payload?.admission_nonce,
-        }),
-      } as MessageEvent)
-    )
-    await waitFor(() => expect(observedAdmittedRoom).toBe(room))
-    expect(mocks.chatApi.getMessages).toHaveBeenCalledTimes(before)
-    session.unmount()
+    await run()
   } finally {
     chat.id = previousRoom
     initialMessage.chat_id = previousRoom
     missedMessage.chat_id = previousRoom
     mocks.chatId = previousRoom
   }
-})
+}
+
+const admit = (socket: ControlledWebSocket) => {
+  const join = framesOfType(socket, "join").at(-1)
+  expect(join?.payload?.admission_nonce).toMatch(/^[0-9a-f]{32}$/)
+  return act(async () =>
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "room_admitted",
+        room: ROOM,
+        nonce: join?.payload?.admission_nonce,
+      }),
+    } as MessageEvent)
+  )
+}
+
+const roomFetches = () =>
+  mocks.chatApi.getMessages.mock.calls.filter(([chatId]) => chatId === ROOM).length
+
+it("publishes confirmed membership through the real MessengerProvider and resyncs the history once", () =>
+  withUuidRoom(async () => {
+    const session = renderHook(() => useMessengerController(), { wrapper: createWrapper() })
+    await waitFor(() => expect(ControlledWebSocket.instances).toHaveLength(1))
+    const socket = ControlledWebSocket.instances[0]!
+    await act(async () => socket.open())
+    await waitFor(() => expect(session.result.current.messagesLoading).toBe(false))
+    const before = roomFetches()
+    expect(observedAdmittedRoom).toBeNull()
+    await admit(socket)
+    await waitFor(() => expect(observedAdmittedRoom).toBe(ROOM))
+    await waitFor(() => expect(roomFetches()).toBe(before + 1))
+    session.unmount()
+  }))
+
+it("shows a message published between the join frame and its commit once the join is confirmed", () =>
+  withUuidRoom(async () => {
+    // Frame-valid ids, so the late live copy below parses like a real one.
+    const peerId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    const read = {
+      ...initialMessage,
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      sender_id: peerId,
+    }
+    const gap = { ...missedMessage, id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", sender_id: peerId }
+    mocks.chatApi.getMessages.mockImplementation(async (): Promise<MessagesListResponse> => ({
+      items: exposeMissedMessage ? [read, gap] : [read],
+      has_more: false,
+      next_cursor: null,
+    }))
+    const session = renderHook(() => useMessengerController(), { wrapper: createWrapper() })
+    await waitFor(() => expect(ControlledWebSocket.instances).toHaveLength(1))
+    const socket = ControlledWebSocket.instances[0]!
+    await act(async () => socket.open())
+    const ids = () => session.result.current.messages.map(({ id }) => id)
+    await waitFor(() => expect(ids()).toEqual([read.id]))
+
+    // Published after the history was read and before the join committed: the
+    // socket was not in the room yet, so no live frame carries it.
+    exposeMissedMessage = true
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    expect(ids()).toEqual([read.id])
+
+    await admit(socket)
+    await waitFor(() => expect(ids()).toEqual([read.id, gap.id]))
+
+    // A live copy that arrives later does not add a second row.
+    await act(async () =>
+      socket.onmessage?.({
+        data: JSON.stringify({ type: "new_message", chat_id: ROOM, message: gap }),
+      } as MessageEvent)
+    )
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    expect(ids()).toEqual([read.id, gap.id])
+    session.unmount()
+  }))
+
+it.each([1006, 1013])(
+  "shows a message published during the rejoin after a %i close once the rejoin is confirmed",
+  (closeCode) =>
+    withUuidRoom(async () => {
+      const session = renderHook(() => useMessengerController(), { wrapper: createWrapper() })
+      await waitFor(() => expect(ControlledWebSocket.instances).toHaveLength(1))
+      const first = ControlledWebSocket.instances[0]!
+      await act(async () => first.open())
+      await waitFor(() => expect(session.result.current.messagesLoading).toBe(false))
+      await admit(first)
+      const ids = () => session.result.current.messages.map(({ id }) => id)
+      await waitFor(() => expect(ids()).toEqual([initialMessage.id]))
+
+      await act(async () => first.loseConnection(closeCode))
+      await waitFor(() => expect(ControlledWebSocket.instances).toHaveLength(2))
+      const second = ControlledWebSocket.instances[1]!
+      await act(async () => second.open())
+      await waitFor(() => expect(isTransportConnected).toBe(true))
+      // The refresh on reconnect has read the history; the join is still pending.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      exposeMissedMessage = true
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+      })
+      expect(ids()).toEqual([initialMessage.id])
+
+      await admit(second)
+      await waitFor(() => expect(ids()).toEqual([initialMessage.id, missedMessage.id]))
+      session.unmount()
+    })
+)

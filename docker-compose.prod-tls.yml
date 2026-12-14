@@ -98,9 +98,14 @@ services:
 
   # The OpenTelemetry SDK exports over TLS unless OTEL_EXPORTER_OTLP_INSECURE is
   # set, so leaving that variable out is the whole switch.
+  # The hub reads WS_HUB_INTERNAL_SECRET and INTERNAL_AUTH_TOKEN from the same two
+  # file secrets as the backend, so each pair has one source and no plain-text
+  # copy of either secret is left in the container environment.
   ws-hub:
     secrets:
       - internal_tls_ca
+      - internal_auth_token
+      - ws_hub_internal_secret
     environment: !override
       WS_HUB_PORT: "8081"
       VITE_ENVIRONMENT: production
@@ -112,8 +117,8 @@ services:
       REDIS_DB: "0"
       REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
-      WS_HUB_INTERNAL_SECRET: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
-      INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
+      WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
+      INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       JWKS_URL: http://backend:8000/.well-known/jwks.json
       OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
       AUTH_CLIENT_MAX_CONNS_PER_HOST: "50"

@@ -225,7 +225,8 @@ func TestRetiredLookupCannotReplaceCurrentFlight(t *testing.T) {
 	// delayed before entering the single-flight map.
 	retiredDone := make(chan bool, 1)
 	go func() {
-		retiredDone <- client.requestRoomAuthorization(context.Background(), rdUser, rdRoom, rdUser+":"+rdRoom, 0)
+		allowed, _ := client.requestRoomAuthorization(context.Background(), rdUser, rdRoom, rdUser+":"+rdRoom, 0)
+		retiredDone <- allowed
 	}()
 	select {
 	case allowed := <-retiredDone:

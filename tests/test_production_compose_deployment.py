@@ -122,6 +122,43 @@ def test_no_service_renders_a_plain_secret_beside_its_file_twin(
     assert {name: keys for name, keys in survivors.items() if keys} == {}
 
 
+_INTERNAL_SECRETS = ("WS_HUB_INTERNAL_SECRET", "INTERNAL_AUTH_TOKEN")
+
+
+def test_ws_hub_reads_the_internal_secrets_from_the_files_the_backend_reads(
+    tmp_path: Path,
+) -> None:
+    """Hub and backend share each secret through one file; no plain copy is rendered."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES)
+    services = model["services"]
+    hub_secrets = {secret["source"] for secret in services["ws-hub"]["secrets"]}
+
+    for variable in _INTERNAL_SECRETS:
+        name = variable.lower()
+        path = f"/run/secrets/{name}"
+        assert services["ws-hub"]["environment"][f"{variable}_FILE"] == path
+        assert services["backend"]["environment"][f"{variable}_FILE"] == path
+        assert name in hub_secrets
+        plain = sorted(
+            service_name
+            for service_name, service in services.items()
+            if variable in (service.get("environment") or {})
+        )
+        assert plain == [], f"{variable} is rendered as a plain value in {plain}"
+
+
+def test_without_the_tls_overlay_the_hub_would_still_carry_plain_secrets(
+    tmp_path: Path,
+) -> None:
+    """Negative control: the file-backed hub secrets come from the fourth file."""
+    model, _ = _model(tmp_path, DOCUMENTED_FILES[:3])
+    environment = model["services"]["ws-hub"]["environment"]
+
+    for variable in _INTERNAL_SECRETS:
+        assert environment[variable]
+        assert f"{variable}_FILE" not in environment
+
+
 def _backend_environment(model: dict[str, Any]) -> dict[str, str]:
     return {
         key: str(value)

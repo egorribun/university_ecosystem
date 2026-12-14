@@ -173,6 +173,20 @@ Mutation shard aggregation lives in the nightly/manual workflows, not in
 403 cannot produce a killed-mutation certificate. Keep that end-to-end
 guarantee unclaimed unless an integrated path and negative test are added.
 
+### First publication of a release image
+
+GHCR answers 403 (DENIED), not 404, to a lookup of a package that does not exist
+yet, so the first release of each image looks like a refused lookup. The immutable
+publisher (`scripts/quality/publish_immutable_image.py`) therefore asks the GitHub
+Packages API only when `docker buildx imagetools inspect` fails with that single
+403 line for the requested image, using the job's `GITHUB_TOKEN` (`packages: write`
+already includes the `read` the lookup needs). A clean 404 from the API means the
+package is absent and the tag is created once; a 200 (the package exists), 401, 403,
+5xx, a timeout, a redirect or a malformed body all fail closed with a fixed message,
+and an ordinary "not found" tag never reaches the API. A 404 can also mean the package
+is invisible to the token; the push that follows is authorized by GHCR itself, so it
+cannot replace a tag it cannot see, and the pushed digest is verified afterwards.
+
 ### Provider checks and expanded contexts
 
 `external_checks` records provider-managed required contexts that do not map

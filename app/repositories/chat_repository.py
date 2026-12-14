@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import inspect
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from opentelemetry import trace
 from sqlalchemy import (
+    Uuid,
     and_,
     case,
+    column,
     delete,
     exists,
     func,
@@ -23,7 +26,15 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
+from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    CHAT_REPLY_NOTIFICATION_TYPE,
+    chat_message_dedupe_key,
+    chat_notification_url,
+    chat_reply_dedupe_key,
+)
 from app.core.events import MessageDeleted, MessageEdited
+from app.core.tenant import capture_tenant_id
 from app.models import Notification, User, UserProfile
 from app.models.chat import (
     Chat,
@@ -41,6 +52,8 @@ from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
 # SQL CTE aliases are case-insensitive across supported dialects; a case-only
 # mutation of this literal is therefore equivalent by construction.
 _RANKED_MSG_CTE_NAME = "ranked_msg"  # pragma: no mutate
+# Two keys per message keep a batch far below the driver's bind-parameter cap.
+_NOTIFICATION_KEY_BATCH = 1_000
 
 # Reserved cursor timestamp representing the NULLS LAST chat-list tail.
 _CHAT_NULL_LAST_MESSAGE_CURSOR = datetime.min.replace(tzinfo=UTC)
@@ -802,6 +815,52 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .values(read=True, read_at=utc_now())
         )
         return int(getattr(result, "rowcount", 0) or 0)
+
+    async def delete_message_notifications(
+        self, chat_id: uuid.UUID, message_ids: Sequence[uuid.UUID]
+    ) -> int:
+        """Delete the bell entries the given messages produced. Returns the rowcount.
+
+        Each entry carries the first characters of its message, so it must not
+        outlive the message. The match is exact and indexed: the entry's
+        ``dedupe_key`` names the message, and its link and type must be this
+        chat's. No text search is involved.
+
+        ``notifications.tenant_id`` is owned by the migrations and has no mapped
+        column, so on PostgreSQL the current tenant is matched by name on top of
+        the table's row-level policy.
+        """
+        unique_ids = list(dict.fromkeys(message_ids))
+        if not unique_ids:
+            return 0
+        tenant = capture_tenant_id()
+        scope_to_tenant = (
+            tenant is not None and self.db.get_bind().dialect.name == "postgresql"
+        )
+        deleted = 0
+        for start in range(0, len(unique_ids), _NOTIFICATION_KEY_BATCH):
+            keys = [
+                key
+                for message_id in unique_ids[start : start + _NOTIFICATION_KEY_BATCH]
+                for key in (
+                    chat_message_dedupe_key(message_id),
+                    chat_reply_dedupe_key(message_id),
+                )
+            ]
+            stmt = delete(Notification).where(
+                Notification.dedupe_key.in_(keys),
+                Notification.url == chat_notification_url(chat_id),
+                Notification.type.in_(
+                    (CHAT_MESSAGE_NOTIFICATION_TYPE, CHAT_REPLY_NOTIFICATION_TYPE)
+                ),
+            )
+            if scope_to_tenant:
+                stmt = stmt.where(
+                    column("tenant_id", Uuid(as_uuid=True)) == uuid.UUID(str(tenant))
+                )
+            result = await self.db.execute(stmt)
+            deleted += max(int(getattr(result, "rowcount", 0) or 0), 0)
+        return deleted
 
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
         """Rename a chat (group display title). Returns affected rowcount.
