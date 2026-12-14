@@ -8,10 +8,11 @@ DB state rather than the session identity map (a Core INSERT/UPDATE/DELETE does
 not refresh mapped instances).
 """
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.models import Notification
 from app.models.chat import Chat, ChatReadReceipt, chat_participants
@@ -197,3 +198,164 @@ async def test_mark_chat_notifications_read_only_touches_this_chat_and_user(
     )
     assert set(unread) == untouched_ids
     assert await repo.mark_chat_notifications_read(dto.id, reader_id) == 0
+
+
+async def _joined_at(db_session, chat_id) -> dict:
+    rows = await db_session.execute(
+        select(chat_participants.c.user_id, chat_participants.c.joined_at).where(
+            chat_participants.c.chat_id == chat_id
+        )
+    )
+    return {user_id: joined_at for user_id, joined_at in rows.all()}
+
+
+async def _set_joined_at(db_session, chat_id, user_id, joined_at) -> None:
+    await db_session.execute(
+        update(chat_participants)
+        .where(
+            chat_participants.c.chat_id == chat_id,
+            chat_participants.c.user_id == user_id,
+        )
+        .values(joined_at=joined_at)
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_group_gives_every_founding_member_the_same_join_time(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    members = [await user_factory() for _ in range(3)]
+    repo = ChatRepository(db_session)
+
+    dto = await repo.create_group(creator, "Team", members)
+
+    joined = await _joined_at(db_session, dto.id)
+    assert set(joined) == {creator.id, *(m.id for m in members)}
+    assert len(set(joined.values())) == 1
+    created_at = (
+        await db_session.execute(select(Chat.created_at).where(Chat.id == dto.id))
+    ).scalar_one()
+    assert next(iter(joined.values())).replace(tzinfo=UTC) == created_at.replace(
+        tzinfo=UTC
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_new_membership_gets_the_current_time(db_session, user_factory):
+    creator = await user_factory()
+    newcomer = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [])
+    before = datetime.now(UTC) - timedelta(seconds=2)
+
+    assert await repo.add_participant(dto.id, newcomer.id) is True
+
+    joined = await _joined_at(db_session, dto.id)
+    assert joined[newcomer.id].replace(tzinfo=UTC) >= before
+    assert joined[newcomer.id] >= joined[creator.id]
+
+
+@pytest.mark.asyncio
+async def test_heir_is_the_member_who_joined_first_not_the_oldest_account(
+    db_session, user_factory
+):
+    oldest = await user_factory()
+    creator = await user_factory()
+    early = await user_factory()
+    late = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [early])
+    await repo.add_participant(dto.id, late.id)
+    await repo.add_participant(dto.id, oldest.id)
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    for offset, member in enumerate((early, late, oldest), start=1):
+        await _set_joined_at(
+            db_session, dto.id, member.id, base + timedelta(hours=offset)
+        )
+
+    # `oldest` has the lowest user id of the three but joined last.
+    assert min(early.id, late.id, oldest.id) == oldest.id
+    assert await repo.select_group_heir(dto.id, creator.id) == early.id
+
+
+@pytest.mark.asyncio
+async def test_heirs_who_joined_at_the_same_instant_go_by_lowest_user_id(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    members = sorted([await user_factory() for _ in range(3)], key=lambda m: m.id)
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", list(reversed(members)))
+
+    assert await repo.select_group_heir(dto.id, creator.id) == members[0].id
+
+
+@pytest.mark.asyncio
+async def test_a_tie_for_first_place_beats_a_later_lower_id(db_session, user_factory):
+    creator = await user_factory()
+    low = await user_factory()
+    high = await user_factory()
+    laggard = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [high, low])
+    await repo.add_participant(dto.id, laggard.id)
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    await _set_joined_at(db_session, dto.id, creator.id, base)
+    await _set_joined_at(db_session, dto.id, high.id, base + timedelta(hours=1))
+    await _set_joined_at(db_session, dto.id, low.id, base + timedelta(hours=1))
+    await _set_joined_at(db_session, dto.id, laggard.id, base + timedelta(hours=2))
+
+    assert await repo.select_group_heir(dto.id, creator.id) == low.id
+
+
+@pytest.mark.asyncio
+async def test_the_leaving_member_is_never_the_heir(db_session, user_factory):
+    creator = await user_factory()
+    member = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [member])
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    # The creator joined first and has the lowest id, and still must be skipped.
+    await _set_joined_at(db_session, dto.id, creator.id, base)
+    await _set_joined_at(db_session, dto.id, member.id, base + timedelta(days=30))
+
+    assert await repo.select_group_heir(dto.id, creator.id) == member.id
+    assert await repo.select_group_heir(dto.id, member.id) == creator.id
+
+
+@pytest.mark.asyncio
+async def test_heir_is_none_when_nobody_else_is_in_the_group(db_session, user_factory):
+    creator = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [])
+
+    assert await repo.select_group_heir(dto.id, creator.id) is None
+    # An unknown chat has no members either.
+    assert await repo.select_group_heir(uuid.uuid4(), creator.id) is None
+
+
+@pytest.mark.asyncio
+async def test_rows_backfilled_from_the_chat_creation_time_order_by_user_id(
+    db_session, user_factory
+):
+    """Legacy rows carry the chat's created_at, so they all tie and the lowest id wins."""
+    creator = await user_factory()
+    members = sorted([await user_factory() for _ in range(3)], key=lambda m: m.id)
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", list(reversed(members)))
+    created_at = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
+    for member in (creator, *members):
+        await _set_joined_at(db_session, dto.id, member.id, created_at)
+    newcomer = await user_factory()
+    await repo.add_participant(dto.id, newcomer.id)
+
+    # A member added after the backfill never outranks the legacy rows.
+    assert await repo.select_group_heir(dto.id, creator.id) == members[0].id
+    assert await repo.select_group_heir(dto.id, members[0].id) == min(
+        creator.id, members[1].id, members[2].id
+    )
+    assert newcomer.id not in {
+        await repo.select_group_heir(dto.id, members[0].id),
+        await repo.select_group_heir(dto.id, creator.id),
+    }
