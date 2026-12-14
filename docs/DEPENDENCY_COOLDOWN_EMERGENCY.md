@@ -828,6 +828,18 @@ change is required. Close the exception with a docs-only change that appends a
 closing paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
 
+Closure, 2026-12-14: this exception is closed. It expired as scheduled at
+`2026-12-14T03:08:15.108030Z`, when `serde_json 1.0.157` completed the ordinary
+seven-day maturity period; the official release metadata still lists the
+version as not yanked with the checksum recorded in the lock files. The exact
+`serde_json 1.0.157` version and checksum records remain in
+`frontend/rust-crypto/Cargo.lock`, `frontend/wasm-sanitizer/Cargo.lock` and
+`native/rust_ext/Cargo.lock` as ordinary reproducibility pins; no source change
+is required. `ignore = []` in `native/rust_ext/deny.toml` and the empty
+`cargo.advisories` list in `security/audit-allowlist.yaml` are unchanged. The
+required Cargo Deny checks, the vulnerability gate and all final-source hosted
+checks remain mandatory. This entry is history, not an active permission.
+
 ## Exact Go and golang.org/x/net security exception, 2026-12-11
 
 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), also tracked as
