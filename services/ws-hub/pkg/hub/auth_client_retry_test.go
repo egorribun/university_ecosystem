@@ -58,6 +58,28 @@ func TestCheckRoomJoinRetriesATransientBackendFailureWithinOneLookup(t *testing.
 	assert.True(t, cached, "the recovered decision is cached like any other")
 }
 
+// The failure seen on loaded runners: the first lookup outlives the per-call
+// deadline, which used to read as "not a participant". The retry answers it.
+func TestCheckRoomJoinRetriesALookupThatOutlivesTheCallDeadline(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			<-r.Context().Done() // the caller gives up after its deadline
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	c := mustNewTestAuthClient(t, server.URL, "", nil)
+	c.retryWait = noAuthRetryWait
+
+	allowed, unavailable := c.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+
+	assert.True(t, allowed, "a lookup that timed out once must not become a denial")
+	assert.False(t, unavailable)
+	assert.EqualValues(t, 2, requests.Load())
+}
+
 // When every attempt fails the answer is "unavailable", not a denial, and it is
 // never cached.
 func TestCheckRoomJoinReportsUnavailableWhenEveryAttemptFails(t *testing.T) {
