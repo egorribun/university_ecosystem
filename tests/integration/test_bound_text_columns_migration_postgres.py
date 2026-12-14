@@ -404,10 +404,15 @@ def test_interrupted_validation_keeps_the_added_constraints_and_a_rerun_complete
     _event(scratch, "short")
     execute = Operations.execute
 
-    def interrupt(self: Operations, sql: object, *args: object, **kwargs: object):
-        if "VALIDATE CONSTRAINT ck_groups_name_max_length" in str(sql):
+    def interrupt(
+        self: Operations,
+        sqltext: sa.sql.expression.Executable | str,
+        *,
+        execution_options: dict[str, object] | None = None,
+    ) -> None:
+        if "VALIDATE CONSTRAINT ck_groups_name_max_length" in str(sqltext):
             raise RuntimeError("validation interrupted")
-        return execute(self, sql, *args, **kwargs)  # type: ignore[arg-type]
+        execute(self, sqltext, execution_options=execution_options)
 
     with monkeypatch.context() as patch:
         patch.setattr(Operations, "execute", interrupt)
