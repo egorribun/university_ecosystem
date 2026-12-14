@@ -783,5 +783,119 @@ describe("useDndSettings", () => {
 
       expect(mocks.setUser).not.toHaveBeenCalled()
     })
+
+    describe("when quiet hours are turned on", () => {
+      const defaultRange = { dnd_enabled: true, dnd_start: "22:00:00", dnd_end: "07:00:00" }
+      const toggleOn = async (setSnackbar = vi.fn()) => {
+        const rendered = renderHook(() => useDndSettings(setSnackbar))
+        await act(async () => {
+          rendered.result.current.handleDndToggle({} as ChangeEvent<HTMLInputElement>, true)
+          await Promise.resolve()
+        })
+        return rendered
+      }
+      const zoneError = (status: number) => {
+        const error = new AxiosError("validation")
+        error.response = {
+          status,
+          headers: {},
+          data: { detail: "Unknown time zone" },
+          statusText: "",
+          config: {} as never,
+        }
+        return error
+      }
+
+      it("sends the zone with the range in one request", async () => {
+        mocks.zone = "Europe/Moscow"
+        const updated = quietHoursUser("Europe/Moscow")
+        mocks.put.mockResolvedValue({ data: updated })
+
+        const { rerender } = await toggleOn()
+
+        expect(mocks.put).toHaveBeenCalledOnce()
+        expect(mocks.put).toHaveBeenCalledWith("/users/me", {
+          preferences: { ...defaultRange, timezone: "Europe/Moscow" },
+        })
+        // The stored zone now matches, so the zone is not reported a second time.
+        mocks.user = updated
+        rerender()
+        await act(async () => {
+          await Promise.resolve()
+        })
+        expect(mocks.put).toHaveBeenCalledOnce()
+      })
+
+      it("leaves the zone out when the stored zone already matches", async () => {
+        mocks.zone = "Europe/Moscow"
+        mocks.user = {
+          id: "user-1",
+          preferences: {
+            dnd_enabled: false,
+            dnd_start: null,
+            dnd_end: null,
+            timezone: "Europe/Moscow",
+          },
+        }
+        mocks.put.mockResolvedValue({ data: quietHoursUser("Europe/Moscow") })
+
+        await toggleOn()
+
+        expect(mocks.put).toHaveBeenCalledExactlyOnceWith("/users/me", {
+          preferences: defaultRange,
+        })
+      })
+
+      it("repeats the save without a zone the server refuses and offers it no more", async () => {
+        mocks.zone = "Europe/Moscow"
+        const setSnackbar = vi.fn()
+        const stored = quietHoursUser(null)
+        mocks.put.mockRejectedValueOnce(zoneError(422)).mockResolvedValueOnce({ data: stored })
+
+        const { rerender } = await toggleOn(setSnackbar)
+
+        expect(mocks.put).toHaveBeenCalledTimes(2)
+        expect(mocks.put).toHaveBeenNthCalledWith(1, "/users/me", {
+          preferences: { ...defaultRange, timezone: "Europe/Moscow" },
+        })
+        expect(mocks.put).toHaveBeenNthCalledWith(2, "/users/me", { preferences: defaultRange })
+        expect(setSnackbar).toHaveBeenCalledWith({
+          text: "settings:dnd.snackbar.enabled",
+          severity: "success",
+        })
+        // The stored zone still differs, but the refused zone is not sent alone.
+        mocks.user = stored
+        rerender()
+        await act(async () => {
+          await Promise.resolve()
+        })
+        expect(mocks.put).toHaveBeenCalledTimes(2)
+      })
+
+      it.each([
+        ["a non-validation failure", zoneError(500)],
+        ["a failure that is not an HTTP error", new Error("offline")],
+      ])("does not repeat the save after %s", async (_label, error) => {
+        mocks.zone = "Europe/Moscow"
+        const setSnackbar = vi.fn()
+        mocks.put.mockRejectedValue(error)
+
+        await toggleOn(setSnackbar)
+
+        expect(mocks.put).toHaveBeenCalledOnce()
+        expect(setSnackbar).toHaveBeenCalledWith(expect.objectContaining({ severity: "error" }))
+      })
+
+      it("reports the failure of the repeated save", async () => {
+        mocks.zone = "Europe/Moscow"
+        const setSnackbar = vi.fn()
+        mocks.put.mockRejectedValueOnce(zoneError(422)).mockRejectedValueOnce(zoneError(500))
+
+        await toggleOn(setSnackbar)
+
+        expect(mocks.put).toHaveBeenCalledTimes(2)
+        expect(setSnackbar).toHaveBeenCalledWith({ text: "Unknown time zone", severity: "error" })
+      })
+    })
   })
 })
