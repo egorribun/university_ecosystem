@@ -139,12 +139,17 @@ class TestSoftDeleteMessage:
         deleted_at = datetime.now(UTC)
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.soft_delete_message = AsyncMock(return_value=(deleted_at, 1))
+        uow.chats.delete_message_notifications = AsyncMock(return_value=2)
 
         with patch(BROADCAST, new=AsyncMock()) as broadcast:
             await _svc(uow).soft_delete_message(chat.id, message_id, user, "en")
 
         uow.chats.soft_delete_message.assert_awaited_once_with(
             message_id, user.id, chat_id=chat.id
+        )
+        # The recipients' bell entries for the message go in the same transaction.
+        uow.chats.delete_message_notifications.assert_awaited_once_with(
+            chat.id, [message_id]
         )
         uow.commit.assert_awaited_once()
         broadcast.assert_not_awaited()

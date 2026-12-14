@@ -1067,6 +1067,7 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
         sender=None,
         content="re: hi",
         reply_to_message_id=reply_target_id,  # this message IS a reply
+        deleted_at=None,
     )
     fetched_sender = SimpleNamespace(id=sender_id, profile=None)
     replied_dto = SimpleNamespace(id=reply_target_id, sender_id=quoted_sender_id)
@@ -1250,6 +1251,7 @@ async def test_handle_message_sent_threads_group_identity() -> None:
         sender=None,
         content="hi",
         reply_to_message_id=None,
+        deleted_at=None,
     )
     fetched_sender = SimpleNamespace(id=sender_id, profile=None)
 

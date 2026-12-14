@@ -38,6 +38,10 @@ const translations: Record<string, string> = {
   "system:notificationsBell.newCount": "{{count}} New",
   "system:notificationsBell.markAll": "Mark all as read",
   "system:notificationsBell.clear": "Clear",
+  "system:notificationsBell.clearConfirmTitle": "Delete all notifications?",
+  "system:notificationsBell.clearConfirm": "They can't be restored.",
+  "common:buttons.delete": "Delete",
+  "common:buttons.cancel": "Cancel",
   "system:notificationsBell.loading": "Loading…",
   "system:notificationsBell.empty": "Nothing yet",
   "system:notificationsBell.error": "Error loading notifications",
@@ -1597,10 +1601,109 @@ describe("NotificationsBell", () => {
       expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument()
 
       await user.click(screen.getByTitle("Clear"))
+      // One click only asks: nothing is deleted before the confirmation.
+      expect(clearAll).not.toHaveBeenCalled()
+      await user.click(screen.getByRole("button", { name: "Delete" }))
 
       expect(clearAll).toHaveBeenCalledTimes(1)
       // onSuccess callback flips isOpen → false, unmounting the dropdown
       expect(screen.queryByRole("heading", { name: "Notifications" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      // The panel that held focus is gone, so focus goes back to the bell.
+      expect(screen.getByRole("button", { name: "Open notifications" })).toHaveFocus()
+    })
+
+    describe("clear confirmation", () => {
+      const openConfirmation = async () => {
+        const state = baseState()
+        state.data = [
+          {
+            id: "uuid-1",
+            title: "Welcome",
+            body: "",
+            created_at: "2024-01-01T00:00:00Z",
+            read: true,
+          },
+        ]
+        const clearAll = vi.fn().mockResolvedValue(undefined)
+        state.clearAll = clearAll
+        useNotificationsMock.mockReturnValue(state)
+
+        const user = userEvent.setup()
+        render(<NotificationsBell />)
+        await user.click(screen.getByRole("button", { name: "Open notifications" }))
+        await user.click(screen.getByTitle("Clear"))
+        return { user, clearAll }
+      }
+
+      it("names what will be deleted and moves focus into the dialog", async () => {
+        await openConfirmation()
+
+        const dialog = screen.getByRole("alertdialog", { name: "Delete all notifications?" })
+        expect(dialog).toHaveAccessibleDescription("They can't be restored.")
+        expect(dialog.contains(document.activeElement)).toBe(true)
+      })
+
+      it("keeps every notification when cancelled and returns focus to Clear", async () => {
+        const { user, clearAll } = await openConfirmation()
+
+        await user.click(screen.getByRole("button", { name: "Cancel" }))
+
+        expect(clearAll).not.toHaveBeenCalled()
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument()
+        expect(screen.getByText("Welcome")).toBeInTheDocument()
+        expect(screen.getByTitle("Clear")).toHaveFocus()
+      })
+
+      it("keeps every notification when dismissed with Escape, and leaves the panel open", async () => {
+        const { user, clearAll } = await openConfirmation()
+
+        await user.keyboard("{Escape}")
+
+        expect(clearAll).not.toHaveBeenCalled()
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument()
+        expect(screen.getByTitle("Clear")).toHaveFocus()
+      })
+
+      it("does not treat clicks or focus inside the dialog as leaving the panel", async () => {
+        const { user, clearAll } = await openConfirmation()
+
+        // The dialog sits outside the panel, so a click on it and the focus that
+        // moved into it must not close the panel they belong to.
+        fireEvent.mouseDown(screen.getByRole("alertdialog"))
+        await user.tab()
+
+        expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument()
+        expect(clearAll).not.toHaveBeenCalled()
+      })
+
+      it("keeps the panel open when a confirmed clear fails", async () => {
+        const state = baseState()
+        state.data = [
+          {
+            id: "uuid-1",
+            title: "Welcome",
+            body: "",
+            created_at: "2024-01-01T00:00:00Z",
+            read: true,
+          },
+        ]
+        const clearAll = vi.fn().mockRejectedValue(new Error("offline"))
+        state.clearAll = clearAll
+        useNotificationsMock.mockReturnValue(state)
+        const user = userEvent.setup()
+        render(<NotificationsBell />)
+        await user.click(screen.getByRole("button", { name: "Open notifications" }))
+        await user.click(screen.getByTitle("Clear"))
+
+        await user.click(screen.getByRole("button", { name: "Delete" }))
+
+        expect(clearAll).toHaveBeenCalledTimes(1)
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument()
+      })
     })
   })
 

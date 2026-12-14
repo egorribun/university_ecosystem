@@ -1303,6 +1303,10 @@ class ChatMaintenanceService:
         if affected == 0:
             raise_not_found("message", locale)
 
+        # The recipients' bell entries quote the message's first characters, so
+        # they go with it, in the same transaction.
+        await self.repository.delete_message_notifications(chat_id, [message_id])
+
         async with self.uow:
             await self.uow.commit()
 
@@ -1723,11 +1727,13 @@ class ChatMaintenanceService:
             async for messages in self._message_pages(chat_id, rls_user_id):
                 attachment_urls = self._page_attachment_urls(messages)
                 attachment_count += len(attachment_urls)
+                message_ids = [message.id for message in messages]
                 message_count += await self.repository.delete_messages(
-                    [message.id for message in messages],
+                    message_ids,
                     chat_id=chat_id,
                     user_id=rls_user_id,
                 )
+                await self.repository.delete_message_notifications(chat_id, message_ids)
                 self._stage_attachment_cleanup_events(chat_id, attachment_urls)
                 # Flush each bounded page to keep pending ORM state bounded while
                 # retaining one transaction for deletes and durable cleanup events.
@@ -1809,6 +1815,9 @@ class ChatMaintenanceService:
                 attachment_urls = self._page_attachment_urls(messages)
                 message_count += len(messages)
                 attachment_count += len(attachment_urls)
+                await self.repository.delete_message_notifications(
+                    chat_id, [message.id for message in messages]
+                )
                 self._stage_attachment_cleanup_events(chat_id, attachment_urls)
                 await self.uow.flush()
 

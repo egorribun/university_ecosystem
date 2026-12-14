@@ -342,6 +342,7 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         sender_id=sender_id,
         sender=None,
         reply_to_message_id=reply_id,
+        deleted_at=None,
     )
     sender = SimpleNamespace(id=sender_id)
     reply = SimpleNamespace(id=reply_id)
@@ -1058,6 +1059,7 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
         sender=None,
         content="hello",
         reply_to_message_id=None,
+        deleted_at=None,
     )
     chat = SimpleNamespace(participants=[sender, recipient], chat_type="dm", name=None)
     handler_db = AsyncMock()

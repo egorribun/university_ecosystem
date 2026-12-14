@@ -390,6 +390,11 @@ async def handle_message_sent(event: MessageSent) -> None:
             )
             return
 
+        if message.deleted_at is not None:
+            # Deleted before its notifications were written (or on a replay after
+            # they were removed with it): a late entry would outlive its message.
+            return
+
         # 1b. Fetch the sender and profile EXPLICITLY. Message.sender is lazy="noload",
         # so db.get(Message) leaves message.sender == None. The existing User may
         # also already be in this session with its noload profile unset; force the

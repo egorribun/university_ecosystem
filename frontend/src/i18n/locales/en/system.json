@@ -34,7 +34,9 @@
     "justNow": "just now",
     "loadMore": "Load more",
     "loadingMore": "Loading more…",
-    "loadMoreError": "We couldn't load additional notifications. Try again."
+    "loadMoreError": "We couldn't load additional notifications. Try again.",
+    "clearConfirm": "They will be removed from every device and can't be restored.",
+    "clearConfirmTitle": "Delete all notifications?"
   },
   "map": {
     "title": "Campus map",

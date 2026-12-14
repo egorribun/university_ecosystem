@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Calendar,
 } from "lucide-react"
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { useNotifications, type NotificationMutationFailure } from "@/hooks/useNotifications"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -109,6 +110,9 @@ export default function NotificationsBell() {
   } = useNotifications()
 
   const [isOpen, setIsOpen] = useState(false)
+  // Deleting every notification asks first. While the question is open the panel
+  // stays where it is, even though focus and clicks are in the dialog.
+  const [confirmingClear, setConfirmingClear] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   // Coordinates are populated only while the panel is open. Keeping the
@@ -151,13 +155,13 @@ export default function NotificationsBell() {
   useEffect(() => {
     if (!isOpen) return
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      if (event.key !== "Escape" || confirmingClear) return
       setIsOpen(false)
       focusNotificationTrigger(buttonRef.current)
     }
     document.addEventListener("keydown", handleEscape)
     return () => document.removeEventListener("keydown", handleEscape)
-  }, [isOpen])
+  }, [isOpen, confirmingClear])
 
   // Close when clicking outside
   useEffect(() => {
@@ -165,11 +169,12 @@ export default function NotificationsBell() {
       const button = buttonRef.current
       const dropdown = dropdownRef.current
       const target = event.target as Node
-      if (shouldCloseNotificationDropdown(isOpen, button, dropdown, target)) setIsOpen(false)
+      if (shouldCloseNotificationDropdown(isOpen && !confirmingClear, button, dropdown, target))
+        setIsOpen(false)
     }
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [isOpen])
+  }, [isOpen, confirmingClear])
 
   const hasNotifications = data.length > 0
   const actionsDisabled = Boolean(
@@ -278,6 +283,7 @@ export default function NotificationsBell() {
                   onBlur={(event) => {
                     const next = event.relatedTarget
                     if (
+                      !confirmingClear &&
                       next instanceof Node &&
                       !event.currentTarget.contains(next) &&
                       !buttonRef.current?.contains(next)
@@ -346,11 +352,7 @@ export default function NotificationsBell() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          void Promise.resolve(clearAll())
-                            .then(() => setIsOpen(false))
-                            .catch(() => undefined)
-                        }}
+                        onClick={() => setConfirmingClear(true)}
                         disabled={actionsDisabled}
                         className="min-h-11 min-w-11 p-2 text-(--text-secondary) hover:text-error-text hover:bg-error-bg rounded-lg transition-colors focus-ring-premium disabled:opacity-soft disabled:hover:bg-transparent"
                         aria-label={t("system:notificationsBell.clear")}
@@ -584,6 +586,26 @@ export default function NotificationsBell() {
             document.body
           )
         : null}
+
+      {/* Cancelling returns focus to the Clear button that opened the question. */}
+      <ConfirmDialog
+        open={confirmingClear}
+        title={t("system:notificationsBell.clearConfirmTitle")}
+        message={t("system:notificationsBell.clearConfirm")}
+        confirmText={t("common:buttons.delete")}
+        cancelText={t("common:buttons.cancel")}
+        variant="danger"
+        onCancel={() => setConfirmingClear(false)}
+        onConfirm={() => {
+          setConfirmingClear(false)
+          void Promise.resolve(clearAll())
+            .then(() => {
+              setIsOpen(false)
+              focusNotificationTrigger(buttonRef.current)
+            })
+            .catch(() => undefined)
+        }}
+      />
     </>
   )
 }
