@@ -38,21 +38,34 @@ def _fixture(
             "message_id": MESSAGE,
             "chat_id": CHAT,
             "sender_id": SENDER,
-            "content_preview": content[:50],
+            "content_preview": "",
         },
     )
     return intent, message, event
 
 
 @pytest.mark.parametrize("content", ["owned NATS acceptance probe", "Я" * 55])
-def test_exact_committed_message_event_matches_request_and_unicode_preview(
+def test_exact_committed_message_event_matches_request_and_carries_no_text(
     content: str,
 ) -> None:
     intent, message, event = _fixture(content)
 
+    assert event.payload["content_preview"] == ""
     assert (
         validate_message_correlation(intent, message, message, (event,))
         is CorrelationVerdict.VALID
+    )
+
+
+@pytest.mark.parametrize("content", ["owned NATS acceptance probe", "Я" * 55])
+def test_an_event_that_copies_the_message_text_is_rejected(content: str) -> None:
+    """The permanent outbox row must never hold message text, even truncated."""
+    intent, message, event = _fixture(content)
+    leaked = replace(event, payload={**event.payload, "content_preview": content[:50]})
+
+    assert (
+        validate_message_correlation(intent, message, message, (leaked,))
+        is CorrelationVerdict.INVALID_EVENT
     )
 
 

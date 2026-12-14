@@ -714,8 +714,7 @@ func (m *mockFileProcessingClientWithCtx) ProcessFile(ctx context.Context, in *p
 	return m.mockClient.ProcessFile(ctx, in, opts...)
 }
 
-func TestReadinessHandlerReportsDegradedDependencies(t *testing.T) {
-	serving := &fakeReadinessClient{response: &grpc_health_v1.HealthCheckResponse{Status: grpc_health_v1.HealthCheckResponse_SERVING}}
+func TestReadinessGateReportsDegradedDependenciesBeforeTheHealthRPC(t *testing.T) {
 	ready := func() bool { return true }
 	notReady := func() bool { return false }
 
@@ -740,9 +739,11 @@ func TestReadinessHandlerReportsDegradedDependencies(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			client := &fakeReadinessClient{response: serving.response}
+			client := &fakeReadinessClient{response: &grpc_health_v1.HealthCheckResponse{Status: grpc_health_v1.HealthCheckResponse_SERVING}}
 			router := gin.New()
-			router.GET("/health/ready", ReadinessHandler(client, 50*time.Millisecond, testCase.checks...))
+			group := router.Group("/")
+			group.Use(ReadinessGate("/health/ready", testCase.checks...))
+			group.GET("/health/ready", ReadinessHandler(client, 50*time.Millisecond))
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health/ready", nil))
 
@@ -755,8 +756,22 @@ func TestReadinessHandlerReportsDegradedDependencies(t *testing.T) {
 			assert.Equal(t, testCase.wantDegraded, body.Degraded)
 			if len(testCase.wantDegraded) > 0 {
 				assert.Equal(t, "not_ready", body.Status)
-				assert.Empty(t, client.service, "a degraded gateway must not need the file-processor probe to report not ready")
+				assert.Empty(t, client.service, "a degraded gateway reports not ready without issuing the file-processor RPC")
+				return
 			}
+			assert.Equal(t, "file_processor.v1.FileProcessingService", client.service, "a ready gateway still proves the real health RPC")
 		})
 	}
+}
+
+func TestReadinessGateLeavesEveryOtherRouteAlone(t *testing.T) {
+	router := gin.New()
+	group := router.Group("/")
+	group.Use(ReadinessGate("/health/ready", ReadinessCheck{Name: "revocation_redis", Ready: func() bool { return false }}))
+	group.GET("/health/live", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	recorder := httptest.NewRecorder()
+
+	router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health/live", nil))
+
+	assert.Equal(t, http.StatusNoContent, recorder.Code)
 }
