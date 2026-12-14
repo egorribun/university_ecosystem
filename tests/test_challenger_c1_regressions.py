@@ -23,7 +23,10 @@ from app.api import dlq as dlq_api
 from app.api import sessions as sessions_api
 from app.api import spotify as spotify_api
 from app.api.deps import auth as deps_auth
-from app.api.deps import get_current_admin_user_from_dishka
+from app.api.deps import (
+    get_current_admin_user_from_dishka,
+    get_current_user_from_dishka,
+)
 from app.auth.security import _mint_pure_jwt
 from app.core.database import get_db
 from app.core.middleware.content_size import ContentSizeLimitMiddleware
@@ -1187,9 +1190,11 @@ async def test_c1_08_api_bounds_older_than_days_and_batch_size() -> None:
     db = AsyncMock()
     test_app = build_dishka_app(dlq_api.router)
     test_app.dependency_overrides[get_db] = lambda: db
-    test_app.dependency_overrides[get_current_admin_user_from_dishka] = (
-        lambda: SimpleNamespace(id="admin")
-    )
+    admin = SimpleNamespace(id="admin")
+    # The locale dependency authenticates through the user dependency the admin
+    # gate builds on, so both resolve to the one test administrator.
+    test_app.dependency_overrides[get_current_user_from_dishka] = lambda: admin
+    test_app.dependency_overrides[get_current_admin_user_from_dishka] = lambda: admin
     with dishka_overrides(test_app):
         async with AsyncClient(
             transport=ASGITransport(app=test_app), base_url="http://testserver"
