@@ -66,6 +66,7 @@ def _message(sender_id: UUID, chat_id: UUID) -> SimpleNamespace:
         sender_id=sender_id,
         sender=None,
         reply_to_message_id=None,
+        deleted_at=None,
     )
 
 
@@ -203,3 +204,34 @@ async def test_message_notification_failure_logs_only_its_reason(
     assert "chat_message_notify_failed" in caplog.text
     assert reason in caplog.text
     assert log_reference("chat-message", message_id) in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_handle_message_sent_does_not_announce_a_deleted_message(monkeypatch):
+    """A message deleted before its entries were written gets none afterwards."""
+    sender_id, chat_id = uuid4(), uuid4()
+    db = AsyncMock()
+    deleted = _message(sender_id, chat_id)
+    deleted.deleted_at = "2026-12-14T10:00:00+00:00"
+    db.get.side_effect = [deleted]
+    _configure_message_rls_mock(db, sender_id)
+    monkeypatch.setattr(
+        "app.services.event_handlers.async_session", lambda: _session(db)
+    )
+    service = MagicMock()
+
+    with (
+        patch("app.repositories.chat_repository.ChatRepository"),
+        patch(
+            "app.services.chat.notification_service.ChatNotificationService",
+            service,
+        ),
+    ):
+        await handle_message_sent(
+            MessageSent(message_id=uuid4(), chat_id=chat_id, sender_id=sender_id)
+        )
+
+    # Only the message was read: no sender lookup, no recipients, no commit.
+    assert db.get.await_count == 1
+    service.assert_not_called()
+    db.commit.assert_not_awaited()

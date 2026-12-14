@@ -38,6 +38,7 @@ def _mock_uow():
     uow.chats.mark_chat_notifications_read = AsyncMock(return_value=0)
     uow.chats.seed_read_receipt = AsyncMock()
     uow.chats.set_group_owner = AsyncMock(return_value=1)
+    uow.chats.delete_message_notifications = AsyncMock(return_value=0)
 
     async def lock_snapshot(chat_id):
         chat = await uow.chats.get_by_id(chat_id)
@@ -691,6 +692,11 @@ class TestClearHistory:
             call([chat.messages[0].id], chat_id=chat.id, user_id=admin.id),
             call([chat.messages[1].id], chat_id=chat.id, user_id=admin.id),
         ]
+        # Each page's bell entries go with its messages, before the one commit.
+        assert uow.chats.delete_message_notifications.await_args_list == [
+            call(chat.id, [chat.messages[0].id]),
+            call(chat.id, [chat.messages[1].id]),
+        ]
         assert uow.flush.await_count == 2
         uow.chats.add.assert_not_called()
         uow.commit.assert_awaited_once()
@@ -969,6 +975,11 @@ class TestDeleteChat:
             chat.id, None, 512, user_id=admin.id, for_update=True
         )
         assert result.deleted_messages == 1
+        # The chat has no foreign key to its bell entries, so they are removed
+        # with the messages they quote, ahead of the chat row.
+        uow.chats.delete_message_notifications.assert_awaited_once_with(
+            chat.id, [chat.messages[0].id]
+        )
         uow.chats.delete_chat.assert_awaited_once_with(chat.id)
         uow.flush.assert_awaited_once()
         events = [item.args[0] for item in uow.chats.add.call_args_list]

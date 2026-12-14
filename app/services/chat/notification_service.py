@@ -36,6 +36,13 @@ if TYPE_CHECKING:
 from app.api.ws.connection_manager import manager as ws_manager
 from app.api.ws.presence import build_presence_map
 from app.api.ws.serializers import serialize_message
+from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    CHAT_REPLY_NOTIFICATION_TYPE,
+    chat_message_dedupe_key,
+    chat_notification_url,
+    chat_reply_dedupe_key,
+)
 from app.models import Notification
 from app.services.notifications import create_notifications_for_users
 from app.services.notifications.dedupe import lock_notification_dedupe
@@ -135,8 +142,8 @@ class ChatNotificationService:
             # The outbox is at-least-once. Serialize all notification variants
             # for this message under one transaction lock, then only insert
             # rows that a previous committed attempt has not already written.
-            generic_key = f"chat-message:{message.id}"
-            reply_key = f"chat-reply:{message.id}"
+            generic_key = chat_message_dedupe_key(message.id)
+            reply_key = chat_reply_dedupe_key(message.id)
             await lock_notification_dedupe(self.session, generic_key)
             already_notified = await _already_notified(
                 self.session, (generic_key, reply_key)
@@ -181,8 +188,8 @@ class ChatNotificationService:
                     self.session,
                     title=notif_title,
                     body=notif_body,
-                    type="chat.message",
-                    url=f"/messenger/{message.chat_id}",
+                    type=CHAT_MESSAGE_NOTIFICATION_TYPE,
+                    url=chat_notification_url(message.chat_id),
                     tag=f"chat:{message.chat_id}",
                     dedupe_key=generic_key,
                     user_ids=other_participants,
@@ -207,8 +214,8 @@ class ChatNotificationService:
                     self.session,
                     title=notif_title,
                     body=notif_body,
-                    type="chat.reply",
-                    url=f"/messenger/{message.chat_id}",
+                    type=CHAT_REPLY_NOTIFICATION_TYPE,
+                    url=chat_notification_url(message.chat_id),
                     tag=f"chat-reply:{replied.id}",
                     dedupe_key=reply_key,
                     user_ids=[replied.sender_id],

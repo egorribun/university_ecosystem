@@ -538,6 +538,24 @@ describe("useChatWebSocket", () => {
     unmount()
   })
 
+  it("refreshes the bell when a message is deleted, because its notifications went with it", async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(["messages", CHAT_ID], makeList([makeMessage()]))
+    queryClient.setQueryData(["notifications", "list"], { pages: [], pageParams: [] })
+    const { socket, unmount } = await mountAndOpen({ enabled: true }, queryClient)
+    expect(queryClient.getQueryState(["notifications", "list"])?.isInvalidated).toBe(false)
+    act(() => {
+      socket.receive({
+        type: "message_deleted",
+        chat_id: CHAT_ID,
+        message_id: MSG_ID,
+        deleted_at: "2026-01-15T12:30:00Z",
+      })
+    })
+    expect(queryClient.getQueryState(["notifications", "list"])?.isInvalidated).toBe(true)
+    unmount()
+  })
+
   it("keeps a newer sidebar preview when an older message is deleted", async () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(["messages", CHAT_ID], makeList([makeMessage()]))

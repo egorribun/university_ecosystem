@@ -17,6 +17,7 @@ import {
 } from "@/api/chat"
 // Auth token storage handled natively via cookies
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
+import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { logError } from "@/app/logger"
 import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOrder"
 import { parseWsMessage, type WsClientHeartbeatPing } from "@/api/schemas/wsMessage"
@@ -1382,6 +1383,9 @@ export function useChatWebSocket({
                 // Refetching an active sidebar restores the previous latest
                 // message if the deleted row was only its current preview.
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
+                // The server removed the message's bell entries with it, so an
+                // open bell must not keep showing the deleted text.
+                queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
                 break
               }
 
