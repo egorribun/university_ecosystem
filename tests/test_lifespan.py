@@ -1672,11 +1672,14 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
     tmp_path,
 ) -> None:
     config = _jwt_lifespan_settings("development", str(tmp_path / "missing.pem"))
+    app = FastAPI()
+    startup = AsyncMock()
+    shutdown = AsyncMock()
     with (
         patch("app.core.lifespan.settings", config),
         patch("app.core.lifespan.validate_api_smtp_configuration"),
         patch("app.core.lifespan._reset_closed_dishka_container"),
-        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()),
+        patch("app.core.lifespan._startup_database_and_di", new=startup),
         patch("app.core.lifespan._startup_websocket_and_flags", new=AsyncMock()),
         patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
         patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
@@ -1685,10 +1688,20 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
         patch("app.core.lifespan.register_event_listeners", new=AsyncMock()),
         patch("app.core.ratelimit.start_memory_cleanup_task"),
         patch("app.core.lifespan.warm_cache", new=AsyncMock()),
-        patch("app.core.lifespan._shutdown_subsystems", new=AsyncMock()),
+        patch("app.core.lifespan._shutdown_subsystems", new=shutdown),
+        patch("app.core.lifespan._logger") as logger,
     ):
-        async with lifespan(FastAPI()):
-            pass
+        async with lifespan(app):
+            # Startup ran to completion: the missing key did not stop it.
+            startup.assert_awaited_once_with(app)
+            shutdown.assert_not_awaited()
+
+        shutdown.assert_awaited_once_with(app)
+
+    # Development falls back to the local secret instead of a key file, and the
+    # pre-warm has no private key to derive, so lifespan itself stays silent.
+    assert config.jwt_signing_key_registry == {"primary": config.secret_key}
+    logger.warning.assert_not_called()
 
 
 @pytest.mark.asyncio

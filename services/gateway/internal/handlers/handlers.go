@@ -110,14 +110,14 @@ type ReadinessCheck struct {
 	Ready func() bool
 }
 
-// ReadinessHandler proves that the gateway's real gRPC transport can complete
-// an authenticated file-processor health RPC and that every extra check passes.
-// The request context owns the bounded child context, so cancellation never
-// leaves a probe goroutine behind.
-func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration, checks ...ReadinessCheck) gin.HandlerFunc {
+// ReadinessGate answers 503 with the degraded dependencies for the route at
+// path before its handler runs, and lets every other request through. Keeping
+// the gate apart from ReadinessHandler leaves that handler as exactly the real
+// file-processor health RPC the kind mTLS proof depends on.
+func ReadinessGate(path string, checks ...ReadinessCheck) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if client == nil || timeout <= 0 {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway"})
+		if c.FullPath() != path {
+			c.Next()
 			return
 		}
 		var degraded []string
@@ -127,7 +127,20 @@ func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration, 
 			}
 		}
 		if len(degraded) > 0 {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway", "degraded": degraded})
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway", "degraded": degraded})
+			return
+		}
+		c.Next()
+	}
+}
+
+// ReadinessHandler proves that the gateway's real gRPC transport can complete
+// an authenticated file-processor health RPC. The request context owns the
+// bounded child context, so cancellation never leaves a probe goroutine behind.
+func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if client == nil || timeout <= 0 {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready", "service": "gateway"})
 			return
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)

@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,34 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// infoReport is what the server reports for one consumer; a nil err means present.
+type infoReport struct{ err error }
+
+// consumerInfoReports drives the package-level consumer-info seam. The seam is
+// wrapped once at package initialisation, before any hub goroutine exists, so a
+// test chooses what the server reports through this map and never writes the
+// seam while a hub's watcher goroutines are reading it.
+var consumerInfoReports sync.Map // *nats.Subscription -> infoReport
+
+func init() {
+	original := revocationConsumerInfoFunc
+	revocationConsumerInfoFunc = func(sub *nats.Subscription) (*nats.ConsumerInfo, error) {
+		if reported, ok := consumerInfoReports.Load(sub); ok {
+			if err := reported.(infoReport).err; err != nil {
+				return nil, err
+			}
+			return &nats.ConsumerInfo{}, nil
+		}
+		return original(sub)
+	}
+}
+
+func reportConsumerInfo(t *testing.T, sub *nats.Subscription, err error) {
+	t.Helper()
+	consumerInfoReports.Store(sub, infoReport{err: err})
+	t.Cleanup(func() { consumerInfoReports.Delete(sub) })
+}
 
 func TestConsumerKindNamesTheConsumersInLogs(t *testing.T) {
 	assert.Equal(t, "chat and notification", consumerChat.String())
@@ -45,7 +74,7 @@ func TestStaleConsumerMarksAccumulateAndClearIndividually(t *testing.T) {
 
 // consumerProbeHub returns a started hub plus real, valid subscriptions that
 // stand in for the four consumers, and a switchboard for what the server reports.
-func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nats.Subscription, *nats.Subscription, *sync.Map) {
+func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nats.Subscription, *nats.Subscription) {
 	t.Helper()
 	recorder := &consumerRecorder{events: &eventLog{}}
 	h, _, _ := admissionHub(t, recorder, nil)
@@ -67,23 +96,19 @@ func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nat
 	h.chatSub, h.notifSub = subs[consumerChat], notif
 	h.subsMu.Unlock()
 
-	reports := &sync.Map{} // *nats.Subscription -> error the server reports
-	original := revocationConsumerInfoFunc
-	t.Cleanup(func() { revocationConsumerInfoFunc = original })
-	revocationConsumerInfoFunc = func(sub *nats.Subscription) (*nats.ConsumerInfo, error) {
-		if reported, ok := reports.Load(sub); ok {
-			return nil, reported.(error)
-		}
-		return &nats.ConsumerInfo{}, nil
+	for _, sub := range []*nats.Subscription{
+		subs[consumerInvalidation], subs[consumerRevocation], subs[consumerChat], notif,
+	} {
+		reportConsumerInfo(t, sub, nil)
 	}
-	return h, subs, notif, reports
+	return h, subs, notif
 }
 
 func TestProbeConsumersReportsOnlyConsumersTheServerDropped(t *testing.T) {
 	notFound := nats.ErrConsumerNotFound
 
 	t.Run("all present", func(t *testing.T) {
-		h, _, _, _ := consumerProbeHub(t, true)
+		h, _, _ := consumerProbeHub(t, true)
 		assert.Zero(t, h.probeConsumers())
 	})
 
@@ -93,40 +118,40 @@ func TestProbeConsumersReportsOnlyConsumersTheServerDropped(t *testing.T) {
 			consumerRevocation:   uint32(consumerRevocation),
 			consumerChat:         uint32(consumerChat),
 		} {
-			h, subs, _, reports := consumerProbeHub(t, true)
-			reports.Store(subs[kind], notFound)
+			h, subs, _ := consumerProbeHub(t, true)
+			reportConsumerInfo(t, subs[kind], notFound)
 			assert.Equal(t, want, h.probeConsumers(), kind.String())
 		}
 	})
 
 	t.Run("a lost notification consumer recreates the chat pair", func(t *testing.T) {
-		h, _, notif, reports := consumerProbeHub(t, true)
-		reports.Store(notif, notFound)
+		h, _, notif := consumerProbeHub(t, true)
+		reportConsumerInfo(t, notif, notFound)
 		assert.Equal(t, uint32(consumerChat), h.probeConsumers())
 	})
 
 	t.Run("an invalid subscription is a lost consumer", func(t *testing.T) {
-		h, subs, _, _ := consumerProbeHub(t, true)
+		h, subs, _ := consumerProbeHub(t, true)
 		require.NoError(t, subs[consumerRevocation].Unsubscribe())
 		assert.Equal(t, uint32(consumerRevocation), h.probeConsumers())
 	})
 
 	t.Run("a transient API error does not mark a consumer lost", func(t *testing.T) {
-		h, subs, notif, reports := consumerProbeHub(t, true)
-		reports.Store(subs[consumerInvalidation], errors.New("request timeout"))
-		reports.Store(notif, nats.ErrTimeout)
+		h, subs, notif := consumerProbeHub(t, true)
+		reportConsumerInfo(t, subs[consumerInvalidation], errors.New("request timeout"))
+		reportConsumerInfo(t, notif, nats.ErrTimeout)
 		assert.Zero(t, h.probeConsumers())
 	})
 
 	t.Run("core delivery has no chat consumer to probe", func(t *testing.T) {
-		h, subs, notif, reports := consumerProbeHub(t, false)
-		reports.Store(subs[consumerChat], notFound)
-		reports.Store(notif, notFound)
+		h, subs, notif := consumerProbeHub(t, false)
+		reportConsumerInfo(t, subs[consumerChat], notFound)
+		reportConsumerInfo(t, notif, notFound)
 		assert.Zero(t, h.probeConsumers())
 	})
 
 	t.Run("consumers that were never created are skipped", func(t *testing.T) {
-		h, _, _, _ := consumerProbeHub(t, true)
+		h, _, _ := consumerProbeHub(t, true)
 		h.subsMu.Lock()
 		h.invalidationSub, h.revocationSub, h.chatSub, h.notifSub = nil, nil, nil, nil
 		h.subsMu.Unlock()
@@ -194,8 +219,8 @@ func TestResubscribeCacheRevocationReplacesTheConsumerAndClosesAdmissionUntilItD
 	subs := append([]*nats.Subscription(nil), h.subs...)
 	h.subsMu.Unlock()
 	assert.NotSame(t, previous, fresh)
-	assert.NotContains(t, subs, previous)
-	assert.Contains(t, subs, fresh)
+	assert.False(t, slices.Contains(subs, previous), "the replaced consumer leaves the drain list")
+	assert.True(t, slices.Contains(subs, fresh), "the new consumer joins the drain list")
 	assert.False(t, previous.IsValid(), "the replaced consumer is removed")
 	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond,
 		"admission reopens once the new consumer's replay has drained")
@@ -274,7 +299,9 @@ func TestResubscribeChatAndNotificationsSwapsBothConsumers(t *testing.T) {
 	defer h.subsMu.Unlock()
 	assert.NotSame(t, previousChat, h.chatSub)
 	assert.NotSame(t, previousNotif, h.notifSub)
-	assert.Equal(t, []*nats.Subscription{h.chatSub, h.notifSub}, h.subs)
+	require.Len(t, h.subs, 2)
+	assert.Same(t, h.chatSub, h.subs[0])
+	assert.Same(t, h.notifSub, h.subs[1])
 	assert.True(t, h.chatReplayAvailable.Load(), "the same stream keeps resume replay on")
 }
 
@@ -347,25 +374,23 @@ func TestDroppedConsumerClosesAdmissionUntilItIsRecreated(t *testing.T) {
 	js, err := h.Nats.JetStream()
 	require.NoError(t, err)
 	h.consumerProbeInterval = 20 * time.Millisecond
-	require.NoError(t, h.SubscribeToNATS(ctx))
-	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
 
-	h.subsMu.Lock()
-	dropped := h.invalidationSub
-	h.subsMu.Unlock()
-	original := revocationConsumerInfoFunc
-	t.Cleanup(func() { revocationConsumerInfoFunc = original })
-	revocationConsumerInfoFunc = func(sub *nats.Subscription) (*nats.ConsumerInfo, error) {
-		if sub == dropped {
-			return nil, nats.ErrConsumerNotFound
-		}
-		return original(sub)
-	}
+	// Every seam is set before SubscribeToNATS starts the hub's goroutines. The
+	// first two calls are the startup consumers (invalidation, then revocation);
+	// later calls are recoveries, which the test fails once and then holds.
 	release := make(chan struct{})
-	var recreations atomic.Int32
+	var calls, recreations atomic.Int32
 	failures := atomic.Int32{}
 	failures.Store(1)
 	h.subscribeCacheInvalidations = func(handler nats.MsgHandler, opts ...nats.SubOpt) (*nats.Subscription, error) {
+		call := calls.Add(1)
+		if call <= 2 {
+			subject := "cache.invalidate"
+			if call == 2 {
+				subject = "cache.revoke"
+			}
+			return js.Subscribe(subject, handler, opts...)
+		}
 		if failures.Add(-1) >= 0 {
 			return nil, errors.New("synthetic recreation failure")
 		}
@@ -373,6 +398,13 @@ func TestDroppedConsumerClosesAdmissionUntilItIsRecreated(t *testing.T) {
 		<-release
 		return js.Subscribe("cache.invalidate", handler, opts...)
 	}
+	require.NoError(t, h.SubscribeToNATS(ctx))
+	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 5*time.Second, 5*time.Millisecond)
+
+	h.subsMu.Lock()
+	dropped := h.invalidationSub
+	h.subsMu.Unlock()
+	reportConsumerInfo(t, dropped, nats.ErrConsumerNotFound)
 
 	require.Eventually(t, func() bool { return h.staleConsumers.Load() == uint32(consumerInvalidation) }, 5*time.Second, 5*time.Millisecond,
 		"the probe must notice the dropped consumer")

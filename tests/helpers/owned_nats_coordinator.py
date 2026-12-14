@@ -183,7 +183,7 @@ class FakePorts:
                 "message_id": MESSAGE,
                 "chat_id": CHAT,
                 "sender_id": ADMIN,
-                "content_preview": CONTENT[:50],
+                "content_preview": "",
             },
         )
         self.broker = BrokerMessageEvidence(
