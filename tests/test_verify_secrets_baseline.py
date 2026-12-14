@@ -55584,6 +55584,8 @@ def _baseline_ast_key(path: str) -> str:
 
 
 def _baseline_ast_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer contract-consumer layer restores its exact predecessor first.
+    actual = _contract_consumer_source_if_current(path, actual)
     key = _baseline_ast_key(path)
     pins = _BASELINE_AST_PINS.get(key)
     if isinstance(actual, _ProjectedDigest) or pins is None:
@@ -55615,6 +55617,8 @@ def _baseline_ast_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _baseline_ast_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer contract-consumer layer restores its exact predecessor first.
+    actual = _contract_consumer_source_if_current(path, actual)
     pins = _BASELINE_AST_PINS.get(_baseline_ast_key(path))
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -55792,3 +55796,156 @@ def test_baseline_ast_policy_layer_keeps_the_record_count() -> None:
     policy["records"].append(copy.deepcopy(policy["records"][0]))
     with pytest.raises(AssertionError, match="disposition count changed"):
         _baseline_ast_policy_predecessor(policy)
+
+
+# Contract-consumer list repoint (2026-12-14): two renamed news-comment tests in the
+# consumer node-ID list of ci.yml were repointed to their new names. ci.yml is a
+# conditional-disposition source pinned by the cleanup layer, so its digest moved.
+# Only these two lines changed: the line count, every disposition line reference
+# and every identity are unchanged, so this layer restores the exact predecessor
+# bytes and nothing else. It is newer than the baseline-extractor layer and runs
+# ahead of it. Inventory and approvals are unchanged.
+_CONTRACT_CONSUMER_SOURCE = ".github/workflows/ci.yml"
+# (exact predecessor digest, exact current digest)
+_CONTRACT_CONSUMER_PINS = (
+    bytes.fromhex(
+        "81 80 69 9c 1b 16 71 75 62 5b b1 4a fc 2b 9c 7b"
+        " ae 8c 00 09 96 1d ed b9 e1 62 3e 72 46 b3 d8 cb"
+    ),
+    bytes.fromhex(
+        "4b e0 5d 97 e0 bb b4 f7 8f de 27 52 78 56 34 d3"
+        " df 74 1d c8 b2 21 6c 82 40 44 51 53 71 8a 09 eb"
+    ),
+)
+_CONTRACT_CONSUMER_REVERSALS = (
+    (
+        b"tests/test_news_api_closure.py::"
+        b"test_comment_news_stores_plain_text_verbatim_like_patch_update \\\n",
+        b"tests/test_news_api_closure.py::"
+        b"test_comment_news_sanitizes_content_like_patch_update \\\n",
+    ),
+    (
+        b"tests/test_news_api_closure.py::"
+        b"test_comment_news_rejects_content_stripped_to_empty \\\n",
+        b"tests/test_news_api_closure.py::"
+        b"test_comment_news_rejects_content_sanitized_to_empty \\\n",
+    ),
+)
+
+
+def _contract_consumer_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path != _CONTRACT_CONSUMER_SOURCE:
+        return actual
+    previous, current = _CONTRACT_CONSUMER_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _CONTRACT_CONSUMER_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _contract_consumer_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _CONTRACT_CONSUMER_SOURCE
+        and hashlib.sha256(actual).digest() == _CONTRACT_CONSUMER_PINS[1]
+    ):
+        return _contract_consumer_source_predecessor(path, actual)
+    return actual
+
+
+def _contract_consumer_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _CONTRACT_CONSUMER_SOURCE).read_bytes()
+
+
+def test_contract_consumer_rebind_restores_the_exact_predecessor() -> None:
+    previous, current = _CONTRACT_CONSUMER_PINS
+    actual = _contract_consumer_live_bytes()
+    assert hashlib.sha256(actual).digest() == current
+    restored = _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, actual)
+    assert hashlib.sha256(restored).digest() == previous
+    assert (
+        _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, restored)
+        == restored
+    )
+    assert (
+        _contract_consumer_source_if_current(_CONTRACT_CONSUMER_SOURCE, actual)
+        == restored
+    )
+    assert (
+        _contract_consumer_source_if_current(_CONTRACT_CONSUMER_SOURCE, restored)
+        == restored
+    )
+    assert _contract_consumer_source_predecessor("unrelated", b"unchanged") == (
+        b"unchanged"
+    )
+    assert _contract_consumer_source_if_current("unrelated", b"unchanged") == (
+        b"unchanged"
+    )
+    # Every older layer sees the restored generation through the chain heads.
+    assert (
+        _baseline_ast_source_if_current(_CONTRACT_CONSUMER_SOURCE, actual) == restored
+    )
+    assert (
+        _email_change_mail_source_if_current(_CONTRACT_CONSUMER_SOURCE, actual)
+        == restored
+    )
+
+
+def test_contract_consumer_edit_changes_only_two_node_ids() -> None:
+    actual = _contract_consumer_live_bytes()
+    restored = _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, actual)
+    actual_lines = actual.split(b"\n")
+    restored_lines = restored.split(b"\n")
+    assert len(actual_lines) == len(restored_lines)
+    assert [
+        (left.strip(), right.strip())
+        for left, right in zip(actual_lines, restored_lines, strict=True)
+        if left != right
+    ] == [
+        (current.strip(), previous.strip())
+        for current, previous in _CONTRACT_CONSUMER_REVERSALS
+    ]
+    # The renamed tests exist, so the consumer list names tests that run.
+    news = (_CLEANUP1212_ROOT / "tests/test_news_api_closure.py").read_text(
+        encoding="utf-8"
+    )
+    for current_fragment, _previous in _CONTRACT_CONSUMER_REVERSALS:
+        name = current_fragment.split(b"::")[1].split(b" ")[0].decode("ascii")
+        assert f"def {name}(" in news
+
+
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_contract_consumer_projection_rejects_spoofed_source(mutation: str) -> None:
+    actual = _contract_consumer_live_bytes()
+    current_fragment = _CONTRACT_CONSUMER_REVERSALS[0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, changed)
+
+
+def test_contract_consumer_structural_checks_decide_for_a_pinned_edit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    actual = _contract_consumer_live_bytes()
+    current_fragment = _CONTRACT_CONSUMER_REVERSALS[0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_CONTRACT_CONSUMER_PINS",
+        (_CONTRACT_CONSUMER_PINS[0], hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, changed)
