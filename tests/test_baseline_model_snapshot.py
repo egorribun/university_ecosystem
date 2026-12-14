@@ -70,6 +70,66 @@ def test_baseline_snapshot_uses_one_historical_model_tree(
     ]
 
 
+def _edit_baseline(root: Path, text: str, message: str) -> None:
+    (root / "alembic/versions" / proof.BASELINE_FILE).write_text(
+        text, encoding="utf-8", newline="\n"
+    )
+    _git(root, "add", "alembic")
+    _git(root, "commit", "-qm", message)
+
+
+def _snapshot_models(root: Path, tmp_path: Path, patch: pytest.MonkeyPatch) -> str:
+    patch.setattr(proof, "PROJECT_ROOT", root)
+    target = tmp_path / "snapshot"
+    proof._extract_baseline_tree(target)
+    return (target / "app/models/first.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# reworded comment\nbaseline\n",
+        '"""A new docstring."""\nbaseline\n',
+        "baseline  # trailing note\n",
+    ],
+)
+def test_comment_and_docstring_edits_keep_the_reviewed_snapshot(
+    baseline_repository: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+) -> None:
+    """A cosmetic edit of the baseline must not move the models it is judged by."""
+    _edit_baseline(baseline_repository, text, "cosmetic baseline edit")
+
+    assert _snapshot_models(baseline_repository, tmp_path, monkeypatch) == (
+        "baseline first\n"
+    )
+
+
+def test_uncommitted_comment_edit_of_the_baseline_is_accepted(
+    baseline_repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (baseline_repository / "alembic/versions" / proof.BASELINE_FILE).write_text(
+        "# only a comment\nbaseline\n", encoding="utf-8"
+    )
+
+    assert _snapshot_models(baseline_repository, tmp_path, monkeypatch) == (
+        "baseline first\n"
+    )
+
+
+def test_code_change_of_the_baseline_moves_the_snapshot(
+    baseline_repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _edit_baseline(baseline_repository, "# note\nbaseline\n", "cosmetic")
+    _edit_baseline(baseline_repository, "revised\n", "code change")
+
+    assert _snapshot_models(baseline_repository, tmp_path, monkeypatch) == (
+        "current first\n"
+    )
+
+
 def test_baseline_snapshot_rejects_changed_baseline(
     baseline_repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

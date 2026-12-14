@@ -4021,3 +4021,37 @@ that the edit is exactly the one added argument. No identity is added and no exp
 extended: the inventory remains 524 dispositions, 242 baseline entries, 27
 Gitleaks fingerprints and 15 Semgrep rows. This record is not scanner,
 hosted-check or release evidence.
+
+### Baseline-proof model snapshot rebind (owner approved 2026-12-14)
+
+2026-12-14: owner-approved fix of `_extract_baseline_tree` in
+`tests/integration/test_mvp_baseline_schema_equivalence.py`. The proof judged the
+baseline against the models of the last first-parent commit that touched
+`alembic/versions/202611020000_mvp_baseline.py`. The cleanup merge `7aac3a02f`
+edited only comments and the docstring of that file (it removed the AUD-269 and
+AUD-272 identifiers), so the snapshot jumped from `248d4ec11` to a commit whose
+models already carry `push_subscriptions.binding_version`, a column that only
+revision `202611200001` adds. `test_baseline_database_matches_the_current_models`
+then failed, and any later comment edit of the baseline would have failed it again.
+
+The snapshot is now the newest first-parent commit whose baseline syntax tree,
+without its docstring, differs from its parent's, and the baseline is compared to
+the reviewed object by syntax tree instead of bytes. That resolves to `248d4ec11`
+again. A change of the baseline's code still moves the snapshot, and a baseline
+that differs in code from the reviewed object is still refused. Unit tests in
+`tests/test_baseline_model_snapshot.py` cover comment, docstring and code edits.
+
+The proof is bound by `SOURCE_SHA256` in
+`tests/integration/test_notifications_baseline_partition.py`, so the owner
+approved a one-to-one rebind: the proof digest moves from `4cb387e8…` to
+`84dfd487…`, and policy record `483` in
+`quality/security-false-positive-dispositions.json` rebinds only its
+`identity.hashed_secret_bytes` to the SHA-1 of the new digest hex. Path, detector
+type, category, owner, review date, evidence and expiry (`2027-01-10`) are
+unchanged. A newest `_baseline_ast` layer in
+`tests/test_verify_secrets_baseline.py` heads the chain above the email-change
+layer: it restores the exact predecessor of the proof, the audit, the policy bytes
+and record `483` before the older layers judge their own generations. No identity
+is added and no expiry is extended: the inventory remains 524 dispositions, 242
+baseline entries, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
+scanner, hosted-check or release evidence.

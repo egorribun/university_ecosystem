@@ -648,6 +648,19 @@ def _extract_pre_squash_tree(target: Path) -> None:
         tar.extractall(target, filter="data")
 
 
+def _baseline_code(source: bytes) -> str:
+    """Return the baseline's syntax tree without its docstring; comments never parse."""
+    module = ast.parse(source)
+    first = module.body[0] if module.body else None
+    if (
+        isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    ):
+        del module.body[0]
+    return ast.dump(module)
+
+
 def _extract_baseline_tree(target: Path) -> None:
     """Use the reviewed baseline's model tree and keep its revision isolated."""
     git = shutil.which("git")
@@ -663,21 +676,39 @@ def _extract_baseline_tree(target: Path) -> None:
     if git_output("rev-parse", "--is-shallow-repository").strip() != b"false":
         raise RuntimeError("baseline model snapshot requires complete Git history")
     baseline_path = f"alembic/versions/{BASELINE_FILE}"
-    revision = git_output(
-        "log", "--first-parent", "-1", "--format=%H", "--", baseline_path
-    )
-    revision_text = revision.decode("ascii").strip()
-    if re.fullmatch(r"[0-9a-f]{40}", revision_text) is None:
+    # A comment or docstring edit of the baseline does not change what was reviewed,
+    # so the snapshot is the newest first-parent commit that changed its code.
+    revision_text = ""
+    for candidate in (
+        git_output("log", "--first-parent", "--format=%H", "--", baseline_path)
+        .decode("ascii")
+        .split()
+    ):
+        if re.fullmatch(r"[0-9a-f]{40}", candidate) is None:
+            raise RuntimeError("baseline model snapshot has ambiguous Git history")
+        parent = f"{candidate}^"
+        git_output("rev-parse", "--verify", parent)
+        changed = git_output(
+            "diff", "--name-only", parent, candidate, "--", baseline_path
+        )
+        if changed.decode("utf-8").strip() != baseline_path:
+            raise RuntimeError("baseline model snapshot has ambiguous Git history")
+        after = _baseline_code(git_output("show", f"{candidate}:{baseline_path}"))
+        try:
+            before = _baseline_code(git_output("show", f"{parent}:{baseline_path}"))
+        except RuntimeError:
+            before = None  # the commit created the file
+        if after != before:
+            revision_text = candidate
+            break
+    if not revision_text:
         raise RuntimeError("baseline model snapshot has ambiguous Git history")
-    parent = f"{revision_text}^"
-    git_output("rev-parse", "--verify", parent)
-    changed = git_output(
-        "diff", "--name-only", parent, revision_text, "--", baseline_path
+    historical_baseline = _baseline_code(
+        git_output("show", f"{revision_text}:{baseline_path}")
     )
-    if changed.decode("utf-8").strip() != baseline_path:
-        raise RuntimeError("baseline model snapshot has ambiguous Git history")
-    historical_baseline = git_output("show", f"{revision_text}:{baseline_path}")
-    if historical_baseline != (PROJECT_ROOT / baseline_path).read_bytes():
+    if historical_baseline != _baseline_code(
+        (PROJECT_ROOT / baseline_path).read_bytes()
+    ):
         raise RuntimeError("baseline source does not match the reviewed Git object")
     models = git_output("archive", "--format=tar", revision_text, "app/models")
 

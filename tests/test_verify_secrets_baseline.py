@@ -54580,6 +54580,8 @@ def test_cleanup1212_sources_bind_the_rebound_identities() -> None:
             )
         else:
             live = (root / _cleanup1212_live_path(path)).read_bytes()
+            # The newer baseline-extractor layer restores its predecessor first.
+            live = _baseline_ast_source_if_current(path, live)
             assert hashlib.sha256(live).digest() == current
     for record in _CLEANUP1212_PATH_RECORDS:
         row = policy["records"][record]
@@ -55265,6 +55267,8 @@ def _email_change_mail_policy_text(policy: dict[str, Any]) -> bytes:
 
 
 def _email_change_mail_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer baseline-extractor layer restores its exact predecessor first.
+    actual = _baseline_ast_source_if_current(path, actual)
     pins = _EMAIL_CHANGE_MAIL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -55295,6 +55299,8 @@ def _email_change_mail_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _email_change_mail_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer baseline-extractor layer restores its exact predecessor first.
+    actual = _baseline_ast_source_if_current(path, actual)
     pins = _EMAIL_CHANGE_MAIL_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -55306,7 +55312,9 @@ def _email_change_mail_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _email_change_mail_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
-    # In place, like the cleanup layer it runs ahead of.
+    # In place, like the cleanup layer it runs ahead of. The newer baseline-extractor
+    # layer restores its record first.
+    _baseline_ast_restore_rows(restored)
     records = restored["records"]
     if len(records) <= _EMAIL_CHANGE_MAIL_ROW:
         return restored
@@ -55336,18 +55344,15 @@ def _email_change_mail_policy_predecessor(policy: dict[str, Any]) -> dict[str, A
 
 def _email_change_mail_live_policy() -> dict[str, Any]:
     # The newer frozen-RC layer strips its one appended record first.
-    return json.loads(
-        _frozen_rc_strip_policy_bytes(
-            (_CLEANUP1212_ROOT / _EMAIL_CHANGE_MAIL_POLICY).read_bytes()
-        )
-    )
+    return json.loads(_email_change_mail_live_bytes(_EMAIL_CHANGE_MAIL_POLICY))
 
 
 def _email_change_mail_live_bytes(path: str) -> bytes:
     live = (_CLEANUP1212_ROOT / path).read_bytes()
     if path == _EMAIL_CHANGE_MAIL_POLICY:
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer baseline-extractor layer restores its predecessor first.
+    return _baseline_ast_source_if_current(path, live)
 
 
 def test_email_change_mail_rebind_restores_exact_predecessors() -> None:
@@ -55441,3 +55446,349 @@ def test_email_change_mail_policy_layer_keeps_the_record_count() -> None:
     policy["records"].append(copy.deepcopy(policy["records"][0]))
     with pytest.raises(AssertionError, match="disposition count changed"):
         _email_change_mail_policy_predecessor(policy)
+
+
+# Owner-approved fix of the baseline-proof extractor (2026-12-14). The proof chose
+# its model snapshot as the last first-parent commit that touched the baseline
+# migration, so the cleanup merge, which edited only comments of the baseline,
+# moved it to models that already carry push_subscriptions.binding_version. The
+# snapshot is now the newest first-parent commit whose baseline syntax tree
+# (docstring excluded) differs from its parent, and the baseline is compared by
+# syntax tree, not bytes. test_mvp_baseline_schema_equivalence.py is the bound
+# proof, so this is a one-to-one rebind of its digest in the notifications audit
+# (SOURCE_SHA256) and of that literal's public-integrity identity (record 483).
+# This layer is newer than the email-change layer: it restores the exact
+# predecessor of the proof, the audit, the policy bytes and record 483, and the
+# email-change layer then judges the generation it pinned. Inventory and
+# approvals are unchanged.
+_BASELINE_AST_PROOF = "tests/integration/test_mvp_baseline_schema_equivalence.py"
+# The chain keys the audit by the path it had before the cleanup renamed it.
+_BASELINE_AST_AUDIT = (
+    "tests/integration/test_aud433_notifications_baseline_partition.py"
+)
+_BASELINE_AST_POLICY = "quality/security-false-positive-dispositions.json"
+_BASELINE_AST_ROW = 483
+# (exact predecessor digest, exact current digest)
+_BASELINE_AST_PINS = {
+    _BASELINE_AST_PROOF: (
+        bytes.fromhex(
+            "4c b3 87 e8 32 15 9c 34 01 13 d4 24 78 5f 0e e0"
+            " 52 f9 66 c5 1c a3 a5 82 e8 78 84 62 9c b9 4b a0"
+        ),
+        bytes.fromhex(
+            "84 df d4 87 01 99 b0 96 ef 6d cb 52 25 e7 9c 6e"
+            " 27 f6 1b 94 9a d7 bb e3 0f 3e 86 c8 56 07 ca 41"
+        ),
+    ),
+    _BASELINE_AST_AUDIT: (
+        bytes.fromhex(
+            "2f 96 a4 59 f6 73 a9 14 e6 21 70 96 25 10 60 ba"
+            " e2 3d ef 1c f7 33 c2 90 02 de 79 6a 8e 35 38 3d"
+        ),
+        bytes.fromhex(
+            "25 84 51 87 21 b5 84 b4 a0 b4 3f e0 8b 9d 2b c3"
+            " 3d b5 4e 5e 35 9f b1 0e 05 45 1a 0d 96 f1 db 55"
+        ),
+    ),
+    _BASELINE_AST_POLICY: (
+        bytes.fromhex(
+            "71 f0 9c 34 5a 12 a0 f7 8b 18 59 1c 8d 4f 05 1a"
+            " 35 a2 fd 73 a6 e8 f2 30 ce 6b c4 a3 bf 64 b2 76"
+        ),
+        bytes.fromhex(
+            "31 6c 9f 8d 42 0a 4e c4 c4 ff c7 b7 be 7d ab 98"
+            " 84 cb 84 ef 31 0b 1d bf 01 ff 74 08 fd 81 97 62"
+        ),
+    ),
+}
+_BASELINE_AST_ROW_BEFORE = bytes.fromhex(
+    "76 63 2c d4 58 fb 85 8b b5 77 1e 31 ab f5 16 09"
+    " 33 bd aa d9 c1 6a 01 80 3d 05 d3 aa 9e 6f 9d 06"
+)
+_BASELINE_AST_ROW_AFTER = bytes.fromhex(
+    "20 f4 dd 14 05 c1 8c ea c9 52 07 00 59 23 2d ff"
+    " a4 23 1b e6 75 05 08 fd 12 7a ee a1 55 f4 45 1f"
+)
+# Proof edits, current text first: the added helper, then the snapshot selection.
+_BASELINE_AST_HELPER = b'''def _baseline_code(source: bytes) -> str:
+    """Return the baseline's syntax tree without its docstring; comments never parse."""
+    module = ast.parse(source)
+    first = module.body[0] if module.body else None
+    if (
+        isinstance(first, ast.Expr)
+        and isinstance(first.value, ast.Constant)
+        and isinstance(first.value.value, str)
+    ):
+        del module.body[0]
+    return ast.dump(module)
+
+
+'''
+_BASELINE_AST_SELECTION = (
+    b"""    # A comment or docstring edit of the baseline does not change what was reviewed,
+    # so the snapshot is the newest first-parent commit that changed its code.
+    revision_text = ""
+    for candidate in (
+        git_output("log", "--first-parent", "--format=%H", "--", baseline_path)
+        .decode("ascii")
+        .split()
+    ):
+        if re.fullmatch(r"[0-9a-f]{40}", candidate) is None:
+            raise RuntimeError("baseline model snapshot has ambiguous Git history")
+        parent = f"{candidate}^"
+        git_output("rev-parse", "--verify", parent)
+        changed = git_output(
+            "diff", "--name-only", parent, candidate, "--", baseline_path
+        )
+        if changed.decode("utf-8").strip() != baseline_path:
+            raise RuntimeError("baseline model snapshot has ambiguous Git history")
+        after = _baseline_code(git_output("show", f"{candidate}:{baseline_path}"))
+        try:
+            before = _baseline_code(git_output("show", f"{parent}:{baseline_path}"))
+        except RuntimeError:
+            before = None  # the commit created the file
+        if after != before:
+            revision_text = candidate
+            break
+    if not revision_text:
+        raise RuntimeError("baseline model snapshot has ambiguous Git history")
+    historical_baseline = _baseline_code(
+        git_output("show", f"{revision_text}:{baseline_path}")
+    )
+    if historical_baseline != _baseline_code(
+        (PROJECT_ROOT / baseline_path).read_bytes()
+    ):
+""",
+    b"""    revision = git_output(
+        "log", "--first-parent", "-1", "--format=%H", "--", baseline_path
+    )
+    revision_text = revision.decode("ascii").strip()
+    if re.fullmatch(r"[0-9a-f]{40}", revision_text) is None:
+        raise RuntimeError("baseline model snapshot has ambiguous Git history")
+    parent = f"{revision_text}^"
+    git_output("rev-parse", "--verify", parent)
+    changed = git_output(
+        "diff", "--name-only", parent, revision_text, "--", baseline_path
+    )
+    if changed.decode("utf-8").strip() != baseline_path:
+        raise RuntimeError("baseline model snapshot has ambiguous Git history")
+    historical_baseline = git_output("show", f"{revision_text}:{baseline_path}")
+    if historical_baseline != (PROJECT_ROOT / baseline_path).read_bytes():
+""",
+)
+
+
+def _baseline_ast_key(path: str) -> str:
+    """Return the path the chain uses for a bound source (a renamed one by its old)."""
+    return _cleanup1212_previous_path(path)
+
+
+def _baseline_ast_source_predecessor(path: str, actual: bytes) -> bytes:
+    key = _baseline_ast_key(path)
+    pins = _BASELINE_AST_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {key}"
+    assert digest == current, message
+    if key == _BASELINE_AST_POLICY:
+        restored = _email_change_mail_policy_text(
+            _baseline_ast_restore_rows(json.loads(actual))
+        )
+    elif key == _BASELINE_AST_PROOF:
+        helper = _BASELINE_AST_HELPER
+        selection, previous_selection = _BASELINE_AST_SELECTION
+        assert actual.count(helper) == 1, message
+        assert actual.count(selection) == 1, message
+        restored = actual.replace(helper, b"", 1)
+        restored = restored.replace(selection, previous_selection, 1)
+    else:
+        old_proof, new_proof = _BASELINE_AST_PINS[_BASELINE_AST_PROOF]
+        current_literal = new_proof.hex().encode("ascii")
+        assert actual.count(current_literal) == 1, message
+        restored = actual.replace(current_literal, old_proof.hex().encode("ascii"), 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _baseline_ast_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _BASELINE_AST_PINS.get(_baseline_ast_key(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _baseline_ast_source_predecessor(path, actual)
+    return actual
+
+
+def _baseline_ast_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the email-change layer it runs ahead of.
+    records = restored["records"]
+    if len(records) <= _BASELINE_AST_ROW:
+        return restored
+    row = records[_BASELINE_AST_ROW]
+    identity = row["identity"]
+    previous, current = _BASELINE_AST_PINS[_BASELINE_AST_PROOF]
+    if identity["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "baseline extractor disposition count changed"
+    assert _mvp_rebind_row_digest(row) == _BASELINE_AST_ROW_AFTER, (
+        "baseline extractor disposition approval metadata changed"
+    )
+    assert identity["path"] == _cleanup1212_live_path(_BASELINE_AST_AUDIT)
+    assert identity["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    identity["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _mvp_rebind_row_digest(row) == _BASELINE_AST_ROW_BEFORE, (
+        "baseline extractor predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _baseline_ast_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _baseline_ast_restore_rows(copy.deepcopy(policy))
+
+
+def _baseline_ast_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+    if path == _BASELINE_AST_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def _baseline_ast_live_policy() -> dict[str, Any]:
+    return json.loads(_baseline_ast_live_bytes(_BASELINE_AST_POLICY))
+
+
+def test_baseline_ast_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _BASELINE_AST_PINS.items():
+        actual = _baseline_ast_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _baseline_ast_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _baseline_ast_source_predecessor(path, restored) == restored
+        assert _baseline_ast_source_if_current(path, actual) == restored
+        assert _baseline_ast_source_if_current(path, restored) == restored
+    assert _baseline_ast_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _baseline_ast_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_baseline_ast_layer_heads_the_source_chain() -> None:
+    # The email-change layer, and so every older layer, sees the generation below
+    # this one whatever path reaches it.
+    for path, (previous, current) in _BASELINE_AST_PINS.items():
+        actual = _baseline_ast_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _baseline_ast_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, restored)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+    live_audit = _cleanup1212_live_path(_BASELINE_AST_AUDIT)
+    assert _baseline_ast_source_if_current(
+        live_audit, _baseline_ast_live_bytes(_BASELINE_AST_AUDIT)
+    ) == _baseline_ast_source_if_current(
+        _BASELINE_AST_AUDIT, _baseline_ast_live_bytes(_BASELINE_AST_AUDIT)
+    )
+
+
+def test_baseline_ast_proof_edit_changes_only_the_snapshot_selection() -> None:
+    actual = _baseline_ast_live_bytes(_BASELINE_AST_PROOF)
+    restored = _baseline_ast_source_predecessor(_BASELINE_AST_PROOF, actual)
+    assert actual.count(b"def _baseline_code(") == 1
+    assert restored.count(b"def _baseline_code(") == 0
+    assert restored.count(b'"--first-parent"') == 1
+    assert restored.count(b'"log", "--first-parent", "-1"') == 1
+    assert actual.count(b'"log", "--first-parent", "--format=%H"') == 1
+    assert actual.count(b"ast.dump(") == 1
+    # Everything outside the two edited regions is shared byte for byte.
+    helper = _BASELINE_AST_HELPER
+    selection, previous_selection = _BASELINE_AST_SELECTION
+    assert actual.replace(helper, b"", 1).replace(selection, previous_selection, 1) == (
+        restored
+    )
+
+
+def test_baseline_ast_audit_edit_changes_only_the_proof_digest() -> None:
+    actual = _baseline_ast_live_bytes(_BASELINE_AST_AUDIT)
+    restored = _baseline_ast_source_predecessor(_BASELINE_AST_AUDIT, actual)
+    previous, current = _BASELINE_AST_PINS[_BASELINE_AST_PROOF]
+    assert actual.count(current.hex().encode("ascii")) == 1
+    assert restored.count(previous.hex().encode("ascii")) == 1
+    assert len(actual) == len(restored)
+    assert actual.replace(current.hex().encode("ascii"), b"", 1) == restored.replace(
+        previous.hex().encode("ascii"), b"", 1
+    )
+    # The digest the audit binds is the digest of the live proof.
+    proof = (_CLEANUP1212_ROOT / _BASELINE_AST_PROOF).read_bytes()
+    assert hashlib.sha256(proof).digest() == current
+
+
+def test_baseline_ast_policy_rebind_changes_only_one_identity() -> None:
+    policy = _baseline_ast_live_policy()
+    assert len(policy["records"]) == 524
+    restored = _baseline_ast_policy_predecessor(policy)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if current != previous
+    ] == [_BASELINE_AST_ROW]
+    previous_digest, current_digest = _BASELINE_AST_PINS[_BASELINE_AST_PROOF]
+    identity = restored["records"][_BASELINE_AST_ROW]["identity"]
+    assert identity["hashed_secret_bytes"] == _nov15_identity(previous_digest.hex())
+    live_identity = policy["records"][_BASELINE_AST_ROW]["identity"]
+    assert live_identity["hashed_secret_bytes"] == _nov15_identity(current_digest.hex())
+    assert live_identity["path"] == _cleanup1212_live_path(_BASELINE_AST_AUDIT)
+    assert _baseline_ast_policy_predecessor(restored) == restored
+
+
+@pytest.mark.parametrize("path", sorted(_BASELINE_AST_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate"])
+def test_baseline_ast_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _baseline_ast_live_bytes(path)
+    _previous, current = _BASELINE_AST_PINS[_BASELINE_AST_PROOF]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif path == _BASELINE_AST_AUDIT:
+        token = current.hex().encode("ascii")
+        changed = actual.replace(token, token + b" " + token, 1)
+    elif path == _BASELINE_AST_PROOF:
+        changed = actual + _BASELINE_AST_HELPER
+    else:
+        changed = actual + actual
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _baseline_ast_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("field", ["category", "identity", "digest"])
+def test_baseline_ast_policy_rejects_approval_drift(field: str) -> None:
+    policy = _baseline_ast_live_policy()
+    row = policy["records"][_BASELINE_AST_ROW]
+    if field == "identity":
+        row["identity"]["type"] = "Secret Keyword"
+    elif field == "category":
+        row["category"] = "test_fixture"
+    else:
+        row["reviewed_on"] = "2026-01-01"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _baseline_ast_policy_predecessor(policy)
+
+
+def test_baseline_ast_policy_layer_keeps_the_record_count() -> None:
+    policy = _baseline_ast_live_policy()
+    policy["records"].append(copy.deepcopy(policy["records"][0]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _baseline_ast_policy_predecessor(policy)
