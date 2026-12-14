@@ -160,3 +160,140 @@ test("cleanup is owner-bounded and the live report cannot capture chat payloads"
   assert.doesNotMatch(spec, /page\.route\(|routeWebSocket\(|\.fulfill\(|useMockApi/u)
   assert.doesNotMatch(spec, /console\.(?:log|info|debug)\(/u)
 })
+
+// A join frame being sent proves nothing about the hub, which authorizes the join
+// asynchronously. Every socket whose delivery the scenario asserts must have
+// received the hub's room_admitted acknowledgement before the first message is sent.
+function assertRoomAdmissionGate(source) {
+  const scenarioStart = source.indexOf(
+    'test("a removed member loses detail, history, reactor, attachment, send, and live access"'
+  )
+  assert.notEqual(scenarioStart, -1, "the revocation scenario must remain explicit")
+  const cleanupStart = source.indexOf("    } finally {", scenarioStart)
+  assert.ok(cleanupStart > scenarioStart, "the scenario cleanup boundary must remain explicit")
+  const scenario = source.slice(scenarioStart, cleanupStart)
+
+  // The observation records acknowledgements the hub sends, not frames the page sends.
+  const observeStart = source.indexOf("function observeSocket(")
+  const observeEnd = source.indexOf("async function sendGroupTextMessage(")
+  assert.ok(observeStart >= 0 && observeEnd > observeStart)
+  const observe = source.slice(observeStart, observeEnd)
+  const sentStart = observe.indexOf('socket.on("framesent"')
+  const receivedStart = observe.indexOf('socket.on("framereceived"')
+  assert.ok(sentStart >= 0 && receivedStart > sentStart)
+  assert.doesNotMatch(observe.slice(sentStart, receivedStart), /roomAdmissions/u)
+  assert.match(
+    observe.slice(receivedStart),
+    /observation\.roomAdmissions\.push\(\.\.\.findRoomAdmissions\(payload\)\)/u
+  )
+  assert.match(observe, /roomAdmissions: \[\]/u)
+  assert.match(
+    source,
+    /function findRoomAdmissions\(value: unknown\): string\[\] \{[\s\S]*?value\.type === "room_admitted" && typeof value\.room === "string"/u
+  )
+
+  // The helper waits on that record with the inherited expect budget, exactly like
+  // the join-frame polls, and cannot pass on an empty record.
+  const helper =
+    /async function expectRoomAdmitted\(socket: SocketObservation, roomId: string\): Promise<void> \{\s*await expect\s*\.poll\(\(\) => socket\.roomAdmissions\.filter\(\(room\) => room === roomId\)\.length\)\s*\.toBeGreaterThan\(0\)\s*\}/u
+  assert.match(source, helper)
+
+  // All four sockets wait for it, after they navigate and before the first send.
+  const gate =
+    /for \(const socket of \[ownerSocket, removedSocket, removedSecondSocket, remainingSocket\]\) \{\s*await expectRoomAdmitted\(socket, groupId\)\s*\}/u
+  const matched = gate.exec(scenario)
+  assert.ok(matched, "every asserted socket must wait for its room admission")
+  assert.equal(scenario.split("expectRoomAdmitted(").length - 1, 1, "the gate must exist once")
+  const lastGoto = scenario.lastIndexOf("await remainingPage.goto(")
+  const firstSend = scenario.indexOf('await page.locator("#chat-send-btn").click()')
+  assert.ok(lastGoto >= 0 && firstSend >= 0)
+  assert.ok(lastGoto < matched.index, "the gate must follow the navigation to the room")
+  assert.ok(matched.index < firstSend, "the gate must precede the first message send")
+  const firstSendHelper = scenario.indexOf("sendGroupTextMessage(")
+  assert.ok(matched.index < firstSendHelper, "the gate must precede every later send")
+}
+
+test("every asserted socket waits for the hub's room admission before the first send", () => {
+  assertRoomAdmissionGate(spec)
+})
+
+test("the room admission gate rejects each way of weakening it", () => {
+  const gate = [
+    "      for (const socket of [ownerSocket, removedSocket, removedSecondSocket, remainingSocket]) {",
+    "        await expectRoomAdmitted(socket, groupId)",
+    "      }",
+    "",
+  ].join("\n")
+  assert.ok(spec.includes(gate), "the gate must be present in the source")
+  const variants = [
+    ["gate removed", spec.replace(gate, "")],
+    [
+      "gate after the first send",
+      spec
+        .replace(gate, "")
+        .replace('      await page.locator("#chat-send-btn").click()\n', (send) => send + gate),
+    ],
+    [
+      "gate before the pages navigate",
+      spec
+        .replace(gate, "")
+        .replace("      await page.goto(`/messenger/${groupId}`)\n", (goto) => gate + goto),
+    ],
+    [
+      "owner socket not waited for",
+      spec.replace("[ownerSocket, removedSocket,", "[removedSocket,"),
+    ],
+    [
+      "remaining socket not waited for",
+      spec.replace(
+        ", remainingSocket]) {\n        await expectRoomAdmitted",
+        "]) {\n        await expectRoomAdmitted"
+      ),
+    ],
+    [
+      "removed sockets not waited for",
+      spec.replace(
+        "[ownerSocket, removedSocket, removedSecondSocket, remainingSocket]) {\n        await expectRoomAdmitted",
+        "[ownerSocket, remainingSocket]) {\n        await expectRoomAdmitted"
+      ),
+    ],
+    [
+      "helper polls sent join frames",
+      spec.replace(
+        "socket.roomAdmissions.filter((room) => room === roomId).length)\n    .toBeGreaterThan(0)\n}",
+        "socket.roomJoins.filter((room) => room === roomId).length)\n    .toBeGreaterThan(0)\n}"
+      ),
+    ],
+    [
+      "helper cannot fail on an empty record",
+      spec.replace(
+        "socket.roomAdmissions.filter((room) => room === roomId).length)\n    .toBeGreaterThan(0)\n}",
+        "socket.roomAdmissions.filter((room) => room === roomId).length)\n    .toBeGreaterThanOrEqual(0)\n}"
+      ),
+    ],
+    [
+      "helper with its own budget",
+      spec.replace(
+        "socket.roomAdmissions.filter((room) => room === roomId).length)\n    .toBeGreaterThan(0)\n}",
+        "socket.roomAdmissions.filter((room) => room === roomId).length, { timeout: 60_000 })\n    .toBeGreaterThan(0)\n}"
+      ),
+    ],
+    [
+      "admissions recorded from frames the page sends",
+      spec
+        .replace("      observation.roomAdmissions.push(...findRoomAdmissions(payload))\n", "")
+        .replace(
+          "      observation.roomJoins.push(...findRoomJoins(parseSocketFrame(frame.payload)))",
+          "      observation.roomJoins.push(...findRoomJoins(parseSocketFrame(frame.payload)))\n      observation.roomAdmissions.push(...findRoomAdmissions(parseSocketFrame(frame.payload)))"
+        ),
+    ],
+    [
+      "acknowledgement matches any frame type",
+      spec.replace('value.type === "room_admitted" && ', ""),
+    ],
+  ]
+  for (const [name, candidate] of variants) {
+    assert.ok(candidate !== spec, `${name} mutation must alter source`)
+    assert.throws(() => assertRoomAdmissionGate(candidate), { name: "AssertionError" }, name)
+  }
+})

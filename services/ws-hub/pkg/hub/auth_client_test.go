@@ -190,14 +190,17 @@ func TestInternalAPIAuthClient_CanJoinRoom_DoesNotCacheBackendFailures(t *testin
 	defer server.Close()
 
 	client := mustNewTestAuthClient(t, server.URL, "", nil)
+	client.retryWait = noAuthRetryWait
 
 	assert.False(t, client.CanJoinRoom(context.Background(), userID, roomID))
 	_, cached := client.cache.Get(userID + ":" + roomID)
 	assert.False(t, cached, "a backend failure must not populate the L1 cache")
+	failedAttempts := calls.Load()
+	assert.Equal(t, authLookupAttempts(client), failedAttempts, "a failing lookup uses its whole retry budget")
 
 	status.Store(http.StatusOK)
 	assert.True(t, client.CanJoinRoom(context.Background(), userID, roomID))
-	assert.Equal(t, int32(2), calls.Load(), "each call must reach the backend")
+	assert.Equal(t, failedAttempts+1, calls.Load(), "the next call must reach the recovered backend")
 }
 
 func TestInternalAPIAuthClient_Invalidate_RejectsInvalidIDs(t *testing.T) {

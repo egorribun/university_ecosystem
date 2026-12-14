@@ -255,6 +255,12 @@ func (a *heldCacheAnswer) CanJoinRoom(ctx context.Context, userID, roomID string
 	}
 }
 
+// CheckRoomJoin routes the hub's status lookup through the held CanJoinRoom, so
+// the wrapper still controls when the answer reaches the join.
+func (a *heldCacheAnswer) CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool) {
+	return a.CanJoinRoom(ctx, userID, roomID), false
+}
+
 func TestExistingSocketRejectsCachedAnswerRetiredBeforeCommit(t *testing.T) {
 	server, calls := backendAnswer(t, http.StatusOK)
 	cache := mustNewTestAuthClient(t, server.URL, "", nil)
@@ -380,6 +386,11 @@ func (a *observedFlight) CanJoinRoom(ctx context.Context, userID, roomID string)
 		a.waiter.armed.Store(true)
 	}
 	return a.InternalAPIAuthClient.CanJoinRoom(ctx, userID, roomID)
+}
+
+// CheckRoomJoin keeps the hub's status lookup on the counted CanJoinRoom path.
+func (a *observedFlight) CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool) {
+	return a.CanJoinRoom(ctx, userID, roomID), false
 }
 
 func TestExistingSocketsRejectSingleFlightAllowAcrossReset(t *testing.T) {

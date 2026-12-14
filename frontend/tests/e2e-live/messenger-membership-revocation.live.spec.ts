@@ -27,6 +27,7 @@ type GroupMessageEvent = { chatId: string; content: string }
 type SocketObservation = {
   connections: number
   roomJoins: string[]
+  roomAdmissions: string[]
   roomRevocations: string[]
   newMessages: GroupMessageEvent[]
 }
@@ -50,6 +51,15 @@ function findRoomJoins(value: unknown): string[] {
   const rooms: string[] = []
   if (value.type === "join" && typeof value.room === "string") rooms.push(value.room)
   return [...rooms, ...Object.values(value).flatMap(findRoomJoins)]
+}
+
+function findRoomAdmissions(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(findRoomAdmissions)
+  if (!isRecord(value)) return []
+
+  const rooms: string[] = []
+  if (value.type === "room_admitted" && typeof value.room === "string") rooms.push(value.room)
+  return [...rooms, ...Object.values(value).flatMap(findRoomAdmissions)]
 }
 
 function findRoomRevocations(value: unknown): string[] {
@@ -91,6 +101,7 @@ function observeSocket(page: Page): SocketObservation {
   const observation: SocketObservation = {
     connections: 0,
     roomJoins: [],
+    roomAdmissions: [],
     roomRevocations: [],
     newMessages: [],
   }
@@ -101,6 +112,7 @@ function observeSocket(page: Page): SocketObservation {
     })
     socket.on("framereceived", (frame) => {
       const payload = parseSocketFrame(frame.payload)
+      observation.roomAdmissions.push(...findRoomAdmissions(payload))
       observation.roomRevocations.push(...findRoomRevocations(payload))
       observation.newMessages.push(...findNewMessages(payload))
     })
@@ -120,6 +132,17 @@ async function sendGroupTextMessage(page: Page, groupId: string, content: string
   await page.locator("#chat-send-btn").click()
   const response = await responsePromise
   expect(response.ok()).toBe(true)
+}
+
+// A join frame being sent proves nothing about the hub: it authorizes the join
+// asynchronously, and a message published before the join commits is never
+// delivered to that socket. The hub's room_admitted acknowledgement is the signal
+// that live delivery to this socket has started, so every socket whose delivery is
+// asserted waits for it before anything is sent.
+async function expectRoomAdmitted(socket: SocketObservation, roomId: string): Promise<void> {
+  await expect
+    .poll(() => socket.roomAdmissions.filter((room) => room === roomId).length)
+    .toBeGreaterThan(0)
 }
 
 async function expectSocketMessage(
@@ -397,6 +420,9 @@ test.describe("live Messenger membership revocation", () => {
         await expect
           .poll(() => socket.roomJoins.filter((room) => room === groupId).length)
           .toBeGreaterThan(0)
+      }
+      for (const socket of [ownerSocket, removedSocket, removedSecondSocket, remainingSocket]) {
+        await expectRoomAdmitted(socket, groupId)
       }
 
       const messageContent = `membership-revocation-message-${randomUUID()}`
