@@ -1,7 +1,7 @@
 from datetime import time
 
+from app.services.notifications.quiet_hours import is_user_in_quiet_hours
 from app.services.webpush import (
-    _is_user_in_quiet_hours,
     _normalize_payload,
     _prepare_actions,
     _resolve_ttl,
@@ -15,7 +15,7 @@ def test_sanitize_vibrate():
     assert _sanitize_vibrate("not-a-list") == []
 
 
-def test_is_user_in_quiet_hours():
+def testis_user_in_quiet_hours():
     class MockUser:
         def __init__(self, dnd_enabled=False, dnd_start=None, dnd_end=None):
             self.preferences = type(
@@ -30,18 +30,18 @@ def test_is_user_in_quiet_hours():
 
     # DND disabled
     user_off = MockUser(dnd_enabled=False)
-    assert _is_user_in_quiet_hours(user_off, now_time=time(12, 0)) is False
+    assert is_user_in_quiet_hours(user_off, now_time=time(12, 0)) is False
 
     # DND enabled, simple range 22:00 - 08:00
     user_on = MockUser(dnd_enabled=True, dnd_start=time(22, 0), dnd_end=time(8, 0))
-    assert _is_user_in_quiet_hours(user_on, now_time=time(23, 0)) is True
-    assert _is_user_in_quiet_hours(user_on, now_time=time(7, 0)) is True
-    assert _is_user_in_quiet_hours(user_on, now_time=time(12, 0)) is False
+    assert is_user_in_quiet_hours(user_on, now_time=time(23, 0)) is True
+    assert is_user_in_quiet_hours(user_on, now_time=time(7, 0)) is True
+    assert is_user_in_quiet_hours(user_on, now_time=time(12, 0)) is False
 
     # DND enabled, range within day 14:00 - 16:00
     user_mid = MockUser(dnd_enabled=True, dnd_start=time(14, 0), dnd_end=time(16, 0))
-    assert _is_user_in_quiet_hours(user_mid, now_time=time(15, 0)) is True
-    assert _is_user_in_quiet_hours(user_mid, now_time=time(13, 0)) is False
+    assert is_user_in_quiet_hours(user_mid, now_time=time(15, 0)) is True
+    assert is_user_in_quiet_hours(user_mid, now_time=time(13, 0)) is False
 
 
 def test_resolve_ttl():
