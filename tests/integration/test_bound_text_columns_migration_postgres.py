@@ -10,6 +10,7 @@ import pytest
 import sqlalchemy as sa
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 from alembic import command
 from scripts.quality.render_live_alembic_sql import _owned_scratch_database
@@ -69,7 +70,7 @@ class Scratch:
         with self.engine.begin() as connection:
             connection.execute(sa.text(statement), parameters)
 
-    def new_constraints(self) -> int:
+    def new_constraints(self, *, unvalidated_only: bool = False) -> int:
         return int(
             self.scalar(
                 "SELECT count(*) FROM pg_constraint AS con "
@@ -77,7 +78,9 @@ class Scratch:
                 "WHERE NOT rel.relispartition AND (con.conname LIKE 'ck\\_%\\_max\\_length' "
                 "OR con.conname IN ('ck_attachment_url_scheme', "
                 "'ck_schedule_weekday_valid', 'ck_schedule_parity_valid', "
-                "'ck_stored_events_status_valid'))"
+                "'ck_stored_events_status_valid')) "
+                "AND (NOT :unvalidated_only OR NOT con.convalidated)",
+                unvalidated_only=unvalidated_only,
             )
         )
 
@@ -388,6 +391,40 @@ def test_upgrade_replaces_a_same_named_constraint_instead_of_failing(
         "AND conrelid = 'public.events'::regclass"
     )
     assert definition == "CHECK ((length((title)::text) <= 512))"
+
+
+def test_interrupted_validation_keeps_the_added_constraints_and_a_rerun_completes(
+    scratch: Scratch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Validation runs outside the transaction that added the constraints.
+
+    A failure while validating therefore leaves every constraint committed and
+    not yet validated, the revision unrecorded, and a second upgrade finishes.
+    """
+    _event(scratch, "short")
+    execute = Operations.execute
+
+    def interrupt(self: Operations, sql: object, *args: object, **kwargs: object):
+        if "VALIDATE CONSTRAINT ck_groups_name_max_length" in str(sql):
+            raise RuntimeError("validation interrupted")
+        return execute(self, sql, *args, **kwargs)  # type: ignore[arg-type]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Operations, "execute", interrupt)
+        with pytest.raises(RuntimeError, match="validation interrupted"):
+            scratch.upgrade()
+
+    assert scratch.revision() == PREVIOUS
+    assert scratch.new_constraints() == NEW_CONSTRAINTS
+    unvalidated = scratch.new_constraints(unvalidated_only=True)
+    # Those before the interrupted one were validated; it and the rest were not.
+    assert 0 < unvalidated < NEW_CONSTRAINTS
+
+    scratch.upgrade()
+
+    assert scratch.revision() == HEAD
+    assert scratch.new_constraints() == NEW_CONSTRAINTS
+    assert scratch.new_constraints(unvalidated_only=True) == 0
 
 
 def test_every_bound_lives_in_the_constraint_the_migration_names(

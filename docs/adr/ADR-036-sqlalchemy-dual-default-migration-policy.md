@@ -550,10 +550,17 @@ Revision `202612130001` and the models now agree:
     base-62 in practice), scope 1024 (all 24 documented scopes are 490
     characters), display name 256, track, artist list and album names 512, URLs
     2048.
-- The revision adds each CHECK `NOT VALID` and validates it. A preflight first
-  raises, without changing anything, when a bounded column is not
-  `character varying`, a value exceeds its bound or a row violates a domain CHECK,
-  and it names each offender. Nothing is truncated.
+- A preflight first raises, without changing anything, when a bounded column is
+  not `character varying`, a value exceeds its bound or a row violates a domain
+  CHECK, and it names each offender. Nothing is truncated. The revision then adds
+  each CHECK `NOT VALID` in that first transaction, which holds the
+  `ACCESS EXCLUSIVE` locks, and commits. Each constraint is validated afterwards
+  by its own statement in `autocommit_block()`: `VALIDATE CONSTRAINT` takes only
+  `SHARE UPDATE EXCLUSIVE`, so reads and writes continue during the scans, and
+  Squawk's `constraint-missing-not-valid` rule, which rejects both statements in
+  one transaction, passes. If validation is interrupted the constraints stay
+  `NOT VALID`, the revision is not recorded, and a second upgrade replaces and
+  validates them.
 - The revision is reversible: its downgrade drops only the 55 constraints and
   cannot fail on data. The planner's safe target stays the baseline, and the
   boundary above does not move. After a downgrade, rows that violate a bound can

@@ -21,13 +21,23 @@ at multiples of their real formats (the writers fit values to the bounds).
 Preflight: every bounded column must exist as ``character varying``, and no
 existing row may violate a new constraint. A violation raises before any change
 and names each column or constraint with the longest length or the row count
-found, so nothing is truncated or lost. Each constraint is then added
-``NOT VALID`` and validated. Existing rows are never rewritten.
+found, so nothing is truncated or lost. Existing rows are never rewritten.
 
-All target tables are locked ``ACCESS EXCLUSIVE`` for the transaction, in name
-order, so concurrent writers wait or fail on the 10 second lock timeout instead
-of deadlocking; stop writers for the replacement. Lock waits are limited to 10
-seconds and statements to 60 seconds.
+All target tables are locked ``ACCESS EXCLUSIVE`` for the first transaction, in
+name order, so concurrent writers wait or fail on the 10 second lock timeout
+instead of deadlocking; stop writers for the replacement. That transaction runs
+the preflight and adds every constraint ``NOT VALID``, so new writes are checked
+as soon as it commits. Each constraint is then validated in its own statement
+outside that transaction (``autocommit_block``): ``VALIDATE CONSTRAINT`` takes
+only ``SHARE UPDATE EXCLUSIVE``, so reads and writes continue, which they could
+not if it ran under the locks of the transaction that added the constraint.
+Lock waits are limited to 10 seconds and statements to 60 seconds in both
+phases.
+
+Existing rows were checked by the preflight under the locks, so validation finds
+nothing to refuse. If it is interrupted (a timeout or a lost connection) the
+constraints stay ``NOT VALID`` and the revision is not recorded; running the
+upgrade again replaces and validates them.
 
 Downgrade drops only the constraints this revision adds and cannot fail on data.
 """
@@ -200,6 +210,22 @@ def _preflight_sql() -> str:
     )
 
 
+def _validate(constraints: list[tuple[str, str, str]]) -> None:
+    """Validate every constraint, one statement each, outside any transaction.
+
+    Session-level settings stand in for ``SET LOCAL`` here, because a statement in
+    autocommit mode has no transaction to scope them to; they are put back after.
+    """
+    op.execute("SET lock_timeout = '10s'")
+    op.execute("SET statement_timeout = '60s'")
+    try:
+        for table, name, _ in constraints:
+            op.execute(f"ALTER TABLE public.{table} VALIDATE CONSTRAINT {name}")
+    finally:
+        op.execute("SET lock_timeout = DEFAULT")
+        op.execute("SET statement_timeout = DEFAULT")
+
+
 def upgrade() -> None:
     _set_timeouts()
     constraints = _constraints()
@@ -212,7 +238,11 @@ def upgrade() -> None:
             f"ALTER TABLE public.{table} ADD CONSTRAINT {name} "
             f"CHECK ({condition}) NOT VALID"
         )
-        op.execute(f"ALTER TABLE public.{table} VALIDATE CONSTRAINT {name}")
+    # The transaction above commits here and releases its ACCESS EXCLUSIVE locks.
+    # Validating inside it would hold them for every scan (Squawk reports that as
+    # constraint-missing-not-valid).
+    with op.get_context().autocommit_block():
+        _validate(constraints)
 
 
 def downgrade() -> None:

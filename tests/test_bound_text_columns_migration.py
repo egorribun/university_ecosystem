@@ -95,9 +95,37 @@ def test_upgrade_locks_checks_and_then_adds_each_constraint_in_order() -> None:
             f"ALTER TABLE public.{table} DROP CONSTRAINT IF EXISTS {name}",
             f"ALTER TABLE public.{table} ADD CONSTRAINT {name} "
             f"CHECK ({' '.join(condition.split())}) NOT VALID",
-            f"ALTER TABLE public.{table} VALIDATE CONSTRAINT {name}",
         ]
-    assert ddl == expected
+    assert ddl[: len(expected)] == expected
+
+
+def test_every_validation_runs_after_the_adding_transaction_commits() -> None:
+    """Squawk's constraint-missing-not-valid rule: ADD ... NOT VALID and VALIDATE
+    CONSTRAINT must not share a transaction, or the validation scan keeps the
+    ACCESS EXCLUSIVE lock that the ADD took."""
+    migration = _migration()
+    statements = _statements(migration.upgrade)
+    constraints = migration._constraints()
+
+    commit = statements.index("COMMIT")
+    assert statements.count("COMMIT") == 1
+    assert statements.count("BEGIN") == 1
+    added = [i for i, s in enumerate(statements) if "NOT VALID" in s]
+    validated = [i for i, s in enumerate(statements) if "VALIDATE CONSTRAINT" in s]
+    assert len(added) == len(validated) == len(constraints)
+    assert max(added) < commit < min(validated)
+    # Validation statements are standalone, between the commit and the next BEGIN.
+    assert statements[commit + 1 :] == [
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '60s'",
+        *(
+            f"ALTER TABLE public.{table} VALIDATE CONSTRAINT {name}"
+            for table, name, _ in constraints
+        ),
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+        "BEGIN",
+    ]
 
 
 def test_preflight_raises_before_any_change_and_quotes_its_data() -> None:
