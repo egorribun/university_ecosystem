@@ -88,9 +88,28 @@ def test_operator_tenant_config_is_explicit_uuid() -> None:
         ).mvp_tenant_id
         == tenant
     )
-    for invalid in ("", "university", "not-a-uuid"):
+    # An already parsed UUID passes through unchanged.
+    assert (
+        AppGeneralSettings(environment="testing", mvp_tenant_id=tenant).mvp_tenant_id
+        == tenant
+    )
+    for invalid in ("university", "not-a-uuid", "123", "0" * 31):
         with pytest.raises(ValidationError):
             AppGeneralSettings(environment="testing", mvp_tenant_id=invalid)
+
+
+@pytest.mark.parametrize("blank", ["", " ", "\t\n"])
+def test_blank_operator_tenant_config_means_not_configured(blank: str) -> None:
+    """`.env.example` and the runtime env allowlists ship `MVP_TENANT_ID=` empty.
+
+    Docker Compose passes that empty value into the container, so a blank value is
+    the same as an unset one and keeps the fail-closed no-tenant behaviour; the
+    production overlay requires a non-empty value (`${MVP_TENANT_ID:?...}`). Anything
+    that is not blank must be a UUID (see the test above).
+    """
+    configured = AppGeneralSettings(environment="testing", mvp_tenant_id=blank)
+
+    assert configured.mvp_tenant_id is None
 
 
 def test_operator_scope_ignores_unsigned_routing_hint_and_restores_context() -> None:
