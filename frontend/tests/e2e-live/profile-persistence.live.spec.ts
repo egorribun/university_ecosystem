@@ -206,6 +206,9 @@ test("profile editor cancellation and rejected oversized save preserve values be
     await expect(aboutField).toHaveValue(initialAbout)
 
     await nameField.fill(rejectedName)
+    // The editor caps this field at the stored size, so typing alone cannot exceed
+    // it. Lift the cap in the page so the server's own limit still rejects the save.
+    await aboutField.evaluate((element) => element.removeAttribute("maxlength"))
     await aboutField.fill(oversizedAbout)
     const rejectedSaveResponsePromise = waitForProfileUpdate(page)
     await page.getByRole("button", { name: "Сохранить", exact: true }).click()
