@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Suspense } from "react"
 
-import { newsDetailQueryOptions } from "@/api/hooks/news"
 import { FeatureErrorBoundary } from "@/components/error"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 
@@ -31,6 +30,8 @@ export const Route = createFileRoute("/_auth/news/$id")({
     // first render had no data, so React hit a hydration mismatch (#418) and
     // re-rendered the page. Keep SSR pending, as the events list does.
     if (import.meta.env.SSR) return
+    // The news hooks load with this route, not with the application shell.
+    const { newsDetailQueryOptions } = await import("@/api/hooks/news")
     // Best-effort browser warmup for client navigation; backend-down doesn't
     // crash the loader. NewsDetail's own useQuery refetches on mount with
     // normal error handling (no-data throws are swallowed here since this is

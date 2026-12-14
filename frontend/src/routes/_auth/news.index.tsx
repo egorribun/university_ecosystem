@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import * as v from "valibot"
 
-import { NEWS_PAGE_SIZE, prefetchNewsListQuery } from "@/api/hooks/news"
 import { newsSearchSchema } from "@/features/news/schema"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 
@@ -26,6 +25,9 @@ export const Route = createFileRoute("/_auth/news/")({
     // allowlist. Keep SSR pending instead of fetching data that the browser
     // cannot hydrate on first render (matches events.index.tsx).
     if (import.meta.env.SSR) return
+
+    // The news hooks load with this route, not with the application shell.
+    const { NEWS_PAGE_SIZE, prefetchNewsListQuery } = await import("@/api/hooks/news")
 
     // Promise.allSettled — best-effort prefetch
     // NO_FCP guard). If backend is unreachable the route still renders
