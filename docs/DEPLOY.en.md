@@ -105,7 +105,7 @@ variables:
 | --- | --- |
 | `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
 | `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
-| `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: one value in three places. ws-hub calls the backend with it and the backend calls ws-hub with it; any difference breaks WebSocket room callbacks and forced disconnects while plain HTTP keeps working |
+| `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: one value in three places (both files and `.env`). The backend and ws-hub both read the two files as file secrets, so they cannot disagree with each other; the `.env` entry is only needed for Compose to render the stack and no container receives it. The generator writes one value to all three places; if you replace the files by hand, keep them equal to `.env` |
 | `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
 | `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
 | `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
@@ -256,9 +256,13 @@ printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\nap
 ```
 
 Then give the containers read access. The backend, notification, outbox and
-migration containers run as UID 10001, PostgreSQL's initializers as 999 and
-PgBouncer as 70 (see the header of `docker-compose.prod.yml`); with POSIX ACLs:
-`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:999:r
+migration containers run as UID 10001, PostgreSQL's initializers as 999,
+PgBouncer as 70 (see the header of `docker-compose.prod.yml`), and the gateway,
+ws-hub and file-processor as 65532, which read `internal_hmac_secret`,
+`ws_hub_internal_secret` and `internal_auth_token`; with POSIX ACLs:
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:65532:r
+"$S"/internal_hmac_secret "$S"/ws_hub_internal_secret "$S"/internal_auth_token`,
+`setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password`, plus execute (`x`) for those
 UIDs on `"$S"` and every parent directory. Check the key as UID 10001 before the
@@ -319,6 +323,24 @@ to report healthy
 and check `https://<PUBLIC_HOSTNAME>/healthz` through Caddy. The first PostgreSQL start
 runs `initdb` and can take a while on a slow disk; the healthcheck allows two minutes
 before it counts failures.
+
+### Partition maintenance
+
+The API and workers log in as `ue_app` and cannot create partitions; only the
+`migrations` service can, with the migrator login, and Compose does not schedule it
+after the first start. The baseline migration already holds monthly partitions for
+the partitioned tables through 2028-05; the maintenance step adds the current and
+next month and drops partitions older than `PARTITION_RETENTION_DAYS` (365 by
+default). Run it from the host's cron once a day (the Helm CronJob uses
+`30 3 * * *` UTC) and after every update, from the repository root:
+
+```bash
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml run --rm -T migrations python -m app.services.partition_manager
+```
+
+If no run happens, inserts dated after 2028-05 fail in tables without a default
+partition, such as the audit log `data_access_logs`. `-T` is needed because cron has
+no terminal.
 
 ## Local Docker resource modes
 

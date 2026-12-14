@@ -207,6 +207,9 @@ jobs:
           FINAL_REF: ${{ steps.references.outputs.final_ref }}
           LOCAL_REF: ${{ steps.references.outputs.local_ref }}
           SUBJECT_NAME: ${{ steps.references.outputs.subject_name }}
+          # Read by the publisher only to ask the GitHub Packages API whether a
+          # package the registry refused to describe exists yet.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           python scripts/quality/publish_immutable_image.py \

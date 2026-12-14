@@ -161,8 +161,16 @@ def test_the_environment_difference_from_the_three_file_stack_is_exactly_the_tls
             "changed": {"GRPC_USE_TLS"},
         },
         "ws-hub": {
-            "dropped": {"OTEL_EXPORTER_OTLP_INSECURE"},
-            "added": {"SSL_CERT_FILE"},
+            "dropped": {
+                "WS_HUB_INTERNAL_SECRET",
+                "INTERNAL_AUTH_TOKEN",
+                "OTEL_EXPORTER_OTLP_INSECURE",
+            },
+            "added": {
+                "WS_HUB_INTERNAL_SECRET_FILE",
+                "INTERNAL_AUTH_TOKEN_FILE",
+                "SSL_CERT_FILE",
+            },
             "changed": set(),
         },
         "file-processor": {
@@ -264,11 +272,16 @@ def test_the_file_processor_health_probe_presents_its_own_identity(
 def test_ws_hub_exports_traces_over_tls_and_keeps_its_token_guard(
     renders: dict[str, dict[str, Any]],
 ) -> None:
-    hub = _service(renders["four"], "ws-hub")["environment"]
+    service = _service(renders["four"], "ws-hub")
+    hub = service["environment"]
 
     assert "OTEL_EXPORTER_OTLP_INSECURE" not in hub
     assert hub["SSL_CERT_FILE"] == CA_SECRET
-    assert hub["INTERNAL_AUTH_TOKEN"], "production mode requires INTERNAL_AUTH_TOKEN"
+    # Production mode requires INTERNAL_AUTH_TOKEN; the hub resolves it, and its
+    # internal secret, from the file secrets it mounts.
+    assert hub["INTERNAL_AUTH_TOKEN_FILE"] == "/run/secrets/internal_auth_token"
+    assert hub["WS_HUB_INTERNAL_SECRET_FILE"] == "/run/secrets/ws_hub_internal_secret"
+    assert {"internal_auth_token", "ws_hub_internal_secret"} <= _secrets(service)
 
 
 # ---------------------------------------------------------------- one HMAC source

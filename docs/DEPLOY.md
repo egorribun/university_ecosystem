@@ -102,7 +102,7 @@ SeaweedFS и Go-сервисам обычными переменными:
 | --- | --- |
 | `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
 | `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
-| `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: одно значение в трёх местах. ws-hub вызывает backend этим секретом, а backend вызывает ws-hub им же; любое расхождение ломает callback комнат и принудительные отключения по WebSocket, а обычный HTTP продолжает работать |
+| `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: одно значение в трёх местах (оба файла и `.env`). backend и ws-hub читают оба файла как файловые секреты, поэтому расходиться друг с другом не могут; запись в `.env` нужна, чтобы Compose отрисовал стенд, но ни один контейнер её не получает. Генератор записывает во все три места одно значение; если файлы заменить вручную, оставьте их равными `.env` |
 | `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
 | `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
 | `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
@@ -253,8 +253,12 @@ printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\nap
 
 После этого дайте контейнерам доступ на чтение. Контейнеры backend, notifications,
 outbox и migrations работают под UID 10001, инициализаторы PostgreSQL под 999,
-PgBouncer под 70 (см. заголовок `docker-compose.prod.yml`); с POSIX ACL:
-`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:999:r
+PgBouncer под 70 (см. заголовок `docker-compose.prod.yml`), а gateway, ws-hub и
+file-processor под 65532 и читают `internal_hmac_secret`, `ws_hub_internal_secret` и
+`internal_auth_token`; с POSIX ACL:
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:65532:r
+"$S"/internal_hmac_secret "$S"/ws_hub_internal_secret "$S"/internal_auth_token`,
+`setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password` и право выполнения (`x`) для
 этих UID на `"$S"` и каждый родительский каталог. Проверьте ключ под UID 10001 до
@@ -315,6 +319,24 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 и проверьте `https://<PUBLIC_HOSTNAME>/healthz` через Caddy. Первый запуск PostgreSQL
 выполняет `initdb` и на медленном диске может занять время: healthcheck даёт две
 минуты, прежде чем считать неудачи.
+
+### Обслуживание партиций
+
+API и worker входят под `ue_app` и не могут создавать партиции; это умеет только
+сервис `migrations` под логином мигратора, а Compose после первого запуска его не
+планирует. Baseline-миграция уже содержит помесячные партиции секционированных
+таблиц до 2028-05; шаг обслуживания добавляет текущий и следующий месяц и удаляет
+партиции старше `PARTITION_RETENTION_DAYS` (по умолчанию 365). Запускайте его из
+cron хоста раз в сутки (Helm CronJob использует `30 3 * * *` UTC) и после каждого
+обновления, из корня репозитория:
+
+```bash
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml run --rm -T migrations python -m app.services.partition_manager
+```
+
+Если запусков нет, вставки с датой позже 2028-05 падают в таблицах без default-партиции,
+например в журнале аудита `data_access_logs`. `-T` нужен, потому что у cron нет
+терминала.
 
 ## Локальный Docker: режимы ресурсов
 
