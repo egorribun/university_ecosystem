@@ -1349,6 +1349,70 @@ describe("offline data left at rest by an account", () => {
     expect(localStorage.getItem("ue:recent-searches:B")).toBeNull()
   })
 
+  describe("lesson notes", () => {
+    const noteKey = (owner: string, lesson: string) =>
+      `schedule:notes:v2:${JSON.stringify([owner, lesson])}`
+
+    it("erases every note on sign-out, including notes saved before they were scoped", async () => {
+      publishAccount("A")
+      await set(noteKey("A", "lesson-1"), { text: "private", updatedAt: 1 })
+      await set("schedule:notes:lesson-legacy", { text: "unowned", updatedAt: 1 })
+      await set("unrelated", "kept")
+
+      publishAccount(null)
+
+      await vi.waitFor(async () => expect(await leftAtRest()).toEqual(["unrelated"]))
+    })
+
+    it("keeps only the incoming account's notes on a switch", async () => {
+      publishAccount("A")
+      await set(noteKey("A", "lesson-1"), { text: "a", updatedAt: 1 })
+      await set(noteKey("AB", "lesson-1"), { text: "ab", updatedAt: 1 })
+      await set(noteKey("B", "lesson-1"), { text: "b", updatedAt: 1 })
+
+      publishAccount("B")
+
+      await vi.waitFor(async () => expect(await leftAtRest()).toEqual([noteKey("B", "lesson-1")]))
+    })
+
+    it("erases the notes when a visit settles signed out", async () => {
+      await set(noteKey("A", "lesson-1"), { text: "left by an expired session", updatedAt: 1 })
+
+      useAuthStore.setState({ user: null, loading: true })
+      useAuthStore.setState({ user: null, loading: false })
+
+      await vi.waitFor(async () => expect(await leftAtRest()).toEqual([]))
+    })
+
+    it("keeps the notes while the same account reloads", async () => {
+      await set(noteKey("A", "lesson-1"), { text: "a", updatedAt: 1 })
+
+      publishAccount("A")
+      await idbPersister.persistClient(snapshot("A"))
+
+      expect(await leftAtRest()).toEqual([accountKey("A"), noteKey("A", "lesson-1")].sort())
+    })
+  })
+
+  it("erases the other local account data on sign-out", () => {
+    localStorage.setItem("news:bookmarks:A", "{}")
+    localStorage.setItem("event:qr:event-1:A", "token")
+    localStorage.setItem("spotify:now-playing:last:account:A", "{}")
+    localStorage.setItem("theme", "dark")
+    publishAccount("A")
+
+    publishAccount(null)
+
+    for (const key of [
+      "news:bookmarks:A",
+      "event:qr:event-1:A",
+      "spotify:now-playing:last:account:A",
+    ]) {
+      expect(localStorage.getItem(key)).toBeNull()
+    }
+    expect(localStorage.getItem("theme")).toBe("dark")
+  })
+
   it("leaves a snapshot alone when an account signs in from a signed-out state", async () => {
     await set(accountKey("A"), snapshot("A"))
 
@@ -1399,7 +1463,7 @@ describe("offline data left at rest by an account", () => {
     await withExpectedConsole(
       "error",
       ([message]) => {
-        logged = String(message).includes("Removing the persisted query snapshots failed")
+        logged = String(message).includes("Removing the persisted account data failed")
         return logged
       },
       async () => {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react"
 import * as v from "valibot"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { LEGACY_BOOKMARKS_KEY, bookmarksKey } from "@/utils/accountLocalData"
 
-const STORAGE_KEY_PREFIX = "news:bookmarks"
 const CHANNEL_NAME = "ecosystem.news.bookmarks"
 const EMPTY_SERVER_SNAPSHOT = new Set<string>()
 
@@ -38,9 +38,7 @@ function readActiveScope(): string | null {
   return user && !loading ? user.id : null
 }
 
-function storageKeyForScope(scope: string | null): string {
-  return scope ? `${STORAGE_KEY_PREFIX}:${scope}` : STORAGE_KEY_PREFIX
-}
+const storageKeyForScope = bookmarksKey
 
 /* ── External store for cross-tab sync ── */
 let activeScope: string | null = readActiveScope()
@@ -91,13 +89,13 @@ function loadScopeRecords(scope: string | null): Map<string, BookmarkRecord> {
   const records = loadFromStorage(scope)
   if (!scope) return records
   try {
-    if (localStorage.getItem(STORAGE_KEY_PREFIX) === null) return records
+    if (localStorage.getItem(LEGACY_BOOKMARKS_KEY) === null) return records
     const merged = mergeRecords(records, loadFromStorage(null))
     localStorage.setItem(
       storageKeyForScope(scope),
       JSON.stringify({ version: 2, items: Object.fromEntries(merged) })
     )
-    localStorage.removeItem(STORAGE_KEY_PREFIX)
+    localStorage.removeItem(LEGACY_BOOKMARKS_KEY)
     return merged
   } catch {
     // Storage unavailable or full: keep the legacy key for a later attempt.

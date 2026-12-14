@@ -92,9 +92,11 @@ describe("now-playing account isolation", () => {
   it.each([null, "account-a"])(
     "rejects a persistence request from unconfirmed or stale owner %s without changing either account's snapshot",
     (owner) => {
+      // A change of account erases the leaving account's data, so the stale
+      // snapshots are stored once the other account is already signed in.
+      setIdentity("account-b")
       localStorage.setItem(storageKey("account-a"), JSON.stringify(track("a")))
       localStorage.setItem(storageKey("account-b"), JSON.stringify(track("b")))
-      setIdentity("account-b")
       const keyCount = localStorage.length
 
       nowPlayingTesting.persistNowPlaying(owner, track("stale"))
@@ -106,7 +108,7 @@ describe("now-playing account isolation", () => {
     }
   )
 
-  it("persists each confirmed account's track separately and restores its offline snapshot", async () => {
+  it("persists each confirmed account's track separately, restores it offline and erases it with the account", async () => {
     const get = vi
       .spyOn(api, "get")
       .mockResolvedValueOnce(response("a"))
@@ -115,12 +117,8 @@ describe("now-playing account isolation", () => {
     await waitFor(() => expect(result.current.data).toEqual(track("a")))
     expect(JSON.parse(localStorage.getItem(storageKey("account-a"))!)).toEqual(track("a"))
     expect(localStorage.getItem(legacyKey)).toBeNull()
-    act(() => setIdentity("account-b"))
-    expect(result.current.data).toBeNull()
-    await waitFor(() => expect(result.current.data).toEqual(track("b")))
-    expect(JSON.parse(localStorage.getItem(storageKey("account-b"))!)).toEqual(track("b"))
     unmount()
-    setIdentity("account-a")
+    // The same account still has its snapshot offline within its session.
     get.mockRejectedValue(new Error("offline"))
     const offline = renderHook(() => useNowPlaying(false), createWrapper())
     expect(offline.result.current.data).toEqual(track("a"))
@@ -128,7 +126,19 @@ describe("now-playing account isolation", () => {
       await offline.result.current.refetch()
     })
     expect(offline.result.current.data).toEqual(track("a"))
+    offline.unmount()
+
+    get.mockResolvedValueOnce(response("b"))
+    const second = renderHook(() => useNowPlaying(true), createWrapper())
+    act(() => setIdentity("account-b"))
+    expect(second.result.current.data).toBeNull()
+    await waitFor(() => expect(second.result.current.data).toEqual(track("b")))
     expect(JSON.parse(localStorage.getItem(storageKey("account-b"))!)).toEqual(track("b"))
+    expect(localStorage.getItem(storageKey("account-a"))).toBeNull()
+    second.unmount()
+
+    setIdentity(null)
+    expect(localStorage.getItem(storageKey("account-b"))).toBeNull()
   })
 
   it("replaces a mounted offline fallback when the confirmed owner changes", () => {
@@ -160,9 +170,9 @@ describe("now-playing account isolation", () => {
   ])(
     "rejects cache and imperative requests for unconfirmed identity %s / loading %s",
     async (id, loading) => {
+      setIdentity(id, loading)
       localStorage.setItem(legacyKey, JSON.stringify(track("legacy-a")))
       localStorage.setItem(storageKey("account-a"), JSON.stringify(track("a")))
-      setIdentity(id, loading)
       const get = vi.spyOn(api, "get").mockResolvedValue(response("network"))
       const { result } = renderHook(() => useNowPlaying(true), createWrapper())
       expect(result.current.data).toBeNull()

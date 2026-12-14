@@ -17,13 +17,11 @@ import type { User } from "@/types/User"
 import { useTranslation } from "react-i18next"
 import { requestPushEducation } from "@/app/pwaEvents"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+import { eventQrKey, eventRegistrationKey } from "@/utils/accountLocalData"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 
-/** Keys for local storage */
-const regKey = (eventId: string, userId: number | string) => `event:reg:${eventId}:${userId}`
-
-const qrKey = (eventId: string, userId: number | string | undefined) =>
-  `event:qr:${eventId}:${userId ?? "anon"}`
+const regKey = eventRegistrationKey
+const qrKey = eventQrKey
 
 export type EventQrStorageMode = "persistent" | "memory"
 
