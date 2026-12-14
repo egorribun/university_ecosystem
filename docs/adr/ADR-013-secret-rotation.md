@@ -1,7 +1,7 @@
 # ADR-013: Secret Rotation Strategy
 
 ## Status
-Accepted (Wave 32, 2026-03-26)
+Accepted (2026-03-26)
 
 ## Context
 The platform manages multiple categories of secrets: JWT signing keys, CSRF HMAC secrets, database credentials, Redis passwords, NATS auth tokens, and internal HMAC secrets. Currently, rotation requires manual intervention and service restarts.
@@ -12,7 +12,7 @@ Implement a layered rotation strategy with three tiers based on rotation frequen
 ### Tier 1: Hot-Rotatable (no restart)
 | Secret | Mechanism | Frequency |
 |--------|-----------|-----------|
-| JWT RS256 public key | JWKS hot-reload (MOD-W17-03) | On-demand |
+| JWT RS256 public key | JWKS hot-reload | On-demand |
 | JWT RS256 private key | Backend `keys.rotated` NATS subject | On-demand |
 | Session signing key | In-memory rotation via config reload | Weekly |
 
@@ -29,11 +29,11 @@ Implement a layered rotation strategy with three tiers based on rotation frequen
 |--------|-----------|-----------|
 | DATABASE_URL credentials | Vault dynamic secrets + connection pool drain | Quarterly |
 | Redis password | Vault + Sentinel failover | Quarterly |
-| NATS auth token | NKey migration (DEBT-07) | Annually |
+| NATS auth token | NKey migration | Annually |
 
 ### Rotation Procedure
 1. **Generate new secret** in Vault (or manually for Tier 3)
-2. **Update ExternalSecret** — ESO refreshes every 1 min (TD-22-04)
+2. **Update ExternalSecret** — ESO refreshes every 1 min
 3. **Trigger rolling restart**: `kubectl rollout restart deployment/backend`
 4. **Verify**: Check Prometheus `http_request_duration_seconds` for error spikes
 5. **Rollback**: If errors, revert Vault secret version

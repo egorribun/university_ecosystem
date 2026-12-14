@@ -80,7 +80,7 @@ const renderNewsPage = async (queryClient?: QueryClient) => {
   return { queryClient: client }
 }
 
-// Wave 115 SW2 closed SW1-remainder: the original test used an async factory with
+// The original test used an async factory with
 // `await import("@/pages/News")` + `await import("@/contexts/AuthContext")` inside
 // `renderNewsPage`. Under Vitest, that pattern intermittently surfaces the "async
 // Client Component" diagnostic and leaves the tested render in a half-mounted

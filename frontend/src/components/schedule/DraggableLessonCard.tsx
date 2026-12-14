@@ -1,6 +1,6 @@
 /**
  * DraggableLessonCard — @dnd-kit wrapper for admin drag-and-drop.
- * Wave 66 (Idea #18). Only renders drag handle when canEdit is true.
+ * (Idea #18). Only renders drag handle when canEdit is true.
  */
 import { memo } from "react"
 import { useSortable } from "@dnd-kit/sortable"

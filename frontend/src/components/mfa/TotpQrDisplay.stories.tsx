@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { TotpQrDisplay } from "./TotpQrDisplay"
 
-// Wave 196 SW2 — TotpQrDisplay Storybook fixture (LEAF tier batch 2).
+// TotpQrDisplay Storybook fixture (LEAF tier batch 2).
 //
 // TOTP enrolment view: QR code (lazy qrcode.react via Suspense) + copyable manual
 // secret. Renders from props alone (otpauthUrl/secret/label). No framer-motion,

@@ -14,6 +14,7 @@ const baseArgs = {
   isRegistered: false,
   isEnded: false,
   isAdmin: false,
+  canManage: false,
   registering: false,
   onShare: noop,
   onRegister: noop,
@@ -56,7 +57,7 @@ export const Registered: Story = {
 }
 
 export const Admin: Story = {
-  args: { ...baseArgs, isAdmin: true },
+  args: { ...baseArgs, isAdmin: true, canManage: true },
   decorators: [themed(false)],
   parameters: {
     docs: { description: { story: "Admin view — Edit + Delete actions, no register CTA." } },

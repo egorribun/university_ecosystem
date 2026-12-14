@@ -1,4 +1,4 @@
-"""PERF-30-01: Circuit breaker for Redis-backed rate limiting.
+"""Circuit breaker for Redis-backed rate limiting.
 
 Three-state machine preventing cascading failures when Redis is unresponsive:
   CLOSED    → normal operation, forward to Redis
@@ -84,7 +84,7 @@ class RedisCircuitBreaker:
         self._failure_count = 0
         self._last_failure_time = 0.0
         self._current_recovery_timeout = recovery_timeout
-        self._half_open_probe_sent = False  # RZ-33-11: single-probe gate
+        self._half_open_probe_sent = False  # Single-probe gate
         self._admission_owner = object()
         self._state_generation = 0
         self._active_half_open_admission: CircuitAdmission | None = None
@@ -197,7 +197,7 @@ class RedisCircuitBreaker:
         if self._state in (CircuitState.HALF_OPEN, CircuitState.OPEN):
             self._transition(self._state, CircuitState.CLOSED)
             self._failure_count = 0
-            self._half_open_probe_sent = False  # RZ-33-11: reset probe gate
+            self._half_open_probe_sent = False  # Reset probe gate
             self._current_recovery_timeout = self._base_recovery_timeout
         else:
             self._failure_count = 0
@@ -208,7 +208,7 @@ class RedisCircuitBreaker:
 
         if self._state == CircuitState.HALF_OPEN:
             # Probe failed — reopen with doubled timeout
-            self._half_open_probe_sent = False  # RZ-33-11: reset probe gate
+            self._half_open_probe_sent = False  # Reset probe gate
             self._current_recovery_timeout = min(
                 self._current_recovery_timeout * 2,
                 self._max_recovery_timeout,
@@ -312,7 +312,7 @@ class RedisCircuitBreaker:
 
 
 # Module-level singleton — shared across all rate-limit checks in a worker.
-# Uses functools.lru_cache for thread-safe lazy initialization (RZ-30-01 pattern).
+# Uses functools.lru_cache for thread-safe lazy initialization (pattern).
 @functools.lru_cache(maxsize=1)
 def get_circuit_breaker() -> RedisCircuitBreaker:
     """Get or create the module-level circuit breaker singleton."""

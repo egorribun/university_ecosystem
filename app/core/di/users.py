@@ -16,7 +16,7 @@ from app.services.user_service import UserService
 
 
 class UserProvider(Provider):
-    # TD-33-08: NotificationService provider removed — now provided by
+    # NotificationService provider removed — now provided by
     # ContentProvider only.  Dishka injects the same instance into both
     # UserService and content services, eliminating the duplicate registration.
 

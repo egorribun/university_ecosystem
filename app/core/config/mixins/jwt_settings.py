@@ -10,7 +10,9 @@ from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.core.config.base import (
     _DEVELOPMENT_ENVIRONMENTS,
+    _TEMPLATE_PLACEHOLDER_PARTS,
     _coerce_str_list,
+    _is_placeholder_or_repeated_secret,
     _load_file_secret,
 )
 from app.core.logging import get_logger
@@ -28,7 +30,7 @@ class JwtSettingsMixin:
     secret_key: str
     jwt_signing_keys: list[str] | str = ""
     jwt_active_kid: str | None = None
-    # RZ-NEW-003 (audit 2026-03-19): Explicit audience field — never rely on getattr fallback
+    # Explicit audience field — never rely on getattr fallback
     # in decode_token. If not configured, the default provides a sane value; in production
     # operators SHOULD override via JWT_AUDIENCE to a service-specific audience string to
     # prevent cross-service token reuse (e.g. dev service accepting staging token).
@@ -41,13 +43,13 @@ class JwtSettingsMixin:
     algorithm: str = "RS256"
     access_token_expire_minutes: int = 60
     max_sessions_per_user: int = 5
-    # RS256 / JWKS support (MOD-1: audit 2026-02-24)
+    # RS256 / JWKS support (audit 2026-02-24)
     jwt_private_key_path: str | None = ".secrets/jwt_rs256.pem"
 
     @field_validator("secret_key", mode="before")
     @classmethod
     def _load_secret_key_from_file(cls, v: str | None) -> str | None:
-        # RZ-05 (audit Wave 12): support SECRET_KEY_FILE=/run/secrets/secret_key
+        # Support SECRET_KEY_FILE=/run/secrets/secret_key
         # so the plaintext value never appears in `docker inspect` environment.
         return _load_file_secret("SECRET_KEY_FILE", v)
 
@@ -61,10 +63,16 @@ class JwtSettingsMixin:
             or os.environ.get("ENVIRONMENT", "development")
             or "development"
         ).lower()
-        if env not in _DEVELOPMENT_ENVIRONMENTS and len(v) < 32:
-            raise ValueError(
-                "SECRET_KEY must be at least 32 characters long in production"
-            )
+        if env not in _DEVELOPMENT_ENVIRONMENTS:
+            if len(v) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be at least 32 characters long in production"
+                )
+            if _is_placeholder_or_repeated_secret(v, parts=_TEMPLATE_PLACEHOLDER_PARTS):
+                raise ValueError(
+                    "SECRET_KEY must not be a placeholder or repeated value "
+                    "outside development environments"
+                )
         return v
 
     @field_validator("jwt_signing_keys")
@@ -121,14 +129,17 @@ class JwtSettingsMixin:
 
     @model_validator(mode="after")
     def _validate_jwt_algorithm_for_environment(self) -> JwtSettingsMixin:
-        """Prohibit HS256 in non-development environments using resolved settings.environment.
+        """Require RS256 outside development environments (resolved environment).
 
-        HS256 uses a shared secret: any party that can *verify* a token can
-        also *forge* one. RS256 separates the signing key (private) from the
-        verification key (public, shareable via the /jwks endpoint).
-        Algorithm Confusion attacks swap the declared alg header to trick a
-        verifier into using a public RSA key as an HMAC secret.
-        (RZ-3: audit 2026-02-26)
+        HMAC algorithms (HS256/HS384/HS512) use a shared secret: any party that
+        can *verify* a token can also *forge* one. RS256 separates the signing
+        key (private) from the verification key (public, shareable via the
+        /jwks endpoint), and it is the only algorithm the JWKS endpoint and the
+        downstream verifiers support, so any other value is rejected at
+        startup rather than at first use. Algorithm Confusion attacks swap the
+        declared alg header to trick a verifier into using a public RSA key as
+        an HMAC secret.
+        (audit 2026-02-26)
         """
         env = (
             str(
@@ -140,22 +151,10 @@ class JwtSettingsMixin:
             .lower()
         )
         alg = self.algorithm.strip().upper()
-        _non_hmac_envs = frozenset(
-            {
-                "production",
-                "prod",
-                "staging",
-                "qa",
-                "preprod",
-                "pre-prod",
-            }
-        )
-        if (
-            env in _non_hmac_envs or env not in _DEVELOPMENT_ENVIRONMENTS
-        ) and alg == "HS256":
+        if env not in _DEVELOPMENT_ENVIRONMENTS and alg != "RS256":
             raise ValueError(
-                f"HS256 is prohibited in non-local environments (env={env!r}). "
-                "Use RS256 with a dedicated RSA key pair "
+                f"{alg} is prohibited in non-local environments (env={env!r}); "
+                "only RS256 is allowed. Use RS256 with a dedicated RSA key pair "
                 "(set ALGORITHM=RS256 and JWT_PRIVATE_KEY_PATH=.secrets/jwt_rs256.pem)."
             )
         return self
@@ -165,7 +164,7 @@ class JwtSettingsMixin:
     def _validate_jwt_audience(cls, v: str, info: ValidationInfo) -> str:
         """Enforce explicit JWT audience configuration in non-development environments.
 
-        RZ-NEW-003 (audit 2026-03-19): Prevents the decode_token() from silently
+        Prevents the decode_token from silently
         falling back to a hardcoded string via getattr. If an operator misconfigures
         JWT_AUDIENCE, this validator surfaces the error at startup rather than at
         runtime where it could silently accept tokens for a different service.
@@ -241,7 +240,7 @@ class JwtSettingsMixin:
                 try:
                     with open(self.jwt_private_key_path, encoding="utf-8") as f:
                         entries.append((fallback_kid, f.read()))
-                except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in prod, falls back in dev (reviewed TD-27-04)
+                except Exception as exc:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — re-raises in prod, falls back in dev
                     # Assuming 'environment' is available on self, or passed via info
                     # For now, using a placeholder 'self.environment'
                     # In a real Pydantic setup, 'environment' would likely be a field
@@ -273,7 +272,7 @@ class JwtSettingsMixin:
         ``jwt_signing_keys`` so that:
         - Production: same config every call → O(1) after first call.
         - Tests: monkeypatch changes ``jwt_signing_keys`` → cache miss
-          → recomputed with the new value. (TD-1: audit 2026-02-26)
+          → recomputed with the new value. (audit 2026-02-26)
         """
         cache_key = repr(
             (
@@ -295,7 +294,7 @@ class JwtSettingsMixin:
             kid: secret for kid, secret in self._build_jwt_signing_key_entries()
         }
 
-        # Safely bypass Pydantic frozen validation (MOD-5 prep)
+        # Safely bypass Pydantic frozen validation (prep)
         object.__setattr__(self, "_jwt_registry_cache", {cache_key: new_registry})
 
         return new_registry

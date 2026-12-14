@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-func TestWave2_GO009_FileProcessSyncBodyLimitAndSanitizedError(t *testing.T) {
+func TestFileProcessSyncBodyLimitAndSanitizedError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 

@@ -8,7 +8,7 @@ Contracts:
   2. affected == 0 (non-author / missing / already-deleted) → 404, raised BEFORE
      commit (nothing persisted) and NO broadcast.
   3. Non-participant → 403, before the repo edit/delete is even attempted.
-  4. serialize_message surfaces edited_at + deleted_at (W203 SW8 field-drop gotcha).
+  4. serialize_message surfaces edited_at + deleted_at (field-drop gotcha).
 """
 
 from __future__ import annotations
@@ -139,12 +139,17 @@ class TestSoftDeleteMessage:
         deleted_at = datetime.now(UTC)
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.soft_delete_message = AsyncMock(return_value=(deleted_at, 1))
+        uow.chats.delete_message_notifications = AsyncMock(return_value=2)
 
         with patch(BROADCAST, new=AsyncMock()) as broadcast:
             await _svc(uow).soft_delete_message(chat.id, message_id, user, "en")
 
         uow.chats.soft_delete_message.assert_awaited_once_with(
             message_id, user.id, chat_id=chat.id
+        )
+        # The recipients' bell entries for the message go in the same transaction.
+        uow.chats.delete_message_notifications.assert_awaited_once_with(
+            chat.id, [message_id]
         )
         uow.commit.assert_awaited_once()
         broadcast.assert_not_awaited()
@@ -182,7 +187,7 @@ class TestSoftDeleteMessage:
 
 
 # ---------------------------------------------------------------------------
-# serialize_message — W203 SW8 field-drop gotcha guard
+# serialize_message — field-drop gotcha guard
 # ---------------------------------------------------------------------------
 
 
@@ -255,13 +260,13 @@ class TestSerializerFields:
 
 
 class TestMessageResponseEmptyContentTombstone:
-    """Wave 205 SW4 — a soft-deleted message (D1 tombstone) carries content="" in
+    """A soft-deleted message (D1 tombstone) carries content="" in
     the RESPONSE. MessageResponse must accept it (GET /messages serializes deleted
     rows field-by-field), while MessageCreate keeps the create-time min_length=1.
 
     Regression: pre-fix, MessageResponse inherited MessageBase.content min_length=1,
     so GET /messages 500'd with pydantic string_too_short the moment a chat held a
-    deleted message — surfaced by W205 SW9 live verification, missed by the
+    deleted message — surfaced by live verification, missed by the
     SimpleNamespace-based serialize_message tests above.
     """
 

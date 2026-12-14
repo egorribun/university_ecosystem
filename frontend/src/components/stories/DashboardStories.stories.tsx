@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { StoryItem } from "@/types/Story"
 import DashboardStories from "./DashboardStories"
 
-// Wave 199 SW1 — DashboardStories Storybook fixture (CONTEXT-tier, no infra).
+// DashboardStories Storybook fixture (CONTEXT-tier, no infra).
 //
 // The dashboard "stories" carousel. Fully prop-driven (`stories: StoryItem[]`,
 // `loading`); auto-advance only runs once a story is OPENED (openIndex state),

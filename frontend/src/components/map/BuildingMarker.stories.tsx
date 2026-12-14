@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import { BuildingMarker } from "./BuildingMarker"
 import { getCampusBuildings } from "@/data/campusBuildings"
 
-// Wave 194 SW4 — BuildingMarker Storybook fixture (SPIKE for the Map-marker group).
+// BuildingMarker Storybook fixture (SPIKE for the Map-marker group).
 //
 // Each marker is a react-map-gl/maplibre <Marker> child that REQUIRES a live
 // MapLibre GL <Map> context — so the decorator wraps the story in a minimal
@@ -13,10 +13,10 @@ import { getCampusBuildings } from "@/data/campusBuildings"
 // ({version:8, sources:{}, layers:[]}) so Storybook needs NO network tile fetch
 // (markers are HTML overlays positioned over the blank basemap). The Storybook
 // iframe is a real Chromium with WebGL, so maplibre-gl should init (unlike the
-// Wave 147 SW5 HEADLESS-chromium canvas-never-visible case). The marker overlay
+// HEADLESS-chromium canvas-never-visible case). The marker overlay
 // is positioned by maplibre's projection once <Map> initializes, independent of
 // whether basemap tiles paint. useStripMaplibreMarkerChrome no-ops safely while
-// the ref is null. Coord gotcha FIX-100-01: data is geoCoords [lat,lng] but
+// the ref is null. Coord gotcha: data is geoCoords [lat,lng] but
 // MapLibre needs longitude={[1]} latitude={[0]} — never swap indices.
 //
 // Variants: Default, Selected, Highlighted, PopupOpen, DarkMode.

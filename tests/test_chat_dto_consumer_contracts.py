@@ -262,8 +262,10 @@ async def test_direct_chat_service_serialization_with_profile_state(
         result = await service.create_chat(users[ids.owner], ids.peer, "en")
     db_session.expunge_all()
     with _query_count(db_session) as statements:
-        assert {p.id for p in result.participants} == {ids.owner, ids.peer}
-        assert all(p.avatar_url is None for p in result.participants)
+        assert {p.id: p.avatar_url for p in result.participants} == {
+            ids.owner: "/static/owner.png",
+            ids.peer: "/static/peer.png",
+        }
         assert result.chat_type == "dm"
         result.model_dump(mode="json")
     assert statements == []

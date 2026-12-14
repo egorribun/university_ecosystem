@@ -11,7 +11,7 @@ This document defines the architectural invariants, concurrency models, error ha
   - `exhaustive` (with `default-signifies-exhaustive: true` to catch unhandled enum switch cases).
   - `govet`, `errcheck`, `staticcheck`, and `gosec` (SAST vulnerability scanner).
 - **Zero-Warning Policy**: All packages must build with zero lint warnings and pass race detection (`go test -race ./...`).
-- **Telemetry**: All Go services must register the OpenTelemetry composite propagator combining `TraceContext` and `Baggage` (MOD-31-02).
+- **Telemetry**: All Go services must register the OpenTelemetry composite propagator combining `TraceContext` and `Baggage`.
 - **Coverage Baseline**: 100% statement coverage required per `quality/quality-contract.json`.
 - **Shared Packages**: `services/pkg/spicedb` is a post-MVP placeholder (memory-only helper not imported by MVP Go services; live SpiceDB authorization executes in Python `app/auth/rbac.py` and `ws-hub` checks room participation via `/api/v1/chat/check-participant`).
 
@@ -37,7 +37,7 @@ replace `PATH` before the checks start.
 ## 2. Microservice Lifecycle & Concurrency Invariants
 
 ### 2.1. Channel-Based Error Propagation (No `os.Exit`)
-- **Invariant**: Service initialization and startup errors must propagate through error channels back to `main()`. Direct calls to `os.Exit` inside helper routines are strictly forbidden (RZ-31-01).
+- **Invariant**: Service initialization and startup errors must propagate through error channels back to `main()`. Direct calls to `os.Exit` inside helper routines are strictly forbidden.
 - **Rationale**: `os.Exit` bypasses deferred cleanup handlers (`defer`), causing leaked sockets, corrupted database connections, and unclosed telemetry spans.
 
 ### 2.2. Goroutine Lifecycle Tracking
@@ -68,16 +68,20 @@ if exists {
 
 ### 3.2. Oversized Message Guard (>60 KB)
 - Messages exceeding 60 KB (61,440 bytes) must be rejected immediately.
-- The hub sends a `message_too_large` error frame to the sender client and terminates the frame processing pipeline (RZ-31-02).
+- The hub sends a `message_too_large` error frame to the sender client and terminates the frame processing pipeline.
 
 ### 3.2.1. Per-Client Inbound Rate Limit
 - Every frame that passes the 60 KB guard consumes a token from a per-client bucket (`WS_CLIENT_MSG_RATE_LIMIT`, burst `WS_CLIENT_MSG_BURST`) before JSON or message-type dispatch, including malformed or unknown frames. Frames over budget are dropped and the client receives `{"type":"rate_limit_exceeded"}`. Each accepted client command (`join`, `leave`, or `heartbeat_ping`) must pass the fail-closed session-revocation check before dispatch; the limiter also bounds Redis load. The oversized-message rejection in §3.2 takes precedence over rate accounting.
 
 ### 3.3. Client Limits & Connection Pre-Check
-- `maxClients` limit must be validated in `HandleWebSocket` **before** executing the HTTP-to-WebSocket connection upgrade (TD-31-05).
+- `maxClients` limit must be validated in `HandleWebSocket` **before** executing the HTTP-to-WebSocket connection upgrade.
 
 ### 3.4. NATS JetStream Consumer Backoff
 - When processing NATS JetStream events, transient delivery failures must trigger `NakWithDelay(5 * time.Second)` to prevent cascading message redelivery storms.
+
+### 3.4.1. JetStream Consumer Recovery
+- The chat, notification, `cache.invalidate` and `cache.revoke` push consumers are ephemeral, so the server deletes one the replica stops listening to for longer than its inactivity threshold. After every NATS reconnect the recovery loop in `aud478_cache_admission.go` recreates all of them, and between reconnects `consumer_recovery.go` probes them every `consumerProbeInterval`. A lost consumer sets `staleConsumers`, which keeps `AdmissionClosed()` (and therefore `/health/ready` and WebSocket admission) closed until its replacement is live.
+- A recreated `cache.revoke` consumer replays the revocation window again, so admission also waits for that replay. If the chat stream itself was recreated, resume replay is switched off rather than served from meaningless positions.
 
 ### 3.5. WebSocket Routing & One-Time Tokens (OTT)
 - **Path**: Frontend clients connect to `/ws/chat`; Caddy rewrites the request path to `/ws`.
@@ -90,7 +94,7 @@ if exists {
 ## 4. API Gateway (`services/gateway`)
 
 ### 4.1. gRPC Default RPC Timeout
-- All gRPC client connections must configure a 30-second default per-RPC timeout via service config (`WithDefaultServiceConfig`) (RZ-31-05).
+- All gRPC client connections must configure a 30-second default per-RPC timeout via service config (`WithDefaultServiceConfig`).
 
 ### 4.2. Identity Assertion & HMAC Headers
 - The Gateway intercepts and verifies JWTs at the edge on `/api/v1/*`.
@@ -98,12 +102,17 @@ if exists {
 
 The global rate limiter checks the trusted-proxy-aware client IP before authentication. Routes using JWT `Validate` or `Optional` then apply a separate user bucket only when the verified claims and `user_id` agree; anonymous requests remain IP-limited. Keep both layers fail-closed. Authenticated requests may make two sequential Redis calls with the existing 50 ms deadline per call; both fallback buckets share the existing bounded in-memory store.
 
+### 4.2.1. Body Deadline, Redis Recovery and Readiness
+- `http.Server.ReadTimeout` stays `0`; `middleware.BodyReadDeadline` sets each request's read deadline from its declared `Content-Length` (15 s base plus one second per 64 KiB, capped at five minutes), so slow uplinks can finish 15 MB chat attachments while `ReadHeaderTimeout` (5 s) still bounds the header phase.
+- A rate-limit or revocation Redis that is down at startup no longer leaves the gateway degraded until a restart: `middleware.ReconnectRedis` retries with jittered backoff and installs the client when it answers. Until then `/health/ready` answers 503 with a `degraded` list (`rate_limit_redis`, `revocation_redis`).
+- The Compose stacks set `GATEWAY_H3_ENABLED=false`: UDP 8443 is not published, and Caddy advertises HTTP/3 on :443.
+
 ### 4.3. L1 Cache Stampede Prevention (XFetch)
-- In-memory L1 cache entries utilize XFetch probabilistic early refresh via `shouldRefreshProbabilistic()` (PERF-31-02).
+- In-memory L1 cache entries utilize XFetch probabilistic early refresh via `shouldRefreshProbabilistic()`.
 - Prevents cache stampedes and dog-piling when hot keys near expiration.
 
 ### 4.4. JWKS Background Refresher
-- `StartJWKSRefresher(ctx, endpoint, interval, logger)` executes background polling against the backend RSA JWKS endpoint (`/.well-known/jwks.json`) and performs an atomic key swap in memory (MOD-W17-03).
+- `StartJWKSRefresher(ctx, endpoint, interval, logger)` executes background polling against the backend RSA JWKS endpoint (`/.well-known/jwks.json`) and performs an atomic key swap in memory.
 - **Configuration**:
   - `JWKS_ENDPOINT`: URL of backend RSA JWKS.
   - `JWKS_REFRESH_INTERVAL`: Default `300s` (5 minutes).
@@ -136,6 +145,8 @@ The global rate limiter checks the trusted-proxy-aware client IP before authenti
 - The Go file-processor GraphQL engine enforces a maximum query depth limit of
   **10** and a hard **30s** request timeout middleware; it is independent of
   the retired FastAPI `/graphql` endpoint.
+- GraphQL introspection (`__schema`, `__type`) is answered only when `FP_ENVIRONMENT=development`. Every other environment rejects the query with a GraphQL error before execution (`RejectIntrospectionMiddleware`) and the schema itself withholds introspection.
+- Staging and production reject the development MinIO credential `minioadmin` for both the access key and the secret key.
 - Strict `gql.ID` scalar usage with `graph-gophers/graphql-go v1.9.0+`.
 - Escaped quotes must be handled correctly in `estimateQueryDepth`.
 

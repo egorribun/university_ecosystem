@@ -6,10 +6,10 @@ import { formatCampusDateTime } from "@/utils/campusTimezone"
 import type { NewsComment } from "@/hooks/useNewsInteraction"
 import { NewsComments } from "./NewsComments"
 
-// Wave 197 SW1 — NewsComments Storybook fixture (CONTEXT-tier, cheap/ambient).
+// NewsComments Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // Comment thread for a news article: list + inline edit/delete (owner or admin)
-// + new-comment form (when signed in) + delete ConfirmDialog. Fully prop-driven —
+// + new-comment form (when signed in) + delete ConfirmDialog. Fully prop-driven
 // `t` and the `getMoscowDate` date formatter are passed in as props, so a tiny
 // harness supplies the real i18n `t` (via useTranslation, resolved by the global
 // I18nextProvider) and the real campus-zone formatter that NewsDetail passes.

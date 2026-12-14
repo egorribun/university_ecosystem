@@ -7,18 +7,18 @@ import { GroupAvatar } from "@/components/messenger/GroupAvatar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 /**
- * Wave 183 SW12 — ContactList unit tests.
+ * ContactList unit tests.
  *
- * Covers W183 SW1 + SW4 regression guards for ContactList behaviour beyond
+ * Covers regression guards for ContactList behaviour beyond
  * the existing MessengerVisuals.test.tsx (which covers populated-list render
  * + className invariants).
  *
  * In-scope:
- *  - W183 SW1 empty state when contacts.length === 0 (with + without
+ *  empty state when contacts.length === 0 (with + without
  *    isSearchActive).
- *  - W183 SW1 "Start new conversation" CTA fires onStartNewChat.
- *  - W183 SW1 "Clear search" CTA fires onClearSearch.
- *  - W183 SW4 Arrow Up/Down/Home/End keyboard navigation between rows.
+ *  "Start new conversation" CTA fires onStartNewChat.
+ *  "Clear search" CTA fires onClearSearch.
+ *  Arrow Up/Down/Home/End keyboard navigation between rows.
  *  - role="status" + aria-live="polite" on empty state.
  */
 
@@ -169,7 +169,7 @@ const mockContacts = [
   },
 ]
 
-describe("ContactList — empty state (W183 SW1)", () => {
+describe("ContactList — empty state", () => {
   beforeEach(() => {
     mockReducedMotion.mockReturnValue(false)
   })
@@ -471,7 +471,7 @@ describe("ContactList — empty state (W183 SW1)", () => {
   })
 })
 
-describe("ContactList — keyboard navigation (W183 SW4)", () => {
+describe("ContactList — keyboard navigation", () => {
   it("renders a bounded number of rows for 1000 conversations", () => {
     const contacts = Array.from({ length: 1000 }, (_, index) => ({
       ...mockContacts[0]!,
@@ -708,7 +708,7 @@ describe("ContactList — keyboard navigation (W183 SW4)", () => {
   })
 })
 
-describe("ContactList — W184 SW2 skeleton + SW3 error states", () => {
+describe("ContactList — skeleton + error states", () => {
   beforeEach(() => {
     mockReducedMotion.mockReturnValue(false)
   })
@@ -780,7 +780,7 @@ describe("ContactList — W184 SW2 skeleton + SW3 error states", () => {
     expect(retryBtn).toBeTruthy()
   })
 
-  it("Retry CTA fires onRetry callback on click (SW3)", () => {
+  it("Retry CTA fires onRetry callback on click", () => {
     const onRetry = vi.fn()
     render(
       <ContactList contacts={[]} selectedId={null} onSelect={() => {}} isError onRetry={onRetry} />,
@@ -795,7 +795,7 @@ describe("ContactList — W184 SW2 skeleton + SW3 error states", () => {
   it("branch order: isLoading takes priority over isError + empty contacts", () => {
     // When BOTH isLoading=true AND isError=true, the isLoading branch fires first
     // (code order at ContactList.tsx:117 vs :155). This matches ChatWindow's
-    // priority (W184 SW2 test "isError takes priority over isLoading" — different
+    // priority (test "isError takes priority over isLoading" — different
     // priority because ChatWindow checks isError FIRST, ContactList checks
     // isLoading FIRST). Document the actual order via empirical test.
     const { container } = render(

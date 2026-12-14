@@ -10,15 +10,18 @@ import {
   type LessonTypeLabelResolver,
 } from "@/components/schedule/scheduleUtils"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
+import { canManageLesson } from "@/features/schedule/permissions"
 
 interface LessonDetailsDialogProps {
   userRole?: string
+  userId?: string
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
 }
 
 export function LessonDetailsDialog({
   userRole,
+  userId,
   getLessonTypeColor,
   getLessonTypeLabel,
 }: LessonDetailsDialogProps) {
@@ -112,7 +115,7 @@ export function LessonDetailsDialog({
         </div>
       </DialogContent>
       <DialogActions>
-        {(userRole === "admin" || userRole === "teacher") && (
+        {canManageLesson({ id: userId, role: userRole }, lesson.creator_id) && (
           <Button
             type="button"
             id="lesson-details-edit"

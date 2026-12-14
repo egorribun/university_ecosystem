@@ -102,7 +102,7 @@ export const useMobileDrawerOpen = () => useAppShellStore((state) => state.mobil
 
 export const useThemeMode = () => useAppShellStore((state) => state.themeMode)
 
-// PERF-26-01: extract selector to module scope — inline closures caused useShallow
+// Extract selector to module scope — inline closures caused useShallow
 // to detect a "change" every render because function refs were re-wrapped in a new object.
 const actionsSelector = (state: AppShellState) => ({
   toggleSidebar: state.toggleSidebar,

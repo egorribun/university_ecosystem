@@ -359,7 +359,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		return true
 	}
 
-	// MOD-27-02: Validate message type at parse boundary
+	// Validate message type at parse boundary
 	if !isAllowedMessageType(msg.Type) {
 		UnknownMsgTypeTotal.Inc()
 		return true
@@ -430,7 +430,7 @@ func (c *Client) handleIncomingMessage(ctx context.Context, msg Message, data []
 	case "heartbeat_ping":
 		c.handleHeartbeatPing(data)
 	default:
-		// RZ-27-05: Log unknown message types for protocol drift detection.
+		// Log unknown message types for protocol drift detection.
 		UnknownMsgTypeTotal.Inc()
 		if logger := c.log(); logger != nil {
 			logger.WarnContext(ctx, "Unknown message type",
@@ -540,6 +540,9 @@ func (c *Client) handleJoin(ctx context.Context, msg Message) {
 		if retryConnection && c.roomJoinContextActive(ctx) {
 			// A still-open socket would never resend this join on recovery. Let
 			// ReadPump perform unregister after the retryable close is delivered.
+			if logger := c.log(); logger != nil {
+				logger.WarnContext(ctx, "Room join could not be decided; closing the socket so the client rejoins")
+			}
 			c.closeTransportWithControlFrame(websocket.CloseTryAgainLater, "room admission temporarily unavailable")
 			c.cancelConnection()
 			return
@@ -685,7 +688,7 @@ func parseRoomJoinPayload(payload []byte, decision *roomJoinDecision) {
 
 // Keep the join contract's room argument out of the diagnostic.
 func (c *Client) rejectUnauthorizedRoomJoin(ctx context.Context, _ string) {
-	AuthFailuresTotal.WithLabelValues("room_join_denied").Inc() // RZ-23-06: wire existing metric
+	AuthFailuresTotal.WithLabelValues("room_join_denied").Inc() // wire existing metric
 	if c.Hub.Logger != nil {
 		c.Hub.Logger.WarnContext(ctx, "Unauthorized room join rejected")
 	}
@@ -803,7 +806,7 @@ func (c *Client) authorizeRoomJoinWithStatus(
 		if !ready || lock == nil {
 			return false, false
 		}
-		allowed, refreshed := c.Hub.authorizeRoomJoin(ctx, c.UserID, room, pending)
+		allowed, refreshed, backendDown := c.Hub.authorizeRoomJoinStatus(ctx, c.UserID, room, pending)
 		finished, retry, unavailable := c.finishRoomJoinAuthorization(
 			ctx,
 			room,
@@ -817,7 +820,9 @@ func (c *Client) authorizeRoomJoinWithStatus(
 		if retry {
 			continue
 		}
-		return finished, unavailable
+		// A refusal because the backend could not answer is not a denial: report
+		// it as unavailable so the join is retried over a fresh connection.
+		return finished, unavailable || backendDown
 	}
 }
 
@@ -1424,7 +1429,7 @@ func isReplayJoinRejection(data []byte, room string) bool {
 }
 
 // parseLeadingTypeAndRoom extracts "type" and "room" without json.Unmarshal for
-// canonical hub-marshaled JSON objects on the hot WritePump path (PERF-004).
+// canonical hub-marshaled JSON objects on the hot WritePump path.
 func parseLeadingTypeAndRoom(data []byte) (msgType, room string, fastOK bool) {
 	const typePrefix = `{"type":"`
 	if data == nil || !bytes.HasPrefix(data, []byte(typePrefix)) {
@@ -1519,7 +1524,7 @@ func (c *Client) personalizeRoomBroadcast(msg *Message, data []byte) ([]byte, er
 }
 
 // spliceResumeToken inserts the base64url resume_token field into a pre-marshaled
-// JSON object without a map[string]any unmarshal/marshal round-trip (PERF-004).
+// JSON object without a map[string]any unmarshal/marshal round-trip.
 func spliceResumeToken(data []byte, resumeToken string) ([]byte, error) {
 	trimmed := bytes.TrimSpace(data)
 	if bytes.Equal(trimmed, []byte("null")) {
@@ -1753,7 +1758,7 @@ func (c *Client) WritePump() {
 		ticker.Stop()
 		sessionTicker.Stop()
 		if c.Hub != nil {
-			c.Hub.msgLimiters.Delete(c.ID) // TD-24-05: clean limiter on WritePump exit too
+			c.Hub.msgLimiters.Delete(c.ID) // clean limiter on WritePump exit too
 		}
 		c.closeTransport("Failed to close session connection in WritePump")
 	}()

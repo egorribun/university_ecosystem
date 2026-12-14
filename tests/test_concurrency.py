@@ -1,4 +1,4 @@
-"""MOD-22-02 (Wave 22): Concurrency and thread-safety tests.
+"""Concurrency and thread-safety tests.
 
 Tests cover:
   - CoW public key cache race: multiple threads calling _get_cached_public_key_pem
@@ -36,7 +36,7 @@ def _generate_test_private_key_pem() -> str:
 
 
 # ---------------------------------------------------------------------------
-# CoW public key cache race (MOD-22-02)
+# CoW public key cache race
 # ---------------------------------------------------------------------------
 
 
@@ -115,7 +115,7 @@ class TestCoWPublicKeyCacheRace:
 
 
 # ---------------------------------------------------------------------------
-# HIBP client double-checked locking (MOD-22-02)
+# HIBP client double-checked locking
 # ---------------------------------------------------------------------------
 
 
@@ -169,7 +169,7 @@ class TestHIBPClientDoubleCheckedLocking:
 
 
 # ---------------------------------------------------------------------------
-# SpiceDB health probe timing (MOD-22-02)
+# SpiceDB health probe timing
 # ---------------------------------------------------------------------------
 
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wave 144 SW2 NEW (z) #17 — Temporal v1.30.7 plain server does NOT do
+# Temporal's plain server does NOT do
 # env-var substitution in YAML config (unlike auto-setup which renders via
 # envsubst inside its own entrypoint). The mounted services/temporal/config.yaml
 # contains `${POSTGRES_USER}` + `${POSTGRES_PWD}` literal placeholders that
@@ -55,7 +55,7 @@ if printf '%s' "${POSTGRES_PWD}" | grep -q '[][|&\\"'"'"' ]'; then
   exit 1
 fi
 
-# AUD-506: JWT signing keys must be fetched over TLS. The claim mapper trusts
+# JWT signing keys must be fetched over TLS. The claim mapper trusts
 # whatever keys this endpoint returns, so plain HTTP would let a network
 # attacker mint tokens. Fail closed when the endpoint is missing, not https, or
 # contains characters the sed renderer below would misinterpret.
@@ -90,7 +90,7 @@ if [ "${TEMPORAL_SERVICES}" != "${EXPECTED_TEMPORAL_SERVICES}" ]; then
 fi
 export TEMPORAL_SERVICES
 
-# AUD-506: the JWKS listener presents a certificate from Caddy's internal CA. Compose
+# the JWKS listener presents a certificate from Caddy's internal CA. Compose
 # copies only that public root into a read-only mount, so this process never sees
 # the CA private key. Wait for the root, then trust it alongside the system roots.
 # Go's crypto/x509 on Linux reads SSL_CERT_FILE to choose the root store.
@@ -112,6 +112,35 @@ done
 } > /tmp/temporal-jwks-ca-bundle.pem
 export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem
 
+# The frontend serves TLS only when both a certificate and its key are provided
+# (the production overlay). Setting one without the other, or pointing at an
+# unreadable file, is a configuration error rather than a silent plaintext start.
+# The sed renderer below has the same character limits as the other values.
+: "${TEMPORAL_FRONTEND_TLS_CERT_FILE:=}"
+: "${TEMPORAL_FRONTEND_TLS_KEY_FILE:=}"
+if [ -n "${TEMPORAL_FRONTEND_TLS_CERT_FILE}" ] || [ -n "${TEMPORAL_FRONTEND_TLS_KEY_FILE}" ]; then
+  if [ -z "${TEMPORAL_FRONTEND_TLS_CERT_FILE}" ] || [ -z "${TEMPORAL_FRONTEND_TLS_KEY_FILE}" ]; then
+    echo "TEMPORAL_FRONTEND_TLS_CERT_FILE and TEMPORAL_FRONTEND_TLS_KEY_FILE must be set together" >&2
+    exit 1
+  fi
+  for tls_path in "${TEMPORAL_FRONTEND_TLS_CERT_FILE}" "${TEMPORAL_FRONTEND_TLS_KEY_FILE}"; do
+    case "${tls_path}" in
+      *"${LINE_BREAK}"*)
+        echo "A Temporal frontend TLS path contains characters the config renderer does not accept" >&2
+        exit 1
+        ;;
+    esac
+    if printf '%s' "${tls_path}" | grep -q '[][|&\\"'"'"' ]'; then
+      echo "A Temporal frontend TLS path contains characters the config renderer does not accept" >&2
+      exit 1
+    fi
+    if [ ! -s "${tls_path}" ] || [ ! -r "${tls_path}" ]; then
+      echo "A Temporal frontend TLS file is missing, empty or unreadable" >&2
+      exit 1
+    fi
+  done
+fi
+
 : "${BIND_ON_IP:=0.0.0.0}"
 export BIND_ON_IP
 
@@ -121,6 +150,8 @@ export BIND_ON_IP
     -e "s|\${POSTGRES_USER}|${POSTGRES_USER}|g" \
     -e "s|\${POSTGRES_PWD}|${POSTGRES_PWD}|g" \
     -e "s|\${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" \
+    -e "s|\${TEMPORAL_FRONTEND_TLS_CERT_FILE}|${TEMPORAL_FRONTEND_TLS_CERT_FILE}|g" \
+    -e "s|\${TEMPORAL_FRONTEND_TLS_KEY_FILE}|${TEMPORAL_FRONTEND_TLS_KEY_FILE}|g" \
     /etc/temporal/config/docker.yaml > /tmp/docker.yaml
 )
 chmod 600 /tmp/docker.yaml

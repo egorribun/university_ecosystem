@@ -57,7 +57,7 @@ async def log_data_access(
         resource_id=resource_id,
         action=action,
         context=context or {},
-        ip_address=_audit_client_ip(request),  # MED-W19
+        ip_address=_audit_client_ip(request),
         user_agent=request.headers.get("user-agent"),
         created_at=created_at,
     )
@@ -80,7 +80,7 @@ async def batch_log_data_access(
     from app.services.audit_service import get_secure_audit_service
 
     log_entries = []
-    ip_address = _audit_client_ip(request)  # MED-W19
+    ip_address = _audit_client_ip(request)
     user_agent = request.headers.get("user-agent")
 
     for entry in entries:
@@ -161,7 +161,7 @@ async def export_access_logs_stream(
             return f"\t{val}"
         return val
 
-    # BE-SVC-025: Keyset-paginated batches avoid PgBouncer-incompatible
+    # Keyset-paginated batches avoid PgBouncer-incompatible
     # server-side cursors (db.stream) and cannot leak cursors on disconnect.
     emitted = 0
     cursor_created_at: datetime | None = None

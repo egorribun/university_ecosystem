@@ -1,10 +1,10 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import SafeHtml from "./SafeHtml"
 
-// Wave 196 SW2 — SafeHtml Storybook fixture (LEAF tier batch 2).
+// SafeHtml Storybook fixture (LEAF tier batch 2).
 //
 // Renders sanitized HTML via the WASM ammonia sanitizer, with a regex tag-strip
-// fallback if the WASM module hasn't initialized (RZ-24-04) and an optional
+// fallback if the WASM module hasn't initialized and an optional
 // `fallback` node for empty output. Renders from props alone (html/className/
 // fallback). No framer-motion, no theme scope. Story content is benign demo markup.
 //

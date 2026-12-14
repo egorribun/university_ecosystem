@@ -17,14 +17,14 @@ from app.schemas.common import BaseModel, OrmModel
 
 
 class PasswordResetTokenCreate(BaseModel):
-    user_id: uuid.UUID  # RZ-33-17: was `int`, model uses UUID7 PKs
+    user_id: uuid.UUID  # Was `int`, model uses UUID7 PKs
     token_hash: str
     expires_at: datetime
     used: bool = False
 
 
 class EmailChangeTokenCreate(BaseModel):
-    user_id: uuid.UUID  # RZ-33-17: was `int`, model uses UUID7 PKs
+    user_id: uuid.UUID  # Was `int`, model uses UUID7 PKs
     new_email: EmailStr
     token_hash: str
     expires_at: datetime
@@ -75,7 +75,7 @@ class MfaChallengeOut(OrmModel):
     created_at: datetime
     payload: dict[str, Any] | None = None
     attempt_count: int = 0
-    # TD-W5-01: Added after the original payload shape was persisted.  The
+    # Added after the original payload shape was persisted.  The
     # validator below preserves the state encoded by pre-migration payloads
     # that have no state field; ORM rows created after the migration expose the
     # enum value directly.

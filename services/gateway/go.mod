@@ -126,8 +126,7 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-// MOD-3 (audit 2026-03-05): replace directive was removed, but restored
-// for better tool compatibility in CI/CD environments where go.sum
+// Local replace directive kept for better tool compatibility in CI/CD environments where go.sum
 // entries for local modules are missing.
 replace github.com/university-ecosystem/core/gen/go => ../../gen/go
 

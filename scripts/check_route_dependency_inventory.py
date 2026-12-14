@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check BE-04 FastAPI/Dishka signature-level route ownership drift.
+"""Check FastAPI/Dishka signature-level route ownership drift.
 
 The ledger is deliberately an AST inventory.  Importing the application would
 run module initializers and make this architecture gate environment-dependent.
@@ -370,7 +370,7 @@ def build_inventory(app_root: Path) -> dict[str, Any]:
             elif method == "WEBSOCKET":
                 # Per-frame WebSocket scopes are outside this AST inventory. A
                 # WebSocket route with no resolved owner is a session consumer,
-                # not a worker-internal route (AUD-503).
+                # not a worker-internal route.
                 ownership = "websocket_session"
             else:
                 ownership = "public_no_db"

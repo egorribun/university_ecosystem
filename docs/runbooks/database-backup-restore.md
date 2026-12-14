@@ -168,6 +168,41 @@ artifacts before retrying. Use storage lifecycle policy or a separately
 reviewed cleanup procedure; do not delete by broad prefix without proving run
 ownership.
 
+## Production Compose stack
+
+`docker-compose.prod.yml` stores uploads in the bundled S3-compatible `minio`
+service (SeaweedFS) with `STORAGE_BACKEND=minio`, bucket `uploads`, region
+`us-east-1`, endpoint `https://minio:9000` (verified against the internal CA of the
+TLS overlay, `docker-compose.prod-tls.yml`) and public base URL
+`https://<PUBLIC_HOSTNAME>/api/v1/img` (or `STORAGE_S3_BASE_URL` when set). That is
+the object source `snapshot` expects, so a paired snapshot of the production stack
+covers every upload. The `static-data` volume is not used for uploads in
+production, and a first production start needs no copy from it.
+
+1. Quiesce the writers and keep the two stores running, with the same files and
+   profile as the deployment:
+
+   ```bash
+   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
+     stop caddy frontend gateway ws-hub file-processor backend outbox-worker notifications-worker
+   ```
+
+   Pause operator scripts and external clients as described above; the command does
+   not prove that no other writer exists.
+2. Run the CLI from a host that reaches both stores, for example with the loopback
+   publications of `docker-compose.infra.yml` or through an SSH tunnel; `minio` and
+   `postgres` publish no host port in the production stack otherwise. Supply, in the
+   process environment, `DATABASE_URL` with the `ue_migrator` login (the value of
+   `MIGRATION_DATABASE_URL_SOURCE_FILE`, host replaced by the reachable address),
+   `STORAGE_BACKEND=minio`, `STORAGE_S3_BUCKET=uploads`,
+   `STORAGE_S3_REGION=us-east-1`, `STORAGE_S3_ENDPOINT_URL` for the reachable `minio`
+   address (the store serves HTTPS signed by the internal CA, so trust that CA with
+   `AWS_CA_BUNDLE`), `STORAGE_S3_BASE_URL` exactly as the backend uses it, the key pair from
+   `STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE` and `STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE`,
+   and the `BACKUP_S3_*` destination, then run
+   `uv run python scripts/backup_db.py snapshot --confirm-source-quiesced`.
+3. Start the stack again with the same `up -d` command.
+
 ## Restore a paired snapshot into isolated targets
 
 Choose an object bucket distinct from both the source object bucket and

@@ -3,12 +3,12 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { Contact } from "./types"
 import { MessengerSidebar } from "./MessengerSidebar"
 
-// Wave 197 SW7 — MessengerSidebar Storybook fixture (CONTEXT-tier, medium).
+// MessengerSidebar Storybook fixture (CONTEXT-tier, medium).
 //
 // Sidebar = search + new-chat button + ContactList. Does NOT call useMessenger()
 // (only useMessengerController as a type for `contacts`), so no context stub is
 // needed — just <LazyMotion features={domAnimation}> for the m.* sidebar
-// transitions + .messenger-theme + a Contact[] fixture (reused from the W192
+// transitions +.messenger-theme + a Contact[] fixture (reused from the
 // ContactList story).
 //
 // Variants: Default / Mobile / DarkMode.

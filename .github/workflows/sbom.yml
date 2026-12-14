@@ -1,4 +1,4 @@
-# MOD-02 (audit Wave 12): SBOM generation and attestation.
+# SBOM generation and attestation.
 #
 # Generates Software Bill of Materials (SBOM) for Python (via anchore/sbom-action)
 # and Go modules (via osv-scanner) on every push to main.  SBOMs are uploaded as
@@ -338,7 +338,7 @@ jobs:
           path: rust-audit-reports/
           retention-days: 90
 
-  # MOD-W14-06 (audit 2026-03-23 Wave 14): Vulnerability severity gate.
+  # Vulnerability severity gate.
   #
   # The report jobs above keep findings available as artifacts. The Rust report
   # path still fails on scanner or schema errors while accepting valid findings
@@ -552,7 +552,7 @@ jobs:
             ./services/pkg/spiffe/... \
             ./services/pkg/spicedb/...
 
-      # AUD-483: the Go OSV module inventory also runs on pull requests. It uses
+      # The Go OSV module inventory also runs on pull requests. It uses
       # the same checksum-pinned scanner and fail-closed SARIF validation as the
       # trusted-main producer, but this read-only job never uploads SARIF, an
       # artifact, or an attestation. Reachable Go findings stay blocked by the
@@ -698,7 +698,7 @@ jobs:
         run: source scripts/quality/gate_osv_go_stdlib.sh
 
 
-      # AUD-483: every pull-request OSV Go result must be an exact, unexpired
+      # Every pull-request OSV Go result must be an exact, unexpired
       # owner disposition (GHSA alias, manifest, module, version). Stdlib, GO-only
       # and unrecorded findings fail the job; see
       # scripts/quality/validate_osv_go_results.py.

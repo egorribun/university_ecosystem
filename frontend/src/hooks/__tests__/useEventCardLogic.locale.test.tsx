@@ -27,7 +27,7 @@ vi.mock("@/hooks/useEventRegistration", () => ({
 
 import { useEventCardLogic } from "../useEventCardLogic"
 
-describe("useEventCardLogic active locale formatting (FE-CORE-024)", () => {
+describe("useEventCardLogic active locale formatting", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-12-01T09:00:00Z"))

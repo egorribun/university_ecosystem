@@ -33,6 +33,7 @@ const {
     room: "101",
     lesson_type: "lecture",
     group_id: "group-1",
+    creator_id: null as string | null,
   }
 
   return {
@@ -55,7 +56,7 @@ const {
       hasToday: false,
       todayIdx: 0,
       conflictedIds: new Set<string>(),
-      user: { role: "student" },
+      user: { role: "student" } as { role: string; id?: string },
       refresh: vi.fn(),
       getDayLabel: (value: string) => value,
       getLessonTypeColor: () => "#3366ff",
@@ -852,8 +853,9 @@ describe("Schedule page behavior", () => {
   })
 
   it("allows teachers to use keyboard edit and delete callbacks", async () => {
-    authState.user = { role: "teacher" }
-    scheduleState.user = { role: "teacher" }
+    authState.user = { id: "teacher-1", role: "teacher" }
+    scheduleState.user = { id: "teacher-1", role: "teacher" }
+    scheduleState.schedule = [{ ...baseLesson, creator_id: "teacher-1" }]
     pageState.selectedLesson = scheduleState.schedule[0]
     await renderSchedule()
 
@@ -862,6 +864,23 @@ describe("Schedule page behavior", () => {
     act(() => keyboardState.options.onDelete())
     await waitFor(() => expect(screen.getByTestId("confirm-delete")).toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: "Cancel delete" }))
+  })
+
+  it.each([
+    ["created by another teacher", "teacher-2"],
+    ["seeded without a creator", null],
+  ])("ignores keyboard edit and delete for a lesson %s", async (_label, creator) => {
+    authState.user = { id: "teacher-1", role: "teacher" }
+    scheduleState.user = { id: "teacher-1", role: "teacher" }
+    scheduleState.schedule = [{ ...baseLesson, creator_id: creator }]
+    pageState.selectedLesson = scheduleState.schedule[0]
+    await renderSchedule()
+
+    act(() => keyboardState.options.onEdit())
+    act(() => keyboardState.options.onDelete())
+
+    expect(pageState.openDialog).not.toHaveBeenCalledWith("edit", expect.anything())
+    expect(screen.queryByTestId("confirm-delete")).not.toBeInTheDocument()
   })
 
   it("announces a success toast politely and lets an error toast interrupt", async () => {
@@ -938,7 +957,7 @@ describe("Schedule page behavior", () => {
     expect(screen.getByTestId("mini-calendar")).toHaveAttribute("data-days", "7")
   })
 
-  it("acts on the keyboard-focused grid cell for e/Delete instead of stale selectedLesson (FE-UI-007)", async () => {
+  it("acts on the keyboard-focused grid cell for e/Delete instead of stale selectedLesson", async () => {
     const secondLesson = {
       ...baseLesson,
       id: "lesson-99",

@@ -22,7 +22,7 @@ class StorageSettings(BaseAppSettings):
     health_storage_probe_enabled: bool = True
 
     # MinIO / S3-compatible object storage
-    # RZ-12: minio_secure must be True in staging/production.
+    # minio_secure must be True in staging/production.
     # Set to False ONLY for local developer machines without TLS certificates.
     minio_secure: bool = False
     minio_endpoint: str = "minio:9000"
@@ -95,12 +95,12 @@ class StorageSettings(BaseAppSettings):
     )
     chat_attachment_max_size_bytes: int = 15 * 1024 * 1024
     chat_attachment_max_files: int = 5
-    # TD-14-05 (audit 2026-03-23): Total payload guard across all files in one
+    # Total payload guard across all files in one
     # request.  Without this, a user can upload max_files × max_size_bytes =
     # 5 × 15 MB = 75 MB per request, stressing ClamAV and MinIO concurrently.
     # Default: 2× per-file limit to allow reasonable multi-file uploads.
     chat_attachment_max_total_bytes: int = 30 * 1024 * 1024  # 30 MB
-    # RZ-W10-10: Guard against storage DoS — huge message bodies bloat the DB,
+    # Guard against storage DoS — huge message bodies bloat the DB,
     # slow down pagination queries, and can OOM during response serialisation.
     # The value is bounded to the database/API contract; deployments may lower
     # it for a stricter policy but cannot widen it beyond the persisted column.
@@ -109,7 +109,7 @@ class StorageSettings(BaseAppSettings):
         ge=1,
         le=CHAT_MAX_MESSAGE_LENGTH,
     )
-    # Wave 209 G1 — group-chat size bounds (counted as creator + distinct
+    # Group-chat size bounds (counted as creator + distinct
     # members). Min 3 keeps a 2-person chat a DM (avoids colliding with
     # find_existing_dm's ==2 participant lookup); max bounds the create fan-out
     # and stays well under the presence-audience 500 cap.

@@ -19,26 +19,23 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
+from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
 
 class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     __tablename__ = "news"
 
-    title: Mapped[str] = mapped_column(
-        String(512), nullable=False, index=True
-    )  # LOW-W19: bounded String
+    title: Mapped[str] = mapped_column(String(), nullable=False, index=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     author_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         index=True,
     )
-    title_en: Mapped[str | None] = mapped_column(String(512))  # LOW-W19: bounded String
+    title_en: Mapped[str | None] = mapped_column(String())
     content_en: Mapped[str | None] = mapped_column(Text)
-    image_url: Mapped[str | None] = mapped_column(
-        String(2048)
-    )  # LOW-W19: bounded String
+    image_url: Mapped[str | None] = mapped_column(String())
     embedding: Mapped[Any | None] = mapped_column(
         Text().with_variant(Vector(1536), "postgresql"), nullable=True
     )
@@ -49,7 +46,7 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         index=True,
     )
 
-    # TD-20-05 (audit 2026-03-24): Explicit noload prevents N+1 on list endpoints.
+    # Explicit noload prevents N+1 on list endpoints.
     author = relationship("User", lazy="noload")
 
     __table_args__ = (
@@ -60,9 +57,13 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
             postgresql_with={"m": 16, "ef_construction": 64},
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        # The request schema caps these fields at the same limits.
+        max_length_check("news", "title", 512),
+        max_length_check("news", "title_en", 512),
+        max_length_check("news", "image_url", 2048),
     )
 
-    # PERF-W19-OOM: changed from lazy="selectin" to lazy="noload" — selectin on
+    # Changed from lazy="selectin" to lazy="noload" — selectin on
     # these collections caused O(N) eager loads on list endpoints, risking OOM.
     # Callers that need likes/comments must explicitly joinedload or selectinload.
     likes = relationship(
@@ -130,7 +131,7 @@ class NewsLike(Base, UUID7PrimaryKeyMixin, UserFK):
         index=True,
     )
 
-    # TD-20-05: noload on back-references — load explicitly when needed.
+    # Noload on back-references — load explicitly when needed.
     news = relationship("News", back_populates="likes", lazy="noload")
     user = relationship("User", lazy="noload")
 
@@ -157,7 +158,7 @@ class NewsComment(Base, EventEmitterMixin, UUID7PrimaryKeyMixin, UserFK):
         index=True,
     )
 
-    # TD-20-05: noload on back-references — load explicitly when needed.
+    # Noload on back-references — load explicitly when needed.
     news = relationship("News", back_populates="comments", lazy="noload")
     user = relationship("User", lazy="noload")
 

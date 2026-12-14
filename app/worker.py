@@ -37,7 +37,7 @@ def _install_signal_handlers(
 
 
 async def main() -> None:
-    """Main entrypoint for starting the NATS JetStream task worker. (MOD-3)"""
+    """Main entrypoint for starting the NATS JetStream task worker."""
     # Standalone workers do not pass through the ASGI application bootstrap;
     # install the same redacting structlog/stdlib bridge before any record is
     # emitted so PII cannot escape through the default structlog renderer.

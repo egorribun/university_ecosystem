@@ -7,6 +7,7 @@ import { getConfirmedUserId } from "@/stores/authIdentity"
 import { captureSessionEpoch, getSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { SPOTIFY_REAUTH_EVENT } from "@/constants/spotify"
+import { nowPlayingKey } from "@/utils/accountLocalData"
 
 export { SPOTIFY_REAUTH_EVENT }
 
@@ -14,8 +15,7 @@ export const nowPlayingQueryKey = ["spotify", "now-playing"] as const
 
 const isTestEnv = import.meta.env.MODE === "test"
 
-const storageKey = (owner: string) =>
-  `spotify:now-playing:last:account:${encodeURIComponent(owner)}`
+const storageKey = nowPlayingKey
 const getCurrentConfirmedUserId = () => getConfirmedUserId(useAuthStore.getState())
 
 const RATE_LIMIT_FALLBACK_MS = 5_000
@@ -26,7 +26,7 @@ const POLLING_IDLE_MS = 3_000
 const POLLING_PAUSED_MS = 2_000
 const POLLING_ACTIVE_MS = 500
 
-// RZ-43-03: Module-level rate limit state wrapped in object to avoid
+// Module-level rate limit state wrapped in object to avoid
 // race conditions with concurrent React Strict Mode double-invocations.
 // Object reference is stable; mutations are intentional (shared singleton).
 const rateLimit = { until: 0 }

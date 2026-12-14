@@ -342,7 +342,7 @@ test("seeded News core content reflows without page overflow in RU and EN", asyn
   }
 })
 
-// R62 (§12 / §2 «200% zoom»). The traceability gap asks to "complete the News corrective
+// («200% zoom»). The traceability gap asks to "complete the News corrective
 // recheck" at 720x450 in RU and EN, light: the 200%-equivalent CSS viewport of a 1440x900
 // desktop. The earlier finding was a 36 px search field and a 39.23 px English "All" pill,
 // so the 44 px target from frontend/AGENTS.md is measured on the rendered controls.

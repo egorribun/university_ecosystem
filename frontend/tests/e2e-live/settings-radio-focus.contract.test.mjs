@@ -114,7 +114,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     spec,
     /expect\.soft\(tokens\.dashboardOrb, label\)\.toBe\(tokens\.dashboardOrbExpected\)/u
   )
-  // Finite AUD-072 references: property, theme scope, and literal expectation.
+  // Finite references: property, theme scope, and literal expectation.
   // This guards the reviewed map, not merely the number of browser probes.
   const casesStart = spec.indexOf("const cases = [")
   const dashboardStart = spec.indexOf("const dashboardCases = [")

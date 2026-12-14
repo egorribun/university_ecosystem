@@ -52,10 +52,10 @@ export const StoryList = memo(function StoryList({
   const hasDragged = useRef(false)
   /** Only for cursor styling — useState is fine here */
   const [isDragging, setIsDragging] = useState(false)
-  /** Wave 54: Edge fade state for gradient masks (DESIGN-54-01) */
+  /** Edge fade state for gradient masks */
   const [scrollEdge, setScrollEdge] = useState<ScrollEdge>("none")
 
-  // Wave 54: Compute scroll edge for fade masks (DESIGN-54-01)
+  // Compute scroll edge for fade masks
   const updateScrollEdge = useCallback(() => {
     const el = listRef.current
     if (!el) return
@@ -73,7 +73,7 @@ export const StoryList = memo(function StoryList({
     else setScrollEdge("middle")
   }, [])
 
-  // Wave 54: Wheel→horizontal scroll for mouse users (DESIGN-54-02)
+  // Wheel→horizontal scroll for mouse users
   useEffect(() => {
     const el = listRef.current
     if (!el) return
@@ -93,7 +93,7 @@ export const StoryList = memo(function StoryList({
     return () => el.removeEventListener("wheel", handleWheel)
   }, [loading, hasStories])
 
-  // Wave 54: Track scroll position for edge fades
+  // Track scroll position for edge fades
   useEffect(() => {
     const el = listRef.current
     if (!el) return
@@ -112,7 +112,7 @@ export const StoryList = memo(function StoryList({
   }, [updateScrollEdge, loading, hasStories])
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLUListElement>) => {
-    // Wave 54: drag-to-scroll only for mouse — touch uses native overflow-x scroll (FIX-54-09)
+    // Drag-to-scroll only for mouse — touch uses native overflow-x scroll
     if (e.pointerType !== "mouse" || e.button !== 0) return
     const el = e.currentTarget
     isPressedRef.current = true
@@ -164,7 +164,7 @@ export const StoryList = memo(function StoryList({
     [onOpenStory]
   )
 
-  /** Wave 54: CSS mask for edge fade indicators (DESIGN-54-01) */
+  /** CSS mask for edge fade indicators */
   const fadeMaskStyle: CSSProperties | undefined =
     scrollEdge === "start"
       ? {
@@ -224,7 +224,7 @@ export const StoryList = memo(function StoryList({
           ref={listRef}
           className={cn(
             "flex list-none gap-(--fluid-gap) overflow-x-auto p-0 select-none",
-            // Wave 54: scroll snap for story-by-story navigation (DESIGN-54-03)
+            // Scroll snap for story-by-story navigation
             "snap-x snap-mandatory scroll-pl-0",
             // Hidden scrollbar
             "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
@@ -247,7 +247,7 @@ export const StoryList = memo(function StoryList({
               <li
                 key={story.id}
                 draggable={false}
-                // Wave 54: scroll snap align (DESIGN-54-03)
+                // Scroll snap align
                 className="flex shrink-0 snap-start flex-col items-center justify-center overflow-visible"
                 style={{
                   width: STORY_CIRCLE_DIAMETER,
@@ -277,13 +277,13 @@ export const StoryList = memo(function StoryList({
                       : undefined
                   }
                 >
-                  {/* Wave 54: Circular thumbnail — direct image, not a full card (FIX-54-02) */}
+                  {/* Circular thumbnail — direct image, not a full card */}
                   {story.cover_url ? (
                     <SmartImage
                       srcRaw={story.cover_url}
                       alt={story.title}
                       className="h-full w-full object-cover"
-                      // First story = above-the-fold Dashboard LCP candidate (Wave 113 PERF-113-01, SW6 polish).
+                      // First story = above-the-fold Dashboard LCP candidate (polish).
                       {...(index === 0
                         ? { loading: "eager" as const, fetchPriority: "high" as const }
                         : {})}

@@ -180,7 +180,7 @@ class UserMediaService:
         # eager-loaded. Required because update_user_attributes() below mutates
         # the profile, and `db_user.profile` is lazy="noload" — a bare _get_orm()
         # reads it as None, so the old-avatar cleanup is skipped AND a duplicate
-        # UserProfile is INSERTed -> UNIQUE violation (the W185 noload twin-bug).
+        # UserProfile is INSERTed -> UNIQUE violation (the noload twin-bug).
         # _to_dto() remains the one private call pending a public to_dto().
         db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
         if not db_user:

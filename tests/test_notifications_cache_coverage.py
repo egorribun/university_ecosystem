@@ -1,4 +1,4 @@
-"""Wave 8 coverage tests: Email, Services, Workers, Cache.
+"""Coverage tests: Email, Services, Workers, Cache.
 
 Targets uncovered paths across 17 service/utility files.
 """

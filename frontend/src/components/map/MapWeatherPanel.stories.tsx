@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { MapWeatherPanel } from "./MapWeatherPanel"
 import type { MapWeatherData } from "@/hooks/useMapWeather"
 
-// Wave 196 SW1 — MapWeatherPanel Storybook fixture (LEAF tier batch 2).
+// MapWeatherPanel Storybook fixture (LEAF tier batch 2).
 //
 // Expanded weather panel (feels-like / wind / humidity / UV + 12h hourly
 // forecast). Controlled via `data` + `open` + `onClose` props — the MapWeatherBadge

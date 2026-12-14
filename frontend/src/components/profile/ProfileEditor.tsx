@@ -113,20 +113,34 @@ export const ProfileEditor = ({
 }: ProfileEditorProps) => {
   const { t } = useTranslation(["profile"])
 
-  const textInput = (id: string, value: string, onChange: (value: string) => void) => (
+  const textInput = (
+    id: string,
+    value: string,
+    onChange: (value: string) => void,
+    maxLength: number
+  ) => (
     <input
       id={id}
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      maxLength={maxLength}
       className={controlClassName}
     />
   )
+  // The name is what the rest of the app shows for the account; a blank one is
+  // rejected here instead of by the server.
+  const nameMissing = fullName.trim() === ""
 
   return (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field id="profile-full-name" label={t("profile:form.name")} wide>
+        <Field
+          id="profile-full-name"
+          label={t("profile:form.name")}
+          hint={nameMissing ? t("auth:fieldErrors.nameInvalid") : undefined}
+          wide
+        >
           <input
             id="profile-full-name"
             ref={fullNameInputRef}
@@ -134,6 +148,8 @@ export const ProfileEditor = ({
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             maxLength={120}
+            aria-invalid={nameMissing}
+            aria-describedby={nameMissing ? "profile-full-name-hint" : undefined}
             className={controlClassName}
           />
         </Field>
@@ -167,6 +183,7 @@ export const ProfileEditor = ({
             type="text"
             value={telegram}
             onChange={(e) => setTelegram(e.target.value)}
+            maxLength={128}
             className={controlClassName}
           />
         </Field>
@@ -174,10 +191,10 @@ export const ProfileEditor = ({
         {user?.role === "teacher" && (
           <>
             <Field id="profile-department" label={t("profile:form.department")}>
-              {textInput("profile-department", department, setDepartment)}
+              {textInput("profile-department", department, setDepartment, 256)}
             </Field>
             <Field id="profile-position" label={t("profile:form.position")}>
-              {textInput("profile-position", position, setPosition)}
+              {textInput("profile-position", position, setPosition, 256)}
             </Field>
           </>
         )}
@@ -189,30 +206,31 @@ export const ProfileEditor = ({
                 id="profile-about"
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
+                maxLength={4096}
                 rows={3}
                 className={cn(controlClassName, "min-h-20 resize-y")}
               />
             </Field>
             <Field id="profile-record-book-number" label={t("profile:form.recordBookNumber")}>
-              {textInput("profile-record-book-number", recordBookNumber, setRecordBookNumber)}
+              {textInput("profile-record-book-number", recordBookNumber, setRecordBookNumber, 64)}
             </Field>
             <Field id="profile-status" label={t("profile:form.status")}>
-              {textInput("profile-status", status, setStatus)}
+              {textInput("profile-status", status, setStatus, 256)}
             </Field>
             <Field id="profile-institute" label={t("profile:form.institute")}>
-              {textInput("profile-institute", institute, setInstitute)}
+              {textInput("profile-institute", institute, setInstitute, 512)}
             </Field>
             <Field id="profile-course" label={t("profile:form.course")}>
-              {textInput("profile-course", course, setCourse)}
+              {textInput("profile-course", course, setCourse, 64)}
             </Field>
             <Field id="profile-education-level" label={t("profile:form.educationLevel")}>
-              {textInput("profile-education-level", educationLevel, setEducationLevel)}
+              {textInput("profile-education-level", educationLevel, setEducationLevel, 128)}
             </Field>
             <Field id="profile-track" label={t("profile:form.track")}>
-              {textInput("profile-track", track, setTrack)}
+              {textInput("profile-track", track, setTrack, 256)}
             </Field>
             <Field id="profile-program" label={t("profile:form.program")} wide>
-              {textInput("profile-program", program, setProgram)}
+              {textInput("profile-program", program, setProgram, 512)}
             </Field>
             {/* Each record gets its own fields, so the stored
                 `name | issuer | date` text never shows and the group grows
@@ -242,7 +260,7 @@ export const ProfileEditor = ({
         <button
           type="button"
           onClick={onSave}
-          disabled={saving || saveDisabled}
+          disabled={saving || saveDisabled || nameMissing}
           className={profilePrimaryButtonClassName}
         >
           {saving ? t("profile:form.saving") : t("profile:form.save")}

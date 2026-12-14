@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline census of test blocks that perform no result check (AUD-428).
+"""Offline census of test blocks that perform no result check.
 
 Python test modules (``tests/**/test_*.py`` and ``*_test.py``) are parsed with
 ``ast``. A test block is a ``test_*`` function or method. Go test files

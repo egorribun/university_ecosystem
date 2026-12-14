@@ -1,7 +1,7 @@
 /**
  * BuildingMarker.tsx — Premium pin-style marker for GUU campus buildings.
  * SVG drop-pin shape with category icon + building letter badge.
- * Wave 102 — premium redesign from plain circles.
+ * Premium redesign from plain circles.
  */
 
 import type React from "react"
@@ -38,11 +38,11 @@ interface BuildingMarkerProps {
   onClick: (letter: BuildingId) => void
   /** Array index for stagger entrance animation */
   index?: number
-  /** Lifted popup state — only one popup open at a time (FIX-109-07) */
+  /** Lifted popup state — only one popup open at a time */
   isPopupOpen?: boolean
   onPopupOpen?: () => void
   onPopupClose?: () => void
-  /** Number of upcoming events at this building (FIX-109-11) */
+  /** Number of upcoming events at this building */
   eventCount?: number
   offset?: MapMarkerOffset
 }
@@ -66,7 +66,7 @@ export function BuildingMarker({
   const minuteClock = useMinuteClock()
   const isBuildingOpenNow = isOpenNow(building.hours, new Date(minuteClock), campusTimeZone)
   const markerRef = useRef<MarkerInstance | null>(null)
-  // Wave 116 polish — maplibre-gl's Marker class unconditionally stamps
+  // maplibre-gl's Marker class unconditionally stamps
   // role="button" + generic aria-label="Map marker" onto its wrapper element.
   // Nesting our rich inner role="button" inside that generic outer button
   // triggered axe `nested-interactive` × 20 markers. See
@@ -75,7 +75,7 @@ export function BuildingMarker({
   // interactive element with the localized building accessible name.
   useStripMaplibreMarkerChrome(markerRef)
 
-  // FIX-109-03: "highlighted" (schedule next lesson) is visually distinct from
+  // "highlighted" (schedule next lesson) is visually distinct from
   // "selected" (user clicked). Highlighted = subtle pulse only, NOT full active state.
   const isActive = isSelected
   const Icon = getPrimaryIcon(building.tags)
@@ -152,7 +152,7 @@ export function BuildingMarker({
             <Icon size={isActive ? 18 : 16} color="white" strokeWidth={2.5} />
           </div>
 
-          {/* Event indicator badge — amber dot with count (FIX-109-11) */}
+          {/* Event indicator badge — amber dot with count */}
           {eventCount > 0 && (
             <div
               className="map-event-badge"

@@ -949,7 +949,7 @@ def test_coverage_commands_and_sonar_paths_match_quality_contract() -> None:
 
 
 def test_plain_trivyignore_carries_no_unowned_cve_suppressions() -> None:
-    """AUD-464: CVE suppressions need an owner and expiry in .trivyignore.yaml."""
+    """CVE suppressions need an owner and expiry in.trivyignore.yaml."""
 
     cve_entries = [
         line.strip()

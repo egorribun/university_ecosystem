@@ -10,19 +10,10 @@ import { fetchDeadLetterQueue } from "@/api/notifications"
 
 /**
  * @fileoverview SSR-safe queryOptions factory for the dead-letter queue
- * (Wave 163 SW3). Closes W150 §Honesty #3 deferral for the AdminNotifications
- * page — REFACTOR of pre-W163 inline pattern (not a from-scratch factory).
+ * used by the AdminNotifications page.
  *
- * Pre-W163: AdminNotifications.tsx already used TanStack Query but with an
- * inline `queryKey = ["admin", "notifications", "dead-letter"]` constant
- * (file line 21) + inline `queryFn: () => fetchDeadLetterQueue()` inside
- * `useQuery` (file lines 83-86).
- *
- * Post-W163: extracted to factory; the queryKey shape is PRESERVED EXACTLY
- * (`["admin", "notifications", "dead-letter"]`) for cache identity
- * continuity — existing cache entries (if any) continue to hit on
- * factory consumers. Mutation paths (retry / purge / invalidate-on-success)
- * continue to invalidate the same key.
+ * The queryKey shape is `["admin", "notifications", "dead-letter"]`; mutation
+ * paths (retry / purge / invalidate-on-success) invalidate the same key.
  *
  * Topics-related fetches (`fetchAdminUserTopics` + `updateAdminUserTopics`)
  * stay imperative inside the page (they're tied to a user-id input that
@@ -62,8 +53,8 @@ export type AdminDeadLetterQueuePageParams = { limit: number; offset: number }
 
 export type AdminDeadLetterQueueData = Awaited<ReturnType<typeof fetchDeadLetterQueue>>
 
-/** W112 SW2 activity.ts pattern — staleTime + gcTime only; retry behaviour
- * delegated to QueryClient (preserves pre-W163 inline useQuery defaults
+/** Activity.ts pattern — staleTime + gcTime only; retry behaviour
+ * delegated to QueryClient (preserves previous inline useQuery defaults
  * EXACTLY — the inline pattern had no retry override, so the page's
  * QueryClient default applied. Adding retry here would surface 500-mock
  * errors only after retries complete, breaking findByText timeouts in
@@ -76,13 +67,10 @@ const QUERY_GC_TIME_MS = 5 * 60_000
  * `fetchDeadLetterQueue()` helper in `@/api/notifications` for fetch
  * semantics (route, error shaping, response normalisation).
  *
- * Wave 164 SW3 (Tier 4) — AbortSignal propagation NOW closed. Pre-W164 the
- * queryFn discarded `signal` (underscored unused) because
- * `fetchDeadLetterQueue()` was signal-unaware. W164 SW3 extended the helper
- * signature to `(params?, signal?)` (see `@/api/notifications:94-114`) and
- * the queryFn now forwards the TanStack Query AbortSignal so route unmounts
- * and refetch-replacement cancel in-flight axios requests cleanly. Closes
- * W163 SW3 NEW caveat (AdminNotifications signal propagation polish).
+ * AbortSignal propagation: `fetchDeadLetterQueue` has the signature
+ * `(params?, signal?)` (see `@/api/notifications`) and the queryFn forwards
+ * the TanStack Query AbortSignal so route unmounts and refetch-replacement
+ * cancel in-flight axios requests cleanly.
  */
 export const adminDeadLetterQueueQueryOptions = (params?: AdminDeadLetterQueuePageParams) =>
   queryOptions({
@@ -118,7 +106,7 @@ export const useAdminDeadLetterQueueQuery = (
 
 /**
  * Invalidate the dead-letter queue cache after a mutation (retry / purge).
- * Mirrors W135 SW1 `invalidateSessions` pattern.
+ * Mirrors `invalidateSessions` pattern.
  */
 export const invalidateAdminDeadLetterQueue = async (queryClient: QueryClient) => {
   await queryClient.invalidateQueries({ queryKey: adminDeadLetterQueueQueryKey })

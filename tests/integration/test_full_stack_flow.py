@@ -1,5 +1,5 @@
 """
-W25: Full-stack integration flow test.
+Full-stack integration flow test.
 Tests the complete user journey through the API.
 Requires DATABASE_URL env var pointing to PostgreSQL. Skips otherwise.
 

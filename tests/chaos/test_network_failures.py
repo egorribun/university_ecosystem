@@ -1,4 +1,4 @@
-"""W19: ToxiProxy network-failure proof for the PostgreSQL health path.
+"""ToxiProxy network-failure proof for the PostgreSQL health path.
 
 The nightly ``Chaos Engineering (ToxiProxy)`` job publishes a ``postgres``
 ToxiProxy listener on port 9004, points the application's DATABASE_URL at

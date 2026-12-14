@@ -105,7 +105,7 @@ spec:
             - name: JWKS_URL
               value: {{ printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port | quote }}
             {{- if .Values.internalHttpMTLS.enabled }}
-            # AUD-373: ws-hub authenticates to the backend with its SVID; SPIFFE_ENABLED here
+            # ws-hub authenticates to the backend with its SVID; SPIFFE_ENABLED here
             # only switches the backend auth client (ws-hub has no file-processor gRPC).
             - name: SPIFFE_ENABLED
               value: "true"
@@ -152,7 +152,7 @@ spec:
             # validate-config check keeps it at or above the access-token lifetime.
             - name: WS_REVOCATION_REPLAY_WINDOW_SECONDS
               value: {{ .Values.wsHub.config.revocationReplayWindowSeconds | quote }}
-            # Durable consumer contract for the cache-invalidation consumers (AUD-478).
+            # Durable consumer contract for the cache-invalidation consumers.
             # ws-hub rejects any value outside the range that validate-config enforces.
             - name: WS_NATS_ACK_POLICY
               value: {{ .Values.wsHub.config.natsConsumer.ackPolicy | quote }}

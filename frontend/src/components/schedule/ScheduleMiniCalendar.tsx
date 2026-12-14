@@ -17,7 +17,7 @@ interface ScheduleMiniCalendarProps {
   onMonthChange?: (date: Date) => void
   /** Called when a day is clicked */
   onDayClick?: (date: Date) => void
-  /** Show loading skeleton (FIX-67-07) */
+  /** Show loading skeleton */
   isLoading?: boolean
   className?: string
 }
@@ -196,7 +196,7 @@ export function ScheduleMiniCalendar({
         <span className="min-w-0 truncate text-center text-sm font-semibold capitalize text-text-primary">
           {monthLabel}
         </span>
-        {/* FEAT-71-05: quick-return to current month when navigated away */}
+        {/* Quick-return to current month when navigated away */}
         {!isCurrentMonth && (
           <button
             type="button"
@@ -245,7 +245,7 @@ export function ScheduleMiniCalendar({
       </div>
 
       {/* ── Day grid ──────────────────────────────────────────────────
-          Wave 120 SW3 (a11y/ARIA): added `role="row"` week wrappers (with
+           (a11y/ARIA): added `role="row"` week wrappers (with
           `display: contents` so CSS Grid layout is preserved) + `role="gridcell"`
           on all cells. ARIA grid pattern requires row containers; date-picker
           variant per WAI-ARIA APG. `aria-busy="true"` during loading

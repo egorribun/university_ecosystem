@@ -1,8 +1,8 @@
 """Tests for response hardening middleware (app/core/middleware/response_hardening.py).
 
 Validates the _ensure_vary_header helper and the http_response_hardening
-middleware function for Cache-Control, deprecation headers, and CORS Vary
-header injection.
+middleware function for Cache-Control and CORS Vary header injection, and that
+the single API version never advertises a deprecation, sunset or successor.
 """
 
 from __future__ import annotations
@@ -105,10 +105,6 @@ def _build_test_app(*, cors_origins: list[str] | None = None) -> FastAPI:
     async def api_v1_users() -> dict:
         return {"users": []}
 
-    @test_app.get("/api/v2/users")
-    async def api_v2_users() -> dict:
-        return {"users": []}
-
     @test_app.get("/health")
     async def health() -> dict:
         return {"status": "ok"}
@@ -129,29 +125,31 @@ async def test_static_file_cache_control():
 
 
 @pytest.mark.asyncio
-async def test_api_v1_deprecation_headers():
-    """API v1 responses include Deprecation, Sunset, and Link headers."""
+async def test_api_v1_responses_do_not_advertise_deprecation():
+    """API v1 is the only API version: no Deprecation, Sunset or successor Link."""
     app = _build_test_app()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/api/v1/users")
     assert response.status_code == 200
-    assert response.headers.get("deprecation") == "true"
-    assert "2026-12-31" in response.headers.get("sunset", "")
-    assert "/api/v2" in response.headers.get("link", "")
-    assert 'rel="successor-version"' in response.headers.get("link", "")
+    assert "deprecation" not in response.headers
+    assert "sunset" not in response.headers
+    assert "link" not in response.headers
 
 
 @pytest.mark.asyncio
-async def test_api_v2_no_deprecation_headers():
-    """API v2 responses do NOT include deprecation headers."""
-    app = _build_test_app()
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/api/v2/users")
-    assert response.status_code == 200
-    assert "deprecation" not in response.headers
-    assert "sunset" not in response.headers
+@pytest.mark.parametrize(
+    ("path", "expected_status"),
+    [("/auth/csrf-cookie", 200), ("/no-such-route", 404)],
+)
+async def test_real_app_api_v1_responses_carry_no_deprecation_headers(
+    async_client, path: str, expected_status: int
+):
+    """The assembled middleware stack adds no sunset signal to /api/v1 responses."""
+    response = await async_client.get(path)
+    assert response.status_code == expected_status
+    for header in ("deprecation", "sunset", "link"):
+        assert header not in response.headers
 
 
 @pytest.mark.asyncio
@@ -262,7 +260,9 @@ async def test_pure_asgi_response_hardening_streams_and_passes_non_http():
     await ResponseHardeningMiddleware(streaming_app)(scope, None, send)
     assert len(emitted) == 3
     headers = {k.lower(): v for k, v in emitted[0]["headers"]}
-    assert headers[b"deprecation"] == b"true"
+    assert b"deprecation" not in headers
+    assert b"sunset" not in headers
+    assert b"link" not in headers
     assert b"Origin" in headers[b"vary"]
     assert b"Access-Control-Request-Method" in headers[b"vary"]
     assert b"Access-Control-Request-Headers" in headers[b"vary"]

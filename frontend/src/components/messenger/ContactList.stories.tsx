@@ -3,33 +3,33 @@ import { useState } from "react"
 import { ContactList } from "./ContactList"
 import type { Contact } from "./types"
 
-// Wave 192 SW3 — ContactList Storybook fixture.
+// ContactList Storybook fixture.
 //
 // Pattern source: `frontend/src/components/messenger/__tests__/ContactList.test.tsx`
-// (W183 SW12 baseline) — reuses the proven Contact mock shape (id, name,
+// (baseline) — reuses the proven Contact mock shape (id, name,
 // avatar, lastMessage, lastMessageTime, unread, online). Note: Contact type
-// (NOT Chat) lives at `frontend/src/components/messenger/types.ts` (W192
+// (NOT Chat) lives at `frontend/src/components/messenger/types.ts` (
 // Phase 3 verification corrected plan's initial type-naming drift per
-// W141 anti-pattern #3 vindication #110). The `api/chat.ts` `Chat` type is
+// Anti-pattern #3 vindication #110). The `api/chat.ts` `Chat` type is
 // the server-side shape; ContactList uses the local component-mapped
 // `Contact` shape.
 //
 // Variants:
-//   • Empty — `contacts: []` + `isSearchActive: false`. Renders W183 SW1
+//   • Empty — `contacts: []` + `isSearchActive: false`. Renders
 //     "No conversations yet" empty state with MessagesSquare icon +
 //     "Start new conversation" CTA.
 //   • WithContacts — 5 mock contacts with varied state (online/offline,
-//     read/unread badges). Demonstrates the W181 SW3 visual polish (active
+//     read/unread badges). Demonstrates the visual polish (active
 //     row accent tint + entrance stagger via @starting-style).
 //     Includes interactive selection (useState for selectedId).
 //   • SearchEmpty — `contacts: []` + `isSearchActive: true` +
-//     `searchQuery: "qwerty"`. Renders W183 SW1 search-empty variant with
+//     `searchQuery: "qwerty"`. Renders search-empty variant with
 //     SearchX icon + interpolated query + "Clear search" CTA.
 //   • Loading — `isLoading: true` renders 6 skeleton rows (h-[60px] matching
-//     real ContactRow dimensions per W184 SW2; uses flat pulsing
-//     placeholders). Prevents the W183 SW1 empty state
+//     real ContactRow dimensions; uses flat pulsing
+//     placeholders). Prevents the empty state
 //     flash during initial chats fetch.
-//   • WithError — `isError: true` + `onRetry` callback renders W184 SW3
+//   • WithError — `isError: true` + `onRetry` callback renders
 //     fetch-failure empty state with TriangleAlert + Retry CTA.
 //   • DarkMode — standard dark-theme wrapper (Footer.stories.tsx pattern).
 
@@ -65,7 +65,7 @@ const mockContacts: Contact[] = [
     id: "4",
     name: "David",
     avatar: "",
-    lastMessage: "Pushed W191 polish-v1 — all CI green ✓",
+    lastMessage: "Pushed polish-v1 — all CI green ✓",
     lastMessageTime: "Yesterday",
     unread: 5,
     online: true,
@@ -117,7 +117,7 @@ export const Empty: Story = {
     docs: {
       description: {
         story:
-          "Renders W183 SW1 'No conversations yet' empty state with MessagesSquare icon + accent 'Start new conversation' CTA. User-reported W183 issue #1 fix.",
+          "Renders 'No conversations yet' empty state with MessagesSquare icon + accent 'Start new conversation' CTA. User-reported issue #1 fix.",
       },
     },
   },
@@ -161,7 +161,7 @@ export const SearchEmpty: Story = {
     docs: {
       description: {
         story:
-          "When user has typed a query that filters to zero contacts, the search-empty variant renders with SearchX icon + interpolated query text + 'Clear search' CTA. Mirrors ChatWindow's search-empty pattern (W184 SW1).",
+          "When user has typed a query that filters to zero contacts, the search-empty variant renders with SearchX icon + interpolated query text + 'Clear search' CTA. Mirrors ChatWindow's search-empty pattern.",
       },
     },
   },
@@ -180,7 +180,7 @@ export const Loading: Story = {
     docs: {
       description: {
         story:
-          "Renders 6 skeleton rows (h-[60px] matching real ContactRow dimensions per W184 SW2). Uses flat pulsing placeholders. Branch order: isLoading takes priority over contacts.length === 0.",
+          "Renders 6 skeleton rows (h-[60px] matching real ContactRow dimensions). Uses flat pulsing placeholders. Branch order: isLoading takes priority over contacts.length === 0.",
       },
     },
   },
@@ -200,7 +200,7 @@ export const WithError: Story = {
     docs: {
       description: {
         story:
-          "W184 SW3 fetch-failure empty state with TriangleAlert + i18n description + Retry CTA. Branch order: isError takes priority over no-contacts-yet (W184 plan branch-order priority).",
+          "fetch-failure empty state with TriangleAlert + i18n description + Retry CTA. Branch order: isError takes priority over no-contacts-yet (plan branch-order priority).",
       },
     },
   },

@@ -13,6 +13,7 @@ import {
   type EventsListOrder,
 } from "@/api/hooks/events"
 import { resetEtagCache } from "@/api/client"
+import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 import { EventsHeader } from "./components/EventsHeader"
 import { EventsList } from "./components/EventsList"
 import { EventFormDialog } from "./components/EventFormDialog"
@@ -283,6 +284,8 @@ export const EventsFeature = () => {
 
   const refreshEvents = useCallback(() => {
     resetEtagCache()
+    // The dashboard lists events under its own query key.
+    void invalidateDashboardEvents(queryClient)
     if (tab === "my") {
       setMyPaging(startMyEventsPaging(myScope, sortMode, clock))
       void queryClient.invalidateQueries({ queryKey: ["events"], refetchType: "none" })

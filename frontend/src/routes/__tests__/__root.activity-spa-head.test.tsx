@@ -127,7 +127,7 @@ const SINGLE_TAG_SELECTORS = [
 ] as const
 
 // Asserts exactly one copy of each brand/page SEO tag. A duplicate here is the
-// AUD-432 regression: root brand metadata and page metadata both in <head>.
+// Regression: root brand metadata and page metadata both in <head>.
 function expectSingleSeoSet(): void {
   for (const selector of SINGLE_TAG_SELECTORS) {
     expect(document.head.querySelectorAll(selector), selector).toHaveLength(1)

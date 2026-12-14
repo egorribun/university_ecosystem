@@ -1,6 +1,6 @@
 """Dead Letter Queue for unrecoverable outbox events.
 
-MOD-08 (audit 2026-03-14): Events that exceed max_retries are moved here for
+Events that exceed max_retries are moved here for
 manual inspection and replay rather than being silently abandoned.
 """
 
@@ -28,7 +28,7 @@ class FailedOutboxEvent(Base, UUID7PrimaryKeyMixin):
     event_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     aggregate_type: Mapped[str] = mapped_column(
         String(128), nullable=False
-    )  # LOW-W19: bounded String (was 50, too tight)
+    )  # Bounded String (was 50, too tight)
     aggregate_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     error_message: Mapped[str] = mapped_column(Text, nullable=False)

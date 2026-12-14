@@ -69,6 +69,13 @@ _PRODUCTION_SECRET_SOURCE_VARIABLES = (
     "TOKEN_HMAC_SECRET_SOURCE_FILE",
     "IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE",
     "WS_HUB_INTERNAL_SECRET_SOURCE_FILE",
+    "CSRF_HMAC_SECRET_SOURCE_FILE",
+    "MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE",
+    "MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE",
+    "MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE",
+    "SMTP_PASSWORD_SOURCE_FILE",
+    "STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE",
+    "STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE",
 )
 
 
@@ -82,8 +89,21 @@ def _production_secret_source_overrides(tmp_path: Path) -> dict[str, str]:
         source.write_text("synthetic compose contract fixture\n", encoding="utf-8")
         overrides[variable] = str(source)
     overrides["MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID"] = "synthetic-active-key-id"
+    overrides["MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID"] = "synthetic-email-otp-key-id"
+    overrides["MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID"] = "synthetic-delivery-kek-id"
+    overrides["MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID"] = (
+        "synthetic-trusted-device-key-id"
+    )
+    overrides["SMTP_HOST"] = "smtp.synthetic.invalid"
+    overrides["SMTP_USER"] = "synthetic-smtp-user"
+    overrides["MAIL_FROM"] = "no-reply@synthetic.invalid"
     # RFC 5737 documentation range: a placeholder edge CIDR for render checks only.
     overrides["TRUSTED_PROXIES"] = "203.0.113.0/24"
+    overrides["PUBLIC_HOSTNAME"] = "campus.synthetic.invalid"
+    overrides["ACME_EMAIL"] = "ops@synthetic.invalid"
+    overrides["MVP_TENANT_ID"] = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    overrides["MVP_TENANT_NAME"] = "Synthetic campus"
+    overrides["MVP_TENANT_SLUG"] = "synthetic-campus"
     overrides["ELASTICSEARCH_URL"] = "https://search.synthetic.invalid:9243"
     overrides["SPICEDB_ENDPOINT"] = "grpcs://spicedb.synthetic.invalid:443"
     overrides["EVENT_FILE_SCANNER_HOST"] = "clamd.synthetic.invalid"

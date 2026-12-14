@@ -49,7 +49,7 @@ export const NewsFeature = () => {
 
   const [addOpen, setAddOpen] = useState(false)
 
-  // URL-synced filters — Wave 112 SW3 (mirror of EventsFeature convention).
+  // URL-synced filters — (mirror of EventsFeature convention).
   // Local-only state kept for dialog open flags and text-search debouncing
   // (debounced mirror avoids thrashing the URL on every keystroke).
   const { params, setParam } = useURLState<NewsURLParams>()

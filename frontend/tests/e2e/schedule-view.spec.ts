@@ -1,9 +1,9 @@
 /**
- * Wave 11 — E2E: Schedule view smoke + accessibility.
+ * E2E: Schedule view smoke + accessibility.
  *
  * WHY: The schedule page is one of the highest-traffic routes. These tests
  * verify the shell loads without JS errors and the initial URL state is correct
- * regardless of auth state. Tests are intentionally resilient to backend state —
+ * regardless of auth state. Tests are intentionally resilient to backend state
  * they pass whether the dev server is running or not (by checking for redirect).
  */
 import { test, expect } from "./test"
@@ -19,7 +19,7 @@ const AXE_SOURCE = readFileSync(
   "utf-8"
 )
 
-test.describe("Schedule View — Wave 11", () => {
+test.describe("Schedule View — ", () => {
   test("schedule route resolves without uncaught JS errors", async ({ page }) => {
     const errors: string[] = []
     page.on("pageerror", (err) => {
@@ -50,7 +50,7 @@ test.describe("Schedule View — Wave 11", () => {
   })
 
   test("schedule route has no critical axe violations on the landing page", async ({ page }) => {
-    // Wave 11: a11y gate — even on unauthenticated shell, wcag2a must pass
+    // A11y gate — even on unauthenticated shell, wcag2a must pass
     // The audit must not depend on a third-party CDN being reachable in CI.
     await page.route("https://cdnjs.cloudflare.com/**", (route) => route.abort())
     await page.addInitScript({ content: AXE_SOURCE })

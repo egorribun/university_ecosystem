@@ -15,6 +15,12 @@ Configuration:
 3. **Half-Open probes**: `Half-Open` admits up to 5 requests (`MaxRequests: 5`) before deciding.
 4. **Fallback**: While the breaker is open, room authorization fails closed: `CanJoinRoom` returns `false` without calling the backend.
 
+## Addendum: room join lookups
+
+A join whose backend lookup fails because the backend did not answer (timeout, connection error, HTTP 5xx) is repeated twice, after 100 ms and 300 ms, before it gives up, so one slow answer under load does not leave an allowed member outside the room. A healthy 403 is a real denial and an open breaker already says the backend is down, so neither is retried. Answers that mean "the backend did not answer" are never cached.
+
+When every attempt fails, the join is reported as unavailable, not as a denial. ws-hub then closes the socket with close code 1013 (try again later) so the client reconnects and joins again. Before this, the hub logged an unauthorized join and left the socket open outside the room, so that member silently received no live messages until the next reconnect. A join can now take up to three per-call deadlines (1.5 s each) plus the two delays when the backend stays silent.
+
 ## Rationale
 1. **Resilience**: Prevents a single slow service from bringing down the entire ecosystem.
 2. **Self-Healing**: Allows downstream services time to recover without being hammered by retries.

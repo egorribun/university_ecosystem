@@ -54,7 +54,7 @@ class GeolocationService:
                 FileNotFoundError,
                 OSError,
             ) as e:  # RZ-22-01: narrowed — file/IO errors
-                logger.warning(  # LOW-W19: lazy logging
+                logger.warning(  # Lazy logging
                     "GeoIP database not found or invalid at %s: %s",
                     self.db_path,
                     e,
@@ -87,7 +87,7 @@ class GeolocationService:
             )
         except ValueError:
             return LocationInfo()
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — GeoIP resolution failure returns empty LocationInfo (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — GeoIP resolution failure returns empty LocationInfo
             logger.error("GeoIP lookup failed", exception_type=type(exc).__name__)
             return LocationInfo()
 
@@ -97,15 +97,13 @@ class GeolocationService:
 
 
 _geolocation_service_instance: GeolocationService | None = None
-_geolocation_service_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+_geolocation_service_lock = threading.Lock()  # DCL
 
 
 async def get_geolocation_service_instance() -> GeolocationService:
     global _geolocation_service_instance
-    if (
-        _geolocation_service_instance is None
-    ):  # RZ-33-29: fast path — no lock after init
-        with _geolocation_service_lock:  # RZ-33-29: slow path — double-checked locking
+    if _geolocation_service_instance is None:  # Fast path — no lock after init
+        with _geolocation_service_lock:  # Slow path — double-checked locking
             if _geolocation_service_instance is None:
                 _geolocation_service_instance = GeolocationService()
 

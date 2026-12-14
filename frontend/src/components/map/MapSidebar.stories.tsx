@@ -3,7 +3,7 @@ import { AppShellProvider } from "@/contexts/AppShellContext"
 import { getCampusBuildings } from "@/data/campusBuildings"
 import { MapSidebar } from "./MapSidebar"
 
-// Wave 197 SW3 — MapSidebar Storybook fixture (CONTEXT-tier, medium).
+// MapSidebar Storybook fixture (CONTEXT-tier, medium).
 //
 // Building/room info panel with integrated floor selector (desktop: inline panel;
 // mobile: bottom sheet). Fully prop-driven; `building`/`floor` props accept

@@ -1,4 +1,4 @@
-"""Wave 2 Backend Core TDD regression suite ([BE-CORE-019..031], [PERF-007], [PERF-011])."""
+"""Backend Core TDD regression suite (,,)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-019] DB pool monitoring & read-replica defects
+#  DB pool monitoring & read-replica defects
 # ---------------------------------------------------------------------------
 
 
@@ -179,7 +179,7 @@ async def test_be_core_019_check_replication_lag_catches_sqlalchemy_and_timeout(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-020] Rate-limit circuit breaker wiring & strategy reuse
+#  Rate-limit circuit breaker wiring & strategy reuse
 # ---------------------------------------------------------------------------
 
 
@@ -301,7 +301,7 @@ async def test_be_core_020_sensitive_route_limit_reuses_redis_strategy(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-021] & [PERF-011] Caching correctness & lifecycle defects
+#  & Caching correctness & lifecycle defects
 # ---------------------------------------------------------------------------
 
 
@@ -411,7 +411,7 @@ def test_perf_011_memory_cache_promote_isolates_nested_payload() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-022] normalize_locale region-tagged locales
+#  normalize_locale region-tagged locales
 # ---------------------------------------------------------------------------
 
 
@@ -425,7 +425,7 @@ def test_be_core_022_normalize_locale_preserves_region_tagged_locales() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-023] CSRF segment boundary & tenant cookie deletion attributes
+#  CSRF segment boundary & tenant cookie deletion attributes
 # ---------------------------------------------------------------------------
 
 
@@ -520,7 +520,7 @@ async def test_be_core_023_tenant_cookie_deletion_includes_httponly_and_samesite
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-024] Consistent environment allowlists
+#  Consistent environment allowlists
 # ---------------------------------------------------------------------------
 
 
@@ -540,7 +540,7 @@ def test_be_core_024_environment_helpers_and_staging_ci_guard(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-025] User.spotify_* setters guard persisted unloaded User
+#  User.spotify_* setters guard persisted unloaded User
 # ---------------------------------------------------------------------------
 
 
@@ -568,7 +568,7 @@ def test_be_core_025_spotify_setter_rejects_persisted_unloaded_user(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-026] JWT algorithm validation & database_max_overflow=0
+#  JWT algorithm validation & database_max_overflow=0
 # ---------------------------------------------------------------------------
 
 
@@ -635,7 +635,7 @@ def test_be_core_026_database_max_overflow_zero_not_coerced(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-027] _NamespaceView.__dir__, dedup mixin fields, CPU cap
+#  _NamespaceView.__dir__, dedup mixin fields, CPU cap
 # ---------------------------------------------------------------------------
 
 
@@ -651,7 +651,7 @@ def test_be_core_027_namespace_view_dir_and_cpu_cap(
     assert "database_url" in db_dir
     assert "jwt_signing_keys" not in db_dir
 
-    assert "api_v2_prefix" not in sec_cfg.SecuritySettings.model_fields
+    assert "api_v2_prefix" not in type(settings).model_fields
     assert "monitoring_heavy_probe_enabled" not in sec_cfg.SecuritySettings.model_fields
     assert "health_storage_probe_enabled" not in gen_cfg.AppGeneralSettings.model_fields
 
@@ -670,7 +670,7 @@ def test_be_core_027_namespace_view_dir_and_cpu_cap(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-028] PolicyViolation handler mapping
+#  PolicyViolation handler mapping
 # ---------------------------------------------------------------------------
 
 
@@ -693,7 +693,7 @@ async def test_be_core_028_policy_violation_mapped_to_403() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-029] Quarantine created_at Python UTC callable & News dead constant
+#  Quarantine created_at Python UTC callable & News dead constant
 # ---------------------------------------------------------------------------
 
 
@@ -712,7 +712,7 @@ def test_be_core_029_quarantine_defaults_and_news_cleanup() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-030] Dynamic TOTP window
+#  Dynamic TOTP window
 # ---------------------------------------------------------------------------
 
 
@@ -734,7 +734,7 @@ def test_be_core_030_totp_window_reads_settings_dynamically(
 
 
 # ---------------------------------------------------------------------------
-# [BE-CORE-031] Non-mutating DomainEvent.from_dict & idempotent listener reg
+#  Non-mutating DomainEvent.from_dict & idempotent listener reg
 # ---------------------------------------------------------------------------
 
 
@@ -773,7 +773,7 @@ async def test_be_core_031_domain_event_from_dict_non_mutating_and_listeners_ide
 
 
 # ---------------------------------------------------------------------------
-# [PERF-007] require_mvp_tenant TTL caching & invalidation
+#  require_mvp_tenant TTL caching & invalidation
 # ---------------------------------------------------------------------------
 
 

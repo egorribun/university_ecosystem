@@ -20,7 +20,7 @@ import (
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
 
-// PERF-W15-03 (audit 2026-03-23 Wave 15): Rate-limit forced JWKS refreshes.
+// Rate-limit forced JWKS refreshes.
 // When a kid is not found in the cached JWKS, we trigger an immediate refresh —
 // this handles key rotation without waiting for the 1-hour cache TTL.
 // Rate-limited to once per 30s to prevent amplification under burst traffic
@@ -163,7 +163,7 @@ func (h *Hub) isAtCapacity() bool {
 }
 
 func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseWriter, r *http.Request, cfg *config.Config, transport string) (string, int, bool) {
-	// AUD-478: refuse admission until the room-revocation replay has drained. This
+	// refuse admission until the room-revocation replay has drained. This
 	// runs before the upgrade ticket is consumed, so a refused client keeps its ticket.
 	if h.AdmissionClosed() {
 		h.logWarn(setupCtx, transport+" connection refused: room revocation replay is still draining")
@@ -171,7 +171,7 @@ func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseW
 		return "", 0, false
 	}
 
-	// RZ-2: per-IP token-bucket check BEFORE any cryptographic work.
+	// per-IP token-bucket check BEFORE any cryptographic work.
 	clientIP, sendBufferSize := resolveUpgradeConfig(r, cfg)
 	if h.UpgradeLimiter != nil && !h.UpgradeLimiter.Allow(clientIP) {
 		h.logWarn(setupCtx, transport+" upgrade rate limit exceeded")
@@ -206,7 +206,7 @@ func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.Respon
 		return upgradeTicketIdentity{}, false
 	}
 
-	// RZ-W14-07 (audit 2026-03-23 Wave 14): reject empty sub rather than
+	// reject empty sub rather than
 	// generating a predictable nanosecond-timestamp fallback clientID.
 	if identity.UserID == "" || identity.SessionJTI == "" {
 		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
@@ -258,7 +258,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	// RZ-W14-06 (audit 2026-03-23 Wave 14): two-phase context design.
+	// two-phase context design.
 	//
 	// Phase 1 — setupCtx: inherits r.Context() with a 5s hard deadline.
 	//   All pre-upgrade work (rate limiting, Redis GETDEL ticket validation,
@@ -273,7 +273,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	setupCtx, setupCancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer setupCancel()
 
-	// RZ-W14-01 (audit 2026-03-23 Wave 14): authenticate via one-time upgrade
+	// authenticate via one-time upgrade
 	// ticket (?ticket=<ott>) instead of JWT in Sec-WebSocket-Protocol header.
 	//
 	// The old Sec-WebSocket-Protocol path is permanently removed because:
@@ -360,7 +360,7 @@ func validateTicketFormat(ticket string) error {
 		// tickets are always 64-char hex strings (secrets.token_hex(32))
 		return fmt.Errorf("invalid ticket length: %d", len(ticket))
 	}
-	// RZ-W16-06: Validate hex charset — tickets are secrets.token_hex(32) = 64 lowercase hex chars.
+	// Validate hex charset — tickets are secrets.token_hex(32) = 64 lowercase hex chars.
 	for _, c := range ticket {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return fmt.Errorf("invalid ticket charset")

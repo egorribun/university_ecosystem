@@ -1,4 +1,4 @@
-import { CancelledError, QueryClient } from "@tanstack/react-query"
+import { CancelledError, QueryClient, type QueryObserver } from "@tanstack/react-query"
 import { get, set, del, keys } from "idb-keyval"
 import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client"
 import { createSessionMutationCache } from "./sessionMutationCache"
@@ -9,6 +9,9 @@ import {
   isCurrentBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { purgeOfflineDatabase } from "@/db/purge"
+import { logError } from "@/app/logger"
+import { clearAccountLocalStorage, isStaleLessonNoteKey } from "@/utils/accountLocalData"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
   SSR_STUB_USER_ID,
@@ -72,13 +75,13 @@ export const createQueryClient = () => {
 
 export const queryClient = createQueryClient()
 
-// FE-02 (audit 2026-03-08 Wave 5): Limit IDB persist size.
+// Limit IDB persist size.
 // Without a guard, a large query cache (many chats + long event lists) triggers
 // a QuotaExceededError that propagates as an unhandled rejection and crashes the
 // app silently. Graceful degradation: skip persist when too large, clear when
 // the quota is already exhausted.
 //
-// PERF-21-01 (audit 2026-03-25 Wave 21): Reduced default from 50 MB to 20 MB.
+// Reduced default from 50 MB to 20 MB.
 // 50 MB is aggressive for mobile devices with limited storage. The responsive
 // helper uses navigator.storage.estimate() to pick a device-appropriate limit.
 const DEFAULT_IDB_QUOTA_BYTES = 20 * 1024 * 1024 // 20 MB
@@ -228,7 +231,41 @@ export const getQueryCacheIdentity = (): string | null => cacheIdentity
 /** Whether the current query cache has been committed for this auth owner. */
 export const isQueryCacheIdentity = (owner: string | null): boolean => cacheIdentity === owner
 
-const retireBrowserQueryState = () => {
+/**
+ * QueryClient.clear() destroys every query without telling its observers: the
+ * in-flight request is aborted and a mounted observer keeps the destroyed query
+ * in a pending/fetching state that nothing ever settles, so a list whose first
+ * page was cancelled stays empty until its component happens to re-render.
+ * Clear, then let the observers that are still mounted rebuild their query.
+ *
+ * The rebuild waits one task so that components React unmounts in the same
+ * commit are gone first and an observer that already re-rendered onto a fresh
+ * query is left alone. Pass `refetchLive: false` when the observers are about
+ * to lose their session (sign-out): they must not request anything then.
+ */
+export function clearQueryClient(client: QueryClient, { refetchLive = true } = {}): void {
+  const observers = new Set<QueryObserver>()
+  if (refetchLive) {
+    for (const query of client.getQueryCache().getAll()) {
+      for (const observer of query.observers) observers.add(observer)
+    }
+  }
+  client.clear()
+  if (observers.size === 0) return
+  setTimeout(() => {
+    for (const observer of observers) {
+      const destroyed = observer.getCurrentQuery()
+      // Unmounted, or already re-rendered onto a query that lives in the cache.
+      if (!observer.hasListeners() || client.getQueryCache().get(destroyed.queryHash) === destroyed)
+        continue
+      // The same call a render makes: it builds the replacement query and
+      // fetches it when the observer is enabled and the new query is stale.
+      observer.setOptions(observer.options)
+    }
+  }, 0)
+}
+
+const retireBrowserQueryState = (refetchLive: boolean) => {
   cacheEpoch += 1
   invalidateSessionEpoch()
   // PersistQueryClientProvider hydrates after awaiting restoreClient. Invalidate
@@ -237,9 +274,41 @@ const retireBrowserQueryState = () => {
   restoredClient = undefined
   for (const reference of browserClients) {
     const client = reference.deref()
-    if (client) client.clear()
+    if (client) clearQueryClient(client, { refetchLive })
     else browserClients.delete(reference)
   }
+}
+
+/**
+ * Drops what the browser keeps at rest for an account that left, except what
+ * belongs to the incoming owner: the account's localStorage data (recent
+ * searches, bookmarks, the now-playing snapshot, event registration flags and QR
+ * tokens), the persisted query snapshots, the lesson notes in idb-keyval and the
+ * offline RxDB store. The idb-keyval removals are queued behind pending snapshot
+ * writes so none can outlive them.
+ */
+function wipeOfflineAccountData(incomingOwner: string | null): void {
+  clearAccountLocalStorage(incomingOwner)
+  if (typeof indexedDB === "undefined") return
+  const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
+  const wipe = persistenceQueue.then(async () => {
+    const stored = await keys()
+    await Promise.all(
+      stored
+        .filter(
+          (key): key is string =>
+            typeof key === "string" &&
+            ((key !== keep &&
+              (key === LEGACY_SNAPSHOT_KEY || key.startsWith(SNAPSHOT_KEY_PREFIX))) ||
+              isStaleLessonNoteKey(key, incomingOwner))
+        )
+        .map((key) => del(key))
+    )
+  })
+  persistenceQueue = wipe.catch((error: unknown) => {
+    logError("[offline] Removing the persisted account data failed", error)
+  })
+  void purgeOfflineDatabase()
 }
 
 const updateQueryCacheIdentity = (
@@ -251,8 +320,14 @@ const updateQueryCacheIdentity = (
     beforeNotify?.()
     return false
   }
+  const previousOwner = cacheIdentity
+  // Signing out ends the session the mounted observers fetch under.
+  const signedOut = owner === null && previousOwner !== null
   cacheIdentity = owner
-  retireBrowserQueryState()
+  retireBrowserQueryState(!signedOut)
+  // Signing in from a signed-out state has nothing to drop; every other change
+  // ends an account (sign-out, expiry, switch) or settles a visit as signed out.
+  if (previousOwner !== null || owner === null) wipeOfflineAccountData(owner)
   beforeNotify?.()
   for (const listener of cacheIdentityListeners) listener()
   return true
@@ -302,7 +377,9 @@ useAuthStore.subscribe((state, previousState) => {
   updateQueryCacheIdentity(owner, publishSignedOutSnapshots, settledWithoutOwner)
 })
 
-const scopedKey = (owner: string) => `reactQuery:v2:${encodeURIComponent(owner)}`
+const SNAPSHOT_KEY_PREFIX = "reactQuery:v2:"
+const LEGACY_SNAPSHOT_KEY = "reactQuery"
+const scopedKey = (owner: string) => `${SNAPSHOT_KEY_PREFIX}${encodeURIComponent(owner)}`
 // Reject malformed snapshots before filtering, owner checks, or restore.
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -439,10 +516,9 @@ const withoutMalformedNewsListQueries = (client: PersistedClient): PersistedClie
 const sanitizePersistedClient = (client: PersistedClient): PersistedClient =>
   withoutMalformedNewsListQueries(withoutSensitiveQueries(client))
 const ownerFromStorageKey = (key: string): string | undefined => {
-  const prefix = "reactQuery:v2:"
   // sanitizeStoredSnapshots filters to this prefix before calling the helper.
   try {
-    const owner = decodeURIComponent(key.slice(prefix.length))
+    const owner = decodeURIComponent(key.slice(SNAPSHOT_KEY_PREFIX.length))
     return owner.length > 0 && scopedKey(owner) === key ? owner : undefined
   } catch {
     return undefined
@@ -455,7 +531,7 @@ async function sanitizeStoredSnapshots(owns: () => boolean): Promise<void> {
     const allKeys = await keys()
     if (!owns()) return
     const v2Keys = allKeys.filter(
-      (key): key is string => typeof key === "string" && key.startsWith("reactQuery:v2:")
+      (key): key is string => typeof key === "string" && key.startsWith(SNAPSHOT_KEY_PREFIX)
     )
     await Promise.all(
       v2Keys.map(async (key) => {
@@ -504,7 +580,7 @@ export const idbPersister: Persister = {
     await write
   },
   async restoreClient() {
-    await del("reactQuery")
+    await del(LEGACY_SNAPSHOT_KEY)
     // Auth bootstrap fetchQuery is imperative and can resolve while the query
     // provider waits. Anonymous/cold workers must not hydrate account data.
     const owner = await waitForConfirmedUserId()
@@ -533,7 +609,7 @@ export const idbPersister: Persister = {
   },
   async removeClient() {
     const owner = cacheIdentity
-    await del("reactQuery")
+    await del(LEGACY_SNAPSHOT_KEY)
     if (owner) {
       const removal = persistenceQueue.then(() => del(scopedKey(owner)))
       persistenceQueue = removal.catch(() => undefined)

@@ -162,7 +162,7 @@ def fixture(state: Path, repo: Path) -> tuple[dict, str]:
         "Config": {
             "User": "temporal",
             "Labels": labels("temporal"),
-            "Entrypoint": ["/bin/sh", "/etc/temporal/wave144-entrypoint.sh"],
+            "Entrypoint": ["/bin/sh", "/etc/temporal/entrypoint.sh"],
             "Cmd": None,
             "Healthcheck": {"Test": HEALTH},
             "Env": [
@@ -185,7 +185,7 @@ def fixture(state: Path, repo: Path) -> tuple[dict, str]:
             ),
             bind(
                 repo / "services/temporal/entrypoint.sh",
-                "/etc/temporal/wave144-entrypoint.sh",
+                "/etc/temporal/entrypoint.sh",
             ),
             {
                 "Type": "volume",

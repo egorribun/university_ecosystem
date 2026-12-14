@@ -8,7 +8,7 @@ import test from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { join, posix, resolve } from "node:path"
 
-import "./aud162-engine-contract.test.mjs"
+import "./toolchain-engine-contract.test.mjs"
 import "./maplibre-build-metadata.test.mjs"
 import strykerConfig, { mutationRunnerReuse, mutationThresholds } from "../stryker.config.mjs"
 import { PWA_INJECT_CONFIG } from "./workbox-config.mjs"
@@ -980,7 +980,7 @@ async function resolveViteDevelopmentPolicy(overrides = {}) {
     assert.equal(
       resolve(config.configFile),
       resolve(configFile),
-      "AUD-377 must resolve the real project config"
+      "must resolve the real project config"
     )
     return config
   } finally {
@@ -998,7 +998,7 @@ function defaultViteDevelopmentPolicy() {
 }
 
 test(
-  "AUD-377 dev and preview use loopback defaults without an explicit host override",
+  "dev and preview use loopback defaults without an explicit host override",
   { timeout: 60_000 },
   async () => {
     const config = await defaultViteDevelopmentPolicy()
@@ -1006,7 +1006,7 @@ test(
     for (const target of ["server", "preview"]) {
       assert.ok(
         loopbackHosts.includes(config[target].host),
-        `AUD-377 ${target} must not listen on all network interfaces by default`
+        ` ${target} must not listen on all network interfaces by default`
       )
       assert.notEqual(config[target].allowedHosts, true, "Host checks must not be disabled")
     }
@@ -1087,7 +1087,7 @@ test(
 )
 
 test(
-  "AUD-377 an explicit LAN host override remains available without opening a listener",
+  "an explicit LAN host override remains available without opening a listener",
   { timeout: 60_000 },
   async () => {
     const config = await resolveViteDevelopmentPolicy({
@@ -1102,18 +1102,18 @@ test(
 
 for (const target of ["server", "preview"]) {
   test(
-    `AUD-377 ${target} CORS rejects remote origins and retains loopback tooling`,
+    ` ${target} CORS rejects remote origins and retains loopback tooling`,
     { timeout: 60_000 },
     async () => {
       const config = await defaultViteDevelopmentPolicy()
       const { createServer } = await import("vite")
       const { createServer: createHttpServer } = await import("node:http")
-      const directory = await mkdtemp(join(tmpdir(), "aud377-vite-cors-"))
+      const directory = await mkdtemp(join(tmpdir(), "vite-cors-"))
       const previousNodeEnvironment = process.env.NODE_ENV
       let server
       let httpServer
       try {
-        const fixture = "AUD-377 owned static CORS fixture"
+        const fixture = "owned static CORS fixture"
         await writeFile(join(directory, "cors-probe.txt"), fixture, "utf8")
         // Use the real resolved CORS policy, but never expose the RED fixture
         // to the LAN or load the application's plugins, proxy, or environment.
@@ -1173,7 +1173,7 @@ for (const target of ["server", "preview"]) {
           assert.equal(
             response.headers.get("access-control-allow-origin"),
             allowedOrigin,
-            `AUD-377 ${target} must enforce the bounded origin policy for ${origin}`
+            ` ${target} must enforce the bounded origin policy for ${origin}`
           )
         }
       } finally {
@@ -1205,8 +1205,8 @@ for (const target of ["server", "preview"]) {
 }
 
 const auditNodeSuites = [
-  "tests/e2e/aud151-readiness.test.mjs",
-  "scripts/aud151-news-errors.test.mjs",
+  "tests/e2e/page-error-readiness.test.mjs",
+  "scripts/news-error-states.test.mjs",
   "scripts/ui-barrel-boundary.test.mjs",
   "scripts/validate-css-token-closure.test.mjs",
 ]
@@ -1214,12 +1214,12 @@ const auditNodeSuites = [
 const auditCoverageStage = [
   "node",
   "--experimental-test-coverage",
-  "--test-coverage-include=scripts/aud375-evidence.mjs",
+  "--test-coverage-include=scripts/sw-replay-evidence.mjs",
   "--test-coverage-lines=100",
   "--test-coverage-branches=100",
   "--test-coverage-functions=100",
   "--test",
-  "scripts/aud375-evidence.test.mjs",
+  "scripts/sw-replay-evidence.test.mjs",
 ].join(" ")
 
 function assertAuditNodeSelection(scripts) {
@@ -1250,7 +1250,7 @@ function assertAuditNodeSelection(scripts) {
   assert.equal(scripts["tokens:check"], "node ./scripts/validate-css-token-closure.mjs")
 }
 
-test("canonical Node gate executes strict AUD-375 coverage and the AUD-151 and AUD-308 checks", async () => {
+test("canonical Node gate executes strict coverage and the checks", async () => {
   const packageJson = await readJson(new URL("package.json", frontendRoot))
   assertAuditNodeSelection(packageJson.scripts)
 })
@@ -1281,11 +1281,11 @@ test("audit selection rejects omissions, filters and nonblocking substitutes", (
     ]),
     [
       "wrong coverage source",
-      command.replace("include=scripts/aud375-evidence.mjs", "include=scripts/nonexistent.mjs"),
+      command.replace("include=scripts/sw-replay-evidence.mjs", "include=scripts/nonexistent.mjs"),
     ],
     [
       "wrong coverage suite",
-      command.replace("scripts/aud375-evidence.test.mjs", auditNodeSuites[0]),
+      command.replace("scripts/sw-replay-evidence.test.mjs", auditNodeSuites[0]),
     ],
     [
       "filtered coverage",

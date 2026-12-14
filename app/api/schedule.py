@@ -1,7 +1,5 @@
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
-from email.utils import format_datetime
 from functools import lru_cache
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -41,8 +39,9 @@ def _get_vary_helper() -> Callable[[Response, str], None]:
     return _ensure_vary_header
 
 
-_SCHEDULE_CACHE_TTL_SECONDS = 300
-_SCHEDULE_CACHE_CONTROL = f"private, max-age={_SCHEDULE_CACHE_TTL_SECONDS}"
+# Teachers change a group's timetable at any time, so a browser must revalidate
+# on every read; the ETag keeps an unchanged timetable a cheap 304.
+_SCHEDULE_CACHE_CONTROL = "private, no-cache"
 
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
@@ -50,8 +49,6 @@ router = APIRouter(prefix="/schedule", tags=["schedule"])
 
 def _set_schedule_cache_headers(response: Response) -> None:
     response.headers["Cache-Control"] = _SCHEDULE_CACHE_CONTROL
-    expires_at = datetime.now(UTC) + timedelta(seconds=_SCHEDULE_CACHE_TTL_SECONDS)
-    response.headers["Expires"] = format_datetime(expires_at, usegmt=True)
 
 
 @router.post("", response_model=schemas.ScheduleOut)
@@ -100,6 +97,9 @@ async def get_schedule(
         group_id=id,
         locale=locale,
         if_none_match=if_none_match,
+        # Only the staff who can change lessons need to know who created them.
+        include_creator_id=user is not None
+        and user.role in (UserRole.ADMIN, UserRole.TEACHER),
     )
     result = await query_bus.execute(query)
 
@@ -188,7 +188,7 @@ async def update_schedule(
     except BusinessRuleViolation:
         raise_conflict("errors.schedule.conflict", locale)
     except PermissionError:
-        # SEC-BE-01: teacher tried to update another teacher's schedule
+        # Teacher tried to update another teacher's schedule
         raise_forbidden(locale)
     except ValueError:
         ensure_exists(None, "schedule", locale)  # Will raise 404

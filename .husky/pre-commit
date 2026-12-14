@@ -1,21 +1,12 @@
 #!/usr/bin/env sh
 set -eu
 
-# W156 SW4 Tier 2 — fixed `--prefix root/frontend` → `--prefix frontend`
-# (pre-W156 path was a stale doc placeholder that never resolved → lint-staged
-# silently skipped → anti-pattern #15 prettier-drift recurred 5 consecutive
-# waves W149+W150+W153+W154+W155). lint-staged auto-formats staged JS/TS via
-# prettier --write + eslint --fix per frontend/package.json:184-189 config.
-# W156 SW4 added missing shebang — Windows Git "cannot spawn .husky/pre-commit"
-# without it (pre-W156 file lacked shebang since original `4b51e2169` commit,
-# matching the same chain of broken-but-silent hooks documented above).
-
-# W179 SW6 — enforce W170 SW4 helper scripts (closes W170 §Honesty #1).
+# Enforce the dc.sh/dc.ps1 helper scripts.
 # Raw `docker compose -f docker-compose.full.yml ...` invocations in committed
-# code/script files are bug-prone — W169 (z) #1 documented the cwd-drift
-# silent-failure class where `cd frontend && docker compose -f ...` looks for
-# the compose file relative to the drifted cwd, fails silently with exit 0.
-# scripts/dc.sh + scripts/dc.ps1 (W170 SW4) resolve via `git rev-parse
+# code/script files are bug-prone: `cd frontend && docker compose -f ...`
+# looks for the compose file relative to the drifted cwd and fails silently
+# with exit 0.
+# scripts/dc.sh + scripts/dc.ps1 resolve via `git rev-parse
 # --show-toplevel` regardless of caller cwd. This gate scans staged files
 # for the raw pattern + rejects commits that introduce new occurrences.
 #
@@ -27,13 +18,10 @@ OFFENDERS=$(
     [ -n "$FILE" ] || continue
     case "$FILE" in
       scripts/dc.sh|scripts/dc.ps1) continue ;;
-      # W180 polish-v2 — docker-compose.full.yml IS the file the pattern points to;
-      # it legitimately contains the pattern in its Usage header comment (line 2)
-      # + various W170 SW4 / W179 SW6 historical comment blocks. Hook should NOT
-      # block edits to the compose file itself (which would force --no-verify for
-      # every legitimate compose edit + violate W141 anti-pattern #15 hook
-      # discipline). Helper-script enforcement applies to OTHER files invoking
-      # the pattern, NOT the compose file itself.
+      # docker-compose.full.yml is the file the pattern points to and
+      # legitimately contains the pattern in its usage header comment. Blocking
+      # edits to the compose file itself would force a hook bypass for every
+      # legitimate compose edit.
       docker-compose.full.yml) continue ;;
       *.md) continue ;;
       docs/*|memory/*) continue ;;
@@ -47,7 +35,7 @@ OFFENDERS=$(
 if [ -n "$OFFENDERS" ]; then
   printf "ERROR: Raw 'docker compose -f docker-compose.full.yml' found in staged file(s):\n" >&2
   printf "%s\n" "$OFFENDERS" >&2
-  printf "\nUse helper wrappers (W170 SW4 + W179 SW6):\n" >&2
+  printf "\nUse helper wrappers:\n" >&2
   echo "  bash scripts/dc.sh <args>     # POSIX/Git Bash" >&2
   echo "  pwsh scripts/dc.ps1 <args>    # PowerShell" >&2
   echo "" >&2
@@ -56,6 +44,8 @@ if [ -n "$OFFENDERS" ]; then
   exit 1
 fi
 
+# lint-staged auto-formats staged JS/TS via prettier --write + eslint --fix per
+# the frontend/package.json lint-staged config.
 npm --prefix frontend run lint-staged
 if command -v pre-commit >/dev/null 2>&1; then
   pre-commit run --hook-stage pre-commit

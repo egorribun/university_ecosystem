@@ -1,6 +1,6 @@
 """WebSocket connection management — ConnectionManager and rate limiter.
 
-TD-9 / MOD-9 (audit 2026-03-05): Extracted from app/api/websocket.py.
+Extracted from app/api/websocket.py.
 Single responsibility: connection lifecycle and per-connection rate limiting.
 """
 
@@ -59,7 +59,7 @@ class WebSocketRateLimiter:
         return False
 
 
-# PERF-W15-02 (audit 2026-03-23 Wave 15): Per-room broadcast semaphores.
+# Per-room broadcast semaphores.
 #
 # Previously a single global Semaphore(100) was shared across ALL rooms.
 # A slow room (1000 participants) could occupy all 100 slots, causing
@@ -152,7 +152,7 @@ class ConnectionManager:
         # Lazy per-event-loop asyncio.Lock avoids binding a lock at module import time.
         self._lock: asyncio.Lock | None = None
         self._lock_loop: asyncio.AbstractEventLoop | None = None
-        # RZ-14-05 (audit Wave 14): Inject session factory via constructor to
+        # Inject session factory via constructor to
         # avoid bypassing Dishka DI.  Falls back to global async_session when
         # no factory is injected (backward compatibility).
         self._session_factory = session_factory
@@ -169,7 +169,7 @@ class ConnectionManager:
             self._lock_loop = loop
         return self._lock
 
-    # TD-14-03 (audit Wave 14): Extracted shared disconnect logic.  Both
+    # Extracted shared disconnect logic.  Both
     # disconnect() and send_to_user() dead-connection cleanup used identical
     # code.  This method MUST be called while self._lock is held.
     def _remove_connection_locked(self, websocket: WebSocket) -> uuid.UUID | None:
@@ -198,7 +198,7 @@ class ConnectionManager:
         The limit check and registration happen inside a single lock acquisition
         to prevent races (OZ-2: audit 2026-02-26).
         """
-        # TD-14-02 (audit Wave 14): Use explicit Settings fields instead of
+        # Use explicit Settings fields instead of
         # getattr(..., default).  The fields are declared in base.py with
         # their defaults so IDE autocompletion and type-checking work.
         if not session_jti:
@@ -269,7 +269,7 @@ class ConnectionManager:
     ) -> int:
         """Send a message to all connections of a user. Returns successful send count.
 
-        PERF-14-01 (audit Wave 14): Reduced from two lock acquisitions to one
+        Reduced from two lock acquisitions to one
         in the common path (no dead connections).  Copy-on-read snapshot avoids
         holding the lock during async I/O.
         """
@@ -309,14 +309,14 @@ class ConnectionManager:
                     continue
                 await connection.send_json(wire_message)
                 sent += 1
-            # TD-14-06 (audit Wave 14): Narrow exception types.  The previous
+            # Narrow exception types.  The previous
             # bare ``except Exception`` swallowed unexpected errors silently.
             except (WebSocketDisconnect, RuntimeError, ConnectionError) as exc:
                 logger.warning("ws_send_failed", exception_type=type(exc).__name__)
                 if connection not in dead_connections:
                     dead_connections.append(connection)
 
-        # PERF-5: Batch dead-connection cleanup inside a single lock acquisition.
+        # Batch dead-connection cleanup inside a single lock acquisition.
         if dead_connections:
             async with self._get_lock():
                 for conn in dead_connections:
@@ -361,13 +361,13 @@ class ConnectionManager:
     ) -> int:
         """Broadcast a message to all participants of a chat. Returns total sends.
 
-        PERF-1 (audit 2026-02-26): Fan-out via asyncio.gather so latency scales
+        Fan-out via asyncio.gather so latency scales
         with the slowest single send rather than O(N × send_time).
         """
         room_sem = await _get_room_semaphore(str(chat_id))
         session_lock = asyncio.Lock()
 
-        # AUD-454: the authoritative roster is read once per broadcast, as a single
+        # The authoritative roster is read once per broadcast, as a single
         # query for the whole recipient set, immediately before fan-out is scheduled.
         # A membership removal committed while this broadcast was starting is
         # therefore honored; a roster read taken at call start could not see it.
@@ -394,7 +394,7 @@ class ConnectionManager:
             return_exceptions=True,
         )
 
-        # W204 SW2 — mirror the frame onto the ws-hub `chat.*` core subscription
+        # Mirror the frame onto the ws-hub `chat.*` core subscription
         # so it reaches BROWSER clients live. Browsers connect to ws-hub (a
         # separate Go service), NOT this in-process manager, so the fan-out
         # above never reaches them — the messenger has been refetch/self-heal
@@ -406,7 +406,7 @@ class ConnectionManager:
         # listed users, including on JetStream replay, so a removed member gets
         # no frame even if a stale room join survives. It is the whole roster,
         # not `targets`: the sender's other sessions need the frame, and the
-        # frontend self-echo guard (W204 SW4) drops the sender's own echo.
+        # frontend self-echo guard drops the sender's own echo.
         #
         # Best-effort by default: local sends above remain independent.
         # Durable outbox callers opt into propagating NATS failures for retry.
@@ -429,7 +429,7 @@ class ConnectionManager:
                 strict=propagate_nats_failure,
             )
         except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
-            # RZ-20-04: narrowed NATS infra/connect errors. Best-effort callers
+            # Narrowed NATS infra/connect errors. Best-effort callers
             # retain the local result; durable callers propagate for retry.
             logger.debug(
                 "ws-hub mirror publish failed (self-heal via refetch): chat=%s err=%s",
@@ -444,7 +444,7 @@ class ConnectionManager:
                     # The broker is reconnecting on its own. Keep the outbox event
                     # pending instead of spending its retry budget: the worker
                     # retries every few seconds, so a NATS outage of a few seconds
-                    # used to dead-letter the frame (AUD-322).
+                    # used to dead-letter the frame.
                     raise DurableEventDeferred() from None
                 raise
 

@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user, get_current_user
 from app.core.database import get_db, get_read_db
 from app.core.event_dlq import DeadLetterQueue as InMemoryDLQ
 from app.core.events import DomainEvent
@@ -325,13 +325,16 @@ def test_admin_dlq_status_and_replay_api_routes() -> None:
     mock_db_result.__iter__.return_value = []
     mock_db.execute.return_value = mock_db_result
 
-    overridden_keys = (get_current_admin_user, get_db, get_read_db)
+    # The locale dependency authenticates through get_current_user, the same
+    # dependency the admin gate builds on, so both resolve to the one test admin.
+    overridden_keys = (get_current_admin_user, get_current_user, get_db, get_read_db)
     previous_overrides = {
         dep: app.dependency_overrides[dep]
         for dep in overridden_keys
         if dep in app.dependency_overrides
     }
     app.dependency_overrides[get_current_admin_user] = lambda: mock_admin
+    app.dependency_overrides[get_current_user] = lambda: mock_admin
     app.dependency_overrides[get_db] = lambda: mock_db
     app.dependency_overrides[get_read_db] = lambda: mock_db
 

@@ -331,6 +331,7 @@ test.describe("live messenger delivery", () => {
       await expect.poll(() => receiverSocketCount).toBeGreaterThan(0)
       await expect.poll(() => receiverRoomJoinCount).toBeGreaterThan(0)
 
+      const coarsePointer = await page.evaluate(() => matchMedia("(pointer: coarse)").matches)
       const messageResponsePromise = page.waitForResponse((response) => {
         const request = response.request()
         return (
@@ -341,6 +342,14 @@ test.describe("live messenger delivery", () => {
       const input = page.getByRole("textbox", { name: "Сообщение", exact: true })
       await input.fill(message)
       await input.press("Enter")
+      if (coarsePointer) {
+        // A touch keyboard has no Shift+Enter: Enter starts a new line and sends
+        // nothing, so the draft stays and the send button sends it.
+        await expect(input).toHaveValue(`${message}\n`)
+        await expect(senderLog.getByText(message, { exact: true })).toHaveCount(0)
+        await input.fill(message)
+        await page.getByRole("button", { name: "Отправить сообщение", exact: true }).click()
+      }
       const messageResponse = await messageResponsePromise
       if (!messageResponse.ok()) {
         reportLiveHttpStatus(

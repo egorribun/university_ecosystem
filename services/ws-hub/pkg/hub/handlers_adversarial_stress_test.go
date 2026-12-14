@@ -145,7 +145,7 @@ func TestAdversarial_ValidateUpgradeTicket_RevocationScenarios(t *testing.T) {
 	h.redisClient = rdb
 	h.revocationRedisClient = revRdb
 
-	// 1. Unrevoked ticket stored in revocation Redis (SEC-001).
+	// 1. Unrevoked ticket stored in revocation Redis.
 	ticket1 := strings.Repeat("c3", 32)
 	require.NoError(t, revMr.Set(wsTicketKeyPrefix+ticket1, "alice:"+validSessionJTI+":9999999999"))
 	identity, err := h.validateUpgradeTicketIdentity(context.Background(), ticket1)

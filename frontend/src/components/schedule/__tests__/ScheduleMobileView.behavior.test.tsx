@@ -55,6 +55,7 @@ const earlyLesson: Lesson = {
   teacher: "Dr. Ivanova",
   room: "A-101",
   lesson_type: "lecture",
+  creator_id: "teacher",
 }
 const lateLesson: Lesson = {
   ...earlyLesson,

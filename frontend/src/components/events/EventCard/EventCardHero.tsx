@@ -26,7 +26,7 @@ interface EventCardHeroProps {
   timeStatus?: "live" | "soon" | "none"
   /** Set by parent on pointerdown for forward view-transition morphing */
   transitioning?: boolean
-  /** First card in grid — promotes hero image to LCP candidate (Wave 113 PERF-113-01) */
+  /** First card in grid — promotes hero image to LCP candidate */
   priority?: boolean
 }
 
@@ -130,7 +130,7 @@ const EventCardHero = ({
           className="absolute inset-0 h-full w-full object-cover"
           onLoad={onLoad}
           onError={onLoad}
-          // First-card LCP override (Wave 113 PERF-113-01).
+          // First-card LCP override.
           {...(priority ? { loading: "eager" as const, fetchPriority: "high" as const } : {})}
         />
       ) : (

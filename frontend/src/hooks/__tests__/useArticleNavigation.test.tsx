@@ -144,9 +144,9 @@ describe("useArticleNavigation", () => {
     const originalGeneration = window.localStorage.getItem(generationKey)
     acceptBrowserSessionGeneration()
     const staleNonce =
-      getBrowserSessionGeneration() === "aud441-stale-generation"
-        ? "aud441-stale-generation-2"
-        : "aud441-stale-generation"
+      getBrowserSessionGeneration() === "stale-generation"
+        ? "stale-generation-2"
+        : "stale-generation"
     const queryClient = makeClient()
     queryClient.setQueryData(articleListKey, {
       pages: [

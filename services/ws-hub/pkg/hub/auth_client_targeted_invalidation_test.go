@@ -44,7 +44,8 @@ func TestTargetedInvalidationRetiresPendingAllowAndWaiter(t *testing.T) {
 			observed := &observedDoneContext{Context: context.Background(), observed: make(chan struct{})}
 			waiter := make(chan bool, 1)
 			go func() {
-				waiter <- client.requestRoomAuthorization(observed, rdUser, rdRoom, rdUser+":"+rdRoom, 0)
+				allowed, _ := client.requestRoomAuthorization(observed, rdUser, rdRoom, rdUser+":"+rdRoom, 0)
+				waiter <- allowed
 			}()
 			waitRoomMembershipSignal(t, observed.observed, "waiter did not join old flight")
 
@@ -271,7 +272,8 @@ func TestTargetedInvalidationBlocksPublicationAfterRedisDelete(t *testing.T) {
 			// Real cache-miss/HTTP/publication path: without the barrier this
 			// obtains 200 and SETs L2 after DEL, beyond the final local sweep.
 			require.False(t, client.CanJoinRoom(context.Background(), userID, roomID))
-			require.False(t, client.requestRoomAuthorization(context.Background(), userID, roomID, key, 0))
+			allowed, _ := client.requestRoomAuthorization(context.Background(), userID, roomID, key, 0)
+			require.False(t, allowed)
 			require.Zero(t, requests.Load())
 			assertRoomAuthorizationNotCached(t, mr, client, userID, roomID)
 			releaseOnce.Do(func() { close(release) })
@@ -346,7 +348,7 @@ func TestInvalidationBarrierRejectsNonCanonicalUUIDEncodings(t *testing.T) {
 		require.True(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom))
 		require.False(t, client.invalidationActive(rdUser, rdUser+":"+rdRoom2))
 	})
-	// GO-008: non-canonical UUID aliases (uppercase, 32-hex, braced, urn:uuid:)
+	// non-canonical UUID aliases (uppercase, 32-hex, braced, urn:uuid:)
 	// are rejected before cache lookup/invalidation to prevent key aliasing.
 	for _, invalid := range []string{
 		"",

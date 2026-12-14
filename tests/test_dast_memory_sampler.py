@@ -1,4 +1,4 @@
-"""Parsing and summary contracts for the DAST runner memory sampler (AUD-381)."""
+"""Parsing and summary contracts for the DAST runner memory sampler."""
 
 from __future__ import annotations
 

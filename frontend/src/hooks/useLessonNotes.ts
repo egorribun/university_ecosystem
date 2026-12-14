@@ -6,9 +6,9 @@ import { getDatabaseLazily } from "@/db/lazy"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { getConfirmedUserId } from "@/stores/authIdentity"
+import { lessonNoteId, lessonNoteKey } from "@/utils/accountLocalData"
 import { useDebounced } from "./useDebounced"
 
-const KEY_PREFIX = "schedule:notes:v2:"
 export interface LessonNote {
   text: string
   updatedAt: number
@@ -21,7 +21,7 @@ type PendingNoteWrite = {
   snapshot: ScopedNote
   sessionIsCurrent: () => boolean
 }
-const noteId = (owner: string, lesson: string) => JSON.stringify([owner, lesson])
+const noteId = lessonNoteId
 const selectOwner = getConfirmedUserId
 
 // Serialize each namespace so a late write can be rolled back without deleting
@@ -55,9 +55,9 @@ function persistNote(key: string, lesson: string, note: LessonNote | null, owns:
     if (!isCurrent()) return
     try {
       if (note?.text.trim()) {
-        await set(`${KEY_PREFIX}${key}`, note)
-        if (!isCurrent()) await del(`${KEY_PREFIX}${key}`)
-      } else await del(`${KEY_PREFIX}${key}`)
+        await set(lessonNoteKey(key), note)
+        if (!isCurrent()) await del(lessonNoteKey(key))
+      } else await del(lessonNoteKey(key))
     } catch (err) {
       logError("[schedule:notes]", err)
     }
@@ -144,7 +144,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
         /* fall back to IndexedDB */
       }
       if (restartIfStale()) return
-      if (!loaded) loaded = (await get<LessonNote>(`${KEY_PREFIX}${key}`).catch(() => null)) ?? null
+      if (!loaded) loaded = (await get<LessonNote>(lessonNoteKey(key!)).catch(() => null)) ?? null
       if (restartIfStale()) return
       if (editRevisionRef.current !== editRevisionAtStart) {
         setLoadingKey(null)
@@ -280,7 +280,7 @@ export function useLessonNotesMap(lessonIds: string[]) {
       await Promise.all(
         lessonIds.map(async (id) => {
           if (!map.has(id)) {
-            const stored = await get<LessonNote>(`${KEY_PREFIX}${noteId(owner!, id)}`).catch(
+            const stored = await get<LessonNote>(lessonNoteKey(noteId(owner!, id))).catch(
               () => null
             )
             map.set(id, !!stored?.text.trim())

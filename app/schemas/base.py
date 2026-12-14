@@ -3,7 +3,7 @@ from typing import Any
 from pydantic import BaseModel as _PydanticBaseModel
 from pydantic import ConfigDict, StringConstraints
 
-# NIST SP 800-63B / BE-API-002: never silently strip leading or trailing
+# NIST SP 800-63B: never silently strip leading or trailing
 # whitespace from credential fields; login verifies raw passwords verbatim.
 _PASSWORD_FIELDS: frozenset[str] = frozenset(
     {"password", "current_password", "new_password"}

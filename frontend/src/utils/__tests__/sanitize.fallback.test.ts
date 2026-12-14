@@ -4,7 +4,7 @@ import { logWarning } from "@/app/logger"
 import { sanitizeNewsHtml, sanitizeNewsText } from "../sanitize"
 
 // This file mocks the wasm-sanitizer package per-file (vi.mock is hoisted) so we
-// can drive the RZ-24-04 regex fallback + Trusted Types policy-failure branches
+// can drive the regex fallback + Trusted Types policy-failure branches
 // that the WASM-initialized happy path in setupTests.ts never reaches.
 vi.mock("wasm-sanitizer", () => ({
   default: vi.fn(async () => undefined),
@@ -84,7 +84,7 @@ it("escapes decoded HTML metacharacters on sanitizeNewsHtml fallbacks while keep
 // ---------------------------------------------------------------------------
 // (a) wasm-sanitizer unavailable / throwing -> regex fallback strips tags
 // ---------------------------------------------------------------------------
-describe("sanitizeNewsHtml — regex fallback (RZ-24-04)", () => {
+describe("sanitizeNewsHtml — regex fallback", () => {
   it("falls back to stripping tags when sanitize_rich_text throws", async () => {
     vi.mocked(sanitize_rich_text).mockImplementation(() => {
       throw new Error("wasm unavailable")
@@ -117,7 +117,7 @@ describe("sanitizeNewsHtml — regex fallback (RZ-24-04)", () => {
   })
 })
 
-describe("sanitizeNewsText — regex fallback (RZ-24-04)", () => {
+describe("sanitizeNewsText — regex fallback", () => {
   it("falls back to stripping tags when strip_html throws", async () => {
     vi.mocked(strip_html).mockImplementation(() => {
       throw new Error("wasm unavailable")

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import re
 
-# MED-W19: converted from BaseHTTPMiddleware to a raw ASGI middleware so that
+# Converted from BaseHTTPMiddleware to a raw ASGI middleware so that
 # `send` is a proper parameter rather than the non-standard
 # request.scope["asgi"]["send"] accessor.  This also avoids BaseHTTPMiddleware's
 # full-body buffering which breaks streaming responses.
@@ -21,6 +22,8 @@ from app.core.exceptions.handlers import asgi_json_problem
 from app.core.localization import resolve_locale
 
 _ASCII_DIGITS_RE = re.compile(r"[0-9]+")
+_MIB = 1024 * 1024
+_UPLOAD_MEDIA_TYPE = "multipart/form-data"
 
 
 class ContentSizeLimitMiddleware:
@@ -34,26 +37,44 @@ class ContentSizeLimitMiddleware:
     buffers the chunks, enforces the limit, and then replaces the ASGI `receive`
     callable with a replay that returns the buffered body.  Without this, the
     downstream handler would receive an already-exhausted stream (empty body),
-    which is a silent, hard-to-debug data-loss bug. (TD-2: audit 2026-02-24)
+    which is a silent, hard-to-debug data-loss bug. (audit 2026-02-24)
     """
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int = 50 * 1024 * 1024) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int = 50 * 1024 * 1024,
+        max_json_bytes: int | None = None,
+    ) -> None:
         """Initialise the middleware.
 
         Parameters
         ----------
+        max_json_bytes:
+            Smaller limit for every body that is not ``multipart/form-data``
+            (JSON, urlencoded forms, anything without a type). The API reads and
+            parses such a body completely before authentication or schema
+            validation can reject it, so an anonymous caller could otherwise
+            make a worker parse ``max_bytes`` of JSON per request. ``None`` keeps
+            ``max_bytes`` for every body. It never raises the limit above
+            ``max_bytes``.
         max_bytes:
-            Upper body size limit in bytes.  Defaults to 50 MB to match the
+            Upper body size limit in bytes for multipart uploads (and for every
+            body when ``max_json_bytes`` is ``None``).  Defaults to 50 MB to match the
             nginx Ingress ``proxy-body-size: "50m"`` annotation
             (k8s/ingress.yaml).  Both values MUST remain in sync — if you
             change one, update the other.
-            RZ-08 (audit 2026-03-04): mismatched limits (5 MB here, 50 MB at
+            Mismatched limits (5 MB here, 50 MB at
             Ingress) allowed requests between those sizes to bypass the fast
             Nginx gate and be rejected deep inside ASGI after fully streaming
             the body, wasting bandwidth and backend memory.
         """
         self.app = app
         self._max_bytes = max_bytes
+        self._max_json_bytes = (
+            None if max_json_bytes is None else min(max_json_bytes, max_bytes)
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -66,6 +87,8 @@ class ContentSizeLimitMiddleware:
     async def _dispatch(self, request: Request, send: Send) -> None:
         # WebSocket upgrade scopes bypass this HTTP-only dispatch in __call__.
         # HTTP routes under /ws (including POST /ws/ticket) still have bounded bodies.
+
+        limit = self._limit_for(request)
 
         # Fast path: Content-Length declared → reject immediately, no body read.
         cl_headers = request.headers.getlist("content-length")
@@ -81,8 +104,8 @@ class ContentSizeLimitMiddleware:
                 await self._send_invalid_content_length(request, send)
                 return
             cl = int(normalized_cl)
-            if cl > self._max_bytes:
-                await self._send_payload_error(request, send)
+            if cl > limit:
+                await self._send_payload_error(request, send, limit)
                 return
 
         # Slow path: chunked / unknown length — stream, accumulate, replay.
@@ -92,7 +115,9 @@ class ContentSizeLimitMiddleware:
         method = request.method.upper()
         has_body = method in {"POST", "PUT", "PATCH", "DELETE"}
         if has_transfer_encoding or (has_body and cl_header is None):
-            new_request, rejected = await self._read_and_replay_body(request, send)
+            new_request, rejected = await self._read_and_replay_body(
+                request, send, limit
+            )
             if rejected:
                 return
             if new_request:
@@ -100,14 +125,23 @@ class ContentSizeLimitMiddleware:
 
         await self.app(request.scope, request.receive, send)
 
-    # PERF-1: Threshold below which body is kept in RAM; beyond this it spills to
+    # Threshold below which body is kept in RAM; beyond this it spills to
     # a temporary disk file.  100 concurrent 4.9 MB uploads without this threshold
     # would allocate ~490 MB of heap at once.  SpooledTemporaryFile transparently
     # handles the in-memory → disk transition so replay semantics are unchanged.
     _MEM_BUFFER_THRESHOLD: int = 512 * 1024  # 512 KB
 
+    def _limit_for(self, request: Request) -> int:
+        """Return the body limit that applies to this request's content type."""
+        if self._max_json_bytes is None:
+            return self._max_bytes
+        media_type = request.headers.get("content-type", "").split(";", 1)[0]
+        if media_type.strip().lower() == _UPLOAD_MEDIA_TYPE:
+            return self._max_bytes
+        return self._max_json_bytes
+
     async def _read_and_replay_body(
-        self, request: Request, send: Send
+        self, request: Request, send: Send, limit: int | None = None
     ) -> tuple[Request | None, bool]:
         """Consume request body safely within limits and return an injected replay Request.
 
@@ -120,6 +154,9 @@ class ContentSizeLimitMiddleware:
         import tempfile
 
         import anyio
+
+        if limit is None:
+            limit = self._max_bytes
 
         # PERF-006 (audit 2026-03-10): SpooledTemporaryFile() may create a real
         # temp file on disk when data exceeds max_size — a blocking open() syscall.
@@ -134,10 +171,10 @@ class ContentSizeLimitMiddleware:
         try:
             async for chunk in request.stream():
                 accumulated += len(chunk)
-                if accumulated > self._max_bytes:
+                if accumulated > limit:
                     if tmpfile is not None:
                         await anyio.to_thread.run_sync(tmpfile.close)
-                    await self._send_payload_error(request, send)
+                    await self._send_payload_error(request, send, limit)
                     return None, True
 
                 if tmpfile is None:
@@ -184,7 +221,7 @@ class ContentSizeLimitMiddleware:
     async def _send_invalid_content_length(self, request: Request, send: Send) -> None:
         """Send a 400 error response via the ASGI send callable."""
         locale = resolve_locale(request=request)
-        # MED-W19: send is passed as a proper parameter, not via scope
+        # Send is passed as a proper parameter, not via scope
         await asgi_json_problem(
             send,
             status_code=HTTP_400_BAD_REQUEST,
@@ -194,16 +231,24 @@ class ContentSizeLimitMiddleware:
             instance=str(request.url),
         )
 
-    async def _send_payload_error(self, request: Request, send: Send) -> None:
+    async def _send_payload_error(
+        self, request: Request, send: Send, limit: int
+    ) -> None:
         """Send a 413 error response via the ASGI send callable."""
         locale = resolve_locale(request=request)
-        # MED-W19: send is passed as a proper parameter, not via scope
+        # Whole megabytes read as MB; a smaller cap would round down to 0 MB.
+        if limit % _MIB == 0:
+            detail_key, shown = "errors.config.payload_too_large", limit // _MIB
+        else:
+            detail_key = "errors.config.payload_too_large_kb"
+            shown = math.ceil(limit / 1024)
+        # send is passed as a proper parameter, not via scope
         await asgi_json_problem(
             send,
             status_code=HTTP_413_CONTENT_TOO_LARGE,
             title_key="titles.bad_request",
-            detail_key="errors.config.payload_too_large",
+            detail_key=detail_key,
             locale=locale,
             instance=str(request.url),
-            limit=self._max_bytes // (1024 * 1024),
+            limit=shown,
         )

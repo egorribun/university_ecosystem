@@ -3,9 +3,15 @@ import { useAuth } from "@/contexts/AuthContext"
 import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 
-import { EmailSection, PasswordSection } from "./sections"
+import { EmailSection, PasswordSection, RecoveryCodesSection } from "./sections"
 
-import { useEmailChange, usePasswordChange, useTotpEnrollment, useEmailMfa } from "./hooks"
+import {
+  useEmailChange,
+  usePasswordChange,
+  useTotpEnrollment,
+  useEmailMfa,
+  useRecoveryCodes,
+} from "./hooks"
 
 import {
   SectionCard,
@@ -113,6 +119,21 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
     setSnackbar,
     openStepUpFor,
   })
+
+  // --- Recovery codes ---
+  const {
+    recoveryCodes,
+    recoveryBusy,
+    recoveryError,
+    recoveryCodesLeft,
+    handleGenerateRecoveryCodes,
+    handleDismissRecoveryCodes,
+  } = useRecoveryCodes({
+    setSnackbar,
+    openStepUpFor,
+  })
+  // Recovery codes stand in for a second factor, so they exist only with one.
+  const hasSecondFactor = activeTotp.length > 0 || emailMfaEnabled
 
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) animate-fade-in delay-200">
@@ -318,6 +339,20 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
               )}
             </div>
           </AccordionSection>
+
+          {/* Recovery codes */}
+          {hasSecondFactor ? (
+            <RecoveryCodesSection
+              setSnackbar={setSnackbar}
+              codes={recoveryCodes}
+              codesLeft={recoveryCodesLeft}
+              busy={recoveryBusy}
+              identityPending={identityPending}
+              error={recoveryError}
+              onGenerate={() => void handleGenerateRecoveryCodes()}
+              onDismiss={handleDismissRecoveryCodes}
+            />
+          ) : null}
         </div>
       </SectionCard>
     </div>

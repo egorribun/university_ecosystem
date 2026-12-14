@@ -104,7 +104,7 @@ def _load_file_secret(env_file_var: str, value: str | None) -> str | None:
     redis, and nginx images).  The file is expected to be a /run/secrets/ tmpfs
     mount — never visible in ``docker inspect`` or image layers.
 
-    RZ-05 (audit Wave 12): native secret field validators use this loader;
+    Native secret field validators use this loader;
     BaseAppSettings also resolves the explicitly allowlisted secret fields that
     do not have a native field validator.
 
@@ -205,7 +205,7 @@ def should_allow_development_defaults(
     # where strict secret enforcement is unnecessary overhead for non-sensitive steps.
     is_ci = os.environ.get("CI") == "true" or os.environ.get("GITHUB_ACTIONS") == "true"
 
-    # MED-W19: production must never fall back to development defaults regardless
+    # Production must never fall back to development defaults regardless
     # of the CI flag — a misconfigured prod deploy with CI=true would otherwise
     # silently use insecure generated secrets.
     if env_name == "production":

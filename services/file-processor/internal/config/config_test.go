@@ -11,7 +11,7 @@ import (
 
 const validProcessingCapabilitySecret = "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!" // pragma: allowlist secret
 
-// TD-33-12: Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
+// Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	fpEnvVars := []string{
 		"FP_GRPC_PORT", "FP_GRAPHQL_PORT", "FP_NATS_URL",
@@ -64,7 +64,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	assert.Equal(t, 16, cfg.MaxConcurrentActivities)
 }
 
-// TD-33-12: Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
+// Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "9999")
 	t.Setenv("FP_NATS_URL", "nats://custom:4222")
@@ -182,6 +182,8 @@ func TestLoad_RejectsInsecureProductionDataPlanes(t *testing.T) {
 	t.Setenv("FP_JWT_SECRET", "dummy-secret-value-for-testing-purposes-only")
 	t.Setenv("FP_ENVIRONMENT", "production")
 	t.Setenv("FP_MINIO_SECURE", "true")
+	t.Setenv("FP_MINIO_ACCESS_KEY", "release-access-key")
+	t.Setenv("FP_MINIO_SECRET_KEY", "release-secret-key")
 	t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 	t.Setenv("FP_OTLP_INSECURE", "false")
 	t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", validProcessingCapabilitySecret)
@@ -199,6 +201,22 @@ func TestLoad_RejectsInsecureProductionDataPlanes(t *testing.T) {
 		t.Setenv("FP_MINIO_SECURE", "false")
 		_, err := Load()
 		assert.ErrorContains(t, err, "FP_MINIO_SECURE=true")
+	})
+
+	t.Run("MinIO development credentials", func(t *testing.T) {
+		for _, variable := range []string{"FP_MINIO_ACCESS_KEY", "FP_MINIO_SECRET_KEY"} {
+			t.Run(variable, func(t *testing.T) {
+				t.Setenv(variable, "minioadmin")
+				_, err := Load()
+				assert.ErrorContains(t, err, "must not use the development default")
+			})
+		}
+		t.Run("unset falls back to the default and is rejected", func(t *testing.T) {
+			t.Setenv("FP_MINIO_ACCESS_KEY", "")
+			t.Setenv("FP_MINIO_SECRET_KEY", "")
+			_, err := Load()
+			assert.ErrorContains(t, err, "FP_MINIO_ACCESS_KEY and FP_MINIO_SECRET_KEY are required")
+		})
 	})
 
 	t.Run("Temporal", func(t *testing.T) {
@@ -305,6 +323,8 @@ func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
 			t.Setenv("FP_JWT_SECRET", "dummy-secret-value-for-testing-purposes-only")
 			t.Setenv("FP_ENVIRONMENT", "staging")
 			t.Setenv("FP_MINIO_SECURE", "true")
+			t.Setenv("FP_MINIO_ACCESS_KEY", "release-access-key")
+			t.Setenv("FP_MINIO_SECRET_KEY", "release-secret-key")
 			t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 			t.Setenv("FP_OTLP_INSECURE", "false")
 			t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", validProcessingCapabilitySecret)
@@ -324,6 +344,8 @@ func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
 
 func TestValidateReleaseConfig_SPIFFEProvidesReleaseTransportIdentity(t *testing.T) {
 	cfg := &Config{
+		MinioAccessKey:             "release-access-key",
+		MinioSecretKey:             "release-secret-key",
 		MinioSecure:                true,
 		TemporalTLSDisabled:        false,
 		OTLPInsecure:               false,
@@ -340,6 +362,8 @@ func TestLoad_ReleaseValidatesAllowedClientURIs(t *testing.T) {
 		t.Setenv("FP_JWT_SECRET", "dummy-secret-value-for-testing-purposes-only")
 		t.Setenv("FP_ENVIRONMENT", "staging")
 		t.Setenv("FP_MINIO_SECURE", "true")
+		t.Setenv("FP_MINIO_ACCESS_KEY", "release-access-key")
+		t.Setenv("FP_MINIO_SECRET_KEY", "release-secret-key")
 		t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 		t.Setenv("FP_OTLP_INSECURE", "false")
 		t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", validProcessingCapabilitySecret)

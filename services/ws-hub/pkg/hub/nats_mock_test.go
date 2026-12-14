@@ -3,6 +3,7 @@ package hub
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -40,7 +41,9 @@ func newMockNatsServer(t *testing.T) *mockNatsServer {
 		}
 		s.mu.Lock()
 		for _, c := range s.conns {
-			if err := c.Close(); err != nil {
+			// The handler goroutine may already have closed the connection when
+			// the client side hung up; only another failure is worth reporting.
+			if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 				t.Logf("mock NATS conn close failed: %v", err)
 			}
 		}

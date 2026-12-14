@@ -1,8 +1,8 @@
-"""Contract tests for NATS messages exchanged between backend and ws-hub (Wave 13).
+"""Contract tests for NATS messages exchanged between backend and ws-hub.
 
-Existing coverage: chat.direct message schema (Wave 5/6).
+Existing coverage: chat.direct message schema.
 
-Wave 13 additions:
+Additions:
   - chat.message_sent event (OutboxWorker → ws-hub)
   - chat.deleted event
   - user.created domain event

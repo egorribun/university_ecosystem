@@ -1,6 +1,6 @@
 """WebSocket sub-package — SRP-compliant decomposition of the original monolithic webssocket.py.
 
-TD-9 / MOD-9 (audit 2026-03-05): app/api/websocket.py had 1 150+ lines and
+App/api/websocket.py had 1 150+ lines and
 6+ responsibilities.  This package splits them into focused modules:
 
     app/api/ws/

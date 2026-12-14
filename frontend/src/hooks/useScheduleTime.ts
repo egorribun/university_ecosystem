@@ -1,8 +1,8 @@
 /**
  * useScheduleTime — time ticker + time-dependent calculations.
- * Extracted from useScheduleData (Wave 65).
+ * Extracted from useScheduleData.
  *
- * FIX-65-03: Pauses ticker when tab is hidden (Page Visibility API)
+ * Pauses ticker when tab is hidden (Page Visibility API)
  * and ticks immediately on tab re-focus to show fresh data.
  */
 import { useMemo, useCallback } from "react"
@@ -89,7 +89,7 @@ export function useScheduleTime(todayLessons: Lesson[], hasToday: boolean, exter
     return text
   }, [currentLesson, nextLesson, minutesNow, t, formatDuration])
 
-  // Wave 71b: compact duration — "7ч 22м" / "22м" for badge display
+  // Compact duration — "7ч 22м" / "22м" for badge display
   const timeLeftShort = useMemo(() => {
     let mins = 0
     if (currentLesson && minutesNow !== null) {

@@ -1,19 +1,16 @@
-# Wave 136 SW6 — On-demand Linux build-orchestrated.mjs validation.
+# On-demand Linux build-orchestrated.mjs validation.
 #
 # ## Why this exists
 #
-# Wave 135 SW3 introduced `frontend/scripts/build-orchestrated.mjs` to
-# retire `wave127-build-x3.sh` watch+kill workaround. The orchestrator's
-# kill-after-artifacts pattern handles a Windows-specific post-prerender
-# hang in vite + tanstackStart's plugin chain (W136 SW5 trace identified
-# Worker thread MessagePort as the smoking gun).
+# `frontend/scripts/build-orchestrated.mjs` kills the vite build once its
+# artifacts exist, which works around a Windows-specific post-prerender hang
+# in the vite + tanstackStart plugin chain (a Worker thread MessagePort keeps
+# the process alive).
 #
-# On Linux the underlying hang doesn't fire (different Worker pool
-# behaviour OR different vite plugin shutdown ordering), so vite typically
-# exits cleanly within a second of artifact emission. The orchestrator
-# code path that watches for artifacts then SIGTERMs the subprocess STILL
-# RUNS on Linux — but the SIGTERM is essentially a no-op (subprocess has
-# already self-exited).
+# On Linux the hang does not occur, so vite typically exits cleanly within a
+# second of artifact emission. The orchestrator code path that watches for
+# artifacts and then SIGTERMs the subprocess STILL RUNS on Linux, but the
+# SIGTERM is essentially a no-op (the subprocess has already exited).
 #
 # This workflow validates that:
 # 1. build-orchestrated.mjs runs cleanly on Linux (no behavioural difference
@@ -21,22 +18,17 @@
 # 2. Stable bundles (the main client chunk and server bundle) are byte-identical
 #    across repeated Linux builds; the shell and service worker use canonical
 #    hashes that normalize only their documented SSR/CSP/workbox metadata
-#    variance,
-#    plus stable sizes and required structural markers.
-# 3. wave127-build-x3.sh retirement holds on the Linux validation path.
-#
-# Closes W135 §Honesty #8 / #11 (Linux CI not validated; consolidated).
+#    variance, plus stable sizes and required structural markers.
 #
 # ## Reproducibility baseline
 #
 # Artifact names, hashes, and sizes are generated at runtime because the
 # bundler fingerprints assets from source content. The workflow records and
 # compares the index chunk, shell, service worker, and server bundle across
-# consecutive runs instead of pinning stale filenames in this comment.
+# consecutive runs instead of pinning filenames.
 #
-# Current PWA guard (last verified locally): Workbox precache 125 files /
-# 4,531,986 bytes (4.32 MiB), below the 4,800,000-byte browser budget. Map
-# route chunks remain network-loaded by design.
+# PWA guard: the Workbox precache must stay below the 4,800,000-byte browser
+# budget. Map route chunks remain network-loaded by design.
 #
 # Linux build duration: ~15-25s (typically faster than Windows ~30s due
 # to no kill-after-artifacts SIGTERM grace window needed).
@@ -46,8 +38,8 @@
 #   - `workflow_dispatch`: manual run via Actions UI or `gh workflow run`
 #
 # Triggering on PR/push is intentionally NOT done — that's already covered
-# by `ci.yml frontend-tests` which runs `npm run build` (which is now
-# `build-orchestrated.mjs` per W135 SW3 package.json wiring).
+# by `ci.yml frontend-tests`, whose `npm run build` runs
+# `build-orchestrated.mjs`.
 name: Build Orchestrated Linux Validation
 
 on:
@@ -91,11 +83,6 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Install wasm-pack
-        # W142 polish-v3 — taiki-e/install-action wasm-pack tool resolution
-        # broken: drager/wasm-pack 404 since v0.14.0 moved to rustwasm/
-        # wasm-pack; install-action hardcodes old repo. Pinned rustwasm
-        # canonical curl URL (HTTPS rustwasm.github.io, official installer).
-        # Same fix as W141 polish-v2 visual-audit.yml + W142 chromatic.yml.
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: wasm-pack@0.15.0

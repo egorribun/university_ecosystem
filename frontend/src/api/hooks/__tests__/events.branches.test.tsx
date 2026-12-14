@@ -2128,7 +2128,7 @@ describe("main events date-order identities", () => {
     }
   })
 
-  it("passes throwOnError: true to allEvents and myEvents SDK calls (FE-CORE-007)", async () => {
+  it("passes throwOnError: true to allEvents and myEvents SDK calls", async () => {
     const queryClient = freshClient()
     allEventsMock.mockResolvedValueOnce(okPage([]))
     myEventsMock.mockResolvedValueOnce({ status: 200, data: [] })

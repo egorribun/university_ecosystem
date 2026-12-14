@@ -636,6 +636,8 @@ describe("EventsFeature — refresh + dialog + derived flags", () => {
     act(() => fireEvent.click(screen.getByText("refresh")))
     expect(resetEtagSpy.fn).toHaveBeenCalled()
     expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["events"] })
+    // The dashboard's events widget lists events under its own key.
+    expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["dashboard", "events"] })
   })
 
   it("opens the create dialog from the header add button + closes it", () => {
@@ -659,6 +661,7 @@ describe("EventsFeature — refresh + dialog + derived flags", () => {
     act(() => fireEvent.click(screen.getByText("dialog-success")))
     expect(resetEtagSpy.fn).toHaveBeenCalled()
     expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["events"] })
+    expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["dashboard", "events"] })
   })
 
   it("enables fetch-more only on a non-my tab with no search + 'all' category (206-207)", () => {
@@ -833,10 +836,9 @@ describe("EventsFeature — My Events cursor transitions", () => {
     fireEvent.click(screen.getByText("refresh"))
 
     expect(resetEtagSpy.fn).toHaveBeenCalledOnce()
-    expect(invalidateSpy.fn).toHaveBeenCalledExactlyOnceWith({
-      queryKey: ["events"],
-      refetchType: "none",
-    })
+    expect(invalidateSpy.fn).toHaveBeenCalledTimes(2)
+    expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["events"], refetchType: "none" })
+    expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["dashboard", "events"] })
     expect(myQuery.refetch).toHaveBeenCalledOnce()
     expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
     expect(screen.getByTestId("my-at-first")).toHaveTextContent("true")
@@ -866,10 +868,9 @@ describe("EventsFeature — My Events cursor transitions", () => {
     expect(screen.getByTestId("my-at-first")).toHaveTextContent("true")
     expect(screen.getByText("my-previous")).toBeDisabled()
     expect(myQuery.refetch).not.toHaveBeenCalled()
-    expect(invalidateSpy.fn).toHaveBeenCalledExactlyOnceWith({
-      queryKey: ["events"],
-      refetchType: "none",
-    })
+    expect(invalidateSpy.fn).toHaveBeenCalledTimes(2)
+    expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["events"], refetchType: "none" })
+    expect(invalidateSpy.fn).toHaveBeenCalledWith({ queryKey: ["dashboard", "events"] })
   })
 
   it("coalesces two next callbacks in one event without adding a duplicate history entry", () => {

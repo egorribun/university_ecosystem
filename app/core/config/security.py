@@ -21,8 +21,10 @@ from app.core.logging import get_logger
 
 from .base import (
     _DEVELOPMENT_ENVIRONMENTS,
+    _TEMPLATE_PLACEHOLDER_PARTS,
     BaseAppSettings,
     _coerce_str_list,
+    _is_placeholder_or_repeated_secret,
     _load_file_secret,
     _validate_non_empty,
 )
@@ -136,25 +138,6 @@ _AUDIT_SECRET_PLACEHOLDER_DIGESTS: frozenset[bytes] = frozenset(
     }
 )
 
-# A minimum length by itself does not prevent an operator from deploying a
-# repeated value (for example, ``"a" * 32``) or a copied placeholder.  The
-# gateway and backend both use this value to authenticate the identity headers
-# crossing their trust boundary, so reject the small set of deterministic
-# values that can be identified without ever trying to estimate entropy from
-# the secret itself.  Real random material remains deliberately opaque.
-_INTERNAL_HMAC_PLACEHOLDER_PARTS: tuple[str, ...] = (
-    "change_me",
-    "change-me",
-    "changeme",
-    "placeholder",
-    "example",
-    "your-secret",
-    "internal_hmac_secret",
-    "internal-hmac-secret",
-    "test-secret",
-    "dummy-secret",
-)
-
 
 def _is_repository_known_audit_secret(value: str) -> bool:
     """Return whether ``value`` matches a retired repository key fingerprint."""
@@ -177,11 +160,7 @@ def _validate_internal_hmac_secret_strength(value: str, *, label: str) -> str:
     if len(encoded) < 32:
         raise ValueError(f"{label} must contain at least 32 bytes of entropy")
 
-    lowered = normalized.lower()
-    repeated = (
-        len(set(encoded)) < 4 or re.fullmatch(r"(.{1,8})\1+", normalized) is not None
-    )
-    if repeated or any(part in lowered for part in _INTERNAL_HMAC_PLACEHOLDER_PARTS):
+    if _is_placeholder_or_repeated_secret(normalized):
         raise ValueError(
             f"{label} must contain at least 32 bytes of entropy; "
             "placeholder or repeated values are not allowed"
@@ -249,7 +228,7 @@ class SecuritySettings(
             )
         return value.lower()
 
-    # ── CSRF (RZ-003, audit 2026-03-10) ──────────────────────────────────────
+    # ── CSRF (audit 2026-03-10) ──────────────────────────────────────
     # Used to sign CSRF tokens with HMAC-SHA256, binding each token to the
     # session_id of the authenticated user. Without this binding, a subdomain
     # compromise (e.g. static.university.edu XSS) can set a known CSRF cookie
@@ -269,7 +248,7 @@ class SecuritySettings(
     # process environment.
     token_hmac_secret: str | None = None
 
-    # ── Internal gateway signature (RZ-14-05, audit 2026-03-18) ─────────────
+    # ── Internal gateway signature (audit 2026-03-18) ─────────────
     # Shared secret used to verify that X-User-ID / X-Session-ID headers were
     # injected by the trusted gateway (not forged by a client or SSRF).
     # The gateway signs `"{user_id}:{session_id}"` with HMAC-SHA256 and sets
@@ -290,7 +269,7 @@ class SecuritySettings(
         # is defined at module level (_AUDIT_SECRET_PLACEHOLDERS) to avoid
         # Pydantic treating it as a private-attr field.
         normalized = _validate_non_empty(value, label="AUDIT_LOG_SECRET")
-        # TD-33-05: _coerce_str_list splits on commas intentionally — multiple
+        # _coerce_str_list splits on commas intentionally — multiple
         # comma-separated secrets support key rotation (old + new secret accepted
         # concurrently).  A single secret containing a literal comma would be
         # split into two entries; avoid commas in individual secret values.
@@ -362,7 +341,31 @@ class SecuritySettings(
             )
         return self
 
-    # RZ-20-02 (audit 2026-03-24): Docker/K8s Secrets support.
+    @field_validator("csrf_hmac_secret")
+    @classmethod
+    def _validate_csrf_hmac_secret(cls, v: str, info: ValidationInfo) -> str:
+        """Reject placeholder or repeated CSRF signing keys outside local envs.
+
+        Presence and the 32-byte minimum remain enforced by ``CSRFMiddleware``
+        at startup; this rejects the committed ``.env.example`` placeholders
+        and repeated material that would otherwise pass the length check.
+        """
+
+        env = str(
+            info.data.get("environment")
+            or os.environ.get("ENVIRONMENT", "development")
+            or "development"
+        ).lower()
+        if env in _DEVELOPMENT_ENVIRONMENTS or not v:
+            return v
+        if _is_placeholder_or_repeated_secret(v, parts=_TEMPLATE_PLACEHOLDER_PARTS):
+            raise ValueError(
+                "CSRF_HMAC_SECRET must not be a placeholder or repeated value "
+                "outside development environments"
+            )
+        return v
+
+    # Docker/K8s Secrets support.
     @field_validator("internal_hmac_secret", mode="before")
     @classmethod
     def _load_hmac_secret_file(cls, v: str | None) -> str | None:

@@ -41,7 +41,7 @@ const (
 var (
 	errSessionInactive = errors.New("session is inactive")
 	errSessionRevoked  = errors.New("ticket session is revoked")
-	// PERF-003: Idle sockets rely on fail-closed Redis Pub/Sub revocation and use
+	// Idle sockets rely on fail-closed Redis Pub/Sub revocation and use
 	// a low-frequency jittered safety reconciliation ticker (30-35s) instead of a
 	// synchronized 1-second Redis EXISTS poll per socket.
 	sessionIdleRecheckBaseInterval = 30 * time.Second

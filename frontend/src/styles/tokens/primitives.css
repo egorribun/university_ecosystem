@@ -135,7 +135,7 @@
     --color-violet-600: #7c3aed;
     --color-pink-300: #f9a8d4;
     --color-pink-400: #f472b6;
-    /* Wave 184 SW5 (Path D) — rose palette additions for /profile theme.
+    /* rose palette additions for /profile theme.
        Profile palette = rose-400 (primary warm) + pink-400 (accent) +
        amber-300 (cozy tertiary, already defined above). Distinct from
        7 prior themed surfaces (Schedule blue, Map teal, Events amber-500,
@@ -250,7 +250,7 @@
     --motion-duration-lazy: 0.9s;
     --motion-duration-hero: 1.2s;
 
-    /* Extended durations — Wave 112 (restore from pre-SW2 tokens.ts manual keys) */
+    /* Extended durations — (restore from previous tokens.ts manual keys) */
     --motion-duration-typing: 1.4s;
     --motion-duration-shimmer: 1.6s;
     --motion-duration-pulse: 1.8s;
@@ -282,7 +282,7 @@
     --size-icon-sm: 1rem;
 
     /*
-     * Focus-ring primitives — Wave 121 SW5
+     * Focus-ring primitives
      *
      * Audit (38 box-shadow `0 0 0 [123]px ...` occurrences total) identified
      * only 3 true `:focus-visible` indicators using box-shadow:

@@ -39,7 +39,7 @@ func TestSafeJetStreamHelpers_RecordSuccessfulOperations(t *testing.T) {
 	assert.Equal(t, beforeNak+1, testutil.ToFloat64(JetStreamNaksTotal))
 }
 
-// AUD-477: a sequenced chat message that cannot be broadcast must not be
+// a sequenced chat message that cannot be broadcast must not be
 // acknowledged. The ACK would advance JetStream past a message no client
 // receives, leaving a silent gap in the replay sequence.
 func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *testing.T) {

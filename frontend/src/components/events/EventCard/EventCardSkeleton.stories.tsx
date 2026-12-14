@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { EventCardSkeleton } from "./EventCardSkeleton"
 
-// Wave 198 SW3 — EventCardSkeleton Storybook fixture (zero-prop shimmer).
+// EventCardSkeleton Storybook fixture (zero-prop shimmer).
 //
 // Loading placeholder for EventCard (media + title + speaker + date/location +
 // description + actions). Pure visual — ContentCard + Skeleton primitives. Scoped

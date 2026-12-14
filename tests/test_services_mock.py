@@ -1,4 +1,4 @@
-"""Wave 2 coverage: services with mocked dependencies.
+"""Coverage: services with mocked dependencies.
 
 Covers:
 - app/services/ws_hub_client.py

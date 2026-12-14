@@ -427,7 +427,7 @@ class DeadLetterQueue:
                     "DLQ event replayed successfully",
                     event_type=failed.event.event_type,
                 )
-            except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — continues replaying remaining DLQ events on failure (reviewed TD-27-04)
+            except Exception as e:  # RZ-22-01-JUSTIFIED: handler-nak — continues replaying remaining DLQ events on failure
                 fail_count += 1
                 logger.error(
                     "DLQ replay failed",

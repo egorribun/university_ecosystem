@@ -7,7 +7,7 @@ export interface IndicatorRect {
   height: number
 }
 
-// Wave 124 SW1 — domAnimation-compatible replacement for framer-motion
+// DomAnimation-compatible replacement for framer-motion
 // `layoutId` shared-element transitions. Computes the bounding rect of the
 // active item (relative to its container) so an absolutely-positioned
 // indicator can slide between items via CSS `transition: transform`.

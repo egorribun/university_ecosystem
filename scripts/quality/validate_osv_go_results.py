@@ -1,4 +1,4 @@
-"""Fail closed on osv-scanner SARIF for the Go modules (AUD-483).
+"""Fail closed on osv-scanner SARIF for the Go modules.
 
 Every reported result must be an exact, unexpired owner disposition from
 GHSA_EXCEPTIONS: same advisory alias, same manifest, same module name and same

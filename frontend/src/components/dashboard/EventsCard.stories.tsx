@@ -5,11 +5,11 @@ import type { Event } from "@/types/Event"
 import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
 import { EventsCard } from "./EventsCard"
 
-// Wave 199 SW1 — EventsCard story (CONTEXT-tier, no infra).
+// EventsCard story (CONTEXT-tier, no infra).
 //
 // Dashboard events card. useDashboardEvents() caches an EventsSnapshot
 // ({ items: Event[] }) and `select`s to Event[], so the story seeds a per-story
-// QueryClient at dashboardEventsQueryKey with `{ items }` (W198 NewChatModal
+// QueryClient at dashboardEventsQueryKey with `{ items }` (NewChatModal
 // seeding pattern). Uses framer-motion `m.*` + AnimatePresence → LazyMotion.
 // Event fixtures include the REQUIRED readonly `image_url_optimized` field and
 // future starts_at so the card sorts + renders the DateBullet list.

@@ -1,12 +1,12 @@
 /**
  * @vitest-environment node
  *
- * Wave 175 SW8 — regression tests for W173 SW1 Fix B
+ * Regression tests for Fix B
  * (server-prod.mjs `.wasm: application/wasm` invariant).
  *
  * Tests live in `__tests__/` (next to ssrCookie.test.ts which also uses
  * @vitest-environment node directive — see setupTests.ts guards added
- * in W133 SW1 for SSR test compatibility).
+ *  for SSR test compatibility).
  *
  * The CONTENT_TYPES map was extracted from server-prod.mjs into
  * `scripts/contentTypes.mjs` so this test can import without launching
@@ -14,21 +14,21 @@
  * effects). server-prod.mjs imports the same map; the test verifies
  * runtime behavior matches the spec.
  *
- * W173 SW1 dormancy context: W131 SW7 added the CONTENT_TYPES map
+ * Dormancy context: added the CONTENT_TYPES map
  * without `.wasm` entry → fallthrough to `application/octet-stream` →
  * `WebAssembly.instantiateStreaming` refused compilation with
  * "Incorrect response MIME type" → uni_wasm_crypto + wasm_sanitizer
- * fell back to regex implementations (per RZ-24-04). This regression
- * lay dormant ≥17 waves between W131 SW7 (introduction) and W173 SW1
+ * fell back to regex implementations. This regression
+ * lay dormant between introduction and
  * (discovery via real user testing) because /messenger (the only
  * feature exercising the crypto.worker) was Phase 5 explicitly
- * punted per W134 §Honesty #10 + W161 SW2.
+ * punted.
  */
 import { describe, expect, it } from "vitest"
 
 import { CONTENT_TYPES, getContentType } from "../../scripts/contentTypes.mjs"
 
-describe("W173 SW1 — CONTENT_TYPES.wasm regression guard", () => {
+describe("CONTENT_TYPES.wasm regression guard", () => {
   it("resolves .wasm to application/wasm (NOT application/octet-stream)", () => {
     expect(CONTENT_TYPES[".wasm"]).toBe("application/wasm")
   })
@@ -40,14 +40,14 @@ describe("W173 SW1 — CONTENT_TYPES.wasm regression guard", () => {
   })
 
   it("does NOT fall through to application/octet-stream for .wasm", () => {
-    // The pre-W173 SW1 fallthrough was the root-cause bug. Explicit
+    // The previous fallthrough was the root-cause bug. Explicit
     // negative assertion catches any future regression where someone
     // removes the .wasm entry.
     expect(getContentType("anything.wasm")).not.toBe("application/octet-stream")
   })
 })
 
-describe("W175 SW8 — CONTENT_TYPES core extensions", () => {
+describe("CONTENT_TYPES core extensions", () => {
   it.each([
     [".js", "application/javascript; charset=utf-8"],
     [".mjs", "application/javascript; charset=utf-8"],
@@ -81,7 +81,7 @@ describe("W175 SW8 — CONTENT_TYPES core extensions", () => {
   })
 })
 
-describe("W175 SW8 — getContentType fallback behavior", () => {
+describe("getContentType fallback behavior", () => {
   it("returns application/octet-stream for unknown extension", () => {
     expect(getContentType("mysterious.xyz")).toBe("application/octet-stream")
   })
@@ -106,7 +106,7 @@ describe("W175 SW8 — getContentType fallback behavior", () => {
   })
 })
 
-describe("W175 SW8 — CONTENT_TYPES map immutability", () => {
+describe("CONTENT_TYPES map immutability", () => {
   it("is frozen via Object.freeze (prevents accidental mutation)", () => {
     expect(Object.isFrozen(CONTENT_TYPES)).toBe(true)
   })

@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { AttendanceStats } from "../types"
 import { AttendanceCard } from "./AttendanceCard"
 
-// Wave 198 SW5 — AttendanceCard Storybook fixture (activity card, pure-props).
+// AttendanceCard Storybook fixture (activity card, pure-props).
 //
 // CardShell + AnimatedRing (percent) + TrendChip + ProgressBar + SkeletonMorph.
 // No network. AnimatedRing uses m.* → LazyMotion; `.activity-theme` for tokens.

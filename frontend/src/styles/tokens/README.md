@@ -96,16 +96,15 @@ canonical example:
 }
 ```
 
-Wave 120 SW6 audit confirmed this is **intentional design**, not token drift.
+This is **intentional design**, not token drift.
 A scoped override does NOT mean the global value is wrong — it means the
 scoped context has a different design language.
 
 If you find a duplicated token across scoped files (same name, same value
 in two `.{events,news,…}-theme` blocks) without a semantic difference,
-that **IS** drift — consolidate to `semantics.css`. Wave 121 SW4 did
-exactly this for the `--cat-{color}-text` palette (was duplicated
-identically across `events.css` + `news.css`, now lives in
-`semantics.css :root` + `.dark`).
+that **IS** drift — consolidate to `semantics.css`, as was done for the
+`--cat-{color}-text` palette (it was duplicated identically across
+`events.css` + `news.css` and now lives in `semantics.css :root` + `.dark`).
 
 ## Focus Rings
 

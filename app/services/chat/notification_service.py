@@ -9,7 +9,7 @@ Two delivery channels are initiated for every new message:
    non-sender participant gets an in-app entry, with Web Push queued in the
    transactional outbox for delivery after commit. UUIDs in
    ``payload_data`` are stringified because UUID is not natively
-   JSON-serialisable. Wave 208 — when the message replies to another
+   JSON-serialisable. when the message replies to another
    user, that quoted author is *superseded* off the generic
    ``chat.message`` onto a specific ``chat.reply`` entry (see
    ``notify_new_message``); no double-notify.
@@ -21,7 +21,7 @@ under platform-imposed size limits.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any  # TD-23-04 (audit 2026-03-25 Wave 23)
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
@@ -36,6 +36,13 @@ if TYPE_CHECKING:
 from app.api.ws.connection_manager import manager as ws_manager
 from app.api.ws.presence import build_presence_map
 from app.api.ws.serializers import serialize_message
+from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    CHAT_REPLY_NOTIFICATION_TYPE,
+    chat_message_dedupe_key,
+    chat_notification_url,
+    chat_reply_dedupe_key,
+)
 from app.models import Notification
 from app.services.notifications import create_notifications_for_users
 from app.services.notifications.dedupe import lock_notification_dedupe
@@ -53,7 +60,7 @@ async def _already_notified(
 
 
 class ChatNotificationService:
-    """Handles real-time and push notifications for chat events. (TD-1)"""
+    """Handles real-time and push notifications for chat events."""
 
     def __init__(self, session: AsyncDatabaseSession) -> None:
         self.session = session
@@ -74,11 +81,11 @@ class ChatNotificationService:
         Durable outbox callers propagate NATS failures before notification writes.
         Other callers retain best-effort broadcasting by default.
 
-        Wave 207 — ``replied`` is the replied-to message (a MessageDTO, loaded by
+        ``replied`` is the replied-to message (a MessageDTO, loaded by
         handle_message_sent) or None; it is passed to serialize_message so the
         recipient's live new_message bubble carries the reply quote preview.
 
-        Wave 208 — reply-notification SUPERSEDE: when ``replied`` belongs to a
+        Reply-notification SUPERSEDE: when ``replied`` belongs to a
         DIFFERENT user, that quoted author is dropped from the generic
         ``chat.message`` push and instead receives a specific ``chat.reply``
         notification — no double-notify. In a 1-on-1 DM the quoted author is the
@@ -87,7 +94,7 @@ class ChatNotificationService:
         unchanged — only the persistent bell/push entry upgrades. Self-replies
         (``replied.sender_id == sender.id``) are ignored.
 
-        Wave 210 G3 — group notification re-tiering. The fan-out was already
+        Group notification re-tiering. The fan-out was already
         N-participant-capable (the recipient list excludes only the sender); G3
         makes a GROUP push DISTINGUISHABLE from a DM push by carrying the group's
         identity: a DM titles by sender name with a bare body (the recipient knows
@@ -114,7 +121,7 @@ class ChatNotificationService:
         # Push Notification
         other_participants = [p.id for p in chat_participants if p.id != sender.id]
 
-        # Wave 208 — reply-notification SUPERSEDE. When this message replies to
+        # Reply-notification SUPERSEDE. When this message replies to
         # ANOTHER user, drop that quoted author from the generic chat.message
         # recipients and send them a specific chat.reply entry below instead, so
         # they are notified exactly once. Self-replies are ignored (no exclusion,
@@ -135,8 +142,8 @@ class ChatNotificationService:
             # The outbox is at-least-once. Serialize all notification variants
             # for this message under one transaction lock, then only insert
             # rows that a previous committed attempt has not already written.
-            generic_key = f"chat-message:{message.id}"
-            reply_key = f"chat-reply:{message.id}"
+            generic_key = chat_message_dedupe_key(message.id)
+            reply_key = chat_reply_dedupe_key(message.id)
             await lock_notification_dedupe(self.session, generic_key)
             already_notified = await _already_notified(
                 self.session, (generic_key, reply_key)
@@ -162,7 +169,7 @@ class ChatNotificationService:
             content = message.content or ""
             body_preview = content[:100] + "..." if len(content) > 100 else content
 
-            # Wave 210 G3 — group pushes carry the group's identity (see the
+            # Group pushes carry the group's identity (see the
             # method docstring). A DM keeps sender-name title + bare body; a group
             # titles by name + prefixes the body with the sender. The empty-body
             # guard avoids a dangling "Alice: " when an attachment-only message
@@ -181,15 +188,15 @@ class ChatNotificationService:
                     self.session,
                     title=notif_title,
                     body=notif_body,
-                    type="chat.message",
-                    url=f"/messenger/{message.chat_id}",
+                    type=CHAT_MESSAGE_NOTIFICATION_TYPE,
+                    url=chat_notification_url(message.chat_id),
                     tag=f"chat:{message.chat_id}",
                     dedupe_key=generic_key,
                     user_ids=other_participants,
                     topic="chat.message.created",
                     push_via_outbox_only=True,
                     payload_data={
-                        # HIGH-W19: wrap UUID fields with str() to avoid JSON
+                        # Wrap UUID fields with str to avoid JSON
                         # serialization errors — UUID is not natively JSON-serialisable.
                         "chatId": str(message.chat_id),
                         "senderId": str(sender.id),
@@ -207,8 +214,8 @@ class ChatNotificationService:
                     self.session,
                     title=notif_title,
                     body=notif_body,
-                    type="chat.reply",
-                    url=f"/messenger/{message.chat_id}",
+                    type=CHAT_REPLY_NOTIFICATION_TYPE,
+                    url=chat_notification_url(message.chat_id),
                     tag=f"chat-reply:{replied.id}",
                     dedupe_key=reply_key,
                     user_ids=[replied.sender_id],

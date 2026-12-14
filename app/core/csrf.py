@@ -42,7 +42,7 @@ Using ``BaseHTTPMiddleware`` buffers the **entire response body** in memory
 before passing it downstream, silently breaking SSE and chunked uploads.
 This implementation is a pure ASGI callable that injects the CSRF cookie
 via the ``http.response.start`` ASGI message without reading or buffering
-any response body.  (TD-2: audit 2026-02-26)
+any response body. (audit 2026-02-26)
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ from starlette.requests import Request
 from app.core.exceptions.handlers import asgi_json_problem
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
-from app.core.middleware import request_id_ctx  # TD-09 (audit Wave 12)
+from app.core.middleware import request_id_ctx
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -78,7 +78,7 @@ _TOKEN_NONCE_LEN = 43
 # Period is safe in cookie values (RFC 6265) and is not produced by base64url.
 _TOKEN_SEPARATOR = "."  # nosec B105  # noqa: S105
 
-# RZ-W9-04: Anonymous session binding cookie.
+# Anonymous session binding cookie.
 # Replaces the previous IP+UA fingerprint with a random per-client nonce so
 # that users behind shared NAT/CDN (same IP + identical UA) get independent
 # CSRF tokens and cannot cross-forge requests for each other.
@@ -86,7 +86,7 @@ _ANON_NONCE_COOKIE_NAME = "_csrf_anon_nonce"
 _ANON_NONCE_HEX_LEN = 32  # secrets.token_hex(16) → 32 lowercase hex chars
 _ANON_NONCE_RE = re.compile(
     r"^[0-9a-f]{32}$"
-)  # RZ-28-02: compiled regex for uniform-time validation
+)  # Compiled regex for uniform-time validation
 # State key to carry a newly-generated nonce from _extract_session_id to
 # send_with_csrf_cookie so the cookie can be set in the same response.
 _NEW_ANON_NONCE_STATE_KEY = "_csrf_new_anon_nonce"
@@ -94,7 +94,7 @@ _NEW_ANON_NONCE_STATE_KEY = "_csrf_new_anon_nonce"
 # Marker key in request.state used by auth endpoints to signal that the CSRF
 # token must be rotated after privilege escalation (login, MFA completion,
 # password change).  Call signal_csrf_rotation(request) in those handlers.
-# (RZ-5: audit 2026-02-24)
+#  (audit 2026-02-24)
 _ROTATE_CSRF_KEY = "rotate_csrf"
 _NEXT_CSRF_SESSION_KEY = "_csrf_next_session_id"
 
@@ -225,7 +225,7 @@ async def _reject_csrf(scope: Scope, receive: Receive, send: Send) -> None:
 class CSRFMiddleware:
     """Signed Double-Submit Cookie CSRF protection - pure ASGI.
 
-    RZ-3 (audit Mar 2026): Upgraded from plain Double-Submit to Signed
+    Upgraded from plain Double-Submit to Signed
     Double-Submit (OWASP CSRF Cheat Sheet §Signed Double-Submit Cookies).
     Each CSRF token is now HMAC-SHA256 signed and bound to the current
     session_id, closing the subdomain fixation attack vector.
@@ -238,13 +238,13 @@ class CSRFMiddleware:
     streaming responses (SSE, NDJSON, chunked file downloads) are never
     buffered into memory.  The CSRF cookie is injected into the
     `http.response.start` message without touching the response body.
-    (TD-2: audit 2026-02-26)
+    (audit 2026-02-26)
 
     Parameters
     ----------
     exempt_prefixes:
         URL path prefixes that bypass CSRF validation entirely (e.g.
-        `["/internal", "/api/v2/auth/token"]`).
+        `["/internal", "/api/v1/csp-report"]`).
     cookie_secure:
         Whether to set the `Secure` flag on the CSRF cookie.  Should
         be `True` in production (HTTPS-only).
@@ -273,13 +273,13 @@ class CSRFMiddleware:
         )
         self._cookie_secure = cookie_secure
         self._cookie_samesite = cookie_samesite
-        # RZ-F-08 (audit 2026-03-07): Explicit Max-Age prevents the CSRF token
+        # Explicit Max-Age prevents the CSRF token
         # from becoming a permanent session cookie — browsers restore session
         # cookies on restart, which would effectively make them permanent.
         self._cookie_max_age = cookie_max_age
 
-        # RZ-003 / RZ-NEW-004 (audit 2026-03-19): Derive bytes key at construction.
-        # RZ-W18-02 (audit 2026-03-23 Wave 18): validate byte length, not char length.
+        # Derive bytes key at construction.
+        # Validate byte length, not char length.
         if csrf_hmac_secret:
             secret_bytes = csrf_hmac_secret.encode("utf-8")
             if len(secret_bytes) < 32:  # HMAC-SHA256 requires >=32 bytes of entropy
@@ -292,7 +292,7 @@ class CSRFMiddleware:
             self._hmac_key: bytes = secret_bytes
             self._signed: bool = True
         else:
-            # RZ-NEW-004: Fail-fast in non-development environments.
+            # Fail-fast in non-development environments.
             # A warning-only downgrade is unacceptable in production: operators
             # may not review logs for hours, leaving the app vulnerable to
             # subdomain fixation attacks (OWASP CSRF Cheat Sheet).
@@ -337,7 +337,7 @@ class CSRFMiddleware:
         path: str = request.url.path
 
         # WebSocket upgrade requests cannot carry CSRF tokens the same way.
-        # RZ-4 (audit 2026-03-05): Use the HTTP Upgrade header (RFC 6455) rather
+        # Use the HTTP Upgrade header (RFC 6455) rather
         # than path prefix matching. path.startswith("/ws") is fragile — any route
         # like /wsadmin or /wsreport would silently bypass CSRF protection.
         # The Upgrade header is the canonical, protocol-level indicator of a WS handshake.
@@ -358,7 +358,7 @@ class CSRFMiddleware:
         # an Authorization header via HTML forms or img/script tags — only explicit
         # XHR/fetch with cors credentials can, which is already blocked by CORS policy.
         auth_header = request.headers.get("authorization", "")
-        # RZ-NEW-003: Bypass CSRF ONLY if no authentication cookie is present.
+        # Bypass CSRF ONLY if no authentication cookie is present.
         # If a user is logged in via cookie, we MUST verify CSRF regardless of Bearer presence,
         # because browsers will auto-attach the cookie on cross-origin requests.
         has_auth_cookie = bool(
@@ -399,7 +399,7 @@ class CSRFMiddleware:
                 await _reject_csrf(scope, receive, send)
                 return
 
-            # Step 2: HMAC signature check (RZ-003 — Signed Double-Submit).
+            # Step 2: HMAC signature check (Signed Double-Submit).
             # Only performed when the secret is configured (signed mode).
             if self._signed:
                 session_id = _extract_session_id(request)
@@ -457,7 +457,7 @@ class CSRFMiddleware:
                     ]
                     headers.append((b"cache-control", b"private, no-store"))
                     headers.append((b"set-cookie", set_cookie_header))
-                    # RZ-W9-04: If a new anonymous nonce was generated in
+                    # If a new anonymous nonce was generated in
                     # _extract_session_id (i.e. the client had no existing
                     # _csrf_anon_nonce cookie), persist it as a separate
                     # HttpOnly cookie so future requests can reuse the same
@@ -511,7 +511,7 @@ class CSRFMiddleware:
     def _build_anon_nonce_cookie(self, nonce: str, *, max_age: int) -> bytes:
         """Build a raw ``Set-Cookie`` header value for the anonymous session nonce.
 
-        RZ-W9-04: Unlike the CSRF token, the nonce cookie IS HttpOnly — the
+        Unlike the CSRF token, the nonce cookie IS HttpOnly — the
         SPA never needs to read it directly; it is only used server-side as the
         HMAC binding for anonymous users.  SameSite=Strict prevents it from
         being sent on cross-site navigations.

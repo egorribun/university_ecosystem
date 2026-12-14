@@ -185,7 +185,7 @@ class _GrammarCheckedKV:
 
 @pytest.mark.asyncio
 async def test_nats_kv_cache_round_trips_colon_keys_and_glob_invalidation():
-    """AUD-094: colon-separated cache keys are valid NATS KV keys, and glob
+    """Colon-separated cache keys are valid NATS KV keys, and glob
     invalidation still removes the matching entries."""
     kv = _GrammarCheckedKV()
     cache = NatsKVCache(bucket="cache", default_ttl=60)

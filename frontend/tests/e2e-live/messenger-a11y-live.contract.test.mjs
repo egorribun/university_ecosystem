@@ -119,7 +119,7 @@ test("accessibility behavior is driven by the browser and seeded UI, without net
   assert.doesNotMatch(spec, /console\.(?:log|info|debug)\(/u)
 })
 
-test("the R62 720x450 group-dialog reflow uses the RU and EN locale strings", async () => {
+test("the 720x450 group-dialog reflow uses the RU and EN locale strings", async () => {
   const spec = await readFile(specUrl, "utf8")
   const locale = async (language, namespace) =>
     JSON.parse(

@@ -242,8 +242,8 @@ func isTrustedProxy(ip net.IP, exact map[string]struct{}, cidrs []*net.IPNet) bo
 // RealIP extracts the real client IP from the X-Forwarded-For chain or falls
 // back to RemoteAddr.
 //
-// P-03 (audit 2026-03-08): O(1) map lookup instead of O(N) slice scan.
-// PERF-04 (audit Wave 11): proper right-to-left XFF chain traversal for
+// O(1) map lookup instead of O(N) slice scan.
+// proper right-to-left XFF chain traversal for
 // CDN → Cloudflare → ingress → pod deployments.  The XFF list is ordered
 // oldest→newest (client first, each proxy appends).  We walk right-to-left,
 // skipping trusted proxies, and return the first untrusted IP — the real client.
@@ -288,7 +288,5 @@ func RealIP(r *http.Request, trustedProxies map[string]struct{}, cidrs []*net.IP
 	return remoteIP
 }
 
-// LOW-W19: custom min() removed — Go 1.21+ provides min() as a builtin that
-// works on all ordered types.  Defining it here shadowed the builtin and would
-// cause a compile error with Go 1.21 toolchains that treat redeclared builtins
-// as errors in some linter configurations.
+// min() is intentionally not defined here: Go 1.21+ provides it as a builtin
+// and a local definition would shadow it.

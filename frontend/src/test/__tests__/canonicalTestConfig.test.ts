@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import vitestConfig from "../../../vitest.config"
 
 /**
- * AUD-399 / AUD-400: vitest.config.ts is the only Vitest configuration that
+ * Vitest.config.ts is the only Vitest configuration that
  * runs. A second `test` block or workbox rule in vite.config.mts is never
  * loaded, so it must not survive as apparent behaviour.
  */

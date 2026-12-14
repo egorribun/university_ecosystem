@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from "react"
 import { motion as motionTokens } from "@/theme/tokens"
 import { useAnimatedFloat } from "@/hooks/useAnimatedFloat"
 
-// Wave 124 SW1 — Refactored from framer-motion useMotionValue/useTransform/
+// Refactored from framer-motion useMotionValue/useTransform/
 // animate (require domMax) to shared rAF helper in @/hooks/useAnimatedFloat.
 // Same easeOutExpo formula + same durationLazy (0.9s) as the prior framer
 // animate() call. UX-equivalent. useReducedMotion handled inside the helper.

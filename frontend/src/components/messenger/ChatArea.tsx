@@ -38,16 +38,16 @@ interface ChatAreaProps {
   selectedChatId: string | null
   activeChat: ReturnType<typeof useMessengerController>["activeChat"]
   /**
-   * Wave 211 G4 — the active chat's resolved display identity (group name +
+   * the active chat's resolved display identity (group name +
    * member count vs the DM peer's name + presence), from useMessengerController.
    * Optional so ChatArea stays mountable in tests without the full wiring; the
    * header falls back to the DM path (getOtherParticipant) when absent.
    */
   activeChatDisplay?: ReturnType<typeof useMessengerController>["activeChatDisplay"]
   /**
-   * Wave 211 G4 — open the group info / member-management panel (the group
+   * open the group info / member-management panel (the group
    * header's avatar+title button). Undefined for a DM (the header opens the peer
-   * profile via handleViewProfile instead). Wired in SW10.
+   * profile via handleViewProfile instead). Wired.
    */
   onOpenGroupInfo?: () => void
   messages: ReturnType<typeof useMessengerController>["messages"]
@@ -56,7 +56,7 @@ interface ChatAreaProps {
   /** Whether the divider may still appear; see ChatWindowProps. */
   unreadDividerPending?: boolean
   /**
-   * Wave 184 SW2 (Path B) — messages query loading flag lifted from
+   * messages query loading flag lifted from
    * useMessengerController (`messagesLoading` at hook line 452). Passed
    * through to ChatWindow which renders skeleton message bubbles BEFORE
    * the no-messages-yet empty state. Defensive UX for low-bandwidth
@@ -64,7 +64,7 @@ interface ChatAreaProps {
    */
   messagesLoading?: boolean
   /**
-   * Wave 184 SW3 (Path B) — messages query error flag lifted from
+   * messages query error flag lifted from
    * useMessengerController. ChatWindow renders a fetch-failure empty
    * state with Retry CTA BEFORE the no-messages-yet branch. Distinguishes
    * "new chat" from "network error" so users have an actionable retry
@@ -72,7 +72,7 @@ interface ChatAreaProps {
    */
   messagesError?: boolean
   /**
-   * Wave 184 SW3 (Path B) — retry callback wired to React Query's
+   * retry callback wired to React Query's
    * `refetch()` for the messages query (via MessengerFeature →
    * useMessengerController). Invoked by the Retry button inside the
    * error empty state.
@@ -97,7 +97,7 @@ interface ChatAreaProps {
   getOtherParticipant: ReturnType<typeof useMessengerController>["getOtherParticipant"]
   presenceMap: ReturnType<typeof useMessengerController>["presenceMap"]
   /**
-   * Wave 205 SW6 — inline message edit + soft-delete, threaded from
+   * Inline message edit + soft-delete, threaded from
    * useMessengerController through MessengerFeature into ChatWindow. See
    * ChatWindowProps for the per-field contract. All optional so ChatArea
    * stays mountable in tests without the full messenger wiring.
@@ -110,12 +110,12 @@ interface ChatAreaProps {
   onCancelEdit?: () => void
   onDeleteMessage?: (messageId: string) => void
   /**
-   * Wave 206 — toggle an emoji reaction on a message, threaded from
+   * Toggle an emoji reaction on a message, threaded from
    * useMessengerController through MessengerFeature into ChatWindow.
    */
   onToggleReaction?: (messageId: string, emoji: string) => void
   /**
-   * Wave 207 — reply/quote, threaded from useMessengerController through
+   * Reply/quote, threaded from useMessengerController through
    * MessengerFeature. `replyingTo` drives the MessageInput compose chip;
    * `onStartReply` wires each ChatWindow bubble's reply button; `onCancelReply`
    * clears the reply context.
@@ -124,7 +124,7 @@ interface ChatAreaProps {
   onStartReply?: (messageId: string) => void
   onCancelReply?: () => void
   /**
-   * Wave 211 — forward, threaded from useMessengerController through
+   * Forward, threaded from useMessengerController through
    * MessengerFeature. Wires each ChatWindow bubble's forward button → opens the
    * ForwardModal destination picker (mounted in MessengerFeature).
    */
@@ -186,10 +186,10 @@ export const ChatArea = memo(function ChatArea({
     else navigate({ to: "/messenger", replace: true })
   }
   const [searchInput, setSearchInput] = useState<HTMLInputElement | null>(null)
-  // Wave 181 SW4 — TypingIndicator wired to existing WebSocket presence channel
+  // TypingIndicator wired to existing WebSocket presence channel
   // via useMessenger().getTypingUsersForChat (MessengerContext). No backend
   // changes needed; typing events flow through ws-hub presence subscription
-  // already (W134+ infra).
+  // already (infra).
   const { getTypingUsersForChat, sendTyping } = useMessenger()
   const openGroupInfo = onOpenGroupInfo ?? NOOP_CHAT_ACTION
   // The indicator is only mounted for an active chat, so there is no need to
@@ -329,10 +329,10 @@ export const ChatArea = memo(function ChatArea({
                     }}
                   >
                     <div className="relative shrink-0">
-                      {/* Wave 211 G4 — group header: the GroupAvatar Users glyph +
+                      {/* group header: the GroupAvatar Users glyph +
                           "{n} members" (no per-user photo, no presence). DM header:
-                          the peer photo + the Wave 202 SW5 pulsing presence ring
-                          (ONE infinite animation, only on the open conversation —
+                          the peer photo + the pulsing presence ring
+                          (ONE infinite animation, only on the open conversation
                           ContactList rows keep the static dot). */}
                       {activeChatDisplay?.isGroup ? (
                         <GroupAvatar className="size-11" iconSize={20} />
@@ -498,7 +498,7 @@ export const ChatArea = memo(function ChatArea({
             )}
           </AnimatePresence>
 
-          {/* Wave 184 SW1 (Path A) — searchQuery + onClearSearch threaded so
+          {/* searchQuery + onClearSearch threaded so
               ChatWindow can filter messages + render search-empty empty state.
               The raw `searchQuery` is passed through; ChatWindow applies
               `useDebounced(searchQuery, "search")` (200ms) internally so the

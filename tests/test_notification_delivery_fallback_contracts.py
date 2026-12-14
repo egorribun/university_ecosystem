@@ -20,14 +20,14 @@ def _rows(values: list[object]) -> MagicMock:
 
 
 def _claimed(*pairs: tuple[object, object]) -> MagicMock:
-    """Result of the AUD-272 claim insert: the (notification, subscription) pairs it won."""
+    """Result of the claim insert: the (notification, subscription) pairs it won."""
     result = MagicMock()
     result.all.return_value = list(pairs)
     return result
 
 
 def _session(side_effect: object) -> MagicMock:
-    """Session double on PostgreSQL, so the AUD-272 claim takes its production branch."""
+    """Session double on PostgreSQL, so the claim takes its production branch."""
     bind = MagicMock()
     bind.dialect.name = "postgresql"
     return MagicMock(
@@ -246,7 +246,7 @@ async def test_redelivery_updates_the_latest_attempt_for_each_pair(
             ordered = bool(getattr(statement, "_order_by_clauses", ()))
             return _rows([newer, older] if ordered else [older, newer])
         if calls == 4:
-            # AUD-272 claim: this attempt wins the pair, so it is sent.
+            # Claim: this attempt wins the pair, so it is sent.
             return _claimed((notification_id, subscription_id))
         raise AssertionError("unexpected database query")
 

@@ -742,7 +742,7 @@ async def test_csrf_unrotated_valid_request_does_not_reissue_cookies() -> None:
 
 @pytest.mark.asyncio
 async def test_first_visit_anonymous_nonce_lives_as_long_as_csrf_cookie() -> None:
-    """AUD-001: the anonymous nonce must not expire before the CSRF cookie it binds.
+    """The anonymous nonce must not expire before the CSRF cookie it binds.
 
     A one-hour nonce left a day-long CSRF cookie unbound after an hour, so the
     next unrotated mutation failed the HMAC check with 403.

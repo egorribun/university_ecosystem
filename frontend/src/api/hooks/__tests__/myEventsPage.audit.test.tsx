@@ -102,7 +102,7 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
-describe("AUD-260 bounded My Events query", () => {
+describe("bounded My Events query", () => {
   it("requests the frozen locale and real popular order without HTTP cache or persistence", async () => {
     await i18n.changeLanguage("ru")
     const seen: { url?: URL; cacheControl?: string | null; language?: string | null } = {}

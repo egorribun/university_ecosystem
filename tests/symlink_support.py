@@ -4,7 +4,7 @@ Windows creates symbolic links only with Developer Mode or an elevated token
 (``SeCreateSymbolicLinkPrivilege``).  The probes perform a real native
 ``symlink_to`` call so that ``*_when_supported`` tests are gated by the actual
 capability of the runner rather than by ``os.name`` and fail with an explicit
-skip reason instead of an ``OSError`` from the test body (AUD-332).
+skip reason instead of an ``OSError`` from the test body.
 """
 
 from __future__ import annotations

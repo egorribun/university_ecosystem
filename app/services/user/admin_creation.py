@@ -1,4 +1,4 @@
-"""Admin user creation service helper (BE-SVC-001).
+"""Admin user creation service helper.
 
 Isolated from the Semgrep-pinned ``compliance_service.py`` companion so live
 ``POST /api/v1/users`` enforces tenant propagation, email normalization,
@@ -19,7 +19,7 @@ from app.core.exceptions.domain import (
     PermissionDenied,
 )
 from app.core.tenant import require_mvp_tenant
-from app.models.enums import UserRole
+from app.models.enums import UNASSIGNABLE_ROLES, UserRole
 from app.services.audit_service import SecurityEvent
 
 if TYPE_CHECKING:
@@ -52,12 +52,14 @@ async def create_admin_user(
     if getattr(current_user, "role", None) != UserRole.ADMIN:
         raise PermissionDenied()
 
+    requested_role = UserRole(data.role) if data.role else UserRole.STUDENT
+    if requested_role in UNASSIGNABLE_ROLES:
+        raise BusinessRuleViolation("errors.users.role_not_assignable")
+
     # Resolve tenant and release the lookup transaction before slow HIBP/Argon2id
     # work so queued admin creations never pin DB pool connections or row locks.
     tenant_id = await require_mvp_tenant(uow.session)
     await uow.commit()
-
-    requested_role = UserRole(data.role) if data.role else UserRole.STUDENT
     normalized_email = data.email.strip().lower()
 
     if settings.password_hibp_check_enabled:

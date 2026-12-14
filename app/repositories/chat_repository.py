@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import inspect
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from opentelemetry import trace
 from sqlalchemy import (
+    Uuid,
     and_,
     case,
+    column,
     delete,
     exists,
     func,
@@ -23,8 +26,16 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
+from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    CHAT_REPLY_NOTIFICATION_TYPE,
+    chat_message_dedupe_key,
+    chat_notification_url,
+    chat_reply_dedupe_key,
+)
 from app.core.events import MessageDeleted, MessageEdited
-from app.models import User, UserProfile
+from app.core.tenant import capture_tenant_id
+from app.models import Notification, User, UserProfile
 from app.models.chat import (
     Chat,
     ChatReadReceipt,
@@ -41,6 +52,8 @@ from app.utils.pagination import decode_datetime_cursor, encode_datetime_cursor
 # SQL CTE aliases are case-insensitive across supported dialects; a case-only
 # mutation of this literal is therefore equivalent by construction.
 _RANKED_MSG_CTE_NAME = "ranked_msg"  # pragma: no mutate
+# Two keys per message keep a batch far below the driver's bind-parameter cap.
+_NOTIFICATION_KEY_BATCH = 1_000
 
 # Reserved cursor timestamp representing the NULLS LAST chat-list tail.
 _CHAT_NULL_LAST_MESSAGE_CURSOR = datetime.min.replace(tzinfo=UTC)
@@ -112,7 +125,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def _set_rls_user(self, user_id: uuid.UUID) -> None:
         """Set app.current_user_id for the current transaction.
 
-        MOD-02 (audit Wave 11): PostgreSQL RLS on the ``messages`` table uses
+        PostgreSQL RLS on the ``messages`` table uses
         ``current_setting('app.current_user_id', TRUE)`` to filter rows.
         ``set_config(..., true)`` scopes the GUC to the current transaction, so
         the value is automatically cleared when the transaction commits or rolls
@@ -120,7 +133,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         touches ``messages``. Other dialects do not implement this PostgreSQL
         policy and skip the GUC statement.
         """
-        # HIGH-W19: SET LOCAL is only valid inside an active transaction;
+        # SET LOCAL is only valid inside an active transaction;
         # outside one it would silently apply for the rest of the session
         assert self.db.in_transaction(), "SET LOCAL requires an active transaction"  # noqa: S101
         if self.db.get_bind().dialect.name != "postgresql":
@@ -387,7 +400,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .cte("msg_stats")
         )
 
-        # PERF-014: On PostgreSQL use LEFT JOIN LATERAL ... LIMIT 1 backed by
+        # On PostgreSQL use LEFT JOIN LATERAL... LIMIT 1 backed by
         # idx_messages_chat_pagination_covering instead of sorting every lifetime
         # message via ROW_NUMBER(). Keep the portable window CTE on SQLite.
         use_pg_lateral = self._dialect_name() == "postgresql"
@@ -425,7 +438,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .cte("last_msg")
             )
 
-        # CTE-3 (Wave 210 G2): per-recipient unread for GROUP chats only. A
+        # Per-recipient unread for GROUP chats only. A
         # message counts as unread when it is from another sender AND either the
         # user has no read receipt yet OR the message post-dates their
         # high-water-mark (ChatReadReceipt.last_read_at). DM unread stays in
@@ -466,7 +479,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         query = (
             select(
                 Chat,
-                # Wave 210 G2: groups read their unread from the per-recipient
+                # G2: groups read their unread from the per-recipient
                 # high-water-mark CTE; DMs keep the read_status-based msg_stats
                 # count (byte-identical). The CASE picks the branch per row.
                 case(
@@ -609,7 +622,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         full_name lives on UserProfile (a lazy="noload" relationship), so a bare
         select(Message).selectinload(Message.sender) leaves MessageDTO.sender with
         full_name=None — ChatParticipantDTO maps from User, which has no full_name
-        (the W207 SW5 gotcha). Forwarding needs the ORIGINAL sender's name. Select
+        (the gotcha). Forwarding needs the ORIGINAL sender's name. Select
         only the requested IDs and display-name column so this batch does not
         hydrate password hashes or unrelated profile fields. A forward of N
         messages from K distinct senders costs ONE SELECT, not an N+1. IDs with no
@@ -696,7 +709,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def create_group(
         self, creator: User, name: str, member_users: list[User]
     ) -> ChatDTO:
-        """Create a named group chat owned by ``creator`` (Wave 209 G1).
+        """Create a named group chat owned by ``creator``.
 
         chat_type="group" + created_by=creator.id set group identity; the creator
         is always a participant. Members are de-duplicated by id (the creator is
@@ -718,7 +731,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def add_participant(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """Add a user to a chat idempotently. Returns True iff a NEW row inserted.
 
-        Wave 209 G1 — SELECT-then-INSERT (the existing check_participant + a plain
+        SELECT-then-INSERT (the existing check_participant + a plain
         Core insert), NOT pg_insert.on_conflict_do_nothing like add_reaction:
         dialect-agnostic, so the full add-participant path is real-DB-testable on
         the SQLite test DB as well as PostgreSQL. The composite (chat_id, user_id)
@@ -738,7 +751,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def remove_participant(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> int:
         """Remove a user from a chat. Returns affected rowcount (0 = not a member).
 
-        Wave 209 G1 — idempotent: removing a non-member is a benign no-op (the
+        Idempotent: removing a non-member is a benign no-op (the
         caller skips the broadcast when affected == 0). Mirrors remove_reaction.
         """
         stmt = delete(chat_participants).where(
@@ -751,10 +764,108 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         affected = int(getattr(result, "rowcount", 0) or 0)
         return affected if affected > 0 else 0
 
+    async def set_group_owner(self, chat_id: uuid.UUID, owner_id: uuid.UUID) -> int:
+        """Make ``owner_id`` the group's owner. Returns the affected rowcount."""
+        result = await self.db.execute(
+            update(Chat).where(Chat.id == chat_id).values(created_by=owner_id)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def seed_read_receipt(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID, read_at: datetime
+    ) -> None:
+        """Start a member's read high-water-mark at ``read_at`` unless one exists.
+
+        A member added to a group has not missed the history that came before they
+        joined, so without this mark every earlier message would count as unread.
+        """
+        receipt_stmt: Any
+        if self._dialect_name() == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            receipt_stmt = (
+                sqlite_insert(ChatReadReceipt)
+                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                .on_conflict_do_nothing(index_elements=["chat_id", "user_id"])
+            )
+        else:
+            receipt_stmt = (
+                pg_insert(ChatReadReceipt)
+                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                .on_conflict_do_nothing(index_elements=["chat_id", "user_id"])
+            )
+        await self.db.execute(receipt_stmt)
+
+    async def mark_chat_notifications_read(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID
+    ) -> int:
+        """Mark the user's unread alerts for this chat read. Returns the rowcount.
+
+        Each message creates a persistent ``chat.*`` notification that links to the
+        chat. Reading the chat reads them too, so the bell and the messenger agree.
+        """
+        result = await self.db.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == user_id,
+                Notification.read.is_(False),
+                Notification.type.like("chat.%"),
+                Notification.url == f"/messenger/{chat_id}",
+            )
+            .values(read=True, read_at=utc_now())
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def delete_message_notifications(
+        self, chat_id: uuid.UUID, message_ids: Sequence[uuid.UUID]
+    ) -> int:
+        """Delete the bell entries the given messages produced. Returns the rowcount.
+
+        Each entry carries the first characters of its message, so it must not
+        outlive the message. The match is exact and indexed: the entry's
+        ``dedupe_key`` names the message, and its link and type must be this
+        chat's. No text search is involved.
+
+        ``notifications.tenant_id`` is owned by the migrations and has no mapped
+        column, so on PostgreSQL the current tenant is matched by name on top of
+        the table's row-level policy.
+        """
+        unique_ids = list(dict.fromkeys(message_ids))
+        if not unique_ids:
+            return 0
+        tenant = capture_tenant_id()
+        scope_to_tenant = (
+            tenant is not None and self.db.get_bind().dialect.name == "postgresql"
+        )
+        deleted = 0
+        for start in range(0, len(unique_ids), _NOTIFICATION_KEY_BATCH):
+            keys = [
+                key
+                for message_id in unique_ids[start : start + _NOTIFICATION_KEY_BATCH]
+                for key in (
+                    chat_message_dedupe_key(message_id),
+                    chat_reply_dedupe_key(message_id),
+                )
+            ]
+            stmt = delete(Notification).where(
+                Notification.dedupe_key.in_(keys),
+                Notification.url == chat_notification_url(chat_id),
+                Notification.type.in_(
+                    (CHAT_MESSAGE_NOTIFICATION_TYPE, CHAT_REPLY_NOTIFICATION_TYPE)
+                ),
+            )
+            if scope_to_tenant:
+                stmt = stmt.where(
+                    column("tenant_id", Uuid(as_uuid=True)) == uuid.UUID(str(tenant))
+                )
+            result = await self.db.execute(stmt)
+            deleted += max(int(getattr(result, "rowcount", 0) or 0), 0)
+        return deleted
+
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
         """Rename a chat (group display title). Returns affected rowcount.
 
-        Wave 209 G1 — Core update; Chat.updated_at's onupdate=utc_now is applied
+        Core update; Chat.updated_at's onupdate=utc_now is applied
         automatically so a renamed chat re-sorts to the top of the list.
         """
         stmt = update(Chat).where(Chat.id == chat_id).values(name=name)
@@ -767,7 +878,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """
         Count unread messages for a user in a chat.
 
-        Wave 210 G2 — DMs use Message.read_status (unchanged, Option A). GROUP
+        DMs use Message.read_status (unchanged, Option A). GROUP
         chats use the per-recipient ChatReadReceipt high-water-mark: a message is
         unread when sender_id != user AND (no receipt OR created_at >
         last_read_at). chat_type is passed by the sole caller (get_chat_details,
@@ -844,7 +955,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """
         Fetch messages for a specific chat with pagination.
 
-        MOD-02 (audit Wave 11): if ``user_id`` is provided, set the PostgreSQL
+        If ``user_id`` is provided, set the PostgreSQL
         RLS GUC so the ``messages_participant_isolation`` policy filters rows
         to only those in chats the user participates in.  This is a defense-
         in-depth layer on top of the existing SpiceDB authorization check.
@@ -856,7 +967,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .where(Message.chat_id == chat_id)
             .options(
                 selectinload(Message.attachments),
-                # Wave 206 — one extra SELECT … WHERE message_id IN (…) per page;
+                # One extra SELECT … WHERE message_id IN (…) per page;
                 # the query service aggregates these into ReactionAggregate.
                 selectinload(Message.reactions),
                 # Load immediate quote targets; sender fields are projected in a
@@ -925,12 +1036,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     ) -> tuple[datetime, int]:
         """Mark a chat read for a user; return ``(read_at, affected)``.
 
-        Wave 203 SW4 — stamps ``read_at`` (Python ``utc_now`` so the exact stored
+        Stamps ``read_at`` (Python ``utc_now`` so the exact stored
         value is available to the broadcast frame) and returns
         ``(read_at, affected_count)`` so the caller broadcasts a chat-level read
         receipt only when ``affected_count > 0`` (no re-SELECT, no churn).
 
-        Wave 210 G2 — the DM path is BYTE-IDENTICAL to W203 (bulk update of
+        The DM path is BYTE-IDENTICAL to (bulk update of
         Message.read_status/read_at). The GROUP path uses the per-recipient
         ChatReadReceipt high-water-mark: (a) count messages from OTHER senders not
         yet covered by the mark BEFORE upserting, so the broadcast gate keeps DM
@@ -969,7 +1080,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 count_query = count_query.where(Message.created_at > old_last_read_at)
             affected = (await self.db.execute(count_query)).scalar_one()
 
-            # (b) BE-SVC-016: atomic dialect-aware upsert with monotonic
+            # (b) atomic dialect-aware upsert with monotonic
             # high-water-mark advancement so concurrent mark-read requests
             # cannot race into IntegrityError or regress last_read_at.
             monotonic_read_at = case(
@@ -1000,7 +1111,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             await self.db.execute(receipt_stmt)
             return read_at, int(affected)
 
-        # DM path — byte-identical to Wave 203.
+        # DM path: unchanged.
         stmt = (
             update(Message)
             .where(
@@ -1028,7 +1139,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     ) -> tuple[datetime | None, int]:
         """Edit a message's content (author-only).
 
-        Wave 205 SW3 — mirrors mark_messages_read: stamps ``edited_at`` in Python
+        Mirrors mark_messages_read: stamps ``edited_at`` in Python
         (``utc_now`` so the exact value is available to the broadcast frame) and
         returns ``(edited_at, affected)``. The WHERE clause is scoped to the
         requested chat, author, and live message, so a cross-chat ID, non-author,
@@ -1067,12 +1178,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     ) -> tuple[datetime | None, int]:
         """Soft-delete a message (author-only).
 
-        Wave 205 SW3 (D1) — sets ``deleted_at`` AND clears ``content`` (the deleted
-        text must not linger in the DB or leak through any response path); the row
-        persists as a tombstone the frontend renders as "Message deleted".
-        Chat-scoped author-only WHERE makes a cross-chat ID, repeat-delete, or a
-        non-author a no-op (``affected == 0`` → caller raises 404). Returns
-        ``(deleted_at, affected)``.
+        (D1) — sets ``deleted_at`` AND clears ``content`` (the deleted
+               text must not linger in the DB or leak through any response path); the row
+               persists as a tombstone the frontend renders as "Message deleted".
+               Chat-scoped author-only WHERE makes a cross-chat ID, repeat-delete, or a
+               non-author a no-op (``affected == 0`` → caller raises 404). Returns
+               ``(deleted_at, affected)``.
         """
         await self._set_message_rls_user(author_id)
         stmt = (
@@ -1107,7 +1218,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         *,
         user_id: uuid.UUID | None = None,
     ) -> bool:
-        """Whether a message with this id belongs to this chat (Wave 206).
+        """Whether a message with this id belongs to this chat.
 
         The reaction service calls this to return a clean 404 before an INSERT.
         Unlike edit/delete (author-only WHERE → affected == 0 surfaces a missing
@@ -1125,7 +1236,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     ) -> bool:
         """Add a reaction idempotently. Returns True iff a NEW row was inserted.
 
-        Wave 206 — pg_insert(...).on_conflict_do_nothing targets the
+        Pg_insert(...).on_conflict_do_nothing targets the
         (user_id, message_id, emoji) unique constraint, so a repeat reaction is a
         no-op (returns False → the caller skips the broadcast). The id +
         created_at column defaults (generate_uuid7 / utc_now) are applied by the
@@ -1165,7 +1276,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     ) -> int:
         """Remove a reaction. Returns affected rowcount (0 = nothing to remove).
 
-        Wave 206 — idempotent: removing a non-existent reaction is a benign no-op
+        Idempotent: removing a non-existent reaction is a benign no-op
         (the caller skips the broadcast when affected == 0).
         """
         stmt = delete(MessageReaction).where(
@@ -1186,7 +1297,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         *,
         user_id: uuid.UUID,
     ) -> list[User]:
-        """Fetch the users who reacted to a message with a specific emoji (Wave 207).
+        """Fetch the users who reacted to a message with a specific emoji.
 
         Powers the reactor-list "who reacted" popover. A direct JOIN of users →
         message_reactions and the RLS-protected Message row returns only reactors
@@ -1233,7 +1344,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         if chat_id is not None:
             stmt = stmt.where(Message.chat_id == chat_id)
         result = await self.db.execute(stmt)
-        # LOW-W19: use actual rowcount from the driver rather than input length —
+        # Use actual rowcount from the driver rather than input length —
         # some rows may have been deleted by a concurrent request.
         rc = getattr(result, "rowcount", 0) or 0
         if rc < 0:
@@ -1271,7 +1382,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def check_participant(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """Return True iff user_id is a participant of chat_id.
 
-        TD-NEW-05 (audit 2026-03): Uses SELECT EXISTS instead of SELECT col +
+        Uses SELECT EXISTS instead of SELECT col +
         Python null-check so the database short-circuits on the first matching
         row and returns a single boolean without materialising any data.
         """
@@ -1306,7 +1417,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def get_read_receipts(
         self, chat_id: uuid.UUID
     ) -> list[tuple[uuid.UUID, datetime]]:
-        """Wave 210 G2 — all (user_id, last_read_at) read receipts for a chat.
+        """All (user_id, last_read_at) read receipts for a chat.
 
         Powers ChatResponse.read_receipts (the per-member "seen by" map the FE
         folds together with live `read` frames). Group-only in practice — a DM
@@ -1319,7 +1430,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         return [(row[0], row[1]) for row in result.all()]
 
     async def get_chat_type(self, chat_id: uuid.UUID) -> str | None:
-        """Wave 210 G2 — single-column chat_type lookup for the WS read handler.
+        """Single-column chat_type lookup for the WS read handler.
 
         The dispatcher does not load the chat (only check_participant), so this
         cheap PK lookup lets mark_messages_read branch DM vs group without the
@@ -1343,7 +1454,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             stmt = stmt.where(Message.chat_id == chat_id)
         stmt = stmt.options(
             selectinload(Message.attachments),
-            # Wave 207 — replied_to for the idempotent-resend reply preview.
+            # replied_to for the idempotent-resend reply preview.
             selectinload(Message.replied_to),
         )
         result = await self.db.execute(stmt)

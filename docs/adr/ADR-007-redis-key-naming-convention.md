@@ -1,7 +1,7 @@
 # ADR-007: Redis Key Naming Convention and Contract Registry
 
 ## Status
-Accepted (Wave 14, 2026-03-23)
+Accepted (2026-03-23)
 
 ## Context
 

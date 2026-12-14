@@ -704,7 +704,7 @@ def link_read_db_to_write_db():
 class _MirroringOverrides(dict):
     """A dependency_overrides mapping that keeps Dishka auth variants in step.
 
-    BE-04 moved every route onto ``get_current_user_from_dishka`` and friends
+    Moved every route onto ``get_current_user_from_dishka`` and friends
     so authentication and the route body share one session.  Hundreds of tests
     still say "pretend this user is logged in" by overriding the legacy name,
     and that intent has not changed -- only the name the route reaches for.
@@ -947,7 +947,7 @@ def mock_spicedb_relationship_writes(monkeypatch: pytest.MonkeyPatch) -> Iterato
 def clear_dependency_overrides() -> Iterator[None]:
     """
     Clear ONLY the dependency overrides that were added by the CURRENT test.
-    RZ-3: The previous implementation called app.dependency_overrides.clear(),
+    The previous implementation called app.dependency_overrides.clear,
     which destroyed session-scoped permanent overrides installed by fixtures like
     link_read_db_to_write_db and mock_spicedb_permissions. Those session-scoped
     fixtures register their overrides ONCE for the entire test session, but
@@ -966,7 +966,7 @@ def clear_dependency_overrides() -> Iterator[None]:
 
 
 # ---------------------------------------------------------------------------
-# PERF-14-03 (audit 2026-03-23): Reusable N+1 query detection fixture.
+# Reusable N+1 query detection fixture.
 #
 # Usage:
 #   async def test_get_chats_query_count(client, auth_headers, assert_max_queries):
@@ -1522,7 +1522,7 @@ def pytest_collection_modifyitems(config, items):
 
 
 # ---------------------------------------------------------------------------
-# BE-04: calling a Dishka-injected endpoint directly
+# Calling a Dishka-injected endpoint directly
 # ---------------------------------------------------------------------------
 # ``@inject`` reads the container from the endpoint's own ``Request``
 # parameter (dishka/integrations/fastapi.py::_container_getter), resolves each
@@ -1644,7 +1644,7 @@ async def call_injected(endpoint: Any, *args: Any, **kwargs: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# BE-04: binding the app's Dishka container to the test session
+# Binding the app's Dishka container to the test session
 # ---------------------------------------------------------------------------
 # The suite isolates the database by overriding ``get_db`` through FastAPI's
 # dependency_overrides.  A Dishka-injected endpoint never consults those

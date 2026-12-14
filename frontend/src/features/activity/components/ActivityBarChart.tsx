@@ -155,7 +155,7 @@ export function ActivityBarChart({
       </svg>
 
       {/*
-        Wave 112 SW4 — sr-only data table mirror (WCAG 1.1.1 + 1.3.1).
+         sr-only data table mirror (WCAG 1.1.1 + 1.3.1).
         SVG carries the chart purpose, table carries the values for AT.
       */}
       <table className="sr-only">

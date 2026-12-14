@@ -31,8 +31,6 @@
     "language": {
       "title": "Interface language",
       "subtitle": "Choose your preferred language for the UI.",
-      "aria": "Choose interface language",
-      "description": "This changes menus, navigation labels, and system messages.",
       "options": {
         "ru": "Russian",
         "en": "English"
@@ -48,15 +46,8 @@
     },
     "loading": "Loading notification settings…",
     "notSupported": "Push notifications are not supported in this browser.",
-    "unsupported": "Web push notifications aren't supported in your browser.",
     "blocked": {
-      "description": "Notifications are blocked in the browser. Open the site settings and allow notifications for \"GUU Ecosystem\".",
-      "hint": "After you update the browser settings, select \"Check permission\" to refresh the status."
-    },
-    "cta": {
-      "prompt": "Turn on notifications to be the first to know about schedules, events, and important news.",
-      "allow": "Turn on notifications",
-      "checkPermission": "Check permission"
+      "description": "Notifications are blocked in the browser. Open the site settings and allow notifications for \"GUU Ecosystem\"."
     },
     "status": "Current status: {{status}}",
     "toggles": {
@@ -105,22 +96,11 @@
       "savedRefreshFailed": "Your avatar change was saved, but your profile could not refresh. Reload the page to see the current state of your avatar."
     }
   },
-  "account": {
-    "logout": {
-      "button": "Sign out",
-      "dialogTitle": "Sign out of your account?",
-      "dialogDescription": "You can sign back in anytime. Your data stays safe.",
-      "confirm": "Sign out",
-      "title": "Sign out of this device",
-      "subtitle": "End your current session here. You'll stay signed in elsewhere."
-    }
-  },
   "sessions": {
     "title": "Devices & sessions",
     "subtitle": "Sign out from browsers you no longer use.",
     "loading": "Loading sessions…",
     "empty": "No other sessions are active.",
-    "loadFailed": "Couldn't load sessions",
     "error": "Couldn't load sessions",
     "revoke": "Revoke",
     "revokeAll": "Sign out of other sessions",
@@ -154,12 +134,8 @@
     "email": {
       "title": "Email",
       "subtitle": "We'll use this address for notifications and security alerts.",
-      "label": "New email",
       "newLabel": "New email",
       "passwordLabel": "Current password",
-      "updateButton": "Update email",
-      "helper": "We'll email you a confirmation link to finish the update.",
-      "updated": "Email updated",
       "confirmationSent": "We sent a confirmation link to {{email}}. Follow it to finish updating your email.",
       "confirmationSentRefreshFailed": "We sent a confirmation link to {{email}}, but could not refresh your profile. Check your inbox to finish updating your email.",
       "pendingNotice": "Confirmation pending for {{email}}. Check your inbox to finalize the change.",
@@ -205,10 +181,8 @@
     },
     "totp": {
       "description": "Generate one-time codes using apps like Google Authenticator or 1Password.",
-      "empty": "No authenticator apps connected.",
       "add": "Set up authenticator app",
       "cancel": "Cancel setup",
-      "confirm": "Confirm setup",
       "pendingTitle": "Finish setup",
       "pendingDescription": "Scan the QR code and enter the verification code to activate.",
       "pendingHelper": "Enter the verification code before leaving this page to finish connecting your authenticator app.",
@@ -232,7 +206,6 @@
       "totpCancelFailed": "Couldn't cancel authenticator setup",
       "totpDisabled": "Authenticator app removed",
       "totpDisableFailed": "Couldn't remove authenticator app",
-      "challengeReset": "Verification challenge refreshed. Try again.",
       "emailVerified": "Email address verified. You can now enable email codes.",
       "emailMfaStartFailed": "Couldn't send an email verification code",
       "emailMfaEnabled": "Email verification codes enabled",
@@ -243,8 +216,23 @@
       "emailMfaDisableFailed": "Couldn't disable email verification codes",
       "emailMfaSavedRefreshFailed": "Your email security change was saved, but your profile could not refresh. Reload the page to see the current settings."
     },
-    "stepUp": {
-      "description": "Complete multi-factor authentication to continue."
+    "recovery": {
+      "title": "Recovery codes",
+      "description": "One-time codes for signing in without your authenticator or email codes.",
+      "left": "Unused codes left: {{count}}",
+      "replacesOld": "New codes cancel all earlier ones. You will confirm it's you first.",
+      "generate": "Generate codes",
+      "regenerate": "Generate new codes",
+      "saveNow": "Save these codes now. They are shown only once.",
+      "copy": "Copy",
+      "download": "Download",
+      "snackbar": {
+        "generated": "New recovery codes created",
+        "generatedRefreshFailed": "Codes created; reload the page to update the count.",
+        "generateFailed": "Couldn't create recovery codes",
+        "copied": "Codes copied",
+        "copyFailed": "Couldn't copy the codes"
+      }
     }
   },
   "integrations": {
@@ -266,5 +254,23 @@
         "disconnectFailed": "Couldn't disconnect Spotify"
       }
     }
+  },
+  "emailConfirm": {
+    "title": "Confirm new email",
+    "confirming": "Confirming your new email…",
+    "success": {
+      "title": "Email updated",
+      "body": "Your account now uses {{email}}."
+    },
+    "rejected": {
+      "title": "This link can't be used",
+      "missing": "The link has no token.",
+      "hint": "Request a new link in Settings, Security."
+    },
+    "failed": {
+      "title": "Couldn't confirm the email",
+      "body": "Your email has not changed yet. Check your connection and try again."
+    },
+    "toSecurity": "Security settings"
   }
 }

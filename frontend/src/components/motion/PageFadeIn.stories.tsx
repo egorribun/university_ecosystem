@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import PageFadeIn from "./PageFadeIn"
 
-// Wave 198 SW2 — PageFadeIn Storybook fixture (motion/ family, pure wrapper).
+// PageFadeIn Storybook fixture (motion/ family, pure wrapper).
 //
 // `<div data-page-fade data-ready>` page-level entrance wrapper. Sets data-ready
 // on the first rAF (visible thereafter); honours prefers-reduced-motion. No framer

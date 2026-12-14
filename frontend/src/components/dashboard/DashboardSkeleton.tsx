@@ -8,7 +8,7 @@ import { breakpoints } from "@/theme/tokens"
 /**
  * DashboardSkeleton - Full-page loading state for the Dashboard.
  * Flat solid surfaces matching the real dashboard cards.
- * Wave 118 (FIX-118-01): Aligned paddings with DashboardHero and grid to zero out CLS.
+ * Aligned paddings with DashboardHero and grid to zero out CLS.
  */
 export const DashboardSkeleton = memo(function DashboardSkeleton() {
   const { t } = useTranslation("common")

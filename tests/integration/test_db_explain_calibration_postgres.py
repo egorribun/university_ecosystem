@@ -1,4 +1,4 @@
-"""AUD-504: planner calibration is observable only in rollback-only analysis."""
+"""Planner calibration is observable only in rollback-only analysis."""
 
 from __future__ import annotations
 

@@ -2,12 +2,12 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { NewsItem } from "@/api/news"
 import { NewsCardList } from "./NewsCardList"
 
-// Wave 198 SW6 — NewsCardList Storybook fixture (dashboard, pure-props).
+// NewsCardList Storybook fixture (dashboard, pure-props).
 //
 // Compact dashboard news list (DateBullet + title + snippet, useNavigate on click).
 // `news: NewsItem[]` (= NewsOut — needs the readonly image_url_optimized). Loading
 // → skeleton rows; empty → empty text. No m.*; dashboard matte tokens are global
-// (dashboard-theme.css was deleted in W119), so a plain .dark/bg-page decorator suffices.
+// (dashboard-theme.css was deleted), so a plain.dark/bg-page decorator suffices.
 //
 // Variants: Default / Loading / Empty / DarkMode.
 

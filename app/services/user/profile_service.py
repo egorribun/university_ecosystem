@@ -20,7 +20,7 @@ from app.core.exceptions.domain import (
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
-from app.models.enums import UserRole
+from app.models.enums import UNASSIGNABLE_ROLES, UserRole
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
@@ -36,7 +36,7 @@ logger = get_logger(__name__)
 
 _MIN_NON_ADMIN_NAME_QUERY_LENGTH = 2
 
-# BE-API-001 defense-in-depth: strict allowlist of self-mutable profile keys
+# Defense-in-depth: strict allowlist of self-mutable profile keys
 # accepted on PUT /users/me. Explicitly excludes `created_at`, `id`, `role`,
 # `tenant_id`, `email`, `is_active`, `group_id`, and all security columns.
 _SELF_PROFILE_UPDATE_FIELDS: frozenset[str] = frozenset(
@@ -123,7 +123,7 @@ class UserProfileService:
         # UPDATE on profile/preferences/education_path via `if not user.<child>`,
         # but those relationships are lazy="noload" so a bare _get_orm() reads
         # them as None even when a row exists -> duplicate INSERT -> UNIQUE
-        # violation (the W185 noload twin-bug).
+        # violation (the noload twin-bug).
         # Handle UserLike (could be ID, DTO or ORM)
         user_identity = extract_user_id(user)
         db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
@@ -165,7 +165,7 @@ class UserProfileService:
             name_query = filters.search
         name_query = (name_query.strip() or None) if name_query else None
 
-        # AUD-201 / SEC-005: match the add-member UI's two-character minimum before
+        # match the add-member UI's two-character minimum before
         # any repository query, including cursor-based continuation requests.
         # Enforce both the DB role gate and the SpiceDB-verified `is_admin` decision.
         # `is_admin=None` means SpiceDB was unreachable: only the role gate
@@ -215,6 +215,13 @@ class UserProfileService:
         if "email" in payload and payload["email"] is not None:
             payload["email"] = str(payload["email"]).strip().lower()
 
+        # Refuse before taking the row lock: neither role can be stored on an account.
+        if payload.get("role") in UNASSIGNABLE_ROLES:
+            raise_validation_error(
+                "errors.users.role_not_assignable",
+                resolve_locale(request=request, user=current_user),
+            )
+
         # Fetch ORM user WITH child relations eager-loaded + row-locked
         # (noload twin-bug — see update_user_profile above).
         db_user = await self.repo.get_orm_for_update_with_relations(user_id)
@@ -255,7 +262,7 @@ class UserProfileService:
             raise BusinessRuleViolation("errors.users.update_failed") from exc
         email_revocations: list[mfa.MfaSessionRevocation] = []
         if email_changed:
-            # SEC-006 / BE-SVC-002: an admin-replaced email is unverified and
+            # An admin-replaced email is unverified and
             # must never inherit email verification or Email OTP MFA from the
             # previous address. Advance mfa_epoch, clear verification/email MFA,
             # delete pending email-OTP challenges and trusted devices, refresh

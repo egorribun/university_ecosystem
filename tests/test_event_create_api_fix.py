@@ -344,6 +344,8 @@ async def test_event_create_invalid_request_returns_422(
     "payload",
     [
         {"title": "x" * 513},
+        {"title": None},
+        {"is_active": None},
         {"starts_at": "2035-01-01T10:00:00"},
         {"ends_at": "2035-01-01T11:00:00"},
         {"starts_at": None, "ends_at": "2035-01-01T11:00:00+00:00"},

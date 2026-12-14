@@ -880,7 +880,7 @@ class ChaosLoadTestOrchestrator:
         return metrics
 
     def _report_dry_run(self) -> bool:
-        # AUD-346: a dry-run cannot evaluate recovery. It reports that status
+        # A dry-run cannot evaluate recovery. It reports that status
         # explicitly and never records it as a pass. The return value covers only
         # the checks a dry-run performs (phase 1 configuration and manifest checks).
         summary_lines = [
@@ -942,7 +942,7 @@ class ChaosLoadTestOrchestrator:
         report_output = "\n".join(summary_lines)
         logger.info(report_output)
 
-        # AUD-346: the recovery assertion is never disabled, including in
+        # The recovery assertion is never disabled, including in
         # dry-run. Dry-run only avoids applying faults; the same thresholds
         # decide the exit status, so a dry-run cannot pass without recovery traffic.
         success = True

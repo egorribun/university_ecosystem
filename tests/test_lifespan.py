@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import secrets
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -50,7 +51,7 @@ async def test_startup_database_and_di_warnings() -> None:
         mock_settings.spotify_token_secret = None
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -65,7 +66,7 @@ async def test_startup_database_and_di_warnings() -> None:
         mock_settings.spotify_token_secret = "some-key"  # pragma: allowlist secret
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -115,7 +116,7 @@ async def test_verify_database_readiness_testing() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_wait_db.side_effect = TimeoutError("DB timeout")
@@ -137,7 +138,7 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -176,7 +177,7 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -205,7 +206,7 @@ async def test_verify_database_readiness_alembic_head_check() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -259,7 +260,7 @@ async def test_verify_database_readiness_reads_revision_inside_run_sync() -> Non
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_script_dir.return_value.get_current_head.return_value = "head_rev"
@@ -424,7 +425,7 @@ async def test_handle_schema_and_extensions_auto_schema_fail() -> None:
         # In production environment: error raised
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(SQLAlchemyError):
@@ -457,7 +458,7 @@ async def test_validate_di_container() -> None:
     with patch("app.core.lifespan.settings") as mock_settings:
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(RuntimeError, match="DI container smoke-test FAILED"):
@@ -495,6 +496,7 @@ async def test_prewarm_jwt_public_key_cache() -> None:
         patch("app.auth.security._auth_executor") as mock_executor,
         patch("app.auth.security._get_cached_public_key_pem") as mock_get_pem,
     ):
+        mock_settings.environment = "development"
         mock_settings.jwt_signing_key_registry = {"kid1": "PRIVATE KEY data"}
         await _prewarm_jwt_public_key_cache()
         mock_logger.warning.assert_called_once()
@@ -564,6 +566,7 @@ async def test_periodic_scheduler_loop_jitter_stop() -> None:
                 "cleanup_notifications_task",
                 "cleanup_dead_letter_jobs_task",
                 "cleanup_privacy_artifacts_task",
+                "cleanup_event_images_task",
             },
         ),
         (3, 1, set()),
@@ -586,6 +589,7 @@ async def test_periodic_scheduler_loop_hours(
         "cleanup_notifications_task",
         "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
+        "cleanup_event_images_task",
     }
     tasks = {name: MagicMock(kick=AsyncMock()) for name in always | optional}
     for name, task in tasks.items():
@@ -653,7 +657,7 @@ async def test_startup_background_workers_production() -> None:
         mock_settings.partition_management_enabled = True
         mock_settings.partition_management_interval_seconds = 3600
         # ``settings`` is a MagicMock, so every unset boolean reads truthy.
-        # State the outbox choice explicitly: polling on, CDC off (BE-08).
+        # State the outbox choice explicitly: polling on, CDC off.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_sched.return_value = AsyncMock()
@@ -686,7 +690,7 @@ async def test_startup_background_workers_production() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
@@ -718,7 +722,7 @@ async def test_startup_background_workers_production() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
@@ -768,11 +772,11 @@ async def test_lifespan_context_manager() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -806,18 +810,18 @@ async def test_lifespan_context_manager() -> None:
         patch("app.core.lifespan.warm_cache", side_effect=Exception("warm fail")),
         patch(
             "app.core.lifespan._prewarm_jwt_public_key_cache",
-            side_effect=Exception("prewarm fail"),
+            side_effect=RuntimeError("prewarm fail"),
         ),
         patch("app.core.lifespan._shutdown_subsystems", new_callable=AsyncMock),
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.core.lifespan._logger") as mock_logger,
     ):
-        mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.environment = "development"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
 
@@ -954,7 +958,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
         mock_settings.spotify_token_secret = ""
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(RuntimeError, match="SPOTIFY_TOKEN_SECRET must be set"):
@@ -967,7 +971,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         with pytest.raises(TimeoutError):
@@ -981,7 +985,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_conn = AsyncMock()
@@ -1005,7 +1009,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_conn = AsyncMock()
@@ -1049,7 +1053,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
         mock_settings.auto_create_schema = True
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_engine.begin.side_effect = RuntimeError("DB fail")
@@ -1060,7 +1064,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     with patch("app.core.lifespan.settings") as mock_settings:
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_app = MagicMock()
@@ -1108,18 +1112,18 @@ async def test_lifespan_edge_cases_coverage() -> None:
         patch("app.core.lifespan.warm_cache", new_callable=AsyncMock),
         patch(
             "app.core.lifespan._prewarm_jwt_public_key_cache",
-            side_effect=Exception("Prewarm fail"),
+            side_effect=RuntimeError("Prewarm fail"),
         ),
         patch("app.core.lifespan._shutdown_subsystems", new_callable=AsyncMock),
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.core.lifespan._logger") as mock_logger,
     ):
-        mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.environment = "development"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         async with lifespan(app):
@@ -1160,6 +1164,7 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
         patch("app.core.metrics.record_background_task_error") as mock_record,
     ):
         await _periodic_scheduler_loop()
@@ -1187,6 +1192,7 @@ async def test_prewarm_jwt_public_key_cache_error() -> None:
         patch("asyncio.get_running_loop") as mock_loop,
         patch("app.core.lifespan._logger") as mock_logger,
     ):
+        mock_settings.environment = "development"
         mock_settings.jwt_signing_key_registry = {"kid1": "PRIVATE KEY data"}
         mock_loop.return_value.run_in_executor = AsyncMock(
             side_effect=Exception("Prewarm executor error")
@@ -1194,6 +1200,54 @@ async def test_prewarm_jwt_public_key_cache_error() -> None:
 
         await _prewarm_jwt_public_key_cache()
         mock_logger.warning.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["production", "staging"])
+async def test_prewarm_rejects_unparsable_private_key_outside_development(
+    environment: str,
+) -> None:
+    from app.core.lifespan import _prewarm_jwt_public_key_cache
+
+    with (
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("asyncio.get_running_loop") as mock_loop,
+        patch("app.core.lifespan._logger") as mock_logger,
+    ):
+        mock_settings.environment = environment
+        mock_settings.jwt_signing_key_registry = {"kid1": "PRIVATE KEY data"}
+        mock_loop.return_value.run_in_executor = AsyncMock(
+            side_effect=ValueError("Could not deserialize key data")
+        )
+
+        with pytest.raises(RuntimeError, match=r"kid1.*not a usable RSA private key"):
+            await _prewarm_jwt_public_key_cache()
+
+    mock_logger.warning.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_prewarm_resolves_the_active_signing_key() -> None:
+    from app.core.lifespan import _prewarm_jwt_public_key_cache
+
+    class _Settings:
+        environment = "production"
+
+        @property
+        def jwt_signing_key_registry(self) -> dict[str, str]:
+            return {"kid1": "hmac-key-material"}
+
+        @property
+        def jwt_signing_active_secret(self) -> str:
+            raise RuntimeError(
+                "JWT_ACTIVE_KID must match one of the configured JWT_SIGNING_KEYS"
+            )
+
+    with (
+        patch("app.core.lifespan.settings", _Settings()),
+        pytest.raises(RuntimeError, match="JWT_ACTIVE_KID"),
+    ):
+        await _prewarm_jwt_public_key_cache()
 
 
 @pytest.mark.asyncio
@@ -1242,7 +1296,7 @@ async def test_startup_background_workers_can_disable_embedded_outbox() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.embedded_outbox_worker_enabled = False
@@ -1270,7 +1324,7 @@ async def test_startup_background_workers_production_env() -> None:
     ):
         mock_settings.environment = "production"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         mock_settings.partition_management_enabled = True
@@ -1357,6 +1411,7 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
         await _periodic_scheduler_loop()
     mock_task.kick.assert_awaited_once_with()
@@ -1377,6 +1432,7 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
+        patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
         await _periodic_scheduler_loop()
     mock_task.kick.assert_awaited_once_with()
@@ -1403,11 +1459,11 @@ async def test_lifespan_warm_cache_production() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "production"
-        mock_settings.smtp_host = "relay.aud471.invalid"
+        mock_settings.smtp_host = "relay.invalid"
         mock_settings.smtp_port = 587
         mock_settings.smtp_security = "starttls"
         # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly (BE-08).
+        # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
         mock_settings.embedded_cdc_outbox_worker_enabled = False
         app = FastAPI()
@@ -1534,9 +1590,123 @@ async def test_lifespan_rejects_unsupported_cdc_before_startup_resources() -> No
         startup.assert_not_awaited()
 
 
+def _jwt_lifespan_settings(environment: str, key_path: str) -> object:
+    """Real JWT registry logic behind the few startup attributes lifespan reads."""
+    from app.core.config.mixins.jwt_settings import JwtSettingsMixin
+
+    return type(
+        "JwtLifespanConfig",
+        (JwtSettingsMixin,),
+        {
+            "jwt_signing_keys": "",
+            "jwt_active_kid": None,
+            "algorithm": "RS256",
+            "jwt_private_key_path": key_path,
+            "secret_key": secrets.token_urlsafe(48),
+            "environment": environment,
+            "embedded_cdc_outbox_worker_enabled": False,
+            "smtp_host": "relay.invalid",
+            "smtp_port": 587,
+        },
+    )()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["production", "staging"])
+async def test_lifespan_aborts_when_jwt_key_is_unreadable_outside_development(
+    environment: str, tmp_path
+) -> None:
+    config = _jwt_lifespan_settings(environment, str(tmp_path / "missing.pem"))
+    with (
+        patch("app.core.lifespan.settings", config),
+        patch("app.core.lifespan.validate_api_smtp_configuration"),
+        patch("app.core.lifespan._reset_closed_dishka_container") as reset,
+        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()) as startup,
+        patch("app.core.lifespan._shutdown_subsystems", new=AsyncMock()),
+    ):
+        with pytest.raises(RuntimeError, match="Failed to load JWT_PRIVATE_KEY_PATH"):
+            async with lifespan(FastAPI()):
+                pytest.fail("an unusable signing key must not enter the lifespan")
+
+        reset.assert_not_called()
+        startup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_aborts_when_jwt_key_is_not_a_private_key_outside_development(
+    tmp_path,
+) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    # Valid PEM framing around a corrupted DER body.
+    generated = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    lines = (
+        generated.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode("ascii")
+        .splitlines()
+    )
+    lines[1] = "A" * len(lines[1])
+    key_file = tmp_path / "jwt.pem"
+    key_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    config = _jwt_lifespan_settings("production", str(key_file))
+    with (
+        patch("app.core.lifespan.settings", config),
+        patch("app.core.lifespan.validate_api_smtp_configuration"),
+        patch("app.core.lifespan._startup_database_and_di", new=AsyncMock()) as startup,
+        patch("app.core.lifespan._shutdown_subsystems", new=AsyncMock()),
+    ):
+        with pytest.raises(RuntimeError, match="not a usable RSA private key"):
+            async with lifespan(FastAPI()):
+                pytest.fail("an unparsable signing key must not enter the lifespan")
+
+        startup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
+    tmp_path,
+) -> None:
+    config = _jwt_lifespan_settings("development", str(tmp_path / "missing.pem"))
+    app = FastAPI()
+    startup = AsyncMock()
+    shutdown = AsyncMock()
+    with (
+        patch("app.core.lifespan.settings", config),
+        patch("app.core.lifespan.validate_api_smtp_configuration"),
+        patch("app.core.lifespan._reset_closed_dishka_container"),
+        patch("app.core.lifespan._startup_database_and_di", new=startup),
+        patch("app.core.lifespan._startup_websocket_and_flags", new=AsyncMock()),
+        patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
+        patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
+        patch("app.core.lifespan._handle_schema_and_extensions", new=AsyncMock()),
+        patch("app.core.lifespan._startup_background_workers", new=AsyncMock()),
+        patch("app.core.lifespan.register_event_listeners", new=AsyncMock()),
+        patch("app.core.ratelimit.start_memory_cleanup_task"),
+        patch("app.core.lifespan.warm_cache", new=AsyncMock()),
+        patch("app.core.lifespan._shutdown_subsystems", new=shutdown),
+        patch("app.core.lifespan._logger") as logger,
+    ):
+        async with lifespan(app):
+            # Startup ran to completion: the missing key did not stop it.
+            startup.assert_awaited_once_with(app)
+            shutdown.assert_not_awaited()
+
+        shutdown.assert_awaited_once_with(app)
+
+    # Development falls back to the local secret instead of a key file, and the
+    # pre-warm has no private key to derive, so lifespan itself stays silent.
+    assert config.jwt_signing_key_registry == {"primary": config.secret_key}
+    logger.warning.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_cdc_outbox_worker_replaces_the_polling_worker_when_enabled() -> None:
-    """BE-08: CDC and polling deliver the same events, so only one may run.
+    """CDC and polling deliver the same events, so only one may run.
 
     ``embedded_outbox_worker_enabled`` defaults to ``True``, so enabling CDC
     without suppressing polling would publish every DomainEvent to the same
@@ -1605,7 +1775,7 @@ async def test_cdc_outbox_worker_replaces_the_polling_worker_when_enabled() -> N
 
 @pytest.mark.asyncio
 async def test_shutdown_stops_the_cdc_worker_before_cancelling_tasks() -> None:
-    """BE-08: a bare cancel would strand the logical-replication slot.
+    """A bare cancel would strand the logical-replication slot.
 
     ``CdcOutboxWorker.stop()`` closes the replication connection and the
     fallback worker it may have started, so it must run before the task that
@@ -2032,7 +2202,7 @@ async def test_di_propagates_permanent_nats_errors_before_yield(
         ),
     ],
 )
-async def test_aud091_shutdown_attempts_independent_finalizers_in_order(
+async def test_shutdown_attempts_independent_finalizers_in_order(
     monkeypatch: pytest.MonkeyPatch,
     failed_steps: tuple[str, ...],
     cancel_di: bool,

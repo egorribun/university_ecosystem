@@ -14,8 +14,9 @@ from pydantic import BaseModel
 from sqlalchemy import delete, exists, func, select
 
 from app.core.database import Base
+from app.utils.pagination import InvalidCursorError
 
-# TD-W9-04: Explicit UUID format validation — replaces the fragile `len >= 32`
+# Explicit UUID format validation — replaces the fragile `len >= 32`
 # magic-number check that silently passed invalid strings to SQLAlchemy.
 # Accepts both canonical form (8-4-4-4-12 with dashes) and 32-char hex (no dashes).
 _UUID_WITH_DASHES_RE = re.compile(
@@ -74,20 +75,20 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
     async def get_orm_for_update(self, id: Any) -> T | None:
         """Get the ORM object with a row-level lock for safe mutation.
 
-        TD-20-04 (audit 2026-03-24): Public interface for services that need to
+        Public interface for services that need to
         mutate the ORM object directly (e.g. profile updates, media uploads).
         Replaces direct calls to the private ``_get_orm(with_for_update=True)``
         which leaked the repository's internal API into the service layer.
         """
         return await self._get_orm(id, with_for_update=True)
 
-    # TD-14-02 (audit 2026-03-23): Defence-in-depth cap — the ORM layer must
+    # Defence-in-depth cap — the ORM layer must
     # not trust its callers.  An internal service call with limit=99999 returns
     # a multi-MB payload and exhausts the connection pool.  Consistent with
     # _MAX_LIMIT=200 in pagination.py and _MAX_PAGE_SIZE in user_repository.py.
     _LIST_MAX_LIMIT: int = 200
 
-    # LOW-W19: OFFSET pagination is O(N) on the database; prefer list_after()
+    # OFFSET pagination is O(N) on the database; prefer list_after
     # which uses keyset (cursor) pagination for O(log N) performance.
     async def list(
         self, *, skip: int = 0, limit: int = 100, order_by: Any = None
@@ -110,7 +111,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
     ) -> Sequence[DTOT]:
         """Keyset pagination — O(log N) vs O(N) for OFFSET-based paging.
 
-        PERF-W9-03: Returns up to *limit* rows ordered by *order_column* (defaults
+        Returns up to *limit* rows ordered by *order_column* (defaults
         to ``model.id``).  When *after_id* is provided the query adds a WHERE clause
         ``order_column > <value of order_column for after_id>`` so that the result
         set starts immediately after the given row, skipping no rows in the process.
@@ -135,7 +136,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
             for f in extra_filters:
                 stmt = stmt.where(f)
         if after_id is not None:
-            # PERF-W10-03: Resolve cursor value in a separate scalar query
+            # Resolve cursor value in a separate scalar query
             # so the planner sees a literal parameter in the main WHERE clause
             # instead of a correlated subquery.  Correlated subqueries can
             # prevent index-only scans on composite indexes; a literal value
@@ -159,7 +160,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
         return result.scalar() or 0
 
     async def exists(self, id: Any) -> bool:
-        # PERF-W19-05: use EXISTS instead of COUNT(*) — short-circuits at first row
+        # Use EXISTS instead of COUNT(*) — short-circuits at first row
         target_id = self._cast_id(id)
         stmt = select(
             exists().where(cast("type[Identifiable]", self.model).id == target_id)
@@ -170,7 +171,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
     def _cast_id(self, id_val: Any) -> uuid.UUID | Any:
         """Cast a string ID to UUID, raising ValueError on unrecognised formats.
 
-        TD-W9-04: The previous ``len >= 32`` check silently returned invalid
+        The previous ``len >= 32`` check silently returned invalid
         strings (e.g. a 33-char opaque token) as-is, deferring the error to
         deep inside asyncpg with a cryptic DataError.  Explicit regex validation
         raises a clean ValueError at the repository boundary instead.
@@ -189,11 +190,23 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
             raise ValueError(f"Invalid UUID format: {id_val!r}")
         return id_val
 
+    def _cast_cursor_id(self, raw_id: Any) -> uuid.UUID | Any:
+        """Cast the keyset id of a client-supplied cursor.
+
+        ``_cast_id`` raises ``ValueError`` for an id that is not a UUID, which a
+        route would report as a 500. A cursor comes from the client, so the same
+        failure is reported as ``InvalidCursorError`` for the route to answer 400.
+        """
+        try:
+            return self._cast_id(raw_id)
+        except ValueError as exc:
+            raise InvalidCursorError("Invalid pagination cursor") from exc
+
     @staticmethod
     def _escape_like(value: str, escape_char: str = "\\") -> str:
         """Escape SQL LIKE wildcards to prevent pattern injection.
 
-        CRIT-01/05 (audit 2026-03-11): Unescaped user input in LIKE patterns
+        Unescaped user input in LIKE patterns
         allows two attacks:
         1. DoS — ``%`` or ``_`` turns a selective query into a full-table scan.
         2. Data disclosure — crafted patterns can enumerate rows by exploiting
@@ -205,7 +218,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
         Example::
 
             safe = self._escape_like(user_input)
-            stmt = stmt.where(Column.ilike(f"%{safe}%", escape="\\"))  # LOW-W19: single backslash
+            stmt = stmt.where(Column.ilike(f"%{safe}%", escape="\\"))  # LOW-: single backslash
         """
         # Order matters: escape the escape character first
         for ch in (escape_char, "%", "_"):
@@ -229,7 +242,7 @@ class BaseRepository[T: Base, DTOT: BaseModel, CreateT, UpdateT](
         return self._to_dto(db_obj)
 
     async def update(self, id: Any, obj_in: UpdateT | dict[str, Any]) -> DTOT | None:
-        # TD-02 (audit 2026-03-04): Removed the SELECT FOR UPDATE that preceded
+        # Removed the SELECT FOR UPDATE that preceded
         # every update. Acquiring a row-level lock on every mutation caused lock
         # escalation under concurrent load and added a latency-doubling round-trip
         # even for callers that did not need serialised access.

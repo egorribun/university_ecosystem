@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// AUD-373: JWKS refreshes against the internal backend origin must verify the
+// JWKS refreshes against the internal backend origin must verify the
 // backend with the SPIFFE trust bundle. Public endpoints keep default verification.
 func TestJWKSHTTPClientUsesConfiguredBackendTLS(t *testing.T) {
 	var redirected atomic.Int32

@@ -2,17 +2,17 @@ import type { Meta, StoryObj } from "@storybook/react-vite"
 import { ChatWindow } from "./ChatWindow"
 import type { Message } from "./types"
 
-// Wave 192 SW3 — ChatWindow Storybook fixture.
+// ChatWindow Storybook fixture.
 //
 // Pattern source: `frontend/src/components/messenger/__tests__/ChatWindow.test.tsx`
-// (W185 SW2 baseline) — reuses the proven Message mock shape (id, senderId,
+// (baseline) — reuses the proven Message mock shape (id, senderId,
 // senderName, senderAvatar, text, timestamp, isMe, status, attachments). Note:
 // Message type lives at `frontend/src/components/messenger/types.ts`, NOT
-// `frontend/src/api/chat.ts` (W192 Phase 3 verification corrected the plan's
-// initial path drift per W141 anti-pattern #3 vindication #110).
+// `frontend/src/api/chat.ts` (Phase 3 verification corrected the plan's
+// initial path drift anti-pattern #3 vindication #110).
 //
 // CRITICAL — fixed `height: 600px` decorator: ChatWindow uses
-// `useVirtualizer` from `@tanstack/react-virtual` per W184 SW1. The
+// `useVirtualizer` from `@tanstack/react-virtual`. The
 // virtualizer needs the SCROLL CONTAINER to have a real measurable height
 // to calculate virtual items. Without an explicit height parent, the
 // virtualizer would measure 0 and render no rows. The ChatWindow test file
@@ -20,19 +20,19 @@ import type { Message } from "./types"
 // Storybook (real browser) we just provide a real-height parent.
 //
 // Variants:
-//   • Empty — `messages: []` + no other flags. Renders the W183 SW5 "Say hi"
+//   • Empty — `messages: []` + no other flags. Renders the "Say hi"
 //     empty state.
 //   • WithMessages — 6 mock messages alternating sent/received. Exercises
 //     the virtualizer happy path with mixed isMe values.
 //   • SearchActive — `searchQuery: "hello"` filters the mock messages to
-//     those containing "hello" (case-insensitive substring per W184 SW1).
+//     those containing "hello" (case-insensitive substring).
 //     Note: `useDebounced("search", 200ms)` introduces ~200ms delay before
 //     filter applies — acceptable for visual review.
-//   • Loading — `isLoading: true` renders 6 skeleton bubbles (W184 SW2
+//   • Loading — `isLoading: true` renders 6 skeleton bubbles (
 //     pattern with flat pulsing placeholders). Exercises the
 //     loading branch BEFORE messages.length === 0 check.
-//   • WithError — `isError: true` + `onRetry` callback renders the W184
-//     SW3 fetch-failure empty state with TriangleAlert + Retry CTA.
+//   • WithError — `isError: true` + `onRetry` callback renders the
+//     Fetch-failure empty state with TriangleAlert + Retry CTA.
 //     Distinguishes "new chat" from "network error".
 //   • DarkMode — standard dark-theme wrapper (Footer.stories.tsx pattern).
 
@@ -58,7 +58,7 @@ const mockMessages: Message[] = [
   }),
   makeMessage({
     id: "m4",
-    text: "Yes, shipped W76 polish-pass last night.",
+    text: "Yes, shipped polish-pass last night.",
     isMe: true,
     status: "read",
   }),
@@ -125,7 +125,7 @@ export const SearchActive: Story = {
     docs: {
       description: {
         story:
-          "`searchQuery: 'hello'` filters to messages m5 + m6 (case-insensitive substring match). Note ~200ms debounce delay via `useDebounced` 'search' preset (PERF-23-04) before filter applies.",
+          "`searchQuery: 'hello'` filters to messages m5 + m6 (case-insensitive substring match). Note ~200ms debounce delay via `useDebounced` 'search' preset before filter applies.",
       },
     },
   },
@@ -142,7 +142,7 @@ export const Loading: Story = {
     docs: {
       description: {
         story:
-          "Renders 6 skeleton bubbles (alternating left/right alignment matching real bubble dimensions per W184 SW2). Branch order: isLoading takes priority over messages.length === 0.",
+          "Renders 6 skeleton bubbles (alternating left/right alignment matching real bubble dimensions). Branch order: isLoading takes priority over messages.length === 0.",
       },
     },
   },
@@ -160,7 +160,7 @@ export const WithError: Story = {
     docs: {
       description: {
         story:
-          "Renders W184 SW3 fetch-failure empty state with TriangleAlert + Retry CTA. Branch order: isError takes priority over isLoading + no-messages-yet (W185 SW2 branch-order priority tests).",
+          "Renders fetch-failure empty state with TriangleAlert + Retry CTA. Branch order: isError takes priority over isLoading + no-messages-yet (branch-order priority tests).",
       },
     },
   },

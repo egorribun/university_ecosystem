@@ -1,4 +1,4 @@
-"""Require the five AUD-322 resilience tests to execute successfully."""
+"""Require the five resilience tests to execute successfully."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def main() -> int:
         validate_report(args.report)
     except ValueError as error:
         parser.exit(1, f"AUD-322 proof failed: {error}\n")
-    print("AUD-322: all five named resilience cases passed; no chaos case was skipped")
+    print("All five named resilience cases passed; no chaos case was skipped")
     return 0
 
 

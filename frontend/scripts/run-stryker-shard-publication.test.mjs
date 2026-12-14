@@ -85,7 +85,7 @@ async function cachedShardPublicationFixture(t) {
   }
 }
 
-test("AUD455 validates cached bytes and an identical download", async (t) => {
+test("validates cached bytes and an identical download", async (t) => {
   const fixture = await cachedShardPublicationFixture(t)
   assert.deepEqual(await fixture.validate(), fixture.expected)
   await fixture.writePair(fixture.publishedRoot)
@@ -100,7 +100,7 @@ test("AUD455 validates cached bytes and an identical download", async (t) => {
   )
 })
 
-test("AUD455 rejects cached producer identity and lineage changes", async (t) => {
+test("rejects cached producer identity and lineage changes", async (t) => {
   const cases = [
     ["schema", { schemaVersion: "2.0" }],
     ["empty producer", { runId: "" }],
@@ -142,7 +142,7 @@ test("AUD455 rejects cached producer identity and lineage changes", async (t) =>
   }
 })
 
-test("AUD455 rejects malformed cached publication inputs before transport", async (t) => {
+test("rejects malformed cached publication inputs before transport", async (t) => {
   const cases = [
     ["negative index", { shardIndex: -1 }],
     ["out-of-range index", { shardIndex: 2 }],
@@ -220,7 +220,7 @@ test("AUD455 rejects malformed cached publication inputs before transport", asyn
   }
 })
 
-test("AUD455 rejects unsafe cache and download file layouts", async (t) => {
+test("rejects unsafe cache and download file layouts", async (t) => {
   const cases = [
     ["missing evidence", async (root) => rm(path.join(root, "shard-000", "SHARD_EVIDENCE.json"))],
     ["missing report", async (root) => rm(path.join(root, "shard-000", "mutation.json"))],
@@ -322,7 +322,7 @@ test("AUD455 rejects unsafe cache and download file layouts", async (t) => {
   }
 })
 
-test("AUD455 rejects changed bytes in otherwise valid downloads", async (t) => {
+test("rejects changed bytes in otherwise valid downloads", async (t) => {
   for (const change of ["evidence whitespace", "producer attempt", "report whitespace"]) {
     await t.test(change, async (t) => {
       const fixture = await cachedShardPublicationFixture(t)
@@ -353,7 +353,7 @@ test("AUD455 rejects changed bytes in otherwise valid downloads", async (t) => {
   }
 })
 
-test("AUD455 appends producer outputs without changing prior bytes", async (t) => {
+test("appends producer outputs without changing prior bytes", async (t) => {
   const { appendCachedShardOutputs } = await import(runnerUrl)
   assert.equal(typeof appendCachedShardOutputs, "function")
   const fixture = await cachedShardPublicationFixture(t)
@@ -368,7 +368,7 @@ test("AUD455 appends producer outputs without changing prior bytes", async (t) =
   )
 })
 
-test("AUD455 rejects unsafe output files and values without appending", async (t) => {
+test("rejects unsafe output files and values without appending", async (t) => {
   const { appendCachedShardOutputs } = await import(runnerUrl)
   assert.equal(typeof appendCachedShardOutputs, "function")
   for (const kind of [
@@ -419,7 +419,7 @@ for (const [scenario, failFirstUpload] of [
   ["recovers a cached producer after its first upload failed", true],
   ["reuses already-published cached evidence without duplicating its producer", false],
 ]) {
-  test(`AUD455 nightly shard publication ${scenario}`, async (t) => {
+  test(`nightly shard publication ${scenario}`, async (t) => {
     const {
       loadExternalShardResults,
       validateCachedShardPublication,

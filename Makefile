@@ -63,7 +63,7 @@ go-test:
 go-coverage:
 	pwsh -NoProfile -ExecutionPolicy Bypass -File $(CURDIR)/scripts/go-coverage-report.ps1
 
-# MOD-W8-01 (audit 2026-07-06 Wave 8): Coverage gates for Go services.
+# Coverage gates for Go services.
 # Runs each module's test suite with -coverprofile=coverage.out so the output
 # interoperates directly with scripts/go-coverage-report.ps1 (`make go-coverage`).
 go-test-gates:
@@ -159,7 +159,7 @@ verify-all: lint backend-typecheck frontend-test backend-test
 fast-preflight:
 	uv run python scripts/fast_preflight.py
 
-# MOD-W15-09 (audit 2026-03-23 Wave 15): Developer-facing quality gates
+# Developer-facing quality gates
 # that mirror what CI runs, so issues can be caught locally before push.
 
 helm-lint:  ## Lint Helm charts (requires helm)

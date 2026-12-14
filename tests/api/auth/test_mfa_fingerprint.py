@@ -72,7 +72,7 @@ class TestMfaFingerprintBinding:
     def test_extract_request_fingerprint_uses_symmetric_secret_key_not_jwt_pem(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """BE-CORE-004: RS256 SECRET_KEY rotation must not invalidate MFA fingerprints."""
+        """RS256 SECRET_KEY rotation must not invalidate MFA fingerprints."""
         from unittest.mock import MagicMock
 
         from app.core import fingerprint as fp_module

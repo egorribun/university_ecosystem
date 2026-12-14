@@ -129,7 +129,7 @@ export function useShare({
     setCopyingLink(true)
 
     try {
-      // RZ-43-02: Prefer Clipboard API; fall back to legacy only if truly unavailable.
+      // Prefer Clipboard API; fall back to legacy only if truly unavailable.
       // document.execCommand("copy") is deprecated and may be blocked by CSP.
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl)

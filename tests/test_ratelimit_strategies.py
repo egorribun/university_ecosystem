@@ -276,7 +276,7 @@ class TestCreateRedisPool:
     async def test_close_shared_clients_closes_async_clients_and_clears_cache(
         self, monkeypatch
     ):
-        """BE-CORE-013: close_shared_clients closes clients with aclose and ignores others."""
+        """close_shared_clients closes clients with aclose and ignores others."""
         from app.core.ratelimit.strategies import base as base_mod
 
         closeable = MagicMock()

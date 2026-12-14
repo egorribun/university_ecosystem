@@ -61,7 +61,7 @@ export interface NewsCardViewProps {
     confirm: string
     cancel: string
   }
-  /** Forwarded to NewsCardHero for LCP prioritization (Wave 113 PERF-113-01) */
+  /** Forwarded to NewsCardHero for LCP prioritization */
   priority?: boolean
 }
 
@@ -166,7 +166,7 @@ export const NewsCardView: FC<NewsCardViewProps> = ({
         </div>
 
         {/* Content — no `relative` here: Link's before:absolute before:inset-0
-           must reach <article> to make the entire card clickable (FIX-57-02) */}
+           must reach <article> to make the entire card clickable */}
         <div className="flex flex-1 flex-col">
           <NewsCardContent
             id={id}

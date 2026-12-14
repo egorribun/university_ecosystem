@@ -48,9 +48,9 @@ type ScheduleMobileViewProps = Pick<
   onDeleteLesson: (id: string) => void
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
-  /** Lesson note indicators (FIX-67-02). CQ-71-06: non-optional */
+  /** Lesson note indicators.: non-optional */
   notesMap: Map<string, boolean>
-  /** All today's lessons are past (FIX-68-23) */
+  /** All today's lessons are past */
   todayComplete?: boolean
 }
 
@@ -96,7 +96,7 @@ export function ScheduleMobileView({
     ? selectedDayIdx
     : (visibleDayIndices[0] ?? -1)
 
-  /* ── Week swipe direction tracking (FIX-70-SWIPE) ────
+  /* ── Week swipe direction tracking ────
      React-safe derived state pattern: setState during render is allowed
      when conditional (React docs: "Adjusting state during rendering").
      This ensures direction is correct on the FIRST frame — unlike useEffect
@@ -124,7 +124,7 @@ export function ScheduleMobileView({
     onSwipeRight: handleSwipeRight,
   })
 
-  // CQ-71-05: shared utility (also used by ScheduleListView)
+  // Shared utility (also used by ScheduleListView)
   const lessonsByDay = useMemo(
     () => buildLessonsByDay(schedule, weekdayBackend),
     [schedule, weekdayBackend]
@@ -183,7 +183,7 @@ export function ScheduleMobileView({
     // The swipe handlers carry the pan-y touch-action the week swipe needs.
     <div className="mt-2 flex w-full flex-col gap-4" {...swipeHandlers}>
       {/* ── Day navigation chips ── */}
-      {/* FEAT-71-06: scroll fade masks on edges */}
+      {/* Scroll fade masks on edges */}
       {visibleDayIndices.length > 0 && (
         <div className="relative sched-chip-scroll">
           {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- focus managed via child tab buttons */}
@@ -277,6 +277,7 @@ export function ScheduleMobileView({
                   isOnline={isOnline}
                   hasSchedule={rawSchedule.length > 0}
                   userRole={user?.role}
+                  userId={user?.id}
                   conflictedIds={conflictedIds}
                   compact={compactMode}
                   currentLessonId={currentLesson?.id}

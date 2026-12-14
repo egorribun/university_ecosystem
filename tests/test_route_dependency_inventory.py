@@ -1,4 +1,4 @@
-"""Fail-closed contracts for the BE-04 route dependency inventory."""
+"""Fail-closed contracts for the route dependency inventory."""
 
 from __future__ import annotations
 

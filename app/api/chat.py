@@ -1,6 +1,6 @@
 """Chat REST API endpoints.
 
-TD-W9-01/05 (audit 2026-03-16): The dead ChatService wrapper is removed.
+The dead ChatService wrapper is removed.
 Each endpoint now injects the narrowest service it needs:
   - POST /chats           → ChatCreationService
   - GET  /chats*          → ChatQueryService   (primary; membership revocation)
@@ -56,6 +56,7 @@ from app.schemas.chat import (
     ReactorOut,
     RenameChat,
 )
+from app.schemas.validators import NulFreeStr
 from app.services.chat.command_service import (
     ChatMaintenanceService,
     ChatMessageDispatcher,
@@ -71,6 +72,22 @@ from app.services.private_attachments import (
 from app.utils.files import _get_storage_backend
 
 router = APIRouter(prefix="/chats", tags=["chats"])
+
+# Routine chat traffic gets its own per-user budgets instead of the 5/minute
+# sensitive tier meant for auth endpoints. The sensitive key omits the HTTP
+# method, so reads and writes use distinct prefixes and never share a bucket.
+_CHAT_READ_LIMIT = Depends(
+    sensitive_route_limit(
+        limit_value=settings.rate_limit_chat_read,
+        key_prefix="chat-read",
+    )
+)
+_CHAT_WRITE_LIMIT = Depends(
+    sensitive_route_limit(
+        limit_value=settings.rate_limit_chat_write,
+        key_prefix="chat-write",
+    )
+)
 
 
 def _chat_attachment_url_matches_resource(
@@ -147,11 +164,11 @@ async def create_group(
     creation_service: FromDishka[ChatCreationService],
     locale: Annotated[str, Depends(get_locale)],
 ) -> ChatResponse:
-    """Create a named group chat (Wave 209 G1).
+    """Create a named group chat.
 
     Static /groups route placed before the dynamic /{chat_id} routes (idiomatic
     static-before-dynamic; no POST /{chat_id} exists today, but this future-proofs
-    against shadowing). W174 auto-cookie covers POST CSRF.
+    against shadowing). Auto-cookie covers POST CSRF.
     """
     return await creation_service.create_group(
         current_user, group_in.name, group_in.participant_ids, locale=locale
@@ -161,7 +178,7 @@ async def create_group(
 @router.get(
     "/{chat_id}",
     response_model=ChatResponse,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_chat(
@@ -280,7 +297,7 @@ async def download_chat_attachment(
 @router.get(
     "/{chat_id}/messages",
     response_model=MessagesListOut,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_messages(
@@ -300,7 +317,7 @@ async def get_messages(
 @router.post(
     "/{chat_id}/messages",
     response_model=MessageResponse,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def send_message(
@@ -308,7 +325,7 @@ async def send_message(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
     dispatcher: FromDishka[ChatMessageDispatcher],
     locale: Annotated[str, Depends(get_locale)],
-    content: str = Form("", max_length=CHAT_MAX_MESSAGE_LENGTH),
+    content: Annotated[NulFreeStr, Form(max_length=CHAT_MAX_MESSAGE_LENGTH)] = "",
     files: list[UploadFile] = File(default=[]),
     reply_to_message_id: uuid.UUID | None = Form(
         None,
@@ -336,7 +353,7 @@ async def send_message(
 @router.post(
     "/{dest_chat_id}/forward",
     response_model=list[MessageResponse],
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def forward_messages(
@@ -346,7 +363,7 @@ async def forward_messages(
     dispatcher: FromDishka[ChatMessageDispatcher],
     locale: Annotated[str, Depends(get_locale)],
 ) -> list[MessageResponse]:
-    """Forward 1..N messages from a source chat into this destination chat (Wave 211).
+    """Forward 1..N messages from a source chat into this destination chat.
 
     Snapshot-copy: copies the source content + attachments + a "Forwarded from X"
     label; the source is never dereferenced cross-chat (privacy). The actor must be
@@ -364,7 +381,7 @@ async def forward_messages(
 
 @router.post(
     "/{chat_id}/read",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def mark_read(
@@ -380,7 +397,7 @@ async def mark_read(
 
 @router.patch(
     "/{chat_id}/messages/{message_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def edit_message(
@@ -389,9 +406,11 @@ async def edit_message(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
-    content: str = Form(..., min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH),
+    content: Annotated[
+        NulFreeStr, Form(min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH)
+    ],
 ) -> dict[str, str]:
-    """Edit a message's content (author-only).  W174 auto-cookie covers PATCH CSRF."""
+    """Edit a message's content (author-only).  auto-cookie covers PATCH CSRF."""
     await maintenance.edit_message(
         chat_id, message_id, current_user, content, locale=locale
     )
@@ -400,7 +419,7 @@ async def edit_message(
 
 @router.delete(
     "/{chat_id}/messages/{message_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def delete_message(
@@ -410,7 +429,7 @@ async def delete_message(
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
 ) -> dict[str, str]:
-    """Soft-delete a message (author-only).  W174 auto-cookie covers DELETE CSRF."""
+    """Soft-delete a message (author-only).  auto-cookie covers DELETE CSRF."""
     await maintenance.soft_delete_message(
         chat_id, message_id, current_user, locale=locale
     )
@@ -419,7 +438,7 @@ async def delete_message(
 
 @router.post(
     "/{chat_id}/messages/{message_id}/reactions",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def add_reaction(
@@ -432,7 +451,7 @@ async def add_reaction(
 ) -> dict[str, str]:
     """Add one qualified Unicode 18.0 emoji reaction for a participant.
 
-    W174 auto-cookie covers POST CSRF. The exact sequence set includes fully- and
+    Auto-cookie covers POST CSRF. The exact sequence set includes fully- and
     minimally-qualified forms; removal and reactor lookup retain legacy values so
     old rows accepted before validation remain inspectable and removable.
     """
@@ -444,7 +463,7 @@ async def add_reaction(
 
 @router.delete(
     "/{chat_id}/messages/{message_id}/reactions",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def remove_reaction(
@@ -457,19 +476,19 @@ async def remove_reaction(
 ) -> dict[str, str]:
     """Remove an emoji reaction from a message (idempotent).
 
-    W206 SW7 — emoji is a QUERY param, NOT a URL-path segment. Query params decode
+    Emoji is a QUERY param, NOT a URL-path segment. Query params decode
     unambiguously (parse_qs); that is the robust shape for an arbitrary
     multi-codepoint emoji used as a sub-resource selector, whereas multi-byte
     content in a URL path segment is a known fragility class. Verified LIVE
-    end-to-end (two-browser cross-user add + remove of a real 👍, W206 SW7).
+    end-to-end (two-browser cross-user add + remove of a real 👍).
 
-    Honest re-attribution: the mid-wave switch from the SW4 path route was first
+    Honest re-attribution: the mid-wave switch from the path route was first
     blamed on a Caddy path mis-decode, but live verification showed the earlier
     "failed remove" was a CORRUPT stored value — curl on Windows Git-Bash mangles a
     literal multi-byte emoji in a request BODY to "??", so the curl-added reaction
     was stored as "??" and no remove could match the correctly-encoded 👍. The
     query param is retained as the more robust design (the path route was never
-    verified for a real emoji). W174 auto-cookie covers DELETE CSRF.
+    verified for a real emoji). Auto-cookie covers DELETE CSRF.
     """
     await maintenance.remove_reaction(
         chat_id, message_id, current_user, emoji, locale=locale
@@ -480,7 +499,7 @@ async def remove_reaction(
 @router.get(
     "/{chat_id}/messages/{message_id}/reactions",
     response_model=list[ReactorOut],
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_READ_LIMIT],
 )
 @inject
 async def get_reactors(
@@ -491,13 +510,13 @@ async def get_reactors(
     locale: Annotated[str, Depends(get_locale)],
     emoji: Annotated[str, Query(..., min_length=1, max_length=16)],
 ) -> list[ReactorOut]:
-    """List the users who reacted to a message with a specific emoji (Wave 207).
+    """List the users who reacted to a message with a specific emoji.
 
     Powers the reactor-list "who reacted" popover — reactor identities are loaded
     on-demand, NOT bundled into GET /messages. Participant-authz'd + message-in-chat
     guarded (a participant of one chat can't enumerate reactors of a message in
     another by guessing its id). emoji is a QUERY param (same robust shape as the
-    DELETE route, W206 SW7). Coexists with POST + DELETE at this path (FastAPI
+    DELETE route). Coexists with POST + DELETE at this path (FastAPI
     routes by method).
     """
     return await query_service.get_reactors(
@@ -505,10 +524,17 @@ async def get_reactors(
     )
 
 
+# The global limiter keeps the same budget in its own bucket (see
+# ``_configure_rate_limiting``), so typing pings never use up the chat budget that
+# message sends share.
 @router.post(
     "/{chat_id}/typing",
     dependencies=[
-        Depends(sensitive_route_limit(limit=180, window_sec=60, key_prefix="typing"))
+        Depends(
+            sensitive_route_limit(
+                limit_value=settings.rate_limit_chat_typing, key_prefix="typing"
+            )
+        )
     ],
 )
 @inject
@@ -518,14 +544,14 @@ async def typing_indicator(
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
 ) -> dict[str, str]:
-    """Broadcast a 'typing' indicator to the other chat participants (Wave 207).
+    """Broadcast a 'typing' indicator to the other chat participants.
 
     The frontend WS connects to ws-hub, which drops "typing" frames at its parse
     boundary — so typing can't relay peer-to-peer over the socket. This REST endpoint
-    does the participant authz + broadcast (W204 bridge → ws-hub chat.* fan-out → the
+    does the participant authz + broadcast (bridge → ws-hub chat.* fan-out → the
     other participants' live TypingIndicator). A permissive 180/60 limiter (vs the
     strict 5/60 default) gives headroom over the client's 500ms (~2/sec) throttle while
-    capping broadcast-spam abuse. W174 auto-cookie covers POST CSRF.
+    capping broadcast-spam abuse. Auto-cookie covers POST CSRF.
     """
     await maintenance.broadcast_typing(chat_id, current_user, locale=locale)
     return {"status": "ok"}
@@ -565,7 +591,7 @@ async def delete_chat(
 
 @router.post(
     "/{chat_id}/participants",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def add_participant(
@@ -575,7 +601,7 @@ async def add_participant(
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
 ) -> dict[str, str]:
-    """Add a member to a group (Wave 209 G1 — any participant). W174 auto-cookie."""
+    """Add a member to a group (any participant). Auto-cookie."""
     await maintenance.add_participant(
         chat_id, current_user, body.user_id, locale=locale
     )
@@ -584,7 +610,7 @@ async def add_participant(
 
 @router.delete(
     "/{chat_id}/participants/{user_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def remove_participant(
@@ -594,9 +620,9 @@ async def remove_participant(
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
 ) -> dict[str, str]:
-    """Remove a member from a group / leave (Wave 209 G1 — owner or self).
+    """Remove a member from a group / leave (owner or self).
 
-    3-segment path, distinct from DELETE /{chat_id} (delete-chat). W174 auto-cookie.
+    3-segment path, distinct from DELETE /{chat_id} (delete-chat). Auto-cookie.
     """
     await maintenance.remove_participant(chat_id, current_user, user_id, locale=locale)
     return {"status": "ok"}
@@ -604,7 +630,7 @@ async def remove_participant(
 
 @router.patch(
     "/{chat_id}",
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_CHAT_WRITE_LIMIT],
 )
 @inject
 async def rename_chat(
@@ -614,10 +640,10 @@ async def rename_chat(
     maintenance: FromDishka[ChatMaintenanceService],
     locale: Annotated[str, Depends(get_locale)],
 ) -> dict[str, str]:
-    """Rename a group's title (Wave 209 G1 — any participant).
+    """Rename a group's title (any participant).
 
     PATCH /{chat_id} is distinct from PATCH /{chat_id}/messages/{message_id}
-    (edit-message). W174 auto-cookie covers PATCH CSRF.
+    (edit-message). Auto-cookie covers PATCH CSRF.
     """
     await maintenance.rename_chat(chat_id, current_user, body.name, locale=locale)
     return {"status": "ok"}

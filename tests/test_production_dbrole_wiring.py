@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from tests.test_aud191_production_compose_env_contract import (
+from tests.test_production_compose_env_contract import (
     _compose,
     _merged_environment,
 )

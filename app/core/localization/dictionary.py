@@ -37,6 +37,53 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Ссылка для сброса пароля: {link}\nОна действует {minutes} минут.",
         "en": "Password reset link: {link}\nIt is valid for {minutes} minutes.",
     },
+    "email.email_change.subject": {
+        "ru": "Подтверждение нового email — Экосистема ГУУ",
+        "en": "Confirm your new email — GUU Ecosystem",
+    },
+    "email.email_change.heading": {
+        "ru": "Подтвердите новый email",
+        "en": "Confirm your new email",
+    },
+    "email.email_change.greeting": {
+        "ru": "Здравствуйте{name}!",
+        "en": "Hello{name}!",
+    },
+    "email.email_change.instructions": {
+        "ru": (
+            "Вы запросили смену email в Экосистеме ГУУ. "
+            "Подтвердите этот адрес по ссылке ниже. "
+            "Ссылка действует {minutes} минут."
+        ),
+        "en": (
+            "You asked to change the email address of your GUU Ecosystem "
+            "account to this one. Confirm the new address with the link "
+            "below. The link is valid for {minutes} minutes."
+        ),
+    },
+    "email.email_change.button": {
+        "ru": "Подтвердить email",
+        "en": "Confirm email",
+    },
+    "email.email_change.ignore": {
+        "ru": (
+            "Если вы не запрашивали смену email, проигнорируйте это письмо: "
+            "адрес не изменится."
+        ),
+        "en": (
+            "If you did not request this change, ignore this email and your "
+            "address will stay the same."
+        ),
+    },
+    "email.email_change.plain": {
+        "ru": (
+            "Ссылка для подтверждения нового email: {link}\n"
+            "Она действует {minutes} минут."
+        ),
+        "en": (
+            "Link to confirm your new email: {link}\nIt is valid for {minutes} minutes."
+        ),
+    },
     "email.lockout.subject": {
         "ru": "Учетная запись заблокирована — Экосистема ГУУ",
         "en": "Account locked — GUU Ecosystem",
@@ -120,6 +167,22 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.config.payload_too_large": {
         "ru": "Размер запроса слишком велик (макс. {limit} МБ)",
         "en": "Payload Too Large (max {limit} MB)",
+    },
+    "errors.users.role_not_assignable": {
+        "ru": "Эту роль нельзя назначить пользователю",
+        "en": "This role cannot be assigned to a user",
+    },
+    "errors.common.service_unavailable": {
+        "ru": "Сервис временно недоступен. Повторите попытку позже",
+        "en": "The service is temporarily unavailable. Please try again later",
+    },
+    "errors.common.invalid_characters": {
+        "ru": "Запрос содержит недопустимые символы",
+        "en": "The request contains invalid characters",
+    },
+    "errors.config.payload_too_large_kb": {
+        "ru": "Размер запроса слишком велик (макс. {limit} КБ)",
+        "en": "Payload Too Large (max {limit} KB)",
     },
     "errors.config.invalid_content_length": {
         "ru": "Некорректный заголовок Content-Length",
@@ -379,6 +442,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много вложений в сообщении",
         "en": "Too many attachments in the message",
     },
+    "errors.files.filename_too_long": {
+        "ru": "Имя файла вложения длиннее 255 символов",
+        "en": "Attachment file name is longer than 255 characters",
+    },
     "errors.chat.empty_message": {
         "ru": "Сообщение должно содержать текст или вложения",
         "en": "Message must contain text or attachments",
@@ -543,10 +610,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось создать событие: проверьте введённые данные",
         "en": "Could not create the event: check the submitted data",
     },
-    "errors.events.id_out_of_range": {
-        "ru": "Идентификатор выходит за допустимый диапазон",
-        "en": "The identifier is out of the allowed range",
-    },
     "errors.events.integer_id_unsupported": {
         "ru": "Целочисленные идентификаторы событий не поддерживаются; используйте UUID",
         "en": "Integer event identifiers are not supported; use a UUID",
@@ -578,6 +641,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.news.not_found": {
         "ru": "Новость не найдена",
         "en": "News item not found",
+    },
+    "errors.pagination.invalid_cursor": {
+        "ru": "Некорректный курсор пагинации",
+        "en": "Invalid pagination cursor",
     },
     "errors.notifications.bad_cursor": {
         "ru": "Некорректный курсор",
@@ -910,9 +977,17 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Время начала и окончания должно быть либо с часовым поясом, либо без него",
         "en": "Start and end times must either both include a timezone or both omit it",
     },
+    "validation.events.required_field": {
+        "ru": "Название и статус мероприятия не могут быть пустыми",
+        "en": "An event's title and status cannot be empty",
+    },
     "validation.events.times_required": {
         "ru": "Укажите время начала и окончания мероприятия одновременно",
         "en": "Provide both start and end times for the event",
+    },
+    "validation.news.required_field": {
+        "ru": "Заголовок и текст новости не могут быть пустыми",
+        "en": "A news item's title and content cannot be empty",
     },
     "validation.stories.expires_after_publish": {
         "ru": "Дата окончания публикации должна быть позже даты публикации",

@@ -13,22 +13,10 @@
 #     (`npm run lhci:windows` on dev machines hits Windows EPERM that
 #     CI Linux does not — see `lhci-windows-fallback.mjs` rationale)
 #   - Validating `LHCI_URLS` subsets without re-running full sweep
-#   - Smoke-testing perf impact of a SSR enablement (W129 SW1-SW5)
-#     without full CI gate
+#   - Smoke-testing perf impact of a SSR enablement without full CI gate
 #
-# ## Wave 128 deferral closure
-#
-# Wave 128 documented "LHCI numerical Perf/CLS/LCP measurement DEFERRED to
-# W129+" as one of 12 honest deferrals. Re-investigation in W129 SW6
-# revealed the deferral framing was partially misleading — Linux CI
-# Lighthouse measurement HAS worked since W117+ via the existing
-# frontend-tests.yml lighthouse: job. The actual blocker was LOCAL Windows
-# dev-machine measurement (chrome-devtools-mcp + headless Chrome +
-# Windows = NO_FCP across all routes — structural environment limitation,
-# closed by `lhci-windows-fallback.mjs` workaround).
-#
-# This workflow makes the existing-but-buried Linux CI capability
-# explicit + on-demand. Closes the deferral.
+# Local Windows measurement (headless Chrome) reports NO_FCP on all routes;
+# Linux CI is the authoritative Lighthouse environment.
 #
 # ## Triggers
 #
@@ -50,7 +38,7 @@ on:
         type: string
         default: ""
 
-# AUD-244: least privilege; no job in this workflow writes to the repository
+# Least privilege: no job in this workflow writes to the repository
 # or reads run metadata, so the workflow token is read-only repository contents.
 permissions:
   contents: read
@@ -81,32 +69,14 @@ jobs:
     name: Lighthouse on Linux
     if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || needs.verify-default-branch-dispatch.result == 'success') }}
     needs: verify-default-branch-dispatch
-    # W165 SW2 Tier 1 — Path (b) alternate runner experiment per
-    # frontend/scripts/run-lhci.mjs:171-174 framing. **TESTED + REVERTED**.
-    # Experiment ran ubuntu-22.04 vs ubuntu-24.04 (= ubuntu-24.04 alias).
-    # RESULT (CI run 26039934635 on 2026-05-18, 24m42s, single-session
-    # 9 URLs × 3 runs = 27 LHRs): **Perf=null reproduced for ALL 9 URLs**
-    # (Path B outcome per W141 anti-pattern #1 STRICT 1-iter cap; 19th
-    # total vindication post-W164). ubuntu-22.04 single-session medians:
-    # / LCP 2811ms TBT 493ms (W160 baseline: 2895/549 on ubuntu-24.04),
-    # /dashboard LCP 2837/502 (W160: 2857/517) — within ±50-100ms variance.
-    # **Confirms STRUCTURAL Lighthouse 13.1.0 issue, NOT runner-OS-specific**.
-    # Individual metrics (CLS/LCP/TBT) measure cleanly on both runners;
-    # Perf composite needs speed-index audit which requires screenshots
-    # that current chromeFlags `--headless=new --disable-gpu` don't
-    # collect (per W162 SW1 "platform / limitation accepted" closure at
-    # run-lhci.mjs:142-211). SW2-revert restores `runs-on: ubuntu-24.04`
-    # to preserve 81-LHR cross-wave comparability per W160 SW2 + W124 SW4
-    # 3-session × 3-run methodology. W160 NEW #2 LCP HOLD + #3 TBT HOLD
-    # stay structural carry-forward to W166+ pending upstream Lighthouse
-    # issue file OR alternate chrome flag (`--headless=chrome` already
-    # tried W161 SW1 Approach B, also failed).
+    # Lighthouse 13.1.0 reports Perf=null on every runner image: the Perf
+    # composite needs the speed-index audit, whose screenshots the
+    # `--headless=new --disable-gpu` chromeFlags do not collect (see
+    # run-lhci.mjs). Individual metrics (CLS/LCP/TBT) measure cleanly. Keep
+    # ubuntu-24.04 so 3-session × 3-run results stay comparable.
     runs-on: ubuntu-24.04
-    # W161 SW1-fix: bumped 25 → 30. W160 SW2 baseline ran 23m45s with Perf=null
-    # (skipping screenshot work shortens runtime). W161 SW1 Approach B applies
-    # `--headless=chrome` which DOES collect screenshots → added screenshot
-    # + speed-index work pushes total runtime past 25m. 30m gives a 5-7 min
-    # margin while keeping the workflow honest about runner cost.
+    # Full sweeps run about 24 minutes; 30 minutes leaves margin while
+    # keeping runner cost bounded.
     timeout-minutes: 30
     defaults:
       run:
@@ -155,8 +125,8 @@ jobs:
           wasm-pack build rust-crypto --target web
           wasm-pack build wasm-sanitizer --target web
 
-      # Wave 129 SW6 — verify VITE_LHCI tree-shake invariant before LHCI run.
-      # CLAUDE.md gotcha: VITE_LHCI flag set ONLY by `scripts/run-lhci.mjs`
+      # Verify the VITE_LHCI tree-shake invariant before the LHCI run.
+      # VITE_LHCI is set ONLY by `scripts/run-lhci.mjs`
       # + LHCI wrapper env. NEVER in prod-deploy shell — would ship auth
       # bypass to production. This step builds dist/ with the regular
       # (non-VITE_LHCI) entrypoint to assert the bypass tree-shakes out.
@@ -176,8 +146,7 @@ jobs:
       # Lighthouse must use a bundle compiled with VITE_LHCI=true. That flag
       # controls compile-time mocks and SSR-safe UI branches, and in SSR
       # preview mode `run-lhci.mjs` serves the existing dist/ without
-      # rebuilding it, so build the dedicated bundle here, as the retired PR
-      # Lighthouse gate did.
+      # rebuilding it, so build the dedicated bundle here.
       - name: Build Lighthouse bundle
         env:
           VITE_LHCI: "true"
@@ -191,8 +160,8 @@ jobs:
       #   4. Invokes `npx lhci assert` with the .lighthouserc.js gates
       #      (strict Perf/A11y/BP/CWV budgets; public SEO error@0.90;
       #       protected-route robots policy is checked by the runner)
-      #   5. Lighthouse 13.1.0 via package.json override (W121 SW8 — fixes
-      #      LanternError that blocked /activity + /map on 12.x)
+      #   5. Lighthouse 13.1.0 via package.json override (12.x raised
+      #      LanternError on /activity + /map)
       #
       # LHCI_URLS env support: empty string (default) uses the full 10-URL
       # default sweep. User can override via workflow_dispatch input for
@@ -217,11 +186,8 @@ jobs:
         with:
           name: lighthouse-reports-on-demand
           path: frontend/.lighthouseci
-          # W160 SW1-fix: actions/upload-artifact@v7 defaults `include-hidden-files: false`,
-          # which strips contents of `.lighthouseci/` (hidden dir) so artifact upload reports
-          # "No files were found" even when @lhci/cli has populated the directory. Earlier
-          # actions versions (v3-v5) didn't have this filter — v6+ introduced the breaking
-          # change. Setting to `true` restores artifact-download capability.
+          # upload-artifact skips hidden directories such as `.lighthouseci/`
+          # unless include-hidden-files is true.
           include-hidden-files: true
           if-no-files-found: warn
 

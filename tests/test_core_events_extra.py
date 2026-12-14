@@ -66,7 +66,7 @@ async def test_dead_letter_queue_stats():
 
 
 def test_capture_domain_events_serializes_nested_uuids_and_datetimes_for_json():
-    """BE-CORE-009: Outbox StoredEvent payload & metadata must be stdlib JSON serializable."""
+    """Outbox StoredEvent payload & metadata must be stdlib JSON serializable."""
     import json
     from dataclasses import field
     from datetime import UTC, datetime

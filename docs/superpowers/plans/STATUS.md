@@ -10,7 +10,7 @@
 
 - Влиты [#1783](https://github.com/egorribun/university_ecosystem/pull/1783) (`c5fe46e80`, редизайн ADR-057), [#1785](https://github.com/egorribun/university_ecosystem/pull/1785) (`4267e179c`, исправления аудита MVP 2026-12-08..09) и [#1799](https://github.com/egorribun/university_ecosystem/pull/1799) (`9f7b9e4e6`: исправления ревью, UX мероприятий, `orjson` заменён стандартным `json`, все Go-тулчейны на 1.27.5, Caddy `apk-tools 3.0.12-r0` и `go-chi/chi v5.5.0`, исключение `go-jose` дополнено GHSA-6mp9-8xrw-74r4 со сроком 2027-01-10). После `9f7b9e4e6` на `egorribun`: Go Lint каждого модуля с `GOWORK=off` (`3cafc22ce`) и три live-спеки (`8f1a2e555`).
 - Минималистичный плоский редизайн интегрирован: стекло удалено, Onest 400/500/600, профиль в «Настройки → Аккаунт», меню аккаунта в шапке ([ADR-057](../../adr/ADR-057-flat-minimal-design-system.md)). Записи 366 и 380 и компаньоны Semgrep перепривязаны один к одному ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#redesign-semgrep-companion-rebind-owner-approved-2026-12-03)).
-- Группа E автоматизирована (R07, R10, R20, R33, R54, R62, R72, R74, R78, R85, R86; см. этап 3). Исправлен EditLessonDialog: PATCH отправляет только редактируемые поля, раньше любое изменение урока из UI получало 422.
+- Группа E автоматизирована (11 строк матрицы; см. этап 3). Исправлен EditLessonDialog: PATCH отправляет только редактируемые поля.
 - PDF-экспорт активности и HTML писем используют Onest; 18 записей происхождения шрифта (264–281) перепривязаны один к одному ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#pdf-export-font-provenance-rebind-owner-approved-2026-12-03)).
 - `create-admin` при сбросе пароля существующего администратора гасит его неиспользованные ссылки сброса пароля; тестовая роль RLS получила только нужные права на `password_reset_tokens`.
 - Production работает по времени кампуса Europe/Moscow: типизированный `backend.config.campusTimezone` в Helm (production-ветка `deploy-helm.sh`) и `CAMPUS_TIMEZONE` в production Compose; код, разработка и CI остаются в UTC ([ADR-047](../../adr/ADR-047-risk-based-quality-policy.md#campus-timezone-chart-source-projection-owner-approved-2026-12-03)).
@@ -23,20 +23,20 @@
 - Полный Core [48796088033](https://github.com/egorribun/university_ecosystem/actions/runs/48796088033): 262 passed, 5 failed, 1 flaky, 8 skipped. Падения — три спеки, устаревшие после проверенных изменений UI (`notification-in-app`, `schedule-conflict`, `settings-password-change-rollback`; исправлены в `8f1a2e555`); flaky — `news-responsive-matrix` (mobile, прошла на retry, локально 3 из 3). Focused live evidence [48796094663](https://github.com/egorribun/university_ecosystem/actions/runs/48796094663) — success. Nightly [48796101990](https://github.com/egorribun/university_ecosystem/actions/runs/48796101990) запущен вручную и на момент записи не завершён; jobs browser matrix (`activity-negative-scope`) и provenance Helm-producer уже упали.
 - Ранее на `main`:
   - Push CI прошёл на `52bd1ee19` и на предыдущем `e2c6ceea5`. Канонический сборщик подтвердил происхождение и успех всех 12 обязательных release-проверок для `52bd1ee19`. [Push CI 46409152032](https://github.com/egorribun/university_ecosystem/actions/runs/46409152032) · [Push CI 46388024175](https://github.com/egorribun/university_ecosystem/actions/runs/46388024175)
-  - Плановый полный Core на `52bd1ee19` прошёл с 236 passed, 0 failed, 0 flaky и восемью подтверждёнными пропусками. Все шесть кейсов AUD-154 на desktop и mobile прошли с retry 0. Job attempt 1, 13:00:18–13:52:48 UTC. SHA-256 receipt `76504160d661d688f23ab6f4fff705cd89293b715854e9e5ebe9132628a4e8a9`. [Core 46424020034](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/job/141866238190) · [Receipt 15385651103](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/artifacts/15385651103)
+  - Плановый полный Core на `52bd1ee19` прошёл с 236 passed, 0 failed, 0 flaky и восемью подтверждёнными пропусками. Все шесть кейсов live-приёмки на desktop и mobile прошли с retry 0. Job attempt 1, 13:00:18–13:52:48 UTC. SHA-256 receipt `76504160d661d688f23ab6f4fff705cd89293b715854e9e5ebe9132628a4e8a9`. [Core 46424020034](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/job/141866238190) · [Receipt 15385651103](https://github.com/egorribun/university_ecosystem/actions/runs/46424020034/artifacts/15385651103)
 
 ### Полный Core на `main`
 
 Пара зачтена: два последовательных green полных Core на неизменном `main` `b2d90a8bb`, старты
 Core-job через 7268 с, в каждом 224 passed / 0 failed / 0 flaky, ровно 8 утверждённых skip и все
-шесть кейсов AUD-154 с retry 0. Между ними других Core на `main` не было, в `main` ничего не вливалось.
+шесть кейсов live-приёмки с retry 0. Между ними других Core на `main` не было, в `main` ничего не вливалось.
 
 | Core | Событие | Старт Core-job (UTC) | Receipt и SHA-256 |
 | --- | --- | --- | --- |
 | [46287267579](https://github.com/egorribun/university_ecosystem/actions/runs/46287267579/job/141422633985) | `workflow_dispatch` | 2026-11-29 17:02:31 | [15322057823](https://github.com/egorribun/university_ecosystem/actions/runs/46287267579/artifacts/15322057823) `5336b3e3f3391e33c7909c5c5f3a5262af4184bc53e006952c26144095101e10` |
 | [46298706305](https://github.com/egorribun/university_ecosystem/actions/runs/46298706305/job/141458447863) | `workflow_dispatch` | 2026-11-29 19:03:39 | [15326428312](https://github.com/egorribun/university_ecosystem/actions/runs/46298706305/artifacts/15326428312) `0b01c96a64d620fb664a00fdf4453719fef6b59a78bc149e4e80d1123599475f` |
 
-### DAST на тогдашнем `main` `4e9246c99`: AUD-381 закрыт (scoped)
+### DAST на тогдашнем `main` `4e9246c99`: закрыт (scoped)
 
 - [Run 45056164123](https://github.com/egorribun/university_ecosystem/actions/runs/45056164123):
   ZAP 0 high, 0 medium, 6 low, 18 informational, provenance привязан к `source_sha`.
@@ -46,8 +46,8 @@ Core-job через 7268 с, в каждом 224 passed / 0 failed / 0 flaky, р
 ## Аудит: текущий итог — 512/512
 
 Формальный итог: **512/512 (100.0%) accepted or resolved, 0 open**, **0S / 0P / 0U / 0N**.
-Границы решений: [Scoped AUD-154 acceptance — 2026-11-29](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) и
-[Scoped AUD-381 acceptance — 2026-11-22](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-381-acceptance--2026-11-22).
+Границы решений: [Scoped live E2E acceptance — 2026-11-29](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) и
+[Scoped DAST acceptance — 2026-11-22](../../audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-381-acceptance--2026-11-22).
 
 Счёт поддерживается в шести файлах: `docs/audits/INDEX.md`, reassessment, reconciliation,
 `AUDIT-2026-10.md`, этот файл и `docs/README.md`. `docs/audits/*` меняются только по hosted-доказательствам
@@ -63,7 +63,7 @@ The current policy-file inventory is **524 dispositions / 242 baseline identitie
 | --- | --- |
 | 1. Решение и документы | Выполнен. |
 | 2. Q1 и Q4 в CI | Интегрированы. Каждый новый SHA требует свежих required-check results. |
-| 3. Core и продукт | Полный Core на `52bd1ee19` и историческая пара AUD-154 прошли. Локальные проверки R23, R29, R40, R59, R67 и R83 прошли (см. ниже). Пакеты A, B и C ([#1766](https://github.com/egorribun/university_ecosystem/pull/1766)) добавили правки и тесты для строк R12, R13, R13b, R14, R15, R17, R18, R19b, R32, R33, R35, R39b, R43, R47, R48, R56, R58, R62, R78 и R88. Группа E (R07, R10, R20, R33, R54, R62, R72, R74, R78, R85 и R86) получила live-спеки и unit-тесты. Live-коллекция — 276 тестов в 72 файлах (с 2026-12-06 добавлен `auth-logout.live.spec.ts` для выхода из меню аккаунта); полный прогон должен дать 268 passed и 8 утверждённых skip. Полный Core на `main` `9f7b9e4e6`: 262 passed, 5 failed (три устаревшие спеки, исправлены в `8f1a2e555`), 1 flaky, 8 skip. Остаются приёмка строк матрицы на подписанном стенде и два зелёных полных Core — на X и на Y. |
+| 3. Core и продукт | Полный Core на `52bd1ee19` и историческая пара live-приёмки прошли. Локальные проверки шести строк матрицы прошли (см. ниже). Пакеты A, B и C ([#1766](https://github.com/egorribun/university_ecosystem/pull/1766)) добавили правки и тесты для 20 строк матрицы. Группа E (11 строк) получила live-спеки и unit-тесты. Live-коллекция — 276 тестов в 72 файлах (включая `auth-logout.live.spec.ts` для выхода из меню аккаунта); полный прогон должен дать 268 passed и 8 утверждённых skip. Полный Core на `main` `9f7b9e4e6`: 262 passed, 5 failed (три устаревшие спеки, исправлены в `8f1a2e555`), 1 flaky, 8 skip. Остаются приёмка строк матрицы на подписанном стенде и два зелёных полных Core — на X и на Y. |
 | 4. Визуал и performance | Пакет 96 PNG редизайна ADR-057 снят на `b08abf0e8` (0 axe/hydration/HTTP ошибок, UI неизменен до `072d240f4`) и утверждён владельцем 2026-12-09 (`frontend/visual-baselines/live/package-1-adr057/approval.json`); Linux-эталоны `visual.spec.ts` обновлены в контейнере `playwright:v1.65.1-noble`. |
 | 5. Security, ledger, данные | Аудит 512/512. Restore DB/S3 повторён на стенде пакета экранов (ниже). Независимое review auth, сессий и данных (2026-12-02): 0 critical/high; два medium (ссылки сброса пароля после смены email/пароля, обход блокировки параллельными входами) и два low исправлены и влиты в #1770. Сброс пароля администратора через CLI гасит ссылки сброса (интеграция). |
 | 6. Выпуск | v1.0.0 — тег и подписанные образы GHCR, без развёртывания (решение владельца 2026-12-05). Phase 1 на `main` `9f7b9e4e6` выполнена: 12/12 обязательных release-проверок (выше). Ожидаются docs PR X, freeze Y, smoke на X, Core и push CI на Y, образы и тег; `frozen-rc.json` не заполнен. |
@@ -79,12 +79,12 @@ SHA-256 receipts — в версии этого файла на `7d7125330`.
 
 | Строка | Подтверждено локально | Открыто |
 | --- | --- | --- |
-| R23 | Go-хаб с ACK допуска: 671 тест с race, Chromium r1255 на обоих хабах; полный путь Caddy/auth/NATS проходит в hosted Core | — |
-| R29 | Матрица прав групп на ASGI и на реальном HTTP + PostgreSQL с RLS (`alembic upgrade head`) | Подписанный браузерный стенд |
-| R40 | `/stats/summary` в пределах 5 SQL на PostgreSQL + Valkey, свежие данные после инвалидации | Заполненный браузерный сценарий — после MVP (решение 2026-11-29) |
-| R59 | Drawer и быстрые нажатия 390×844, максимум кадра около 16,8 мс | Штатный сценарий на полном стенде |
-| R67 | Production SSR 500 и восстановление в изолированном Chromium; hosted wrapper 5/5 в паре Core | Реальный 500 NewsDetail от backend — вне scoped-приёмки 2026-11-29 |
-| R83 | Messenger smoke в Firefox r1572 и WebKit r2388 (mocked) | Hosted nightly, физический Safari |
+| `messenger-group-reconnect` | Go-хаб с ACK допуска: 671 тест с race, Chromium r1255 на обоих хабах; полный путь Caddy/auth/NATS проходит в hosted Core | — |
+| `group-membership-authorization` | Матрица прав групп на ASGI и на реальном HTTP + PostgreSQL с RLS (`alembic upgrade head`) | Подписанный браузерный стенд |
+| `activity-populated` | `/stats/summary` в пределах 5 SQL на PostgreSQL + Valkey, свежие данные после инвалидации | Заполненный браузерный сценарий — после MVP (решение 2026-11-29) |
+| `fast-taps` | Drawer и быстрые нажатия 390×844, максимум кадра около 16,8 мс | Штатный сценарий на полном стенде |
+| `ssr-500` | Production SSR 500 и восстановление в изолированном Chromium; hosted wrapper 5/5 в паре Core | Реальный 500 NewsDetail от backend — вне scoped-приёмки 2026-11-29 |
+| `mocked-firefox-webkit` | Messenger smoke в Firefox r1572 и WebKit r2388 (mocked) | Hosted nightly, физический Safari |
 | Avatar/S3 | S3 put/head/get/delete, ASGI avatar PNG → WebP в S3 | — (hosted Core 46347293815, `avatar-persistence`) |
 
 ### Restore DB/S3 (§7.3) на `371a44162`
@@ -98,8 +98,8 @@ Snapshot снят под владельцем схемы: роль прилож�
 
 ## Решения владельца (действующие)
 
-- AUD-381 — эфемерный Compose-стенд в CI (2026-11-12). AUD-484 — alerts 2995–3002 dismissed (2026-11-12).
-- AUD-169, AUD-188, AUD-189, AUD-438, AUD-251 — kind + Calico как среда доказательств (2026-11-12).
+- DAST — эфемерный Compose-стенд в CI; alerts 2995–3002 — dismissed (2026-11-12).
+- Kubernetes-находки (file-processor, публичный egress, метрики ws-hub, RBAC SPIRE) — kind + Calico как среда доказательств (2026-11-12).
 - ZAP: 10106 исключено только для CI-стенда без TLS (2026-11-19). 10202/20012 — информационные для
   форм с `data-csrf="header"`, 10055-6 — принятый риск low, 10055-4 — исправление (2026-11-21). Любое
   другое исключение — только с согласия владельца.
@@ -112,7 +112,7 @@ Snapshot снят под владельцем схемы: роль прилож�
 - Для frozen RC использовать smoke на X и release с Y после проверки ancestry и разницы ровно из
   `quality/frozen-rc.json` и одной записи 525-го слота в `quality/security-false-positive-dispositions.json`
   (лимит 525 только для идентичности коммита X, ADR-047, 2026-12-03).
-- Для R83 обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется
+- Для строки `mocked-firefox-webkit` обязательны mocked-сценарии Messenger в desktop Firefox и WebKit. Физический Safari проверяется
   отдельно. PR Owned Live остаётся advisory, Chromatic выключен.
 - Независимое review auth, сессий и данных — на финальном кандидате до freeze. Шифртекст
   reset-ссылок в JetStream и DLQ убран в #1736 (решение 2026-11-29 заменило принятие риска).
@@ -126,7 +126,7 @@ Snapshot снят под владельцем схемы: роль прилож�
   (все тулчейны и сборщики), `x/net v0.64.0` и `x/crypto v0.60.0` до `2026-12-15 21:49 UTC`; Caddy `apk-tools 3.0.12-r0` до `2026-12-18 07:04 UTC`;
   исключение `go-jose` в Caddy (с GHSA-6mp9-8xrw-74r4) до 2027-01-10 (2026-12-11).
   Закрыты 2026-12-08 по истечении окна: Caddy `OpenSSL 3.5.10-r0`/`apk-tools 3.0.11-r0`, frontend `OpenSSL 3.5.10-r0`,
-  BusyBox `1.37.0-r31`/`r32`, `minimatch 11.0.10` (ранее: `semver 3.1.3` и `cross-spawn 7.1.2`). Запись 483 перепривязана к baseline (2026-12-01).
+  BusyBox `1.37.0-r31`/`r32`, `minimatch 11.0.10`. Запись 483 перепривязана к baseline (2026-12-01).
 - Созревшие обновления Dependabot (`#1786` 31 пакет frontend, `#1787` 6/10 Actions, `#1788`–`#1790` Go с удержанием `go-spiffe v2.9.0`/`go-jose v4.1.7`) интегрированы 2026-12-08; из #1752 отложены
   `codeql-action` и `TruffleHog`; `cargo-deny-action 2.1.4` принят с явным `unmaintained = "all"`;
   `webtransport-go 0.14.0` принят в ws-hub после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api.openapi_responses import INVALID_HOST, RATE_LIMITED
+from app.auth.security import jwt_signing_key_available
 from app.core.config import settings
 from app.core.database import engine, get_pool_health_metrics, wait_db
 from app.core.metrics import record_health_probe
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 router = APIRouter(tags=["health"])
 
-# MOD-06 (audit 2026-03-15 Wave 7): Shutdown flag for K8s graceful drain.
+# Shutdown flag for K8s graceful drain.
 # Set during lifespan shutdown so /health/ready returns 503 while K8s
 # removes the pod from service endpoints before SIGKILL.
 #
@@ -137,7 +138,7 @@ async def _lightweight_storage_probe(backend: Any) -> str | None:
             return "ok" if await asyncio.to_thread(backend.base_dir.is_dir) else "error"
         exists = await backend.exists("/")
         return "ok" if exists else "error"
-    except Exception:  # RZ-22-01-JUSTIFIED: health probe — storage probe returns "error" on any failure (reviewed TD-27-04)
+    except Exception:  # RZ-22-01-JUSTIFIED: health probe — storage probe returns "error" on any failure
         return "error"
 
 
@@ -191,7 +192,7 @@ async def _probe_storage() -> tuple[str, float]:
                     _status = lightweight_status
                 else:
                     _status = "disabled"
-        except Exception:  # RZ-22-01-JUSTIFIED: health probe — storage probe returns "error" on any failure (reviewed TD-27-04)
+        except Exception:  # RZ-22-01-JUSTIFIED: health probe — storage probe returns "error" on any failure
             _status = "error"
 
         elapsed = time.perf_counter() - start
@@ -227,7 +228,7 @@ async def _probe_storage() -> tuple[str, float]:
 
 @router.get("/health/live", summary="Liveness Probe", responses=RATE_LIMITED)
 async def liveness() -> dict[str, str]:
-    # MOD-06 (audit 2026-03-15 Wave 7): Liveness probe MUST NOT check
+    # Liveness probe MUST NOT check
     # external dependencies.  If the DB is down and K8s restarts all pods,
     # the restart cascade worsens the outage.  Liveness = "is the process
     # alive and not deadlocked?" — the answer is always 200 if we reach here.
@@ -249,7 +250,7 @@ async def healthz(
             content=cached_payload,
         )
 
-    # PERF-22-02 (audit 2026-03-25 Wave 22): Per-subsystem timeout (5 s) so a
+    # Per-subsystem timeout (5 s) so a
     # single slow probe (e.g. hung DB) cannot block the entire health check
     # and cause cascading readiness failures in the K8s cluster.
     _PROBE_TIMEOUT_SECONDS: float = 5.0
@@ -286,7 +287,9 @@ async def healthz(
                             db_status = "error"
                         else:
                             statuses["db_migrations"] = "ok"
-                    except Exception:  # RZ-22-01-JUSTIFIED: health probe — migration check failure (reviewed TD-27-04)
+                    except (
+                        Exception
+                    ):  # RZ-22-01-JUSTIFIED: health probe — migration check failure
                         db_status = "error"
                         statuses["db_migrations"] = "error"
 
@@ -295,7 +298,9 @@ async def healthz(
                 queue_start = time.perf_counter()
                 try:
                     await _check_queue(conn)
-                except Exception:  # RZ-25-01  # RZ-22-01-JUSTIFIED: health probe catch-all (reviewed TD-27-04)
+                except (
+                    Exception
+                ):  # RZ-25-01  # RZ-22-01-JUSTIFIED: health probe catch-all
                     queue_status = "error"
                 queue_elapsed = time.perf_counter() - queue_start
                 statuses["notification_queue"] = queue_status
@@ -306,7 +311,9 @@ async def healthz(
 
     except TimeoutError:
         db_status = "error"
-    except Exception:  # RZ-22-01-JUSTIFIED: health probe — DB probe returns "error" on any failure (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: health probe — DB probe returns "error" on any failure
         db_status = "error"
 
     statuses["db"] = db_status
@@ -319,7 +326,7 @@ async def healthz(
     cache_status = "disabled"
     cache_start = time.perf_counter()
     try:
-        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):  # PERF-22-02
+        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
             cache_backend = get_cache()
             if getattr(cache_backend, "enabled", False):
                 # Probe the authoritative layer when a cache exposes one (for
@@ -339,7 +346,7 @@ async def healthz(
                         if readback is not None and readback.payload == probe_payload
                         else "error"
                     )
-                except Exception:  # RZ-22-01-JUSTIFIED: health probe — cache write/readback returns "error" (reviewed TD-27-04)
+                except Exception:  # RZ-22-01-JUSTIFIED: health probe — cache write/readback returns "error"
                     cache_status = "error"
                 finally:
                     try:
@@ -349,13 +356,15 @@ async def healthz(
                             await cache_probe_backend.invalidate_strict(probe_key)
                         else:
                             await cache_probe_backend.invalidate(probe_key)
-                    except Exception:  # RZ-22-01-JUSTIFIED: health probe — cache invalidate probe returns "error" (reviewed TD-27-04)
+                    except Exception:  # RZ-22-01-JUSTIFIED: health probe — cache invalidate probe returns "error"
                         cache_status = "error"
             else:
                 cache_status = "disabled"
     except TimeoutError:
         cache_status = "error"
-    except Exception:  # RZ-22-01-JUSTIFIED: health probe — cache probe returns "error" on any failure (reviewed TD-27-04)
+    except (
+        Exception
+    ):  # RZ-22-01-JUSTIFIED: health probe — cache probe returns "error" on any failure
         cache_status = "error"
     cache_elapsed = time.perf_counter() - cache_start
     statuses["cache"] = cache_status
@@ -364,7 +373,7 @@ async def healthz(
 
     storage_start = time.perf_counter()
     try:
-        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):  # PERF-22-02
+        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
             storage_status, storage_elapsed = await _probe_storage()
     except TimeoutError:
         storage_status = "error"
@@ -375,12 +384,14 @@ async def healthz(
 
     scanner_start = time.perf_counter()
     try:
-        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):  # PERF-22-02
+        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
             if getattr(settings, "event_file_scanner_enabled", False):
                 scanner_status = "ok"
                 try:
                     await check_file_scanner_health()
-                except Exception:  # RZ-22-01-JUSTIFIED: health probe — scanner probe returns "error" (reviewed TD-27-04)
+                except (
+                    Exception
+                ):  # RZ-22-01-JUSTIFIED: health probe — scanner probe returns "error"
                     scanner_status = "error"
             else:
                 scanner_status = "disabled"
@@ -391,11 +402,11 @@ async def healthz(
     latencies["file_scanner_latency_ms"] = max(scanner_elapsed * 1000, 0.0)
     record_health_probe("file_scanner", scanner_status, scanner_elapsed)
 
-    # SpiceDB check (RZ-05, audit 2026-03-19)
+    # SpiceDB check (audit 2026-03-19)
     from app.core.health import check_spicedb_health
 
     try:
-        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):  # PERF-22-02
+        async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
             authz_status, authz_latency_ms = await check_spicedb_health()
     except TimeoutError:
         authz_status = "error"
@@ -456,13 +467,20 @@ _READY_DB_TIMEOUT_SECONDS: float = 5.0
 @router.get("/ready", summary="Legacy Readiness Check", responses=INVALID_HOST)
 @router.get("/health/ready", summary="Readiness Probe", responses=RATE_LIMITED)
 async def ready() -> dict[str, str]:
-    # MOD-06 (audit 2026-03-15 Wave 7): Return 503 immediately during shutdown
+    # Return 503 immediately during shutdown
     # so K8s removes this pod from the service endpoints before killing it.
     # This prevents new requests from arriving on a terminating pod.
     if _shutdown_flag.is_set():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Shutting down",
+        )
+    # Without a signing key every cookie-authenticated request fails, so the
+    # instance must not receive traffic even though the database is reachable.
+    if not jwt_signing_key_available():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="JWT signing key unavailable",
         )
     try:
         async with asyncio.timeout(_READY_DB_TIMEOUT_SECONDS):

@@ -491,7 +491,7 @@ def test_non_development_render_rejects_inline_mfa_key_material(
             "gateway.config.grpcUseTLS=true",
             "--set-string",
             f"backend.config.{config_field}=active:inline-material",
-            # AUD-373: production requires SPIFFE mTLS; keep the MFA assertion reachable.
+            # Production requires SPIFFE mTLS; keep the MFA assertion reachable.
             *(_PRODUCTION_INTERNAL_MTLS_ARGS if environment == "production" else ()),
         ],
         check=False,

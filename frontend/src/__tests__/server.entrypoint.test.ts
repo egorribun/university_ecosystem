@@ -448,7 +448,7 @@ describe("server entrypoint", () => {
   })
 
   it("withholds Referer from reset-password documents, including legacy token URLs", async () => {
-    // AUD-178: the token-bearing URL must not reach subresource or CSP requests as Referer.
+    // The token-bearing URL must not reach subresource or CSP requests as Referer.
     // The header applies before any <meta name="referrer"> can be parsed.
     mocks.handlerFetch.mockImplementation(async () => new Response("reset"))
 

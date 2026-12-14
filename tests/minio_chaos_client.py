@@ -58,7 +58,7 @@ class MinIOClient:
 
         import asyncio
 
-        loop = asyncio.get_running_loop()  # MED-W19
+        loop = asyncio.get_running_loop()
         try:
             exists = await loop.run_in_executor(
                 _executor,
@@ -98,7 +98,7 @@ class MinIOClient:
         import asyncio
 
         bucket = bucket or self._default_bucket
-        loop = asyncio.get_running_loop()  # MED-W19
+        loop = asyncio.get_running_loop()
 
         data.seek(0)
         size = data.getbuffer().nbytes
@@ -137,7 +137,7 @@ class MinIOClient:
         import asyncio
 
         bucket = bucket or self._default_bucket
-        loop = asyncio.get_running_loop()  # MED-W19
+        loop = asyncio.get_running_loop()
 
         url = await loop.run_in_executor(
             _executor,
@@ -170,7 +170,7 @@ class MinIOClient:
         import asyncio
 
         bucket = bucket or self._default_bucket
-        loop = asyncio.get_running_loop()  # MED-W19
+        loop = asyncio.get_running_loop()
 
         url = await loop.run_in_executor(
             _executor,
@@ -198,7 +198,7 @@ class MinIOClient:
         import asyncio
 
         bucket = bucket or self._default_bucket
-        loop = asyncio.get_running_loop()  # MED-W19
+        loop = asyncio.get_running_loop()
 
         await loop.run_in_executor(
             _executor,
@@ -210,22 +210,22 @@ class MinIOClient:
 
 # Singleton instance (configure via settings)
 _minio_client: MinIOClient | None = None
-_minio_client_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+_minio_client_lock = threading.Lock()  # DCL
 
 
 def get_minio_client() -> MinIOClient:
     """Get the configured MinIO client instance."""
     global _minio_client
-    if _minio_client is not None:  # RZ-33-29: fast path — no lock after init
+    if _minio_client is not None:  # Fast path — no lock after init
         return _minio_client
-    with _minio_client_lock:  # RZ-33-29: slow path — double-checked locking
+    with _minio_client_lock:  # Slow path — double-checked locking
         if _minio_client is None:
             from app.core.config import settings
 
             access_key = getattr(settings, "minio_access_key", "minioadmin")
             secret_key = getattr(settings, "minio_secret_key", "minioadmin")
 
-            # LOW-W19: warn when default MinIO credentials are in use.  The
+            # Warn when default MinIO credentials are in use.  The
             # factory-default "minioadmin"/"minioadmin" credentials are publicly
             # known and MUST be rotated before deploying to any non-development
             # environment.  An attacker with network access to the MinIO endpoint

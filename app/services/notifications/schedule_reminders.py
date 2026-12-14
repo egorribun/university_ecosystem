@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import sys
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -109,6 +109,54 @@ def _schedule_occurrence_in_window(
         if now_utc <= occurrence_utc <= window_end_utc:
             return occurrence
     return None
+
+
+def schedule_window_weekdays(
+    *,
+    now_utc: dt.datetime,
+    window_end_utc: dt.datetime,
+    campus_timezone: ZoneInfo,
+) -> set[str]:
+    """Return the weekday names and numbers a reminder window touches on campus.
+
+    Schedule rows store one reference-week wall time, so a query narrows them by
+    these weekday values before ``_schedule_occurrence_in_window`` resolves the
+    concrete occurrence.
+    """
+    local_start = now_utc.astimezone(campus_timezone)
+    local_end = window_end_utc.astimezone(campus_timezone)
+    day_count = (local_end.date() - local_start.date()).days
+    weekday_values: set[str] = set()
+    for day_offset in range(day_count + 1):
+        occurrence_date = local_start.date() + dt.timedelta(days=day_offset)
+        weekday_values.add(occurrence_date.strftime("%A").lower())
+        weekday_values.add(str(occurrence_date.weekday()))
+    return weekday_values
+
+
+def schedule_occurrences_in_window(
+    schedules: Iterable[Schedule],
+    *,
+    now_utc: dt.datetime,
+    window_end_utc: dt.datetime,
+    campus_timezone: ZoneInfo,
+) -> list[tuple[Schedule, dt.datetime]]:
+    """Pair each lesson that starts inside the window with that occurrence.
+
+    The result is ordered by start time, the order a student wants reminders in.
+    """
+    found: list[tuple[Schedule, dt.datetime]] = []
+    for schedule in schedules:
+        occurrence = _schedule_occurrence_in_window(
+            schedule,
+            now_utc=now_utc,
+            window_end_utc=window_end_utc,
+            campus_timezone=campus_timezone,
+        )
+        if occurrence is not None:
+            found.append((schedule, occurrence))
+    found.sort(key=lambda pair: pair[1])
+    return found
 
 
 def _active_users_in_scope(
@@ -360,14 +408,11 @@ async def _generate_schedule_reminders(
     now_utc = dt.datetime.now(UTC)
     window_end_utc = now_utc + dt.timedelta(minutes=window_minutes)
     campus_timezone = ZoneInfo(settings.campus_timezone)
-    local_start = now_utc.astimezone(campus_timezone)
-    local_end = window_end_utc.astimezone(campus_timezone)
-    day_count = (local_end.date() - local_start.date()).days
-    weekday_values: set[str] = set()
-    for day_offset in range(day_count + 1):
-        occurrence_date = local_start.date() + dt.timedelta(days=day_offset)
-        weekday_values.add(occurrence_date.strftime("%A").lower())
-        weekday_values.add(str(occurrence_date.weekday()))
+    weekday_values = schedule_window_weekdays(
+        now_utc=now_utc,
+        window_end_utc=window_end_utc,
+        campus_timezone=campus_timezone,
+    )
 
     # Schedule rows store one reference-week wall time, not a dated occurrence.
     # Filter by relevant campus weekdays in SQL, then resolve recurrence and
@@ -477,7 +522,7 @@ async def _generate_schedule_reminders(
         defaultdict(set)
     )
     if dedupe_keys and all_user_ids:
-        # BE-SVC-014: Acquire transaction-scoped advisory locks in sorted key
+        # Acquire transaction-scoped advisory locks in sorted key
         # order before querying existing rows to serialize concurrent replicas.
         for key in sorted(dedupe_keys):
             await lock_notification_dedupe(db, key)

@@ -7,9 +7,9 @@ tables, keys, indexes, monthly range partitions, row-level security, policies,
 triggers and the pg_cron cleanup jobs. Two owner-approved additions follow that
 reproduction:
 
-* AUD-269 restores the eight hot-path indexes that revision 202603280001 dropped
+* restores the eight hot-path indexes that revision 202603280001 dropped
   without replacement (``_RESTORED_HOT_PATH_INDEXES``).
-* AUD-272 adds ``notification_delivery_once``, a claim ledger that admits at most
+* adds ``notification_delivery_once``, a claim ledger that admits at most
   one push delivery per notification, subscription and channel
   (``_DELIVERY_ONCE_TABLE``).
 
@@ -870,7 +870,7 @@ _TABLES: tuple[str, ...] = (
     ),
 )
 
-# AUD-272 claim ledger. One claim per notification, subscription and channel;
+# Claim ledger. One claim per notification, subscription and channel;
 # NULL subscriptions compare equal (NULLS NOT DISTINCT), so in-app rows count too.
 _DELIVERY_ONCE_TABLE: tuple[str, ...] = (
     (
@@ -2054,7 +2054,7 @@ _INDEXES: tuple[str, ...] = (
     ),
 )
 
-# AUD-269 hot-path indexes. Definitions are the catalog text immediately before
+# Hot-path indexes. Definitions are the catalog text immediately before
 # revision 202603280001 dropped them. They precede the partitions so the partitioned
 # notifications index propagates to every child partition.
 _RESTORED_HOT_PATH_INDEXES: tuple[str, ...] = (

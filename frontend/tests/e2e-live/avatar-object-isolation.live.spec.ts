@@ -279,7 +279,7 @@ test("avatar keys are unguessable, only the owner can replace or remove an avata
       `/api/v1/chats/${encodeURIComponent(chatId)}/messages`,
       {
         multipart: {
-          content: `R72 private attachment ${marker}`,
+          content: `private attachment ${marker}`,
           files: { name: "private-attachment.png", mimeType: "image/png", buffer: attachmentBytes },
         },
         headers: await csrfHeaders(page),

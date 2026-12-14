@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  *
- * Wave 133 SW1 — unit tests for SSR cookie forwarding infrastructure.
+ * Unit tests for SSR cookie forwarding infrastructure.
  *
  * The vitest jsdom default exposes `window`, which would short-circuit
  * the SSR-only branch in the axios interceptor (`typeof window ===
@@ -26,7 +26,7 @@
  *   - server.ts's AsyncLocalStorage `.run()` chain itself — that's an
  *     integration concern; the unit tests assume the chain populates
  *     the getter correctly (verified end-to-end by curl + chrome-
- *     devtools-mcp visual smoke at SW6 verification).
+ *     devtools-mcp visual smoke verification).
  */
 import { describe, expect, it, beforeEach, afterEach } from "vitest"
 import { AsyncLocalStorage } from "node:async_hooks"
@@ -61,13 +61,13 @@ const installRecordingAdapter = (record: RecordingAdapterRecord) => {
   api.defaults.adapter = adapter
 }
 
-describe("Wave 133 SW1 — typeof window in node environment", () => {
+describe("typeof window in node environment", () => {
   it("is undefined (precondition for SSR cookie-forwarding branch)", () => {
     expect(typeof window).toBe("undefined")
   })
 })
 
-describe("Wave 133 SW1 — globalThis.__ssrCookieGetter__ typing + roundtrip", () => {
+describe("globalThis.__ssrCookieGetter__ typing + roundtrip", () => {
   let originalGetter: typeof globalThis.__ssrCookieGetter__
 
   beforeEach(() => {
@@ -100,7 +100,7 @@ describe("Wave 133 SW1 — globalThis.__ssrCookieGetter__ typing + roundtrip", (
   })
 })
 
-describe("Wave 133 SW1 — axios interceptor SSR cookie forwarding", () => {
+describe("axios interceptor SSR cookie forwarding", () => {
   const record: RecordingAdapterRecord = { config: null }
   let originalAdapter: typeof api.defaults.adapter
   let originalGetter: typeof globalThis.__ssrCookieGetter__

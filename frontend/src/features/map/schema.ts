@@ -2,7 +2,7 @@ import * as v from "valibot"
 import { CAMPUS_AREA_BOUNDS } from "@/constants/campus"
 
 /**
- * Map route search-param schema — Wave 120 SW5 URL-sync.
+ * Map route search-param schema — URL-sync.
  *
  * URL form: `?z=16.5&lat=55.71440&lng=37.81800&p=45&b=120` (numbers, not
  * JSON-quoted strings). TanStack Router's default `stringifySearch`

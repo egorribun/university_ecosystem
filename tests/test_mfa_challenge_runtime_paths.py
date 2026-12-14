@@ -528,7 +528,7 @@ async def test_consume_challenge_recovery_success_consumes_challenge(
 async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
     db_session, user_factory
 ) -> None:
-    """BE-CORE-016: get_challenge must honor LOCKED/non-PENDING status and not consume."""
+    """get_challenge must honor LOCKED/non-PENDING status and not consume."""
     user = await user_factory()
     issued = await issue_challenge(
         db_session,
@@ -585,7 +585,7 @@ async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
 async def test_verify_totp_for_user_accepts_totp_auth_challenge_type(
     db_session, user_factory
 ) -> None:
-    """BE-CORE-016: verify_totp_for_user must accept CHALLENGE_TYPE_TOTP_AUTH."""
+    """verify_totp_for_user must accept CHALLENGE_TYPE_TOTP_AUTH."""
     from app.auth.mfa.totp import verify_totp_for_user
     from app.models.auth import MfaTotpEnrollment
 

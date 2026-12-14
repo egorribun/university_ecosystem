@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-// Paths — Wave 112 SW2 fix: token sources live in BOTH `partials/` (shared
+// Paths — fix: token sources live in BOTH `partials/` (shared
 // motion primitives) and `tokens/` (feature-scoped activity/schedule/
 // news/events/map token sheets). The old sync-tokens only read partials/
 // which silently truncated `src/theme/tokens.ts` to a handful of exports on
@@ -113,7 +113,7 @@ const GROUPS = [
     valueTransform: (k) => `var(--${k})`,
   },
   {
-    // Wave 121 SW5: legacy --shadow-focus naming was never populated; new
+    // Legacy --shadow-focus naming was never populated; new
     // --focus-ring-* primitives (default/thick/isolated) live in primitives.css.
     name: "focusRing",
     pattern: /^focus-ring-/,

@@ -4,7 +4,7 @@ package hub
 // auth client. The existing auth_client_test.go builds every client with a nil
 // *redis.Client, so the L2 read-hit / write-back / Invalidate-delete branches in
 // CanJoinRoom + Invalidate never executed. miniredis gives a real go-redis L2
-// without Docker. Also covers StartEviction (a documented no-op since Wave 7).
+// without Docker. Also covers StartEviction (a documented no-op).
 
 import (
 	"context"
@@ -191,18 +191,19 @@ func TestCanJoinRoom_TransportFailureDoesNotCacheAndRecovers(t *testing.T) {
 	t.Cleanup(func() { authHTTPDoFunc = previous })
 	var attempts atomic.Int32
 	authHTTPDoFunc = func(client *http.Client, req *http.Request) (*http.Response, error) {
-		if attempts.Add(1) == 1 {
+		if attempts.Add(1) <= int32(1+len(defaultAuthBackendRetryDelays)) {
 			return nil, errors.New("temporary transport failure")
 		}
 		return client.Do(req)
 	}
 
 	c := mustNewTestAuthClient(t, server.URL, "", rc)
-	assert.False(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom))
+	c.retryWait = noAuthRetryWait
+	assert.False(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom), "every attempt of one lookup fails")
 	assertRoomAuthorizationNotCached(t, mr, c, rdUser, rdRoom)
 
 	assert.True(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom), "next request must retry and recover")
-	assert.EqualValues(t, 2, attempts.Load())
+	assert.EqualValues(t, authLookupAttempts(c)+1, attempts.Load())
 	assert.EqualValues(t, 1, backendRequests.Load())
 	assert.True(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom), "successful result should be cached")
 	assert.EqualValues(t, 1, backendRequests.Load())
@@ -212,7 +213,7 @@ func TestCanJoinRoom_HTTP5xxDoesNotCacheAndRecovers(t *testing.T) {
 	mr, rc := newMiniredisClient(t)
 	var backendRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if backendRequests.Add(1) == 1 {
+		if backendRequests.Add(1) <= int32(1+len(defaultAuthBackendRetryDelays)) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -221,13 +222,15 @@ func TestCanJoinRoom_HTTP5xxDoesNotCacheAndRecovers(t *testing.T) {
 	defer server.Close()
 
 	c := mustNewTestAuthClient(t, server.URL, "", rc)
-	assert.False(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom))
+	c.retryWait = noAuthRetryWait
+	attemptsPerLookup := authLookupAttempts(c)
+	assert.False(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom), "every attempt of one lookup fails")
 	assertRoomAuthorizationNotCached(t, mr, c, rdUser, rdRoom)
 
 	assert.True(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom), "next request must retry and recover")
-	assert.EqualValues(t, 2, backendRequests.Load())
+	assert.EqualValues(t, attemptsPerLookup+1, backendRequests.Load())
 	assert.True(t, c.CanJoinRoom(context.Background(), rdUser, rdRoom), "successful result should be cached")
-	assert.EqualValues(t, 2, backendRequests.Load())
+	assert.EqualValues(t, attemptsPerLookup+1, backendRequests.Load())
 }
 
 func TestCanJoinRoom_OpenCircuitFailureDoesNotCache(t *testing.T) {

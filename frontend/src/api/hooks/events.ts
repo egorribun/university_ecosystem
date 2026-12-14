@@ -514,7 +514,7 @@ export const useMyEventsQuery = (
 }
 
 // ---------------------------------------------------------------------------
-// MOD-23-02 (audit 2026-03-25 Wave 23): Suspense-compatible event query.
+// Suspense-compatible event query.
 //
 // Use inside a <Suspense> boundary when offline fallback and conditional
 // fetching (enabled) are NOT needed.  `data` is guaranteed defined — no
@@ -720,7 +720,7 @@ export const useMyEventsPageQuery = (params: MyEventsPageParams, options?: MyEve
 }
 
 // ---------------------------------------------------------------------------
-// EVENT DETAIL QUERY (Wave 76; Wave 129 SW2 factory extraction)
+// EVENT DETAIL QUERY (factory extraction)
 // ---------------------------------------------------------------------------
 
 type EventDetailQueryKey = readonly ["events", "detail", string, ResolvedLang]
@@ -799,7 +799,7 @@ export const useEventDetailQuery = (
 }
 
 // ---------------------------------------------------------------------------
-// EVENT NAVIGATION (Wave 76)
+// EVENT NAVIGATION
 // Reads from cached events list to determine prev/next event.
 // Pattern source: hooks/useArticleNavigation.ts
 // ---------------------------------------------------------------------------

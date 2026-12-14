@@ -1,5 +1,5 @@
 /**
- * Regression guard for the matte-minimalism cleanup (MVP spec §3 and §10).
+ * Regression guard for the matte-minimalism cleanup (MVP spec).
  *
  * The navbar bottom glow, the hover tilt/wobble hook and the footer ambient
  * orbs were removed from the product. Their tokens, hook and backdrop

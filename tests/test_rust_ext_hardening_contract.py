@@ -72,7 +72,7 @@ def test_bounded_extraction_replaces_two_step_sequence_len_checks() -> None:
 def test_batch_detect_conflicts_uses_parity_aware_sweep_without_atomic_rmw_storm() -> (
     None
 ):
-    """PERF-030: batch_detect_conflicts handles odd/even in fast path without atomic pair counters."""
+    """batch_detect_conflicts handles odd/even in fast path without atomic pair counters."""
     source = _read_lib_source()
     prod_source = source[: source.index("#[cfg(test)]")]
 

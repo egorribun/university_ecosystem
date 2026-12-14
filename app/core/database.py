@@ -85,7 +85,7 @@ class PoolHealthMetrics:
     """
     Connection pool health metrics.
 
-    PERF-W5-03 (audit 2026-03-14): Optimized locking strategy.
+    Optimized locking strategy.
     Monotonic counters (checkouts, checkins, etc.) are mutated directly.
     A threading.Lock is used ONLY for the active_connections and
     peak_active_connections pair to ensure consistency between them.
@@ -106,36 +106,36 @@ class PoolHealthMetrics:
 
     @property
     def active_connections(self) -> int:
-        """TD-27-02: Lock-free read — may lag by one cycle. For metrics only."""
-        return self._active_connections  # PERF-24-01
+        """Lock-free read — may lag by one cycle. For metrics only."""
+        return self._active_connections
 
     @property
     def peak_active_connections(self) -> int:
-        """TD-27-02: Lock-free read — may lag by one cycle. For metrics only."""
-        return self._peak_active_connections  # PERF-24-01
+        """Lock-free read — may lag by one cycle. For metrics only."""
+        return self._peak_active_connections
 
     @property
     def total_checkouts(self) -> int:
-        """TD-27-02: Lock-free read — may lag by one cycle. For metrics only."""
-        return self._total_checkouts  # PERF-24-01
+        """Lock-free read — may lag by one cycle. For metrics only."""
+        return self._total_checkouts
 
     @property
     def total_checkins(self) -> int:
-        """TD-27-02: Lock-free read — may lag by one cycle. For metrics only."""
-        return self._total_checkins  # PERF-24-01
+        """Lock-free read — may lag by one cycle. For metrics only."""
+        return self._total_checkins
 
     @property
     def total_invalidations(self) -> int:
-        """TD-27-02: Lock-free read — may lag by one cycle. For metrics only."""
-        return self._total_invalidations  # PERF-24-01
+        """Lock-free read — may lag by one cycle. For metrics only."""
+        return self._total_invalidations
 
     @property
     def failed_checkouts(self) -> int:
-        """TD-27-02: Lock-free read — may lag by one cycle. For metrics only."""
-        return self._failed_checkouts  # PERF-24-01
+        """Lock-free read — may lag by one cycle. For metrics only."""
+        return self._failed_checkouts
 
     def record_checkout(self) -> None:
-        # TD-NEW-006 (audit 2026-03-19): Use lock for all counters.
+        # Use lock for all counters.
         # `+= 1` is NOT atomic in Python 3.13+ free-threading (PEP 703).
         with self._lock:
             self._total_checkouts += 1
@@ -158,14 +158,14 @@ class PoolHealthMetrics:
             self._failed_checkouts += 1
 
     def reset_peak_active_connections(self) -> None:
-        """Reset the peak active connections counter to current active count. (TD-008)"""
+        """Reset the peak active connections counter to current active count."""
         with self._lock:
             self._peak_active_connections = self._active_connections
 
     def get_snapshot(self) -> dict[str, int]:
         """Return a consistent point-in-time copy of all counters.
 
-        TD-NEW-006 (audit 2026-03-19): All counters are read inside a single
+        All counters are read inside a single
         lock acquisition to ensure true point-in-time consistency.
         """
         with self._lock:
@@ -197,16 +197,16 @@ def _build_engine_kwargs(current_settings: Settings) -> dict[str, object]:
         kwargs["poolclass"] = NullPool
         kwargs["connect_args"] = {"timeout": 30.0}
     else:
-        # PERF-009 (audit 2026-03-04): Optimize Postgres pool efficiency and safety
-        # PERF-01 (audit 2026-03-14): Fast-fail pool defaults — see comment below.
+        # Optimize Postgres pool efficiency and safety
+        # Fast-fail pool defaults — see comment below.
         kwargs["connect_args"] = {
-            # RZ-20-06 (audit 2026-03-24): Now configurable via DATABASE_STATEMENT_CACHE_SIZE.
+            # Now configurable via DATABASE_STATEMENT_CACHE_SIZE.
             # Default 0 for PgBouncer compatibility; set to 1024 (asyncpg default)
             # for direct PostgreSQL connections to avoid ~10-20% parsing overhead.
             "statement_cache_size": current_settings.database_statement_cache_size,
-            # TD-24-02: Consider auto-detecting PgBouncer at startup to set cache to 1024
+            # Consider auto-detecting PgBouncer at startup to set cache to 1024
             # for direct PostgreSQL connections (10-20% parsing overhead reduction).
-            # PERF-01: reduced from 30 s → 15 s. Hard per-statement PG timeout so a
+            # Reduced from 30 s → 15 s. Hard per-statement PG timeout so a
             # runaway query does not block the asyncpg connection for half a minute.
             "command_timeout": 15.0,
             # Visible in pg_stat_activity — makes it easy to attribute load.
@@ -216,7 +216,7 @@ def _build_engine_kwargs(current_settings: Settings) -> dict[str, object]:
             kwargs["pool_size"] = current_settings.database_pool_size
         if current_settings.database_max_overflow is not None:
             kwargs["max_overflow"] = current_settings.database_max_overflow
-        # PERF-W14-01 (audit 2026-03-23 Wave 14): raised from 5 s to 30 s.
+        # Raised from 5 s to 30 s.
         # Rationale: a 5 s timeout was originally chosen for fast-fail under
         # steady-state overload, but it also fires during planned PostgreSQL
         # primary failovers (RDS Multi-AZ switchover ~30–60 s, Patroni ~15–30 s).
@@ -227,7 +227,7 @@ def _build_engine_kwargs(current_settings: Settings) -> dict[str, object]:
         # Per-statement timeouts (command_timeout=15 s) remain unchanged — they
         # guard against individual slow queries, which is a separate concern.
         # Operators can still override via DATABASE_POOL_TIMEOUT env var.
-        # PERF-20-02 (audit 2026-03-24): Removed dead-code None-check fallbacks.
+        # Removed dead-code None-check fallbacks.
         # Both fields are typed ``int``/``float`` with Pydantic defaults — they
         # are never None.  The stale ``else 300`` / ``else 30.0`` branches were
         # unreachable and inconsistent with the config default of 540 / 30.0.
@@ -251,8 +251,8 @@ def _before_cursor_execute(
 def _log_slow_query(
     statement: str, elapsed_ms: float, threshold_ms: float, executemany: bool
 ) -> None:
-    """Consolidated slow query warning logger. (TD-001)"""
-    # PERF-20-03 (audit 2026-03-24): Increased from 500 → 1500 chars.
+    """Consolidated slow query warning logger."""
+    # Increased from 500 → 1500 chars.
     # Complex JOINs with 3+ selectinload() produce 800-1200 char statements;
     # 500 chars truncated the critical WHERE clause needed for diagnosis.
     truncated_statement = (
@@ -287,7 +287,7 @@ def _after_cursor_execute(
     elapsed_ms = (time.perf_counter() - start_time) * 1000.0
     _query_start_time.set(None)
 
-    # TD-24-07: Future — split into READ (200ms) and WRITE (500ms) thresholds
+    # Future — split into READ (200ms) and WRITE (500ms) thresholds
     # for better OLTP monitoring granularity.
     threshold = getattr(settings, "slow_query_threshold_ms", 500.0)
     if elapsed_ms >= threshold:
@@ -301,7 +301,7 @@ def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -
     Now enabled in all environments when slow_query_logging_enabled is True.
     Uses configurable threshold from settings.
 
-    PERF-2 (audit 2026-02-26): The threshold is captured once in a closure at
+    The threshold is captured once in a closure at
     engine-setup time rather than reading ``settings.slow_query_threshold_ms``
     on every single SQL query (which at 10K rps = 10K redundant getattr calls/s).
     """
@@ -332,7 +332,7 @@ def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -
 
     sync_engine = engine.sync_engine
 
-    # PERF-002 (audit 2026-03-10): Guard against double-registration.
+    # Guard against double-registration.
     # Multiple calls to _setup_slow_query_logging() (e.g. from test fixtures or
     # lifespan reinit) would stack duplicate listeners, doubling the perf_counter
     # overhead on every query. event.contains() is the canonical check.
@@ -340,7 +340,7 @@ def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -
         return  # Already registered — idempotent, no-op.
 
     event.listen(sync_engine, "before_cursor_execute", _before_cursor_execute)
-    # PERF-2: Use the closure that captured _threshold_ms at setup time,
+    # Use the closure that captured _threshold_ms at setup time,
     # replacing the module-level _after_cursor_execute which called
     # getattr(settings, ...) on every single query execution.
     event.listen(sync_engine, "after_cursor_execute", _after_cursor_execute_closure)
@@ -357,7 +357,7 @@ def _on_checkout(
 ) -> None:
     """Handle connection checkout from pool."""
     _pool_metrics.record_checkout()
-    # PERF-6 (audit 2026-03-05): Guard behind is_logger_enabled so the
+    # Guard behind is_logger_enabled so the
     # _pool_metrics.active_connections lock access is skipped at 1000+ RPS
     # when DEBUG logging is disabled (the common production case).
     if is_logger_enabled(pool_health_logger, logging.DEBUG):
@@ -430,7 +430,7 @@ def create_session_factory(
     current_settings: Settings = settings,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession], AsyncEngine | None]:
     engine_kwargs = _build_engine_kwargs(current_settings)
-    # RZ-33-02: Mask credentials — log only the host/db portion after '@'.
+    # Mask credentials — log only the host/db portion after '@'.
     _masked = (
         str(current_settings.database_url).split("@")[-1]
         if "@" in str(current_settings.database_url)
@@ -462,7 +462,7 @@ def create_session_factory(
     return engine, session_factory, read_replica_engine
 
 
-# RZ-NEW-005 / TD-NEW-001 (audit 2026-03-19): Explicit whitelist of dunder attributes
+# Explicit whitelist of dunder attributes
 # that the _LazyProxy is allowed to set on itself. A broad startswith/endswith(__)
 # guard allowed ANY __dunder__ to be set including __class__, enabling type-confusion.
 _PROXY_ALLOWED_DUNDER_SETATTR: frozenset[str] = frozenset(
@@ -476,11 +476,11 @@ _PROXY_ALLOWED_DUNDER_SETATTR: frozenset[str] = frozenset(
 
 class _LazyProxy:
     """A proxy that delegates all attribute access and calls to an underlying
-    object that is initialized later. (TD-4)
+    object that is initialized later.
 
     Implements the full Python data model: attribute access, calls, async
     context manager (__aenter__/__aexit__), container protocols (__len__,
-    __iter__, __contains__). (TD-NEW-001: LSP compliance, audit 2026-03-19)
+    __iter__, __contains__). (LSP compliance, audit 2026-03-19)
     """
 
     __slots__ = ("_get_target", "_name")
@@ -492,7 +492,7 @@ class _LazyProxy:
     def _get_current_object(self) -> Any:
         obj = self._get_target()
         if obj is None:
-            # TD-5: Automatic lazy initialization with default settings if not
+            # Automatic lazy initialization with default settings if not
             # explicitly initialized. This prevents RuntimeError in simple scripts
             # or shell environments while maintaining explicit control in the
             # main application lifespan.
@@ -510,7 +510,7 @@ class _LazyProxy:
         return getattr(self._get_current_object(), name)
 
     def __setattr__(self, name: str, value: object) -> None:
-        # RZ-NEW-005 (audit 2026-03-19): Use module-level _PROXY_ALLOWED_DUNDER_SETATTR
+        # Use module-level _PROXY_ALLOWED_DUNDER_SETATTR
         # constant — avoids recreating the frozenset on every __setattr__ call.
         if name in _PROXY_ALLOWED_DUNDER_SETATTR:
             setattr(self._get_current_object(), name, value)
@@ -525,7 +525,7 @@ class _LazyProxy:
         return self._get_current_object()(*args, **kwargs)
 
     async def __aenter__(self) -> Any:
-        """TD-NEW-001 (audit 2026-03-19): Delegate async context manager entry.
+        """Delegate async context manager entry.
 
         Allows ``async with engine.connect() as conn`` to work when ``engine``
         is a _LazyProxy. Previously this fell through to __getattr__ which
@@ -534,26 +534,26 @@ class _LazyProxy:
         return await self._get_current_object().__aenter__()
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Any:
-        """TD-NEW-001: Delegate async context manager exit to the underlying object."""
+        """Delegate async context manager exit to the underlying object."""
         return await self._get_current_object().__aexit__(exc_type, exc_val, exc_tb)
 
     def __iter__(self) -> Any:
-        """TD-NEW-001: Delegate iteration to the underlying object."""
+        """Delegate iteration to the underlying object."""
         return iter(self._get_current_object())
 
     def __len__(self) -> int:
-        """TD-NEW-001: Delegate len() to the underlying object."""
+        """Delegate len to the underlying object."""
         return len(self._get_current_object())
 
     def __bool__(self) -> bool:
-        """RZ-NEW-005 (audit 2026-03-19): Explicit truthiness check.
+        """Explicit truthiness check.
         Prevents AsyncSession(bind=proxy) from falling through to __len__
         when bind is truth-tested, which fails on non-container proxies (Engine).
         """
         return bool(self._get_current_object())
 
     def __contains__(self, item: Any) -> bool:
-        """TD-NEW-001: Delegate 'in' operator to the underlying object."""
+        """Delegate 'in' operator to the underlying object."""
         return item in self._get_current_object()
 
     def __repr__(self) -> str:
@@ -568,7 +568,7 @@ _engine: AsyncEngine | None = None
 _async_session: async_sessionmaker[AsyncSession] | None = None
 _read_replica_engine: AsyncEngine | None = None
 _read_session_factory: async_sessionmaker[AsyncSession] | None = None
-# PERF-W19-07: threading lock to prevent concurrent engine creation
+# Threading lock to prevent concurrent engine creation
 # (init_database is sync; asyncio.Lock cannot be awaited here)
 _init_lock = threading.Lock()
 
@@ -603,7 +603,7 @@ def init_database(current_settings: Settings | None = None) -> None:
     """
     global _engine, _async_session, _read_replica_engine, _read_session_factory
 
-    # PERF-W19-07: fast-path check before acquiring the lock to avoid
+    # Fast-path check before acquiring the lock to avoid
     # unnecessary contention on the common (already-initialised) code path.
     if _engine is not None and current_settings is None:
         return
@@ -632,7 +632,7 @@ def init_database(current_settings: Settings | None = None) -> None:
 
         register_tenant_listeners()
 
-        # RZ-33-02: Mask credentials in database URL before logging.
+        # Mask credentials in database URL before logging.
         _masked_url = (
             str(s.database_url).split("@")[-1]
             if "@" in str(s.database_url)
@@ -682,7 +682,7 @@ async def dispose_database() -> None:
 
 
 async def get_db() -> AsyncGenerator[AsyncDatabaseSession]:
-    # PERF-05 (audit 2026-03-04): Removed the `for _ in range(3)` retry loop.
+    # Removed the `for _ in range(3)` retry loop.
     # FastAPI generator dependencies yield exactly once — the loop body after
     # `yield` is never re-entered, so all three retry iterations were dead code.
     # Stale connections are already handled by pool_pre_ping=True at engine level.
@@ -706,7 +706,7 @@ async def get_read_db() -> AsyncGenerator[AsyncDatabaseSession]:
 async def check_replication_lag() -> float | None:
     """Query the read-replica replication lag in bytes.
 
-    TD-24-01: Exposes replication lag for monitoring. Returns None if no
+    Exposes replication lag for monitoring. Returns None if no
     read replica is configured or if the query fails.
     """
     if _read_replica_engine is None:
@@ -739,7 +739,7 @@ async def wait_db(
 ) -> None:
     """Ensure the database is reachable before continuing.
 
-    PERF-NEW-004 (audit 2026-03-19): Uses exponential backoff with full jitter
+    Uses exponential backoff with full jitter
     instead of a fixed delay.  Full jitter formula:
         sleep = random(0, min(max_delay, base_delay * 2^attempt))
     Prevents thundering herd when multiple workers restart simultaneously.
@@ -753,7 +753,9 @@ async def wait_db(
             async with engine.connect() as conn:
                 await conn.execute(text("SELECT 1"))
             return
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: health probe — DB wait retries on any error (reviewed TD-27-04)
+        except (
+            Exception
+        ) as exc:  # RZ-22-01-JUSTIFIED: health probe — DB wait retries on any error
             last_exc = exc
             log_func = logger.error if attempt == max_attempts else logger.warning
             log_func(

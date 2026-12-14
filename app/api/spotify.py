@@ -42,6 +42,14 @@ from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.models import SpotifyIntegration, User
+from app.models.spotify import (
+    SPOTIFY_DISPLAY_NAME_MAX_LENGTH,
+    SPOTIFY_NAME_MAX_LENGTH,
+    SPOTIFY_SCOPE_MAX_LENGTH,
+    SPOTIFY_TRACK_ID_MAX_LENGTH,
+    SPOTIFY_URL_MAX_LENGTH,
+    SPOTIFY_USER_ID_MAX_LENGTH,
+)
 from app.schemas.integrations import is_spotify_image_url
 from app.schemas.schemas import SpotifyAuthURL, SpotifyNowPlayingOut
 
@@ -60,10 +68,10 @@ _spotify_circuit_breaker = CircuitBreaker(
     ),
 )
 
-# PERF-002 (audit 2026-03-04): shared HTTP client across requests prevents
+# Shared HTTP client across requests prevents
 # per-request TCP handshake and TLS negotiation overhead.  HTTP/2 multiplexing
 # allows multiple concurrent Spotify API calls over a single connection.
-# PERF-W17-04 (Wave 17): Explicit pool limits prevent unbounded connections
+# Explicit pool limits prevent unbounded connections
 # to Spotify API. httpx defaults to max_connections=100, which is excessive
 # for a single third-party API and risks overwhelming Spotify's rate limits.
 _spotify_http_client = httpx.AsyncClient(
@@ -82,7 +90,7 @@ def _mint_state_token(
 ) -> str:
     """Mint a short-lived JWT state token for the Spotify OAuth round-trip.
 
-    RZ-002 (audit 2026-03-04): uses a dedicated spotify_oauth_state_secret
+    Uses a dedicated spotify_oauth_state_secret
     distinct from the main JWT signing key.  Prevents a confused-deputy attack
     where an externally-supplied state token (returned by Spotify callback) could
     be mistaken for or forged into a user access token.
@@ -167,6 +175,31 @@ def _coerce_expires(value: int | str | None) -> int:
     # Spotify may technically return small values during testing; make sure
     # we always refresh slightly before the real expiry to avoid rapid loops.
     return max(seconds, 30)
+
+
+def _cut(value: object, limit: int) -> str | None:
+    """Cut Spotify display text to its column bound; anything else is not text."""
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _exact(value: object, limit: int) -> str | None:
+    """Keep an ID or URL only whole: a cut one would name a different object."""
+    return value if isinstance(value, str) and len(value) <= limit else None
+
+
+def _artist_names(artists: list[str]) -> str | None:
+    """Join whole artist names with commas while they fit the column bound."""
+    kept: list[str] = []
+    length = 0
+    for name in artists:
+        needed = len(name) + (2 if kept else 0)
+        if length + needed > SPOTIFY_NAME_MAX_LENGTH:
+            break
+        kept.append(name)
+        length += needed
+    if not kept and artists:
+        return _cut(artists[0], SPOTIFY_NAME_MAX_LENGTH)
+    return ", ".join(kept) or None
 
 
 def _disconnect_user(
@@ -285,6 +318,10 @@ def _parse_token_response(r: httpx.Response, locale: str) -> tuple[dict[str, Any
     access_token = data.get("access_token")
     if not isinstance(access_token, str) or not access_token.strip():
         raise_http_error(503, "errors.spotify.service_unavailable", locale)
+    scope = data.get("scope")
+    if isinstance(scope, str) and len(scope) > SPOTIFY_SCOPE_MAX_LENGTH:
+        # A truncated scope would read as a downgrade and disconnect the user.
+        raise_http_error(503, "errors.spotify.service_unavailable", locale)
     return data, access_token
 
 
@@ -356,7 +393,7 @@ async def _ensure_access_token(
             raise_unauthorized(locale or "en", "errors.spotify.reconnect_required")
         try:
             async with _spotify_circuit_breaker:
-                # TD-W16-07: Reuse module-level HTTP/2 client instead of per-request creation.
+                # Reuse module-level HTTP/2 client instead of per-request creation.
                 r = await _spotify_http_client.post(
                     "https://accounts.spotify.com/api/token",
                     data={
@@ -420,7 +457,7 @@ async def _ensure_access_token(
             raise_http_error(503, "errors.spotify.service_unavailable", locale or "en")
         data, access_token = _parse_token_response(r, locale or "en")
 
-        # TD-W5-06: Detect scope downgrade — Spotify may return a reduced scope when
+        # Detect scope downgrade — Spotify may return a reduced scope when
         # the user revoked individual permissions in their Spotify account settings.
         # If any previously-granted scope is missing, disconnect to force re-auth so
         # the user knows their integration lost capabilities (vs silent 403 on next call).
@@ -523,7 +560,7 @@ async def spotify_callback(
     await _consume_oauth_state(state, request=request, user=user, locale=locale)
     try:
         async with _spotify_circuit_breaker:
-            # TD-W16-07: Reuse module-level HTTP/2 client.
+            # Reuse module-level HTTP/2 client.
             r = await _spotify_http_client.post(
                 "https://accounts.spotify.com/api/token",
                 data={
@@ -559,7 +596,7 @@ async def spotify_callback(
     try:
         try:
             async with _spotify_circuit_breaker:
-                # TD-W16-07: Reuse module-level HTTP/2 client.
+                # Reuse module-level HTTP/2 client.
                 me = await _spotify_http_client.get(
                     "https://api.spotify.com/v1/me",
                     headers={"Authorization": f"Bearer {user.spotify.access_token}"},
@@ -569,8 +606,13 @@ async def spotify_callback(
         if me is not None and me.status_code == 200:
             info = me.json()
             if isinstance(info, dict):
-                spotify_user_id = info.get("id") or None
-                display_name = info.get("display_name") or None
+                spotify_user_id = (
+                    _exact(info.get("id"), SPOTIFY_USER_ID_MAX_LENGTH) or None
+                )
+                display_name = (
+                    _cut(info.get("display_name"), SPOTIFY_DISPLAY_NAME_MAX_LENGTH)
+                    or None
+                )
     except asyncio.CancelledError:
         # Tokens were committed before this optional profile lookup in the
         # previous callback flow; retain that behavior while propagating cancel.
@@ -653,7 +695,7 @@ async def now_playing(
         response: httpx.Response | None = None
         try:
             async with _spotify_circuit_breaker:
-                # TD-W16-07: Reuse module-level HTTP/2 client.
+                # Reuse module-level HTTP/2 client.
                 response = await _spotify_http_client.get(
                     "https://api.spotify.com/v1/me/player/currently-playing",
                     headers={"Authorization": f"Bearer {access_token}"},
@@ -744,14 +786,21 @@ async def now_playing(
         None,
     )
     raw_ext_urls = item.get("external_urls")
-    url = raw_ext_urls.get("spotify") if isinstance(raw_ext_urls, dict) else None
+    url = _exact(
+        raw_ext_urls.get("spotify") if isinstance(raw_ext_urls, dict) else None,
+        SPOTIFY_URL_MAX_LENGTH,
+    )
     preview = item.get("preview_url")
+    # The row and the response carry the same fitted values.
+    track_id = _exact(item.get("id"), SPOTIFY_TRACK_ID_MAX_LENGTH)
+    track_name = _cut(item.get("name"), SPOTIFY_NAME_MAX_LENGTH)
+    album_name = _cut(album.get("name"), SPOTIFY_NAME_MAX_LENGTH)
     user.spotify.is_playing = bool(j.get("is_playing"))
     user.spotify.last_checked_at = _now_utc()
-    user.spotify.last_track_id = item.get("id")
-    user.spotify.last_track_name = item.get("name")
-    user.spotify.last_artist_name = ", ".join(artists) if artists else None
-    user.spotify.last_album_name = album.get("name")
+    user.spotify.last_track_id = track_id
+    user.spotify.last_track_name = track_name
+    user.spotify.last_artist_name = _artist_names(artists)
+    user.spotify.last_album_name = album_name
     user.spotify.last_track_url = url
     user.spotify.last_album_image_url = img
     await db.commit()
@@ -759,10 +808,10 @@ async def now_playing(
         is_playing=bool(j.get("is_playing")),
         progress_ms=j.get("progress_ms"),
         duration_ms=(item.get("duration_ms") if item else None),
-        track_id=item.get("id"),
-        track_name=item.get("name"),
+        track_id=track_id,
+        track_name=track_name,
         artists=artists,
-        album_name=album.get("name"),
+        album_name=album_name,
         album_image_url=img,
         track_url=url,
         preview_url=preview,

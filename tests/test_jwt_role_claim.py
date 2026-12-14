@@ -1,26 +1,26 @@
 """JWT payload contract tests for the `role` claim.
 
-Closes W165 NEW W166+ candidate #1 (admin auth JWT-no-role-claim race on cold-
+Closes NEW+ candidate #1 (admin auth JWT-no-role-claim race on cold-
 cache `/admin/*` URL navigation). Asserts that the access_token_v2 JWT issued
 by ``SessionService.create_access_token`` carries the ``role`` claim that
 ``frontend/src/ssrAuth.ts:127`` reads via the SSR auth bridge.
 
-Pre-W166 the claim was missing from backend JWTs (only ``sub``/``aud``/``iat``/
+ the claim was missing from backend JWTs (only ``sub``/``aud``/``iat``/
 ``nbf``/``exp``/``jti``/``is_active`` were embedded; ``is_active`` added in
-W136 SW1). ``ssrAuth.ts:127`` `validateJwt` defaulted any cookie-authed cold-
+). ``ssrAuth.ts:127`` `validateJwt` defaulted any cookie-authed cold-
 cache request to ``role="student"``, so ``_admin.tsx:34`` beforeLoad's check
 ``user.role !== "admin"`` redirected admin users to ``/dashboard`` until
 async ``/users/me`` settled with the real role — visible as a brief flicker
 on direct ``/admin/*`` URL navigation.
 
-W166 SW1 threads ``role`` alongside ``is_active`` from ``LoginSessionManager.
+Threads ``role`` alongside ``is_active`` from ``LoginSessionManager.
 finalize_login`` through ``SessionService.create_access_token`` ``extra_claims``
 parameter into ``_mint_jwt``'s payload. ``UserRole`` is a ``StrEnum``
 (``app/models/enums.py:4-15``), so ``user.role.value`` returns the canonical
 string ("student", "teacher", "admin", "superuser", "anonymous") matching the
 shape ssrAuth.ts expects.
 
-Mirrors W136 SW1 ``tests/test_auth_jwt_payload.py`` pattern exactly —
+Mirrors ``tests/test_auth_jwt_payload.py`` pattern exactly —
 contract tests on the JWT minting chokepoint that decode the produced token
 and assert claim shape, plus end-to-end finalize_login tests that exercise
 the full Set-Cookie chain.
@@ -56,7 +56,7 @@ def _make_session_service(db_session):
     the async-with pattern and bind repositories directly so we can construct
     SessionService synchronously.
 
-    Mirrors W136 SW1 ``test_auth_jwt_payload.py:_make_session_service``.
+    Mirrors ``test_auth_jwt_payload.py:_make_session_service``.
     """
     from app.repositories.unit_of_work import UnitOfWork
     from app.services.session_service import SessionService
@@ -132,9 +132,9 @@ async def test_create_access_token_with_role_student_extra_claim(db_session, tes
 
 @pytest.mark.asyncio
 async def test_create_access_token_role_alongside_is_active(db_session, test_user):
-    """W136 SW1 + W166 SW1: both ``is_active`` and ``role`` claims coexist.
+    """+: both ``is_active`` and ``role`` claims coexist.
 
-    Verifies that adding the role claim does NOT regress the W136 SW1
+    Verifies that adding the role claim does NOT regress the
     is_active claim — both flow through the same ``extra_claims`` dict and
     ``payload.update(extra)`` at ``session_service.py:211``.
     """
@@ -192,7 +192,7 @@ async def test_finalize_login_embeds_role_for_admin_user(db_session, user_factor
 
     assert "role" in decoded
     assert decoded["role"] == "admin"
-    # W136 SW1 regression guard: is_active must still be embedded
+    # Regression guard: is_active must still be embedded
     assert decoded["is_active"] is True
 
 

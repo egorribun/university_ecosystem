@@ -750,7 +750,7 @@ async def test_notify_new_message_falls_back_to_user_when_no_profile() -> None:
     assert create.await_args.kwargs["title"] == "User"
 
 
-# ── 4. serialize_message read_at (Wave 203 SW3) ──────────────────────────────
+# ── 4. serialize_message read_at ──────────────────────────────
 
 
 def _serializable_message(read_at: datetime | None) -> SimpleNamespace:
@@ -763,11 +763,11 @@ def _serializable_message(read_at: datetime | None) -> SimpleNamespace:
         created_at=datetime(2026, 5, 30, 14, 32, tzinfo=UTC),
         read_status=read_at is not None,
         read_at=read_at,
-        # Wave 205 SW4 — serialize_message now reads edited_at/deleted_at; the
+        # serialize_message now reads edited_at/deleted_at; the
         # stand-in must carry them (None) or .isoformat()-access AttributeErrors.
         edited_at=None,
         deleted_at=None,
-        # Wave 211 — serialize_message reads forwarded_from_name (a plain scalar).
+        # serialize_message reads forwarded_from_name (a plain scalar).
         forwarded_from_name=None,
         sender=None,
         attachments=[],
@@ -788,7 +788,7 @@ def test_serialize_message_read_at_none_when_unread() -> None:
     assert result["read_at"] is None
 
 
-# ── 5. handle_message_sent fetches the sender explicitly (Wave 205) ───────────
+# ── 5. handle_message_sent fetches the sender explicitly ───────────
 
 
 def _configure_message_handler_membership(db: MagicMock, member_id: uuid.UUID) -> None:
@@ -889,7 +889,7 @@ async def test_handle_message_sent_refreshes_preloaded_sender_profile(
     )
 
 
-# ── 6. Reply-notification SUPERSEDE (Wave 208) ───────────────────────────────
+# ── 6. Reply-notification SUPERSEDE ───────────────────────────────
 
 
 def _replied(*, message_id: uuid.UUID, sender_id: uuid.UUID) -> SimpleNamespace:
@@ -1047,7 +1047,7 @@ async def test_notify_self_reply_keeps_generic_no_chat_reply() -> None:
 
 @pytest.mark.asyncio
 async def test_handle_message_sent_loads_replied_for_reply() -> None:
-    """Wave 208: when the stored message is a reply, the outbox handler loads the
+    """When the stored message is a reply, the outbox handler loads the
     replied-to message via repo.get_message_by_id and threads it into
     notify_new_message as ``replied`` (which then drives the supersede)."""
     import app.services.event_handlers as eh
@@ -1067,6 +1067,7 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
         sender=None,
         content="re: hi",
         reply_to_message_id=reply_target_id,  # this message IS a reply
+        deleted_at=None,
     )
     fetched_sender = SimpleNamespace(id=sender_id, profile=None)
     replied_dto = SimpleNamespace(id=reply_target_id, sender_id=quoted_sender_id)
@@ -1125,7 +1126,7 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
     assert service.notify_new_message.await_args.kwargs["replied"] is replied_dto
 
 
-# ── 7. Group notification re-tiering (Wave 210 G3) ───────────────────────────
+# ── 7. Group notification re-tiering ───────────────────────────
 
 
 @pytest.mark.asyncio
@@ -1233,7 +1234,7 @@ async def test_notify_group_reply_supersede_carries_group_name() -> None:
 
 @pytest.mark.asyncio
 async def test_handle_message_sent_threads_group_identity() -> None:
-    """Wave 210 G3 — the outbox handler threads chat_type/chat_name from the chat
+    """The outbox handler threads chat_type/chat_name from the chat
     DTO into notify_new_message so a group push is re-tiered."""
     import app.services.event_handlers as eh
     from app import models as app_models
@@ -1250,6 +1251,7 @@ async def test_handle_message_sent_threads_group_identity() -> None:
         sender=None,
         content="hi",
         reply_to_message_id=None,
+        deleted_at=None,
     )
     fetched_sender = SimpleNamespace(id=sender_id, profile=None)
 

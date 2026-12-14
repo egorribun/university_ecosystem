@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { NewsDetailEditDialog } from "./NewsDetailEditDialog"
 
-// Wave 199 SW1 — NewsDetailEditDialog Storybook fixture (CONTEXT-tier, no infra).
+// NewsDetailEditDialog Storybook fixture (CONTEXT-tier, no infra).
 //
 // Detail-page edit dialog using the @/components/settings Dialog, which renders
 // via createPortal to document.body and animates with framer-motion `m.div` →

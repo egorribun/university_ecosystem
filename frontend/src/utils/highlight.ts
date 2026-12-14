@@ -1,7 +1,7 @@
 /**
  * Search highlight rendering utility.
  *
- * RZ-W8-03: The backend returns search highlights with non-HTML sentinel
+ * The backend returns search highlights with non-HTML sentinel
  * delimiters (\x00MARK_OPEN\x00 / \x00MARK_CLOSE\x00) instead of raw <mark>
  * tags.  This prevents stored XSS — Elasticsearch does not HTML-escape
  * surrounding document content, so raw <mark> delimiters would let injected

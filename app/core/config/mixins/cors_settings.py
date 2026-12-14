@@ -18,7 +18,7 @@ class CorsSettingsMixin:
     Computes effective allow-lists from the raw string/list settings,
     enforcing HTTPS-only origins in production (strict_security_headers_enabled).
 
-    TRUSTED_PROXIES defaults to empty (AUD-164), which trusts no peer: forwarded
+    TRUSTED_PROXIES defaults to empty, which trusts no peer: forwarded
     client addresses are ignored and every request is keyed on its socket
     address. Staging and production reject an empty list, so operators must
     name the gateway and edge CIDRs explicitly.
@@ -26,7 +26,10 @@ class CorsSettingsMixin:
 
     frontend_origin: str = "http://localhost:5173"
     frontend_origins: str | list[str] = ""
-    app_base_url: str = "http://localhost:5173"
+    # Empty means "the public frontend origin": links and the CORS allow-list
+    # then follow FRONTEND_ORIGIN instead of a localhost default that a
+    # production deployment would otherwise inherit.
+    app_base_url: str = ""
     trusted_hosts: str | list[str] = "localhost,127.0.0.1"
     allowed_hosts: str | list[str] = ""
 

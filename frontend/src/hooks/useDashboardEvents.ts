@@ -11,7 +11,9 @@ import { etagCache } from "@/api/interceptors/etagCache"
 import type { Event } from "@/types/Event"
 import type { PaginatedResponse } from "@/types/Pagination"
 
-export type DashboardEvent = Pick<Event, "id" | "title" | "starts_at" | "location">
+/** Snapshots stored before the end was kept lack `ends_at`; such an event counts as one instant. */
+export type DashboardEvent = Pick<Event, "id" | "title" | "starts_at" | "location"> &
+  Partial<Pick<Event, "ends_at">>
 export type DashboardEventsSnapshot = { items: DashboardEvent[] }
 
 const DASHBOARD_EVENTS_ETAG_KEY = "dashboard:events"
@@ -27,6 +29,7 @@ const toDashboardEvent = (event: DashboardEvent): DashboardEvent => ({
   id: event.id,
   title: event.title,
   starts_at: event.starts_at,
+  ...(event.ends_at === undefined ? {} : { ends_at: event.ends_at }),
   ...(event.location === undefined ? {} : { location: event.location }),
 })
 
@@ -39,11 +42,12 @@ export function projectDashboardEventsSnapshot(
   const items: DashboardEvent[] = []
   for (const item of value.items) {
     if (!isRecord(item)) return undefined
-    const { id, title, starts_at: startsAt, location } = item
+    const { id, title, starts_at: startsAt, ends_at: endsAt, location } = item
     if (
       typeof id !== "string" ||
       typeof title !== "string" ||
       typeof startsAt !== "string" ||
+      (endsAt !== undefined && typeof endsAt !== "string") ||
       (location !== undefined && location !== null && typeof location !== "string")
     ) {
       return undefined
@@ -52,6 +56,7 @@ export function projectDashboardEventsSnapshot(
       id,
       title,
       starts_at: startsAt,
+      ...(endsAt === undefined ? {} : { ends_at: endsAt }),
       ...(location === undefined ? {} : { location }),
     })
   }
@@ -127,6 +132,10 @@ export const useDashboardEvents = () => {
 
   return useQuery(queryOptions)
 }
+
+/** Marks the dashboard's events widget stale after an event is created, changed or deleted. */
+export const invalidateDashboardEvents = (queryClient: QueryClient) =>
+  queryClient.invalidateQueries({ queryKey: dashboardEventsQueryKey })
 
 export const prefetchDashboardEvents = (queryClient: QueryClient) =>
   queryClient.prefetchQuery(createDashboardEventsQueryOptions(queryClient))

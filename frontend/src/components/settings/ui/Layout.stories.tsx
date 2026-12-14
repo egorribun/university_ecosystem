@@ -12,7 +12,7 @@ import {
   Tab,
 } from "./Layout"
 
-// Wave 199 SW1 — settings/ui Layout composite (CONTEXT-tier, no infra).
+// Settings/ui Layout composite (CONTEXT-tier, no infra).
 //
 // Compound module: SectionCard/Title/Subtitle + SessionItem + AccordionSection +
 // Divider + Tabs/Tab. AccordionSection (m.svg) uses framer-motion → LazyMotion

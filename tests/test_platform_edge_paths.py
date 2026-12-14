@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 import time
 import uuid
-from datetime import UTC, datetime, timedelta
 from io import StringIO
 from types import SimpleNamespace
 from typing import Any, cast
@@ -19,6 +18,7 @@ from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
 from tests.conftest import call_injected
+from tests.helpers.schedule_lessons import lesson_starting_in
 
 
 @pytest.mark.asyncio
@@ -109,11 +109,7 @@ async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_bran
     db_empty.commit.assert_not_awaited()
 
     # 2. Lesson with empty title/tag/dedupe_key (659->661, 661->664, 666->685).
-    lesson = SimpleNamespace(
-        id=uuid.uuid4(),
-        subject="Physics",
-        start_time=datetime.now(UTC) + timedelta(minutes=5),
-    )
+    lesson = lesson_starting_in(5, subject="Physics")
     db_blank = AsyncMock()
     res_lessons = MagicMock()
     res_lessons.scalars.return_value.all.return_value = [lesson]

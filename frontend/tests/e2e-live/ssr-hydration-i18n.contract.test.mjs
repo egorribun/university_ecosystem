@@ -31,7 +31,7 @@ const commonCatalogUrls = {
   ru: new URL("../../src/i18n/locales/ru/common.json", import.meta.url),
 }
 
-// AUD-432 (full SSR): the rendered documents are executed by the production-server spec
+// (full SSR): the rendered documents are executed by the production-server spec
 // (tests/e2e-live/production/ssr-document-render.spec.ts). This contract executes the same policy code and the
 // same locale probes on real catalog text, so no assertion depends on the spec or renderer text.
 

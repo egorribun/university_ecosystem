@@ -320,7 +320,7 @@ class RedisCache(BaseCache):
                 if inspect.isawaitable(res):
                     await res
             success = True
-        except (RedisError, OSError, AttributeError):  # RZ-28-01
+        except (RedisError, OSError, AttributeError):
             logger.debug("Failed to close Redis client", exc_info=True)
         finally:
             record_redis_command(
@@ -363,7 +363,7 @@ class RedisCache(BaseCache):
             )
             await self.invalidate(key)
             return None
-        except (RedisError, OSError) as exc:  # RZ-28-01
+        except (RedisError, OSError) as exc:
             logger.warning(
                 "Redis cache get failed",
                 cache_key_fingerprint=_cache_key_fingerprint(key),
@@ -397,7 +397,7 @@ class RedisCache(BaseCache):
             else:
                 await client.set(key, envelope)
             success = True
-        except (RedisError, OSError) as exc:  # RZ-28-01
+        except (RedisError, OSError) as exc:
             logger.warning(
                 "Redis cache set failed",
                 cache_key_fingerprint=_cache_key_fingerprint(key),
@@ -448,7 +448,7 @@ class RedisCache(BaseCache):
                     if cursor == 0:
                         break
             success = True
-        except (RedisError, OSError) as exc:  # RZ-28-01
+        except (RedisError, OSError) as exc:
             logger.warning(
                 "Redis cache invalidate failed",
                 cache_key_count=len(filtered),
@@ -534,7 +534,7 @@ class RedisClusterCache(BaseCache):
             elif hasattr(client, "close"):
                 await client.close()
             success = True
-        except (RedisError, OSError, AttributeError):  # RZ-28-01
+        except (RedisError, OSError, AttributeError):
             logger.debug("Failed to close Redis cluster client", exc_info=True)
         finally:
             record_redis_command(
@@ -566,7 +566,7 @@ class RedisClusterCache(BaseCache):
                 cache_key_fingerprint=_cache_key_fingerprint(key),
             )
             return None
-        except (RedisError, OSError) as exc:  # RZ-28-01
+        except (RedisError, OSError) as exc:
             logger.warning(
                 "Redis cluster get failed",
                 cache_key_fingerprint=_cache_key_fingerprint(key),
@@ -600,7 +600,7 @@ class RedisClusterCache(BaseCache):
             else:
                 await client.set(key, envelope)
             success = True
-        except (RedisError, OSError) as exc:  # RZ-28-01
+        except (RedisError, OSError) as exc:
             logger.warning(
                 "Redis cluster set failed",
                 cache_key_fingerprint=_cache_key_fingerprint(key),
@@ -626,7 +626,7 @@ class RedisClusterCache(BaseCache):
         try:
             client = await self._get_client()
 
-            # TD-33-10: Separate exact keys and patterns (same as RedisCache).
+            # Separate exact keys and patterns (same as RedisCache).
             exact_keys = []
             patterns = []
             for key in filtered:
@@ -635,18 +635,18 @@ class RedisClusterCache(BaseCache):
                 else:
                     exact_keys.append(key)
 
-            # BE-CORE-010: Delete exact keys individually to avoid CROSSSLOT on
+            # Delete exact keys individually to avoid CROSSSLOT on
             # Redis Cluster when keys hash to different slots.
             for key in exact_keys:
                 await client.delete(key)
 
-            # BE-CORE-010: Use scan_iter (handles per-node dict cursors on
+            # Use scan_iter (handles per-node dict cursors on
             # RedisCluster as well as single-node fallback) and delete per-key.
             for pattern in patterns:
                 async for matched_key in client.scan_iter(match=pattern, count=100):
                     await client.delete(matched_key)
             success = True
-        except (RedisError, OSError) as exc:  # RZ-28-01
+        except (RedisError, OSError) as exc:
             logger.warning(
                 "Redis cluster invalidate failed",
                 cache_key_count=len(filtered),
@@ -761,7 +761,7 @@ class NatsKVCache(BaseCache):
                 stored_at=stored_at,
                 ttl_seconds=ttl_seconds,
             )
-        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NATS KV get failures return None (cache miss) (reviewed TD-27-04)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NATS KV get failures return None (cache miss)
             # nats.js.errors.KeyNotFoundError is common on cache miss if bucket exists
             # but key doesn't.
             logger.debug(
@@ -931,7 +931,7 @@ class TieredCache(BaseCache):
         return entry
 
     async def set(self, key: str, payload: Any, ttl: int | None = None) -> CacheEntry:
-        # PERF-011: Normalize once via L2 and clamp L1 expiry to its configured
+        # Normalize once via L2 and clamp L1 expiry to its configured
         # default TTL when L1 is an exact MemoryCache.
         entry = await self.l2.set(key, payload, ttl)
         if type(self.l1) is MemoryCache:
@@ -1058,7 +1058,7 @@ def cached(
             # Resolve TTL
             seconds = int(ttl.total_seconds()) if isinstance(ttl, timedelta) else ttl
 
-            # TD-33-09 / PERF-011: If TieredCache and _l1_ttl specified, set L1
+            # If TieredCache and _l1_ttl specified, set L1
             # with separate TTL (skipping L1 altogether when _l1_ttl == 0).
             l1_secs = (
                 int(_l1_ttl.total_seconds())
@@ -1079,7 +1079,7 @@ def cached(
 
 
 _cache_backend: BaseCache | None = None
-_cache_backend_lock = threading.Lock()  # RZ-33-29: DCL per RZ-30-01
+_cache_backend_lock = threading.Lock()  # DCL
 
 
 def _normalize_payload(payload: Any) -> tuple[Any, bytes]:
@@ -1137,9 +1137,9 @@ def create_cache_backend() -> BaseCache:
 
 def get_cache() -> BaseCache:
     global _cache_backend
-    if _cache_backend is not None:  # RZ-33-29: fast path — no lock after init
+    if _cache_backend is not None:  # Fast path — no lock after init
         return _cache_backend
-    with _cache_backend_lock:  # RZ-33-29: slow path — double-checked locking
+    with _cache_backend_lock:  # Slow path — double-checked locking
         if _cache_backend is None:
             _cache_backend = create_cache_backend()
         return _cache_backend
@@ -1153,7 +1153,7 @@ def set_cache_backend(cache: BaseCache | None) -> None:
 async def get_cache_client() -> Redis[Any]:
     """Get the underlying Redis client from the global cache backend.
 
-    Used for features not exposed by BaseCache, like distributed locks. (RZ-1)
+    Used for features not exposed by BaseCache, like distributed locks.
     """
     cache = get_cache()
     if hasattr(cache, "_get_client"):

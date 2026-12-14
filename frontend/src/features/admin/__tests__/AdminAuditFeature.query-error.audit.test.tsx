@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ChangeEvent, HTMLAttributes, ReactNode } from "react"
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -6,7 +6,6 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => false }))
-vi.mock("@/hooks/useDebounced", () => ({ useDebounced: <T,>(value: T) => value }))
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: { count?: number; current?: number }) => {
@@ -22,21 +21,6 @@ vi.mock("@/utils/date", () => ({
 vi.mock("@/components/settings", () => ({
   SectionCard: ({ children, ...props }: HTMLAttributes<HTMLElement> & { children?: ReactNode }) => (
     <section {...props}>{children}</section>
-  ),
-  TextField: ({
-    id,
-    label,
-    value,
-  }: {
-    id: string
-    label: string
-    value: string
-    onChange: (event: ChangeEvent<HTMLInputElement>) => void
-  }) => (
-    <label htmlFor={id}>
-      {label}
-      <input id={id} value={value} readOnly />
-    </label>
   ),
   Button: ({
     children,
@@ -74,7 +58,7 @@ vi.mock("@/api/hooks/adminAudit", () => ({
 
 import { AdminAuditFeature } from "@/features/admin/AdminAuditFeature"
 
-describe("AUD-215 admin audit query state", () => {
+describe("admin audit query state", () => {
   beforeEach(() => {
     query.result = { data: undefined, isPending: false, isError: false }
   })

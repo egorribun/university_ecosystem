@@ -760,7 +760,7 @@ describe("registerServiceWorker", () => {
     expect(window.location.reload).toHaveBeenCalledOnce()
   })
 
-  it("does not let a stale W1 prompt reload after W2 controls the page", async () => {
+  it("does not let a stale prompt reload controls the page", async () => {
     const firstWaitingWorker = { postMessage: vi.fn() }
     const mockRegistration: any = {
       active: { postMessage: vi.fn() },
@@ -795,21 +795,21 @@ describe("registerServiceWorker", () => {
       throw new Error("Expected first service worker update event")
     }
 
-    // W1 becomes the controller and its event is handled, but this tab has not
-    // accepted W1. Its consent state now records controllerchange for W1.
+    // Becomes the controller and its event is handled, but this tab has not
+    // accepted. Its consent state now records controllerchange for.
     mockRegistration.waiting = null
     mockServiceWorkerContainer.controller = firstWaitingWorker
     swListeners["controllerchange"]()
     expect(window.location.reload).not.toHaveBeenCalled()
 
-    // W2 becomes current before this tab handles the queued controllerchange.
-    // Clicking the still-visible W1 prompt must not use W1's sticky eligibility.
+    // Becomes current before this tab handles the queued controllerchange.
+    // Clicking the still-visible prompt must not use the sticky eligibility.
     const secondWorker = { postMessage: vi.fn() }
     mockServiceWorkerContainer.controller = secondWorker
     await firstUpdateEvent.detail.update()
     expect(window.location.reload).not.toHaveBeenCalled()
 
-    // The queued event creates independent consent state for W2. W2 still needs
+    // The queued event creates independent consent state for. still needs
     // this tab's own prompt action before a reload is allowed.
     swListeners["controllerchange"]()
     expect(window.location.reload).not.toHaveBeenCalled()

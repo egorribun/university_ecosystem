@@ -3,7 +3,7 @@ import { DndContext } from "@dnd-kit/core"
 import { SortableContext } from "@dnd-kit/sortable"
 import { DraggableLessonCard } from "./DraggableLessonCard"
 
-// Wave 199 SW1 — DraggableLessonCard Storybook fixture (CONTEXT-tier, no infra).
+// DraggableLessonCard Storybook fixture (CONTEXT-tier, no infra).
 //
 // @dnd-kit wrapper around LessonCard. `useSortable` runs on every render (before
 // the dragEnabled early-return), so it needs a DndContext + SortableContext

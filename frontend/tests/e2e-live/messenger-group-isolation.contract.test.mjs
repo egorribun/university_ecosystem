@@ -150,11 +150,23 @@ test("live WebSocket assertions exercise real group fan-out without transport mo
     websocketClient,
     /admission, admitted := c\.roomJoinAdmissionSnapshot\(\)\s*if !admitted \{\s*return false, true\s*\}/u
   )
+  // The join still asks the real hub authorization. A backend that could not
+  // answer is reported as unavailable, so the socket is closed for retry instead
+  // of the join being dropped as a denial.
   assert.match(
     websocketClient,
-    /allowed, refreshed := c\.Hub\.authorizeRoomJoin\(ctx, c\.UserID, room, pending\)/u
+    /allowed, refreshed, backendDown := c\.Hub\.authorizeRoomJoinStatus\(ctx, c\.UserID, room, pending\)/u
   )
-  assert.match(websocketHub, /return h\.authClient\.CanJoinRoom\(ctx, userID, room\)/u)
+  assert.match(websocketClient, /return finished, unavailable \|\| backendDown/u)
+  assert.match(
+    websocketHub,
+    /allowed, refreshed, _ = h\.authorizeRoomJoinStatus\(ctx, userID, room, pending\)/u
+  )
+  assert.match(websocketHub, /allowed, unavailable = checker\.CheckRoomJoin\(ctx, userID, room\)/u)
+  assert.match(
+    websocketHub,
+    /return h\.authClient\.CanJoinRoom\(ctx, userID, room\), false, false/u
+  )
   assert.match(config, /testMatch:\s*\/\.\*\\\.live\\\.spec\\\.ts\$\//u)
   assert.doesNotMatch(spec, /page\.route\(|routeWebSocket\(|fulfill\(|useMockApi/u)
   assert.doesNotMatch(spec, /page\.request\.(?:post|put|patch|delete)\(/u)

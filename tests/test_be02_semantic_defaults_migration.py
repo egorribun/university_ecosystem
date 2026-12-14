@@ -1,4 +1,4 @@
-"""BE-02 timestamp and role defaults on the fresh-only MVP baseline.
+"""Timestamp and role defaults on the fresh-only MVP baseline.
 
 Catalog preflight and contract-preserving downgrade belonged to the deleted
 phase migration. Its integration tests and loader are retired by ADR-051;
@@ -95,7 +95,7 @@ def test_phase_four_policy_accounts_for_all_remaining_exceptions() -> None:
         ).read_text(encoding="utf-8")
     )
     # The source-derived inventory follows migrations after this historical phase.
-    assert policy["expected"]["migration_head"] == "202611200001"
+    assert policy["expected"]["migration_head"] == "202612130001"
     assert policy["expected"]["effective_counts"] == {
         "both": 87,
         "python_only": 42,

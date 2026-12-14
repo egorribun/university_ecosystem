@@ -62,8 +62,11 @@ def _make_settings(**overrides: Any) -> MagicMock:
         "internal_auth_token": "test-token",
         "internal_hmac_secret": "test-internal-hmac-secret",  # pragma: allowlist secret
         "max_upload_body_bytes": 50 * 1024 * 1024,
+        "max_json_body_bytes": 1024 * 1024,
     }
-    defaults.update(overrides)
+    # Like every other rate-limit entry, the typing bucket is off unless a test sets it
+    # (a bare MagicMock attribute would be a truthy limit).
+    defaults.update({"rate_limit_chat_typing": "", **overrides})
     settings = MagicMock()
     for key, value in defaults.items():
         setattr(settings, key, value)
@@ -421,7 +424,7 @@ class TestTrustedHostMiddleware:
 
 
 # ---------------------------------------------------------------------------
-# BE-CORE-002 & PERF-012: Runtime LIFO middleware ordering & pure ASGI
+# Runtime LIFO middleware ordering & pure ASGI
 # ---------------------------------------------------------------------------
 
 

@@ -169,3 +169,45 @@ describe("SSR header forwarding", () => {
     expect(AxiosHeaders.from(config.headers).get("Cookie")).toBeUndefined()
   })
 })
+
+describe("upload timeout", () => {
+  const upload = () => {
+    const body = new FormData()
+    body.append("files", new Blob(["x"]), "x.pdf")
+    return body
+  }
+
+  it("keeps the short timeout for JSON requests", async () => {
+    const config = requestConfig({ url: "/events", method: "post", data: { a: 1 }, timeout: 8000 })
+
+    await requestHandler()(config)
+
+    expect(config.timeout).toBe(8000)
+  })
+
+  it("gives a multipart request time to send a large attachment", async () => {
+    const config = requestConfig({
+      url: "/chats/1/messages",
+      method: "post",
+      data: upload(),
+      timeout: 8000,
+    })
+
+    await requestHandler()(config)
+
+    expect(config.timeout).toBe(120_000)
+  })
+
+  it("keeps a timeout that the caller chose for a multipart request", async () => {
+    const config = requestConfig({
+      url: "/chats/1/messages",
+      method: "post",
+      data: upload(),
+      timeout: 3000,
+    })
+
+    await requestHandler()(config)
+
+    expect(config.timeout).toBe(3000)
+  })
+})

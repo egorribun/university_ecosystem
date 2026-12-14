@@ -103,7 +103,7 @@
   /* Touch Targets */
   --size-touch: var(--size-touch-target);
 
-  /* Navbar Action Buttons — fluid (Wave 52) */
+  /* Navbar Action Buttons — fluid */
   --size-nav-action: var(--nav-action-size);
   --spacing-nav-action-gap: var(--nav-action-gap);
 
@@ -169,7 +169,7 @@
   --navbar-height: var(--navbar-h-base);
   --navbar-height-scrolled: var(--navbar-h-scrolled);
 
-  /* Morphing Navbar — Wave 50 */
+  /* Morphing Navbar — */
   --navbar-pill-max-w: var(--navbar-pill-max-w);
   --navbar-pill-h: var(--navbar-pill-h);
   --navbar-pill-radius: var(--navbar-pill-radius);
@@ -186,7 +186,7 @@
   --color-bottom-nav-bg: var(--bottom-nav-bg);
   --color-notif-badge: var(--notif-badge);
 
-  /* Animations — Wave 51 */
+  /* Animations — */
   --animate-nav-bar-enter: nav-bar-enter 0.4s var(--ease-premium) both;
   --animate-nav-dot-enter: nav-dot-enter 0.3s var(--ease-premium) both;
   /* The story viewer sets the duration, start offset and play state inline. */
@@ -340,7 +340,7 @@
 /* ── Animation Keyframes ── */
 
 @keyframes navbar-fade-in {
-  /* Wave 117 SW7 — removed translateY(-0.625rem → 0) that was flagged as
+  /* Removed translateY(-0.625rem → 0) that was flagged as
      a CLS contributor (TARGET_HAS_INCOMPATIBLE_ANIMATIONS + non-composited).
      Real LHCI runs showed CLS 0.82 on /dashboard + /news despite VT
      disabled. Opacity-only entrance keeps the fade aesthetic without
@@ -366,12 +366,12 @@
 }
 
 @keyframes fade-in {
-  /* Wave 117 SW7 — removed translateY(0.25rem → 0) that fired 22 times
+  /* Removed translateY(0.25rem → 0) that fired 22 times
      per /dashboard initial render (Phase 0 CLSCulprits insight). The 4px
      translate was decorative "lift" on fade-in but cost CLS 0.82 because
      Chrome couldn't composite the animation (each element counts as
      layout-shift potential). Opacity-only now aligns with the
-     _modern-css.css fade-in sibling (also opacity-only since Wave 39). */
+     _modern-css.css fade-in sibling (also opacity-only). */
   0% {
     opacity: 0;
   }
@@ -530,7 +530,7 @@
   }
 }
 
-/* Wave 52: Navbar action button — fluid circle for mobile harmony */
+/* Navbar action button — fluid circle for mobile harmony */
 .nav-action-btn {
   width: var(--nav-action-size);
   height: var(--nav-action-size);
@@ -587,7 +587,7 @@
   }
 }
 
-/* Wave 51: Premium nav link — flat capsule */
+/* Premium nav link — flat capsule */
 .nav-link-premium {
   position: relative;
   display: flex;
@@ -643,7 +643,7 @@
   }
 }
 
-/* Wave 51: Mobile drawer nav link */
+/* Mobile drawer nav link */
 .mobile-nav-link {
   display: flex;
   align-items: center;
@@ -713,7 +713,7 @@
   }
 }
 
-/* Wave 51: Bottom nav pill indicator — flat tinted fill. */
+/* Bottom nav pill indicator — flat tinted fill. */
 @utility bottom-nav-pill {
   background: var(--bottom-pill-bg);
   border: 1px solid var(--bottom-pill-border);
@@ -730,14 +730,14 @@
 }
 
 @utility footer-link-premium {
-  /* Wave 175 SW1 — inline-flex + min-h 44px for WCAG 2.5.8 touch target
+  /* Inline-flex + min-h 44px for WCAG 2.5.8 touch target
      (was inline-block + ~20px hit area). --text-on-footer = constant
      white in BOTH themes (footer is always-dark). Motion tokens
      replace hardcoded "0.2s ease". Focus ring via --focus-ring-isolated
-     (double-ring 2px bg-page + 4px primary-main) per W121 SW5 — needed
+     (double-ring 2px bg-page + 4px primary-main) — needed
      because solid brand color alone has insufficient contrast on
      blue-gradient footer surface.
-     Wave 176 SW4 — active-route accent dot via &[data-status="active"]
+      active-route accent dot via &[data-status="active"]
      selector. TanStack Router auto-applies `data-status="active"` to the
      matching <Link> (no `activeProps` needed — built-in API). */
   display: inline-flex;
@@ -765,7 +765,7 @@
     box-shadow: var(--focus-ring-isolated);
   }
 
-  /* Wave 176 SW4 — active-route indicator (4px white dot left of text).
+  /* Active-route indicator (4px white dot left of text).
      Mirrors Linear/Stripe minimalist footer aesthetic. Zero Lucide icon
      bundle delta. `flex-shrink: 0` prevents the dot from collapsing under
      translate-x hover. Uses TanStack Router's built-in `data-status`
@@ -792,7 +792,7 @@
   }
 }
 
-/* Wave 176 SW3 — Footer top accent stripe. Thin gradient bar sitting
+/* Footer top accent stripe. Thin gradient bar sitting
    immediately above the border-top to soften visual abruptness between
    page content + footer. Gradient defined in `tokens/semantics.css` as
    `--footer-accent-line` (white-tinted in light, the subtle border in dark). */
@@ -805,7 +805,7 @@
   pointer-events: none;
 }
 
-/* Wave 176 SW3 — Footer column stagger via Tailwind v4 `@starting-style`.
+/* Footer column stagger via Tailwind v4 `@starting-style`.
    Triggered on element mount (no IntersectionObserver needed unlike the
    shared `.stagger-item` utility which requires `data-visible="true"`).
    Use inline `style={{ "--stagger-i": N }}` to set per-column index.
@@ -834,10 +834,10 @@
   }
 }
 
-/* Wave 176 SW3 — Footer social button for the Telegram + Email icons. A
+/* Footer social button for the Telegram + Email icons. A
    white-tinted fill with a thin border gives a clear edge on the always-dark
    footer in both themes. WCAG 2.5.8 touch target (44px).
-   Focus ring via `--focus-ring-isolated` (W121 SW5) — same as
+   Focus ring via `--focus-ring-isolated` — same as
    footer-link-premium. */
 @utility footer-social-btn {
   display: inline-flex;
@@ -877,7 +877,7 @@
   }
 }
 
-/* Wave 51: Ultra-wide pill scaling */
+/* Ultra-wide pill scaling */
 @media (min-width: 120rem) {
   :root {
     --navbar-pill-max-w: var(--navbar-pill-max-w-xl);
@@ -1029,7 +1029,7 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   max-width: 100%;
 }
 
-/* Wave 45: Dashboard — overflow clip prevents horizontal scroll from hero decor. */
+/* Dashboard — overflow clip prevents horizontal scroll from hero decor. */
 @layer utilities {
   main:has(.dashboard-theme) {
     overflow: clip;
@@ -1041,7 +1041,7 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 }
 
 @layer utilities {
-  /* Wave 45: Dashboard cards — flat solid surface with a 1px border */
+  /* Dashboard cards — flat solid surface with a 1px border */
   .dash-panel-schedule,
   .dash-panel-news,
   .dash-panel-events {
@@ -1071,7 +1071,7 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
   }
 
   .animate-premium-in {
-    /* Wave 117 SW7 — removed initial transform translateY(1.25rem) +
+    /* Removed initial transform translateY(1.25rem) +
        matching keyframe values. The 20px translate was a major CLS
        contributor on any page using `.animate-premium-in`. Opacity
        only preserves the "gentle reveal" aesthetic without layout

@@ -175,9 +175,9 @@ export const StoryViewer = ({
   })
 
   return createPortal(
-    // Wave 54: css-scale-in entrance animation via @starting-style (DESIGN-54-04)
+    // Css-scale-in entrance animation via @starting-style
     <div className="css-scale-in fixed inset-0 flex items-center justify-center p-(--fluid-px) z-overlay">
-      {/* Wave 54: div with role=presentation, not button (FIX-54-03) */}
+      {/* Div with role=presentation, not button */}
       <div
         role="presentation"
         className="pointer-events-auto absolute inset-0 z-base w-full h-full cursor-default bg-black/[calc(var(--opacity-heavy)*100%)]"
@@ -187,14 +187,14 @@ export const StoryViewer = ({
         ref={dialogTrapRef}
         role="dialog"
         aria-modal="true"
-        // Wave 54: prefer aria-labelledby when title exists (FIX-54-04)
+        // Prefer aria-labelledby when title exists
         aria-labelledby={viewerStory.title?.trim() ? dialogTitleId : undefined}
         aria-label={viewerStory.title?.trim() ? undefined : storyDialogLabel}
         aria-describedby={dialogInstructionsId}
         className="relative z-base flex w-full justify-center"
       >
         {nextStoryImage && <link rel="preload" as="image" href={nextStoryImage} />}
-        {/* Wave 54: Tailwind-only sizing, no conflicting inline styles (FIX-54-05) */}
+        {/* Tailwind-only sizing, no conflicting inline styles */}
         <div
           className={cn(
             "relative z-decor flex aspect-9/16 max-h-[92vh] w-[min(96%,960px)] flex-col items-stretch justify-center overflow-hidden text-white landscape:aspect-video landscape:max-h-[94vh] sm:aspect-video sm:w-[min(96%,60rem)]",

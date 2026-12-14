@@ -48,47 +48,47 @@ interface ChatWindowProps {
    */
   unreadDividerPending?: boolean
   /**
-   * Wave 184 SW1 (Path A) — search query threaded from ChatArea.
+   * search query threaded from ChatArea.
    * When non-empty, ChatWindow filters messages (case-insensitive substring
    * match on `message.text`) and renders a "no search match" empty state if
    * the filtered set is empty. Debouncing happens INSIDE ChatWindow via
-   * `useDebounced(searchQuery, "search")` (200ms, PERF-23-04 search preset)
+   * `useDebounced(searchQuery, "search")` (200ms, search preset)
    * to keep the filter cost off the per-keystroke render path.
-   * Pre-W184 the ChatArea search input was styled (W183 SW2 matte-input)
+   * Previously the ChatArea search input was styled (matte-input)
    * but non-functional — typing produced no filtering.
    */
   searchQuery?: string
   /**
-   * Wave 184 SW1 (Path A) — clear-search callback. When the user has typed
+   * clear-search callback. When the user has typed
    * a query that filters to zero matches, the search-empty empty state
    * renders a "Clear search" button that invokes this callback. Mirrors
-   * the W183 SW1 ContactList search-empty pattern (clears query but keeps
+   * the ContactList search-empty pattern (clears query but keeps
    * the search input mounted so the user can type a new query immediately).
    */
   onClearSearch?: () => void
   /**
-   * Wave 184 SW2 (Path B) — messages query loading flag lifted from
+   * messages query loading flag lifted from
    * useMessengerController via ChatArea. When true, renders 6 skeleton
    * message bubbles (h-[80px] alternating left/right alignment matching
-   * real bubble dimensions per W184 plan risk #4) BEFORE checking
-   * messages.length === 0. Prevents the W183 SW5 "Say hi" empty state
+   * real bubble dimensions plan risk #4) BEFORE checking
+   * messages.length === 0. Prevents the "Say hi" empty state
    * from flashing briefly during the initial message history fetch.
    * Uses flat pulsing surface placeholders.
    */
   isLoading?: boolean
   /**
-   * Wave 184 SW3 (Path B) — messages query error flag. When true,
+   * messages query error flag. When true,
    * renders a fetch-failure empty state with Retry CTA BEFORE the
    * no-messages-yet branch. Distinguishes "new chat" from "network error".
    */
   isError?: boolean
   /**
-   * Wave 184 SW3 (Path B) — retry callback wired to React Query's
+   * retry callback wired to React Query's
    * `refetch()`. Invoked by the Retry button inside the error empty state.
    */
   onRetry?: () => void
   /**
-   * Wave 205 SW6 — inline message edit + soft-delete, threaded from
+   * Inline message edit + soft-delete, threaded from
    * useMessengerController via ChatArea. `editingMessageId` is the id of the
    * message currently being edited inline (null = none); when it matches a
    * rendered own-message, that bubble swaps its content `<p>` for a textarea
@@ -107,28 +107,28 @@ interface ChatWindowProps {
   onCancelEdit?: () => void
   onDeleteMessage?: (messageId: string) => void
   /**
-   * Wave 206 — toggle an emoji reaction on a message (any participant, any
+   * Toggle an emoji reaction on a message (any participant, any
    * message). Threaded from useMessengerController via ChatArea. Optional so
    * ChatWindow still renders standalone in tests/storybook: existing reaction
    * pills display read-only, and the "+react" affordance + picker are hidden.
    */
   onToggleReaction?: (messageId: string, emoji: string) => void
   /**
-   * Wave 207 — start replying to a message (rendered on ALL bubbles, not just
+   * Start replying to a message (rendered on ALL bubbles, not just
    * own). Threaded from useMessengerController via ChatArea. Optional so
    * ChatWindow renders standalone in tests/storybook (the reply affordance is
    * hidden without it).
    */
   onStartReply?: (messageId: string) => void
   /**
-   * Wave 211 — forward a message into another chat (rendered on ALL bubbles,
+   * Forward a message into another chat (rendered on ALL bubbles,
    * like reply). Threaded from useMessengerController via ChatArea; opens the
    * ForwardModal destination picker. Optional so ChatWindow renders standalone
    * in tests/storybook (the forward affordance is hidden without it).
    */
   onForward?: (messageId: string) => void
   /**
-   * Wave 207 — selected chat id, threaded so each ReactionPill can fetch its
+   * Selected chat id, threaded so each ReactionPill can fetch its
    * reactor-list ("who reacted") on-demand. Optional: without it the reactor
    * query is disabled (the pill still renders + toggles).
    */
@@ -143,11 +143,11 @@ interface ChatWindowProps {
   olderMessagesError?: boolean
 }
 
-// Wave 206 — fixed quick-reaction set (no emoji-picker dependency). Module-level
-// const per W202 SW1 hoist convention.
+// Fixed quick-reaction set (no emoji-picker dependency). Module-level
+// const hoist convention.
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"] as const
 
-// Wave 184 SW2 (Path B) — skeleton bubble count. 6 alternating left/right
+// skeleton bubble count. 6 alternating left/right
 // bubbles fills the chat viewport without being visually overwhelming.
 const SKELETON_BUBBLE_COUNT = 6
 
@@ -175,8 +175,8 @@ export const getMessageEntranceMotion = (animateEntrance: boolean) => ({
     : { duration: 0 },
 })
 
-// Wave 208 SW4 — show the scroll-to-bottom FAB once the user has scrolled this
-// many px up from the bottom. Module-level per W202 SW1 hoist convention.
+// Show the scroll-to-bottom FAB once the user has scrolled this
+// many px up from the bottom. Module-level hoist convention.
 const SCROLL_FAB_THRESHOLD = 240
 
 // A reader this close to the bottom counts as reading the latest message; the
@@ -234,25 +234,25 @@ export const ChatWindow = memo(function ChatWindow({
   const handleCancelEdit = onCancelEdit ?? NOOP
   const handleDeleteMessage = onDeleteMessage ?? NOOP
   const handleToggleReaction = onToggleReaction ?? NOOP
-  // Wave 206 — which message's emoji picker is open (null = none). The "+react"
+  // Which message's emoji picker is open (null = none). The "+react"
   // affordance toggles it; selecting an emoji or clicking outside / Escape closes.
   const [reactionPickerForId, setReactionPickerForId] = useState<string | null>(null)
   const reactionPickerTriggerRef = useRef<HTMLButtonElement | null>(null)
-  // Wave 181 SW3 — useReducedMotion guard. Without this, virtualized message
+  // UseReducedMotion guard. Without this, virtualized message
   // bubbles fade+scale in on every scroll-into-view event, which becomes
   // disorienting motion for reduced-motion users.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const containerRef = useRef<HTMLDivElement>(null)
 
-  // Wave 184 SW1 (Path A) — debounce the search query so the per-keystroke
+  // debounce the search query so the per-keystroke
   // render does NOT re-filter the message array. 200ms via "search" preset
-  // (PERF-23-04) matches ContactList search latency expectations.
+  // matches ContactList search latency expectations.
   const debouncedSearchQuery = useDebounced(searchQuery, "search")
   const trimmedQuery = debouncedSearchQuery.trim()
   const isSearchActive = trimmedQuery.length > 0
 
-  // Wave 184 SW1 (Path A) — filtered messages array. CRITICAL: this MUST
-  // run BEFORE the virtualizer length pass below (per W184 plan risk #1
+  // filtered messages array. CRITICAL: this MUST
+  // run BEFORE the virtualizer length pass below (plan risk #1
   // "filter messages BEFORE virtualizer length, not after"). If the
   // virtualizer were initialized with `messages.length` and then the
   // render mapped `filteredMessages[virtualRow.index]`, indices would
@@ -291,8 +291,8 @@ export const ChatWindow = memo(function ChatWindow({
       ? -1
       : messages.findIndex((message) => message.id === firstUnreadMessageId)
 
-  // Wave 202 SW6 — animate ONLY newly-appended messages, not every virtualized
-  // row that scrolls back into view (pre-W202 each remount re-fired the entrance
+  // Animate ONLY newly-appended messages, not every virtualized
+  // row that scrolls back into view (previous each remount re-fired the entrance
   // = disorienting motion + needless work). `animateFromIndex` = the boundary
   // from which rows count as "new"; rows below it render `initial={false}`
   // (instant, no entrance). Init to Infinity so the first populated render (e.g.
@@ -303,7 +303,7 @@ export const ChatWindow = memo(function ChatWindow({
   // under React Compiler; the lifecycle refs are touched solely in effects.
   const [animateFromIndex, setAnimateFromIndex] = useState(Number.POSITIVE_INFINITY)
 
-  // Wave 208 SW4 — scroll-to-bottom FAB visibility. State (not a ref) → safe to
+  // Scroll-to-bottom FAB visibility. State (not a ref) → safe to
   // read in render under the React Compiler; the scroll position is read only
   // inside the listener's handler below (ref access in a handler, never during
   // render — same discipline as animateFromIndex). The FAB appears once the
@@ -352,7 +352,7 @@ export const ChatWindow = memo(function ChatWindow({
     virtualizer.scrollToIndex(unreadDividerIndex, { align: "start", behavior: "auto" })
   }, [unreadDividerIndex, unreadDividerPending, virtualizer])
 
-  // Wave 208 SW4 — toggle the scroll-to-bottom FAB based on scroll position.
+  // Toggle the scroll-to-bottom FAB based on scroll position.
   // The scroll metrics are read inside the handler (ref access in a handler is
   // allowed; never during render — same discipline as animateFromIndex). Only
   // the main render has a scrollable list; the early-return branches (loading /
@@ -431,7 +431,7 @@ export const ChatWindow = memo(function ChatWindow({
     }
   }, [hasScrollableList])
 
-  // Wave 206 — close the emoji picker on outside click / Escape. The +react
+  // Close the emoji picker on outside click / Escape. The +react
   // button + picker bar are tagged data-reaction-ui; a mousedown anywhere else
   // closes (the listener is only attached while a picker is open, so the +react
   // toggle itself — guarded by closest('[data-reaction-ui]') — still works).
@@ -458,12 +458,12 @@ export const ChatWindow = memo(function ChatWindow({
     }
   }, [reactionPickerForId])
 
-  // Wave 184 SW3 (Path B) — fetch-failure empty state. Order matters:
+  // fetch-failure empty state. Order matters:
   // must come AFTER isLoading (so a transient error during refetch
   // doesn't flash the error banner while the spinner should win) but
   // BEFORE the no-messages-yet branch (so network errors don't disguise
   // themselves as "Say hi" UX). Mirrors ContactList isError pattern
-  // (W184 SW3) for visual consistency: TriangleAlert + icon container +
+  // for visual consistency: TriangleAlert + icon container +
   // Retry CTA wired to React Query's refetch().
   if (isError) {
     return (
@@ -510,12 +510,12 @@ export const ChatWindow = memo(function ChatWindow({
     )
   }
 
-  // Wave 184 SW2 (Path B) — loading skeleton state. Rendered when the
+  // loading skeleton state. Rendered when the
   // messages query is in-flight (initial fetch on chat selection). Must
   // come BEFORE the no-messages-yet branch so an empty cache doesn't
   // briefly flash "Say hi" before the real messages arrive. 6 alternating
   // left/right bubble skeletons matching real bubble dimensions
-  // (h-[80px] estimate per W184 plan risk #4 — skeleton heights must
+  // (h-[80px] estimate plan risk #4 — skeleton heights must
   // match real rows to prevent CLS shift on load completion).
   if (isLoading) {
     return (
@@ -558,8 +558,8 @@ export const ChatWindow = memo(function ChatWindow({
     )
   }
 
-  // Wave 183 SW5 — no-messages-yet empty state when chat is selected but
-  // message list is empty (new chat OR cleared chat). Pre-W183 the
+  // No-messages-yet empty state when chat is selected but
+  // message list is empty (new chat OR cleared chat). Previously the
   // virtualizer rendered nothing for an empty messages array — user saw
   // a blank chat area with no context about why or what to do next.
   // Now mirrors the ChatArea empty-state visual language: round icon
@@ -597,9 +597,9 @@ export const ChatWindow = memo(function ChatWindow({
     )
   }
 
-  // Wave 184 SW1 (Path A) — search-no-match empty state. Rendered when
+  // search-no-match empty state. Rendered when
   // chat has messages but user's current search query filters to zero
-  // matches. Mirrors W183 SW1 ContactList search-empty pattern exactly
+  // matches. Mirrors ContactList search-empty pattern exactly
   // (SearchX icon + interpolated query in description + Clear-search
   // CTA). Re-uses the same i18n key shape: `messenger:noMessages.searchEmpty.*`.
   if (isSearchActive && filteredMessages.length === 0) {
@@ -683,14 +683,14 @@ export const ChatWindow = memo(function ChatWindow({
           }}
         >
           {virtualizer.getVirtualItems().map((virtualRow) => {
-            // Wave 184 SW1 (Path A) — index into FILTERED messages, not the raw
+            // index into FILTERED messages, not the raw
             // array, so virtualRow.index aligns with the count passed to
             // useVirtualizer above. Using `messages[virtualRow.index]` would
             // misalign when a search query is active (virtualizer count =
             // filteredMessages.length, but raw messages.length > filtered).
             const message = filteredMessages[virtualRow.index]!
 
-            // Wave 202 SW6 — only newly-appended rows (index >= animateFromIndex)
+            // Only newly-appended rows (index >= animateFromIndex)
             // run the entrance; already-seen rows mount with initial={false} so
             // they appear instantly on scroll-into-view (no re-animation). Search
             // results never animate (the filtered set isn't "new" messages).
@@ -712,11 +712,11 @@ export const ChatWindow = memo(function ChatWindow({
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
               >
-                {/* Wave 208 SW5 — date divider above the first message of a new
+                {/* Date divider above the first message of a new
                     calendar day. Rendered INSIDE the measureElement item so the
                     virtualizer measures the divider + row together (no separate
                     virtual row → the filteredMessages count/index alignment from
-                    W184 SW1 stays intact). */}
+                     stays intact). */}
                 {message.showDateDivider && message.dateLabel ? (
                   <div className="flex justify-center py-2">
                     <span className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-micro font-medium text-text-secondary">
@@ -753,7 +753,7 @@ export const ChatWindow = memo(function ChatWindow({
                     message.isMe ? "flex-row-reverse justify-start" : "flex-row justify-start"
                   )}
                 >
-                  {/* Wave 208 SW5 — sender grouping: hide the avatar (keep a
+                  {/* Sender grouping: hide the avatar (keep a
                       same-size spacer) for non-group-start messages so a run from
                       one sender shares a single avatar. undefined (optimistic /
                       standalone) keeps the avatar. */}
@@ -772,7 +772,7 @@ export const ChatWindow = memo(function ChatWindow({
                     )}
                   </div>
 
-                  {/* Wave 203 SW6 — column wrapper so the single "Seen · HH:MM"
+                  {/* Column wrapper so the single "Seen · HH:MM"
                     marker can sit BELOW the bubble (right-aligned for sent). The
                     max-w-* constraint moves to the column; the bubble keeps its
                     box styling + max-w-full (caps at the column width). */}
@@ -796,7 +796,7 @@ export const ChatWindow = memo(function ChatWindow({
                       )
                     ) : null}
                     {message.deletedAt ? (
-                      // Wave 205 SW6 — deleted tombstone (D1: persistent, WhatsApp-style).
+                      // Deleted tombstone (D1: persistent, WhatsApp-style).
                       // The row stays; content was cleared server-side. Drops
                       // attachments + affordance + status + seen marker; uses the neutral
                       // received-bubble surface (not the accent sent bubble) + italic muted text.
@@ -817,7 +817,7 @@ export const ChatWindow = memo(function ChatWindow({
                         </div>
                       </div>
                     ) : editingMessageId === message.id ? (
-                      // Wave 205 SW6 — inline edit. Enter saves, Shift+Enter inserts a
+                      // Inline edit. Enter saves, Shift+Enter inserts a
                       // newline, Esc cancels. The controller closes the editor + fires the
                       // optimistic PATCH on save (handleSaveEdit). Uses the neutral
                       // received-bubble style so the editor reads as an input, not a sent bubble.
@@ -879,7 +879,7 @@ export const ChatWindow = memo(function ChatWindow({
                             : "border border-border-subtle bg-surface text-text-primary rounded-2xl rounded-bl-sm"
                         )}
                       >
-                        {/* Wave 211 — "Forwarded from X" header (snapshot-copy
+                        {/* "Forwarded from X" header (snapshot-copy
                           forwarding). Sits at the top of the bubble (above
                           attachments + content), Telegram-style. Theme-aware:
                           text-inverse on the accent sent bubble, brand-main on
@@ -1002,7 +1002,7 @@ export const ChatWindow = memo(function ChatWindow({
                             ))}
                           </div>
                         )}
-                        {/* Wave 207 — quoted reply preview. Sits above the content,
+                        {/* Quoted reply preview. Sits above the content,
                           inside the bubble. Author line = "You" when the quoted
                           message is mine (isMe resolved at transform time), else the
                           sender name. Body = the snippet (line-clamped 2) OR an
@@ -1050,7 +1050,7 @@ export const ChatWindow = memo(function ChatWindow({
                           {message.text}
                         </p>
                         <div className="mt-(--space-1) flex items-center justify-between gap-2">
-                          {/* Wave 205 SW6 — own-message edit/delete affordance. Always
+                          {/* Own-message edit/delete affordance. Always
                           rendered + reachable (touch + keyboard + mouse). Sent action
                           icons use opacity-hover (0.8) to maintain 3:1 contrast;
                           received reply/forward controls keep opacity-medium. Hover
@@ -1058,7 +1058,7 @@ export const ChatWindow = memo(function ChatWindow({
                           size-4 within the shared 44px hit area. */}
                           {onStartReply || onForward || message.isMe ? (
                             <div className="flex items-center gap-0.5">
-                              {/* Wave 207 — reply affordance on ALL bubbles (not just
+                              {/* Reply affordance on ALL bubbles (not just
                               own). On the accent sent bubble it uses text-inverse +
                               inverse focus ring (matching edit/delete); on the neutral
                               received bubble it uses text-secondary + accent focus
@@ -1079,7 +1079,7 @@ export const ChatWindow = memo(function ChatWindow({
                                   <Reply className="size-4" strokeWidth={2} aria-hidden="true" />
                                 </button>
                               ) : null}
-                              {/* Wave 211 — forward affordance on ALL bubbles (like
+                              {/* Forward affordance on ALL bubbles (like
                               reply). Opens the ForwardModal destination picker. Same
                               44px hit area + theme-aware styling as reply (text-inverse
                               + inverse ring on the accent sent bubble; text-secondary +
@@ -1129,7 +1129,7 @@ export const ChatWindow = memo(function ChatWindow({
                               !message.isMe && "opacity-hover"
                             )}
                           >
-                            {/* Wave 205 SW6 — "(edited)" label when the message was edited
+                            {/* "(edited)" label when the message was edited
                             (and not deleted). lowercase + muted; full edit timestamp in
                             the title tooltip. */}
                             {message.editedAt ? (
@@ -1190,7 +1190,7 @@ export const ChatWindow = memo(function ChatWindow({
                         </div>
                       </div>
                     )}
-                    {/* Wave 206 — reaction footer (pills + "+react") + inline emoji
+                    {/* Reaction footer (pills + "+react") + inline emoji
                       picker. Hidden on deleted tombstones + while inline-editing.
                       Pills render read-only without onToggleReaction (tests/
                       storybook); the +react affordance + picker need the handler.

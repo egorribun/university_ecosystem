@@ -71,7 +71,7 @@ EndpointRateLimit("/api/v1/notifications", 120, 60) # 120 req/min (polling)
 ## Addendum: per-user bucketing for verified access tokens (2026-11-04)
 
 Decided by the orchestrator under the owner's standing authority for secure
-defaults (AUD-164; follows commit f75194e2f). This addendum supersedes the
+defaults. This addendum supersedes the
 "Identifier Resolution" list above.
 
 **Semantics: bucketing only.** A rate-limit key may be derived from a verified

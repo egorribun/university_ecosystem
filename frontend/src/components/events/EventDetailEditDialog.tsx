@@ -14,6 +14,7 @@ import { logError } from "@/app/logger"
 import type { Event, EventEditDraft } from "@/types/Event"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
+import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 
 interface EventDetailEditDialogProps {
   open: boolean
@@ -131,6 +132,7 @@ export function EventDetailEditDialog({
       await api.patch(`/events/${event.id}`, update)
       await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
       await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
+      void invalidateDashboardEvents(queryClient)
 
       onSuccess(t("events:card.messages.saveSuccess"))
       handleClose()

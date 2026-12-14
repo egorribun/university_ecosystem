@@ -1,7 +1,7 @@
 /**
  * useMapEvents.ts — Fetch active events and resolve their campus building locations.
  * Returns geo-positioned MapEvent items ready for EventMarker rendering.
- * Wave 108
+ *
  */
 
 import { useCallback, useMemo } from "react"

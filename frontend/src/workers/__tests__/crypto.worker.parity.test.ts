@@ -124,7 +124,7 @@ describe("crypto.worker HMAC-SHA256 parity", () => {
 })
 
 describe("crypto.worker SCRYPT parity", () => {
-  it("matches RFC 7914 §12 vector 1 (N=16) as a plain number array", async () => {
+  it("matches RFC 7914 vector 1 (N=16) as a plain number array", async () => {
     const msg = await dispatch({
       type: "SCRYPT",
       id: 5,
@@ -141,7 +141,7 @@ describe("crypto.worker SCRYPT parity", () => {
     expect(msg?.result).toEqual(Array.from(Buffer.from(SCRYPT_V1, "hex")))
   })
 
-  it("matches RFC 7914 §12 vector 2 (N=1024, r=8, p=16)", { timeout: 30_000 }, async () => {
+  it("matches RFC 7914 vector 2 (N=1024, r=8, p=16)", { timeout: 30_000 }, async () => {
     const msg = await dispatch({
       type: "SCRYPT",
       id: 6,

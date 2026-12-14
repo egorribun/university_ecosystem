@@ -1,4 +1,4 @@
-"""Contract tests for the pull-request OSV Go disposition gate (AUD-483).
+"""Contract tests for the pull-request OSV Go disposition gate.
 
 Each result must be an exact, unexpired owner disposition. The tests build
 synthetic osv-scanner SARIF documents and run the real validator, then check

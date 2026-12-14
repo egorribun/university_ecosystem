@@ -16,6 +16,7 @@ from app.api.validation import (
     require_teacher_or_admin,
 )
 from app.auth.rbac import PermissionChecker
+from app.core.config import settings
 from app.core.localization import resolve_locale
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
@@ -29,12 +30,18 @@ from app.services.grade_service import (
 
 router = APIRouter(prefix="/grades", tags=["grades"])
 
+# Marking a group is bulk work: assigning and correcting grades must not share
+# the 5/minute auth-tier budget.
+_GRADE_WRITE_LIMIT = Depends(
+    sensitive_route_limit(limit_value=settings.rate_limit_grades)
+)
+
 
 @router.post(
     "",
     response_model=schemas.GradeOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_GRADE_WRITE_LIMIT],
 )
 @inject
 async def assign_grade(
@@ -68,7 +75,7 @@ async def assign_grade(
 @router.patch(
     "/{grade_id}",
     response_model=schemas.GradeOut,
-    dependencies=[Depends(sensitive_route_limit())],
+    dependencies=[_GRADE_WRITE_LIMIT],
 )
 @inject
 async def modify_grade(

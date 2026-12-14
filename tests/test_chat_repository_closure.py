@@ -655,3 +655,17 @@ async def test_set_rls_user_skips_non_postgresql_and_add_reaction_uses_sqlite() 
     assert await repo.add_reaction(CHAT_ID, USER_ID, "👍") is True
     statement = db.execute.await_args.args[0]
     assert "ON CONFLICT" in str(statement.compile())
+
+
+async def test_seed_read_receipt_keeps_an_existing_mark_on_postgresql() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    repo, db = _repo()
+    db.get_bind.return_value.dialect.name = "postgresql"
+
+    await repo.seed_read_receipt(CHAT_ID, USER_ID, NOW)
+
+    statement = db.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "INSERT INTO chat_read_receipts" in sql
+    assert "ON CONFLICT (chat_id, user_id) DO NOTHING" in sql

@@ -1,4 +1,4 @@
-# MOD-22-07 (audit 2026-03-25 Wave 22): Pod Disruption Budget for outbox-worker.
+# Pod Disruption Budget for outbox-worker.
 # Ensures at least 1 replica remains available during voluntary disruptions
 # (node drains, cluster upgrades) to prevent event processing gaps.
 apiVersion: policy/v1

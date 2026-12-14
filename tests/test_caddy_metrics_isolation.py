@@ -1,4 +1,4 @@
-"""Public route and manifest isolation for the ws-hub metrics endpoint (AUD-438).
+"""Public route and manifest isolation for the ws-hub metrics endpoint.
 
 ws-hub serves an unauthenticated Prometheus endpoint. The Go tests prove the
 public WebSocket mux does not register it and that the metrics listener is a

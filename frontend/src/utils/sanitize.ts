@@ -61,7 +61,7 @@ export const sanitizeNewsHtml = async (
   try {
     return sanitize_rich_text(source)
   } catch {
-    // RZ-24-04: WASM fallback — render escaped text only when wasm-sanitizer unavailable.
+    // WASM fallback — render escaped text only when wasm-sanitizer unavailable.
     return escapeHtml(htmlToPlainText(source))
   }
 }
@@ -74,7 +74,7 @@ export const sanitizeNewsText = async (dirty: string | null | undefined): Promis
   try {
     return strip_html(source)
   } catch {
-    // RZ-24-04: WASM fallback — render text only when wasm-sanitizer unavailable.
+    // WASM fallback — render text only when wasm-sanitizer unavailable.
     return htmlToPlainText(source)
   }
 }
@@ -120,7 +120,7 @@ export const sanitizeTelegramUrl = (raw: string | null | undefined): string => {
   }
 
   const withoutPrefix = trimmed.replace(/^@+/, "")
-  // TD-14-06: Validate Telegram username format — [a-zA-Z0-9_]{5,32}
+  // Validate Telegram username format — [a-zA-Z0-9_]{5,32}
   // Rejects path-traversal attempts like "../../admin" or empty strings.
   if (!/^[a-zA-Z0-9_]{5,32}$/.test(withoutPrefix)) return ""
   return `https://t.me/${withoutPrefix}`

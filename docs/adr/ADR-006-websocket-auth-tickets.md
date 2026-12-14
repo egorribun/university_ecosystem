@@ -1,13 +1,13 @@
 # ADR-006: WebSocket Authentication via One-Time Upgrade Tickets
 
 ## Status
-Accepted (Wave 14, 2026-03-23)
+Accepted (2026-03-23)
 
 ## Context
 
-Prior to Wave 14, WebSocket upgrade requests were authenticated by embedding the JWT in the `Sec-WebSocket-Protocol` header. This exposed the JTI to proxy access logs, reverse-proxy middleware, and any network observer with access to log infrastructure. WebSocket upgrade headers are not encrypted at the application layer in the same way as body content.
+Before this decision, WebSocket upgrade requests were authenticated by embedding the JWT in the `Sec-WebSocket-Protocol` header. This exposed the JTI to proxy access logs, reverse-proxy middleware, and any network observer with access to log infrastructure. WebSocket upgrade headers are not encrypted at the application layer in the same way as body content.
 
-The specific vulnerability (RZ-W14-01) was:
+The specific vulnerability was:
 - JWT sent in a header visible to nginx, haproxy, and API gateway logs
 - JTI could be extracted from logs and used to impersonate the session before expiry
 - Log aggregation systems (ELK, Loki) may retain these logs for months

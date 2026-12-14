@@ -11,17 +11,17 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.localization import (  # LOW-W19: moved from deferred inline import
+from app.core.localization import (  # Moved from deferred inline import
     translate,
     translate_lesson_type,
 )
 from app.cqrs.base import Query, QueryHandler
 from app.deps.cache import BaseCache, etag_matches, format_etag
 from app.repositories.schedule_repository import (
-    ScheduleRepository,  # LOW-W19: moved from deferred inline import
+    ScheduleRepository,  # Moved from deferred inline import
 )
 from app.schemas import schemas
-from app.services import stats_cache  # LOW-W19: moved from deferred inline import
+from app.services import stats_cache  # Moved from deferred inline import
 from app.services.stats_fill_fence import StatsFillFence, reservation_ttl
 
 
@@ -30,6 +30,8 @@ class GetScheduleQuery(Query):
     group_id: uuid.UUID | str
     locale: str | None
     if_none_match: str | None
+    # Lesson owners are shown only to the staff who may edit lessons.
+    include_creator_id: bool = False
 
 
 @dataclass
@@ -44,11 +46,17 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
         self.db = db
 
     def _localize_schedule_payload(
-        self, payload: Sequence[Any], locale: str | None
+        self,
+        payload: Sequence[Any],
+        locale: str | None,
+        *,
+        include_creator_id: bool = False,
     ) -> list[dict[str, Any]]:
         localized: list[dict[str, Any]] = []
         for item in payload:
             data = dict(item)
+            if not include_creator_id:
+                data["creator_id"] = None
             raw_type = data.get("lesson_type")
             display = translate_lesson_type(raw_type, locale=locale)
             data["lesson_type_display"] = display
@@ -69,7 +77,9 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
         models_out = [schemas.ScheduleOut.model_validate(item) for item in rows]
         payload = jsonable_encoder(models_out)
         localized_payload = self._localize_schedule_payload(
-            payload, locale=query.locale
+            payload,
+            locale=query.locale,
+            include_creator_id=query.include_creator_id,
         )
 
         # The ETag is the digest of exactly the localized representation served.
@@ -89,9 +99,7 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
 
 @dataclass
 class GetStatsQuery(Query):
-    kind: Literal[
-        "attendance", "grades", "participation"
-    ]  # LOW-W19: constrained from bare str
+    kind: Literal["attendance", "grades", "participation"]  # Constrained from bare str
     user_id: uuid.UUID | str
     period_key: str
     period_days: int
@@ -325,7 +333,7 @@ class GetStatsHandler(QueryHandler[GetStatsQuery, QueryResult]):
     def _enrich_stats(
         self, stats: dict[str, Any], query: GetStatsQuery
     ) -> dict[str, Any]:
-        # LOW-W19: translate import moved to top-level
+        # Translate import moved to top-level
         label = translate(
             f"stats.period.{query.period_key}",
             locale=query.locale,

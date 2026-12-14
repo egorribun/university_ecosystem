@@ -2,7 +2,7 @@
  * roomStatus.ts — Determines whether a campus room is currently free or busy
  * based on today's lesson schedule.
  *
- * Wave 108 — room occupancy status for map page.
+ * Room occupancy status for map page.
  */
 
 export type RoomStatus = {
@@ -17,6 +17,8 @@ interface LessonSlot {
 }
 
 const CLOCK_TIME = /^(\d{1,2}):(\d{1,2})(?:$|:\d{1,2}$|:\d{1,2}\.\d+$)/
+// Lessons are campus wall times that the API stores and returns as UTC
+// date-times, so the Z or offset carries no instant and is ignored.
 const CAMPUS_WALL_DATETIME = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})(?:$|:\d{2}$|:\d{2}\.\d+$)/
 const EXPLICIT_TIME_ZONE = /(?:Z|[+-]\d{2}:\d{2})$/i
 
@@ -42,32 +44,19 @@ function getMinutesInCampusTime(date: Date, formatter: Intl.DateTimeFormat): num
 }
 
 /**
- * Parse clock-only and naive datetime values as campus wall time. Values with
- * an explicit Z/offset are instants and must first be converted to campus time.
+ * Read a lesson boundary as its literal campus clock time, the same way the
+ * schedule page and the dashboard read it. Only the current instant is
+ * converted to the campus timezone.
  */
-function parseCampusMinutes(
-  value: string | null | undefined,
-  formatter: Intl.DateTimeFormat
-): number {
+function parseCampusMinutes(value: string | null | undefined): number {
   if (typeof value !== "string") return Number.NaN
 
-  const clock = CLOCK_TIME.exec(value)
-  if (clock) {
-    const hour = Number(clock[1])
-    const minute = Number(clock[2])
-    return hour <= 23 && minute <= 59 ? hour * 60 + minute : Number.NaN
-  }
-
-  const wallDateTime = CAMPUS_WALL_DATETIME.exec(value)
-  if (wallDateTime) {
-    const hour = Number(wallDateTime[1])
-    const minute = Number(wallDateTime[2])
-    return hour <= 23 && minute <= 59 ? hour * 60 + minute : Number.NaN
-  }
-
-  if (!EXPLICIT_TIME_ZONE.test(value)) return Number.NaN
-  const instant = new Date(value)
-  return getMinutesInCampusTime(instant, formatter)
+  const clock =
+    CLOCK_TIME.exec(value) ?? CAMPUS_WALL_DATETIME.exec(value.replace(EXPLICIT_TIME_ZONE, ""))
+  if (!clock) return Number.NaN
+  const hour = Number(clock[1])
+  const minute = Number(clock[2])
+  return hour <= 23 && minute <= 59 ? hour * 60 + minute : Number.NaN
 }
 
 function formatCampusClock(minutes: number): string {
@@ -100,8 +89,8 @@ export function getRoomStatus(
   for (const lesson of todayLessons) {
     if (lesson.room !== roomId) continue
 
-    const start = parseCampusMinutes(lesson.start_time, formatter)
-    const end = parseCampusMinutes(lesson.end_time, formatter)
+    const start = parseCampusMinutes(lesson.start_time)
+    const end = parseCampusMinutes(lesson.end_time)
 
     // Every comparison with NaN is false, so a missing or unparseable time
     // never marks the room busy.
@@ -113,8 +102,7 @@ export function getRoomStatus(
         : start <= nowMinutes && nowMinutes < end
 
     if (isBusy) {
-      // Preserve clock-only display strings; serialize date-time instants as
-      // the campus-local clock so users never see the source timezone.
+      // Preserve clock-only display strings; show date-times as their clock time.
       const busyUntil =
         lesson.end_time && CLOCK_TIME.test(lesson.end_time)
           ? lesson.end_time

@@ -9,10 +9,12 @@ from pydantic import (
     ConfigDict,
     Field,
     field_validator,
+    model_validator,
 )
 
+from app.core.localization import translate
 from app.schemas.common import BaseModel, OrmModel
-from app.schemas.validators import SafeRichText, SanitizedInput, SanitizedStr
+from app.schemas.validators import CleanStr, SafeRichText, SanitizedInput
 
 
 class NewsCommentOut(BaseModel):
@@ -26,11 +28,11 @@ class NewsCommentOut(BaseModel):
 
 
 class NewsCommentCreate(BaseModel):
-    content: SafeRichText = Field(..., min_length=1, max_length=1000)
+    content: CleanStr = Field(..., min_length=1, max_length=1000)
 
 
 class NewsCommentUpdate(BaseModel):
-    content: SafeRichText = Field(..., min_length=1, max_length=1000)
+    content: CleanStr = Field(..., min_length=1, max_length=1000)
 
 
 class NewsInteractionsOut(BaseModel):
@@ -79,7 +81,7 @@ class _NewsInput(BaseModel):
 
 
 class NewsCreate(_NewsInput):
-    title: SanitizedStr
+    title: CleanStr
     content: SafeRichText
     title_en: SanitizedInput = None
     content_en: SafeRichText | None = None
@@ -93,8 +95,11 @@ class NewsCreate(_NewsInput):
         return value
 
 
+_REQUIRED_UPDATE_FIELDS = ("title", "content")
+
+
 class NewsUpdate(_NewsInput):
-    title: SanitizedStr | None = None
+    title: CleanStr | None = None
     content: SafeRichText | None = None
     title_en: SanitizedInput = None
     content_en: SafeRichText | None = None
@@ -106,6 +111,17 @@ class NewsUpdate(_NewsInput):
         if value is not None and not value.strip():
             raise ValueError("Field must not be empty")
         return value
+
+    @model_validator(mode="after")
+    def _reject_null_required_fields(self) -> NewsUpdate:
+        # Omitted fields stay unchanged; an explicit null would clear a NOT NULL column.
+        provided = self.model_fields_set
+        if any(
+            field in provided and getattr(self, field) is None
+            for field in _REQUIRED_UPDATE_FIELDS
+        ):
+            raise ValueError(translate("validation.news.required_field"))
+        return self
 
 
 class NewsOut(OrmModel):

@@ -1,4 +1,4 @@
-"""Wave 7.1 – Branch coverage for auth token-related logic.
+"""Branch coverage for auth token-related logic.
 
 Covers:
 - decode_token: unknown kid, missing kid, valid HS256 payload, expired token,
@@ -104,7 +104,7 @@ async def test_decode_token_unknown_kid_returns_none(monkeypatch):
 
 
 async def test_decode_token_missing_kid_returns_none():
-    """Branch: token has no ``kid`` header → immediate rejection (RZ-10).
+    """Branch: token has no ``kid`` header → immediate rejection.
 
     WHY: tokens without kid create an O(N) timing side-channel; the code
     intentionally returns None rather than iterating all keys.
@@ -230,7 +230,7 @@ def test_verify_password_sync_argon2_mismatch():
 def test_verify_password_sync_legacy_bcrypt_always_rejected():
     """Branch: a hash outside the Argon2 family is rejected.
 
-    WHY: Wave 21 removed bcrypt support; any legacy hash must be rejected to
+    WHY: removed bcrypt support; any legacy hash must be rejected to
     force a password reset rather than silently accepting a weak algorithm.
     """
     from app.auth.security import verify_password_sync

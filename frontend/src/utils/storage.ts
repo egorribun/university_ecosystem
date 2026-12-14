@@ -36,7 +36,7 @@ export class StorageItem<T> {
   /**
    * Writes the value to localStorage.
    * Returns true on success, false if the write failed (e.g. QuotaExceededError).
-   * PERF-04 (audit 2026-03-15 Wave 7): dispatches StorageEvent with newValue=null
+   * Dispatches StorageEvent with newValue=null
    * on QuotaExceededError so listeners (ThemeContext, LanguageContext) know the
    * write did not succeed rather than silently treating it as successful.
    */
@@ -104,7 +104,7 @@ export class StorageItem<T> {
 
 // Pre-defined storage keys for non-React contexts
 export const pushConsentStorage = new StorageItem<"granted" | "denied">("push-notification-consent")
-// TD-14-07: Only non-PII fields may be stored here.
+// Only non-PII fields may be stored here.
 // NEVER add: email, phone, role, permissions, address.
 // See: OWASP WSTG-SESS-09 — sensitive data in localStorage.
 // The actual profile cache (ecosystem.profile.cache.vN) is written by

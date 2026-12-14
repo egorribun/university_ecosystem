@@ -170,16 +170,18 @@ vi.mock("@/components/events/EventDetailHero", () => ({
 vi.mock("@/components/events/EventDetailBody", () => ({
   EventDetailBody: ({
     language,
+    isAdmin,
     onRefresh,
     onError,
     onSuccess,
   }: {
     language: string
+    isAdmin: boolean
     onRefresh: () => void
     onError: (message: string) => void
     onSuccess: (message: string) => void
   }) => (
-    <div>
+    <div data-testid="event-body" data-can-edit={String(isAdmin)}>
       <span data-testid="event-body-language">{language}</span>
       <span>event-body</span>
       <button type="button" onClick={() => void onRefresh()}>
@@ -252,6 +254,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
   EventDetailHeader: ({
     title,
     isEnded,
+    canManage,
     onShare,
     onRegister,
     onUnregister,
@@ -261,6 +264,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
   }: {
     title: string
     isEnded: boolean
+    canManage: boolean
     onShare: () => void
     onRegister: () => void
     onUnregister: () => void
@@ -268,7 +272,7 @@ vi.mock("@/components/events/EventDetailHeader", () => ({
     onEditOpen: () => void
     onDeleteOpen: () => void
   }) => (
-    <header data-ended={String(isEnded)}>
+    <header data-ended={String(isEnded)} data-can-manage={String(canManage)}>
       <h1>{title}</h1>
       <button type="button" onClick={onShare}>
         share
@@ -437,8 +441,43 @@ describe("EventDetail", () => {
     await waitFor(() => {
       expect(mocks.delete).toHaveBeenCalledWith(`/events/${event.id}`)
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["events"] })
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard", "events"] })
       expect(mocks.navigate).toHaveBeenCalledWith({ to: "/events" })
     })
+  })
+
+  it("offers edit and delete to a teacher only on an event they created", () => {
+    mocks.user = { id: "teacher-1", role: "teacher" }
+    mocks.detail = {
+      data: { ...event, created_by: "teacher-2" },
+      isLoading: false,
+      error: null,
+    }
+    const { unmount } = render(<EventDetail />)
+
+    expect(screen.getByRole("heading", { name: event.title }).closest("header")).toHaveAttribute(
+      "data-can-manage",
+      "false"
+    )
+    expect(screen.getByTestId("event-body")).toHaveAttribute("data-can-edit", "false")
+    fireEvent.click(screen.getByRole("button", { name: "edit" }))
+    expect(screen.queryByText("event-edit-dialog")).not.toBeInTheDocument()
+    unmount()
+
+    mocks.detail = {
+      data: { ...event, created_by: "teacher-1" },
+      isLoading: false,
+      error: null,
+    }
+    render(<EventDetail />)
+
+    expect(screen.getByRole("heading", { name: event.title }).closest("header")).toHaveAttribute(
+      "data-can-manage",
+      "true"
+    )
+    expect(screen.getByTestId("event-body")).toHaveAttribute("data-can-edit", "true")
+    fireEvent.click(screen.getByRole("button", { name: "edit" }))
+    expect(screen.getByText("event-edit-dialog")).toBeInTheDocument()
   })
 
   it("wires registration, swipe navigation, body actions, and edit callbacks", async () => {
@@ -723,7 +762,7 @@ describe("EventDetail", () => {
     expect(() => frameCallback?.(0)).not.toThrow()
   })
 
-  it("resets local dialog/snackbar state and remounts body when navigating to another event id (FE-UI-013)", () => {
+  it("resets local dialog/snackbar state and remounts body when navigating to another event id", () => {
     mocks.id = "event-1"
     const { rerender } = render(<EventDetail />)
 

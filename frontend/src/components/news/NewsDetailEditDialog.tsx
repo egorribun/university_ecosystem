@@ -9,6 +9,7 @@ import { fetchNewsItem, updateNews, uploadNewsImage } from "@/api/news"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
+import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
 
 /* ── Form field helper ── */
 type FieldProps = {
@@ -227,7 +228,7 @@ export function NewsDetailEditDialog({
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                     handleFieldChange("title", e.target.value)
                   }
-                  maxLength={100}
+                  maxLength={NEWS_TITLE_MAX_LENGTH}
                 />
               </Field>
               <Field label={t("news:form.content") ?? ""} htmlFor="edit-content" required>
@@ -237,7 +238,7 @@ export function NewsDetailEditDialog({
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                     handleFieldChange("content", e.target.value)
                   }
-                  maxLength={3000}
+                  maxLength={NEWS_CONTENT_MAX_LENGTH}
                   rows={6}
                 />
               </Field>
@@ -251,7 +252,7 @@ export function NewsDetailEditDialog({
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                     handleFieldChange("title_en", e.target.value)
                   }
-                  maxLength={100}
+                  maxLength={NEWS_TITLE_MAX_LENGTH}
                 />
               </Field>
               <Field label={t("news:form.content_en") ?? ""} htmlFor="edit-content-en">
@@ -261,7 +262,7 @@ export function NewsDetailEditDialog({
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                     handleFieldChange("content_en", e.target.value)
                   }
-                  maxLength={3000}
+                  maxLength={NEWS_CONTENT_MAX_LENGTH}
                   rows={6}
                 />
               </Field>

@@ -107,8 +107,8 @@ async function renderedContrast(page: Page, samples: Sample[]) {
     content:
       "* { color: transparent !important; text-shadow: none !important; caret-color: transparent !important } " +
       "svg, img { visibility: hidden !important } " +
-      "[data-aud073-text]::after { content: ''; position: absolute; inset: 0; " +
-      "background: var(--aud073-color); z-index: 2147483647; pointer-events: none }",
+      "[data-probe-text]::after { content: ''; position: absolute; inset: 0; " +
+      "background: var(--probe-color); z-index: 2147483647; pointer-events: none }",
   })
   const backgroundImage = await page.screenshot({ animations: "disabled" })
   // Cover each text box with its computed color and take a second screenshot.
@@ -117,8 +117,8 @@ async function renderedContrast(page: Page, samples: Sample[]) {
   for (const sample of samples) {
     await sample.locator.evaluate((element, color) => {
       const html = element as HTMLElement
-      html.dataset.aud073Text = ""
-      html.style.setProperty("--aud073-color", color)
+      html.dataset.probeText = ""
+      html.style.setProperty("--probe-color", color)
       html.style.setProperty("position", "relative", "important")
     }, sample.color)
   }
@@ -126,8 +126,8 @@ async function renderedContrast(page: Page, samples: Sample[]) {
   for (const sample of samples) {
     await sample.locator.evaluate((element) => {
       const html = element as HTMLElement
-      delete html.dataset.aud073Text
-      html.style.removeProperty("--aud073-color")
+      delete html.dataset.probeText
+      html.style.removeProperty("--probe-color")
       html.style.removeProperty("position")
     })
   }
@@ -189,7 +189,7 @@ let cacheDir: string
 let baseUrl: string
 
 test.beforeAll(async () => {
-  cacheDir = await mkdtemp(resolve(tmpdir(), "aud073-vite-"))
+  cacheDir = await mkdtemp(resolve(tmpdir(), "contrast-vite-"))
   server = await createServer({
     root: process.cwd(),
     configFile: false,
@@ -297,7 +297,7 @@ for (const { name, theme, width } of scenarios) {
   })
 }
 
-// The title stays as cited by the AUD-073 evidence. The flat bubble has no
+// The title stays as cited by the evidence. The flat bubble has no
 // gradient any more, so the fixture reproduces the same failure class with a
 // washed-out accent fill.
 test("detects the original low-contrast violet gradient", async ({ page }) => {
@@ -306,7 +306,7 @@ test("detects the original low-contrast violet gradient", async ({ page }) => {
   await page.goto(`${baseUrl}/contrast-fixture`)
   const message = page.getByText("Sent body for contrast")
   await expect(message).toBeVisible()
-  // Lighten only this fixture's accent fill (the AUD-073 failure class: a pale
+  // Lighten only this fixture's accent fill (the failure class: a pale
   // sent bubble under light inverse text) to prove that the browser contrast
   // measurement catches the regression.
   await page.locator(".messenger-theme").evaluate((element) => {

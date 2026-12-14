@@ -8,10 +8,7 @@ import { resetEtagCache } from "@/api/client"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
-import {
-  getCheckScheduleAndGenerateApiV1NotificationsCheckSchedulePost200Response,
-  getListNotificationsApiV1NotificationsGet200Response,
-} from "@/tests/mocks/generated/handlers"
+import { getListNotificationsApiV1NotificationsGet200Response } from "@/tests/mocks/generated/handlers"
 import { server } from "@/tests/mocks/server"
 import type { UserState } from "@/types/Auth"
 import NotificationsBell from "../feedback/NotificationsBell"
@@ -74,8 +71,9 @@ afterEach(() => {
 function installListHandlers(url: string | null = "/news/welcome") {
   let listRequests = 0
   server.use(
+    // The check answers with the same newest notifications the list returns.
     http.post("*api/v1/notifications/check-schedule", () =>
-      HttpResponse.json(getCheckScheduleAndGenerateApiV1NotificationsCheckSchedulePost200Response())
+      HttpResponse.json(createListResponse(url))
     ),
     http.get("*api/v1/notifications", () => {
       listRequests += 1
@@ -168,6 +166,7 @@ describe("NotificationsBell mutation failure feedback and retry", () => {
     await openBell(user)
 
     await user.click(screen.getByTitle("Clear"))
+    await user.click(await screen.findByRole("button", { name: "Delete" }))
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Something went wrong: Clear")
     expect(requests.mutationRequests()).toBe(1)

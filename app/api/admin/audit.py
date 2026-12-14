@@ -16,7 +16,11 @@ from app.services.audit_service import SecureAuditService
 router = APIRouter(prefix="/audit", tags=["admin-audit"])
 
 # TD-W5-03: Whitelist for audit filter params prevents enumeration of
-# arbitrary DB column values and self-documents the data model.
+# arbitrary DB column values and self-documents the data model. The parameters
+# stay plain strings in OpenAPI (an enum there is a breaking request change);
+# the admin UI's filter selects read the same sets from
+# frontend/src/features/admin/auditFilterOptions.json, which
+# tests/test_admin_audit_closure.py pins to these sets.
 _ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset(
     {"event", "profile", "semester", "file", "chat", "news", "notification", "session"}
 )

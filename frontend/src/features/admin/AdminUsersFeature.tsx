@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { isAxiosError } from "axios"
 import { Trash2, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import type { DataTableColumnDef } from "@/components/ui/data-table/dataTableFeatures"
 import { useQueryClient } from "@tanstack/react-query"
-// PERF-20-05 (audit 2026-03-24): Debounce text filters.
+// Debounce text filters.
 import { useDebounced } from "@/hooks/useDebounced"
 
 import api from "@/api/client"
-// Wave 163 SW3 — TanStack Query factories for the admin users + groups
-// endpoints. Closes W150 §Honesty #3 deferral.
+// TanStack Query factories for the admin users + groups
+// endpoints. deferral.
 import {
   invalidateAllAdminUsers,
   useAdminGroupsQuery,
@@ -21,10 +22,13 @@ import { useAuth } from "@/contexts/AuthContext"
 import { buildAvatarUrl } from "@/utils/avatar"
 import { cn } from "@/utils/cn"
 import { SectionCard, Avatar, Alert, Snackbar } from "@/components/settings"
+import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { DataTable } from "@/components/ui/data-table/DataTable"
 import { DataTableColumnHeader } from "@/components/ui/data-table/DataTableColumnHeader"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { StepUpDialog } from "@/components/mfa/StepUpDialog"
+import { useStepUpAction } from "@/hooks/useStepUpAction"
 
 type UserFilters = AdminUserFilters
 type MutationScope = `group:${string}:group_id` | `delete:${string}`
@@ -46,24 +50,28 @@ function deleteMutationScope(userId: string): MutationScope {
   return `delete:${userId}`
 }
 
+/** The API answers 428 when an account mutation needs a fresh MFA verification. */
+const isStepUpError = (error: unknown): boolean =>
+  isAxiosError(error) && error.response?.status === 428
+
 /**
- * AdminUsersFeature — Wave 164 SW2 orchestrator.
+ * AdminUsersFeature — orchestrator.
  *
  * Migrated from `pages/AdminUsers.tsx` (322 lines) to match the
- * features/activity/ pattern (W112 SW2). The page is now a thin
+ * features/activity/ pattern. The page is now a thin
  * <Layout><FeatureErrorBoundary> wrapper; the feature owns content + state.
  *
- * Data layer: W163 SW3 TanStack Query factories at @/api/hooks/adminUsers
+ * Data layer: TanStack Query factories at @/api/hooks/adminUsers
  * (useAdminUsersQuery + useAdminGroupsQuery + invalidateAllAdminUsers).
- * Closes W150 §Honesty #1 (features/admin/ structure migration).
+ *  (features/admin/ structure migration).
  */
 export function AdminUsersFeature() {
   const queryClient = useQueryClient()
   const [filters, setFilters] = useState<UserFilters>({ full_name: "", group_id: "", role: "" })
-  // PERF-20-05: Debounce text filter to prevent API spam on every keystroke.
-  // PERF-23-04: admin filters use validation preset (350ms).
+  // Debounce text filter to prevent API spam on every keystroke.
+  // Admin filters use validation preset (350ms).
   const debouncedFilters = useDebounced(filters, "validation")
-  // Wave 163 SW3 — useAdminUsersQuery + useAdminGroupsQuery replace pre-W163
+  // UseAdminUsersQuery + useAdminGroupsQuery replace previous
   // useCallback fetchUsers/fetchGroups + useState + useEffect chain. Cache
   // identity preserved via factory queryKey ["admin", "users", filters] +
   // ["admin", "groups"]. Mutation paths invalidate via invalidateAllAdminUsers.
@@ -73,6 +81,7 @@ export function AdminUsersFeature() {
   const usersUnavailable = usersQuery.isError && usersQuery.data === undefined
   const { data: groups = [] } = useAdminGroupsQuery()
   const { user: userContext } = useAuth()
+  const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
   const { t } = useTranslation("admin")
   const [userToDelete, setUserToDelete] = useState<string | null>(null)
@@ -128,18 +137,23 @@ export function AdminUsersFeature() {
   )
 
   const handleGroupChange = useCallback(
-    async (userId: string, groupId: string) => {
+    async (userId: string, groupId: string, options?: { skipStepUp?: boolean }) => {
       const scope = groupMutationScope(userId)
       const requestId = beginMutation(scope)
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
         void invalidateAllAdminUsers(queryClient)
-      } catch {
+      } catch (error) {
+        if (!options?.skipStepUp && isStepUpError(error)) {
+          // Verify MFA first, then send the same change once.
+          openStepUpFor(() => handleGroupChange(userId, groupId, { skipStepUp: true }))
+          return
+        }
         reportMutationError(scope, requestId)
       }
     },
-    [beginMutation, queryClient, reportMutationError]
+    [beginMutation, openStepUpFor, queryClient, reportMutationError]
   )
 
   const handleDelete = useCallback((userId: string) => {
@@ -147,7 +161,7 @@ export function AdminUsersFeature() {
   }, [])
 
   const executeDelete = useCallback(
-    async (userId: string) => {
+    async (userId: string, options?: { skipStepUp?: boolean }) => {
       const scope = deleteMutationScope(userId)
       const requestId = beginMutation(scope)
       setDeletingMutationScope(scope)
@@ -156,7 +170,14 @@ export function AdminUsersFeature() {
         if (latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
         setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
-      } catch {
+      } catch (error) {
+        if (!options?.skipStepUp && isStepUpError(error)) {
+          // The deletion was already confirmed: close that dialog, verify MFA,
+          // then send it once more without asking again.
+          setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
+          openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
+          return
+        }
         reportMutationError(scope, requestId)
       } finally {
         if (latestMutationRequestIds.current.get(scope) === requestId) {
@@ -164,7 +185,7 @@ export function AdminUsersFeature() {
         }
       }
     },
-    [beginMutation, queryClient, reportMutationError]
+    [beginMutation, openStepUpFor, queryClient, reportMutationError]
   )
 
   const handleFilterChange = useCallback(
@@ -404,6 +425,26 @@ export function AdminUsersFeature() {
                   </SectionCard>
                 ))}
               </div>
+
+              {/* The list is paged by the API; further pages load on request. */}
+              {usersQuery.isFetchNextPageError ? (
+                <div className="mt-4">
+                  <Alert severity="error">{t("common:errors.generic")}</Alert>
+                </div>
+              ) : null}
+              {usersQuery.hasNextPage ? (
+                <div className="mt-4 flex justify-center">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    loading={usersQuery.isFetchingNextPage}
+                    onClick={() => void usersQuery.fetchNextPage()}
+                  >
+                    {t("common:buttons.loadMore")}
+                  </Button>
+                </div>
+              ) : null}
             </>
           )}
         </div>
@@ -419,6 +460,14 @@ export function AdminUsersFeature() {
         onCancel={() => setUserToDelete(null)}
         isLoading={isDeleting}
       />
+      {dialogId !== null && (
+        <StepUpDialog
+          key={dialogId}
+          open
+          onClose={() => closeStepUp(dialogId)}
+          onCompleted={() => completeStepUp(dialogId)}
+        />
+      )}
       <Snackbar
         open={mutationErrors.size > 0}
         message={t("common:errors.generic")}

@@ -1,17 +1,17 @@
-"""TDD regression tests for Wave 1b Batch 4: API, schemas, and management fixes.
+"""TDD regression tests for API, schemas, and management fixes.
 
 Covers:
-- BE-API-003: sessions.py uses request.state.active_session.jti for gateway auth
-- BE-API-004: cwv.py uses verified request.state.active_session.jti (ignores spoofed X-Session-ID)
-- BE-API-005: schedule.py add_schedule calls raise_conflict("errors.schedule.conflict", locale)
-- BE-API-007: errors.stories.not_found localized in ru/en and stories.py uses raise_not_found
-- BE-API-008: health.py /ready & /health/ready enforce bounded timeout and return 503
-- BE-API-009: mfa.py request_step_up catches MfaSecurityUnavailable (503) and MfaOtpRejected (400)
-- BE-API-011: schemas/schedule.py enforces weekday/parity/length and start_time < end_time
-- BE-API-012: GroupDTO preserves course & faculty and does not fabricate created_at
-- BE-API-014 / ARCH-006: news.py increments news_cache_version on likes/comments and drops dead key
-- BE-API-015: normalize_static.py rolls back disk renames on DB failure and uses os.replace
-- BE-API-016: stories_cleanup sets RLS tenant/bypass context before deleting expired stories
+- sessions.py uses request.state.active_session.jti for gateway auth
+- cwv.py uses verified request.state.active_session.jti (ignores spoofed X-Session-ID)
+- schedule.py add_schedule calls raise_conflict("errors.schedule.conflict", locale)
+- errors.stories.not_found localized in ru/en and stories.py uses raise_not_found
+- health.py /ready & /health/ready enforce bounded timeout and return 503
+- mfa.py request_step_up catches MfaSecurityUnavailable (503) and MfaOtpRejected (400)
+- schemas/schedule.py enforces weekday/parity/length and start_time < end_time
+- GroupDTO preserves course & faculty and does not fabricate created_at
+- news.py increments news_cache_version on likes/comments and drops dead key
+- normalize_static.py rolls back disk renames on DB failure and uses os.replace
+- stories_cleanup sets RLS tenant/bypass context before deleting expired stories
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from app.api import sessions as sessions_api
 from app.api import stories as stories_api
 from app.api.auth import mfa as mfa_api
 from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
+from app.core.config import settings
 from app.core.exceptions.domain import BusinessRuleViolation
 from app.core.localization import translate
 from app.core.tenant import get_bypass_rls, get_current_tenant
@@ -571,9 +572,7 @@ async def test_be_api_015_normalize_static_rolls_back_disk_renames_on_db_failure
 async def test_be_api_016_stories_cleanup_binds_rls_context(monkeypatch) -> None:
     observed: list[tuple[str, bool]] = []
     tenant_id = uuid.uuid4()
-    monkeypatch.setattr(
-        story_cleanup.settings, "mvp_tenant_id", tenant_id, raising=False
-    )
+    monkeypatch.setattr(settings, "mvp_tenant_id", tenant_id, raising=False)
 
     mock_db = AsyncMock()
     mock_result = MagicMock(rowcount=2)
@@ -612,7 +611,7 @@ def test_be_api_016_stories_cleanup_main_uses_bypass_when_no_tenant(
     monkeypatch,
 ) -> None:
     observed: list[tuple[str, bool]] = []
-    monkeypatch.setattr(story_cleanup.settings, "mvp_tenant_id", None, raising=False)
+    monkeypatch.setattr(settings, "mvp_tenant_id", None, raising=False)
 
     mock_db = AsyncMock()
     mock_result = MagicMock(rowcount=3)

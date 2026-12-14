@@ -1,4 +1,4 @@
-"""AUD-423: operator and security documents agree with the code and with each other.
+"""Operator and security documents agree with the code and with each other.
 
 Each claim below is read from the document and compared with the value the code
 defines (AST constants or runtime ``Settings`` defaults), or with the matching claim

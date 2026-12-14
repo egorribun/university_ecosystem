@@ -87,7 +87,7 @@ export const useAuth = (): AuthContextType => {
   // Derive loading from both initial synchronization and active operations
   const loading = (contextActions.loading ?? storeLoading) || contextActions.authOperation
 
-  // TD-NEW-002 (audit 2026-03-19): Explicit structure without "as unknown as".
+  // Explicit structure without "as unknown as".
   // Type is structurally inferred to be strictly compatible with AuthContextType.
   const result: AuthContextType = {
     ...storeActions,
@@ -122,7 +122,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     registerSigningKeyAccessor(() => sessionSigningKeyRef.current)
   }, [sessionSigningKeyRef])
 
-  // Wave 128 SW1 Strategy A — read SSR auth hint from globalThis getter
+  // Strategy A — read SSR auth hint from globalThis getter
   // (populated by src/server.ts via AsyncLocalStorage on server; undefined
   // on client). useProfileSync's useState initFn uses this to populate a
   // role-only stub User on SSR when JWT cookie was validated. On client,

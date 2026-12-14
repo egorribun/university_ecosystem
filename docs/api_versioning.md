@@ -17,16 +17,19 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 ## Compatibility policy
 
 - Breaking request, response, or route changes require a new major API version
-  and a separately mounted router such as `/api/v2`.
+  and a separately mounted router under its own versioned prefix.
 - Backward-compatible endpoints and optional fields increment the minor
   version. Compatible fixes increment the patch version.
-- `/api/v1` remains mounted throughout any announced migration window.
+- `/api/v1` is the only API version and no successor is mounted, so its
+  responses carry no `Deprecation`, `Sunset` or successor-version `Link`
+  header. Add them only together with an announced migration window, during
+  which `/api/v1` remains mounted.
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
 ## One-time v1 security exception: directory search (2026-10-17)
 
-For AUD-201, the owner approved a narrow restriction in the existing v1 API:
+The owner approved a narrow restriction in the existing v1 API:
 authenticated non-admin `GET /api/v1/users` requests must use an effective
 name query of at least two Unicode code points after trimming. Existing
 normalization is preserved: a non-empty `full_name` takes precedence and legacy
@@ -37,15 +40,15 @@ Administrator behavior and service-internal calls with `current_user=None`
 remain unchanged. The restriction matches the existing two-character
 add-member UI. It intentionally rejects formerly accepted one-character
 non-admin requests without changing the OpenAPI schema or API version.
-This owner-approved security exception is specific to AUD-201, not a general
-permission to make incompatible v1 changes.
+This owner-approved security exception is specific to directory search, not a
+general permission to make incompatible v1 changes.
 
 This does not establish prevention of bulk harvesting: longer substring
 queries and repeated cursor pages can still retrieve matching public
 profiles. Broader directory scoping or dedicated anti-abuse limits require
 a separate policy decision.
 
-## My-events paging and v1 limit exception (AUD-260)
+## My-events paging and v1 limit exception
 
 `GET /api/v1/events/my/page` provides cursor-based paging and server-side
 category and date filters. `limit` is 1–100 (default 20). The response contains
@@ -65,7 +68,8 @@ problem code `events_my_pagination_required`, `legacy_limit: 100`,
 `pagination_url: /api/v1/events/my/page`, and a `Link` to the page endpoint.
 This changes behavior for existing array clients with more than 100 entries;
 they must migrate to the page endpoint and handle its cursor and filters. The
-exception is specific to AUD-260 and does not authorize other v1 breaks.
+exception is specific to the My-events list and does not authorize other v1
+breaks.
 
 Both My routes and event detail read fresh data before deriving an ETag. They
 do not reuse a server-side cached payload, and send `Cache-Control: private,
@@ -103,13 +107,16 @@ bounds are governed by the separate owner-approved exception below.
 
 ## One-time v1 input-bound exception: events (2026-10-21)
 
-For AUD-256, the owner explicitly approved restricting event creation and
+The owner explicitly approved restricting event creation and
 updates in the existing v1 API after reviewing the compatibility impact.
 The migrated Event columns have no string-length bound, even though ORM metadata
 declares lengths; these request limits are therefore a deliberate narrowing,
 not merely enforcement of an already universal database constraint.
-This exception is limited to AUD-256 and does not authorize other breaking
-v1 changes. API 1.1.1 retains the separately verified timezone patch.
+This exception is limited to event string inputs and does not authorize other
+breaking v1 changes. API 1.1.1 retains the separately verified timezone patch.
+Revision `202612130001` later added a matching `length(<column>) <= <limit>`
+CHECK constraint for each of these columns, so PostgreSQL now enforces the same
+limits as the request schemas; it changes no accepted request.
 
 After inherited whitespace trimming and the existing field sanitizers:
 - title, title_en, location, location_en and speaker are bounded to 512 characters;
@@ -135,3 +142,16 @@ Validation messages use the existing schema-level translation convention:
 without request locale context, they default to English. Both English and
 Russian dictionary entries exist; this change does not add Accept-Language
 propagation into Pydantic validation.
+
+## One-time v1 input-bound exception: chat attachment file names (2026-12-13)
+
+The owner approved bounding `attachments.filename` at 255 characters in the
+existing v1 API. `POST /api/v1/chats/{chat_id}/messages` answers HTTP 422 with
+`errors.files.filename_too_long` when an uploaded part's file name is longer, before
+any scan or storage work; earlier requests with such a name were accepted. NTFS,
+ext4 and APFS cap a name at 255 characters, so a browser file input cannot send
+one, and no request or response schema changes. The same revision
+(`202612130001`) bounds the nine `spotify_integrations` text columns, whose values
+come from the Spotify API rather than from a client request; the writer fits them
+to their bounds and no request is affected. This exception is limited to the
+attachment file name and does not authorize other breaking v1 changes.

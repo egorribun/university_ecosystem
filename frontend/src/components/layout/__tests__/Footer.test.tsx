@@ -3,18 +3,18 @@ import { describe, expect, it } from "vitest"
 import Footer from "@/components/layout/Footer"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
-// Wave 176 SW5 — Footer regression tests. Mounted via `renderWithRouter`
-// helper (Wave 114 SW1) so TanStack Router's `<Link>` + `data-status`
+// Footer regression tests. Mounted via `renderWithRouter`
+// helper so TanStack Router's `<Link>` + `data-status`
 // attribute resolve correctly. Covers:
 //   • Render contract (ARIA role, brand text, 7 footer-link-premium links,
 //     copyright year)
 //   • Social buttons (aria-labels, security attrs target+rel)
 //   • Decorative layers aria-hidden (accent stripe)
 //   • Active-route indicator via data-status="active" (TanStack canonical)
-//   • Prefix-match active state (W176 SW4 activeOptions={{ exact: false }})
+//   • Prefix-match active state (activeOptions={{ exact: false }})
 
 /**
- * Locale-agnostic link finder. Searches by `href` attribute prefix only —
+ * Locale-agnostic link finder. Searches by `href` attribute prefix only
  * intentionally does NOT match by visible text, because i18n locale can
  * flip between EN ("Dashboard") and RU ("Главная") depending on test-env
  * initial language. Text-based matching is covered by i18n parity tests.

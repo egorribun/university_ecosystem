@@ -69,7 +69,7 @@ export type ActiveSessionOut = {
 /**
  * AddParticipant
  *
- * Wave 209 G1 — add one member to a group.
+ * Add one member to a group.
  */
 export type AddParticipant = {
   /**
@@ -1125,7 +1125,7 @@ export type GradeUpdate = {
 /**
  * GroupChatCreate
  *
- * Wave 209 G1 — create a named group chat.
+ * Create a named group chat.
  *
  * participant_ids are the *other* members (the creator is added automatically).
  * min_length=1 is necessary-not-sufficient: the service enforces the real
@@ -2148,7 +2148,7 @@ export type PushTopicsResponse = {
 /**
  * ReactionAggregate
  *
- * Wave 206 — per-emoji reaction tally on a message.
+ * Per-emoji reaction tally on a message.
  *
  * `reacted_by_me` is computed server-side for the requesting user on the REST
  * path (the aggregation in ChatQueryService knows current_user). On the WS
@@ -2173,7 +2173,7 @@ export type ReactionAggregate = {
 /**
  * ReactorOut
  *
- * Wave 207 — one user in the reactor-list ("who reacted") popover.
+ * One user in the reactor-list ("who reacted") popover.
  *
  * Built by ChatQueryService.get_reactors from the User rows the repository joins
  * via message_reactions. ``user_id`` is remapped explicitly in the service (the
@@ -2198,7 +2198,7 @@ export type ReactorOut = {
 /**
  * ReadReceiptInfo
  *
- * Wave 210 G2 — one member's read high-water-mark for a group chat.
+ * One member's read high-water-mark for a group chat.
  *
  * Service-computed (NOT a ChatDTO field) from ChatRepository.get_read_receipts.
  * The FE folds these + live `read` frames into a per-member "seen by N" map.
@@ -2272,7 +2272,7 @@ export type ReleaseAnnouncementResponse = {
 /**
  * RenameChat
  *
- * Wave 209 G1 — rename a group's display title.
+ * Rename a group's display title.
  */
 export type RenameChat = {
   /**
@@ -2371,6 +2371,10 @@ export type ScheduleOut = {
    * Created At
    */
   created_at?: string | null
+  /**
+   * Creator Id
+   */
+  creator_id?: string | null
   /**
    * End Time
    */
@@ -6069,6 +6073,10 @@ export type NewsListApiV1NewsGetData = {
 }
 
 export type NewsListApiV1NewsGetErrors = {
+  /**
+   * Invalid pagination cursor
+   */
+  400: unknown
   /**
    * Validation Error
    */

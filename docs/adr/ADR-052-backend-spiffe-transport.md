@@ -4,7 +4,7 @@
 
 Accepted by the owner on 2026-11-09. The transport and its client integrations
 exist in source. The Helm chart defaults internal HTTP mTLS off, while production
-chart rendering requires it. Acceptance does not close AUD-373 by itself: that takes
+chart rendering requires it. Acceptance does not close the internal mTLS finding by itself: that takes
 the hosted kind proof on the reviewed source, including the certificate-required
 rejection diagnostic.
 

@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import MobileBottomNav from "./MobileBottomNav"
 
-// Wave 199 SW1 — MobileBottomNav story (CONTEXT-tier, no infra).
+// MobileBottomNav story (CONTEXT-tier, no infra).
 //
 // Zero-prop fixed bottom tab bar. Reads pathname from the ambient
 // RouterProvider (preview.tsx, "/"), so the dashboard tab is active. It is

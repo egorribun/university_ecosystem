@@ -1,4 +1,4 @@
-"""Wave 210 G2 — per-recipient read receipts against a real DB session.
+"""Per-recipient read receipts against a real DB session.
 
 Exercises the ChatReadReceipt high-water-mark for GROUP chats + proves the DM
 path stays byte-identical (Option A). The test suite runs on SQLite; the schema

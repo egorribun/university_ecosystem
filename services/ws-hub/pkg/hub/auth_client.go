@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,11 +31,20 @@ func authClientMaxConnsPerHost() int {
 }
 
 // RoomAuthClient verifies that a given user is permitted to join a WebSocket room.
-// WSH-05 (audit 2026-03-08 Wave 5): ctx propagation — callers pass request/shutdown
+// ctx propagation — callers pass request/shutdown
 // context so that in-flight backend checks are cancelled on disconnect or shutdown.
 type RoomAuthClient interface {
 	CanJoinRoom(ctx context.Context, userID, roomID string) bool
 	Invalidate(userID, roomID string)
+}
+
+// RoomJoinStatusClient is implemented by authorization clients that can tell a
+// backend that could not answer from a healthy denial. A join that fails because
+// the backend was unavailable is not a denial: the member stays eligible, so the
+// hub asks the client to reconnect and join again instead of dropping the join
+// without a word.
+type RoomJoinStatusClient interface {
+	CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool)
 }
 
 // RoomAuthorizationRefresher performs a cache-bypassing authorization check
@@ -46,9 +56,9 @@ type RoomAuthorizationRefresher interface {
 }
 
 // authCacheTTL is the single source of truth for both L1 (in-process LRU)
-// and L2 (Redis) cache lifetimes.  WSH-P3-02 (audit Wave 10): previously L1
-// was 1 min and L2 was 5 min, so a miss on L1 would repopulate from Redis
-// with data up to 4 min stale — defeating the shorter TTL entirely.
+// and L2 (Redis) cache lifetimes. Keeping them
+// equal prevents an L1 miss from repopulating from Redis with data staler than
+// the L1 TTL.
 const (
 	authCacheTTL         = 1 * time.Minute
 	authRedisCallTimeout = 500 * time.Millisecond
@@ -62,17 +72,18 @@ type cacheEntry struct {
 
 // RoomAuthCacheResetter is implemented by authorization clients that hold local
 // (L1) and shared (L2) cache state. A reset drops every generation the replica
-// can read, so no pre-reset decision can satisfy a join after the reset (AUD-478).
+// can read, so no pre-reset decision can satisfy a join after the reset.
 type RoomAuthCacheResetter interface {
 	ResetAuthorizationCache(ctx context.Context) error
 }
 
 // call represents an in-flight request to the backend.
 type call struct {
-	done       chan struct{}
-	res        bool
-	generation uint64
-	retired    bool // guarded by genMu; targeted invalidation retires publication
+	done        chan struct{}
+	res         bool
+	unavailable bool // the backend could not answer; res is then false but not a denial
+	generation  uint64
+	retired     bool // guarded by genMu; targeted invalidation retires publication
 }
 
 // InternalAPIAuthClient implements RoomAuthClient using backend HTTP calls.
@@ -85,7 +96,7 @@ type InternalAPIAuthClient struct {
 	redis *redis.Client
 
 	// genMu orders cache reads, writes, and L1 secondary index updates against
-	// generation resets. Never hold genMu across Redis network I/O (PERF-027).
+	// generation resets. Never hold genMu across Redis network I/O.
 	genMu            sync.RWMutex
 	generation       uint64
 	resetsInFlight   int
@@ -101,7 +112,12 @@ type InternalAPIAuthClient struct {
 	callMu sync.Mutex
 	calls  map[string]*call
 
-	// MOD-03 (audit 2026-03-15 Wave 7): Circuit breaker prevents goroutine
+	// retryDelays and retryWait pace repeat lookups after a backend failure. They
+	// are fixed at construction; tests replace them on their own client.
+	retryDelays []time.Duration
+	retryWait   func(ctx context.Context, delay time.Duration) error
+
+	// Circuit breaker prevents goroutine
 	// accumulation when the backend is consistently unavailable.  Each
 	// timed-out HTTP call occupies a goroutine for up to 3 s (httpClient
 	// timeout); at 10k clients reconnecting simultaneously this saturates
@@ -114,6 +130,23 @@ type InternalAPIAuthClient struct {
 // error testing. Production delegates directly to the configured client.
 var authHTTPDoFunc = func(client *http.Client, req *http.Request) (*http.Response, error) {
 	return client.Do(req)
+}
+
+// defaultAuthBackendRetryDelays paces the extra attempts at a backend lookup that
+// failed for a reason other than a denial (timeout, connection error, HTTP 5xx).
+// One slow answer under load must not leave a member who is allowed out of a room.
+var defaultAuthBackendRetryDelays = []time.Duration{100 * time.Millisecond, 300 * time.Millisecond}
+
+// waitForAuthRetry waits out a retry delay and stops early with the context's error.
+func waitForAuthRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 var authClientTLSConfigFunc = func(client *spiffe.Client, backendSpiffeID string) (*tls.Config, error) {
@@ -137,7 +170,7 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 		return nil, fmt.Errorf("failed to initialize LRU cache: %w", err)
 	}
 
-	// MOD-03 (audit 2026-03-15 Wave 7): Circuit breaker configuration.
+	// Circuit breaker configuration.
 	// ReadyToTrip: open after 10 consecutive HTTP failures (not cache hits).
 	// Timeout: stay open for 10 s before allowing a probe (half-open).
 	// MaxRequests: allow 5 probes in half-open state before deciding.
@@ -155,12 +188,12 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 		baseURL:           baseURL,
 		internalAuthToken: internalAuthToken,
 		redis:             redisClient,
-		// WSH-04 (audit 2026-03-08 Wave 5): Explicit transport configuration.
+		// Explicit transport configuration.
 		// Go's default transport has MaxIdleConnsPerHost=0 (unlimited), which
 		// can accumulate idle sockets to the backend under reconnect storms.
 		// DisableCompression=true eliminates CPU overhead for internal traffic.
 		//
-		// PERF-W15-04 (audit 2026-03-23 Wave 15): MaxConnsPerHost is configurable
+		// MaxConnsPerHost is configurable
 		// via AUTH_CLIENT_MAX_CONNS_PER_HOST env var (default 20, prod 50).
 		// Under burst reconnects (e.g., 10 000 clients reconnecting after deploy)
 		// a fixed 20-conn cap creates a queue at this chokepoint — raise it for
@@ -181,12 +214,15 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 		keysByUser: make(map[string]map[string]struct{}),
 		calls:      make(map[string]*call),
 		cb:         cb,
+
+		retryDelays: defaultAuthBackendRetryDelays,
+		retryWait:   waitForAuthRetry,
 	}
 	return client, nil
 }
 
 // WithSPIFFE configures the client's HTTP transport to use SPIFFE mTLS when communicating with the backend.
-// AUD-373: the backend hop carries the internal token and identity, and an http
+// the backend hop carries the internal token and identity, and an http
 // base URL would silently discard the TLS config, so the base URL must be https.
 // Refusals are returned rather than panicking so that main() can report them
 // through the startup error path (AGENTS.md 2.1). On error the transport is untouched.
@@ -226,7 +262,7 @@ func (c *InternalAPIAuthClient) StartEviction(ctx context.Context) {
 
 // Invalidate removes a (user, room) entry from the local cache.
 //
-// RZ-21-03 (audit 2026-03-25 Wave 21): When roomID is empty, performs a
+// When roomID is empty, performs a
 // wildcard invalidation — evicts all cached entries for this user.  This is
 // required for global permission revocations (admin demotion, account
 // suspension) where the backend cannot enumerate every room the user is in.
@@ -381,17 +417,17 @@ func isValidUUID(s string) bool {
 }
 
 // doRequest performs the actual HTTP check against the backend.
-// WSH-05 (audit 2026-03-08 Wave 5): accepts ctx so that the request is
+// accepts ctx so that the request is
 // cancelled when the calling goroutine's context is done (e.g. shutdown).
 //
-// MOD-03 (audit 2026-03-15 Wave 7): wrapped by circuit breaker in CanJoinRoom.
+// wrapped by circuit breaker in CanJoinRoom.
 //
-// WSH-P1-02 (audit Wave 10): returns a non-nil error only for conditions that
+// returns a non-nil error only for conditions that
 // indicate backend _unavailability_ (network/DNS errors, HTTP 5xx).  HTTP 4xx
 // responses mean the backend is healthy but denied the request — those are NOT
 // errors from the circuit-breaker's perspective and must return (false, nil).
 func (c *InternalAPIAuthClient) doRequest(ctx context.Context, userID, roomID string) (bool, error) {
-	// PERF-01 (audit Wave 12): wrap the caller's context with a per-call 1.5s deadline.
+	// wrap the caller's context with a per-call 1.5s deadline.
 	// The client-level Transport timeout (3s) bounds total TCP dial + TLS + response,
 	// but under concurrent load 10 goroutines × 3s each = 30 goroutine-seconds of
 	// amplified latency.  A 1.5s per-call deadline aligns with P99 SLOs and creates
@@ -402,12 +438,9 @@ func (c *InternalAPIAuthClient) doRequest(ctx context.Context, userID, roomID st
 	params := url.Values{}
 	params.Set("user_id", userID)
 	params.Set("room_id", roomID)
-	// W204 SW7: the backend mounts the internal chat router under API_V1_PREFIX
+	// the backend mounts the internal chat router under API_V1_PREFIX
 	// ("/api/v1") in app/api/internal/__init__.py, so the route is
-	// /api/v1/chat/check-participant — NOT /api/internal/... . The old path
-	// 404'd; this was dormant because no client ever sent a room "join" until
-	// W204 wired the frontend join, so CanJoinRoom was never exercised
-	// end-to-end (same dormant-gap class as the W173 /ws routing fixes).
+	// /api/v1/chat/check-participant — NOT /api/internal/... .
 	fullURL := fmt.Sprintf("%s/api/v1/chat/check-participant?%s", c.baseURL, params.Encode())
 
 	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, fullURL, nil)
@@ -427,7 +460,7 @@ func (c *InternalAPIAuthClient) doRequest(ctx context.Context, userID, roomID st
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
-	// RZ-01 (audit 2026-03): CRITICAL FIX for socket exhaustion.
+	// CRITICAL FIX for socket exhaustion.
 	// We must read the body to EOF to allow standard library net/http
 	// to reuse the TCP connection (keep-alive). Otherwise, the connection
 	// is closed and enters TIME_WAIT, quickly exhausting ephemeral ports.
@@ -454,7 +487,7 @@ func (c *InternalAPIAuthClient) doRequestWithBreakerResult(
 	userID, roomID string,
 ) (bool, error) {
 	result, err := c.cb.Execute(func() (bool, error) {
-		// WSH-P1-02: propagate reqErr so that network errors and HTTP 5xx trip
+		// propagate reqErr so that network errors and HTTP 5xx trip
 		// the breaker, while healthy 4xx responses (backend up, access denied)
 		// are returned as success to gobreaker — they measure authorization, not
 		// availability.
@@ -492,7 +525,7 @@ func (c *InternalAPIAuthClient) RefreshRoomAuthorization(
 // in-flight backend answers from earlier generations are discarded, and removes
 // the shared L2 permission entries without holding genMu across Redis I/O.
 // Any failure is returned, and the caller keeps admission closed until a reset
-// succeeds (AUD-478, PERF-027).
+// succeeds.
 func (c *InternalAPIAuthClient) ResetAuthorizationCache(ctx context.Context) error {
 	c.genMu.Lock()
 	c.generation++
@@ -534,19 +567,26 @@ func (c *InternalAPIAuthClient) withAuthorizationCacheGeneration(generation uint
 // CanJoinRoom checks local cache, uses single-flight to prevent thundering herd,
 // and calls the Python backend on cache miss.
 //
-// RZ-NEW-01: Both IDs are validated as UUIDs before cache lookup and HTTP request
+// Both IDs are validated as UUIDs before cache lookup and HTTP request
 // to prevent URL parameter injection via crafted WebSocket messages.
-// WSH-05 (audit 2026-03-08 Wave 5): ctx propagated to doRequest.
+// ctx propagated to doRequest.
 func (c *InternalAPIAuthClient) CanJoinRoom(ctx context.Context, userID, roomID string) bool {
+	allowed, _ := c.CheckRoomJoin(ctx, userID, roomID)
+	return allowed
+}
+
+// CheckRoomJoin is CanJoinRoom plus whether a false answer only means the backend
+// could not be reached. An unavailable backend never produces a cached decision.
+func (c *InternalAPIAuthClient) CheckRoomJoin(ctx context.Context, userID, roomID string) (allowed, unavailable bool) {
 	// Reject malformed IDs before they pollute the cache or reach the backend URL.
 	if !isValidUUID(userID) || !isValidUUID(roomID) {
-		return false
+		return false, false
 	}
 
 	key := userID + ":" + roomID
 	generation, allowed, cached := c.cachedRoomAuthorization(ctx, userID, key)
 	if cached {
-		return allowed
+		return allowed, false
 	}
 	return c.requestRoomAuthorization(ctx, userID, roomID, key, generation)
 }
@@ -572,7 +612,7 @@ func (c *InternalAPIAuthClient) cachedRoomAuthorization(ctx context.Context, use
 	}
 
 	// 2. Shared path (L2) runs OUTSIDE genMu with a bounded timeout so resets
-	// and invalidations never stall on Redis network latency (PERF-027).
+	// and invalidations never stall on Redis network latency.
 	redisCtx, cancel := context.WithTimeout(ctx, authRedisCallTimeout)
 	allowed, expiresAt, ok := c.cachedRedisRoomAuthorization(redisCtx, "auth:perms:"+key)
 	cancel()
@@ -624,14 +664,14 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 	ctx context.Context,
 	userID, roomID, key string,
 	generation uint64,
-) bool {
+) (allowed, unavailable bool) {
 	// 3. Slow path: single-flight request
 	// Keep the generation stable through map insertion: an older lookup cannot
 	// replace a flight that was created after a reset.
 	c.genMu.RLock()
 	if c.generation != generation || c.invalidationActive(userID, key) {
 		c.genMu.RUnlock()
-		return false
+		return false, false
 	}
 	c.callMu.Lock()
 	if activeCall := c.calls[key]; activeCall != nil && activeCall.generation == generation && !activeCall.retired {
@@ -655,8 +695,26 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 	}()
 
 	// Backend failures deny this request, but are not cacheable decisions.
-	allowed, authErr := c.doRequestWithBreakerResult(ctx, userID, roomID)
-	return c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr)
+	allowed, authErr := c.requestBackendWithRetry(ctx, userID, roomID)
+	newCall.unavailable = authErr != nil
+	return c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr), newCall.unavailable
+}
+
+// requestBackendWithRetry repeats a lookup that failed because the backend could
+// not answer in time. A healthy denial is not an error and is never retried, and
+// neither is an open circuit breaker: that backend is already known to be down.
+func (c *InternalAPIAuthClient) requestBackendWithRetry(ctx context.Context, userID, roomID string) (bool, error) {
+	allowed, err := c.doRequestWithBreakerResult(ctx, userID, roomID)
+	for _, delay := range c.retryDelays {
+		if err == nil || errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
+			break
+		}
+		if waitErr := c.retryWait(ctx, delay); waitErr != nil {
+			break
+		}
+		allowed, err = c.doRequestWithBreakerResult(ctx, userID, roomID)
+	}
+	return allowed, err
 }
 
 // awaitRoomAuthorization joins an in-flight lookup. Its answer is accepted only
@@ -665,15 +723,16 @@ func (c *InternalAPIAuthClient) awaitRoomAuthorization(
 	ctx context.Context,
 	userID, key string,
 	activeCall *call,
-) bool {
+) (allowed, unavailable bool) {
 	select {
 	case <-activeCall.done:
 	case <-ctx.Done():
-		return false
+		return false, false
 	}
 	c.genMu.RLock()
 	defer c.genMu.RUnlock()
-	return ctx.Err() == nil && c.roomFlightCurrent(userID, key, activeCall) && activeCall.res
+	current := ctx.Err() == nil && c.roomFlightCurrent(userID, key, activeCall)
+	return current && activeCall.res, current && activeCall.unavailable
 }
 
 // roomFlightCurrent requires genMu: neither a reset nor a targeted
@@ -684,7 +743,7 @@ func (c *InternalAPIAuthClient) roomFlightCurrent(userID, key string, flight *ca
 
 // publishRoomAuthorization records the flight's answer for its waiters and
 // caches only a successful, still-current decision in L1 and L2 without holding
-// genMu across Redis network I/O (PERF-027).
+// genMu across Redis network I/O.
 func (c *InternalAPIAuthClient) publishRoomAuthorization(
 	ctx context.Context,
 	userID, key string,

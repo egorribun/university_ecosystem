@@ -1,4 +1,4 @@
-"""Integration tests for database-layer behaviors (Wave 12.1).
+"""Integration tests for database-layer behaviors.
 
 These tests verify multi-layer interactions:
     API → Service → Repository → DB (SQLite in CI / PostgreSQL in full stack)

@@ -165,7 +165,7 @@ export default tseslint.config(
             "Arbitrary values (magic numbers) in Tailwind classes are discouraged. Please use design tokens from the theme.",
         },
       ],
-      // Wave 119 SW4 — eslint-plugin-boundaries v6 migration:
+      // Eslint-plugin-boundaries v6 migration:
       //   - rule renamed: boundaries/element-types → boundaries/dependencies
       //   - selector form: ["shared"] → { type: "shared" }
       //   - disallow shape: ["feature"] → { to: { type: ["feature"] } }
@@ -226,7 +226,7 @@ export default tseslint.config(
         },
       ],
       "react-compiler/react-compiler": "error",
-      // MOD-43-02: eslint-plugin-security — static analysis for common vulnerability patterns
+      // Eslint-plugin-security — static analysis for common vulnerability patterns
       // detect-object-injection disabled: >95% false positives on array[i] and Map lookups
       "security/detect-object-injection": "off",
       "security/detect-non-literal-regexp": "warn",
@@ -249,12 +249,12 @@ export default tseslint.config(
               message:
                 "Import the exact UI leaf module (for example @/components/ui/Button); the UI barrel is deleted because it widens runtime and mutation-test dependency graphs.",
             },
-            // Wave 191 SW3 — close W189 polish-v1 Tier 4 deferral (hook migration
+            // Close deferral (hook migration
             // regression test). framer-motion's `useReducedMotion()` is jsdom-
-            // incompatible (W184 SW6 lesson — touches window.matchMedia(...)
+            // incompatible (lesson — touches window.matchMedia(...)
             // .addEventListener via initPrefersReducedMotion through a code
             // path jsdom's polyfill doesn't fully cover, producing TypeError as
-            // vitest unhandled errors). W190 broader migration sweep closed all
+            // vitest unhandled errors). broader migration sweep closed all
             // 25/25 component+hook source-level imports; this rule prevents
             // regression. Belt-and-suspenders with vitest fs-grep guard at
             // src/tests/hookMigrationRegression.test.ts.
@@ -262,7 +262,7 @@ export default tseslint.config(
               name: "framer-motion",
               importNames: ["useReducedMotion"],
               message:
-                'framer-motion useReducedMotion is jsdom-incompatible (W184 SW6 + W190 broader migration sweep). Use `useMediaQuery("(prefers-reduced-motion: reduce)")` from `@/hooks/useMediaQuery` (DEFAULT export) instead. See CLAUDE.md ## Gotchas for full rationale.',
+                'framer-motion useReducedMotion is jsdom-incompatible (broader migration sweep). Use `useMediaQuery("(prefers-reduced-motion: reduce)")` from `@/hooks/useMediaQuery` (DEFAULT export) instead. See CLAUDE.md ## Gotchas for full rationale.',
             },
           ],
           patterns: [

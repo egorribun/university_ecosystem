@@ -12,7 +12,7 @@ _logger = get_logger(__name__)
 class Profiler(Protocol):
     """Protocol for continuous profiling.
 
-    TD-003 (audit 2026-03-10): Vendor-neutral abstraction for profiling.
+    Vendor-neutral abstraction for profiling.
     Prevents direct dependency on Pyroscope throughout the application core.
     """
 
@@ -51,7 +51,7 @@ class PyroscopeProfiler:
                 "Pyroscope is enabled but the 'pyroscope-io' package is not installed. "
                 "Profiling will be disabled."
             )
-        except Exception as e:  # RZ-22-01-JUSTIFIED: optional dependency — Pyroscope init failure is non-fatal (reviewed TD-27-04)
+        except Exception as e:  # RZ-22-01-JUSTIFIED: optional dependency — Pyroscope init failure is non-fatal
             _logger.error("Failed to initialize Pyroscope: %s", e)
 
 

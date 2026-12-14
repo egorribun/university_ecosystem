@@ -111,6 +111,8 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 	t.Setenv("FP_JWT_SECRET", "run-main-release-test-secret")
 	t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", strings.Join([]string{"pA7!", "qB8@", "rC9#", "sD0$", "tE1%", "uF2^", "vG3&", "wH4*"}, ""))
 	t.Setenv("FP_MINIO_SECURE", "true")
+	t.Setenv("FP_MINIO_ACCESS_KEY", "release-access-key")
+	t.Setenv("FP_MINIO_SECRET_KEY", "release-secret-key")
 	t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 	t.Setenv("FP_OTLP_INSECURE", "false")
 	t.Setenv("FP_SPIFFE_ENABLED", "true")

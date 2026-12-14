@@ -578,7 +578,7 @@ test("only the original failed zoom assertion arms the afterEach diagnostic", as
   assert.doesNotMatch(spec.slice(assertion, hook), /await reportMapZoomAfterEach/u)
 })
 
-test("the R20 wheel and pinch sequence reuses the three-step long-task measurement", async () => {
+test("the wheel and pinch sequence reuses the three-step long-task measurement", async () => {
   const [spec, measurement] = await Promise.all([
     readFile(specUrl, "utf8"),
     readFile(measurementUrl, "utf8"),

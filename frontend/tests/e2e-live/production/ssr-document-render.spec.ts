@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom"
 import { expect, test } from "../../e2e/test"
 
 /**
- * AUD-432 (full SSR): the server-rendered documents are checked by executing the production
+ * (full SSR): the server-rendered documents are checked by executing the production
  * SSR server and reading its HTML, not by matching the source text of the renderer. The
  * requested language comes from the `ue:language` cookie that the server reads for `<html lang>`.
  */

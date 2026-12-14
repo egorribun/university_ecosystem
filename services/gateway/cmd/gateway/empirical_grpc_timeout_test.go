@@ -32,7 +32,7 @@ func (s *empiricalSlowServer) ProcessFile(_ context.Context, _ *pb.ProcessFileRe
 	return &pb.ProcessFileResponse{Success: true}, nil
 }
 
-// TestEmpirical_GRPCDefaultTimeoutConfig verifies RZ-31-05:
+// TestEmpirical_GRPCDefaultTimeoutConfig verifies that
 // WithDefaultServiceConfig in services/gateway enforces a per-RPC default timeout.
 func TestEmpirical_GRPCDefaultTimeoutConfig(t *testing.T) {
 	const prodServiceConfigJSON = `{"methodConfig":[{"name":[{}],"timeout":"30s"}]}`

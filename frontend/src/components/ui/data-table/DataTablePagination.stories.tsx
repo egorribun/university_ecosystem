@@ -4,7 +4,7 @@ import { useTable } from "@tanstack/react-table"
 import { DataTablePagination } from "./DataTablePagination"
 import { dataTableFeatures, type DataTableColumnDef } from "./dataTableFeatures"
 
-// Wave 196 SW3 — DataTablePagination Storybook fixture (LEAF tier batch 2).
+// DataTablePagination Storybook fixture (LEAF tier batch 2).
 //
 // Pagination controls for the generic DataTable (page-size Select + first/prev/
 // next/last + "N of M selected" + "Page X of Y"). It consumes a TanStack

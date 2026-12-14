@@ -1,6 +1,6 @@
 """SpiceDB Dishka DI provider.
 
-TD-14-05 (audit 2026-03-18): Promote the gRPC channel to Scope.APP so it is
+Promote the gRPC channel to Scope.APP so it is
 opened once at startup and reused across all requests via HTTP/2 multiplexing,
 rather than performing a TCP+TLS handshake on every permission check.
 
@@ -30,7 +30,7 @@ class SpiceDBProvider(Provider):
     - Closed cleanly when the container shuts down (app shutdown).
 
     This eliminates the TCP+TLS handshake cost on every permission check
-    (TD-14-05) while keeping the PermissionChecker decoupled from transport.
+    while keeping the PermissionChecker decoupled from transport.
     """
 
     @provide(scope=Scope.APP)
@@ -48,7 +48,7 @@ class SpiceDBProvider(Provider):
         target = _format_target(host, port)
         token = settings.spicedb_preshared_key
 
-        # TD-W5-08 / Wave 13: keepalive options detect dead connections quickly.
+        # Keepalive options detect dead connections quickly.
         _KEEPALIVE_OPTIONS = [
             ("grpc.keepalive_time_ms", 10_000),
             ("grpc.keepalive_timeout_ms", 5_000),

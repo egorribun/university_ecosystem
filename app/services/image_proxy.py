@@ -37,7 +37,7 @@ logger = get_logger(__name__)
 
 # Redis cache payloads are JSON with base64 image bytes. Unlike pickle, JSON
 # cannot execute code on deserialization, so a compromised Redis cannot
-# achieve RCE. (RZ-1: audit 2026-02-26)
+# achieve RCE. (audit 2026-02-26)
 def _cache_encode(data: bytes, mime: str) -> bytes:
     return json.dumps({"d": base64.b64encode(data).decode(), "m": mime}).encode()
 
@@ -231,7 +231,7 @@ async def get_transformed_image(
         OSError,
         RuntimeError,
     ) as exc:  # RZ-22-01
-        # RZ-20-04: Narrowed from bare Exception — Redis unavailability.
+        # Narrowed from bare Exception — Redis unavailability.
         logger.warning("Redis cache read failed (%s)", type(exc).__name__)
     needs_transform = format_preference != "original" or width is not None
     runtime = _image_transform_runtime
@@ -248,7 +248,7 @@ async def get_transformed_image(
         try:
             source_bytes = await _fetch_source_bytes(backend, path)
         except (FileNotFoundError, OSError, ConnectionError) as exc:
-            # RZ-20-04: Narrowed — storage backend I/O errors.
+            # Narrowed — storage backend I/O errors.
             logger.error("Failed to fetch source image (%s)", type(exc).__name__)
             raise ValueError(f"Could not load image: {path}") from exc
 
@@ -297,7 +297,7 @@ async def get_transformed_image(
             OSError,
             RuntimeError,
         ) as exc:  # RZ-22-01
-            # RZ-20-04: Narrowed — Redis write failure is non-fatal.
+            # Narrowed — Redis write failure is non-fatal.
             logger.warning("Redis cache write failed (%s)", type(exc).__name__)
 
         return transformed_data, mime
@@ -305,7 +305,7 @@ async def get_transformed_image(
     except ImagePixelLimitError:
         raise
     except (OSError, ValueError) as exc:
-        # RZ-20-04: Narrowed — PIL/image transformation errors.
+        # Narrowed — PIL/image transformation errors.
         logger.error("Failed to transform image (%s)", type(exc).__name__)
         return source_bytes, _guess_mime(path)
 
@@ -318,7 +318,7 @@ async def _fetch_source_bytes(
 ) -> bytes:
     """Read source bytes from backend.
 
-    RZ-2 (audit 2026-03-05): Uses the abstract backend.read_file() method
+    Uses the abstract backend.read_file method
     instead of branching on implementation types. This preserves SRP and
     eliminates brittle hacks involving internal client access.
     """
@@ -380,7 +380,7 @@ def _sanitize_path_input(path: str) -> str:
     try:
         normalized = PurePosixPath(decoded)
     except (TypeError, ValueError) as exc:
-        # RZ-20-04: Narrowed — PurePosixPath parsing errors.
+        # Narrowed — PurePosixPath parsing errors.
         raise ValueError(f"Invalid path: {exc}") from exc
 
     # Step 4: Reject paths that contain `..` components.
@@ -442,7 +442,7 @@ def _process_image(
 
             if width and width < w:
                 new_h = max(1, int(h * (width / w)))
-                # LOW-W19: img.resize() returns a new Image object.  Keep the
+                # Img.resize returns a new Image object.  Keep the
                 # source image bound to the context manager and close it before
                 # switching the output reference so the resized object is not
                 # accidentally closed by the source context manager.
@@ -462,7 +462,7 @@ def _process_image(
                     )
                     return buffer.getvalue(), "image/avif"
                 except (OSError, ValueError):
-                    # RZ-20-04: Narrowed — AVIF plugin missing or encoding error.
+                    # Narrowed — AVIF plugin missing or encoding error.
                     logger.warning("AVIF encoding failed, falling back to WebP")
                     format_pref = "webp"
 

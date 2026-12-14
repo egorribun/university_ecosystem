@@ -30,7 +30,7 @@ spec:
         target:
           type: AverageValue
           averageValue: "100"
-  # PERF-W15-01 (audit 2026-03-23 Wave 15): Explicit scaleUp / scaleDown behavior.
+  # Explicit scaleUp / scaleDown behavior.
   #
   # Without this, HPA uses the default stabilizationWindowSeconds=300 for scale-down
   # which can cause flapping when traffic oscillates around the target threshold:

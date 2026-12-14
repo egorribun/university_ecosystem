@@ -1,4 +1,4 @@
-# Aligned with repository root .golangci.yml (GO-024).
+# Aligned with repository root .golangci.yml.
 version: "2"
 
 run:

@@ -45,7 +45,7 @@ async def _seed_audit017_http_order_case(async_client, db_session, user_factory)
             models.Event(
                 id=ids[index],
                 title=f"{event_type} {index}",
-                description="AUD-017 HTTP ordering fixture",
+                description="HTTP ordering fixture",
                 event_type=event_type,
                 starts_at=starts[index],
                 ends_at=starts[index] + timedelta(hours=1),

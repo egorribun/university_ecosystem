@@ -3,7 +3,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import type { ParticipationStats } from "../types"
 import { ParticipationCard } from "./ParticipationCard"
 
-// Wave 198 SW5 — ParticipationCard Storybook fixture (activity card, pure-props).
+// ParticipationCard Storybook fixture (activity card, pure-props).
 //
 // CardShell + AnimatedRing (count toward goal) + TrendChip + SkeletonMorph. The
 // `separator` prop joins the hours/groups summary. No network. m.* → LazyMotion;

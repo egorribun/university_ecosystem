@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { Alert, Chip, Avatar, Skeleton, CircularProgress, Snackbar } from "./Feedback"
 
-// Wave 199 SW1 — settings/ui Feedback composite (CONTEXT-tier, no infra).
+// Settings/ui Feedback composite (CONTEXT-tier, no infra).
 //
 // Compound module: Alert (4 severities) + Chip (3 colors) + Avatar + Skeleton
 // (variants) + CircularProgress + Snackbar. All inline (Snackbar is fixed, not a

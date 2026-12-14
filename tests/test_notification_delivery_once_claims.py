@@ -1,4 +1,4 @@
-"""AUD-272: the Web Push claim ledger admits one send per notification and subscription."""
+"""The Web Push claim ledger admits one send per notification and subscription."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def _stub_sender(
 def test_attempt_keyed_unique_constraint_is_gone_and_the_claim_ledger_keys_the_pair() -> (
     None
 ):
-    """AUD-272: delivery-once is the ledger's (notification, subscription, channel) key.
+    """Delivery-once is the ledger's (notification, subscription, channel) key.
 
     notification_deliveries keeps only its non-unique dedup index; the constraint that
     also keyed on attempted_at no longer exists in the ORM metadata.

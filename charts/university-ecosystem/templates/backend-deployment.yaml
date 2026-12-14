@@ -74,10 +74,10 @@ spec:
         - name: {{ . | quote }}
         {{- end }}
       {{- end }}
-      # TD-05 (audit Wave 12): use the dedicated ServiceAccount (automountServiceAccountToken=false).
+      # use the dedicated ServiceAccount (automountServiceAccountToken=false).
       serviceAccountName: {{ .Release.Name }}-backend
       automountServiceAccountToken: false
-      # RZ-03 (audit Wave 12): pod-level security context — enforce non-root execution.
+      # pod-level security context — enforce non-root execution.
       # runAsUser 10001 matches the 'app' user created in backend.Dockerfile.
       securityContext:
         runAsNonRoot: true
@@ -111,7 +111,7 @@ spec:
             - "5"
             - --error-logfile
             - "-"
-          # RZ-03: container-level hardening — drop all Linux capabilities, block privilege
+          # container-level hardening — drop all Linux capabilities, block privilege
           # escalation, and mount root filesystem read-only (writable dirs via emptyDir below).
           securityContext:
             allowPrivilegeEscalation: false
@@ -188,7 +188,7 @@ spec:
               value: {{ printf "/run/secrets/%s/%s" $connectionSecret (required "connections.natsAuthTokenKey must be set" .Values.connections.natsAuthTokenKey) | quote }}
             - name: ENVIRONMENT
               value: {{ .Values.global.environment | quote }}
-            # AUD-164: the API keys rate limits on the forwarded client address only for
+            # the API keys rate limits on the forwarded client address only for
             # these gateway peers. validate-config.yaml makes the list mandatory in
             # staging and production.
             - name: TRUSTED_PROXIES
@@ -264,7 +264,7 @@ spec:
             # A dedicated Deployment owns transactional outbox processing.
             - name: EMBEDDED_OUTBOX_WORKER_ENABLED
               value: "false"
-            # PERF-03 (RZ-W13): configurable OTel sampling — default 10% in prod.
+            # configurable OTel sampling — default 10% in prod.
             - name: OTEL_TRACES_SAMPLER
               value: {{ .Values.otel.sampler | quote }}
             - name: OTEL_TRACES_SAMPLER_ARG
@@ -287,7 +287,7 @@ spec:
             - name: SPIFFE_ENDPOINT_SOCKET
               value: {{ printf "unix://%s/agent.sock" .Values.internalHttpMTLS.workloadAPI.mountPath | quote }}
             {{- end }}
-          # TD-04 (audit Wave 12): explicit probe timing prevents premature liveness kills
+          # explicit probe timing prevents premature liveness kills
           # on slow startup. startupProbe gives up to 150s (30×5s) before handing off.
           # With mTLS the kubelet cannot present a client certificate, so probes run inside
           # the pod with the pod's own SVID against the same health paths.
@@ -331,7 +331,7 @@ spec:
             failureThreshold: 3
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
-          # RZ-03: writable dirs for the Python backend (readOnlyRootFilesystem=true).
+          # writable dirs for the Python backend (readOnlyRootFilesystem=true).
           # /tmp: stdlib tempfile, uvicorn worker sockets.
           # /app/cache: application-level cache dir created in backend.Dockerfile.
           volumeMounts:

@@ -22,7 +22,7 @@ def set_pg_tenant_context(session: Any, transaction: Any, connection: Any) -> No
     Only the session tenant identity is written. Privileged access is decided in
     the policy by membership in the ue_rls_bypass role, so no Python bypass flag
     reaches the database. A GUC that any SQL session can set must never grant
-    access (AUD-450); a bypass-scoped session therefore sets no tenant either.
+    access; a bypass-scoped session therefore sets no tenant either.
     """
     if connection.dialect.name != "postgresql":
         return

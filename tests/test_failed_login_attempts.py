@@ -1,12 +1,12 @@
-"""W136 SW4 — failed_login_attempts INSERT contract test.
+"""failed_login_attempts INSERT contract test.
 
-Closes W135 §Honesty #3. The W135 SW2 Docker-stack verification surfaced a
+Closes §Honesty #3. The Docker-stack verification surfaced a
 ``NotNullViolation`` on ``failed_login_attempts`` INSERT for non-existent
 emails. Investigation reproduced the bug in the test SQLite as well — it
 was NOT just Docker schema drift, it was real model-level drift.
 
-Root cause (W136 SW4 investigation):
-- Pre-W136 ``FailedLoginAttempt`` inherited ``user_id`` from ``UserFK`` mixin
+Root cause (investigation):
+- ``FailedLoginAttempt`` inherited ``user_id`` from ``UserFK`` mixin
   which declared ``nullable=False`` + ``ondelete=CASCADE`` (mixins.py:23-33).
 - Original migration ``2025070100011`` created ``user_id`` as ``nullable=True``,
   but the model-level NOT NULL on subsequent test re-creation
@@ -16,13 +16,13 @@ Root cause (W136 SW4 investigation):
   emails (credential-stuffing on harvested email lists) raised
   ``IntegrityError: NOT NULL constraint failed: failed_login_attempts.user_id``.
 
-Fix (W136 SW4):
+Fix:
 - Override ``user_id`` declaration in ``FailedLoginAttempt`` to use
   ``nullable=True`` + ``ondelete=SET NULL`` (preserves audit row when user
   is deleted; matches original migration intent).
 - New alembic migration ``202605070001`` alters production schema to match.
 - IP-based brute-force detection (``ix_failed_login_attempts_ip_attempted_at``
-  per TD-3) is preserved — failed attempts on non-existent emails still
+) is preserved — failed attempts on non-existent emails still
   INSERT with ``user_id=NULL`` and contribute to IP-keyed analysis.
 
 The tests serve as a contract:

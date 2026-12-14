@@ -33,7 +33,7 @@ func (s *slowFileProcessor) ProcessFile(ctx context.Context, _ *pb.ProcessFileRe
 	}
 }
 
-// TestIntegration_GRPCDefaultTimeout verifies RZ-31-05: WithDefaultServiceConfig
+// TestIntegration_GRPCDefaultTimeout verifies that WithDefaultServiceConfig
 // at cmd/gateway/main.go:140 enforces a per-RPC timeout (production: 30s).
 // We use 200ms here for a fast test of the SAME mechanism.
 //

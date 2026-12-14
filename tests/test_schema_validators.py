@@ -63,6 +63,79 @@ def test_news_update_translation_content_uses_rich_text_sanitizer() -> None:
     assert payload.content_en == "<p>English <em>update</em></p>"
 
 
+PLAIN_TEXT_SAMPLES = [
+    "x<y and y>z",
+    "I think a<b",
+    "Cats <and> Dogs & Co",
+    "C++ <T> и C#",
+    "R&D, Q&A and Tom & Jerry",
+    '<script>alert("rendered as text")</script>',
+]
+
+
+@pytest.mark.parametrize("text", PLAIN_TEXT_SAMPLES)
+def test_news_comment_text_is_stored_verbatim(text: str) -> None:
+    """Comments render as React text nodes, so no HTML pass may rewrite them."""
+
+    assert schemas.NewsCommentCreate(content=text).content == text
+    assert schemas.NewsCommentUpdate(content=text).content == text
+
+
+@pytest.mark.parametrize("text", PLAIN_TEXT_SAMPLES)
+def test_news_title_is_stored_verbatim(text: str) -> None:
+    created = schemas.NewsCreate(title=text, content="Body")
+    updated = schemas.NewsUpdate(title=text)
+
+    assert created.title == text
+    assert updated.title == text
+
+
+@pytest.mark.parametrize("text", PLAIN_TEXT_SAMPLES)
+def test_event_description_and_about_are_stored_verbatim(text: str) -> None:
+    created = schemas.EventCreate(
+        title="Open day",
+        description=text,
+        about=text,
+        starts_at="2030-01-01T10:00:00+00:00",
+        ends_at="2030-01-01T11:00:00+00:00",
+    )
+    updated = schemas.EventUpdate(description=text, about=text)
+
+    assert (created.description, created.about) == (text, text)
+    assert (updated.description, updated.about) == (text, text)
+
+
+def test_plain_text_fields_still_drop_control_characters_and_outer_whitespace() -> None:
+    assert schemas.NewsCommentCreate(content="  a\x00<b\x07>  ").content == "a<b>"
+    assert schemas.NewsCreate(title=" R&D\x01 ", content="Body").title == "R&D"
+    assert (
+        schemas.EventUpdate(description="line one\nline two\x02").description
+        == "line one\nline two"
+    )
+
+
+def test_plain_text_title_length_counts_raw_characters() -> None:
+    """An escaped ``&`` used to expand to five characters and trip the cap."""
+
+    assert schemas.NewsCreate(title="&" * 512, content="Body").title == "&" * 512
+    with pytest.raises(ValueError, match="512"):
+        schemas.NewsCreate(title="&" * 513, content="Body")
+
+
+def test_news_body_stays_on_the_rich_text_allowlist() -> None:
+    """Only ``content`` is rendered as sanitised HTML by the SPA."""
+
+    payload = schemas.NewsCreate(
+        title="Title",
+        content='<p>ok</p><script>alert(1)</script><a href="javascript:alert(1)">x</a>',
+        content_en="<p>en</p><img src=x onerror=alert(1)>",
+    )
+
+    assert "<script" not in payload.content
+    assert "javascript:" not in payload.content
+    assert payload.content_en == "<p>en</p>"
+
+
 # ---------------------------------------------------------------------------
 # _sanitize_html_validator
 # ---------------------------------------------------------------------------

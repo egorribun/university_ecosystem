@@ -340,7 +340,7 @@ async def test_get_orm_for_update_with_relations_loads_noload_children(
     user_repo, test_user, db_session
 ):
     """The eager-loading update-fetch loads the lazy="noload" children that a
-    bare _get_orm() reads as None — the W185 noload twin-bug condition.
+    bare _get_orm reads as None — the noload twin-bug condition.
 
     expunge_all() clears the identity map so both fetches genuinely re-query
     (otherwise the cached instance from the fixture would mask the difference).
@@ -369,7 +369,7 @@ async def test_get_orm_for_update_with_relations_loads_noload_children(
 async def test_update_user_attributes_via_eager_fetch_upserts_existing(
     user_repo, test_user, db_session
 ):
-    """Regression for the W185 noload twin-bug in the profile/media update path.
+    """Regression for the noload twin-bug in the profile/media update path.
 
     test_user HAS profile + preferences and NO education_path. Fetching via the
     eager-loading method (as profile_service/media_service now do) makes
@@ -532,6 +532,41 @@ async def test_list_users_keeps_profiles_without_a_status(user_repo, db_session)
     assert listed[free_text.id].profile.status == "Учусь и работаю"
     assert listed[no_status.id].profile is not None
     assert listed[no_status.id].profile.status is None
+
+
+@pytest.mark.asyncio
+async def test_list_users_applies_offset_after_the_keyset_cursor(user_repo, db_session):
+    from app.models.users import UserPreferences, UserProfile
+    from app.schemas import schemas
+
+    users = [
+        models.User(
+            email=f"offset-{index}@example.com",
+            hashed_password="hashed_password",
+            is_active=True,
+            role=UserRole.STUDENT,
+            profile=UserProfile(full_name=f"Offset {index}"),
+            preferences=UserPreferences(),
+        )
+        for index in range(5)
+    ]
+    db_session.add_all(users)
+    await db_session.commit()
+
+    everyone = await user_repo.list_users(schemas.UserSearchFilter(limit=200))
+    ordered = [user.id for user in everyone]
+    assert ordered == sorted(ordered)
+
+    skipped = await user_repo.list_users(schemas.UserSearchFilter(limit=2, offset=2))
+    assert [user.id for user in skipped] == ordered[2:4]
+
+    after_first = await user_repo.list_users(
+        schemas.UserSearchFilter(limit=2, offset=1, after_id=ordered[0])
+    )
+    assert [user.id for user in after_first] == ordered[2:4]
+
+    beyond = await user_repo.list_users(schemas.UserSearchFilter(offset=len(ordered)))
+    assert beyond == []
 
 
 @pytest.mark.asyncio

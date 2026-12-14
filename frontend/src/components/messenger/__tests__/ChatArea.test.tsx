@@ -12,11 +12,11 @@ type ChatAreaProps = ComponentProps<typeof ChatArea>
 type ChatAreaCapabilityProps = ChatAreaProps & { canManageChat?: boolean }
 
 /**
- * Wave 189 SW4 (B2) — ChatArea unit tests for the 19-prop render surface.
+ * (B2) — ChatArea unit tests for the 19-prop render surface.
  *
- * Closes W185 SW3 partial defer (carried through W186 + W187 + W188).
- * ChatArea was the last messenger surface without dedicated test coverage —
- * W183 SW8-SW13 baseline + W184 SW3 ContactList tests + W185 SW2 ChatWindow
+ *  partial defer (carried through).
+ * ChatArea was the last messenger surface without dedicated test coverage
+ * Baseline + ContactList tests + ChatWindow
  * tests covered surrounding components but ChatArea's 19-prop API was only
  * exercised indirectly through MessengerFeature mounts.
  *
@@ -33,7 +33,7 @@ type ChatAreaCapabilityProps = ChatAreaProps & { canManageChat?: boolean }
  * Mocks applied:
  *  - react-i18next        → pass-through t() with JSON-serialized opts
  *  - SmartImage           → plain <img>
- *  - useMessenger         → { getTypingUsersForChat: () => [] }
+ *  - useMessenger         → { getTypingUsersForChat: => [] }
  *  - useNavigate          → vi.fn() mock
  *  - ChatWindow           → stub <div data-testid="mock-chat-window" />
  *                           NB: ChatWindow uses @tanstack/react-virtual which
@@ -67,13 +67,13 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
-// W190 SW1 migrated ChatArea + sibling messenger components from framer-motion's
+// Migrated ChatArea + sibling messenger components from framer-motion's
 // jsdom-incompat `useReducedMotion()` hook to project's `useMediaQuery
 // ("(prefers-reduced-motion: reduce)")` DEFAULT export (jsdom-polyfilled at
 // setupTests.ts:13-30). The previous `vi.mock("framer-motion", { useReducedMotion:
-// () => false })` block was W184 SW6 defensive code that's now dead — no SUT-tree
+//  => false })` block was defensive code that's now dead — no SUT-tree
 // code under this test calls framer-motion's useReducedMotion anymore. Removed at
-// W190 polish-v1 «безупречно?» cleanup. framer-motion's `motion.div` +
+// Polish-v1 «безупречно?» cleanup. framer-motion's `motion.div` +
 // `AnimatePresence` exports used by ChatArea internals are still present from
 // real framer-motion module (no mock needed; jsdom-compatible).
 
@@ -99,7 +99,7 @@ vi.mock("@tanstack/react-router", () => ({
 // Mock child components — ChatArea's tests focus on ChatArea's own rendering
 // (header + menu + empty-state); ChatWindow's internal behavior is covered by
 // ChatWindow.test.tsx. Stub the children so jsdom doesn't have to render
-// @tanstack/react-virtual (W184 SW6 lesson) or framer-motion AnimatePresence
+// @tanstack/react-virtual (lesson) or framer-motion AnimatePresence
 // child exits (jsdom doesn't render Framer Motion exit animations). Return only
 // the three exports imported by ChatArea; importing the barrel's other exports
 // would pull unrelated browser/WASM dependencies into this isolated suite.
@@ -851,7 +851,7 @@ describe("ChatArea — child component integration", () => {
     expect(screen.queryByText("messenger:online")).toBeNull()
   })
 
-  it("remounts MessageInput when switching selectedChatId so drafts do not leak (FE-UI-010)", () => {
+  it("remounts MessageInput when switching selectedChatId so drafts do not leak", () => {
     messageInputState.mounts = 0
     const chat1 = makeChat({ id: "chat-1" })
     const chat2 = makeChat({ id: "chat-2" })
@@ -865,7 +865,7 @@ describe("ChatArea — child component integration", () => {
     expect(secondInputEl).not.toBe(firstInputEl)
   })
 
-  it("renders Group info in the overflow menu for group chats instead of DM View profile (FE-UI-011)", () => {
+  it("renders Group info in the overflow menu for group chats instead of DM View profile", () => {
     const handleViewProfile = vi.fn()
     const onOpenGroupInfo = vi.fn()
     const setShowChatMenu = vi.fn()

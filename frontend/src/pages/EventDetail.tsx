@@ -37,6 +37,8 @@ import { EventDetailNavigation } from "@/components/events/EventDetailNavigation
 import { RelatedEvents } from "@/components/events/RelatedEvents"
 import { EventDetailSkeleton } from "@/components/events/EventDetailSkeleton"
 import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
+import { canManageEvent } from "@/features/events/permissions"
+import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 
 // The ticket and its QR renderer load only when an attendee opens them.
 const EventTicketDialog = lazy(() =>
@@ -79,7 +81,7 @@ function EventDetailContent({ id }: { id: string }) {
   const registration = useEventRegistration({
     eventId: id,
     user: user ?? null,
-    initialRegistered: event?.is_registered ?? false,
+    initialRegistered: event?.is_registered ?? undefined,
     initialParticipantCount: event?.participant_count ?? 0,
     initialQrToken: event?.my_qr_token ?? undefined,
     qrStorage: "memory",
@@ -107,6 +109,7 @@ function EventDetailContent({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false)
 
   const isAdmin = user?.role === "admin" || user?.role === "teacher"
+  const canManage = canManageEvent(user, event?.created_by)
 
   const refreshEvent = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["events", "detail", id] })
@@ -173,6 +176,7 @@ function EventDetailContent({ id }: { id: string }) {
     try {
       await api.delete(`/events/${id}`)
       void queryClient.invalidateQueries({ queryKey: ["events"] })
+      void invalidateDashboardEvents(queryClient)
       navigate({ to: "/events" })
     } catch (err) {
       logError("[EventDetail] Delete failed:", err)
@@ -266,6 +270,7 @@ function EventDetailContent({ id }: { id: string }) {
               isRegistered={registration.isRegistered}
               isEnded={registrationClosed}
               isAdmin={isAdmin}
+              canManage={canManage}
               registering={registration.isLoading}
               onShare={() => void handleShare()}
               onRegister={registration.register}
@@ -282,7 +287,7 @@ function EventDetailContent({ id }: { id: string }) {
             <EventDetailBody
               event={event}
               language={language}
-              isAdmin={isAdmin}
+              isAdmin={canManage}
               onRefresh={refreshEvent}
               onError={setSnackbar}
               onSuccess={setSnackbar}
@@ -303,7 +308,7 @@ function EventDetailContent({ id }: { id: string }) {
       </div>
 
       {/* Edit dialog (wired to editOpen state set by header's onEditOpen) */}
-      {isAdmin && (
+      {canManage && (
         <EventDetailEditDialog
           open={editOpen}
           onClose={() => setEditOpen(false)}

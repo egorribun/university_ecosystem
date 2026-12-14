@@ -10,7 +10,7 @@ import Login from "@/pages/Login"
 import Dashboard from "@/pages/Dashboard"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
-// Wave 115 SW2 closed SW1-remainder: Dashboard uses framer-motion `useScroll`
+// Dashboard uses framer-motion `useScroll`
 // which requires a hydrated container ref to compute scroll progress. jsdom
 // doesn't run layout, so `useScroll` throws "Target ref is defined but not
 // hydrated" on mount. Returning real MotionValue instances from a mocked

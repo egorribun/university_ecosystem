@@ -3,7 +3,7 @@ import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
 
 /**
- * MVP spec §4: switching a News or Events category must not throw the page
+ * MVP spec: switching a News or Events category must not throw the page
  * back to the top. The category row scrolls with the page (it is not sticky,
  * owner decision of 2026-12-06), so a switch made while the row is in view
  * keeps the reading position. A narrower category first renders only the

@@ -7,7 +7,7 @@ import { useEffect, useState, type RefObject } from "react"
  * so far (or nothing while a refetch runs) and then fills in the rest. That
  * short intermediate list can make the document shorter than the viewport,
  * and the browser clamps the scroll position to the top before the remaining
- * matches arrive (MVP spec §4). The returned minimum height keeps the
+ * matches arrive (MVP spec). The returned minimum height keeps the
  * previous list height while `settling` is true; afterwards the browser
  * clamps, at most, to the final list's own maximum.
  *

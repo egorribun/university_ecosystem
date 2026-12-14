@@ -16,7 +16,7 @@ from PIL import Image
 from sqlalchemy.dialects import postgresql
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-016] & [PERF-014] ChatRepository atomic group mark_messages_read
+#  & ChatRepository atomic group mark_messages_read
 #                           & PostgreSQL LATERAL last_msg optimization
 # ---------------------------------------------------------------------------
 
@@ -91,7 +91,7 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-018] NewsService.get_news frozen NewsDTO & toggle_like inside uow
+#  NewsService.get_news frozen NewsDTO & toggle_like inside uow
 # ---------------------------------------------------------------------------
 
 
@@ -154,7 +154,7 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-019] OutboxWorker._listen_loop catches PostgresError & InterfaceError
+#  OutboxWorker._listen_loop catches PostgresError & InterfaceError
 # ---------------------------------------------------------------------------
 
 
@@ -193,7 +193,7 @@ async def test_svc_019_outbox_listen_loop_retries_transient_connect_errors(
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-020] StoryRepository.count_active preserves active non-expired contract
+#  StoryRepository.count_active preserves active non-expired contract
 # ---------------------------------------------------------------------------
 
 
@@ -220,7 +220,7 @@ async def test_svc_020_story_count_active_filters_active_and_non_expired() -> No
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-023] RedisSessionService.update_last_seen & handle_mfa_ttl invalidation
+#  RedisSessionService.update_last_seen & handle_mfa_ttl invalidation
 # ---------------------------------------------------------------------------
 
 
@@ -277,7 +277,7 @@ async def test_svc_023_handle_mfa_ttl_returns_cleared_flag_for_cache_invalidatio
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-024] & [PERF-034] webpush no unused sync engine / duplicate log;
+#  & webpush no unused sync engine / duplicate log;
 #                           fraud_detection_service Redis timeouts
 # ---------------------------------------------------------------------------
 
@@ -346,7 +346,7 @@ async def test_perf_034_fraud_detection_redis_has_socket_timeouts(
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-025] export_access_logs_stream uses keyset pagination (no db.stream)
+#  export_access_logs_stream uses keyset pagination (no db.stream)
 # ---------------------------------------------------------------------------
 
 
@@ -391,7 +391,7 @@ async def test_svc_025_export_access_logs_stream_uses_keyset_pagination() -> Non
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-026] _lock_dead_lettered_jobs orders by id before FOR UPDATE
+#  _lock_dead_lettered_jobs orders by id before FOR UPDATE
 # ---------------------------------------------------------------------------
 
 
@@ -420,7 +420,7 @@ async def test_svc_026_lock_dead_lettered_jobs_orders_before_for_update() -> Non
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-027] push_topics.upsert_user_topics uses atomic ON CONFLICT upsert
+#  push_topics.upsert_user_topics uses atomic ON CONFLICT upsert
 # ---------------------------------------------------------------------------
 
 
@@ -451,7 +451,7 @@ async def test_svc_027_upsert_user_topics_uses_atomic_on_conflict_upsert() -> No
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-028] / [ARCH-022] event_handlers log UUIDs with %s, not %d
+#  / event_handlers log UUIDs with %s, not %d
 # ---------------------------------------------------------------------------
 
 
@@ -497,7 +497,7 @@ async def test_svc_028_event_handlers_format_uuids_with_percent_s(
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-029] DecompressionBombError -> ImagePixelLimitError & safe max_pixels
+#  DecompressionBombError -> ImagePixelLimitError & safe max_pixels
 # ---------------------------------------------------------------------------
 
 
@@ -562,7 +562,7 @@ async def test_svc_029_save_image_passes_none_when_image_max_pixels_missing(
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-031] Legacy idempotency hit strips soft-deleted attachments
+#  Legacy idempotency hit strips soft-deleted attachments
 # ---------------------------------------------------------------------------
 
 
@@ -643,7 +643,7 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-033] NatsService default=str & cdc_outbox excludes metadata
+#  NatsService default=str & cdc_outbox excludes metadata
 # ---------------------------------------------------------------------------
 
 
@@ -692,7 +692,7 @@ async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() 
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-034] email.py escapes href & sanitization.truncate short max_length
+#  email.py escapes href & sanitization.truncate short max_length
 # ---------------------------------------------------------------------------
 
 
@@ -714,7 +714,7 @@ def test_svc_034_email_href_escaped_and_truncate_short_bounds() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [BE-SVC-035] audit_service json default=str, mfa_coordinator constant, dead symbols
+#  audit_service json default=str, mfa_coordinator constant, dead symbols
 # ---------------------------------------------------------------------------
 
 
@@ -743,7 +743,7 @@ def test_svc_035_audit_context_uuid_and_dead_symbols_cleanup() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [PERF-009] DLQ quarantine_expired_auth_payloads uses batched UPDATE
+#  DLQ quarantine_expired_auth_payloads uses batched UPDATE
 # ---------------------------------------------------------------------------
 
 
@@ -788,7 +788,7 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 
 # ---------------------------------------------------------------------------
-# [PERF-016] verify_chain_integrity batches queries & reconstruct_state avoids 2x scan
+#  verify_chain_integrity batches queries & reconstruct_state avoids 2x scan
 # ---------------------------------------------------------------------------
 
 
@@ -834,7 +834,7 @@ async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
 
 
 # ---------------------------------------------------------------------------
-# [PERF-032] NewsRepository.get_analytics_data avoids cartesian join &
+#  NewsRepository.get_analytics_data avoids cartesian join &
 #            GraphQL skips COUNT(*) unless selected + bounds schedule
 # ---------------------------------------------------------------------------
 

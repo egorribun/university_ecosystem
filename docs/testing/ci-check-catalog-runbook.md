@@ -39,7 +39,7 @@ outdated event or workflow SHA before updating the issue or sending Slack.
 Use the failed run and its logs in Actions; retrying the same obsolete source
 does not make it eligible to send an alert.
 
-## MIG-PASS-01 CI image preflight
+## Password migration CI image preflight
 
 The existing required `DB Migration Gate (Postgres)` context also verifies the
 password preflight after its migration round-trip. CI builds `backend.Dockerfile`
@@ -58,7 +58,7 @@ CLI's prefix predicate and is never passed to authentication code.
 This catalog entry proves the CI image and CLI wiring plus fail-closed behavior
 against disposable PostgreSQL. It does not use protected credentials or a
 deployed database and therefore does not satisfy the separate secret-backed
-deployment evidence still required by MIG-PASS-01.
+deployment evidence still required for the password migration.
 
 ## Metadata contract
 
@@ -173,6 +173,20 @@ Mutation shard aggregation lives in the nightly/manual workflows, not in
 403 cannot produce a killed-mutation certificate. Keep that end-to-end
 guarantee unclaimed unless an integrated path and negative test are added.
 
+### First publication of a release image
+
+GHCR answers 403 (DENIED), not 404, to a lookup of a package that does not exist
+yet, so the first release of each image looks like a refused lookup. The immutable
+publisher (`scripts/quality/publish_immutable_image.py`) therefore asks the GitHub
+Packages API only when `docker buildx imagetools inspect` fails with that single
+403 line for the requested image, using the job's `GITHUB_TOKEN` (`packages: write`
+already includes the `read` the lookup needs). A clean 404 from the API means the
+package is absent and the tag is created once; a 200 (the package exists), 401, 403,
+5xx, a timeout, a redirect or a malformed body all fail closed with a fixed message,
+and an ordinary "not found" tag never reaches the API. A 404 can also mean the package
+is invisible to the token; the push that follows is authorized by GHCR itself, so it
+cannot replace a tag it cannot see, and the pushed digest is verified afterwards.
+
 ### Provider checks and expanded contexts
 
 `external_checks` records provider-managed required contexts that do not map
@@ -275,7 +289,7 @@ adding a fan-out job.
 
 ### Full-backend mutation Helm dependency reuse
 
-After ADR-047 Q1, PR/main CI no longer runs full mutmut. The nightly
+Under ADR-047 Q1, PR/main CI does not run full mutmut. The nightly
 `nightly-full-gate.yml` and manually dispatched `manual-mutation-evidence.yml`
 full-backend callers both use `reusable-helm-dependencies.yml` to resolve the
 locked Redis and NATS Helm archives once. The producer publishes regular files

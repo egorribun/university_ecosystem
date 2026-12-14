@@ -52,15 +52,15 @@ describe("Messenger Visual Overhaul", () => {
     )
 
     const contactItem = screen.getByRole("button")
-    // Wave 182 SW1 — refactored msg-contact-item → messenger-stagger-item
+    // Refactored msg-contact-item → messenger-stagger-item
     // (the legacy class had no CSS rules; entrance animation lives in the
-    // W181 SW1 .messenger-stagger-item utility).
+    // .messenger-stagger-item utility).
     expect(contactItem.className).toContain("messenger-stagger-item")
     expect(contactItem.className).toContain("rounded-lg")
   })
 
   it("ChatWindow should have virtualizer and relative positioning", () => {
-    // Wave 183 SW5 — ChatWindow now renders a no-messages empty state when
+    // ChatWindow now renders a no-messages empty state when
     // messages.length === 0 (instead of an empty virtualizer container).
     // Pass at least one message to exercise the virtualizer branch this
     // test asserts on.
@@ -80,8 +80,8 @@ describe("Messenger Visual Overhaul", () => {
       </QueryClientProvider>
     )
 
-    // Wave 182 SW1 — refactored msg-chat-area → messenger-chat-area
-    // (W181 SW1 convention; rule lives in tokens/messenger.css after the
+    // Refactored msg-chat-area → messenger-chat-area
+    // (convention; rule lives in tokens/messenger.css after the
     // .messenger-bubble-* / .messenger-active-chip section).
     const chatArea = container.querySelector(".messenger-chat-area")
     expect(chatArea).toBeTruthy()
@@ -89,7 +89,7 @@ describe("Messenger Visual Overhaul", () => {
   })
 
   it("ChatWindow should render no-messages empty state when messages array is empty", () => {
-    // Wave 183 SW5 — verify empty state renders with role=log + aria-live
+    // Verify empty state renders with role=log + aria-live
     // + the noMessages.title key from messenger.json.
     const { container } = render(
       <QueryClientProvider client={queryClient}>

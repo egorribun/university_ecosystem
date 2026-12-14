@@ -74,7 +74,7 @@ def test_reference_passes_log_redaction_unchanged() -> None:
 def test_reference_uses_symmetric_secret_key_independent_of_jwt_signing_pem(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BE-CORE-004: log_reference must key off settings.secret_key, not RS256 SECRET_KEY."""
+    """log_reference must key off settings.secret_key, not RS256 SECRET_KEY."""
     identifier = uuid4()
     monkeypatch.setattr(module.settings, "secret_key", "symmetric-hmac-key-one")
     monkeypatch.setattr(module.settings, "SECRET_KEY", "rsa-pem-rotation-a")

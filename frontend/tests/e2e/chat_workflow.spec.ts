@@ -26,7 +26,6 @@ const chatReactionsMatch = (url: URL) => {
   )
 }
 const chatForwardMatch = (url: URL) => apiPathMatches(url, `/api/chats/${CHAT_ID}/forward`)
-const otherUserMatch = (url: URL) => apiPathMatches(url, `/api/users/${OTHER_USER_ID}`)
 
 const makeUser = (user: { id: string; email: string; full_name: string }) => ({
   ...user,
@@ -247,17 +246,6 @@ test.describe("Messenger Chat Workflow", () => {
       })
     })
 
-    await page.route(otherUserMatch, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          ...OTHER_USER,
-          profile_detail: { about: "Another student.", telegram: "@other", status: "active" },
-        }),
-      })
-    })
-
     // 3. Inject mock WebSocket — replaces the real WS connection so the test
     //    controls inbound frames explicitly, removing the 404-on-ws-hub dependency.
     await page.addInitScript(() => {
@@ -321,6 +309,25 @@ test.describe("Messenger Chat Workflow", () => {
 
     // 8. Wait for the initial message to render in the chat window.
     await expect(page.getByText("Привет! Как дела?")).toBeVisible({ timeout: 10_000 })
+
+    // 8b. "View profile" opens from the participant the chat already carries.
+    //     The API has no GET /users/{id}, so no request for the peer may go out.
+    const peerProfileRequests: string[] = []
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith(`/users/${OTHER_USER_ID}`)) {
+        peerProfileRequests.push(request.url())
+      }
+    })
+    await page
+      .getByRole("heading", { level: 2, name: OTHER_USER.full_name })
+      .locator("xpath=ancestor::button")
+      .click()
+    const profileDialog = page.getByRole("dialog", { name: OTHER_USER.full_name })
+    await expect(profileDialog).toBeVisible({ timeout: 5_000 })
+    await expect(profileDialog.locator('[data-status="online"]')).toBeVisible()
+    await profileDialog.getByRole("button", { name: "Закрыть" }).click()
+    await expect(profileDialog).toBeHidden({ timeout: 5_000 })
+    expect(peerProfileRequests).toEqual([])
 
     // 9. Type and send a message.
     await page.fill("#chat-message-input", "Привет от Ивана!")
@@ -471,7 +478,7 @@ test.describe("Messenger basic mocked smoke", () => {
     }
     const chat = { ...DM_CHAT, participants: [current, other] }
     const initialMessage = { ...INITIAL_MESSAGE, sender: other }
-    const sentText = "R83 mocked message"
+    const sentText = "mocked message"
     let sentBodyMatched = false
 
     await page.route(CHAT_COLLECTION_MATCH, async (route) => {
@@ -538,6 +545,24 @@ test.describe("Messenger basic mocked smoke", () => {
     // Sending does not move or drop the divider of this visit.
     await expect(chatLog.getByRole("separator")).toHaveCount(1)
     await expect(unreadDivider).toBeVisible()
+
+    // "View profile" opens from the participant the chat already carries. The API
+    // has no GET /users/{id}, so no request for the peer may go out.
+    const peerProfileRequests: string[] = []
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith(`/users/${OTHER_USER_ID}`)) {
+        peerProfileRequests.push(request.url())
+      }
+    })
+    await page
+      .getByRole("heading", { level: 2, name: OTHER_USER.full_name })
+      .locator("xpath=ancestor::button")
+      .click()
+    const profileDialog = page.getByRole("dialog", { name: OTHER_USER.full_name })
+    await expect(profileDialog).toBeVisible({ timeout: 5_000 })
+    await profileDialog.getByRole("button", { name: "Закрыть" }).click()
+    await expect(profileDialog).toBeHidden({ timeout: 5_000 })
+    expect(peerProfileRequests).toEqual([])
   })
 
   test("names group authors and marks where unread messages begin", async ({ page }, testInfo) => {

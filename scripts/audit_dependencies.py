@@ -152,7 +152,7 @@ def check_allowances(
     missing = sorted(found_ids - allowed_ids)
     if missing:
         formatted = "\n".join(f"- {value}" for value in missing)
-        # LOW-W19: format both args into a single string so the message is readable
+        # Format both args into a single string so the message is readable
         raise AuditFailure(
             f"{ecosystem} audit found advisories that are not in the allowlist:\n"
             f"{formatted}\n"

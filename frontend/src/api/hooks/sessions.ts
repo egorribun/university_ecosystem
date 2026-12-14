@@ -2,24 +2,24 @@
  * @fileoverview SSR-safe queryOptions factory for the active sessions list
  * (`GET /auth/sessions`).
  *
- * Wave 134 SW2 — extracted as a queryOptions factory mirroring the W129
- * (events.ts, news.ts), W130 (schedule.ts), and W133 (users.ts) pattern,
+ * Extracted as a queryOptions factory mirroring the
+ * (events.ts, news.ts), (schedule.ts), and (users.ts) pattern,
  * so the `/settings` route loader can call `ensureQueryData()` to prefetch
  * the user's session list server-side when the route is loaded with
  * `?tab=2` (Security tab).
  *
- * Pre-W134, the sessions list was fetched client-side via inline
- * `useQuery` inside `useSessionManagement` (gated by `tabActive`). After
- * SW2, the same factory is consumed by both the loader (SSR pre-fetch on
+ * The sessions list used to be fetched client-side via inline
+ * `useQuery` inside `useSessionManagement` (gated by `tabActive`). Now
+ * the same factory is consumed by both the loader (SSR pre-fetch on
  * tab=2) and `useSessionManagement` (client-side runtime fetch on
  * security-tab activation), unifying the cache slot.
  *
  * Cache identity: `sessionsQueryKey(userId)` returns the SAME tuple shape
  * `["auth", "sessions", userId]` previously used by `useSessionManagement`
- * line 50 (Wave 133 baseline). SSR-prefetched entries hydrate cleanly.
+ * line 50 (baseline). SSR-prefetched entries hydrate cleanly.
  *
  * SSR cookie forwarding: the underlying `api.get("/auth/sessions")`
- * request goes through the W133 SW1 axios interceptor that injects the
+ * request goes through the axios interceptor that injects the
  * `access_token_v2` HttpOnly cookie from `requestCookieStorage` on Node
  * SSR. Browser path uses `withCredentials: true` as before.
  *
@@ -56,26 +56,26 @@ import type { ActiveSession } from "@/types/Session"
  * `useQuery(sessionsQueryOptions(userId))` reads from.
  *
  * The userId tuple element is required by the existing
- * `useSessionManagement` cache key shape (line 50, pre-W134) — preserves
+ * `useSessionManagement` cache key shape — preserves
  * cache identity for in-flight queries. Pass `"me"` as the fallback when
- * the auth user is not yet resolved (matches pre-W134 behaviour).
+ * the auth user is not yet resolved (matches previous behaviour).
  */
 export const sessionsQueryKey = (userId: string) => ["auth", "sessions", userId] as const
 
 export type SessionsQueryKey = ReturnType<typeof sessionsQueryKey>
 
-/** Wave 134 SW2 — kept in sync with pre-W134 useSessionManagement defaults. */
+/** Kept in sync with previous useSessionManagement defaults. */
 const QUERY_STALE_TIME_MS = 30_000
 const QUERY_GC_TIME_MS = 5 * 60_000
 
 /**
- * Exponential backoff for flaky mobile connections (FIX-68-05; mirrors
- * W130 schedule.ts + W133 users.ts).
+ * Exponential backoff for flaky mobile connections (mirrors
+ * Schedule.ts + users.ts).
  */
 const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
 
 /**
- * Wave 134 SW2 — pure factory for the `GET /auth/sessions` query.
+ * Pure factory for the `GET /auth/sessions` query.
  *
  * Used by:
  *  - `/settings` SSR loader (`routes/_auth/settings.tsx`) when the route
@@ -102,10 +102,10 @@ export const sessionsQueryOptions = (userId: string) => ({
 })
 
 /**
- * Wave 135 SW1 — replace one session in the cache by id (used by
+ * Replace one session in the cache by id (used by
  * `revokeSessionMutation` after a successful `DELETE /auth/sessions/:id`).
  *
- * Centralizing the mutation cache surface here closes W134 §Honesty #5:
+ * Centralizing the mutation cache surface here:
  * mutations no longer write directly to `sessionsKey` from inline call
  * sites — they go through the same factory that produced the queryKey.
  *
@@ -124,9 +124,9 @@ export const updateSessionInCache = (
 }
 
 /**
- * Wave 135 SW1 — invalidate the active sessions query for a given user.
+ * Invalidate the active sessions query for a given user.
  *
- * Mirrors the pre-W135 inline `queryClient.invalidateQueries({ queryKey:
+ * Mirrors the previous inline `queryClient.invalidateQueries({ queryKey:
  * sessionsKey })` pattern from `useSessionManagement` lines 129 + 154 so
  * mutation paths route through the factory rather than reaching into the
  * key shape directly.

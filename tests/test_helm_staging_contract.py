@@ -88,7 +88,7 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         # Reserved TEST-NET fixture only; never use as a deployment CIDR.
         overrides["networkPolicy.gatewayJWKS.egressCIDRs[0]"] = gateway_jwks_cidr
     # The staging fixture renders external MinIO and Elasticsearch endpoints, which
-    # require owner-declared TCP 443 CIDRs (AUD-189). Reserved TEST-NET-1 fixture
+    # require owner-declared TCP 443 CIDRs. Reserved TEST-NET-1 fixture
     # only; never use as a deployment CIDR.
     args: list[str] = []
     for key, value in overrides.items():
@@ -500,7 +500,7 @@ def _existing_secret_command(environment: str, *extra: str) -> list[str]:
             "ingress.issuer.kind=ClusterIssuer",
             "--set-string",
             "ingress.issuer.name=letsencrypt-prod",
-            # AUD-373: production requires SPIFFE mTLS on internal backend hops.
+            # Production requires SPIFFE mTLS on internal backend hops.
             "--set",
             "internalHttpMTLS.enabled=true",
         ]
@@ -2198,7 +2198,7 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
     ):
         assert required in env
         assert "value" in env[required]
-    # ws-hub owns only the ephemeral and stream-wide consumers (AUD-478), so no
+    # ws-hub owns only the ephemeral and stream-wide consumers, so no
     # durable consumer name is rendered for it.
     assert "NATS_DURABLE_CHAT" not in env
     assert "NATS_DURABLE_NOTIFICATIONS" not in env
@@ -2238,7 +2238,7 @@ def test_ws_hub_network_policy_is_least_privilege() -> None:
         for port in rule.get("ports", [])
     }
     assert ingress_ports == {8081, 9108}
-    # Prometheus may reach only the scrape-only metrics port (AUD-438); the
+    # Prometheus may reach only the scrape-only metrics port; the
     # public WebSocket port is never admitted from the monitoring namespace.
     monitoring_ports = {
         port["port"]
@@ -2249,7 +2249,7 @@ def test_ws_hub_network_policy_is_least_privilege() -> None:
         for port in rule.get("ports", [])
     }
     assert monitoring_ports == {9108}
-    # AUD-438: the monitoring namespace alone is not enough; only Prometheus pods
+    # The monitoring namespace alone is not enough; only Prometheus pods
     # may reach the metrics listener.
     prometheus_sources = [
         source
@@ -3228,7 +3228,7 @@ def test_file_processor_default_jwks_uses_release_backend_port_and_preserves_dep
         and rule.get("ports") == [{"protocol": "TCP", "port": 6379}]
         for rule in processor_policy["spec"]["egress"]
     )
-    # AUD-189: the file-processor has no public TCP 443 destination. Staging
+    # The file-processor has no public TCP 443 destination. Staging
     # declares an external MinIO, so its only 443 rule targets the declared
     # TEST-NET CIDR and never 0.0.0.0/0.
     https_rules = [
@@ -3585,7 +3585,7 @@ def _outbox_worker_policy(resources: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def test_in_cluster_elasticsearch_admits_only_declared_pods_on_its_port() -> None:
-    """AUD-189: an in-cluster Elasticsearch gets a pod-selected rule on its URL port."""
+    """An in-cluster Elasticsearch gets a pod-selected rule on its URL port."""
     policy = _outbox_worker_policy(_render_staging(*IN_CLUSTER_ELASTICSEARCH_ARGS))
     peers = [
         rule
@@ -3612,7 +3612,7 @@ def test_in_cluster_elasticsearch_admits_only_declared_pods_on_its_port() -> Non
 
 
 def test_external_elasticsearch_keeps_cidr_rules_and_no_pod_peer() -> None:
-    """AUD-189: the external default is unchanged and adds no in-cluster peer."""
+    """The external default is unchanged and adds no in-cluster peer."""
     policy = _outbox_worker_policy(_render_staging())
     assert not [
         rule
@@ -3630,7 +3630,7 @@ def test_external_elasticsearch_keeps_cidr_rules_and_no_pod_peer() -> None:
 
 
 def test_in_cluster_elasticsearch_without_declared_peer_fails_render() -> None:
-    """AUD-189: an in-cluster URL with no declared peer must fail closed."""
+    """An in-cluster URL with no declared peer must fail closed."""
     with pytest.raises(subprocess.CalledProcessError):
         _render_staging(
             "--set-string", "backend.config.elasticsearchURL=https://elasticsearch:9200"
@@ -3638,7 +3638,7 @@ def test_in_cluster_elasticsearch_without_declared_peer_fails_render() -> None:
 
 
 def test_in_cluster_elasticsearch_requires_an_explicit_port() -> None:
-    """AUD-189: a NetworkPolicy peer needs one port; the chart must not guess it."""
+    """A NetworkPolicy peer needs one port; the chart must not guess it."""
     with pytest.raises(subprocess.CalledProcessError):
         _render_staging(
             "--set-string",

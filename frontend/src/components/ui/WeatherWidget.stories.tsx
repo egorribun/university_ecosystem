@@ -5,11 +5,11 @@ import { CAMPUS_COORDINATES } from "@/constants/campus"
 import type { WeatherSnapshot } from "@/api/weather"
 import WeatherWidget from "./WeatherWidget"
 
-// Wave 199 SW1 — WeatherWidget story (CONTEXT-tier, no infra).
+// WeatherWidget story (CONTEXT-tier, no infra).
 //
 // Renders null until useWeather() resolves, so the story seeds a per-story
 // QueryClient at weatherQueryKey(CAMPUS_COORDINATES) with a WeatherSnapshot
-// (W198 NewChatModal seeding pattern). With refetchOnMount:false + a fresh
+// (NewChatModal seeding pattern). With refetchOnMount:false + a fresh
 // staleTime, the widget paints the seeded data without a network round-trip and
 // derives the icon/animation from conditionCode. No portal, no framer-motion.
 //

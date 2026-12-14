@@ -104,7 +104,7 @@ export const EventsList = ({
   const showRefetchBar = isFetching && !isInitialLoading && !isFetchingNextPage
 
   /**
-   * Wave 116 polish — ALWAYS render the `<section id="events-tabpanel">`
+   * ALWAYS render the `<section id="events-tabpanel">`
    * wrapper so `aria-controls="events-tabpanel"` on the EventsHeader tabs
    * always resolves to a real element. Previously the loading + empty-state
    * early returns rendered a plain `<div>` without the tabpanel id, which

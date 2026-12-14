@@ -57,7 +57,9 @@
     "behavioural",
     "instrumenter",
     "minio",
-    "seaweedfs"
+    "seaweedfs",
+    "NTFS",
+    "APFS"
   ],
   "ignorePaths": [
     "**/node_modules/**",

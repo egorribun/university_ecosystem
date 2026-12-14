@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 import warnings
 
 import pytest
@@ -23,7 +24,7 @@ def _production_env(monkeypatch):
     )
     monkeypatch.setenv("MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID", "test-key")
     monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("SECRET_KEY", "s" * 48)  # pragma: allowlist secret
+    monkeypatch.setenv("SECRET_KEY", secrets.token_urlsafe(48))
     monkeypatch.setenv("INTERNAL_AUTH_TOKEN", "internal-route-token-for-test")
     monkeypatch.setenv("AUDIT_LOG_SECRET", "a" * 48)  # pragma: allowlist secret
     monkeypatch.setenv(
@@ -269,3 +270,132 @@ def test_jwt_active_secret_fails_closed_when_active_key_is_absent():
     settings = _BrokenRegistry()
     with pytest.raises(RuntimeError, match="does not contain the active kid"):
         _ = settings.jwt_signing_active_secret
+
+
+# Committed ``.env.example`` / ``.env.docker.example`` placeholders.  These
+# names deliberately avoid credential keywords: the values are public sentinels.
+_ENV_EXAMPLE_JWT_PLACEHOLDER = "CHANGE_ME_GENERATE_64_BYTE_SECRET_KEY"
+_ENV_EXAMPLE_CSRF_PLACEHOLDER = "CHANGE_ME_GENERATE_32_BYTE_CSRF_HMAC_SECRET"
+_DOCKER_EXAMPLE_JWT_PLACEHOLDER = "CHANGE_ME_use_python_secrets_token_urlsafe_64"
+_DOCKER_EXAMPLE_CSRF_PLACEHOLDER = "CHANGE_ME_python_secrets_token_urlsafe_32"
+_REPEATED_MATERIAL = "ab" * 24
+
+
+def _release_env(monkeypatch, environment: str) -> None:
+    _production_env(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize("algorithm", ["HS256", "HS384", "HS512", "ES256", "PS256"])
+def test_non_rs256_algorithm_is_rejected_outside_development(
+    monkeypatch, environment, algorithm
+):
+    _release_env(monkeypatch, environment)
+    monkeypatch.setenv("ALGORITHM", algorithm.lower())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        with pytest.raises(
+            ValueError,
+            match=(
+                rf"{algorithm} is prohibited in non-local environments "
+                rf"\(env='{environment}'\); only RS256 is allowed"
+            ),
+        ):
+            SecuritySettings()
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_rs256_is_accepted_outside_development(monkeypatch, environment):
+    _release_env(monkeypatch, environment)
+    monkeypatch.setenv("ALGORITHM", "rs256")
+    assert SecuritySettings().algorithm == "RS256"
+
+
+@pytest.mark.parametrize("environment", ["development", "testing"])
+def test_hs256_remains_allowed_in_development_environments(monkeypatch, environment):
+    _development_env(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.setenv("ALGORITHM", "HS256")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        settings = SecuritySettings()
+    assert settings.algorithm == "HS256"
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize(
+    "value",
+    [_ENV_EXAMPLE_JWT_PLACEHOLDER, _DOCKER_EXAMPLE_JWT_PLACEHOLDER, _REPEATED_MATERIAL],
+)
+def test_placeholder_or_repeated_jwt_signing_material_is_rejected_outside_development(
+    monkeypatch, environment, value
+):
+    _release_env(monkeypatch, environment)
+    monkeypatch.setenv("SECRET_KEY", value)
+    with pytest.raises(
+        ValueError, match="SECRET_KEY must not be a placeholder or repeated value"
+    ):
+        SecuritySettings()
+
+
+@pytest.mark.parametrize("environment", ["development", "testing"])
+@pytest.mark.parametrize(
+    "value",
+    [_ENV_EXAMPLE_JWT_PLACEHOLDER, _DOCKER_EXAMPLE_JWT_PLACEHOLDER, _REPEATED_MATERIAL],
+)
+def test_placeholder_jwt_signing_material_is_accepted_in_development(
+    monkeypatch, environment, value
+):
+    _development_env(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.setenv("SECRET_KEY", value)
+    assert SecuritySettings().secret_key == value
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        _ENV_EXAMPLE_CSRF_PLACEHOLDER,
+        _DOCKER_EXAMPLE_CSRF_PLACEHOLDER,
+        _REPEATED_MATERIAL,
+    ],
+)
+def test_placeholder_or_repeated_csrf_signing_material_is_rejected_outside_development(
+    monkeypatch, environment, value
+):
+    _release_env(monkeypatch, environment)
+    monkeypatch.setenv("CSRF_HMAC_SECRET", value)
+    with pytest.raises(
+        ValueError,
+        match="CSRF_HMAC_SECRET must not be a placeholder or repeated value",
+    ):
+        SecuritySettings()
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_random_or_unset_csrf_signing_material_is_accepted_outside_development(
+    monkeypatch, environment
+):
+    _release_env(monkeypatch, environment)
+    generated = secrets.token_urlsafe(32)
+    monkeypatch.setenv("CSRF_HMAC_SECRET", generated)
+    assert SecuritySettings().csrf_hmac_secret == generated
+
+    # Presence is enforced by CSRFMiddleware at startup, not by settings.
+    monkeypatch.setenv("CSRF_HMAC_SECRET", "")
+    assert SecuritySettings().csrf_hmac_secret == ""
+
+
+@pytest.mark.parametrize("environment", ["development", "testing"])
+@pytest.mark.parametrize(
+    "value", [_ENV_EXAMPLE_CSRF_PLACEHOLDER, _DOCKER_EXAMPLE_CSRF_PLACEHOLDER]
+)
+def test_placeholder_csrf_signing_material_is_accepted_in_development(
+    monkeypatch, environment, value
+):
+    _development_env(monkeypatch)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.setenv("CSRF_HMAC_SECRET", value)
+    assert SecuritySettings().csrf_hmac_secret == value

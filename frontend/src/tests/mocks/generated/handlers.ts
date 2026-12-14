@@ -2252,6 +2252,7 @@ export const handlers = [
 
     const resultArray = [
       [await getNewsListApiV1NewsGet200Response(), { status: 200 }],
+      [undefined, { status: 400 }],
       [await getNewsListApiV1NewsGet422Response(), { status: 422 }],
     ] as [any, { status: number }][];
 
@@ -10457,6 +10458,7 @@ export function getAddScheduleApiV1SchedulePost200Response() {
       faker.date.anytime().toISOString(),
       null,
     ]),
+    creator_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
     end_time: faker.date.anytime().toISOString(),
     group_id: faker.string.uuid(),
     id: faker.string.uuid(),
@@ -10589,6 +10591,7 @@ export function getGetScheduleApiV1ScheduleIdGet200Response() {
         faker.date.anytime().toISOString(),
         null,
       ]),
+      creator_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
       end_time: faker.date.anytime().toISOString(),
       group_id: faker.string.uuid(),
       id: faker.string.uuid(),
@@ -10646,6 +10649,7 @@ export function getUpdateScheduleApiV1ScheduleIdPatch200Response() {
       faker.date.anytime().toISOString(),
       null,
     ]),
+    creator_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
     end_time: faker.date.anytime().toISOString(),
     group_id: faker.string.uuid(),
     id: faker.string.uuid(),

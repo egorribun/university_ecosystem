@@ -380,9 +380,7 @@ async def retry_dlq_job(
 
     # Reset for retry
     job.status = JobStatus.PENDING.value
-    job.retry_count = (
-        0  # MED-W19: reset counter so the worker gets a clean retry budget
-    )
+    job.retry_count = 0  # Reset counter so the worker gets a clean retry budget
     job.next_retry_at = datetime.now(UTC)
     job.updated_at = datetime.now(UTC)
 

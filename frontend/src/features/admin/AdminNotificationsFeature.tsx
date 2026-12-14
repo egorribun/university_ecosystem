@@ -21,9 +21,9 @@ import {
   retryDeadLetterJobs,
   updateAdminUserTopics,
 } from "@/api/notifications"
-// Wave 163 SW3 — refactor inline ["admin", "notifications", "dead-letter"]
+// Refactor inline ["admin", "notifications", "dead-letter"]
 // queryKey to factory. queryKey shape PRESERVED EXACTLY for cache identity.
-// Closes W150 §Honesty #3 deferral for the AdminNotifications page.
+//  deferral for the AdminNotifications page.
 import {
   ADMIN_DEAD_LETTER_MAX_OFFSET,
   ADMIN_DEAD_LETTER_PAGE_SIZE,
@@ -72,20 +72,20 @@ const ROW_ACTION_CLASS =
   "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
 
 /**
- * AdminNotificationsFeature — Wave 164 SW2 orchestrator.
+ * AdminNotificationsFeature — orchestrator.
  *
  * Migrated from `pages/AdminNotifications.tsx` (560 lines) to match the
- * features/activity/ pattern (W112 SW2). The page is now a thin
+ * features/activity/ pattern. The page is now a thin
  * <Layout><FeatureErrorBoundary> wrapper; the feature owns content + state.
  * Helper functions (getErrorMessage / formatJobKind / normalizeTopicKey) moved
  * with the feature.
  *
- * Data layer: W163 SW3 TanStack Query factory at @/api/hooks/adminNotifications
+ * Data layer: TanStack Query factory at @/api/hooks/adminNotifications
  * (adminDeadLetterQueueQueryOptions + adminDeadLetterQueueQueryKey). Cache
  * identity preserved at queryKey shape ["admin", "notifications", "dead-letter"].
- * Closes W150 §Honesty #1 (features/admin/ structure migration).
+ *  (features/admin/ structure migration).
  *
- * Wave 164 Tier 4 (separate SW): signal propagation polish for
+ * Tier 4 (separate SW): signal propagation polish for
  * fetchDeadLetterQueue — see @/api/hooks/adminNotifications queryFn comment.
  */
 export function AdminNotificationsFeature() {

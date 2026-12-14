@@ -1,4 +1,4 @@
-"""Wave 9 coverage tests: Repositories, GraphQL, CQRS, APIs, Utilities.
+"""Coverage tests: Repositories, GraphQL, CQRS, APIs, Utilities.
 
 Targets uncovered paths across repos, graphql resolvers/dataloaders,
 CQRS query handlers, API endpoints, and utility functions.
@@ -264,6 +264,27 @@ class TestGetScheduleHandler:
         result = handler._localize_schedule_payload(payload, "en")
         assert len(result) == 2
         assert "lesson_type_display" in result[0]
+
+    def test_localize_schedule_payload_redacts_creator_unless_allowed(self):
+        from app.cqrs.queries import GetScheduleHandler
+
+        handler = GetScheduleHandler(db=AsyncMock())
+        creator_id = str(uuid.uuid4())
+        payload = [{"lesson_type": "lecture", "creator_id": creator_id}]
+
+        default = handler._localize_schedule_payload(payload, "en")
+        hidden = handler._localize_schedule_payload(
+            payload, "en", include_creator_id=False
+        )
+        shown = handler._localize_schedule_payload(
+            payload, "en", include_creator_id=True
+        )
+
+        assert default[0]["creator_id"] is None
+        assert hidden[0]["creator_id"] is None
+        assert shown[0]["creator_id"] == creator_id
+        # The input rows are never modified.
+        assert payload[0]["creator_id"] == creator_id
 
     @pytest.mark.asyncio
     async def test_handle_reads_repository_for_unmatched_validator(self):

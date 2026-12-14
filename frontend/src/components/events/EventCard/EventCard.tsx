@@ -4,7 +4,7 @@
  * to EventCardView (lazy-loaded).
  *
  * Pattern source: components/news/NewsCard.tsx
- * PERF-27-02-KEPT: custom areEqual comparator (React Compiler can't infer for memo'd components)
+ * KEPT: custom areEqual comparator (React Compiler can't infer for memo'd components)
  */
 
 import { memo, lazy, Suspense, type FC } from "react"
@@ -13,6 +13,7 @@ import { useEventCardLogic } from "@/hooks/useEventCardLogic"
 import type { EventQrStorageMode } from "@/hooks/useEventRegistration"
 import { useTranslation } from "react-i18next"
 import { inferEventCategory } from "@/features/events/categories"
+import { canManageEvent } from "@/features/events/permissions"
 import { EventCardSkeleton } from "./EventCardSkeleton"
 
 const EventCardView = lazy(() =>
@@ -25,7 +26,7 @@ interface EventCardProps extends Partial<Event> {
   onChange?: () => void
   qrStorage?: EventQrStorageMode
   maxWidth?: string
-  /** First card in grid — forwards LCP priority to SmartImage (Wave 113 PERF-113-01) */
+  /** First card in grid — forwards LCP priority to SmartImage */
   priority?: boolean
 }
 
@@ -40,6 +41,7 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
     ends_at,
     event_type,
     event_type_en,
+    created_by,
     priority,
   } = props
   const { t } = useTranslation(["events", "common"])
@@ -71,7 +73,7 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
   } = useEventCardLogic(props)
 
   const category = inferEventCategory(event_type ?? event_type_en)
-  const isAdmin = user?.role === "admin" || user?.role === "teacher"
+  const isAdmin = canManageEvent(user, created_by)
 
   return (
     <Suspense fallback={<EventCardSkeleton />}>
@@ -147,5 +149,5 @@ const areEventCardPropsEqual = (prev: EventCardProps, next: EventCardProps) =>
   prev.event_type_en === next.event_type_en &&
   prev.priority === next.priority
 
-// PERF-27-02-KEPT: custom areEqual comparator
+// KEPT: custom areEqual comparator
 export default memo(EventCardComponent, areEventCardPropsEqual)

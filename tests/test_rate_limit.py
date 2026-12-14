@@ -287,7 +287,7 @@ async def test_sensitive_login_rate_limit(
     monkeypatch.setattr("app.tasks.email.send_lockout_alert.kick", AsyncMock())
 
     # Lockout is raised above the attempts sent here, so only the login limiter
-    # (5/minute, captured at import) can answer the sixth request (AUD-229).
+    # (5/minute, captured at import) can answer the sixth request.
     monkeypatch.setattr(settings, "auth_lockout_thresholds", "20:30")
     for _ in range(5):
         response = await async_client.post("/auth/login", data=data, headers=headers)
@@ -416,6 +416,275 @@ async def test_interactive_routes_use_their_own_limit_not_the_sensitive_one(
     assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
 
 
+_GRADE_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a8e"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("module_name", "route_path", "method", "request_path", "setting_name", "budget"),
+    [
+        (
+            "app.api.stats",
+            f"/stats/{name}",
+            "GET",
+            f"/api/v1/stats/{name}",
+            "rate_limit_stats",
+            120,
+        )
+        for name in ("attendance", "grades", "participation", "summary")
+    ]
+    + [
+        (
+            "app.api.grades",
+            "/grades",
+            "POST",
+            "/api/v1/grades",
+            "rate_limit_grades",
+            60,
+        ),
+        (
+            "app.api.grades",
+            "/grades/{grade_id}",
+            "PATCH",
+            f"/api/v1/grades/{_GRADE_ID}",
+            "rate_limit_grades",
+            60,
+        ),
+    ],
+)
+async def test_stats_reads_and_grade_writes_use_routine_budgets(
+    monkeypatch, module_name, route_path, method, request_path, setting_name, budget
+):
+    """Dashboard stats and teacher grade entry must not use the auth budget."""
+    from importlib import import_module
+
+    from app.core.ratelimit.strategies import memory
+    from app.core.ratelimit.utils import parse_rate_limit
+
+    module = import_module(module_name)
+    route = next(
+        route
+        for route in module.router.routes
+        if getattr(route, "path", None) == route_path
+        and method in getattr(route, "methods", ())
+    )
+    dependency = route.dependant.dependencies[0].call
+
+    limit, window = parse_rate_limit(getattr(settings, setting_name), fallback=(0, 0))
+    assert (limit, window) == (budget, 60)
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "5/minute")
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(memory, "_memory_windows", {})
+    request = _chat_rate_limit_request(method, request_path)
+
+    # Far more than the 5/minute sensitive budget passes before the route's own.
+    for _ in range(limit):
+        assert await dependency(request) is None
+
+    with pytest.raises(HTTPException) as blocked:
+        await dependency(request)
+
+    assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+_CHAT_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+_CHAT_MESSAGE_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a6c"
+_CHAT_MEMBER_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7d"
+
+# (route path, method, request path) for every chat route on a routine budget.
+_CHAT_READ_ROUTES = [
+    ("/chats/{chat_id}", "GET", f"/api/v1/chats/{_CHAT_ID}"),
+    ("/chats/{chat_id}/messages", "GET", f"/api/v1/chats/{_CHAT_ID}/messages"),
+    (
+        "/chats/{chat_id}/messages/{message_id}/reactions",
+        "GET",
+        f"/api/v1/chats/{_CHAT_ID}/messages/{_CHAT_MESSAGE_ID}/reactions",
+    ),
+    ("/chats/{chat_id}/read", "POST", f"/api/v1/chats/{_CHAT_ID}/read"),
+]
+_CHAT_WRITE_ROUTES = [
+    ("/chats/{chat_id}/messages", "POST", f"/api/v1/chats/{_CHAT_ID}/messages"),
+    ("/chats/{dest_chat_id}/forward", "POST", f"/api/v1/chats/{_CHAT_ID}/forward"),
+    (
+        "/chats/{chat_id}/messages/{message_id}",
+        "PATCH",
+        f"/api/v1/chats/{_CHAT_ID}/messages/{_CHAT_MESSAGE_ID}",
+    ),
+    (
+        "/chats/{chat_id}/messages/{message_id}",
+        "DELETE",
+        f"/api/v1/chats/{_CHAT_ID}/messages/{_CHAT_MESSAGE_ID}",
+    ),
+    (
+        "/chats/{chat_id}/messages/{message_id}/reactions",
+        "POST",
+        f"/api/v1/chats/{_CHAT_ID}/messages/{_CHAT_MESSAGE_ID}/reactions",
+    ),
+    (
+        "/chats/{chat_id}/messages/{message_id}/reactions",
+        "DELETE",
+        f"/api/v1/chats/{_CHAT_ID}/messages/{_CHAT_MESSAGE_ID}/reactions",
+    ),
+    (
+        "/chats/{chat_id}/participants",
+        "POST",
+        f"/api/v1/chats/{_CHAT_ID}/participants",
+    ),
+    (
+        "/chats/{chat_id}/participants/{user_id}",
+        "DELETE",
+        f"/api/v1/chats/{_CHAT_ID}/participants/{_CHAT_MEMBER_ID}",
+    ),
+    ("/chats/{chat_id}", "PATCH", f"/api/v1/chats/{_CHAT_ID}"),
+]
+_CHAT_SENSITIVE_ROUTES = [
+    ("/chats", "POST", "/api/v1/chats"),
+    ("/chats/groups", "POST", "/api/v1/chats/groups"),
+    ("/chats/{chat_id}/clear", "POST", f"/api/v1/chats/{_CHAT_ID}/clear"),
+    ("/chats/{chat_id}", "DELETE", f"/api/v1/chats/{_CHAT_ID}"),
+]
+
+
+def _chat_route_rate_limit(route_path: str, method: str):
+    from app.api.chat import router as chat_router
+
+    route = next(
+        route
+        for route in chat_router.routes
+        if getattr(route, "path", None) == route_path
+        and method in getattr(route, "methods", ())
+    )
+    return route.dependant.dependencies[0].call
+
+
+def _chat_rate_limit_request(method: str, request_path: str) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": method,
+            "path": request_path,
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "client": ("198.51.100.41", 8080),
+            "root_path": "",
+        }
+    )
+
+
+@pytest.fixture
+def _strict_sensitive_memory_limits(monkeypatch):
+    """Keep the auth-tier sensitive budget at its 5/minute default, in memory."""
+    from app.core.ratelimit.strategies import memory
+
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "5/minute")
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(memory, "_memory_windows", {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route_path", "method", "request_path", "setting_name"),
+    [(*route, "rate_limit_chat_read") for route in _CHAT_READ_ROUTES]
+    + [(*route, "rate_limit_chat_write") for route in _CHAT_WRITE_ROUTES],
+)
+@pytest.mark.usefixtures("_strict_sensitive_memory_limits")
+async def test_routine_chat_routes_use_chat_budgets_not_the_sensitive_one(
+    route_path, method, request_path, setting_name
+):
+    """Opening a chat and sending a few messages must not hit the auth budget."""
+    from app.core.ratelimit.utils import parse_rate_limit
+
+    dependency = _chat_route_rate_limit(route_path, method)
+    limit, window = parse_rate_limit(getattr(settings, setting_name), fallback=(0, 0))
+    assert (limit, window) == (
+        (120, 60) if setting_name == "rate_limit_chat_read" else (60, 60)
+    )
+    request = _chat_rate_limit_request(method, request_path)
+
+    # Far more than the 5/minute sensitive budget passes before the route's own.
+    for _ in range(limit):
+        assert await dependency(request) is None
+
+    with pytest.raises(HTTPException) as blocked:
+        await dependency(request)
+
+    assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_strict_sensitive_memory_limits")
+async def test_chat_message_reads_and_writes_never_share_a_bucket():
+    """GET and POST /chats/{id}/messages share a path but not a budget."""
+    path = f"/api/v1/chats/{_CHAT_ID}/messages"
+    read = _chat_route_rate_limit("/chats/{chat_id}/messages", "GET")
+    write = _chat_route_rate_limit("/chats/{chat_id}/messages", "POST")
+    read_request = _chat_rate_limit_request("GET", path)
+    write_request = _chat_rate_limit_request("POST", path)
+
+    for _ in range(60):
+        assert await write(write_request) is None
+    with pytest.raises(HTTPException) as write_blocked:
+        await write(write_request)
+    assert write_blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+    # An exhausted write budget leaves the whole read budget untouched.
+    for _ in range(120):
+        assert await read(read_request) is None
+    with pytest.raises(HTTPException) as read_blocked:
+        await read(read_request)
+    assert read_blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route_path", "method", "request_path"), _CHAT_SENSITIVE_ROUTES
+)
+async def test_chat_creation_and_admin_removal_keep_the_sensitive_budget(
+    monkeypatch, route_path, method, request_path
+):
+    from app.core.ratelimit.strategies import memory
+
+    monkeypatch.setitem(settings.__dict__, "rate_limit_sensitive_value", "1/minute")
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(memory, "_memory_windows", {})
+    dependency = _chat_route_rate_limit(route_path, method)
+    request = _chat_rate_limit_request(method, request_path)
+
+    assert await dependency(request) is None
+    with pytest.raises(HTTPException) as blocked:
+        await dependency(request)
+
+    assert blocked.value.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+def test_every_chat_route_has_a_reviewed_rate_limit_tier():
+    """A new chat route must be placed in a tier instead of inheriting one."""
+    from app.api.chat import router as chat_router
+
+    reviewed = {
+        (route_path, method)
+        for route_path, method, _ in (
+            _CHAT_READ_ROUTES + _CHAT_WRITE_ROUTES + _CHAT_SENSITIVE_ROUTES
+        )
+    }
+    # GET /chats (RATE_LIMIT_CHAT), typing (RATE_LIMIT_CHAT_TYPING) and attachment
+    # downloads (RATE_LIMIT_STATIC) keep their own dedicated budgets.
+    reviewed |= {
+        ("/chats", "GET"),
+        ("/chats/{chat_id}/typing", "POST"),
+        ("/chats/{chat_id}/attachments/{filename:path}", "GET"),
+    }
+    routes = {
+        (route.path, method)
+        for route in chat_router.routes
+        for method in getattr(route, "methods", ())
+    }
+
+    assert routes == reviewed
+
+
 @pytest.mark.asyncio
 async def test_sensitive_forgot_password_rate_limit(
     async_client, user_factory, monkeypatch
@@ -488,7 +757,7 @@ async def test_middleware_double_failure_503():
 
     The else-branch at line 119 handles non-redis backends: if _check_limit raises
     any exception AND the backend is not 'redis', there's no Redis fallback,
-    so the middleware fails-closed with 503 (RZ-27-03).
+    so the middleware fails-closed with 503.
     """
     import unittest.mock
 
@@ -886,7 +1155,7 @@ async def test_rate_limit_middleware_allows_when_redis_fails(monkeypatch):
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
     ) as client:
-        # HIGH-05 (audit 2026-03-11): Test that we now FAIL-CLOSED (429) instead of
+        # Test that we now FAIL-CLOSED (429) instead of
         # failing open (200) when Redis is down.
         # The middleware falls back to MemorySlidingWindowStrategy.
         # Since limit is 1, and this is the first request in memory, it might pass,
@@ -1323,7 +1592,7 @@ def test_extract_user_id_for_ratelimit_none_sub():
 async def test_sensitive_login_lockout_alone_answers_423_within_limiter_budget(
     async_client, user_factory, db_session, monkeypatch
 ):
-    """AUD-229 negative control: with the default lockout, the fifth failure is 423."""
+    """Negative control: with the default lockout, the fifth failure is 423."""
     import uuid
     from unittest.mock import AsyncMock
 

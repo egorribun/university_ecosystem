@@ -43,7 +43,7 @@ from app.services.file_scanner import (
 # Re-exports for test compatibility and internal use
 scan_for_malware = _scan_for_malware
 
-# Initialize Profiler (TD-003: audit 2026-03-10)
+# Initialize Profiler (audit 2026-03-10)
 from app.core.profiling import get_profiler
 
 get_profiler().configure()
@@ -62,6 +62,19 @@ app = FastAPI(
     redoc_url="/api/redoc" if _is_dev else None,
     openapi_url="/api/openapi.json" if _is_dev else None,
     lifespan=lifespan,
+    # ``configure_observability`` owns OTLP export (gRPC, one pipeline per signal,
+    # honouring ENABLE_OTEL_LOGS and ENABLE_OTEL_METRICS) and ``FastAPIInstrumentor``
+    # produces the request spans and metrics. FastAPI's native telemetry stays off:
+    # its auto-configuration would add a second HTTP/protobuf exporter per signal
+    # from OTEL_EXPORTER_OTLP_ENDPOINT, and its own middleware would be a second
+    # source of server spans whenever the instrumentor is not detected.
+    telemetry={
+        "auto_configure": False,
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+    },
 )
 
 # Exception handlers
@@ -76,7 +89,7 @@ app.add_exception_handler(
 async def _rate_limit_storage_unavailable_handler(
     request: object, exc: Exception
 ) -> JSONResponse:
-    """RZ-14-01: Fail-closed rate limit storage → HTTP 503 (not silent in-memory fallback)."""
+    """Fail-closed rate limit storage → HTTP 503 (not silent in-memory fallback)."""
     return JSONResponse(
         status_code=503,
         content={"detail": "Rate limit service temporarily unavailable"},
@@ -92,7 +105,7 @@ app.add_exception_handler(
 async def _rate_limit_exceeded_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
-    """RZ-14-02: Global handler for RateLimitExceeded → HTTP 429."""
+    """Global handler for RateLimitExceeded → HTTP 429."""
     if not isinstance(exc, RateLimitExceeded):
         if isinstance(exc, HTTPException):
             return await http_exception_handler(request, exc)  # Fallback
@@ -154,7 +167,7 @@ app.include_router(admin_api_router, prefix=API_V1_PREFIX, include_in_schema=Tru
 app.include_router(admin_api_router, include_in_schema=True)
 app.include_router(internal_api_router, include_in_schema=False)
 app.include_router(websocket_router)
-app.include_router(ws_ticket_router)  # RZ-W14-01: POST /ws/ticket
+app.include_router(ws_ticket_router)  # POST /ws/ticket
 install_custom_openapi(app)
 
 __all__ = ["_ensure_vary_header", "app", "scan_for_malware"]

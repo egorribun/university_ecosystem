@@ -101,10 +101,10 @@ vi.mock("framer-motion", () => {
     Component.displayName = `Motion(${Tag})`
     return Component as unknown as React.ComponentType<unknown>
   }
-  // Wave 124 SW1 — also expose `m` (LazyMotion minimal component) since
+  // Also expose `m` (LazyMotion minimal component) since
   // production code now uses `<m.X>` JSX. Plus LazyMotion/MotionConfig/
   // domAnimation stubs so AppProviders' wrapper renders cleanly. useScroll +
-  // useMotionValueEvent stubs preserved for any pre-Wave-124 callers still
+  // useMotionValueEvent stubs preserved for any previous callers still
   // depending on them (Navbar's own usage moved to native scroll listener
   // via useScrollBehavior refactor — Phase A).
   const motionProxy = {
@@ -193,7 +193,7 @@ describe("Navbar", () => {
     document.body.style.overflow = ""
   })
 
-  // Wave 115 SW2 closed SW1-remainder: the original assertions expected
+  // the original assertions expected
   // `-translate-x-full` / `pointer-events-none` classes on the drawer /
   // backdrop AFTER closing. That matched a pre-Wave-?? drawer that
   // permanently rendered both and toggled transform via class. The current
@@ -252,7 +252,7 @@ describe("Navbar", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.queryByTestId("mobile-menu-backdrop")).not.toBeInTheDocument()
     expect(document.body.style.overflow).toBe("")
-    // LocationDisplay only renders under the /dashboard route component —
+    // LocationDisplay only renders under the /dashboard route component
     // after navigation the router swaps to the /news extraRoute which only
     // emits "News route". Asserting on that string confirms the click
     // actually performed a route transition (not just a no-op close).

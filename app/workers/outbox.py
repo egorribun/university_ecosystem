@@ -46,7 +46,7 @@ _OUTBOX_BATCH_RETRY_PENDING: ContextVar[bool] = ContextVar(
     "outbox_batch_retry_pending", default=False
 )
 
-# PERF-001: Process-local in-flight event IDs excluded from overlapping poll
+# Process-local in-flight event IDs excluded from overlapping poll
 # snapshots after the batch read transaction ends. Cross-process arbitration is
 # the per-event ``FOR UPDATE SKIP LOCKED`` claim in ``_process_claimed_event``.
 _IN_FLIGHT_EVENT_IDS: set[uuid.UUID] = set()
@@ -88,7 +88,7 @@ class _ClaimedEvent:
         )
 
 
-# ── MOD-04 (audit 2026-03-14): Prometheus metrics for outbox observability ─────
+# ── Prometheus metrics for outbox observability ─────
 # Module-level singletons; Prometheus scrapes /metrics on each poll cycle.
 
 
@@ -208,7 +208,7 @@ class OutboxWorker:
                             pass
                         finally:
                             self._wakeup_event.clear()
-                except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — top-level worker loop must not crash on any error (reviewed TD-27-04)
+                except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — top-level worker loop must not crash on any error
                     logger.exception("Error in OutboxWorker loop")
                     await asyncio.sleep(self.poll_interval)
         finally:
@@ -235,7 +235,7 @@ class OutboxWorker:
 
     async def _listen_loop(self) -> None:
         """Listen for PostgreSQL NOTIFY events to wake up the worker."""
-        # TD-013 (audit 2026-03-04): use urlparse instead of str.replace() to
+        # Use urlparse instead of str.replace to
         # safely convert the DSN scheme. str.replace() silently produced a
         # broken DSN if the asyncpg dialect marker appeared multiple times or
         # was absent (e.g. plain postgresql:// DSNs used in some envs).
@@ -470,7 +470,7 @@ class OutboxWorker:
                 else:
                     self._prefer_membership_retry_next = True
 
-            # PERF-001: Only run COUNT(*) when starting a new sweep or when the
+            # Only run COUNT(*) when starting a new sweep or when the
             # backlog gauge refresh interval has elapsed.
             now_mono = time.monotonic()
             needs_sweep_bound = bool(events) and self._ordinary_sweep_remaining is None
@@ -545,7 +545,7 @@ class OutboxWorker:
                     "outbox_event_deferred", stored_event_id=str(claimed.id)
                 )
                 return 1
-            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — catch-all for dispatch errors, increments retry counter (reviewed TD-27-04)
+            except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — catch-all for dispatch errors, increments retry counter
                 outcome_kind = "failed"
                 dispatch_exc = exc
                 last_error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
@@ -591,7 +591,7 @@ class OutboxWorker:
         # Store first 500 chars of error for audit trail
         row.last_error = error_text[:500]
         retry_until_published = row.event_type in _CRITICAL_CHAT_EVENTS
-        # MOD-08: Move to DLQ after max_retries instead of silently
+        # Move to DLQ after max_retries instead of silently
         # abandoning the event. Membership revocation is security-critical:
         # keep it pending until its durable JetStream publish is confirmed.
         if not retry_until_published and (
@@ -690,7 +690,7 @@ class OutboxWorker:
     ) -> None:
         """Move an event that exceeded max_retries to the Dead Letter Queue.
 
-        MOD-08 (audit 2026-03-14): Provides visibility into undeliverable events
+        Provides visibility into undeliverable events
         instead of silently abandoning them after max retries.
         """
         failed_at = datetime.now(UTC)
@@ -755,7 +755,7 @@ class OutboxWorker:
         """
         Reconstruct the DomainEvent from the StoredEvent and publish it.
 
-        HIGH-04 (audit 2026-03-11): Uses the _EVENT_REGISTRY to safely
+        Uses the _EVENT_REGISTRY to safely
         instantiate only registered event types. Blind setattr is prohibited
         to prevent unintended attribute injection.
         """
@@ -808,7 +808,7 @@ class OutboxWorker:
             with tracer.start_as_current_span("outbox.dispatch_event") as span:
                 span.set_attribute("outbox.event_type", se.event_type)
                 span.set_attribute("outbox.stored_event_id", str(se.id))
-                # MOD-01 (audit 2026-03-14): aggregate attributes enable trace
+                # Aggregate attributes enable trace
                 # filtering by aggregate ID (e.g. "show all events for Chat X")
                 # without scanning the trace body.
                 if se.aggregate_id_uuid is not None:
@@ -820,7 +820,7 @@ class OutboxWorker:
 
         except DurableEventDeferred:
             raise
-        except Exception as e:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — logs then re-raises for caller retry logic (reviewed TD-27-04)
+        except Exception as e:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — logs then re-raises for caller retry logic
             logger.error(
                 "Failed to reconstruct event",
                 event_type=se.event_type,

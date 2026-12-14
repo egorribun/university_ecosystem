@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
-// AUD-432 regression: the Activity page must own exactly one <title>,
+// Regression: the Activity page must own exactly one <title>,
 // description and og:title in <head>. Root brand fallback metadata and page
 // metadata must never coexist, both on hydration and during client navigation.
 // Unit tests run without a real browser, so this lane samples the live head.

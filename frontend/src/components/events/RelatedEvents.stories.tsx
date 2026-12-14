@@ -2,7 +2,7 @@ import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import type { Event } from "@/types/Event"
 import { RelatedEvents } from "./RelatedEvents"
 
-// Wave 197 SW2 — RelatedEvents Storybook fixture (CONTEXT-tier, cheap/ambient).
+// RelatedEvents Storybook fixture (CONTEXT-tier, cheap/ambient).
 //
 // 3-column grid of same-type events. Takes an `items: Event[]` prop directly (no
 // internal useQuery), so a story passes a fixture array. Each card is a TanStack

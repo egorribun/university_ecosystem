@@ -990,7 +990,7 @@ async def test_verify_chain_integrity_rejects_chain_row_with_removed_markers(
 def test_audit_service_log_records_forwarded_client_behind_trusted_gateway(
     mock_get_request_id, monkeypatch
 ):
-    """AUD-164: security audit events record the client, not the gateway peer."""
+    """Security audit events record the client, not the gateway peer."""
     from starlette.datastructures import Headers
 
     from app.core.config import settings

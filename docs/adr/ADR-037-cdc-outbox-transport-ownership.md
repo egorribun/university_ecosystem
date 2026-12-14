@@ -84,8 +84,8 @@ guarantee. These are acceptance requirements, not a reason to remove the guard.
 
 The maintainer explicitly placed CDC outside the functional MVP. For the MVP
 release, the polling/LISTEN-NOTIFY `OutboxWorker` is the only supported outbox
-transport, and `BE-08` is recorded as **DEFERRED (maintainer-approved)**, not
-closed. The fail-closed guard, the monotonic checkpoint feedback and their
+transport, and the CDC transport finding is recorded as **DEFERRED
+(maintainer-approved)**, not closed. The fail-closed guard, the monotonic checkpoint feedback and their
 tests remain in the release scope and must keep 100% viable-mutant coverage.
 The unsupported-transport message and the reply-request flag of standby
 status packets are therefore pinned exactly by `tests/test_cdc_safety.py`.
@@ -152,7 +152,7 @@ The current boundary is protected by:
   startup and checkpoint feedback after successful and failed dispatch;
 - `app/core/lifespan.py` and `app/core/di/infrastructure.py`, which show the
   sole production worker wiring;
-- [BE-08 in the findings ledger](../audits/INDEX.md#findings-ledger) records the historical classification; it is not a release certificate.
+- The [findings ledger](../audits/INDEX.md#findings-ledger) records the historical classification; it is not a release certificate.
 
 The focused CDC suite must remain green on every current-SHA certification;
 green hermetic tests do not substitute for the integration gates above.

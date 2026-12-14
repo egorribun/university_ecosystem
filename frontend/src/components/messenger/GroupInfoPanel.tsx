@@ -21,7 +21,7 @@ interface GroupInfoPanelProps {
   chat: Chat | null
   currentUserId?: string
   presenceMap: Record<string, PresenceStatus>
-  /** Rename the group (any member — backend authz, W209). */
+  /** Rename the group (any member — backend authz,). */
   onRename: (name: string) => void
   /** Add a user as a member (any member). */
   onAddMember: (userId: string) => void
@@ -29,6 +29,8 @@ interface GroupInfoPanelProps {
   onRemoveMember: (userId: string) => void
   isRenaming?: boolean
   isAddingMember?: boolean
+  /** Why the last rename, add or removal failed. */
+  error?: string | null
 }
 
 const USERS_PAGE_LIMIT = 10
@@ -42,9 +44,9 @@ export const shouldSearchGroupUsers = (
 ): boolean => open && showAddSearch && Array.from(query.trim()).length >= MIN_SEARCH_LENGTH
 
 /**
- * Wave 211 G4 (SW10) — group info / member-management panel. Mirrors
+ * group info / member-management panel. Mirrors
  * ProfileModal's a11y shell (focus trap, role=dialog + aria-modal, Escape, flat
- * surface, reduced-motion guards, 44px close). Authz mirrors the backend (W209):
+ * surface, reduced-motion guards, 44px close). Authz mirrors the backend:
  * rename + add = any member; KICK (remove someone else) = owner only
  * (created_by === currentUserId); LEAVE (remove self) = always.
  */
@@ -59,6 +61,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   onRemoveMember,
   isRenaming = false,
   isAddingMember = false,
+  error = null,
 }: GroupInfoPanelProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
@@ -191,6 +194,11 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               </div>
 
               <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+                {error ? (
+                  <p role="alert" className="mb-4 text-sm font-medium text-error-text">
+                    {error}
+                  </p>
+                ) : null}
                 {/* Rename (any member) */}
                 <div className="mb-5">
                   {isEditingName ? (

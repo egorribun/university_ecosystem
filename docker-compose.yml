@@ -5,7 +5,7 @@ services:
     # HTTP/3 (QUIC) edge reverse proxy — sole public HTTPS entry point.
     # Terminates TLS + QUIC; forwards plain HTTP/1.1 to the backend internally.
     # Custom build includes the caddy-ratelimit plugin for WebSocket upgrade
-    # throttling (MED-05). See services/caddy/Dockerfile.
+    # throttling. See services/caddy/Dockerfile.
     build:
       context: ./services/caddy
       dockerfile: Dockerfile
@@ -34,7 +34,7 @@ services:
     environment:
       # Set ACME_EMAIL and PUBLIC_HOSTNAME in .env for production TLS.
       # In local dev (no real domain) Caddy issues a self-signed certificate.
-      # TD-28-04: Required for production — Caddy will fail cert issuance without valid email
+      # Required for production — Caddy will fail cert issuance without valid email
       ACME_EMAIL: ${ACME_EMAIL:-dev@localhost}
       PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-:443}
     deploy:
@@ -71,7 +71,7 @@ services:
       RATE_LIMIT_STORAGE_BACKEND: redis
       RATE_LIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}@valkey:6379/1
       RATE_LIMIT_HEADERS_ENABLED: "true"
-      # AUD-164: Caddy reaches the API over the explicit bridge subnets declared in
+      # Caddy reaches the API over the explicit bridge subnets declared in
       # `networks` below. Trusting exactly those subnets lets the per-client rate
       # limiters use Caddy's forwarded client address in local development; any
       # other peer keeps its socket address as the client identity.
@@ -94,7 +94,7 @@ services:
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
       SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
       SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
-      # MOD-06 (audit 2026-03-11): Send OTLP traces to Tempo via gRPC.
+      # Send OTLP traces to Tempo via gRPC.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
     volumes:
       - static-data:/app/app/static
@@ -164,13 +164,8 @@ services:
         max-file: "3"
 
   frontend:
-    # Wave 132 polish (W131 SW3 carry-over fix wider scope per W132 SW1-fix
-    # narrative): port + healthcheck aligned to W131 SW3 Node SSR runtime.
-    # Pre-W131 nginx EXPOSE was 8080; W131 SW3 frontend.Dockerfile sets
-    # ENV PORT=3000 + EXPOSE 3000 to match server-prod.mjs default. The
-    # docker-compose.full.yml service was fixed in W132 SW1-fix
-    # (`12d4afadd`); this dev compose file had the same stale carry-over
-    # not caught earlier — closes the wider polish-pass scope.
+    # Port and healthcheck match the Node SSR runtime: frontend.Dockerfile sets
+    # ENV PORT=3000 and EXPOSE 3000 to match the server-prod.mjs default.
     build:
       context: .
       dockerfile: frontend.Dockerfile
@@ -189,8 +184,8 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      # /healthz is the W131 SW2 fast-path early-return (<10ms response,
-      # bypasses SSR + JWT + theme/lang). Probes never run full SSR.
+      # /healthz is a fast-path early return (<10ms response, bypasses SSR +
+      # JWT + theme/lang). Probes never run full SSR.
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null || exit 1"]
       interval: 30s
       timeout: 10s
@@ -219,6 +214,10 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_PORT: "8080"
+      # The gateway's HTTP/3 listener (UDP 8443) is neither published nor routed here;
+      # advertising it only makes browsers cache an unreachable alternative. Caddy
+      # advertises HTTP/3 on :443 itself.
+      GATEWAY_H3_ENABLED: "false"
       VITE_ENVIRONMENT: "${ENVIRONMENT:-development}"
       GRPC_USE_TLS: "false"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
@@ -228,7 +227,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - set in .env file}@valkey:6379/3
       REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY must be explicitly set in .env}
-      JWT_AUDIENCE: university-ecosystem-api
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
       JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
       JWKS_ENDPOINT: http://backend:8000/.well-known/jwks.json
       JWKS_REFRESH_INTERVAL: "60"
@@ -442,7 +441,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-university}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      # Wave 132 polish — multi-database init mirrors docker-compose.full.yml.
+      # multi-database init mirrors docker-compose.full.yml.
       # Creates `spicedb` database needed by spicedb authzed service. Init
       # scripts run ONLY on first postgres startup (empty data dir).
       - ./infrastructure/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -548,9 +547,9 @@ services:
     ports:
       - "127.0.0.1:16379:6379"
     image: valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11
-    # DEBT-02 (audit 2026-03-06): Without eviction policy, OOM kills rate limiter,
+    # DEBT-02 (): Without eviction policy, OOM kills rate limiter,
     # session cache, and CSRF tokens simultaneously → thundering herd on Postgres.
-    # RZ-21-02 (audit 2026-03-25 Wave 21): Changed from allkeys-lru to volatile-lru.
+    # Changed from allkeys-lru to volatile-lru.
     # allkeys-lru can evict security-critical keys (rate limiter counters, CSRF tokens,
     # session revocation flags, WS upgrade tickets) under memory pressure — silently
     # bypassing security controls.  volatile-lru only evicts keys that have a TTL set,
@@ -748,7 +747,7 @@ services:
           cpus: "0.50"
           memory: 512M
 
-  # ─── Temporal schema bootstrap (W144 SW2 Step 1 sidecar) ───────────────────
+  # ─── Temporal schema bootstrap ───────────────────
   #
   # Plain temporalio/server:1.30.7 does NOT auto-create the temporal +
   # temporal_visibility databases/schema (unlike temporalio/auto-setup). This
@@ -756,7 +755,7 @@ services:
   # idempotent database reconciler has completed
   # before the server starts. `restart: "no"` — once the schema exists it exits 0
   # and the temporal service's `service_completed_successfully` dependency
-  # proceeds. (Ported from docker-compose.full.yml W144; networks adapted to the
+  # proceeds. (Ported from docker-compose.full.yml; networks adapted to the
   # db_net/service_net topology of this compose.)
   temporal-admin-tools:
     image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
@@ -794,7 +793,7 @@ services:
           memory: 512M
 
   temporal:
-    # PostgreSQL-backed server (HIGH-6). W144 SW2: plain temporalio/server does
+    # PostgreSQL-backed server. Plain temporalio/server does
     # NOT do env-var substitution in its YAML config, so the custom entrypoint
     # sed-renders the PostgreSQL credentials and JWKS URL before exec'ing
     # temporal-server. Membership uses the config's loopback broadcast address.
@@ -803,7 +802,7 @@ services:
     # plain-server migration — net win for prod, not just the CI Load-and-Chaos job).
     image: temporalio/server:1.30.7@sha256:dc8dc6fffa29de3bad7f5c39cb406db3104053fbb0c2494e7c76016211bc99b0
     ports:
-      # RZ-8 (audit 2026-03-05): Bind to localhost only — Temporal gRPC has no
+      # Bind to localhost only — Temporal gRPC has no
       # built-in auth. External access via SSH tunnel: ssh -L 7233:localhost:7233 host
       - "127.0.0.1:7233:7233"
     environment:
@@ -820,13 +819,13 @@ services:
       # only, unauthenticated) serves the worker scanner's system client; the
       # entrypoint rejects any other list.
       TEMPORAL_SERVICES: "frontend,history,matching,worker,internal-frontend"
-      # AUD-506: JWT signing keys are fetched over TLS from Caddy's internal JWKS
+      # JWT signing keys are fetched over TLS from Caddy's internal JWKS
       # listener. The certificate chains to the root copied by temporal-jwks-ca.
       TEMPORAL_JWKS_URL: "https://caddy:8443/.well-known/jwks.json"
-    entrypoint: ["/bin/sh", "/etc/temporal/wave144-entrypoint.sh"]
+    entrypoint: ["/bin/sh", "/etc/temporal/entrypoint.sh"]
     volumes:
       - ./services/temporal/config.yaml:/etc/temporal/config/docker.yaml:ro
-      - ./services/temporal/entrypoint.sh:/etc/temporal/wave144-entrypoint.sh:ro
+      - ./services/temporal/entrypoint.sh:/etc/temporal/entrypoint.sh:ro
       - temporal_jwks_ca:/etc/temporal/jwks-ca:ro
     depends_on:
       # Temporal's JWT key provider fetches this backend's JWKS during startup.
@@ -848,7 +847,7 @@ services:
       - service_net
       - published_ports
     healthcheck:
-      # W144 SW2 NEW (z) #19: temporalio/server:1.30.7 ships only `temporal-server`
+      # temporalio/server:1.30.7 ships only `temporal-server`
       # (no `temporal` CLI / grpc_health_probe), and the gRPC port is bound to the
       # container IP (not 127.0.0.1). Probe Prometheus metrics on 0.0.0.0:8000;
       # it has no Temporal JWT auth and is bridge-reachable. Use 127.0.0.1 here
@@ -865,7 +864,7 @@ services:
           cpus: "0.50"
           memory: 1G
 
-  # ─── Temporal JWKS trust anchor (AUD-506) ─────────────────────────────────
+  # ─── Temporal JWKS trust anchor ─────────────────────────────────
   #
   # Copies only the public root certificate of Caddy's internal CA into a volume
   # that Temporal mounts read-only. Temporal never mounts caddy_data, which also
@@ -958,7 +957,7 @@ services:
   temporal-ui:
     image: temporalio/ui:2.55.0@sha256:3899d5cf749b5555c9f798d46f2423b1d6190ea391ca713db5d1bba961759e58
     ports:
-      # MOD-9: Temporal UI is admin-only. Expose on localhost only to prevent
+      # Temporal UI is admin-only. Expose on localhost only to prevent
       # unauthenticated workflow access from external networks. Access via SSH
       # tunnel or VPN for remote management: ssh -L 8233:localhost:8233 host
       - "127.0.0.1:8233:8080"
@@ -1079,7 +1078,7 @@ services:
     ports:
       - "127.0.0.1:15052:50051"
     image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
-    # P1-10 (audit 2026-03-06): Key removed from CLI args — `docker ps --no-trunc`
+    # P1-10 (): Key removed from CLI args — `docker ps --no-trunc`
     # and `docker inspect` expose full command including secrets. The
     # SPICEDB_GRPC_PRESHARED_KEY env var (below) is read automatically by SpiceDB.
     environment:
@@ -1126,7 +1125,7 @@ services:
     image: grafana/pyroscope:2.3.1@sha256:86a9ee7448487409ead8ada78789de7b78b739711b92b5d7224a1a54abf3eeb2
     command: ["-architecture.storage=v1", "-write-path=ingester", "-pyroscopedb.data-path=/data"]
     ports:
-      # RZ-9 (audit 2026-03-05): Bind to localhost only — Pyroscope CPU flame graphs
+      # Bind to localhost only — Pyroscope CPU flame graphs
       # expose critical operational intelligence. Access via SSH tunnel for remote.
       - "127.0.0.1:4040:4040"
     networks:
@@ -1139,7 +1138,7 @@ services:
           memory: 512M
 
   tempo:
-    # MOD-06 (audit 2026-03-11): Grafana Tempo for distributed tracing via OTLP.
+    # Grafana Tempo for distributed tracing via OTLP.
     # Backend sends traces to tempo:4317 (gRPC) via OTEL_EXPORTER_OTLP_ENDPOINT.
     image: grafana/tempo:3.1.0@sha256:3076b8dcdfb32fd6bc5ccef85e7b7313e6199b9cb84366257fc17ecb696db5fd
     command: ["-config.file=/etc/tempo.yaml"]
@@ -1185,7 +1184,7 @@ services:
     restart: unless-stopped
 
 networks:
-  # Explicit subnets (AUD-164). The backend's TRUSTED_PROXIES names the subnets of
+  # Explicit subnets. The backend's TRUSTED_PROXIES names the subnets of
   # every network that Caddy shares with it, so the subnets must stay in step.
   # Override them only when another local stack already uses the defaults.
   public:
@@ -1220,7 +1219,7 @@ volumes:
   postgres-data:
   static-data:
   temporal_data:
-  # Public root certificate of Caddy's internal CA, read-only for Temporal (AUD-506).
+  # Public root certificate of Caddy's internal CA, read-only for Temporal.
   temporal_jwks_ca:
   seaweedfs_data:
   # Caddy ACME certificates and OCSP staples — persist TLS state across restarts.

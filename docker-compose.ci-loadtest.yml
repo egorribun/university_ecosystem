@@ -21,7 +21,7 @@ services:
   backend:
     environment:
       # ws-hub validates room-join authz by calling the backend's internal API
-      # with X-Internal-Token set to WS_HUB_INTERNAL_SECRET (W204). The base compose
+      # with X-Internal-Token set to WS_HUB_INTERNAL_SECRET. The base compose
       # does not set it (backend defaults to "" in dev), so wire the SAME value
       # the CI job exported into BOTH backend + ws-hub -> the join handshake
       # matches. (The 101 upgrade is ticket-based + works regardless; this makes
@@ -62,8 +62,8 @@ services:
       # max_sessions_per_user, default 5 in non-test envs). ROUND-8 observed
       # 10 VUs x 5 = 50 logins then 403 "too_many_sessions" because the test
       # re-logged-in every iteration (it cached JSON body .access_token, which
-      # W126 leaves absent -> HttpOnly access_token_v2 cookie). The round-9 test
-      # rewrite logs in ONCE per VU (cookie-jar auth thereafter) -> 1 session/VU
+      # the login no longer returns it; auth is the HttpOnly access_token_v2 cookie). The test
+      # logs in ONCE per VU (cookie-jar auth thereafter) -> 1 session/VU
       # steady state; this cap raise is belt-and-suspenders against any ramp-up
       # retry. Backend-only; chaos-safe (gateway Go limiter is separate).
       MAX_SESSIONS_PER_USER: 100000
@@ -84,7 +84,7 @@ services:
     # tests can run. Endpoint history:
     #   - base /healthz (docker-compose.yml:111) = FULL check (ES/SpiceDB/Tempo) ->
     #     503s under load -> UNHEALTHY (round-12/13).
-    #   - round-13 tried /health/ready (W140 SW3-fix), but it calls
+    #   - round-13 tried /health/ready, but it calls
     #     wait_db(max_attempts=1) (app/api/health.py:372) -- a SINGLE no-retry DB
     #     round-trip that's fragile under/after the k6 DB load (one pool blip ->
     #     503), so the backend stayed UNHEALTHY (round-13).

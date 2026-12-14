@@ -30,6 +30,7 @@ jobs:
       quality-run-attempt: ${{ steps.quality-run.outputs.run-attempt }}
     permissions:
       actions: read
+      checks: read # List the release commit's check runs
       contents: read
     steps:
       - name: Checkout certified source
@@ -340,6 +341,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read # List and download this run's artifacts
       contents: read
       packages: read
       attestations: write
@@ -489,7 +491,7 @@ jobs:
           test "${#image_refs[@]}" -eq 6
           for image_ref in "${image_refs[@]}"; do
             cosign verify \
-              --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build-and-sign.yml@refs/heads/main" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
               "$image_ref" > /dev/null
             gh attestation verify "oci://$image_ref" \

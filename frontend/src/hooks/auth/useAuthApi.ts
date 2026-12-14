@@ -10,7 +10,6 @@ import { isAxiosError } from "axios"
 import type { TFunction } from "i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import api, { API_UNAUTHORIZED_EVENT, type ApiRequestConfig } from "@/api/client"
-import { EVENTS_PAGE_SIZE, prefetchEventsListQuery } from "@/api/hooks/events"
 import { SPOTIFY_REAUTH_EVENT } from "@/constants/spotify"
 import { prefetchDashboardEvents } from "@/hooks/useDashboardEvents"
 import { prefetchDashboardStories } from "@/hooks/useDashboardStories"
@@ -218,6 +217,9 @@ export const useAuthApi = (
         void prefetchDashboardEvents(queryClient)
 
         if (profileUser.group_id) {
+          // Loaded on demand like the news warm-up: the events hooks are not
+          // needed to render the shell or the sign-in screen.
+          const { EVENTS_PAGE_SIZE, prefetchEventsListQuery } = await import("@/api/hooks/events")
           void prefetchEventsListQuery(queryClient, {
             language,
             is_active: true,
@@ -287,7 +289,7 @@ export const useAuthApi = (
           // before the key install moves this transition's epoch.
           if (signingKey !== null) transition.confirmSignIn()
           await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
-          // RED-02 (audit Wave 11): increment epoch AFTER replacing or clearing the session key.
+          // increment epoch AFTER replacing or clearing the session key.
           // Any HMAC computations that started under the previous session see the epoch
           // change and discard their results, preventing cross-session data leakage.
           incrementSessionEpoch()
@@ -494,7 +496,7 @@ export const useAuthApi = (
             // Only a brand-new server session ends a failed-rotation latch.
             if (signingKey !== null) transition.confirmSignIn()
             await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
-            incrementSessionEpoch() // RED-02 Wave 11: bump after replacing or clearing the session key
+            incrementSessionEpoch()
             clearLogoutStateForSignIn()
           }
           setUser(data.user)

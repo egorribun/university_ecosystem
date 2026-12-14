@@ -26,7 +26,6 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/admin-stories-rbac.live.spec.ts",
     "tests/e2e-live/admin-stories-smoke.live.spec.ts",
     "tests/e2e-live/admin-users-rbac.live.spec.ts",
-    "tests/e2e-live/aud178-reset-referer-csp.live.spec.ts",
     "tests/e2e-live/auth-login-lockout.live.spec.ts",
     "tests/e2e-live/auth-login-rate-limit.live.spec.ts",
     "tests/e2e-live/auth-logout.live.spec.ts",
@@ -75,6 +74,7 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/pwa-offline-shell.live.spec.ts",
     "tests/e2e-live/register-double-submit.live.spec.ts",
     "tests/e2e-live/register-standard.live.spec.ts",
+    "tests/e2e-live/reset-referer-csp.live.spec.ts",
     "tests/e2e-live/schedule-200-equivalent-reflow.live.spec.ts",
     "tests/e2e-live/schedule-conflict.live.spec.ts",
     "tests/e2e-live/schedule-grid-keyboard.live.spec.ts",
@@ -89,8 +89,8 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/story-viewer-memory.live.spec.ts",
     "tests/e2e-live/story-viewer-reduced-motion.live.spec.ts",
     "tests/e2e-live/totp-recovery.live.spec.ts",
-    "tests/e2e-live/zzz-aud174-prehydration-caddy-log.live.spec.ts",
-    "tests/e2e/audit375-service-worker.spec.ts",
+    "tests/e2e-live/zzz-prehydration-caddy-log.live.spec.ts",
+    "tests/e2e/sw-offline-replay.spec.ts",
     "tests/e2e/rate-limit-ux.spec.ts",
 )
 _PLAYWRIGHT_FAILURE_SOURCES = {
@@ -4059,7 +4059,6 @@ _HTTP_OPERATION_CASE_LINES = {
     "admin-notifications-rbac.live.spec.ts": (27,),
     "admin-stories-smoke.live.spec.ts": (8,),
     "admin-users-rbac.live.spec.ts": (55,),
-    "aud178-reset-referer-csp.live.spec.ts": (124,),
     "auth-login-lockout.live.spec.ts": (40,),
     "auth-login-rate-limit.live.spec.ts": (38,),
     "auth-logout.live.spec.ts": (10,),
@@ -4080,8 +4079,8 @@ _HTTP_OPERATION_CASE_LINES = {
     "messenger-group-isolation.live.spec.ts": (275,),
     "messenger-keyboard-focus.live.spec.ts": (58, 140),
     "messenger-map-memory.live.spec.ts": (37, 65),
-    "messenger-membership-revocation.live.spec.ts": (317,),
-    "messenger-realtime.live.spec.ts": (260, 417, 881, 1122, 1359, 1703, 2084),
+    "messenger-membership-revocation.live.spec.ts": (340,),
+    "messenger-realtime.live.spec.ts": (260, 426, 890, 1131, 1368, 1712, 2093),
     "messenger-reconnect-ordering.live.spec.ts": (352,),
     "messenger-reconnect.live.spec.ts": (261,),
     "messenger-unread-read.live.spec.ts": (322,),
@@ -4105,6 +4104,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "pwa-offline-shell.live.spec.ts": (239, 323),
     "register-double-submit.live.spec.ts": (42,),
     "register-standard.live.spec.ts": (237, 241, 245, 249, 253, 257),
+    "reset-referer-csp.live.spec.ts": (124,),
     "schedule-200-equivalent-reflow.live.spec.ts": (5,),
     "schedule-conflict.live.spec.ts": (208, 265),
     "schedule-grid-keyboard.live.spec.ts": (5,),
@@ -4119,7 +4119,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "story-viewer-memory.live.spec.ts": (465,),
     "story-viewer-reduced-motion.live.spec.ts": (14,),
     "totp-recovery.live.spec.ts": (325,),
-    "zzz-aud174-prehydration-caddy-log.live.spec.ts": (8,),
+    "zzz-prehydration-caddy-log.live.spec.ts": (8,),
 }
 _HTTP_OPERATION_PREFIX = "UE_LIVE_HTTP_OPERATION_V2 "
 _HTTP_MFA_OPERATION_PREFIX = "UE_LIVE_HTTP_OPERATION_V3 "

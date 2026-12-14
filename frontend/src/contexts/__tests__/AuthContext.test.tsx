@@ -293,7 +293,7 @@ describe("AuthProvider caching", () => {
     expect(result.current.user).toBeNull()
 
     // 1. Setup a valid cache entry (manually simulate re-entry or valid state)
-    // TD-14-07: email and role are no longer cached (PII). Use only allowed fields.
+    // Email and role are no longer cached (PII). Use only allowed fields.
     const validData: CachedUserSnapshot = {
       id: "test-id",
       full_name: "Test User",

@@ -1,7 +1,7 @@
 import { expect, test } from "./test"
 import { useMockApi } from "./utils/mockApi"
 
-// R12: inspect the actual navbar and compact pill after a real scroll. This
+// Inspect the actual navbar and compact pill after a real scroll. This
 // checks computed shadows, not the visual/aesthetic approval of the navbar.
 for (const theme of ["light", "dark"] as const) {
   test(`navbar shell and compact pill have no shadow after scroll in ${theme}`, async ({

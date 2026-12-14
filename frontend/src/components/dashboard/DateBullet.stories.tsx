@@ -1,7 +1,7 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
 import { DateBullet } from "./DateBullet"
 
-// Wave 196 SW2 — DateBullet Storybook fixture (LEAF tier batch 2).
+// DateBullet Storybook fixture (LEAF tier batch 2).
 //
 // Circular day/month badge (flat surface, 1px subtle border) wrapped in a Tooltip. Renders from `date` + `locale` + `size` props; month
 // abbreviation is locale-aware via Intl.DateTimeFormat. No framer-motion, no theme

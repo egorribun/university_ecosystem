@@ -60,7 +60,7 @@ export const EventsHeader = ({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  /* ── Tab indicator (Wave 124 SW1 — replaces framer-motion layoutId) ── */
+  /* ── Tab indicator (— replaces framer-motion layoutId) ── */
   const tabsRef = useRef<HTMLDivElement>(null)
   const tabRect = useSlidingIndicator(tabsRef, tab)
 
@@ -185,7 +185,7 @@ export const EventsHeader = ({
         }
       >
         {/* Status tabs (Active / Archive / My)
-          Wave 124 SW1 — Refactored from framer-motion layoutId to a single
+           Refactored from framer-motion layoutId to a single
           absolutely-positioned indicator + CSS transition (layoutId requires
           domMax). Same sliding UX, no framer-motion involvement.
           Labels never wrap. Like every segmented control, the capsule starts
@@ -260,7 +260,7 @@ export const EventsHeader = ({
                 role="tab"
                 aria-selected={tab === tabItem.key}
                 tabIndex={tab === tabItem.key ? 0 : -1}
-                // Wave 116 polish — single stable tabpanel ID instead of
+                // single stable tabpanel ID instead of
                 // per-tab suffix. Only the active tab's panel is rendered (the
                 // other tabs act as a filter over the same EventsList section),
                 // so per-tab aria-controls pointed to IDs that don't exist for

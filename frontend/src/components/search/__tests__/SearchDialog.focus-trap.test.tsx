@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SearchDialog } from "@/components/search/SearchDialog"
 
 /**
- * AUD-053 wiring contract: the search modal is role=dialog + aria-modal, so it
+ * Wiring contract: the search modal is role=dialog + aria-modal, so it
  * must contain focus with the shared useFocusTrap hook and hand focus back to
  * the opener on close. focus-trap is replaced here because jsdom has no layout
  * and the real library cannot find tabbable nodes in it.

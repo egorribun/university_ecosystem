@@ -229,7 +229,7 @@ beforeAll(async () => {
   installStrictConsole()
   await i18n.changeLanguage("en")
   if (typeof document !== "undefined") {
-    // jsdom env only — guard for node-env tests (Wave 133 SW1 ssrCookie tests use
+    // jsdom env only — guard for node-env tests (ssrCookie tests use
     // `@vitest-environment node` directive, where `document` is undefined).
     document.documentElement.lang = "en"
   }
@@ -384,7 +384,7 @@ afterAll(() => {
   vi.restoreAllMocks()
 })
 
-// Wave 133 SW1 — guard window-touching polyfills with typeof check so node-env
+// Guard window-touching polyfills with typeof check so node-env
 // tests (e.g. ssrCookie.test.ts via `@vitest-environment node`) don't crash on
 // `window is not defined` when the setupFile loads. jsdom-env tests behave
 // identically (typeof window === "object") and continue to receive the polyfills.
@@ -525,7 +525,7 @@ if (typeof window !== "undefined") {
   }
 
   // ResizeObserver polyfill — jsdom lacks it, StoryList (scroll edge-fade detection) uses it
-  // (Wave 113 SW6 polish — fixes 3 StoryList.test.tsx "ResizeObserver is not defined" errors).
+  // (polish — fixes 3 StoryList.test.tsx "ResizeObserver is not defined" errors).
   if (!("ResizeObserver" in window)) {
     Object.defineProperty(window, "ResizeObserver", {
       writable: true,
@@ -542,7 +542,7 @@ if (typeof window !== "undefined") {
 
 // PointerEvent capture polyfill — jsdom doesn't implement Element.hasPointerCapture /
 // setPointerCapture / releasePointerCapture. StoryList drag-to-scroll, StoryViewer swipe,
-// and various Radix UI triggers call them (Wave 113 SW6 polish).
+// and various Radix UI triggers call them (polish).
 if (typeof Element !== "undefined") {
   if (!Element.prototype.hasPointerCapture) {
     Element.prototype.hasPointerCapture = () => false

@@ -72,8 +72,8 @@ let originalRequestIdleCallback: typeof window.requestIdleCallback | undefined
 let originalCancelIdleCallback: typeof window.cancelIdleCallback | undefined
 let currentMode: "light" | "dark" = "light"
 
-// Wave 115 SW2 closed SW1-remainder: the `[data-page-fade]` marker was emitted
-// by the Wave <55 News page's `PageFadeIn` wrapper. Post-Wave-55 `NewsFeature`
+// The `[data-page-fade]` marker was emitted
+// by the Wave <55 News page's `PageFadeIn` wrapper. Now `NewsFeature`
 // renders a plain `<div className="news-theme">` root — no soft-blur entrance
 // effect. The original test's semantic intent ("large feed renders without
 // blur-effect stuck") no longer applies. The rewritten assertion keeps the

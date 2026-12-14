@@ -91,9 +91,9 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
                 </button>
               </div>
 
-              {/* Shortcut list — semantic <dl> (FIX-69-04) */}
+              {/* Shortcut list — semantic <dl> */}
               <dl className="space-y-3">
-                {/* FIX-70-DL: corrected dt/dd order — dt=term (description), dd=definition (keys) */}
+                {/* DL: corrected dt/dd order — dt=term (description), dd=definition (keys) */}
                 {SHORTCUTS.map(({ keys, labelKey }) => (
                   <div key={labelKey} className="flex items-center justify-between gap-4">
                     <dt className="text-sm text-text-secondary">{t(labelKey)}</dt>

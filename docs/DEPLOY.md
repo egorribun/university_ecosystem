@@ -25,12 +25,18 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Для лимитирования запросов настройте backend с помощью `RATE_LIMIT_STORAGE_BACKEND` и `RATE_LIMIT_STORAGE_URI`. Значение `redis` и URI, полученный из защищённого хранилища через переменные окружения, включает общий сторедж для middleware и чувствительных эндпоинтов; не помещайте учётные данные в URL или историю shell. Для однопроцессного режима разработки и тестирования задайте `RATE_LIMIT_STORAGE_BACKEND=memory` и `RATE_LIMIT_STORAGE_URI=memory://`. В staging и production обязательны `RATE_LIMIT_STORAGE_BACKEND=redis` и корректный Redis URI; режим memory отклоняется при валидации настроек.
 - Проверку объектного хранилища в health настраивают `HEALTH_STORAGE_PROBE_ENABLED` (при `true` выполняется проверка записи и удаления) и `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` (результат кешируется между интервалами). Когда она выключена, проверка по возможности использует дешёвые вызовы bucket/list, что щадит внешних провайдеров.
 - Хранилище отзыва сессий обязано быть единым и выделенным для всех сервисов: backend, gateway и ws-hub используют только `REVOCATION_REDIS_URL`. В штатных Compose/Helm-конфигурациях это отдельный Redis/Valkey с AOF, персистентным томом и `maxmemory-policy noeviction`; кэш (`CACHE_REDIS_URL`) и rate-limit Redis (`REDIS_URL`, DB 3) не являются источниками security-state. Совместное использование cache/rate-limit процесса запрещено: вытеснение `revoked:jti:*` может повторно сделать отозванный JWT действительным.
-- Для продакшена есть override (`docker-compose.prod.yml`) с обязательными секретами:
+- Для продакшена есть override (`docker-compose.prod.yml`) с обязательными секретами. Раздел [Production-деплой через Compose](#production-деплой-через-compose-один-хост) перечисляет все обязательные входы, файлы хоста и равенства между секретами и значениями `.env` и содержит команды для их создания:
   - Подготовьте все файловые секреты из секции `secrets:` в `docker-compose.prod.yml`: там приведён полный список обязательных `*_SOURCE_FILE`.
   - Разделяйте три подключения: `DATABASE_URL_SOURCE_FILE` передаёт backend/outbox логин `ue_app`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` передаёт notifications логин `ue_worker`, а `MIGRATION_DATABASE_URL_SOURCE_FILE` передаёт логин `ue_migrator` только миграциям. Файлы `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE` и `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` должны содержать пароли соответствующих URL: в строках подключения применяйте URL-encoding пароля, а в файлах паролей ролей сохраняйте исходное значение. Bootstrap также требует отдельные `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` и `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Несекретный `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` задайте напрямую. Кольцо TOTP и ID получает backend и миграция; не-auth workers остаются без них.
+  - Так же напрямую задайте несекретные `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID` и `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` (каждый называет запись своего файлового кольца) и настройки почты `SMTP_HOST`, `SMTP_USER` и `MAIL_FROM` (`SMTP_PORT` по умолчанию 587, `SMTP_SECURITY` по умолчанию `starttls`). Backend получает ключ CSRF, все три кольца MFA и SMTP; outbox worker получает только кольцо доставки почты и SMTP, потому что отправляет письма MFA.
+  - Положите ключ подписи RS256 в `./.secrets/jwt_rs256.pem` (монтируется как `/app/.secrets/jwt_rs256.pem`; gateway, ws-hub и file-processor читают парный `./.secrets/jwt_rs256.pub.pem`). Backend работает от UID 10001, поэтому приватный ключ должен быть доступен этому пользователю на чтение (например, владелец `10001`, режим `0400`). В production backend останавливается при старте с ошибкой `Failed to load JWT_PRIVATE_KEY_PATH`, если файл отсутствует или недоступен, а `/health/ready` отвечает 503, пока ключ подписи недоступен.
   - Путь к файлу bootstrap-пароля PostgreSQL передайте через `POSTGRES_PASSWORD_SOURCE_FILE`. Runtime URL используют `pgbouncer:5432`, а migration URL напрямую `postgres:5432`, без transaction pooler. Не передавайте runtime-сервисам учётные данные мигратора или bootstrap.
-  - Затем запускайте `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml up -d`, явно задав `FRONTEND_ORIGIN` и `FRONTEND_ORIGINS`; Go overlay обязателен, потому что Caddy направляет API и WebSocket-трафик через gateway/ws-hub.
+  - Задайте `PUBLIC_HOSTNAME`: публичное имя хоста без схемы и порта. Его обслуживает Caddy, а проверка хоста в backend (`ALLOWED_HOSTS`) принимает его вместе с внутренними именами `backend`, `caddy`, `localhost` и `127.0.0.1`. Caddy и gateway передают публичный заголовок `Host` без изменений, поэтому любое другое публичное имя получит 400.
+  - Задайте `GATEWAY_TRUSTED_PROXIES` и `WS_HUB_TRUSTED_PROXIES`: адрес Caddy в сети `public` (например, подсеть `public` из `UE_PUBLIC_NET_SUBNET`, по умолчанию `10.210.12.0/24`, или `/32` самого Caddy, если вы фиксируете его адрес). Без них gateway и ws-hub принимают Caddy за каждого клиента, и все пользователи делят один лимит (100 запросов/с на gateway, 120 WebSocket-апгрейдов в минуту на ws-hub). Пока любая из переменных не задана, рендер Compose завершается ошибкой. `TRUSTED_PROXIES` остаётся отдельным списком для backend.
+  - Сгенерируйте материал внутреннего TLS и задайте `INTERNAL_TLS_SOURCE_DIR` (см. [Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)).
+  - Затем запускайте `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d`, явно задав `FRONTEND_ORIGIN` и `FRONTEND_ORIGINS`; Go overlay обязателен, потому что Caddy направляет API и WebSocket-трафик через gateway/ws-hub, а TLS overlay обязателен, потому что эти сервисы работают в production-режиме (см. [ADR-058](adr/ADR-058-production-internal-tls.md)).
+  - Порядок файлов Compose важен: Docker Compose 5.6 игнорирует `!reset` в третьем и последующих `-f`-файлах, поэтому `docker-compose.prod-tls.yml` задаёт окружение Go-сервисов целиком через `!override`, а не удаляет переменные.
 - Helm chart читает подключения из заранее созданного Secret `university-connections` (полный список ключей приведён в `charts/university-ecosystem/values.yaml`). Кольцо TOTP — ключ application Secret для backend и migration Job. Активный key ID является прямым несекретным значением chart. Оба не-auth worker не получают эти настройки. В production обязательно задайте `applicationSecrets.existingSecret`. Этот Secret должен содержать JWT/RSA-ключи, отдельные HMAC/интеграционные секреты, S3 credentials (ключи `minio-access-key`/`minio-secret-key`) и Temporal API key, перечисленные там же. Production-render отклоняет plaintext S3, Temporal, gRPC и OTLP. Так секреты не попадают в Helm release state, а небезопасная конфигурация не доходит до кластера.
 
 В Kubernetes chart передаёт значения Secret backend, outbox worker, migration Job,
@@ -46,6 +52,291 @@ gateway, ws-hub и file-processor как projected files. Каждый workload 
 Для PostgreSQL scaler KEDA `TriggerAuthentication` берёт параметр `connection`
 из Secret, заданного `connections.existingSecret`, по ключу
 `connections.kedaPostgresqlURLKey`.
+
+## Production-деплой через Compose (один хост)
+
+Поддерживаемый production-стенд на одном хосте рендерится и запускается одной
+командой (оверлей TLS из [ADR-058](adr/ADR-058-production-internal-tls.md) идёт последним):
+
+```bash
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d
+```
+
+Используйте Docker Compose v5.6 или новее (на этой версии репозиторий рендерит
+конфигурацию в тестах). Сохраняйте этот порядок файлов. Compose 5.6 игнорирует `!reset` в третьем и
+последующих файлах `-f`, поэтому `docker-compose.prod.yml` заменяет окружение
+backend через `environment: !override`, а не сбрасывает открытые секреты базового
+файла и `SPICEDB_INSECURE=true`. Переменная, которую overlay после него добавляет в
+`backend.environment`, возвращается в это окружение, поэтому не кладите туда секреты.
+`tests/test_production_compose_deployment.py` рендерит именно эту команду и падает,
+если у какого-либо сервиса открытый секрет остаётся рядом с двойником `*_FILE` или
+backend теряет несекретную настройку базового файла.
+
+Compose не отрендерит конфигурацию, пока не заданы все входы ниже, поэтому для
+первого запуска нужны все.
+
+### Входы и как их создать
+
+| Вход | Что это | Должен совпадать с |
+| --- | --- | --- |
+| `.env` (корень репозитория) | Источник интерполяции Compose; базовый файл требует 17 ключей, даже если production-файл сбрасывает их для Python-сервисов: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `IMGPROXY_KEY`, `IMGPROXY_SALT`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | см. ниже |
+| Файлы секретов `*_SOURCE_FILE` | По файлу на каждую запись блока `secrets:` в `docker-compose.prod.yml`; хранятся вне репозитория | см. ниже |
+| `.secrets/jwt_rs256.pem` | Приватный ключ RS256, монтируется в backend; должен читаться под UID 10001 | публичный ключ ниже |
+| `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor | PEM выше |
+| `.secrets/temporal_api_key` | Долгоживущий токен `default:write` для file-processor, подписанный PEM выше (`kid` `primary`, audience `temporal`); обновите до истечения срока | PEM выше |
+| `profile.toml` in `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой | PEM выше |
+| `PUBLIC_HOSTNAME`, `ACME_EMAIL` | Имя хоста, которое обслуживает Caddy (без схемы и порта), и контактный адрес для сертификата (в домене должна быть точка). Оба обязательны: со значениями для разработки у Caddy нет пригодного сертификата | |
+| `FRONTEND_ORIGIN`, `FRONTEND_ORIGINS`, `TRUSTED_PROXIES` | Публичные origin и CIDR Caddy/gateway (по умолчанию три подсети сетей Compose) | |
+| `GATEWAY_TRUSTED_PROXIES`, `WS_HUB_TRUSTED_PROXIES` | Адрес Caddy в сети `public` (её подсеть, по умолчанию `10.210.12.0/24`), чтобы лимиты gateway и ws-hub видели реальные адреса клиентов | |
+| `INTERNAL_TLS_SOURCE_DIR` | Каталог с внутренним CA и сертификатами сервисов из `scripts/generate_internal_tls.py` (см. [Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)); нужен оверлею TLS | |
+| `MVP_TENANT_ID`, `MVP_TENANT_NAME`, `MVP_TENANT_SLUG` | Единственная организация этого развёртывания, см. [Tenant](#tenant-организация) | |
+| `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID`, `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`, `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` | Несекретные ID; каждый называет запись своего файла-кольца | запись кольца |
+| `SMTP_HOST`, `SMTP_USER`, `MAIL_FROM` | Исходящая почта (`SMTP_PORT` 587 и `SMTP_SECURITY=starttls` по умолчанию) | |
+| `ELASTICSEARCH_URL`, `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | Elasticsearch по HTTPS, SpiceDB с TLS и доступный clamd; стенд их не поднимает | |
+
+Файлы секретов и дублирующие их значения `.env` должны совпадать: Python-сервисы
+читают файлы, а Compose передаёт те же значения PostgreSQL, Valkey, NATS, SpiceDB,
+SeaweedFS и Go-сервисам обычными переменными:
+
+| Переменная файла | Должна совпадать с |
+| --- | --- |
+| `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
+| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
+| `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: одно значение в трёх местах (оба файла и `.env`). backend и ws-hub читают оба файла как файловые секреты, поэтому расходиться друг с другом не могут; запись в `.env` нужна, чтобы Compose отрисовал стенд, но ни один контейнер её не получает. Генератор записывает во все три места одно значение; если файлы заменить вручную, оставьте их равными `.env` |
+| `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
+| `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
+| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
+| `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` | пароли внутри `DATABASE_URL_SOURCE_FILE`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE`, `MIGRATION_DATABASE_URL_SOURCE_FILE` |
+| `CACHE_REDIS_URL_SOURCE_FILE`, `RATE_LIMIT_STORAGE_URI_SOURCE_FILE` | `redis://:<REDIS_PASSWORD>@valkey:6379/0` и `/1` |
+| `REVOCATION_REDIS_URL_SOURCE_FILE` | `redis://:<REVOCATION_REDIS_PASSWORD>@revocation-valkey:6379/0` |
+| `STORAGE_S3_ACCESS_KEY_ID_SOURCE_FILE`, `STORAGE_S3_SECRET_ACCESS_KEY_SOURCE_FILE` | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` |
+
+Остальным файлам секретов пара не нужна: `AUDIT_LOG_SECRET_SOURCE_FILE`,
+`TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
+`CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
+`SPOTIFY_TOKEN_SECRET_SOURCE_FILE` (ключ Fernet, обязателен даже без Spotify),
+`MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
+`SMTP_PASSWORD_SOURCE_FILE` и три файла, которые могут быть пустыми, пока
+интеграция выключена: `VAPID_PRIVATE_KEY_SOURCE_FILE`,
+`SPOTIFY_CLIENT_SECRET_SOURCE_FILE`, `SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE`.
+
+Скрипт ниже создаёт все файлы со случайными значениями (запускайте из корня
+репозитория на Linux-хосте с `openssl`; замените имя хоста, почту, адреса
+Elasticsearch и SpiceDB и запишите настоящие пароли в `elasticsearch_password` и
+`smtp_password`). Это отправная точка, а не менеджер секретов: перенесите файлы в
+своё хранилище и не отправляйте `.env` и `.secrets/` в систему контроля версий.
+
+```bash
+set -eu
+umask 077
+S=${S:-/etc/university/secrets}   # outside the repository
+HOST=campus.example.org
+mkdir -p "$S" .secrets .temporal-bootstrap
+
+rand()   { openssl rand -base64 96 | tr -dc 'A-Za-z0-9' | cut -c1-"${1:-48}"; }  # URL-safe, no escaping needed
+b64url() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }                # 32 random bytes, unpadded
+fernet() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n'; }                 # Fernet key
+put()    { printf '%s' "$2" > "$S/$1"; }
+dburl()  { printf 'postgresql+asyncpg://%s@%s/university' "$1" "$2"; }  # $1 = login, $2 = host:port
+
+# Values that appear twice: once in `.env` (Compose interpolation and the Go
+# services) and once in a secret file (the Python services). Generate each once.
+SECRET_KEY=$(rand 64);                 INTERNAL_HMAC_SECRET=$(rand 64)
+WS_HUB_INTERNAL_SECRET=$(rand 64)      # also internal_auth_token and ws_hub_internal_secret
+SPICEDB_PRESHARED_KEY=$(rand 48);      NATS_PASSWORD=$(rand 32)
+REDIS_PASSWORD=$(rand 32);             REVOCATION_REDIS_PASSWORD=$(rand 32)
+POSTGRES_PASSWORD=$(rand 32);          UE_SPICEDB_DB_PASSWORD=$(rand 32)
+UE_TEMPORAL_DB_PASSWORD=$(rand 32);    UE_APP_DB_PASSWORD=$(rand 32)
+UE_WORKER_DB_PASSWORD=$(rand 32);      UE_MIGRATOR_DB_PASSWORD=$(rand 32)
+MINIO_ROOT_USER=$(rand 20);            MINIO_ROOT_PASSWORD=$(rand 40)
+
+# Secret files, one per *_SOURCE_FILE variable of docker-compose.prod.yml.
+put secret_key "$SECRET_KEY"
+put internal_hmac_secret "$INTERNAL_HMAC_SECRET"
+put ws_hub_internal_secret "$WS_HUB_INTERNAL_SECRET"
+put internal_auth_token "$WS_HUB_INTERNAL_SECRET"  # must equal ws_hub_internal_secret
+put spicedb_preshared_key "$SPICEDB_PRESHARED_KEY"
+put nats_auth_token "$NATS_PASSWORD"
+put postgres_password "$POSTGRES_PASSWORD"
+put ue_spicedb_db_password "$UE_SPICEDB_DB_PASSWORD"
+put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
+put ue_app_db_password "$UE_APP_DB_PASSWORD"
+put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
+put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
+put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
+put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
+put cache_redis_url "redis://:$REDIS_PASSWORD@valkey:6379/0"
+put rate_limit_storage_uri "redis://:$REDIS_PASSWORD@valkey:6379/1"
+put revocation_redis_url "redis://:$REVOCATION_REDIS_PASSWORD@revocation-valkey:6379/0"
+put storage_s3_access_key_id "$MINIO_ROOT_USER"          # must equal MINIO_ROOT_USER
+put storage_s3_secret_access_key "$MINIO_ROOT_PASSWORD"  # must equal MINIO_ROOT_PASSWORD
+put audit_log_secret "$(rand 64)";         put token_hmac_secret "$(rand 64)"
+put idempotency_hmac_secret "$(rand 64)";  put csrf_hmac_secret "$(rand 64)"
+put mfa_totp_encryption_keys "totp1:$(fernet)"
+put spotify_token_secret "$(fernet)"                     # always required, even without Spotify
+put mfa_email_otp_hmac_keys "otp1:$(b64url)"
+put mfa_email_delivery_keks "kek1:$(b64url)"
+put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
+put elasticsearch_password "<password of your HTTPS Elasticsearch>"
+put smtp_password "<password of your SMTP account>"
+# Empty while those integrations are off.
+: > "$S/vapid_private_key"; : > "$S/spotify_client_secret"; : > "$S/spotify_oauth_state_secret"
+
+# RS256 signing key (backend) and public key (file processor), then the two
+# Temporal credentials the stack mounts from the host.
+openssl genrsa -out .secrets/jwt_rs256.pem 4096
+openssl rsa -in .secrets/jwt_rs256.pem -pubout -out .secrets/jwt_rs256.pub.pem
+b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+jwt() {  # $1 = JSON claims, signed with the RS256 key under kid "primary"
+  h=$(printf '{"alg":"RS256","kid":"primary","typ":"JWT"}' | b64u); p=$(printf '%s' "$1" | b64u)
+  printf '%s.%s.%s' "$h" "$p" "$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign .secrets/jwt_rs256.pem | b64u)"
+}
+now=$(date +%s)
+printf '%s' "$(jwt "{\"sub\":\"file-processor-service\",\"aud\":\"temporal\",\"iat\":$now,\"exp\":$((now + 31536000)),\"jti\":\"$(rand 32)\",\"permissions\":[\"default:write\"]}")" > .secrets/temporal_api_key
+
+# `.env` is the Compose interpolation source. Every key below is required, even
+# those the production overlay resets for the Python services.
+cat > .env <<ENV
+PUBLIC_HOSTNAME=$HOST
+ACME_EMAIL=ops@example.org
+FRONTEND_ORIGIN=https://$HOST
+FRONTEND_ORIGINS=https://$HOST
+TRUSTED_PROXIES=10.210.12.0/24,10.210.11.0/24,10.210.10.0/24
+GATEWAY_TRUSTED_PROXIES=10.210.12.0/24
+WS_HUB_TRUSTED_PROXIES=10.210.12.0/24
+INTERNAL_TLS_SOURCE_DIR=/etc/university/tls
+MVP_TENANT_ID=$(cat /proc/sys/kernel/random/uuid)
+MVP_TENANT_NAME="Example University"
+MVP_TENANT_SLUG=example
+SECRET_KEY=$SECRET_KEY
+INTERNAL_HMAC_SECRET=$INTERNAL_HMAC_SECRET
+WS_HUB_INTERNAL_SECRET=$WS_HUB_INTERNAL_SECRET
+SPICEDB_PRESHARED_KEY=$SPICEDB_PRESHARED_KEY
+NATS_PASSWORD=$NATS_PASSWORD
+REDIS_PASSWORD=$REDIS_PASSWORD
+REVOCATION_REDIS_PASSWORD=$REVOCATION_REDIS_PASSWORD
+POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+UE_SPICEDB_DB_PASSWORD=$UE_SPICEDB_DB_PASSWORD
+UE_TEMPORAL_DB_PASSWORD=$UE_TEMPORAL_DB_PASSWORD
+MINIO_ROOT_USER=$MINIO_ROOT_USER
+MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD
+IMGPROXY_KEY=$(openssl rand -hex 32)
+IMGPROXY_SALT=$(openssl rand -hex 32)
+DATABASE_URL=$(cat "$S/database_url")
+NOTIFICATIONS_DATABASE_URL=$(cat "$S/notifications_database_url")
+MIGRATION_DATABASE_URL=$(cat "$S/migration_database_url")
+MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID=totp1
+MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID=otp1
+MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID=kek1
+MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID=trusted1
+SMTP_HOST=smtp.example.org
+SMTP_USER=mailer@example.org
+MAIL_FROM=no-reply@example.org
+ELASTICSEARCH_URL=https://elasticsearch.example.org:9200
+SPICEDB_ENDPOINT=grpcs://spicedb.example.org:443
+EVENT_FILE_SCANNER_HOST=clamd.example.org
+ENV
+# One <NAME>_SOURCE_FILE line per secret file: secret `smtp_password` -> SMTP_PASSWORD_SOURCE_FILE.
+for f in "$S"/*; do
+  printf '%s_SOURCE_FILE=%s\n' "$(basename "$f" | tr a-z A-Z)" "$f"
+done >> .env
+
+# Temporal namespace bootstrap profile: an admin token valid for five minutes.
+# Run this last block again right before `up -d` if the profile may have expired.
+now=$(date +%s)
+printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\napi_key = '%s'\n[profile.default.tls]\ndisabled = false\n" \
+  "$(jwt "{\"sub\":\"temporal-namespace-bootstrap\",\"aud\":\"temporal\",\"iat\":$now,\"exp\":$((now + 300)),\"jti\":\"$(rand 32)\",\"permissions\":[\"default:admin\"]}")" \
+  > .temporal-bootstrap/profile.toml
+```
+
+После этого дайте контейнерам доступ на чтение. Контейнеры backend, notifications,
+outbox и migrations работают под UID 10001, инициализаторы PostgreSQL под 999,
+PgBouncer под 70 (см. заголовок `docker-compose.prod.yml`), а gateway, ws-hub и
+file-processor под 65532 и читают `internal_hmac_secret`, `ws_hub_internal_secret` и
+`internal_auth_token`; с POSIX ACL:
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:65532:r
+"$S"/internal_hmac_secret "$S"/ws_hub_internal_secret "$S"/internal_auth_token`,
+`setfacl -m u:999:r
+"$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
+"$S"/ue_app_db_password "$S"/ue_worker_db_password` и право выполнения (`x`) для
+этих UID на `"$S"` и каждый родительский каталог. Проверьте ключ под UID 10001 до
+первого запуска (`test -r`): нечитаемый `.secrets/jwt_rs256.pem` при старте не
+обнаруживается, и каждый аутентифицированный запрос тогда возвращает 500.
+
+### Tenant (организация)
+
+Без активной строки tenant никто не может зарегистрироваться или войти: row-level
+security скрывает всех пользователей (ADR-053). `docker-compose.prod.yml`
+требует `MVP_TENANT_ID` для backend, обоих worker и `migrations`, а сервис
+`migrations` после Alembic под логином мигратора запускает
+`python -m app.services.tenant_bootstrap`. Он вставляет строку из `MVP_TENANT_NAME`
+и `MVP_TENANT_SLUG`, если её нет, не трогает существующую активную строку и
+завершается ошибкой, если строка неактивна или slug принадлежит другому tenant
+(API никогда не создаёт и не реактивирует tenant). Выберите UUID один раз и
+сохраните его; `MVP_TENANT_SLUG` — от 1 до 64 строчных букв, цифр или дефисов.
+Первого администратора создайте после запуска стенда:
+
+```bash
+read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
+  run --rm -e ADMIN_PASSWORD backend python -m app.cli db create-admin --email admin@example.org --full-name "Campus Admin"
+```
+
+### Ссылки, origin и хранилище
+
+- `APP_BASE_URL` (ссылки сброса пароля и смены e-mail, URL клика по push) по умолчанию
+  равен `https://${PUBLIC_HOSTNAME}`; задавайте его только для другого публичного
+  origin. Явное значение должно быть публичным origin с `https://`, иначе API не
+  запустится, а CORS в production больше не допускает `http://localhost:5173`.
+- Загрузки идут в встроенный S3-совместимый сервис `minio` (`STORAGE_BACKEND=minio`,
+  bucket `uploads`, URL объектов под `https://${PUBLIC_HOSTNAME}/api/v1/img`, если
+  `STORAGE_S3_BASE_URL` не переопределён). Именно это хранилище читает парный
+  snapshot БД и объектов, поэтому восстановление охватывает загрузки; см.
+  [runbook резервного копирования](runbooks/database-backup-restore.md#production-compose-stack).
+  Пара ключей берётся из двух файлов `STORAGE_S3_*_SOURCE_FILE`. С оверлеем TLS хранилище
+  отвечает только по HTTPS: backend и outbox worker обращаются к `https://minio:9000` и
+  проверяют его по внутреннему CA (`AWS_CA_BUNDLE`).
+- Каждый долгоживущий сервис перезапускается политикой `unless-stopped`, поэтому
+  перезагрузка хоста или убийство по памяти не оставляют стенд наполовину остановленным.
+- Backend экспортирует трейсы только во встроенный Tempo: его OTLP-приёмник отклоняет
+  логи и метрики, поэтому в production overlay `ENABLE_OTEL_LOGS` и
+  `ENABLE_OTEL_METRICS` равны `false`. Включайте их только вместе с коллектором,
+  который их принимает. Контейнеру backend с read-only корнем задан `HOME=/tmp`
+  (tmpfs), чтобы у управляющего сокета Gunicorn было доступное для записи место.
+
+### Запуск и проверка
+
+Сначала создайте файлы внутреннего TLS (шаг 1 раздела
+[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Создайте
+`profile.toml` in `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
+запуском: токен живёт пять минут, а просроченный заставляет
+`temporal-namespace-init` завершиться ошибкой, из-за чего file-processor не
+стартует. Затем выполните команду выше, дождитесь завершения `migrations` и
+`temporal-namespace-init` со статусом 0 и состояния healthy у остальных сервисов
+(`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps`)
+и проверьте `https://<PUBLIC_HOSTNAME>/healthz` через Caddy. Первый запуск PostgreSQL
+выполняет `initdb` и на медленном диске может занять время: healthcheck даёт две
+минуты, прежде чем считать неудачи.
+
+### Обслуживание партиций
+
+API и worker входят под `ue_app` и не могут создавать партиции; это умеет только
+сервис `migrations` под логином мигратора, а Compose после первого запуска его не
+планирует. Baseline-миграция уже содержит помесячные партиции секционированных
+таблиц до 2028-05; шаг обслуживания добавляет текущий и следующий месяц и удаляет
+партиции старше `PARTITION_RETENTION_DAYS` (по умолчанию 365). Запускайте его из
+cron хоста раз в сутки (Helm CronJob использует `30 3 * * *` UTC) и после каждого
+обновления, из корня репозитория:
+
+```bash
+docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml run --rm -T migrations python -m app.services.partition_manager
+```
+
+Если запусков нет, вставки с датой позже 2028-05 падают в таблицах без default-партиции,
+например в журнале аудита `data_access_logs`. `-T` нужен, потому что у cron нет
+терминала.
 
 ## Локальный Docker: режимы ресурсов
 
@@ -161,6 +452,15 @@ Workflow проверяет эти права до мутаций и прину�
   и запоздавший результат старого процесса больше не может записаться. Шаг схемы
   обеспечивают сервис `migrations` в Compose и включённый migration Job в Helm;
   завершение работы старых процессов обеспечивает оператор.
+- Для баз с `202611200001` примените `202612130001` до запуска обновлённого
+  приложения при остановленных процессах записи: ревизия блокирует 18 таблиц
+  (`ACCESS EXCLUSIVE`) и через 10 секунд завершается ошибкой, не ожидая дольше.
+  Она добавляет CHECK по длине и доменные CHECK, которые объявляют модели
+  (ADR-036). Предпроверка называет строки, нарушающие их, и ничего не меняет;
+  исправьте строки и повторите. Блокировки снимаются после добавления
+  ограничений; затем они проверяются по одному без блокировки чтения и записи,
+  а прерванную проверку завершает повторный запуск. Downgrade удаляет только эти
+  ограничения.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 
@@ -185,7 +485,7 @@ Workflow проверяет эти права до мутаций и прину�
   # Базовый Compose-стенд:
   docker compose run --rm migrations
   # Production-стенд:
-  docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml run --rm migrations
+  docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml run --rm migrations
   ```
 
   Не запускайте миграции в `backend`: его логин `ue_app` имеет runtime DML
@@ -215,6 +515,16 @@ Workflow проверяет эти права до мутаций и прину�
   `tsvector` и GIN-индекс, а при включённом `SEMANTIC_SEARCH_ENABLED` (по
   умолчанию) и наличии эмбеддинга запроса добавляет косинусную близость pgvector.
   Fallback для SQLite нет: поиск выполняется только на PostgreSQL.
+
+### Поисковые индексы
+
+- `GET /api/v1/search` читает индексы Elasticsearch `news` и `events`. Воркеры
+  создают их с русскими и английскими анализаторами (и полем `title.suggest`) при
+  первой индексации документа, поэтому на новом развёртывании ручной шаг не нужен.
+- Контент, появившийся до первой индексации (например, восстановленная база), и
+  любое последующее изменение маппингов требуют одной перестройки в окно
+  обслуживания при остановленной записи контента:
+  `python -m app.cli search reindex` (нужен `MVP_TENANT_ID`).
 
 ### Метрики фоновых задач
 
@@ -353,6 +663,42 @@ PY
 - `AUDIT_LOG_SECRET` используется для подписи записей журнала аудита (HMAC-SHA256) и должен отличаться от `SECRET_KEY`.
 - `AUDIT_LOG_SECRET` принимает список ключей через запятую: первый подписывает новые записи, настроенные ключи проверяют существующие поддерживаемые подписи. Поддерживаемой миграции одновременно для аудит-логов и цепочек `StoredEvent` нет. Не удаляйте ключ, необходимый для сохранённых записей, до проверенной миграции и подтверждения каждой затронутой записи; не возвращайте скомпрометированный исторический ключ в serving configuration. Требования к инвентаризации и ограничения legacy-подписей описаны в [MVP master plan](superpowers/plans/MVP_MASTER_PLAN.md).
 
+## Внутренний TLS для production Compose
+
+В production Go-сервисы работают с `VITE_ENVIRONMENT=production` (gateway и ws-hub) и `FP_ENVIRONMENT=production` (file-processor). Production-режим отказывается от plaintext, поэтому `docker-compose.prod-tls.yml` обслуживает все используемые ими соединения по TLS от одного приватного CA ([ADR-058](adr/ADR-058-production-internal-tls.md)):
+
+| Соединение | Сертификат сервера | Идентичность клиента |
+|---|---|---|
+| gateway -> file-processor (gRPC) | `file-processor-grpc-server`, SAN `file-processor` | `gateway-grpc-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/gateway` |
+| health probe file-processor | тот же сервер | `file-processor-health-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/file-processor-health` |
+| file-processor -> Temporal frontend | `temporal-frontend`, SAN `temporal` | нет; доступ даёт JWT Temporal |
+| gateway, ws-hub, file-processor, backend -> Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | нет |
+| file-processor и Caddy -> объектное хранилище S3 | `object-storage`, SAN `minio` (и `localhost` для health probe) | нет |
+
+File-processor принимает ровно два URI SAN клиента из таблицы; сертификат того же CA с другой идентичностью отклоняется.
+
+Шаги оператора:
+
+1. Создайте сертификаты на доверенной машине. Ключ CA остаётся в `--ca-dir`, вне каталога, который читает Compose; храните его офлайн и сделайте резервную копию:
+
+   ```bash
+   uv run --frozen python scripts/generate_internal_tls.py \
+     --output-dir /etc/university/tls --ca-dir /root/university-internal-ca
+   ```
+
+   Утилита пишет в `--output-dir` тринадцать файлов (сертификат CA, а также сертификат и ключ каждого сервиса). Листовые сертификаты действуют 180 дней (`--leaf-days`), CA пять лет (`--ca-days`).
+2. Задайте `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose монтирует файлы как file secrets и не меняет uid, gid и режим, поэтому выдайте чтение каждого ключа тому пользователю, который его читает: `gateway-grpc-client.key`, `file-processor-grpc-server.key` и `file-processor-health-client.key` для gateway и file-processor (UID 65532 в штатных образах; ключ health-клиента только для file-processor), `temporal-frontend.key` для Temporal (UID 1000), `tempo-otlp.key` для Tempo (UID 10001), `object-storage.key` для объектного хранилища (root). Сертификаты публичные. Не делайте ключи доступными всем.
+3. Запускайте командой из четырёх файлов выше. Если любое production-требование не выполнено, gateway, ws-hub и file-processor останавливаются при старте и называют недостающую переменную; `docker compose ps` показывает file-processor healthy только после успешного TLS health probe.
+4. Обновляйте до истечения листовых сертификатов: повторите ту же команду с тем же `--ca-dir` и `--force`, затем перезапустите затронутые сервисы (они читают сертификаты один раз). Чтобы заменить сам CA, создайте новый `--ca-dir`, выпустите новые листовые сертификаты и перезапустите всё вместе.
+
+Контейнеры Go-сервисов доверяют только внутреннему CA (`SSL_CERT_FILE` указывает на него). Сервису, которому нужен публичный HTTPS-адрес (например, Sentry DSN на gateway), нужен набор, содержащий и публичные корневые сертификаты.
+
+Plaintext остаётся в двух местах, не входящих в это решение: gateway и ws-hub -> backend (`http://backend:8000`, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) и соединения NATS, Redis и PostgreSQL. Стеки разработки, тестов и live (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) остаются явно непроизводственными и без TLS.
+
+### Один источник внутреннего HMAC-секрета
+
+`INTERNAL_HMAC_SECRET` подписывает заголовки идентичности, которые добавляет gateway, и доказательства права на обработку файлов. В production-стеке backend, gateway (`INTERNAL_HMAC_SECRET_FILE`, `FILE_PROCESSING_CAPABILITY_SECRET_FILE`) и file-processor (`FP_PROCESSING_CAPABILITY_SECRET_FILE`) читают один и тот же секрет Compose `internal_hmac_secret`, поэтому значения не могут разойтись. Helm делает то же через ключ `internal-hmac-secret` application Secret. Отсутствующее, пустое или слабое значение останавливает каждый Go-сервис при старте в production-режиме.
+
 ## Docker image
 
 - `frontend.Dockerfile` использует отдельные stages для сборки Rust/WASM, установки build/runtime-зависимостей и TanStack Start SSR. Финальный образ использует закреплённую по digest ссылку `node:24.21.0-alpine`, запускается непривилегированным пользователем `app` (UID `10001`) и содержит только production-зависимости, WASM-пакеты, `dist/` и SSR launcher.
@@ -401,7 +747,10 @@ server {
 Для других локальных Compose-стеков задайте его в `.env.docker`, в Helm —
 в `backend.config.campusTimezone`, поскольку staging и production отклоняют
 `backend.env`. Сервер рассчитывает даты занятий по часовому поясу кампуса,
-браузер форматирует полученные моменты времени для отображения.
+браузер форматирует полученные моменты времени для отображения. Тихие часы —
+это локальное время в поясе, который браузер пользователя передаёт вместе с
+настройками уведомлений (`preferences.timezone`, проверяется как ключ IANA);
+для аккаунта без такого пояса тихие часы считаются в `CAMPUS_TIMEZONE`.
 
 ## Настройка доверия к proxy IP для rate limit
 

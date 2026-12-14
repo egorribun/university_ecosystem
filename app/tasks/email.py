@@ -22,6 +22,17 @@ _AUTH_EMAIL_KEY_CONTEXT = b"university-ecosystem:auth-email-delivery:v1"
 _AUTH_EMAIL_LEGACY_KIND = "auth-email-legacy-v1"
 
 
+class EmailDeliveryError(RuntimeError):
+    """A queued email was not delivered, so the broker must retry or dead-letter it.
+
+    The message names neither the recipient nor a link: the broker, the dead-letter
+    queue and error reporters record it as is.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Email delivery failed")
+
+
 class AuthEmailPayloadError(ValueError):
     """An auth task cannot be protected without changing its delivery semantics."""
 
@@ -151,7 +162,14 @@ async def _deliver_email_message(
     fallback_fields: dict[str, object] | None = None,
     error_fields: dict[str, object] | None = None,
 ) -> None:
-    """Send email without leaving blocking SMTP work past task cancellation."""
+    """Send email without leaving blocking SMTP work past task cancellation.
+
+    A delivery that did not happen raises :class:`EmailDeliveryError`: an SMTP
+    failure, an insecure authenticated transport, or missing SMTP settings outside
+    development. Returning normally would ack the task, and the broker's retry and
+    dead-letter path only ever sees raised errors. Development without SMTP
+    settings only logs the message instead.
+    """
     from app.core.config import settings
 
     host = settings.smtp_host or ""
@@ -172,9 +190,16 @@ async def _deliver_email_message(
                 "environment": settings.environment,
             },
         )
-        return
+        raise EmailDeliveryError
 
     if not host or not port:
+        if not settings.is_development:
+            email_utils._log_event(
+                logging.ERROR,
+                error_event,
+                extra={"email": to_email, "error_type": "SmtpNotConfigured"},
+            )
+            raise EmailDeliveryError
         extra: dict[str, object] = {"email": to_email}
         if fallback_fields:
             extra.update(fallback_fields)
@@ -223,6 +248,7 @@ async def _deliver_email_message(
         if isinstance(exc, aiosmtplib.SMTPResponseException):
             extra["smtp_status"] = exc.code
         email_utils._log_event(logging.ERROR, error_event, extra=extra, exc_info=False)
+        raise EmailDeliveryError from None
 
 
 async def _deliver_auth_email(
@@ -231,20 +257,29 @@ async def _deliver_auth_email(
     full_name: str,
     locale: str | None,
     encrypted_link: bool,
+    template: str = "reset",
 ) -> Literal["sent", "failed", "cancelled"]:
     """Keep decrypted data out of traceback frames reported by the worker."""
     try:
         from app.core.config import settings
 
+        # An unknown template fails the delivery; it never falls back to another
+        # mail, so a confirmation link cannot go out worded as a reset.
+        if template == "reset":
+            build_content = email_utils.build_reset_email_content
+            events = "password.reset_email"
+        elif template == "email_change":
+            build_content = email_utils.build_email_change_email_content
+            events = "auth.email_change_email"
+        else:
+            raise ValueError("Unknown auth email template")
         if encrypted_link:
             # Import lazily: AuthService itself imports this task.
             from app.services.auth_service import _token_hmac_secret
 
             link = _open_auth_email_link(link, _token_hmac_secret())
         message = EmailMessage()
-        subject, plain, html = email_utils.build_reset_email_content(
-            link, full_name, locale=locale
-        )
+        subject, plain, html = build_content(link, full_name, locale=locale)
         message["Subject"] = subject
         message["From"] = settings.mail_from or "no-reply@example.com"
         message["To"] = to_email
@@ -253,9 +288,9 @@ async def _deliver_auth_email(
         await _deliver_email_message(
             to_email=to_email,
             message=message,
-            insecure_event="password.reset_email.insecure_smtp",
-            fallback_event="password.reset_email.fallback",
-            error_event="password.reset_email.error",
+            insecure_event=f"{events}.insecure_smtp",
+            fallback_event=f"{events}.fallback",
+            error_event=f"{events}.error",
             fallback_fields={"link": link},
             error_fields={"link": link},
         )
@@ -274,11 +309,12 @@ async def send_auth_email(
     locale: str | None = None,
     *,
     encrypted_link: bool = False,
+    template: Literal["reset", "email_change"] = "reset",
 ) -> None:
     """Distributed task for sending authentication-related emails."""
     try:
         outcome = await _deliver_auth_email(
-            to_email, link, full_name, locale, encrypted_link
+            to_email, link, full_name, locale, encrypted_link, template
         )
     finally:
         # Observability captures frame locals even when PII defaults are off.
@@ -295,13 +331,10 @@ async def send_auth_email(
         raise RuntimeError("Authentication email delivery failed") from None
 
 
-@broker.task()
-async def send_lockout_alert(
-    to_email: str,
-    full_name: str = "",
-    locale: str | None = None,
-) -> None:
-    """Distributed task for sending lockout alert emails."""
+async def _deliver_lockout_alert(
+    to_email: str, full_name: str, locale: str | None
+) -> Literal["sent", "failed"]:
+    """Keep the recipient out of the traceback frames reported by the worker."""
     from app.core.config import settings
 
     message = EmailMessage()
@@ -313,10 +346,33 @@ async def send_lockout_alert(
     message["To"] = to_email
     message.set_content(plain)
     message.add_alternative(html, subtype="html")
-    await _deliver_email_message(
-        to_email=to_email,
-        message=message,
-        insecure_event="auth.lockout_email.insecure_smtp",
-        fallback_event="auth.lockout_email.fallback",
-        error_event="auth.lockout_email.error",
-    )
+    try:
+        await _deliver_email_message(
+            to_email=to_email,
+            message=message,
+            insecure_event="auth.lockout_email.insecure_smtp",
+            fallback_event="auth.lockout_email.fallback",
+            error_event="auth.lockout_email.error",
+        )
+    except EmailDeliveryError:
+        return "failed"
+    return "sent"
+
+
+@broker.task()
+async def send_lockout_alert(
+    to_email: str,
+    full_name: str = "",
+    locale: str | None = None,
+) -> None:
+    """Distributed task for sending lockout alert emails."""
+    try:
+        outcome = await _deliver_lockout_alert(to_email, full_name, locale)
+    finally:
+        # Observability captures frame locals even when PII defaults are off.
+        to_email = ""
+        full_name = ""
+        locale = None
+    # Raise only after the helper returned, from a frame that holds no recipient.
+    if outcome == "failed":
+        raise EmailDeliveryError

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { AxiosError } from "axios"
 import type { ChangeEventHandler, ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -113,6 +114,19 @@ vi.mock("@/components/ui/data-table/DataTable", () => ({
           </div>
         )
       })}
+    </div>
+  ),
+}))
+
+vi.mock("@/components/mfa/StepUpDialog", () => ({
+  StepUpDialog: ({ onClose, onCompleted }: { onClose: () => void; onCompleted: () => void }) => (
+    <div data-testid="step-up-dialog">
+      <button type="button" onClick={onCompleted}>
+        step-up-complete
+      </button>
+      <button type="button" onClick={onClose}>
+        step-up-close
+      </button>
     </div>
   ),
 }))
@@ -311,6 +325,57 @@ describe("AdminUsersFeature closure", () => {
     expect(screen.getByTestId("admin-users-table")).toBeInTheDocument()
     // The mobile list has no table to say so.
     expect(screen.getByText("common:noResults")).toBeInTheDocument()
+  })
+
+  it("offers the next page only while the API has more users", () => {
+    const fetchNextPage = vi.fn().mockResolvedValue(undefined)
+    usersQueryMock.mockReturnValue({
+      data: users,
+      isPending: false,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage,
+    } as never)
+    const { unmount } = renderFeature()
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.loadMore" }))
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+    unmount()
+
+    // While the next page loads, the button is busy and a click does nothing.
+    usersQueryMock.mockReturnValue({
+      data: users,
+      isPending: false,
+      hasNextPage: true,
+      isFetchingNextPage: true,
+      fetchNextPage,
+    } as never)
+    const loading = renderFeature()
+    const busyButton = screen.getByRole("button", { name: "common:buttons.loadMore" })
+    expect(busyButton).toHaveAttribute("aria-busy", "true")
+    fireEvent.click(busyButton)
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+    loading.unmount()
+
+    // A failed next page keeps the loaded rows, says so and can be retried.
+    usersQueryMock.mockReturnValue({
+      data: users,
+      isPending: false,
+      isError: true,
+      isFetchNextPageError: true,
+      hasNextPage: true,
+      fetchNextPage,
+    } as never)
+    const failed = renderFeature()
+    expect(screen.getByTestId("admin-users-table")).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("common:errors.generic")
+    expect(screen.getByRole("button", { name: "common:buttons.loadMore" })).toBeInTheDocument()
+    failed.unmount()
+
+    usersQueryMock.mockReturnValue({ data: users, isPending: false, hasNextPage: false } as never)
+    renderFeature()
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.loadMore" })
+    ).not.toBeInTheDocument()
   })
 
   it("opens, confirms, and closes the delete dialog with invalidation", async () => {
@@ -607,5 +672,133 @@ describe("AdminUsersFeature mutation failure feedback", () => {
     expect(apiDeleteMock).toHaveBeenNthCalledWith(2, "/users/u-student")
     expect(invalidateMock).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+})
+
+describe("AdminUsersFeature MFA step-up", () => {
+  const stepUpRequired = () =>
+    new AxiosError("step-up required", "ERR_BAD_REQUEST", undefined, undefined, {
+      status: 428,
+      statusText: "Precondition Required",
+      headers: {},
+      config: {} as never,
+      data: { code: "mfa_step_up_required" },
+    })
+  const studentSelect = () =>
+    within(screen.getByTestId("admin-users-row-u-student")).getByRole("combobox")
+
+  it("verifies MFA and repeats a group change the API refused with 428", async () => {
+    apiPatchMock.mockRejectedValueOnce(stepUpRequired())
+    renderFeature()
+
+    fireEvent.change(studentSelect(), { target: { value: "g2" } })
+
+    expect(await screen.findByTestId("step-up-dialog")).toBeInTheDocument()
+    expect(apiPatchMock).toHaveBeenCalledTimes(1)
+    // The refusal is not a failure: no error is announced while MFA is pending.
+    expect(screen.queryByTestId("users-snackbar")).not.toBeInTheDocument()
+    expect(invalidateMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "step-up-complete" }))
+
+    await waitFor(() => expect(apiPatchMock).toHaveBeenCalledTimes(2))
+    expect(apiPatchMock).toHaveBeenNthCalledWith(2, "/users/u-student", { group_id: "g2" })
+    await waitFor(() => expect(invalidateMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("users-snackbar")).not.toBeInTheDocument()
+  })
+
+  it("reports a group change that is still refused after verification instead of looping", async () => {
+    apiPatchMock.mockRejectedValue(stepUpRequired())
+    renderFeature()
+
+    fireEvent.change(studentSelect(), { target: { value: "g2" } })
+    fireEvent.click(await screen.findByRole("button", { name: "step-up-complete" }))
+
+    expect(await screen.findByTestId("users-snackbar")).toHaveAttribute(
+      "data-message",
+      "common:errors.generic"
+    )
+    expect(apiPatchMock).toHaveBeenCalledTimes(2)
+    expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument()
+    expect(invalidateMock).not.toHaveBeenCalled()
+  })
+
+  it("drops the pending change when the verification dialog is closed", async () => {
+    apiPatchMock.mockRejectedValueOnce(stepUpRequired())
+    renderFeature()
+
+    fireEvent.change(studentSelect(), { target: { value: "g2" } })
+    fireEvent.click(await screen.findByRole("button", { name: "step-up-close" }))
+
+    await waitFor(() => expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument())
+    expect(apiPatchMock).toHaveBeenCalledTimes(1)
+    expect(invalidateMock).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("users-snackbar")).not.toBeInTheDocument()
+  })
+
+  it("verifies MFA for a confirmed deletion and repeats it without asking again", async () => {
+    apiDeleteMock.mockRejectedValueOnce(stepUpRequired())
+    renderFeature()
+
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
+
+    expect(await screen.findByTestId("step-up-dialog")).toBeInTheDocument()
+    // The confirmation is closed; it is not asked a second time.
+    expect(screen.queryByRole("button", { name: "confirm-delete" })).not.toBeInTheDocument()
+    expect(apiDeleteMock).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("users-snackbar")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "step-up-complete" }))
+
+    await waitFor(() => expect(apiDeleteMock).toHaveBeenCalledTimes(2))
+    expect(apiDeleteMock).toHaveBeenNthCalledWith(1, "/users/u-student")
+    expect(apiDeleteMock).toHaveBeenNthCalledWith(2, "/users/u-student")
+    await waitFor(() => expect(invalidateMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "confirm-delete" })).not.toBeInTheDocument()
+  })
+
+  it("reports a deletion that is still refused after verification instead of looping", async () => {
+    apiDeleteMock.mockRejectedValue(stepUpRequired())
+    renderFeature()
+
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
+    fireEvent.click(await screen.findByRole("button", { name: "step-up-complete" }))
+
+    expect(await screen.findByTestId("users-snackbar")).toBeInTheDocument()
+    expect(apiDeleteMock).toHaveBeenCalledTimes(2)
+    expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument()
+    expect(invalidateMock).not.toHaveBeenCalled()
+  })
+
+  it("keeps another user's pending deletion open when a step-up retry starts", async () => {
+    const firstDelete = createDeferred<unknown>()
+    apiDeleteMock.mockReturnValueOnce(firstDelete.promise as never)
+    renderFeature()
+
+    fireEvent.click(screen.getAllByRole("button", { name: "users.table.deleteUser" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
+    // While that deletion is in flight the administrator opens another account.
+    fireEvent.click(
+      within(screen.getByTestId("admin-users-row-u-student-empty")).getByRole("button", {
+        name: "users.table.deleteUser",
+      })
+    )
+
+    await act(async () => {
+      firstDelete.reject(stepUpRequired())
+      await firstDelete.promise.catch(() => undefined)
+    })
+    expect(await screen.findByTestId("step-up-dialog")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "confirm-delete" })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "step-up-complete" }))
+
+    await waitFor(() => expect(apiDeleteMock).toHaveBeenCalledTimes(2))
+    expect(apiDeleteMock).toHaveBeenNthCalledWith(2, "/users/u-student")
+    expect(screen.getByRole("button", { name: "confirm-delete" })).toBeInTheDocument()
   })
 })

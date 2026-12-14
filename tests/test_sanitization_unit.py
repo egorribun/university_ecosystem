@@ -117,7 +117,7 @@ def test_sanitize_url_edge_cases():
     assert sanitize_url("https://:8080") is None
     # IDN homograph attack
     assert sanitize_url("https://привет.рф") is None
-    # IDN homograph starting with xn-- (has cyrillic) must be blocked (BE-SVC-008)
+    # IDN homograph starting with xn-- (has cyrillic) must be blocked
     assert sanitize_url("https://xn--привет") is None
     # Punycode allowed
     assert (

@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 
 import { type Lesson, type LessonTypeLabelResolver, minutesDiff } from "./scheduleUtils"
+import { canAddLesson, canManageLesson } from "@/features/schedule/permissions"
 import { LessonCard } from "./LessonCard"
 import { DraggableLessonCard } from "./DraggableLessonCard"
 
@@ -31,10 +32,10 @@ export function shouldCelebrateDay(
   return dayComplete && isToday && !alreadyCelebrated && lessonCount > 0
 }
 
-/** PERF-70-06: extracted so DndContext only mounts when canEdit */
+/** Extracted so DndContext only mounts when a lesson is editable */
 function LessonList({
   lessons,
-  canEdit,
+  canEditLesson,
   compact,
   conflictedIds,
   currentLessonId,
@@ -48,11 +49,11 @@ function LessonList({
   lessonIds,
 }: {
   lessons: Lesson[]
-  canEdit: boolean
+  canEditLesson: (lesson: Lesson) => boolean
   compact: boolean
   conflictedIds: Set<string>
   currentLessonId?: string
-  /** FIX-71-02: current lesson progress 0-100 for glow urgency */
+  /** Current lesson progress 0-100 for glow urgency */
   currentProgress?: number
   notesMap: Map<string, boolean>
   onLessonDelete: (id: string) => void
@@ -62,18 +63,19 @@ function LessonList({
   handleDragEnd: (event: DragEndEvent) => void
   lessonIds: string[]
 }) {
-  // CQ-71-03: useTranslation directly instead of accepting unstable `t` prop
+  // UseTranslation directly instead of accepting unstable `t` prop
   const { t } = useTranslation(["schedule"])
   const cardElements = lessons.map((lesson, idx) => {
     const prev = lessons[idx - 1]
     const gap = prev ? minutesDiff(prev.end_time, lesson.start_time) : 0
     const isConflict = conflictedIds.has(lesson.id)
     const isCurrent = lesson.id === currentLessonId
+    const canEdit = canEditLesson(lesson)
     const sharedProps = {
       lesson,
       isConflict,
       isCurrent,
-      currentProgress: isCurrent ? (currentProgress ?? 0) : 0, // FIX-71-02
+      currentProgress: isCurrent ? (currentProgress ?? 0) : 0, //
       index: idx,
       compact,
       hasNote: notesMap.get(lesson.id) ?? false,
@@ -113,7 +115,7 @@ function LessonList({
     )
   })
 
-  if (!canEdit) {
+  if (!lessons.some(canEditLesson)) {
     return <div className="flex flex-col gap-3.5">{cardElements}</div>
   }
 
@@ -142,16 +144,17 @@ interface DayColumnProps {
   isOnline: boolean
   hasSchedule: boolean
   userRole?: string
+  userId?: string
   conflictedIds: Set<string>
   compact?: boolean
   currentLessonId?: string
-  /** FIX-71-02: current lesson progress 0-100 for glow urgency */
+  /** Current lesson progress 0-100 for glow urgency */
   currentProgress?: number
-  /** All today's lessons are past — triggers celebration (FIX-68-23) */
+  /** All today's lessons are past — triggers celebration */
   dayComplete?: boolean
-  /** Map of lessonId → hasNote for note indicators (FIX-67-02) */
+  /** Map of lessonId → hasNote for note indicators */
   notesMap: Map<string, boolean>
-  /** Called when a lesson is reordered via drag-drop (FIX-67-DND) */
+  /** Called when a lesson is reordered via drag-drop */
   onLessonReorder?: (lessonId: string, newIndex: number) => void
   onAdd: () => void
   onLessonDelete: (id: string) => void
@@ -159,11 +162,11 @@ interface DayColumnProps {
   onRetry: () => void
   getLessonTypeColor: (val?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
-  /** CQ-71-02: React 19 ref-as-prop (forwardRef is legacy) */
+  /** React 19 ref-as-prop (forwardRef is legacy) */
   ref?: React.Ref<HTMLDivElement>
 }
 
-// CQ-71-02: React 19 supports ref as regular prop — forwardRef is legacy
+// React 19 supports ref as regular prop — forwardRef is legacy
 export function DayColumn({
   day,
   label,
@@ -172,6 +175,7 @@ export function DayColumn({
   isOnline,
   hasSchedule,
   userRole,
+  userId,
   conflictedIds,
   compact = false,
   currentLessonId,
@@ -189,12 +193,13 @@ export function DayColumn({
 }: DayColumnProps) {
   const { t } = useTranslation(["schedule", "common"])
 
-  const canEdit = userRole === "admin" || userRole === "teacher"
+  const viewer = { id: userId, role: userRole }
+  const canEditLesson = (lesson: Lesson) => canManageLesson(viewer, lesson.creator_id)
   // The list is tiny (one day only); deriving IDs directly avoids retaining a
   // stale memo when a schedule update replaces the lesson array in place.
-  const lessonIds = lessons.map((lesson) => lesson.id)
+  const lessonIds = lessons.filter(canEditLesson).map((lesson) => lesson.id)
 
-  // Celebration: show confetti once when today's lessons are all done (FIX-68-23)
+  // Celebration: show confetti once when today's lessons are all done
   const celebratedRef = useRef(false)
   const [showConfetti, setShowConfetti] = useState(false)
   useEffect(() => {
@@ -210,7 +215,7 @@ export function DayColumn({
     return () => clearTimeout(timer)
   }, [showConfetti])
 
-  // FIX-70-01: useCallback (not useMemo) — correct hook for function identity
+  // UseCallback (not useMemo) — correct hook for function identity
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       if (!onLessonReorder) return
@@ -240,7 +245,7 @@ export function DayColumn({
     >
       {/* ── Day header ──────────────────────────────────── */}
       <div className="mb-4 flex items-center gap-2">
-        {/* Confetti burst (FIX-68-23) */}
+        {/* Confetti burst */}
         {showConfetti && (
           <>
             <div
@@ -261,7 +266,7 @@ export function DayColumn({
             </div>
           </>
         )}
-        {/* Wave 116 polish — h2 under the page <h1> (Schedule) keeps
+        {/* h2 under the page <h1> (Schedule) keeps
             heading-order sequential for WCAG 2.4.6. Lighthouse a11y caught
             this on /schedule full-sweep: an `<h3>` day title skipped h2
             under the page title h1. */}
@@ -278,7 +283,7 @@ export function DayColumn({
             {lessons.length}
           </Badge>
         )}
-        {(userRole === "admin" || userRole === "teacher") && (
+        {canAddLesson(viewer) && (
           <button
             type="button"
             id={`add-lesson-${day}`}
@@ -308,10 +313,10 @@ export function DayColumn({
           )}
         </div>
       ) : (
-        /* PERF-70-06: DndContext only rendered when canEdit — avoids pointer listeners + collision setup for viewers */
+        /* DndContext only rendered when canEdit — avoids pointer listeners + collision setup for viewers */
         <LessonList
           lessons={lessons}
-          canEdit={canEdit}
+          canEditLesson={canEditLesson}
           compact={compact}
           conflictedIds={conflictedIds}
           currentLessonId={currentLessonId}
