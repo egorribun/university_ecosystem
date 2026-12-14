@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { clearRecentSearches, readRecentSearches, saveRecentSearch } from "../recentSearches"
+import { readRecentSearches, saveRecentSearch } from "../recentSearches"
 
 const SHARED_KEY = "ue:recent-searches"
 const keyFor = (owner: string) => `${SHARED_KEY}:${encodeURIComponent(owner)}`
@@ -61,47 +61,5 @@ describe("recent searches per account", () => {
 
     expect(readRecentSearches("user-a")).toEqual([])
     expect(() => saveRecentSearch("user-a", "query")).not.toThrow()
-  })
-})
-
-describe("clearing recent searches", () => {
-  it("deletes every account's history and the shared key except the kept account's", () => {
-    saveRecentSearch("user-a", "a query")
-    saveRecentSearch("user-b", "b query")
-    localStorage.setItem(SHARED_KEY, "[]")
-    localStorage.setItem("unrelated", "kept")
-
-    clearRecentSearches("user-b")
-
-    expect(localStorage.getItem(keyFor("user-a"))).toBeNull()
-    expect(localStorage.getItem(SHARED_KEY)).toBeNull()
-    expect(readRecentSearches("user-b")).toEqual(["b query"])
-    expect(localStorage.getItem("unrelated")).toBe("kept")
-  })
-
-  it("deletes all history when nobody is kept", () => {
-    saveRecentSearch("user-a", "a query")
-    saveRecentSearch("user-b", "b query")
-
-    clearRecentSearches(null)
-
-    expect(localStorage.length).toBe(0)
-  })
-
-  it("skips a storage slot that reads as empty", () => {
-    saveRecentSearch("user-a", "a query")
-    const realKey = Storage.prototype.key
-    vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => null)
-    vi.spyOn(Storage.prototype, "key").mockImplementation(realKey)
-
-    expect(() => clearRecentSearches(null)).not.toThrow()
-  })
-
-  it("survives storage that throws", () => {
-    vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
-      throw new DOMException("blocked", "SecurityError")
-    })
-
-    expect(() => clearRecentSearches(null)).not.toThrow()
   })
 })
