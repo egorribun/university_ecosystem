@@ -17,6 +17,12 @@ for (const theme of ["light", "dark"] as const) {
       await mock.login(page)
       await page.waitForFunction(() => window.__APP_HYDRATED === true)
       await expect(page.locator("html")).toHaveAttribute("data-color-scheme", theme)
+      // The login redirect enters /dashboard through a route view transition,
+      // and its overlay is the hit target until it ends: a press that starts or
+      // ends inside it lands on <html> and never becomes a click. The heading
+      // renders inside that transition, so once it shows the transition has
+      // begun and hover() waits for the link to be reachable again.
+      await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible()
 
       const navigation = page.locator('nav:has(a[data-tab-key="/dashboard"])')
       for (const { width, from, to } of [
