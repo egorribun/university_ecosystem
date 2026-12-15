@@ -20,3 +20,19 @@ passing score. Historical CI-capacity observations are diagnostic context only,
 not current release evidence. Release evidence is defined by
 [ADR-047](../adr/ADR-047-risk-based-quality-policy.md) and the required checks in
 [`quality/release-required-checks.json`](../../quality/release-required-checks.json).
+
+## Mutation score trend (ADR-047 stage Q2)
+
+The renderer (`scripts/quality/generate_dashboard.py`) also publishes the
+nightly mutation scores when it is given `--mutation-history-dir`, a directory
+of score records written by `scripts/quality/mutation_regression.py build`. A
+record holds the exact `killed / viable` counters of one nightly run per file,
+and the `total`, `component:<name>` and `tier0` scopes derived from them. A run
+with a missing or unverifiable shard produces an incomplete record: it carries
+no score, never passes the regression check and is never a baseline.
+
+`mutation_regression.py compare` fails when any scope falls by more than one
+percentage point against the previous complete run (ADR-047 decision 3). The
+previous run is chosen by `select_mutation_baseline_cli.py` from the artifacts
+of earlier runs, or from a local directory with `--baseline-dir`. No scheduled
+workflow runs these scripts yet, so the rendered trend is empty until one does.

@@ -6,6 +6,8 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -102,8 +104,12 @@ def test_dashboard_distinguishes_configured_mutation_value_from_release_gate() -
     assert "Configured viable-mutation score value: **100%**" in output
     assert "nightly/manual lanes" in output
     assert "mutation jobs from the MVP release gate" in output
-    assert "Q2 nightly regression check" in output
-    assert "planned, not implemented" in output
+    assert "Q2 regression check" in output
+    assert "no scheduled workflow supplies mutation records yet" in output
+    assert "planned, not implemented" not in output
+    assert "## Mutation score trend" in output
+    assert "no mutation records" in output
+    assert "never a baseline" in output
     assert "No certified quality snapshot is currently published" in output
     assert "MVP master plan" in output and "O1–O8" in output
     assert "A release certification record requires" in output
@@ -256,3 +262,150 @@ def test_stabilization_window_rejects_failed_or_stale_runs() -> None:
     assert result["eligible"] is False
     assert result["missing_dates"] == [as_of.isoformat()]
     assert "latest successful run" in result["reason"]
+
+
+def _mutation_record(
+    run_id: str,
+    killed: int,
+    survived: int,
+    *,
+    generated_at: str,
+    tool: str = "stryker",
+    reasons: list[str] | None = None,
+    tier0_killed: int = 0,
+) -> dict:
+    from scripts.quality import mutation_regression as mr
+
+    def counts(k: int, s: int) -> dict[str, int]:
+        value = dict.fromkeys(mr.COUNT_FIELDS, 0)
+        value["killed"], value["survived"] = k, s
+        return value
+
+    files = {}
+    if not reasons:
+        files["src/a.ts"] = {
+            "component": "frontend",
+            "tier0": False,
+            "counts": counts(killed, survived),
+            "universe_sha256": "a" * 64,
+        }
+        if tier0_killed:
+            files["src/auth.ts"] = {
+                "component": "frontend",
+                "tier0": True,
+                "counts": counts(tier0_killed, 0),
+                "universe_sha256": "b" * 64,
+            }
+    return mr._finish_record(
+        tool=tool,
+        generated_at=generated_at,
+        run={
+            "workflow_run_id": run_id,
+            "run_attempt": 1,
+            "source_sha": None if tool == "mutmut" else "c" * 40,
+            "shard_count": 1,
+            "shards_present": [0],
+        },
+        reasons=reasons or [],
+        files=files,
+    )
+
+
+def test_dashboard_publishes_mutation_scores_with_deltas_and_incomplete_runs() -> None:
+    dashboard = _load_script("generate_dashboard")
+    records = [
+        (
+            Path("mutation-history/c.json"),
+            _mutation_record(
+                "300",
+                0,
+                0,
+                generated_at="2026-12-03T01:00:00Z",
+                reasons=["1/64 shards are present | missing shard-027"],
+            ),
+        ),
+        (
+            Path("mutation-history/b.json"),
+            _mutation_record(
+                "200", 98, 2, generated_at="2026-12-02T01:00:00Z", tier0_killed=7
+            ),
+        ),
+        (
+            Path("mutation-history/a.json"),
+            _mutation_record("100", 90, 10, generated_at="2026-12-01T01:00:00Z"),
+        ),
+        (
+            Path("mutation-history/m.json"),
+            _mutation_record(
+                "150", 5, 5, generated_at="2026-12-01T12:00:00Z", tool="mutmut"
+            ),
+        ),
+    ]
+
+    output = dashboard.render_dashboard(
+        [],
+        {"policy": {}, "exclusions": [], "quarantines": []},
+        today=date(2026, 12, 4),
+        mutation_records=records,
+    )
+
+    rows = [line for line in output.splitlines() if line.startswith("| `2026-12-0")]
+    assert [row.split("|")[1].strip() for row in rows] == [
+        "`2026-12-01T01:00:00Z`",
+        "`2026-12-01T12:00:00Z`",
+        "`2026-12-02T01:00:00Z`",
+        "`2026-12-03T01:00:00Z`",
+    ]
+    assert (
+        "| stryker | 100/1 | `cccccccccccc` | complete | 90.00% | — | frontend 90.00% | — |"
+        in rows[0]
+    )
+    assert "| mutmut | 150/1 | `unknown` | complete | 50.00% |" in rows[1]
+    assert "| 98.13% | 100.00% | frontend 98.13% | +8.13 pp |" in rows[2]
+    assert "**incomplete**: 1/64 shards are present \\| missing shard-027" in rows[3]
+    assert "| — | — | — | — |" in rows[3]
+    assert "no mutation records" not in output
+
+
+def test_dashboard_cli_reads_verified_mutation_records(tmp_path, monkeypatch) -> None:
+    dashboard = _load_script("generate_dashboard")
+    history = tmp_path / "docs" / "testing" / "mutation-history"
+    history.mkdir(parents=True)
+    for index, (killed, survived) in enumerate([(90, 10), (95, 5), (96, 4)]):
+        record = _mutation_record(
+            str(100 + index),
+            killed,
+            survived,
+            generated_at=f"2026-12-0{index + 1}T01:00:00Z",
+        )
+        (history / f"{index}.json").write_text(json.dumps(record), encoding="utf-8")
+    contract = tmp_path / "contract.json"
+    contract.write_text('{"policy": {}}\n', encoding="utf-8")
+    output = tmp_path / "docs" / "testing" / "dashboard.md"
+    arguments = [
+        "generate_dashboard.py",
+        "--history-dir",
+        str(tmp_path / "absent"),
+        "--contract",
+        str(contract),
+        "--output",
+        str(output),
+        "--mutation-history-dir",
+        str(history),
+        "--limit",
+        "2",
+    ]
+    monkeypatch.setattr(sys, "argv", arguments)
+
+    assert dashboard.main() == 0
+
+    text = output.read_text(encoding="utf-8")
+    assert "(mutation-history/1.json)" in text
+    assert "(mutation-history/2.json)" in text
+    assert "(mutation-history/0.json)" not in text
+    assert "+1.00 pp" in text
+    assert str(tmp_path).replace("\\", "/") not in text
+
+    (history / "2.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON object"):
+        dashboard.main()
