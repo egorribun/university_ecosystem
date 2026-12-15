@@ -145,12 +145,14 @@ describe("simple notification passthroughs", () => {
       gen.checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost
     ).toHaveBeenLastCalledWith({
       query: { lookahead_minutes: 15 },
+      backgroundRequest: true,
     })
     await expect(checkSchedule(30)).resolves.toBe(checkScheduleSuccess)
     expect(
       gen.checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost
     ).toHaveBeenLastCalledWith({
       query: { lookahead_minutes: 30 },
+      backgroundRequest: true,
     })
   })
 
