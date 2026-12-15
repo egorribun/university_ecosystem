@@ -1,0 +1,65 @@
+# Envoy Gateway data-plane settings and the GatewayClass that selects them.
+# Applied by ue-kind.sh after the Envoy Gateway controller is Ready.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: ue-kind-proxy
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 1
+        container:
+          # PROPOSED pin (deploy/kind/pins.env, ENVOY_PROXY_IMAGE). Keep in step.
+          image: docker.io/envoyproxy/envoy:distroless-v1.39.6@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              # The /api route buffers request bodies up to 50Mi (40-policies.yaml),
+              # so the limit leaves room for a few concurrent uploads.
+              memory: 1Gi
+      envoyService:
+        type: NodePort
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+                # cluster.yaml maps host 8443 and 8080 onto these node ports.
+                - port: 443
+                  nodePort: 30443
+                - port: 80
+                  nodePort: 30080
+  telemetry:
+    accessLog:
+      settings:
+        # Caddy's access-log filter redacts token, ticket, code, password and state
+        # values and drops Referer and Location. The query string is dropped
+        # entirely here (REQ_WITHOUT_QUERY), which is stricter, and neither header
+        # is logged. A WebSocket ticket or a legacy reset token therefore never
+        # reaches the log.
+        - format:
+            type: Text
+            text: |
+              [%START_TIME%] "%REQ(:METHOD)% %REQ_WITHOUT_QUERY(X-ENVOY-ORIGINAL-PATH?:PATH)% %PROTOCOL%" %RESPONSE_CODE% %RESPONSE_FLAGS% %BYTES_RECEIVED% %BYTES_SENT% %DURATION% %DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT% "%REQ(USER-AGENT)%" "%REQ(X-REQUEST-ID)%" "%REQ(:AUTHORITY)%" "%UPSTREAM_HOST%"
+          sinks:
+            - type: File
+              file:
+                path: /dev/stdout
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: ue-kind
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: ue-kind-proxy
+    namespace: envoy-gateway-system

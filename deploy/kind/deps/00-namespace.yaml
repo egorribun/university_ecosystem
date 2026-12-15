@@ -1,0 +1,17 @@
+# The application namespace. The chart's NetworkPolicies select dependency pods by
+# label inside this namespace only, so the in-cluster dependencies live here too.
+#
+# Pod Security: k8s/namespace.yaml enforces `restricted`. This profile enforces
+# `baseline` and reports `restricted` violations as warnings and audit events, so
+# an unverified dependency manifest cannot block the first bring-up. The chart's
+# own pods already comply with `restricted`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: university-ecosystem
+  labels:
+    app.kubernetes.io/name: university-ecosystem
+    app.kubernetes.io/managed-by: ue-kind
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

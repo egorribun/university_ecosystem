@@ -1,0 +1,118 @@
+# Temporal development server, a stand-in for the production-like Temporal of the
+# Compose stack. The file processor must reach Temporal at startup and the Go
+# gateway's /health/ready follows the file processor, so some Temporal is on the
+# critical path. The stand-in is the `temporal server start-dev` command of the
+# pinned admin-tools image: in-memory state, plaintext gRPC, namespace `default`,
+# no JWT authorizer. values.yaml already describes this default as "Local Temporal
+# dev server is plaintext". It does NOT exercise the JWKS-verified authentication,
+# the PostgreSQL persistence or the namespace-init step of the Compose stack; ADR-059
+# records that as an open item. State is lost when the pod restarts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: temporal
+spec:
+  selector:
+    app.kubernetes.io/name: temporal
+  ports:
+    - name: grpc
+      port: 7233
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: temporal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: temporal
+          image: temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81
+          imagePullPolicy: IfNotPresent
+          command: ["temporal"]
+          args:
+            - server
+            - start-dev
+            - --ip
+            - 0.0.0.0
+            - --port
+            - "7233"
+            - --headless
+            - --namespace
+            - default
+          env:
+            - name: HOME
+              value: /tmp
+          ports:
+            - name: grpc
+              containerPort: 7233
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+---
+# Only the file processor talks to Temporal in this chart (its egress rule selects
+# app.kubernetes.io/name=temporal on 7233).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-temporal-clients
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: university-ecosystem
+              app.kubernetes.io/instance: ue
+              app.kubernetes.io/component: file-processor
+      ports:
+        - protocol: TCP
+          port: 7233

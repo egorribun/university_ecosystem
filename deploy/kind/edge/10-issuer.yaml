@@ -1,0 +1,16 @@
+# Certificate issuer for the disposable kind cluster. cert-manager's Gateway API
+# integration (enabled by ue-kind.sh) watches the Gateway in 20-gateway.yaml, reads
+# the issuer from its annotation and creates the Certificate for the listener's TLS
+# Secret. The issued certificate is self-signed and exists only inside the cluster;
+# `ue-kind.sh cert-export` writes its public part for a client that should trust it,
+# and the host trust store is never changed.
+#
+# A self-signed leaf is enough for the single public origin. The JWKS-over-TLS path
+# of the production Temporal (ADR-059, "Temporal") would need a CA-backed issuer;
+# that belongs to the second slice.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: ue-kind-selfsigned
+spec:
+  selfSigned: {}

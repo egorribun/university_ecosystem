@@ -1,0 +1,81 @@
+# Envoy Gateway policies for the "ue" Gateway: the security headers Caddy sets,
+# client-IP handling, TLS floor, compression and the /api body limit.
+#
+# Field names follow Envoy Gateway v1.9.2. ue-kind.sh runs a server-side dry run
+# of this file before applying it, so a field the pinned CRDs do not know stops
+# the run instead of being dropped.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: ue-edge
+  namespace: university-ecosystem
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ue
+  tls:
+    # The chart's retired Ingress contract allowed TLS 1.3 only (values.yaml).
+    # Caddy allows 1.2 as well; this is the stricter of the two.
+    minVersion: "1.3"
+  clientIPDetection:
+    # kind has no L7 load balancer in front of Envoy, so no X-Forwarded-For hop is
+    # trusted: Envoy takes the TCP peer as the client and appends it to the chain.
+    # The Go gateway and ws-hub read the rightmost untrusted entry, and trust the
+    # Envoy pods through gateway.config.trustedProxies in values-kind.yaml. Docker's
+    # port mapping makes the peer the bridge address, so every host client looks
+    # the same from outside the cluster.
+    xForwardedFor:
+      numTrustedHops: 0
+  headers:
+    # Applied after routing so the values replace what an upstream also sends,
+    # like Caddy's deferred headers. Security headers of services/caddy/Caddyfile.
+    lateResponseHeaders:
+      set:
+        - name: Strict-Transport-Security
+          value: max-age=31536000; includeSubDomains; preload
+        - name: X-Content-Type-Options
+          value: nosniff
+        - name: X-Frame-Options
+          value: DENY
+        - name: X-XSS-Protection
+          value: "0"
+        - name: Referrer-Policy
+          value: no-referrer
+---
+# Compression: Caddy `encode zstd gzip`. Envoy Gateway v1.9 names the field
+# `compression`; v1.10 renames it `compressor` and deprecates the old name.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: ue-edge-defaults
+  namespace: university-ecosystem
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ue
+  compression:
+    - type: Zstd
+      zstd: {}
+    - type: Gzip
+      gzip: {}
+---
+# Upload limit on the API route only. Envoy buffers a whole request before
+# forwarding, so this never targets the WebSocket or storage routes. The 50Mi
+# value equals the backend's ASGI cap and the retired Ingress annotation
+# (proxy-body-size: 50m). Caddy sets no edge limit at all; see ADR-059.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: ue-api-body-limit
+  namespace: university-ecosystem
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ue-api
+  # Keep the Gateway-level compression instead of replacing it.
+  mergeType: StrategicMerge
+  requestBuffer:
+    limit: 50Mi
