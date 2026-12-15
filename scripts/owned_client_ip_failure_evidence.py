@@ -5,8 +5,14 @@ owned stand and prints, per service, a closed state label and per-status
 counters from its container log for the probe window. Output is built only from
 the fixed vocabularies below and from integers: no log line, URL, header,
 cookie, body, address or identity is ever copied into it. Every value outside a
-vocabulary becomes ``other``. Only Caddy writes per-request access lines on the
-stand, so the other services report zero counts unless that changes.
+vocabulary becomes ``other``.
+
+Only the services in ``ACCESS_LOG_SERVICES`` write per-request access lines on
+the stand (Caddy). Their counters, zeros included, mean the service really saw
+that many requests. Every other service is reported as ``statuses=unavailable``
+and its log is never read, so a zero can never stand for a log that does not
+exist. A service that should have a log but whose log cannot be read is
+``unreadable``; one whose log exceeds the read caps is ``over_cap``.
 
 It reports and never decides: it always exits 0 so a diagnostic problem cannot
 hide the failure that triggered it.
@@ -22,6 +28,7 @@ import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
 from scripts import live_stand, owned_nats_outage
@@ -33,6 +40,10 @@ from scripts.owned_nats_process import (
 )
 
 SERVICES = ("caddy", "gateway", "backend", "ws-hub")
+# The one declaration of which services write per-request access lines. Caddy
+# does (services/caddy/Caddyfile, JSON on stderr); the gateway, backend and
+# ws-hub do not. Never infer this from whether log lines were found.
+ACCESS_LOG_SERVICES = ("caddy",)
 STATE_LABELS = ("running", "restarting", "exited", "unhealthy", "healthy", "other")
 STATUS_KEYS = (
     "200",
@@ -57,21 +68,32 @@ _CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
 _PREFIX = "owned client-IP evidence"
 
 
+class NoCounters(StrEnum):
+    """Why a service has no status counters; the value is the printed label."""
+
+    NO_ACCESS_LOG = "unavailable"
+    UNREADABLE = "unreadable"
+    OVER_CAP = "over_cap"
+
+
+_NO_COUNTER_LABELS = {label: label for label in NoCounters}
+
+
 @dataclass(frozen=True, slots=True)
 class ServiceEvidence:
-    """One service's state label and status counters, or None without a log."""
+    """One service's state label and its status counters or the reason for none."""
 
     service: str
     state: str
-    counts: dict[str, int] | None
+    counts: dict[str, int] | NoCounters
 
 
 class EvidenceSource(Protocol):
     def records(self) -> dict[str, dict[str, object]]:
         """Return the inspect record of each trusted-proxy service that exists."""
 
-    def logs(self, container_id: str, since: str) -> str | None:
-        """Return the container's log text since ``since``, or None if unreadable."""
+    def logs(self, container_id: str, since: str) -> str | NoCounters:
+        """Return the log text since ``since``, ``UNREADABLE`` or ``OVER_CAP``."""
 
 
 def state_label(record: object) -> str:
@@ -119,24 +141,33 @@ def count_statuses(text: str) -> dict[str, int]:
 
 
 def collect(source: EvidenceSource, since: str) -> list[ServiceEvidence]:
-    """Read each service's state and, inside a valid window, its status counters."""
+    """Read each service's state and, for access-log services, its status counters."""
     records = source.records()
     window = _WINDOW.fullmatch(since) is not None
     evidence: list[ServiceEvidence] = []
     for service in SERVICES:
         record = records.get(service)
+        has_log = service in ACCESS_LOG_SERVICES
         if record is None:
-            evidence.append(ServiceEvidence(service, "other", None))
+            evidence.append(
+                ServiceEvidence(
+                    service,
+                    "other",
+                    NoCounters.UNREADABLE if has_log else NoCounters.NO_ACCESS_LOG,
+                )
+            )
             continue
-        identity = record.get("Id")
-        text = (
-            source.logs(identity, since)
-            if window
-            and isinstance(identity, str)
-            and _CONTAINER_ID.fullmatch(identity)
-            else None
-        )
-        counts = None if text is None else count_statuses(text)
+        counts: dict[str, int] | NoCounters = NoCounters.NO_ACCESS_LOG
+        if has_log:
+            identity = record.get("Id")
+            text = (
+                source.logs(identity, since)
+                if window
+                and isinstance(identity, str)
+                and _CONTAINER_ID.fullmatch(identity)
+                else NoCounters.UNREADABLE
+            )
+            counts = text if isinstance(text, NoCounters) else count_statuses(text)
         evidence.append(ServiceEvidence(service, state_label(record), counts))
     return evidence
 
@@ -148,13 +179,15 @@ def render(evidence: Sequence[ServiceEvidence], since: str) -> list[str]:
     for item in evidence:
         service = item.service if item.service in SERVICES else "other"
         state = item.state if item.state in STATE_LABELS else "other"
-        if item.counts is None:
-            statuses = "unavailable"
-        else:
+        counts = item.counts
+        if isinstance(counts, dict):
             statuses = ",".join(
-                f"{key}:{min(max(item.counts.get(key, 0), 0), _MAX_COUNT)}"
+                f"{key}:{min(max(counts.get(key, 0), 0), _MAX_COUNT)}"
                 for key in STATUS_KEYS
             )
+        else:
+            # A value outside the closed labels is reported as unreadable.
+            statuses = _NO_COUNTER_LABELS.get(counts, NoCounters.UNREADABLE).value
         lines.append(f"{_PREFIX} service={service} state={state} statuses={statuses}")
     return lines
 
@@ -188,7 +221,7 @@ class _LiveSource:
             name: record for name, record in found.items() if name not in duplicated
         }
 
-    def logs(self, container_id: str, since: str) -> str | None:
+    def logs(self, container_id: str, since: str) -> str | NoCounters:
         request = PrivateProcessRequest(
             argv=(
                 "docker",
@@ -212,12 +245,17 @@ class _LiveSource:
             _LOG_TIMEOUT_SECONDS, clock=time.monotonic
         )
         result = run_private_process(request, deadline=deadline)
+        if result.outcome is ProcessOutcome.OUTPUT_LIMIT:
+            return NoCounters.OVER_CAP
         if (
             result.outcome is not ProcessOutcome.EXITED
             or result.returncode != 0
             or result.local_cleanup is not LocalCleanup.CONFIRMED
         ):
-            return None
+            return NoCounters.UNREADABLE
+        # A full tail means older lines were dropped, so the counters would be low.
+        if result.stdout.count(b"\n") + result.stderr.count(b"\n") >= _LOG_TAIL_LINES:
+            return NoCounters.OVER_CAP
         # Docker relays a container's stderr on its own stderr; Caddy logs there.
         return (result.stdout + b"\n" + result.stderr).decode("utf-8", "replace")
 

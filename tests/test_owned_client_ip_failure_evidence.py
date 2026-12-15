@@ -6,6 +6,7 @@ import json
 import re
 import runpy
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -14,9 +15,11 @@ import pytest
 from scripts import live_stand
 from scripts import owned_client_ip_failure_evidence as evidence
 from scripts.owned_client_ip_failure_evidence import (
+    ACCESS_LOG_SERVICES,
     SERVICES,
     STATE_LABELS,
     STATUS_KEYS,
+    NoCounters,
     ServiceEvidence,
     collect,
     count_statuses,
@@ -29,6 +32,7 @@ from scripts.owned_nats_process import (
     ProcessOutcome,
 )
 
+_ROOT = Path(__file__).resolve().parents[1]
 _SINCE = "2026-12-14T03:14:10Z"
 _IDS = {name: f"{index:x}" * 64 for index, name in enumerate(SERVICES, start=1)}
 _LINE = re.compile(
@@ -37,7 +41,7 @@ _LINE = re.compile(
     r"|unavailable"
     r"|service=(caddy|gateway|backend|ws-hub|other)"
     rf" state=({'|'.join(STATE_LABELS)})"
-    rf" statuses=(unavailable|({'|'.join(STATUS_KEYS)}):[0-9]+"
+    rf" statuses=({'|'.join(NoCounters)}|({'|'.join(STATUS_KEYS)}):[0-9]+"
     rf"(,({'|'.join(STATUS_KEYS)}):[0-9]+)*))\Z"
 )
 _SECRETS = (
@@ -93,7 +97,7 @@ class _Source:
     def __init__(
         self,
         records: dict[str, dict[str, Any]],
-        logs: dict[str, str | None] | None = None,
+        logs: dict[str, str | NoCounters] | None = None,
     ) -> None:
         self._records = records
         self._logs = logs or {}
@@ -102,14 +106,33 @@ class _Source:
     def records(self) -> dict[str, dict[str, object]]:
         return cast("dict[str, dict[str, object]]", self._records)
 
-    def logs(self, container_id: str, since: str) -> str | None:
+    def logs(self, container_id: str, since: str) -> str | NoCounters:
         self.asked.append((container_id, since))
-        return self._logs.get(container_id)
+        return self._logs.get(container_id, NoCounters.UNREADABLE)
 
 
 def test_the_reported_services_are_exactly_the_trusted_proxy_services() -> None:
     assert len(set(SERVICES)) == len(SERVICES)
     assert set(SERVICES) == set(live_stand.LIVE_TRUSTED_PROXY_SERVICES)
+
+
+def test_only_caddy_is_declared_to_write_access_logs() -> None:
+    assert ACCESS_LOG_SERVICES == ("caddy",)
+    assert set(ACCESS_LOG_SERVICES) <= set(SERVICES)
+
+
+def test_the_declared_access_log_service_really_logs_json_to_stderr() -> None:
+    caddyfile = (_ROOT / "services/caddy/Caddyfile").read_text(encoding="utf-8")
+
+    assert re.search(r"^\tlog \{\n\t\toutput stderr\n", caddyfile, re.MULTILINE)
+
+
+def test_the_no_counter_labels_are_closed() -> None:
+    assert [label.value for label in NoCounters] == [
+        "unavailable",
+        "unreadable",
+        "over_cap",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -198,15 +221,15 @@ def test_the_count_cap_stops_runaway_values(monkeypatch: pytest.MonkeyPatch) -> 
     assert count_statuses((_access(200) + "\n") * 5)["200"] == 2
 
 
-def test_collect_reads_each_service_for_a_valid_window() -> None:
+def test_collect_reads_only_the_access_log_services_for_a_valid_window() -> None:
     records = {name: _record(name) for name in SERVICES}
     records["backend"] = _record("backend", "running", "healthy")
     records["ws-hub"] = _record("ws-hub", "restarting")
-    logs: dict[str, str | None] = {
+    logs: dict[str, str | NoCounters] = {
         _IDS["caddy"]: _access(429) + "\n" + _access(200),
-        _IDS["gateway"]: "",
+        _IDS["gateway"]: _access(502),
         _IDS["backend"]: _access(502),
-        _IDS["ws-hub"]: None,
+        _IDS["ws-hub"]: _access(502),
     }
     source = _Source(records, logs)
 
@@ -218,11 +241,37 @@ def test_collect_reads_each_service_for_a_valid_window() -> None:
         ("backend", "healthy"),
         ("ws-hub", "restarting"),
     ]
-    assert result[0].counts is not None and result[0].counts["429"] == 1
-    assert result[1].counts == dict.fromkeys(STATUS_KEYS, 0)
-    assert result[2].counts is not None and result[2].counts["502"] == 1
-    assert result[3].counts is None
-    assert source.asked == [(_IDS[name], _SINCE) for name in SERVICES]
+    assert isinstance(result[0].counts, dict) and result[0].counts["429"] == 1
+    # A service that writes no access log is never counted, even from stray lines.
+    assert [item.counts for item in result[1:]] == [NoCounters.NO_ACCESS_LOG] * 3
+    assert source.asked == [(_IDS[name], _SINCE) for name in ACCESS_LOG_SERVICES]
+
+
+def test_zero_counters_mean_an_access_log_service_that_saw_no_requests() -> None:
+    source = _Source(
+        {name: _record(name) for name in SERVICES}, {_IDS["caddy"]: "no entries\n"}
+    )
+
+    lines = render(collect(source, _SINCE), _SINCE)
+
+    assert lines[1] == (
+        f"owned client-IP evidence service=caddy state=running statuses={_ZEROS}"
+    )
+    assert all(line.endswith("statuses=unavailable") for line in lines[2:])
+
+
+@pytest.mark.parametrize("reason", [NoCounters.UNREADABLE, NoCounters.OVER_CAP])
+def test_an_unreadable_or_oversized_access_log_is_named_not_counted(
+    reason: NoCounters,
+) -> None:
+    source = _Source(
+        {name: _record(name) for name in SERVICES}, {_IDS["caddy"]: reason}
+    )
+
+    result = collect(source, _SINCE)
+
+    assert result[0].counts is reason
+    assert render(result, _SINCE)[1].endswith(f"statuses={reason.value}")
 
 
 @pytest.mark.parametrize(
@@ -234,7 +283,12 @@ def test_an_invalid_window_never_reads_logs(since: str) -> None:
     result = collect(source, since)
 
     assert source.asked == []
-    assert all(item.counts is None for item in result)
+    assert [item.counts for item in result] == [
+        NoCounters.UNREADABLE,
+        NoCounters.NO_ACCESS_LOG,
+        NoCounters.NO_ACCESS_LOG,
+        NoCounters.NO_ACCESS_LOG,
+    ]
     assert render(result, since)[0] == "owned client-IP evidence window=unavailable"
 
 
@@ -249,21 +303,30 @@ def test_a_missing_service_or_unusable_identity_is_other_without_counts() -> Non
     result = collect(source, _SINCE)
 
     assert result == [
-        ServiceEvidence("caddy", "running", None),
-        ServiceEvidence("gateway", "running", None),
-        ServiceEvidence("backend", "running", None),
-        ServiceEvidence("ws-hub", "other", None),
+        ServiceEvidence("caddy", "running", NoCounters.UNREADABLE),
+        ServiceEvidence("gateway", "running", NoCounters.NO_ACCESS_LOG),
+        ServiceEvidence("backend", "running", NoCounters.NO_ACCESS_LOG),
+        ServiceEvidence("ws-hub", "other", NoCounters.NO_ACCESS_LOG),
     ]
     assert source.asked == []
+
+
+def test_a_missing_access_log_service_is_unreadable() -> None:
+    result = collect(_Source({"gateway": _record("gateway")}), _SINCE)
+
+    assert result[0] == ServiceEvidence("caddy", "other", NoCounters.UNREADABLE)
 
 
 def test_render_emits_only_the_closed_schema() -> None:
     rendered = render(
         [
             ServiceEvidence("caddy", "running", count_statuses(_access(429))),
-            ServiceEvidence("gateway", "healthy", None),
+            ServiceEvidence("gateway", "healthy", NoCounters.NO_ACCESS_LOG),
             ServiceEvidence("secret-service", "secret-state", {"429": 5}),
             ServiceEvidence("ws-hub", "other", {"200": -4, "other": 10**9}),
+            ServiceEvidence("backend", "running", NoCounters.OVER_CAP),
+            ServiceEvidence("backend", "running", NoCounters.UNREADABLE),
+            ServiceEvidence("backend", "running", cast("Any", "alice@example.test")),
         ],
         _SINCE,
     )
@@ -284,6 +347,11 @@ def test_render_emits_only_the_closed_schema() -> None:
         "owned client-IP evidence service=ws-hub state=other statuses="
         + _ZEROS.replace("other:0", "other:1000000")
     )
+    assert rendered[5:] == [
+        "owned client-IP evidence service=backend state=running statuses=over_cap",
+        "owned client-IP evidence service=backend state=running statuses=unreadable",
+        "owned client-IP evidence service=backend state=running statuses=unreadable",
+    ]
     assert all(_LINE.fullmatch(line) for line in rendered)
 
 
@@ -388,17 +456,18 @@ def test_the_live_source_reads_stdout_and_stderr_of_one_bounded_docker_logs_call
 
 
 @pytest.mark.parametrize(
-    "fields",
+    ("fields", "reason"),
     [
-        {"outcome": ProcessOutcome.TIMED_OUT, "returncode": None},
-        {"outcome": ProcessOutcome.OUTPUT_LIMIT, "returncode": None},
-        {"returncode": 1},
-        {"local_cleanup": LocalCleanup.UNPROVEN},
+        ({"outcome": ProcessOutcome.TIMED_OUT, "returncode": None}, "unreadable"),
+        ({"returncode": 1}, "unreadable"),
+        ({"local_cleanup": LocalCleanup.UNPROVEN}, "unreadable"),
+        ({"outcome": ProcessOutcome.OUTPUT_LIMIT, "returncode": None}, "over_cap"),
+        ({"stdout": b"x\n" * 10_000, "stderr": b"x\n" * 10_000}, "over_cap"),
     ],
-    ids=["timeout", "output-limit", "docker-error", "cleanup-unproven"],
+    ids=["timeout", "docker-error", "cleanup-unproven", "output-limit", "tail-full"],
 )
-def test_an_unreadable_log_is_unavailable_not_empty(
-    monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any]
+def test_an_unreadable_or_oversized_log_is_named_not_empty(
+    monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any], reason: str
 ) -> None:
     monkeypatch.setattr(
         evidence,
@@ -406,7 +475,23 @@ def test_an_unreadable_log_is_unavailable_not_empty(
         lambda _request, *, deadline: _process(**fields),
     )
 
-    assert evidence._LiveSource(_owner()).logs("a" * 64, _SINCE) is None
+    result = evidence._LiveSource(_owner()).logs("a" * 64, _SINCE)
+
+    assert result is NoCounters(reason)
+
+
+def test_a_log_just_below_the_tail_cap_is_still_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        evidence,
+        "run_private_process",
+        lambda _request, *, deadline: _process(
+            stdout=b"x\n" * 9_999, stderr=b"x\n" * 10_000
+        ),
+    )
+
+    assert isinstance(evidence._LiveSource(_owner()).logs("a" * 64, _SINCE), str)
 
 
 def _stand(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> None:
@@ -444,6 +529,7 @@ def test_main_prints_the_closed_report_and_exits_zero(
     assert len(out) == 1 + len(SERVICES)
     assert all(_LINE.fullmatch(line) for line in out)
     assert "429:1" in out[1]
+    assert all(line.endswith("statuses=unavailable") for line in out[2:])
 
 
 def test_main_without_a_window_still_reports_states(
@@ -460,7 +546,8 @@ def test_main_without_a_window_still_reports_states(
 
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "owned client-IP evidence window=unavailable"
-    assert all(line.endswith("statuses=unavailable") for line in out[1:])
+    assert out[1].endswith("service=caddy state=running statuses=unreadable")
+    assert all(line.endswith("statuses=unavailable") for line in out[2:])
 
 
 @pytest.mark.parametrize(
