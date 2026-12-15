@@ -237,14 +237,11 @@ describe("useNotifications — list query", () => {
       expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
     })
 
-    it("waits for the confirmed account before it asks", async () => {
-      useAuthStore.setState({ user: null, loading: false })
+    it("asks at mount and not again when the account is confirmed afterwards", async () => {
+      useAuthStore.setState({ user: null, loading: true })
       vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
       setup()
-      await act(async () => {
-        await Promise.resolve()
-      })
-      expect(generatedCheckSchedule).not.toHaveBeenCalled()
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
 
       act(() => {
         useAuthStore.setState({
@@ -252,8 +249,26 @@ describe("useNotifications — list query", () => {
           loading: false,
         })
       })
+      await act(async () => {
+        await Promise.resolve()
+      })
 
+      expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not ask again when the account signs out within the minute", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      setup()
       await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        useAuthStore.setState({ user: null, loading: false })
+      })
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
     })
 
     it("asks again for another account on the same client", async () => {

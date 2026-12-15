@@ -40,21 +40,33 @@ type NormalizedNotificationsResponse = {
 export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
 
 // The server answers the schedule check from a per-user budget of 60 a minute. Every
-// bell on the page mounts the hook, so the check is shared per client and account: a
+// bell on the page mounts the hook, so the check is shared per client for a minute: a
 // 429 here starts the client-wide Retry-After wait that holds back every later
-// request, the session key and the page's own data included. The record lives outside
-// the query cache because an identity change clears every query, and the bells that
-// remount afterwards must not post again within the minute.
+// request, the session key and the page's own data included. The check asks at mount,
+// before the account is confirmed, as it always did; the server knows the account
+// from the cookie, so a check made before confirmation counts for the account that
+// confirms next. Only a different confirmed account asks again. The record lives
+// outside the query cache because an identity change clears every query, and the
+// bells that remount afterwards must not post again within the minute.
 export const SCHEDULE_CHECK_FRESH_MS = 60_000
 
 type ScheduleCheckReply = { items: NotificationEntry[] }
-type ScheduleCheck = { ownerId: string; startedAt: number; reply: Promise<ScheduleCheckReply> }
+type ScheduleCheck = {
+  ownerId: string | null
+  startedAt: number
+  reply: Promise<ScheduleCheckReply>
+}
 
 const scheduleChecks = new WeakMap<QueryClient, ScheduleCheck>()
 
-function shareScheduleCheck(qc: QueryClient, ownerId: string): Promise<ScheduleCheckReply> {
+function shareScheduleCheck(qc: QueryClient, ownerId: string | null): Promise<ScheduleCheckReply> {
   const current = scheduleChecks.get(qc)
-  if (current?.ownerId === ownerId && Date.now() - current.startedAt < SCHEDULE_CHECK_FRESH_MS) {
+  if (
+    current &&
+    Date.now() - current.startedAt < SCHEDULE_CHECK_FRESH_MS &&
+    (ownerId === null || current.ownerId === null || current.ownerId === ownerId)
+  ) {
+    current.ownerId ??= ownerId
     return current.reply
   }
   const check: ScheduleCheck = {
@@ -354,7 +366,6 @@ export function useNotifications() {
   // time in the campus zone; nothing is compared on the client. The reply is the
   // newest notifications: when it carries one the loaded list lacks, refetch.
   useEffect(() => {
-    if (ownerId === null) return
     void shareScheduleCheck(qc, ownerId)
       .then((reply) => {
         const loaded = qc.getQueryData<NotificationPages>(NOTIFICATIONS_QUERY_KEY)
