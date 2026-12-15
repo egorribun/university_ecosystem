@@ -36,6 +36,16 @@ the outbox worker. It is empty by default, which keeps the application default
 `UTC`; `.github/scripts/deploy-helm.sh` sets `Europe/Moscow` for production
 releases only.
 
+`backend.config.mvpTenantId` renders `MVP_TENANT_ID` for the backend and the
+outbox worker, with the Compose semantics of ADR-053. It is empty by default,
+which means unset: no default tenant is selected and tenant row-level security
+stays fail-closed. A non-empty value must be a canonical hyphenated UUID, and the
+schema rejects anything else, including whitespace-only text. The chart does not
+create the `tenants` row; the named organization must already exist and be
+active. Staging and production reject `backend.env`, and
+`.github/scripts/deploy-helm.sh` does not set the value, so pass it with
+`--set-string backend.config.mvpTenantId=<uuid>`.
+
 The dependency trust boundary is deliberately narrow: the cache-compatible
 Redis image must render as `docker.io/redis:7.4.11-alpine`, its metrics sidecar as
 `docker.io/oliver006/redis_exporter`, and NATS as `docker.io/nats`. The cache is

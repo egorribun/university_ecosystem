@@ -40,7 +40,9 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
     except ValueError:
         return None
     key = relative.as_posix()
-    if key in sources or key in _CLEANUP1212_RENAMES:
+    # Sources bound by a newer layer are mapped back the same way.
+    newer = globals().get("_HELM_TENANT_PINS") or {}
+    if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
     return None
 
@@ -55834,6 +55836,8 @@ _CONTRACT_CONSUMER_REVERSALS = (
 
 
 def _contract_consumer_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Helm tenant layer restores its exact predecessor first.
+    actual = _helm_tenant_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path != _CONTRACT_CONSUMER_SOURCE:
         return actual
     previous, current = _CONTRACT_CONSUMER_PINS
@@ -55851,6 +55855,8 @@ def _contract_consumer_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _contract_consumer_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Helm tenant layer restores its exact predecessor first.
+    actual = _helm_tenant_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path == _CONTRACT_CONSUMER_SOURCE
@@ -55949,3 +55955,233 @@ def test_contract_consumer_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, changed)
+
+
+# Helm MVP tenant value (owner approved 2026-12-14): the chart gains a typed
+# backend.config.mvpTenantId that renders MVP_TENANT_ID, with Compose semantics (blank
+# means unset, anything else must be a UUID), on the API and on the outbox worker.
+# Three bound sources change: the chart values file, its schema and the backend
+# deployment template. Each gains one inserted block (the template also gains one
+# name in its reserved-environment list), so this newest layer removes exactly those
+# fragments and must reproduce the previous digests before any older layer judges its
+# own generation. The outbox-worker template and the new tests are not bound. No
+# identity is added: the inventory stays 524/242/27/15.
+_HELM_TENANT_VALUES = "charts/university-ecosystem/values.yaml"
+_HELM_TENANT_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_HELM_TENANT_BACKEND = "charts/university-ecosystem/templates/backend-deployment.yaml"
+# path -> (exact predecessor digest, exact current digest)
+_HELM_TENANT_PINS = {
+    _HELM_TENANT_VALUES: (
+        bytes.fromhex(
+            "0b 7a 8a a6 6d f3 d2 c3 5c 53 8d 91 e1 a3 a4 0a"
+            " e4 5d 40 b0 c1 99 77 ce f1 c9 f4 53 c4 3a c0 74"
+        ),
+        bytes.fromhex(
+            "9b dd 66 b7 4e e3 4c 59 51 d8 ae 55 65 c4 b0 d2"
+            " 92 e4 06 57 e7 81 f1 f3 6e 35 35 21 8c 8e 55 58"
+        ),
+    ),
+    _HELM_TENANT_SCHEMA: (
+        bytes.fromhex(
+            "c2 96 58 ed 1a 74 98 3f 53 53 6c fb 7c 3f 9b c6"
+            " 19 b4 8c a3 23 f5 cb 15 58 f7 af 58 b9 8b e4 39"
+        ),
+        bytes.fromhex(
+            "af 2d 61 96 09 89 0b 66 df 60 10 bb cc 1b a0 bb"
+            " 6e f3 18 9a 9f 52 d2 b2 54 e6 7f 9d ac 3d a4 fe"
+        ),
+    ),
+    _HELM_TENANT_BACKEND: (
+        bytes.fromhex(
+            "84 d4 e7 56 a6 2a 09 c2 b0 f9 10 fb 00 b5 91 a9"
+            " df 57 1f 49 a3 bd 17 fa 84 dd 34 45 ee 50 59 d9"
+        ),
+        bytes.fromhex(
+            "f0 79 f6 fb b8 d3 e5 5d 68 30 24 74 c5 e8 d3 0e"
+            " 5f cb 47 c8 2f a3 5d 2e d4 d6 12 f8 92 65 bf 44"
+        ),
+    ),
+}
+# path -> ((anchor, inserted), ...): each inserted fragment sits directly after its
+# anchor, and the pair is the exact fragment the layer removes.
+_HELM_TENANT_INSERTIONS = {
+    _HELM_TENANT_VALUES: (
+        (
+            b'    campusTimezone: ""\n',
+            b"    # UUID of the one organization this deployment serves (ADR-053), rendered as\n"
+            b"    # MVP_TENANT_ID for the API and outbox worker (backend.env must stay empty in\n"
+            b"    # staging/production). Empty means unset, as in Compose: no default tenant is\n"
+            b"    # selected and tenant row-level security stays fail-closed. The tenants row\n"
+            b"    # must already exist and be active; the chart does not create it.\n"
+            b'    mvpTenantId: ""\n',
+        ),
+    ),
+    _HELM_TENANT_SCHEMA: (
+        (
+            b'              "pattern": "^$|^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$"\n',
+            b"            },\n"
+            b'            "mvpTenantId": {\n'
+            b'              "type": "string",\n'
+            b'              "pattern": "^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+            b'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"\n',
+        ),
+    ),
+    _HELM_TENANT_BACKEND: (
+        (b'"CAMPUS_TIMEZONE" ', b'"MVP_TENANT_ID" '),
+        (
+            b"            {{- with .Values.backend.config.campusTimezone }}\n"
+            b"            - name: CAMPUS_TIMEZONE\n"
+            b"              value: {{ . | quote }}\n"
+            b"            {{- end }}\n",
+            b"            {{- with .Values.backend.config.mvpTenantId }}\n"
+            b"            # Single-organization routing scope (ADR-053); not rendered while empty.\n"
+            b"            - name: MVP_TENANT_ID\n"
+            b"              value: {{ . | quote }}\n"
+            b"            {{- end }}\n",
+        ),
+    ),
+}
+
+
+def _helm_tenant_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path not in _HELM_TENANT_PINS:
+        return actual
+    previous, current = _HELM_TENANT_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for anchor, inserted in _HELM_TENANT_INSERTIONS[path]:
+        assert restored.count(anchor + inserted) == 1, message
+        restored = restored.replace(anchor + inserted, anchor, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _helm_tenant_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _HELM_TENANT_PINS
+        and hashlib.sha256(actual).digest() == _HELM_TENANT_PINS[path][1]
+    ):
+        return _helm_tenant_source_predecessor(path, actual)
+    return actual
+
+
+def _helm_tenant_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_helm_tenant_rebind_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _HELM_TENANT_PINS.items():
+        live = _helm_tenant_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _helm_tenant_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert b"mvpTenantId" not in restored
+        assert b"MVP_TENANT_ID" not in restored
+        assert _helm_tenant_source_predecessor(path, restored) == restored
+        assert _helm_tenant_source_if_current(path, live) == restored
+        assert _helm_tenant_source_if_current(path, restored) == restored
+        # Every older layer sees the restored generation through the chain heads.
+        assert _contract_consumer_source_if_current(path, live) == restored
+        assert _baseline_ast_source_if_current(path, live) == restored
+        assert _email_change_mail_source_if_current(path, live) == restored
+        # The bound-source reader hands the older layers that same generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+    assert _helm_tenant_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _helm_tenant_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_helm_tenant_rebind_continues_through_the_older_chart_layers() -> None:
+    for path in (_HELM_TENANT_VALUES, _HELM_TENANT_SCHEMA):
+        live = _helm_tenant_live_bytes(path)
+        restored = _helm_tenant_source_predecessor(path, live)
+        oldest = _live_e2e_historical_source_bytes(path, live)
+        assert oldest == _live_e2e_historical_source_bytes(path, restored)
+        assert hashlib.sha256(oldest).digest() == _CURRENT_DELTA_SOURCE_SHA256[path]
+    for path in (_HELM_TENANT_VALUES, _HELM_TENANT_BACKEND):
+        live = _helm_tenant_live_bytes(path)
+        restored = _cleanup1212_source_if_current(path, live)
+        assert hashlib.sha256(restored).digest() == _CLEANUP1212_PINS[path][0]
+
+
+def test_helm_tenant_edit_inserts_only_the_tenant_value() -> None:
+    for path, insertions in _HELM_TENANT_INSERTIONS.items():
+        live = _helm_tenant_live_bytes(path)
+        restored = _helm_tenant_source_predecessor(path, live)
+        rebuilt = restored
+        for anchor, inserted in insertions:
+            assert re.search(rb"(?i)tenant", inserted) is not None
+            assert rebuilt.count(anchor) == 1
+            rebuilt = rebuilt.replace(anchor, anchor + inserted, 1)
+        assert rebuilt == live
+    # A blank value is the default, and the schema names the same key.
+    values = _helm_tenant_live_bytes(_HELM_TENANT_VALUES)
+    assert values.count(b'    mvpTenantId: ""\n') == 1
+    assert _helm_tenant_live_bytes(_HELM_TENANT_SCHEMA).count(b'"mvpTenantId"') == 1
+
+
+def test_helm_tenant_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    # The inserted fragments hold no digest, credential or key reference.
+    for insertions in _HELM_TENANT_INSERTIONS.values():
+        for _anchor, inserted in insertions:
+            assert re.search(rb"[0-9A-Fa-f]{16}", inserted) is None
+            assert re.search(rb"(?i)secret|password|token|key", inserted) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_HELM_TENANT_INSERTIONS)
+        for index in range(len(_HELM_TENANT_INSERTIONS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["truncated", "duplicate", "changed", "moved"])
+def test_helm_tenant_rejects_spoofed_source_drift(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _helm_tenant_live_bytes(path)
+    anchor, inserted = _HELM_TENANT_INSERTIONS[path][index]
+    assert actual.count(anchor + inserted) == 1
+    if mutation == "truncated":
+        # Keep only the first half of the fragment; the whole fragment is the predecessor.
+        changed = actual.replace(inserted, inserted[: len(inserted) // 2], 1)
+    elif mutation == "duplicate":
+        changed = actual.replace(anchor + inserted, anchor + inserted * 2, 1)
+    elif mutation == "changed":
+        changed = actual.replace(inserted, inserted[:-2] + b"!" + inserted[-1:], 1)
+    else:
+        changed = actual.replace(anchor + inserted, anchor, 1) + inserted
+    previous, _ = _HELM_TENANT_PINS[path]
+    # Pass the digest guard so the exact fragment guards are the ones that fire.
+    monkeypatch.setitem(
+        _HELM_TENANT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _helm_tenant_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_HELM_TENANT_PINS))
+def test_helm_tenant_rejects_unrecognized_source(path: str) -> None:
+    actual = _helm_tenant_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _helm_tenant_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        if path == _HELM_TENANT_BACKEND:
+            _cleanup1212_source_predecessor(path, actual)
+        else:
+            _live_e2e_historical_source_bytes(path, actual)

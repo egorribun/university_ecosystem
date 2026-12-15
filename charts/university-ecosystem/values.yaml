@@ -268,6 +268,12 @@ backend:
     # the application default, UTC. The production release sets Europe/Moscow
     # in .github/scripts/deploy-helm.sh.
     campusTimezone: ""
+    # UUID of the one organization this deployment serves (ADR-053), rendered as
+    # MVP_TENANT_ID for the API and outbox worker (backend.env must stay empty in
+    # staging/production). Empty means unset, as in Compose: no default tenant is
+    # selected and tenant row-level security stays fail-closed. The tenants row
+    # must already exist and be active; the chart does not create it.
+    mvpTenantId: ""
 
 # Frontend Service (Node SSR)
 frontend:

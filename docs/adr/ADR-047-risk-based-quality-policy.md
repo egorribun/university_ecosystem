@@ -4055,3 +4055,31 @@ and record `483` before the older layers judge their own generations. No identit
 is added and no expiry is extended: the inventory remains 524 dispositions, 242
 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
 scanner, hosted-check or release evidence.
+
+### Helm MVP tenant chart source projection (owner approved 2026-12-14)
+
+The owner approved on 2026-12-14 that the Helm chart carry `MVP_TENANT_ID`, as
+`backend.config.mvpTenantId` (ADR-053). Staging and production reject a free-form
+`backend.env`, so the chart gains a typed value, empty by default. The values
+schema accepts an empty string or a canonical hyphenated UUID, which is a validated
+subset of what the settings model accepts: the model treats blank as unset and
+parses any other value as a UUID, and the chart rejects whitespace-only text and
+the non-canonical spellings. The backend and outbox-worker deployments render
+`MVP_TENANT_ID` only when the value is set and reserve the name against their
+`env` passthrough.
+
+Three bound sources change: `charts/university-ecosystem/values.yaml`,
+`charts/university-ecosystem/values.schema.json` and
+`charts/university-ecosystem/templates/backend-deployment.yaml`. The owner
+approved a one-to-one rebind of their source pins. A newest `_helm_tenant`
+projection layer in `tests/test_verify_secrets_baseline.py` heads the source chain
+above the contract-consumer layer. `_HELM_TENANT_PINS` binds the exact predecessor
+and current SHA-256 of each file, and `_HELM_TENANT_INSERTIONS` names every anchor
+and the exact fragment inserted after it. The layer removes exactly those
+fragments and requires the predecessor digest before any older layer judges its
+own generation; the bound-source reader maps the schema through the same layer.
+The outbox-worker template and the new `tests/test_helm_mvp_tenant_contract.py`
+are not bound. No identity is added and no ledger row changes: the inventory
+remains 524 dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15
+Semgrep rows, and `.secrets.baseline` only moves line numbers. This record is not
+scanner, hosted-check or release evidence.
