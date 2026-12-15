@@ -290,6 +290,11 @@ test("navbar compact-on-scroll keeps layout shift below 0.1", async ({ page }, t
 
   await page.goto("/news")
   await expect(page.getByRole("main")).toBeVisible()
+  // The server-rendered page is visible before hydration, and the router
+  // restores the scroll offset after its first client render. Scrolling before
+  // that point can be undone, so wait for the client tree like the spacing
+  // matrix below.
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
 
   const decodedNavbarImages = await page.evaluate(async () => {
     await document.fonts.ready
@@ -316,8 +321,35 @@ test("navbar compact-on-scroll keeps layout shift below 0.1", async ({ page }, t
     const rect = element.getBoundingClientRect()
     return { top: rect.top, height: rect.height }
   })
-  await page.evaluate(() => window.scrollTo(0, 180))
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(180)
+  // Each poll sample asks for the offset again, so a scroll that was undone
+  // after the first request is requested once more. The poll keeps the
+  // configured expect timeout and reports its last sample on failure.
+  let lastScrollSample = { scrollY: Number.NaN, scrollRange: Number.NaN }
+  try {
+    await expect
+      .poll(async () => {
+        lastScrollSample = await page.evaluate(() => {
+          window.scrollTo(0, 180)
+          return {
+            scrollY: window.scrollY,
+            scrollRange: document.documentElement.scrollHeight - window.innerHeight,
+          }
+        })
+        return lastScrollSample.scrollY
+      })
+      .toBe(180)
+  } catch (error) {
+    // A static `message` option cannot carry the sample and would also replace
+    // the "expect(received)" header that the live diagnostics classify.
+    if (error instanceof Error) {
+      error.message +=
+        "\n\nLast scroll sample: scrollY=" +
+        lastScrollSample.scrollY +
+        " scrollRange=" +
+        lastScrollSample.scrollRange
+    }
+    throw error
+  }
   await page.waitForFunction(() =>
     document.querySelector("nav.vt-navbar > div")?.classList.contains("relative")
   )

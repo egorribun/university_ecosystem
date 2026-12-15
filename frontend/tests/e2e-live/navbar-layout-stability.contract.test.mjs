@@ -62,6 +62,48 @@ test("navbar CLS observation includes font and image stabilization", () => {
   assert.match(spec, /expect\(decodedNavbarImages\)\.toBeGreaterThan\(0\)/u)
 })
 
+test("the compact-on-scroll offset is requested after hydration and inside its poll", () => {
+  const newsNavigation = spec.indexOf('await page.goto("/news")')
+  const hydrationWait = spec.indexOf(
+    "await page.waitForFunction(() => window.__APP_HYDRATED === true)",
+    newsNavigation
+  )
+  const firstScroll = spec.indexOf("window.scrollTo(0, 180)", newsNavigation)
+  const pollStart = spec.indexOf(".poll(async () => {", newsNavigation)
+  const pollEnd = spec.indexOf(".toBe(180)", pollStart)
+
+  assert.ok(newsNavigation >= 0 && hydrationWait > newsNavigation)
+  assert.ok(
+    hydrationWait < firstScroll,
+    "the page hydrates before the first scroll request, as the spacing matrix waits for it"
+  )
+  assert.ok(
+    pollStart > hydrationWait && firstScroll > pollStart && pollEnd > firstScroll,
+    "the only offset request is made by the poll, so every sample asks for it again"
+  )
+  const compactTest = spec.slice(
+    spec.indexOf('test("navbar compact-on-scroll keeps layout shift below 0.1"'),
+    spec.indexOf('test("mobile drawer traps keyboard focus')
+  )
+  assert.doesNotMatch(compactTest, /page\.evaluate\(\(\) => window\.scrollTo\(0,\s*180\)\)/u)
+  const poll = spec.slice(pollStart, pollEnd)
+  assert.doesNotMatch(
+    poll,
+    /\btimeout\b|\bintervals\b/u,
+    "the poll keeps the configured expect timeout and polling intervals"
+  )
+  assert.match(poll, /scrollY: window\.scrollY/u)
+  assert.match(poll, /scrollRange: document\.documentElement\.scrollHeight - window\.innerHeight/u)
+  const failureReport = spec.slice(pollEnd, spec.indexOf("await page.waitForFunction", pollEnd))
+  assert.match(failureReport, /Last scroll sample: scrollY=/u)
+  assert.match(failureReport, /scrollRange=/u)
+  assert.doesNotMatch(
+    spec.slice(pollStart, pollEnd + 40),
+    /message:/u,
+    "a static message would replace the assertion header the live diagnostics classify"
+  )
+})
+
 test("the measurement exercises the fixed navbar shell and production scroll threshold", () => {
   assert.match(navbar, /<nav[\s\S]{0,180}className=\{cn\([\s\S]{0,180}vt-navbar/u)
   assert.match(navbar, /h-\(--navbar-height\)/u)
