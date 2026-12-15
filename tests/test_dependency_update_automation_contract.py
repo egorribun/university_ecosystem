@@ -18,7 +18,7 @@ MANAGER_DESCRIPTIONS = {
     "Update the osv-scanner release binary version and checksum together": 2,
     "Update the cargo-audit standalone Cargo CLI version": 3,
     "Update the golangci-lint CLI input to its SHA-pinned action": 2,
-    "Update tested Helm 4.2 CLI inputs to azure/setup-helm": 8,
+    "Update tested Helm 4.2 CLI inputs to azure/setup-helm": 9,
     "Update Nuclei CLI input independently of its SHA-pinned action": 1,
 }
 
