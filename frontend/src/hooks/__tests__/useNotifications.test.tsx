@@ -9,7 +9,7 @@ import { persistOptions } from "@/app/queryClient"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
-import { useNotifications } from "../useNotifications"
+import { SCHEDULE_CHECK_FRESH_MS, useNotifications } from "../useNotifications"
 import { navigateAfterNotificationRead } from "@/components/feedback/NotificationsBell"
 import type { NotificationEntry, NotificationsListResult } from "@/api/notifications"
 
@@ -97,7 +97,7 @@ function setup() {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   )
-  return { qc, ...renderHook(() => useNotifications(), { wrapper }) }
+  return { qc, wrapper, ...renderHook(() => useNotifications(), { wrapper }) }
 }
 
 beforeEach(() => {
@@ -199,6 +199,129 @@ describe("useNotifications — list query", () => {
     const { result } = setup()
     await waitFor(() => expect(result.current.isLoading).toBe(false))
     expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
+  })
+
+  describe("sharing the schedule check", () => {
+    it("asks the server once for every bell mounted on the page", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      const first = setup()
+      const second = renderHook(() => useNotifications(), { wrapper: first.wrapper })
+      await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+      await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+
+      expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not ask again when a route change mounts the bell within the minute", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      const first = setup()
+      await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+      first.unmount()
+
+      const next = renderHook(() => useNotifications(), { wrapper: first.wrapper })
+      await waitFor(() => expect(next.result.current.isLoading).toBe(false))
+
+      expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not ask again after the sign-in clears the query cache", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      const first = setup()
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+      first.unmount()
+      first.qc.clear()
+
+      const next = renderHook(() => useNotifications(), { wrapper: first.wrapper })
+      await waitFor(() => expect(next.result.current.isLoading).toBe(false))
+
+      expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
+    })
+
+    it("waits for the confirmed account before it asks", async () => {
+      useAuthStore.setState({ user: null, loading: false })
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      setup()
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(generatedCheckSchedule).not.toHaveBeenCalled()
+
+      act(() => {
+        useAuthStore.setState({
+          user: { id: "notifications-test-user" } as UserState,
+          loading: false,
+        })
+      })
+
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+    })
+
+    it("asks again for another account on the same client", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      setup()
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        useAuthStore.setState({ user: { id: "another-test-user" } as UserState, loading: false })
+      })
+
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(2))
+    })
+
+    it("keeps a newer account's check when an older one fails late", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      let failFirst!: (reason: Error) => void
+      generatedCheckSchedule.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            failFirst = reject
+          })
+      )
+      const first = setup()
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+      act(() => {
+        useAuthStore.setState({ user: { id: "another-test-user" } as UserState, loading: false })
+      })
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(2))
+
+      failFirst(new Error("offline"))
+      await waitFor(() => expect(logWarning).toHaveBeenCalledTimes(1))
+      first.unmount()
+      renderHook(() => useNotifications(), { wrapper: first.wrapper })
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(generatedCheckSchedule).toHaveBeenCalledTimes(2)
+    })
+
+    it("asks again once the minute has passed", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      vi.useFakeTimers({ toFake: ["Date"] })
+      try {
+        const first = setup()
+        await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+        first.unmount()
+
+        vi.setSystemTime(Date.now() + SCHEDULE_CHECK_FRESH_MS + 1)
+        const next = renderHook(() => useNotifications(), { wrapper: first.wrapper })
+        await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(next.result.current.isLoading).toBe(false))
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("lets the next mount retry a check that failed", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      generatedCheckSchedule.mockRejectedValueOnce(new Error("offline"))
+      const first = setup()
+      await waitFor(() => expect(logWarning).toHaveBeenCalledTimes(1))
+      first.unmount()
+
+      renderHook(() => useNotifications(), { wrapper: first.wrapper })
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(2))
+    })
   })
 
   describe("after the schedule check", () => {

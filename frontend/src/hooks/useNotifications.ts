@@ -4,6 +4,7 @@ import {
   useMutation,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from "@tanstack/react-query"
 
 import { logWarning } from "@/app/logger"
@@ -37,6 +38,37 @@ type NormalizedNotificationsResponse = {
 }
 
 export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
+
+// The server answers the schedule check from a per-user budget of 60 a minute. Every
+// bell on the page mounts the hook, so the check is shared per client and account: a
+// 429 here starts the client-wide Retry-After wait that holds back every later
+// request, the session key and the page's own data included. The record lives outside
+// the query cache because an identity change clears every query, and the bells that
+// remount afterwards must not post again within the minute.
+export const SCHEDULE_CHECK_FRESH_MS = 60_000
+
+type ScheduleCheckReply = { items: NotificationEntry[] }
+type ScheduleCheck = { ownerId: string; startedAt: number; reply: Promise<ScheduleCheckReply> }
+
+const scheduleChecks = new WeakMap<QueryClient, ScheduleCheck>()
+
+function shareScheduleCheck(qc: QueryClient, ownerId: string): Promise<ScheduleCheckReply> {
+  const current = scheduleChecks.get(qc)
+  if (current?.ownerId === ownerId && Date.now() - current.startedAt < SCHEDULE_CHECK_FRESH_MS) {
+    return current.reply
+  }
+  const check: ScheduleCheck = {
+    ownerId,
+    startedAt: Date.now(),
+    reply: checkScheduleRequest().then((reply) => ({ items: reply?.data?.items ?? [] })),
+  }
+  scheduleChecks.set(qc, check)
+  // A failed check is not remembered: the next mount asks again.
+  check.reply.catch(() => {
+    if (scheduleChecks.get(qc) === check) scheduleChecks.delete(qc)
+  })
+  return check.reply
+}
 
 type NotificationPages = InfiniteData<NormalizedNotificationsResponse, string | undefined>
 
@@ -322,19 +354,20 @@ export function useNotifications() {
   // time in the campus zone; nothing is compared on the client. The reply is the
   // newest notifications: when it carries one the loaded list lacks, refetch.
   useEffect(() => {
-    void checkScheduleRequest()
+    if (ownerId === null) return
+    void shareScheduleCheck(qc, ownerId)
       .then((reply) => {
         const loaded = qc.getQueryData<NotificationPages>(NOTIFICATIONS_QUERY_KEY)
         if (!loaded) return
         const known = new Set(loaded.pages.flatMap((page) => page.items.map((item) => item.id)))
-        if (reply?.data?.items.some((item) => !known.has(String(item.id)))) {
+        if (reply.items.some((item) => !known.has(String(item.id)))) {
           void qc.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
         }
       })
       .catch((error: unknown) => {
         logWarning("Failed to generate schedule notifications", error)
       })
-  }, [qc])
+  }, [qc, ownerId])
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.serviceWorker) return
