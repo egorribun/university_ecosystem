@@ -107,6 +107,11 @@ class _Source:
         return self._logs.get(container_id)
 
 
+def test_the_reported_services_are_exactly_the_trusted_proxy_services() -> None:
+    assert len(set(SERVICES)) == len(SERVICES)
+    assert set(SERVICES) == set(live_stand.LIVE_TRUSTED_PROXY_SERVICES)
+
+
 @pytest.mark.parametrize(
     ("record", "label"),
     [

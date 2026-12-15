@@ -29,7 +29,7 @@ from scripts.owned_nats_process import (
 )
 from tests.test_owned_client_ip_acceptance_v2 import _RUN, _SOURCE, _frame
 
-_PROBE_SOURCE = Path("scripts/owned_client_ip_probe.py")
+_PROBE_SOURCE = Path(__file__).resolve().parents[1] / "scripts/owned_client_ip_probe.py"
 
 
 def _result(
