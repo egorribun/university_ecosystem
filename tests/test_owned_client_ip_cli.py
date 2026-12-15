@@ -502,3 +502,150 @@ def test_live_docker_attach_sends_the_program_without_inherited_secrets(
     assert "UE_PRIVATE_VALUE" not in request.env
     assert request.env["PATH"] == "/usr/bin"
     assert request.input_limit >= len(owned_client_ip_cli._PROBE_SOURCE.read_bytes())
+
+
+def _failed_attempt(stand: FakeDocker, **fields: Any) -> PrivateProcessResult:
+    defaults: dict[str, Any] = {
+        "outcome": ProcessOutcome.EXITED,
+        "returncode": 0,
+        "stdout": b"",
+        "stderr": b"",
+        "local_cleanup": LocalCleanup.CONFIRMED,
+    }
+    return PrivateProcessResult(**{**defaults, **fields})
+
+
+def _refused(stand: FakeDocker, ticks: tuple[float, float]) -> ClientIpNotAccepted:
+    iterator = iter(ticks)
+    with pytest.raises(ClientIpNotAccepted) as caught:
+        owned_client_ip_cli.run_locked(stand, clock=lambda: next(iterator))
+    assert stand.removed is True
+    return caught.value
+
+
+def test_a_probe_that_raised_its_closed_error_is_named_with_status_and_duration(
+    stand: FakeDocker,
+) -> None:
+    stand.result = _failed_attempt(
+        stand,
+        returncode=1,
+        stderr=(
+            b"Traceback (most recent call last):\nProbeError: wrong gateway responder\n"
+        ),
+    )
+
+    error = _refused(stand, (10.0, 12.5))
+
+    assert (error.phase, error.step, error.detail) == (
+        "probe",
+        "exit_nonzero",
+        "wrong_gateway_responder",
+    )
+    assert error.exit_code == 1
+    assert error.attach_ms == 2500
+
+
+def test_main_prints_the_labelled_probe_failure_on_one_line(
+    stand: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stand.result = _failed_attempt(
+        stand, returncode=1, stderr=b"ProbeError: websocket bucket did not exhaust\n"
+    )
+    error = _refused(stand, (0.0, 2.0))
+
+    assert _main(monkeypatch, error) == 1
+    assert capsys.readouterr().out == (
+        "owned client-IP outcome=failed phase=probe step=exit_nonzero"
+        " detail=websocket_bucket_did_not_exhaust exit=1 attach_ms=2000\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "line"),
+    [
+        (
+            {"stdout": b"private stdout that is not json\n"},
+            "step=json attach_ms=1500",
+        ),
+        (
+            {"returncode": 137, "stderr": b""},
+            "step=exit_nonzero detail=no_stderr exit=137 attach_ms=1500",
+        ),
+        (
+            {"returncode": 2, "stderr": b"KeyError: 'sk-private-token 10.250.0.9'\n"},
+            "step=exit_nonzero detail=unclassified exit=2 attach_ms=1500",
+        ),
+        (
+            {"stderr": b"warning with 10.250.0.9\n", "stdout": b"{}\n"},
+            "step=stderr_nonempty detail=unclassified exit=0 attach_ms=1500",
+        ),
+        (
+            {"outcome": ProcessOutcome.TIMED_OUT, "returncode": None},
+            "step=process_outcome detail=timed_out attach_ms=1500",
+        ),
+    ],
+)
+def test_main_never_prints_stdout_or_stderr_content(
+    stand: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fields: dict[str, Any],
+    line: str,
+) -> None:
+    stand.result = _failed_attempt(stand, **fields)
+    error = _refused(stand, (0.0, 1.5))
+
+    assert _main(monkeypatch, error) == 1
+    out = capsys.readouterr().out
+    assert out == f"owned client-IP outcome=failed phase=probe {line}\n"
+    for private in ("private stdout", "sk-private-token", "10.250.0.9", "Traceback"):
+        assert private not in out
+
+
+def test_a_frame_refused_by_its_shape_names_the_closed_step(
+    stand: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    frame = _frame()
+    frame["source_sha"] = stand.snapshot["owner"].source_sha
+    frame["run_id"] = stand.snapshot["run_id"]
+    frame["cases"][4]["allowed"] = [401] * 121
+    stand.result = _process_result(json.dumps(frame).encode() + b"\n")
+
+    error = _refused(stand, (0.0, 3.0))
+
+    assert _main(monkeypatch, error) == 1
+    assert capsys.readouterr().out == (
+        "owned client-IP outcome=failed phase=probe step=frame_case_ws_hub"
+        " detail=allowed_count attach_ms=3000\n"
+    )
+
+
+def test_the_failure_line_drops_anything_outside_the_closed_vocabulary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    error = ClientIpNotAccepted(
+        "probe",
+        "exit_nonzero",
+        detail="10.250.0.9 sk-private-token",
+        exit_code=2**40,
+        attach_ms=-5,
+    )
+
+    assert _main(monkeypatch, error) == 1
+    assert capsys.readouterr().out == (
+        "owned client-IP outcome=failed phase=probe step=exit_nonzero"
+        " exit=other attach_ms=0\n"
+    )
+
+
+def test_a_failure_without_diagnostics_keeps_its_original_shape(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _main(monkeypatch, ClientIpNotAccepted("probe", detail="timed_out")) == 1
+    assert capsys.readouterr().out == (
+        "owned client-IP outcome=failed phase=probe detail=timed_out\n"
+    )

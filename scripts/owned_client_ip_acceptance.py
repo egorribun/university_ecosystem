@@ -15,6 +15,7 @@ import json
 import re
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
+from typing import Any
 
 from scripts.owned_nats_process import (
     LocalCleanup,
@@ -175,6 +176,125 @@ class SubsetVerdict:
     ws_hub: bool
     gateway: bool = False
     deployment: str = "not_assessed"
+
+
+# The probe raises only ProbeError, whose messages are these fixed literals. A
+# pin test compares this set with the probe source so the two cannot drift.
+_PROBE_ERRORS = frozenset(
+    {
+        "ambiguous response",
+        "anonymous CSRF setup failed",
+        "deadline expired",
+        "encoded response",
+        "incomplete observation",
+        "inconsistent gateway limit",
+        "interim response limit",
+        "invalid address",
+        "invalid gateway observation",
+        "invalid observation frame",
+        "invalid producer input",
+        "invalid request",
+        "invalid response",
+        "invalid response chunk",
+        "invalid response header",
+        "invalid response length",
+        "invalid response line",
+        "invalid response status",
+        "invalid timeout",
+        "invalid topology",
+        "missing response",
+        "non-anonymous response",
+        "request budget exhausted",
+        "request failed",
+        "response body limit",
+        "response chunk count",
+        "response header count",
+        "response header limit",
+        "response trailers not supported",
+        "response wire limit",
+        "socket attribution failed",
+        "socket closure failed",
+        "socket closure unconfirmed",
+        "transport failed",
+        "truncated response",
+        "unexpected response bytes",
+        "unsupported interim response",
+        "unsupported response framing",
+        "websocket bucket did not exhaust",
+        "wrong backend responder",
+        "wrong gateway responder",
+        "wrong websocket responder",
+    }
+)
+_STDERR_TAIL_BYTES = 2048
+_STDERR_PREFIX = "ProbeError: "
+
+
+def _error_label(message: str) -> str:
+    return message.lower().replace("-", "_").replace(" ", "_")
+
+
+_CASE_REASONS = (
+    "keys",
+    "name",
+    "elapsed",
+    "allowed_count",
+    "allowed_status",
+    "blocked",
+    "other_client",
+    "spoofed",
+    "direct",
+    "backend_direct",
+)
+_ROOT_REASONS = (
+    "keys",
+    "identity",
+    "flags",
+    "setup",
+    "counts",
+    "elapsed",
+    "cases",
+)
+_GATEWAY_REASONS = ("shape", *(f"check_{index}" for index in range(10)))
+# Every step and detail a refused probe attempt may name. Nothing else is ever
+# printed, so a label can never carry probe output, an address or an identity.
+PROBE_FAILURE_STEPS = frozenset(
+    {
+        "budget",
+        "identity",
+        "process_shape",
+        "process_outcome",
+        "exit_nonzero",
+        "stderr_nonempty",
+        "cleanup",
+        "stdout_shape",
+        "json",
+        "frame_root",
+        *(f"frame_case_{name}" for name in _CASES),
+        "frame_gateway",
+        "frame_count",
+    }
+)
+PROBE_FAILURE_DETAILS = frozenset(
+    {
+        *(outcome.value for outcome in ProcessOutcome),
+        "no_stderr",
+        "unclassified",
+        *(_error_label(message) for message in _PROBE_ERRORS),
+        *_CASE_REASONS,
+        *_ROOT_REASONS,
+        *_GATEWAY_REASONS,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeFailure:
+    """Why one probe attempt was refused, as closed labels and a numeric status."""
+
+    step: str
+    detail: str | None = None
+    exit_code: int | None = None
 
 
 def _hex_identity(value: object, length: int) -> bool:
@@ -345,30 +465,40 @@ def _valid_allowed_count(count: int, index: int, elapsed_ms: int) -> bool:
     return _LIMITS[index] <= count <= maximum if index == 4 else count == _LIMITS[index]
 
 
-def _case_from_row(row: object, index: int) -> CaseObservation | None:
+def _case_from_row(row: object, index: int) -> CaseObservation | str:
+    """Return the observation, or the closed reason this case row was refused."""
     if type(row) is not dict or row.keys() != _CASE_KEYS:
-        return None
+        return "keys"
     allowed = row["allowed"]
     spoofed = row["spoofed"]
+    if row["case"] != _CASES[index]:
+        return "name"
+    if not _bounded_integer(row["elapsed_ms"], _CASE_BUDGETS_MS[index]):
+        return "elapsed"
+    if type(allowed) is not list or not _valid_allowed_count(
+        len(allowed), index, row["elapsed_ms"]
+    ):
+        return "allowed_count"
+    if not all(_status(status) for status in allowed):
+        return "allowed_status"
+    if not _status(row["blocked"]):
+        return "blocked"
+    if not _status(row["other_client"]):
+        return "other_client"
     if (
-        row["case"] != _CASES[index]
-        or type(allowed) is not list
-        or not _bounded_integer(row["elapsed_ms"], _CASE_BUDGETS_MS[index])
-        or not _valid_allowed_count(len(allowed), index, row["elapsed_ms"])
-        or not all(_status(status) for status in allowed)
-        or not _status(row["blocked"])
-        or not _status(row["other_client"])
-        or type(spoofed) is not list
+        type(spoofed) is not list
         or len(spoofed) != 3
         or not all(_status(status) for status in spoofed)
-        or not _status(row["direct_untrusted"])
-        or (
-            not _status(row["backend_direct_untrusted"])
-            if index < 4
-            else row["backend_direct_untrusted"] is not None
-        )
     ):
-        return None
+        return "spoofed"
+    if not _status(row["direct_untrusted"]):
+        return "direct"
+    if (
+        not _status(row["backend_direct_untrusted"])
+        if index < 4
+        else row["backend_direct_untrusted"] is not None
+    ):
+        return "backend_direct"
     return CaseObservation(
         case=row["case"],
         allowed=tuple(allowed),
@@ -381,9 +511,10 @@ def _case_from_row(row: object, index: int) -> CaseObservation | None:
     )
 
 
-def _gateway_from_row(row: object) -> GatewayObservation | None:
+def _gateway_from_row(row: object) -> GatewayObservation | str:
+    """Return the observation, or the closed reason the gateway block was refused."""
     if type(row) is not dict or row.keys() != _GATEWAY_KEYS:
-        return None
+        return "shape"
     rate = row["rate_limit"]
     checks = row["checks"]
     if (
@@ -393,9 +524,11 @@ def _gateway_from_row(row: object) -> GatewayObservation | None:
         or type(checks) is not list
         or len(checks) != len(_GATEWAY_EXPECTED)
     ):
-        return None
+        return "shape"
     parsed: list[GatewayCheck] = []
-    for check, (subject, expect, count) in zip(checks, _GATEWAY_EXPECTED, strict=True):
+    for index, (check, (subject, expect, count)) in enumerate(
+        zip(checks, _GATEWAY_EXPECTED, strict=True)
+    ):
         if (
             type(check) is not dict
             or check.keys() != _GATEWAY_CHECK_KEYS
@@ -406,7 +539,7 @@ def _gateway_from_row(row: object) -> GatewayObservation | None:
             or not -1_000_000 <= check["drop"] <= 1_000_000
             or not _bounded_integer(check["window_ms"], _TOTAL_BUDGET_MS)
         ):
-            return None
+            return f"check_{index}"
         parsed.append(
             GatewayCheck(
                 subject=subject,
@@ -443,40 +576,61 @@ def _gateway_passes(gateway: GatewayObservation) -> bool:
     )
 
 
-def _decode_frame(
-    wire: object, expected_source_sha: str, expected_run_id: str
-) -> ProbeObservations | None:
-    if type(wire) is not dict or wire.keys() != _ROOT_KEYS:
-        return None
+def _root_failure(
+    wire: dict[str, Any], expected_source_sha: str, expected_run_id: str
+) -> str | None:
+    if wire.keys() != _ROOT_KEYS:
+        return "keys"
     if (
         wire["schema"] != "ue-owned-client-ip-v4"
         or wire["source_sha"] != expected_source_sha
         or wire["run_id"] != expected_run_id
-        or wire["closed"] is not True
+    ):
+        return "identity"
+    if (
+        wire["closed"] is not True
         or wire["sources_verified"] is not True
         or wire["anonymous"] is not True
-        or wire["source_labels"] != list(_SOURCE_LABELS)
+    ):
+        return "flags"
+    if (
+        wire["source_labels"] != list(_SOURCE_LABELS)
         or type(wire["csrf_ready"]) is not list
         or len(wire["csrf_ready"]) != 2
         or any(ready is not True for ready in wire["csrf_ready"])
-        or type(wire["setup_requests"]) is not int
+    ):
+        return "setup"
+    if (
+        type(wire["setup_requests"]) is not int
         or wire["setup_requests"] != _SETUP_REQUESTS
         or type(wire["http_requests"]) is not int
         or not _HTTP_REQUESTS <= wire["http_requests"] <= _MAX_HTTP_REQUESTS
-        or not _bounded_integer(wire["elapsed_ms"], _TOTAL_BUDGET_MS)
-        or type(wire["cases"]) is not list
-        or len(wire["cases"]) != len(_CASES)
     ):
-        return None
+        return "counts"
+    if not _bounded_integer(wire["elapsed_ms"], _TOTAL_BUDGET_MS):
+        return "elapsed"
+    if type(wire["cases"]) is not list or len(wire["cases"]) != len(_CASES):
+        return "cases"
+    return None
+
+
+def _decode_frame(
+    wire: object, expected_source_sha: str, expected_run_id: str
+) -> ProbeObservations | ProbeFailure:
+    if type(wire) is not dict:
+        return ProbeFailure("frame_root", "keys")
+    reason = _root_failure(wire, expected_source_sha, expected_run_id)
+    if reason is not None:
+        return ProbeFailure("frame_root", reason)
     cases: list[CaseObservation] = []
     for index, row in enumerate(wire["cases"]):
         case = _case_from_row(row, index)
-        if case is None:
-            return None
+        if isinstance(case, str):
+            return ProbeFailure(f"frame_case_{_CASES[index]}", case)
         cases.append(case)
     gateway = _gateway_from_row(wire["gateway"])
-    if gateway is None:
-        return None
+    if isinstance(gateway, str):
+        return ProbeFailure("frame_gateway", gateway)
     expected_count = (
         _SETUP_REQUESTS
         + sum(len(case.allowed) + 6 for case in cases)
@@ -487,7 +641,7 @@ def _decode_frame(
         wire["http_requests"] != expected_count
         or sum(case.elapsed_ms for case in cases) > wire["elapsed_ms"]
     ):
-        return None
+        return ProbeFailure("frame_count")
     return ProbeObservations(
         source_sha=expected_source_sha,
         run_id=expected_run_id,
@@ -496,6 +650,93 @@ def _decode_frame(
         http_requests=wire["http_requests"],
         elapsed_ms=wire["elapsed_ms"],
     )
+
+
+def _classify_stderr(stderr: bytes) -> str:
+    """Name the probe's own closed failure; never echo any stderr content."""
+    lines = [
+        line.strip()
+        for line in stderr[-_STDERR_TAIL_BYTES:].decode("utf-8", "replace").splitlines()
+        if line.strip()
+    ]
+    if not lines:
+        return "no_stderr"
+    last = lines[-1]
+    if last.startswith(_STDERR_PREFIX) and last[len(_STDERR_PREFIX) :] in _PROBE_ERRORS:
+        return _error_label(last[len(_STDERR_PREFIX) :])
+    return "unclassified"
+
+
+def _process_failure(
+    result: PrivateProcessResult,
+    expected_source_sha: str,
+    expected_run_id: str,
+    now_ms: int,
+    deadline_ms: int,
+) -> ProbeFailure | None:
+    """Check the attempt's process-level contract in a fixed order."""
+    if not _live(now_ms, deadline_ms):
+        return ProbeFailure("budget")
+    if not _hex_identity(expected_source_sha, 40) or not _hex_identity(
+        expected_run_id, 64
+    ):
+        return ProbeFailure("identity")
+    if type(result) is not PrivateProcessResult:
+        return ProbeFailure("process_shape")
+    if result.outcome is not ProcessOutcome.EXITED:
+        outcome = result.outcome
+        return ProbeFailure(
+            "process_outcome",
+            outcome.value if isinstance(outcome, ProcessOutcome) else "unclassified",
+        )
+    if (
+        type(result.returncode) is not int
+        or type(result.stdout) is not bytes
+        or type(result.stderr) is not bytes
+    ):
+        return ProbeFailure("process_shape")
+    if result.returncode != 0:
+        return ProbeFailure(
+            "exit_nonzero", _classify_stderr(result.stderr), result.returncode
+        )
+    if result.stderr:
+        return ProbeFailure("stderr_nonempty", _classify_stderr(result.stderr), 0)
+    if not 0 < len(result.stdout) <= _MAX_OUTPUT_BYTES:
+        return ProbeFailure("stdout_shape")
+    if result.local_cleanup is not LocalCleanup.CONFIRMED:
+        return ProbeFailure("cleanup")
+    if not result.stdout.endswith(b"\n") or result.stdout.count(b"\n") != 1:
+        return ProbeFailure("stdout_shape")
+    return None
+
+
+def diagnose_observations(
+    result: PrivateProcessResult,
+    *,
+    expected_source_sha: str,
+    expected_run_id: str,
+    now_ms: int,
+    deadline_ms: int,
+) -> ProbeObservations | ProbeFailure:
+    """Decode one source-bound, private, closed frame or say why it was refused.
+
+    A refusal names only fixed labels, the exit status and the matched probe
+    error literal; stdout and stderr content are never returned or echoed.
+    """
+    failure = _process_failure(
+        result, expected_source_sha, expected_run_id, now_ms, deadline_ms
+    )
+    if failure is not None:
+        return failure
+    try:
+        wire = json.loads(
+            result.stdout.decode("utf-8"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
+    except (UnicodeError, ValueError, RecursionError):
+        return ProbeFailure("json")
+    return _decode_frame(wire, expected_source_sha, expected_run_id)
 
 
 def decode_observations(
@@ -507,32 +748,14 @@ def decode_observations(
     deadline_ms: int,
 ) -> ProbeObservations | None:
     """Decode one source-bound, private, closed frame without echoing bad input."""
-    if (
-        not _live(now_ms, deadline_ms)
-        or not _hex_identity(expected_source_sha, 40)
-        or not _hex_identity(expected_run_id, 64)
-        or type(result) is not PrivateProcessResult
-        or result.outcome is not ProcessOutcome.EXITED
-        or type(result.returncode) is not int
-        or result.returncode != 0
-        or type(result.stdout) is not bytes
-        or not 0 < len(result.stdout) <= _MAX_OUTPUT_BYTES
-        or type(result.stderr) is not bytes
-        or result.stderr
-        or result.local_cleanup is not LocalCleanup.CONFIRMED
-        or not result.stdout.endswith(b"\n")
-        or result.stdout.count(b"\n") != 1
-    ):
-        return None
-    try:
-        wire = json.loads(
-            result.stdout.decode("utf-8"),
-            object_pairs_hook=_unique_object,
-            parse_constant=_reject_constant,
-        )
-    except (UnicodeError, ValueError, RecursionError):
-        return None
-    return _decode_frame(wire, expected_source_sha, expected_run_id)
+    decoded = diagnose_observations(
+        result,
+        expected_source_sha=expected_source_sha,
+        expected_run_id=expected_run_id,
+        now_ms=now_ms,
+        deadline_ms=deadline_ms,
+    )
+    return decoded if isinstance(decoded, ProbeObservations) else None
 
 
 def _case_passes(case: CaseObservation, index: int) -> bool:
