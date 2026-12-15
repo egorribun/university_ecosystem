@@ -301,7 +301,7 @@
       "customType": "regex",
       "description": "Update tested Helm 4.2 CLI inputs to azure/setup-helm",
       "managerFilePatterns": [
-        "/^\\.github/workflows/(?:ci|reusable-backend-tests|reusable-full-backend-mutation|reusable-helm-dependencies|reusable-security-audit)\\.yml$/"
+        "/^\\.github/workflows/(?:ci|reusable-backend-tests|reusable-full-backend-mutation|reusable-helm-dependencies|reusable-security-audit|weekly-test-durations)\\.yml$/"
       ],
       "matchStrings": [
         "(?<prefix>(?:^|\\r?\\n)[ \\t]*uses:[ \\t]+azure/setup-helm@[^\\r\\n]*\\r?\\n[ \\t]+with:[ \\t]*\\r?\\n[ \\t]+version:[ \\t]*[\\\"']?)(?<currentValue>v?\\d+\\.\\d+\\.\\d+)(?<suffix>[\\\"']?[ \\t]*(?:#[^\\r\\n]*)?(?:\\r?\\n|$))"
