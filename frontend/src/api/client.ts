@@ -28,6 +28,7 @@ import {
   releaseClientQueueSlot,
   isRateLimited,
   waitForRateLimitWindow,
+  waitForRetryAfter,
   scheduleRateLimitWindow,
   RATE_LIMIT_MAX_RETRY,
 } from "./interceptors/rateLimit"
@@ -72,6 +73,25 @@ const prodBase = isSsrRuntime ? `${resolveSsrBackendOrigin()}/api/v1` : "/api/v1
 export type ApiRequestConfig<D = unknown> = AxiosRequestConfig<D> & {
   signal?: AbortSignal
   skipRateLimitQueue?: boolean
+  /**
+   * Marks work that no user action waits for (a fire-and-forget signal, an
+   * automatic check whose result is optional). A 429 on such a request holds
+   * back only that request: before each of its bounded retries it waits out
+   * its own Retry-After and any active client-wide pause, and it never starts
+   * the client-wide pause. Left unset, a 429 pauses every request, which is
+   * right for anything a user does or waits for. Mark a request only at its
+   * call site and only when nobody waits for its answer; when in doubt, leave
+   * it unmarked. Unrelated to `skipRateLimitQueue`, whose allow-list is kept.
+   */
+  backgroundRequest?: boolean
+  /**
+   * Only for a `backgroundRequest`. By default it is retried after its own
+   * Retry-After. `"never"` is for a request whose answer is stale once that
+   * wait is over (a typing signal): the 429 then reaches the caller at once,
+   * with its Retry-After header, and the caller decides when to ask again.
+   * Ignored on any other request.
+   */
+  backgroundRetry?: "retry-after" | "never"
   __rateLimitRetryCount?: number
   __clientRateLimitAcquired?: boolean
   etagCacheKey?: string
@@ -193,6 +213,30 @@ export const getRetryDelay = (headers: Record<string, unknown> | undefined): num
   if (typeof header !== "string") return DEFAULT_RETRY_AFTER_MS
   const numeric = Number.parseFloat(header)
   return Number.isFinite(numeric) ? Math.max(0, numeric * 1000) : DEFAULT_RETRY_AFTER_MS
+}
+
+// The one HTTP-date form a server must generate (RFC 9110 section 5.6.7). V8's
+// date parser skips words it does not know, so a looser match could turn a
+// malformed header into an arbitrary past date and an immediate retry.
+const HTTP_DATE_PATTERN =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/u
+
+/** Milliseconds since the epoch for an HTTP-date, or NaN for anything else. */
+const parseHttpDate = (value: unknown): number =>
+  typeof value === "string" && HTTP_DATE_PATTERN.test(value) ? Date.parse(value) : Number.NaN
+
+/**
+ * Own delay of a background request after a 429. It reads Retry-After in both
+ * forms HTTP allows: seconds (as `getRetryDelay`) or an HTTP-date, which counts
+ * down to that moment. A date is measured against the server's own `Date`
+ * header when the response has one, so a client clock that runs fast cannot cut
+ * the wait short. A missing or unreadable header keeps the default delay.
+ */
+export const getBackgroundRetryDelay = (headers: Record<string, unknown> | undefined): number => {
+  const retryAt = parseHttpDate(headers?.["retry-after"] ?? headers?.["Retry-After"])
+  if (!Number.isFinite(retryAt)) return getRetryDelay(headers)
+  const serverNow = parseHttpDate(headers?.["date"] ?? headers?.["Date"])
+  return Math.max(0, retryAt - (Number.isFinite(serverNow) ? serverNow : Date.now()))
 }
 
 // Client-side mutation deduplication.
@@ -986,11 +1030,15 @@ api.interceptors.response.use(
       }
     }
 
+    // Only an explicit, strictly true mark makes a request background; any
+    // other value keeps the client-wide pause every request got before.
+    const background = config?.backgroundRequest === true
     const retryCount = config?.__rateLimitRetryCount ?? 0
     const willRetryRateLimitedRequest =
       responseStatus === 429 &&
       config !== undefined &&
       !config.skipRateLimitQueue &&
+      !(background && config.backgroundRetry === "never") &&
       retryCount < RATE_LIMIT_MAX_RETRY &&
       !config.signal?.aborted &&
       !isAbortError(error)
@@ -1006,14 +1054,22 @@ api.interceptors.response.use(
     }
 
     if (responseStatus === 429 && config && !config.skipRateLimitQueue) {
-      const delay = getRetryDelay(error.response.headers)
-      scheduleRateLimitWindow(delay)
+      const delay = background
+        ? getBackgroundRetryDelay(error.response.headers)
+        : getRetryDelay(error.response.headers)
+      // A 429 on something a user does pauses the whole client. A background
+      // request never starts that pause: it only waits for its own Retry-After.
+      if (!background) scheduleRateLimitWindow(delay)
 
       if (willRetryRateLimitedRequest) {
         config.__rateLimitRetryCount = retryCount + 1
         // Do not keep a stale tab in the shared retry wait, and check again
         // after the asynchronous window before Axios can attach current cookies.
         assertCurrentRequestSession(config)
+        // A background request is not held by its own pause, so it waits its
+        // Retry-After here; the shared window below then adds any pause that
+        // someone else's 429 started in the meantime.
+        if (background) await waitForRetryAfter(delay, config.signal)
         // Propagate AbortSignal so navigation cancels the wait.
         await waitForRateLimitWindow(config.signal)
         assertCurrentRequestSession(config)

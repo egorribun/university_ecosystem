@@ -1,6 +1,7 @@
 import * as v from "valibot"
 import { isAxiosError } from "axios"
 import "@/api/client"
+import type { ApiRequestConfig } from "@/api/client"
 
 import {
   adminGetUserTopicsApiV1PushAdminTopicsUserIdGet,
@@ -125,8 +126,13 @@ export const clearNotifications = () =>
   clearNotificationsApiV1NotificationsDelete({ throwOnError: true })
 
 export const checkSchedule = async (lookaheadMinutes: number = 15) => {
+  // The bell asks for this check at mount, in case the background worker is
+  // idle, and nobody waits for the answer. A 429 holds back this request only;
+  // a client-wide pause would also hold back the page the user is opening.
+  const background: Pick<ApiRequestConfig, "backgroundRequest"> = { backgroundRequest: true }
   const result = await checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost({
     query: { lookahead_minutes: lookaheadMinutes },
+    ...background,
   })
   if (result.error) throw result.error
   return result

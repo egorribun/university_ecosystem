@@ -41,10 +41,11 @@ type NormalizedNotificationsResponse = {
 export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
 
 // The server answers the schedule check from a per-user budget of 60 a minute. Every
-// bell on the page mounts the hook, so the check is shared per client for a minute: a
-// 429 here starts the client-wide Retry-After wait that holds back every later
-// request, the session key and the page's own data included. The check asks at mount,
-// before the account is confirmed, as it always did; the server knows the account
+// bell on the page mounts the hook, so the check is shared per client for a minute: the
+// budget is spent once, not once per bell. The check is background work (see
+// `checkSchedule`): a 429 holds back only the check itself until its own Retry-After and
+// never starts the client-wide wait that holds back every other request. The check asks
+// at mount, before the account is confirmed, as it always did; the server knows the account
 // from the cookie, so a check made before confirmation counts for the account that
 // confirms next. Only a different confirmed account asks again. The record lives
 // outside the query cache because an identity change clears every query, and the

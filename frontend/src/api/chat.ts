@@ -1,4 +1,4 @@
-import client from "./client"
+import client, { type ApiRequestConfig } from "./client"
 import type { ChatParticipant } from "@/api/generated"
 import type { User } from "@/types/User"
 
@@ -235,9 +235,14 @@ export const chatApi = {
   // ws-hub, whose allowedMessageTypes drops "typing" frames — so the client posts
   // here instead; the backend broadcasts to the other participants via the
   // bridge. The hook throttles the call to 500ms; the caller swallows errors
-  // (typing is ephemeral).
+  // (typing is ephemeral). No user action waits for the answer, so a 429 here
+  // pauses nothing else: a client-wide pause would also hold back the message
+  // the user is about to send. The signal is stale once a Retry-After is over
+  // (the person may have stopped typing), so a 429 is not retried: it rejects
+  // with its Retry-After header and the caller stops sending for that long.
   sendTyping: async (chatId: string): Promise<void> => {
-    await client.post(`/chats/${encodePathIdentifier(chatId)}/typing`)
+    const options: ApiRequestConfig = { backgroundRequest: true, backgroundRetry: "never" }
+    await client.post(`/chats/${encodePathIdentifier(chatId)}/typing`, undefined, options)
   },
 
   // Author-only edit / soft-delete. Edit sends FormData (the backend
