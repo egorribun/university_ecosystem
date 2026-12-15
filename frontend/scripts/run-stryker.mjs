@@ -4514,8 +4514,11 @@ export async function loadExternalShardResults({
     candidatesByShard.set(candidate.id, byAttempt)
   }
   if (candidatesByShard.size !== shardPlan.length) {
+    const missingShards = shardPlan
+      .filter((shard) => !candidatesByShard.has(shard.id))
+      .map((shard) => shard.id)
     throw new Error(
-      `External Stryker evidence contains ${candidatesByShard.size}/${shardPlan.length} shards`
+      `External Stryker evidence contains ${candidatesByShard.size}/${shardPlan.length} shards; missing ${missingShards.join(", ")}`
     )
   }
   return shardPlan.map((shard) => {
