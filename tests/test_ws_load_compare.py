@@ -1,0 +1,202 @@
+"""Commit-to-commit comparison of load reports; runs without a stand."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.loadtest import cli, compare, profiles
+from tests.ws_load_support import (
+    BASE_COMMIT,
+    CANDIDATE_COMMIT,
+    report_for,
+    resolved_plan,
+)
+
+PLAN = resolved_plan("steady_fanout")
+SETTINGS = profiles.load_profiles()["comparison"]
+
+
+def _side(commit: str, p95: list[float], **kwargs: Any) -> list[dict[str, Any]]:
+    return [
+        report_for(PLAN, commit=commit, sequence=index, p95=value, **kwargs)
+        for index, value in enumerate(p95, start=1)
+    ]
+
+
+def _decision(result: dict[str, Any], metric: str) -> str:
+    return next(m["decision"] for m in result["metrics"] if m["metric"] == metric)
+
+
+def test_equal_runs_pass() -> None:
+    base = _side(BASE_COMMIT, [100, 102, 98, 101, 99])
+    candidate = _side(CANDIDATE_COMMIT, [101, 100, 99, 103, 98])
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert result["decision"] == "pass"
+    assert result["pairs"] == 5 and result["indicative"] is False
+    assert _decision(result, "ws_load_delivery_ms") == "pass"
+
+
+def test_a_sustained_slowdown_is_a_regression() -> None:
+    base = _side(BASE_COMMIT, [100, 102, 98, 101, 99])
+    candidate = _side(CANDIDATE_COMMIT, [150, 152, 149, 151, 148])
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert result["decision"] == "regression"
+    latency = next(
+        m
+        for m in result["metrics"]
+        if m["metric"] == "ws_load_delivery_ms" and m["stat"] == "p(95)"
+    )
+    assert latency["median_ratio"] > 1.4
+    assert latency["one_sided_95_lower_bound"] > 1.1
+
+
+def test_one_slow_pair_is_not_a_regression() -> None:
+    base = _side(BASE_COMMIT, [100, 100, 100, 100, 100])
+    candidate = _side(CANDIDATE_COMMIT, [100, 100, 100, 100, 190])
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert _decision(result, "ws_load_delivery_ms") != "regression"
+
+
+def test_noise_above_the_limit_turns_a_pass_into_inconclusive() -> None:
+    base = _side(BASE_COMMIT, [60, 140, 90, 130, 80])
+    candidate = _side(CANDIDATE_COMMIT, [100, 100, 100, 100, 100])
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert _decision(result, "ws_load_delivery_ms") == "inconclusive"
+    assert result["decision"] == "inconclusive"
+    noise = next(m for m in result["metrics"] if m["metric"] == "ws_load_delivery_ms")[
+        "noise"
+    ]
+    assert noise["base_cv"] > noise["limit"]
+
+
+def test_memory_has_a_tighter_noise_limit_than_latency() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    for index, report in enumerate(base):
+        report["measurements"]["probe.rss_peak_bytes"] = 200e6 * (
+            1 + 0.12 * (index % 2)
+        )
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert _decision(result, "probe.rss_peak_bytes") == "inconclusive"
+    assert _decision(result, "ws_load_delivery_ms") == "pass"
+
+
+def test_event_counts_use_the_zero_baseline_rule() -> None:
+    base = _side(BASE_COMMIT, [100] * 5, lost=0.0)
+    clean = _side(CANDIDATE_COMMIT, [100] * 5, lost=0.0)
+    assert (
+        _decision(
+            compare.compare_reports(base, clean, SETTINGS), "derived.lost_deliveries"
+        )
+        == "pass"
+    )
+    lossy = _side(CANDIDATE_COMMIT, [100] * 5, lost=0.0)
+    lossy[3]["measurements"]["derived.lost_deliveries"] = 1.0
+    result = compare.compare_reports(base, lossy, SETTINGS)
+    assert _decision(result, "derived.lost_deliveries") == "regression"
+    assert result["decision"] == "regression"
+
+
+def test_a_non_zero_event_baseline_falls_back_to_the_ratio_rule() -> None:
+    base = _side(BASE_COMMIT, [100] * 5, lost=10.0)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5, lost=30.0)
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    entry = next(
+        m for m in result["metrics"] if m["metric"] == "derived.lost_deliveries"
+    )
+    assert entry["mode"] == "paired_ratio" and entry["decision"] == "regression"
+
+
+def test_a_zero_baseline_for_a_ratio_metric_is_inconclusive() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    for report in base:
+        report["measurements"]["probe.rss_peak_bytes"] = 0.0
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert _decision(result, "probe.rss_peak_bytes") == "inconclusive"
+
+
+def test_too_few_pairs_are_refused_but_can_be_forced_as_indicative() -> None:
+    base = _side(BASE_COMMIT, [100, 100, 100])
+    candidate = _side(CANDIDATE_COMMIT, [101, 99, 100])
+    with pytest.raises(compare.ComparisonError, match="fewer than the 5"):
+        compare.compare_reports(base, candidate, SETTINGS)
+    result = compare.compare_reports(base, candidate, SETTINGS, min_pairs=3)
+    assert result["indicative"] is True and result["pairs"] == 3
+
+
+def test_environment_differences_invalidate_the_comparison() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5, host="other-machine")
+    with pytest.raises(compare.ComparisonError, match="host"):
+        compare.compare_reports(base, candidate, SETTINGS)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    candidate[2]["meta"]["stack"] = {"WS_SEND_BUFFER_SIZE": "16"}
+    with pytest.raises(compare.ComparisonError, match="stack settings"):
+        compare.compare_reports(base, candidate, SETTINGS)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    candidate[0]["profile"] = "full"
+    with pytest.raises(compare.ComparisonError, match="profile"):
+        compare.compare_reports(base, candidate, SETTINGS)
+
+
+def test_commits_and_sequences_are_validated() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    with pytest.raises(compare.ComparisonError, match="different commits"):
+        compare.compare_reports(base, _side(BASE_COMMIT, [100] * 5), SETTINGS)
+    mixed = _side(CANDIDATE_COMMIT, [100] * 5)
+    mixed[1]["meta"]["commit"] = "d" * 40
+    with pytest.raises(compare.ComparisonError, match="more than one commit"):
+        compare.compare_reports(base, mixed, SETTINGS)
+    short = _side("abc", [100] * 5)
+    with pytest.raises(compare.ComparisonError, match="40-hex"):
+        compare.compare_reports(base, short, SETTINGS)
+    shifted = _side(CANDIDATE_COMMIT, [100] * 5)
+    shifted[0]["meta"]["sequence"] = 9
+    with pytest.raises(compare.ComparisonError, match="same sequence"):
+        compare.compare_reports(base, shifted, SETTINGS)
+    duplicate = _side(CANDIDATE_COMMIT, [100] * 5)
+    duplicate[1]["meta"]["sequence"] = 1
+    with pytest.raises(compare.ComparisonError, match="unique integer"):
+        compare.compare_reports(base, duplicate, SETTINGS)
+    with pytest.raises(compare.ComparisonError, match="at least one"):
+        compare.compare_reports([], base, SETTINGS)
+
+
+def test_reports_without_common_metrics_are_refused() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    for report in base + candidate:
+        report["measurements"] = {}
+    with pytest.raises(compare.ComparisonError, match="no comparable metric"):
+        compare.compare_reports(base, candidate, SETTINGS)
+
+
+def _write_side(root: Path, reports: list[dict[str, Any]]) -> None:
+    for report in reports:
+        folder = root / f"run-{report['meta']['sequence']:02d}"
+        folder.mkdir(parents=True)
+        (folder / "report.json").write_text(json.dumps(report), encoding="utf-8")
+
+
+def test_compare_command_writes_the_result_and_maps_exit_codes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write_side(tmp_path / "base", _side(BASE_COMMIT, [100, 102, 98, 101, 99]))
+    _write_side(tmp_path / "good", _side(CANDIDATE_COMMIT, [101, 100, 99, 103, 98]))
+    _write_side(tmp_path / "bad", _side(CANDIDATE_COMMIT, [160, 150, 170, 155, 165]))
+    out = tmp_path / "result.json"
+    args = ["compare", "--base", str(tmp_path / "base"), "--out", str(out)]
+    assert cli.main([*args, "--candidate", str(tmp_path / "good")]) == cli.EXIT_OK
+    assert "decision=pass pairs=5" in capsys.readouterr().out
+    assert json.loads(out.read_text(encoding="utf-8"))["format"] == "ws-load-comparison"
+    assert cli.main([*args, "--candidate", str(tmp_path / "bad")]) == cli.EXIT_FAIL
+    assert cli.main([*args, "--candidate", str(tmp_path / "empty")]) == cli.EXIT_INVALID
+    assert (
+        cli.main([*args, "--candidate", str(tmp_path / "good"), "--min-pairs", "9"])
+        == cli.EXIT_INVALID
+    )
