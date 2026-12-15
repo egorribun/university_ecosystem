@@ -42,8 +42,16 @@ def test_the_report_runs_after_the_probe_and_before_teardown() -> None:
     assert names.index(_REPORT) + 1 == names.index(_STOP)
 
 
-def test_the_report_runs_only_after_a_failure() -> None:
-    assert _step(_REPORT)["if"] == "${{ failure() }}"
+def test_the_report_runs_only_after_a_failed_probe_attempt() -> None:
+    assert _step(_PROBE)["id"] == "probe"
+    assert _step(_REPORT)["if"] == (
+        "${{ failure() && steps.probe.outcome == 'failure' }}"
+    )
+
+
+def test_the_report_is_bounded_so_it_cannot_delay_the_teardown() -> None:
+    assert _step(_REPORT)["timeout-minutes"] == 5
+    assert _step(_REPORT)["timeout-minutes"] < _step(_PROBE)["timeout-minutes"]
 
 
 def test_the_probe_window_starts_right_before_the_probe() -> None:
@@ -64,7 +72,7 @@ def test_the_report_only_calls_the_closed_module_with_the_window() -> None:
         "uv run --frozen --no-sync python -m scripts.owned_client_ip_failure_evidence"
         ' --state-dir "$LIVE_STATE_DIR" --since "$PROBE_WINDOW_START"'
     )
-    assert set(step) == {"name", "if", "run"}
+    assert set(step) == {"name", "if", "timeout-minutes", "run"}
     assert MODULE.is_file()
 
 

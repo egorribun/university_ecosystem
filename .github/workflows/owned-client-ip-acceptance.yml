@@ -72,14 +72,18 @@ jobs:
           printf 'PROBE_WINDOW_START=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
       - name: Run the owned client-IP probe
+        id: probe
         timeout-minutes: 10
         run: >-
           uv run --frozen --no-sync python -m scripts.owned_client_ip_cli
           --state-dir "$LIVE_STATE_DIR"
 
-      # Counters and closed labels only: the report never copies log lines.
+      # Counters and closed labels only: the report never copies log lines. It
+      # runs only for a failed probe attempt, never for a failed stand start,
+      # and is bounded so the teardown below is not delayed.
       - name: Report probe failure counters
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.probe.outcome == 'failure' }}
+        timeout-minutes: 5
         run: >-
           uv run --frozen --no-sync python -m scripts.owned_client_ip_failure_evidence
           --state-dir "$LIVE_STATE_DIR" --since "$PROBE_WINDOW_START"
