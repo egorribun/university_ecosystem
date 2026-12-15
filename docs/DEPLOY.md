@@ -279,9 +279,20 @@ security скрывает всех пользователей (ADR-053). `docker
 Helm chart принимает тот же UUID в `backend.config.mvpTenantId` и передаёт его как
 `MVP_TENANT_ID` backend и outbox worker: пустое значение означает «не задано», как
 в Compose, любое другое должно быть UUID в каноническом виде. Chart не создаёт
-строку tenant, а `.github/scripts/deploy-helm.sh` значение не задаёт, поэтому
-передайте его через `--set-string`. Первого администратора создайте после запуска
-стенда:
+строку tenant: она должна существовать и быть активной до деплоя, иначе никто не
+сможет зарегистрироваться или войти.
+
+Workflow деплоя берёт UUID из переменной `MVP_TENANT_ID` GitHub Environment и
+передаёт её в `.github/scripts/deploy-helm.sh` через `env:`, а скрипт — chart'у.
+Это идентификатор, а не секрет: задайте её как Variable (не Secret) в Environment
+`production`, например `gh variable set MVP_TENANT_ID --env production`. Для
+production значение обязательно: если переменная не задана или не является UUID в
+каноническом виде, деплой останавливается с ошибкой, которая называет
+`MVP_TENANT_ID`, ещё до установки инструментов, получения доступа к кластеру и
+любого вызова `helm` и `kubectl`. В staging и development пустое или неверное
+значение даёт только предупреждение, и релиз выкатывается без tenant. Скрипт
+проверяет только формат; наличие активной строки в `tenants` проверяет оператор.
+Первого администратора создайте после запуска стенда:
 
 ```bash
 read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD

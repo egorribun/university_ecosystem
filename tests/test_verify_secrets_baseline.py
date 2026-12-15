@@ -55632,7 +55632,9 @@ def _baseline_ast_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _baseline_ast_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
-    # In place, like the email-change layer it runs ahead of.
+    # In place, like the email-change layer it runs ahead of. The newer deploy-tenant
+    # layer restores its record first.
+    _deploy_tenant_restore_rows(restored)
     records = restored["records"]
     if len(records) <= _BASELINE_AST_ROW:
         return restored
@@ -55665,7 +55667,9 @@ def _baseline_ast_live_bytes(path: str) -> bytes:
     if path == _BASELINE_AST_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer contract-consumer, Helm tenant and deploy-tenant layers restore
+    # their exact predecessors first.
+    return _contract_consumer_source_if_current(path, live)
 
 
 def _baseline_ast_live_policy() -> dict[str, Any]:
@@ -56044,6 +56048,8 @@ _HELM_TENANT_INSERTIONS = {
 
 
 def _helm_tenant_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer deploy-tenant layer restores its exact predecessor first.
+    actual = _deploy_tenant_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path not in _HELM_TENANT_PINS:
         return actual
     previous, current = _HELM_TENANT_PINS[path]
@@ -56061,6 +56067,8 @@ def _helm_tenant_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _helm_tenant_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer deploy-tenant layer restores its exact predecessor first.
+    actual = _deploy_tenant_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _HELM_TENANT_PINS
@@ -56185,3 +56193,430 @@ def test_helm_tenant_rejects_unrecognized_source(path: str) -> None:
             _cleanup1212_source_predecessor(path, actual)
         else:
             _live_e2e_historical_source_bytes(path, actual)
+
+
+# Deploy MVP_TENANT_ID (owner approved 2026-12-16): .github/scripts/deploy-helm.sh
+# passes the GitHub variable MVP_TENANT_ID to the chart and, in production, stops on a
+# missing or malformed value before any Helm or cluster call; .github/workflows/deploy.yml
+# carries the variable to the five steps that need it and repeats the production check
+# before tools or credentials are touched. Both files are bound in the source-pin chain,
+# and the workflow is also a whole-file companion of three Semgrep ledger rows, so this is
+# a one-to-one rebind: the three companion digests in quality/semgrep-dispositions.json
+# move together, and policy record 476 rebinds only its hashed_secret_bytes to the SHA-1
+# of the new digest hex. This newest layer heads the chain: it removes exactly the
+# inserted fragments from the two sources, reverses the three digests in the ledger and
+# restores record 476, and must reproduce the previous digests before any older layer
+# judges its own generation. Every edit is a pure insertion, nothing existing is changed.
+# No identity is added and no expiry is extended: the inventory stays 524/242/27/15.
+_DEPLOY_TENANT_SCRIPT = ".github/scripts/deploy-helm.sh"
+_DEPLOY_TENANT_WORKFLOW = ".github/workflows/deploy.yml"
+_DEPLOY_TENANT_LEDGER = "quality/semgrep-dispositions.json"
+_DEPLOY_TENANT_POLICY = "quality/security-false-positive-dispositions.json"
+_DEPLOY_TENANT_ROW = 476
+# Ledger rows that hold the workflow digest as a companion.
+_DEPLOY_TENANT_LEDGER_ROWS = 3
+# path -> (exact predecessor digest, exact current digest)
+_DEPLOY_TENANT_PINS = {
+    _DEPLOY_TENANT_SCRIPT: (
+        bytes.fromhex(
+            "c0 a8 da 46 b6 30 d4 af 1b 59 5f 77 cb cc 23 1c"
+            " 3c 7a 7e 89 3e ac aa bf 11 f9 9e de 79 08 06 0d"
+        ),
+        bytes.fromhex(
+            "72 e2 c1 b5 44 4a 45 bc f4 72 d8 9e 8f 6f ce 76"
+            " b0 f4 c4 b0 dc 69 cb b3 85 a3 ce 6f b1 bb b5 24"
+        ),
+    ),
+    _DEPLOY_TENANT_WORKFLOW: (
+        bytes.fromhex(
+            "20 dc d8 12 8e 34 8e 56 1c b9 cb a5 b6 ad 6d 92"
+            " 31 ee 9c 6f 1e b3 6d 16 57 72 3e f1 c4 67 5f 49"
+        ),
+        bytes.fromhex(
+            "05 ff 11 9a f5 dd d1 6a db 1d 89 92 61 f0 db 44"
+            " 28 6d e4 fe 29 21 8a ef cf 4f e7 76 e6 4e 58 05"
+        ),
+    ),
+    _DEPLOY_TENANT_LEDGER: (
+        bytes.fromhex(
+            "aa 2a 6c e8 23 1b 04 4f ac be f2 ff 6f c0 fa 25"
+            " 51 28 71 38 ba f9 87 dd 84 b5 96 e1 0e 44 6a d2"
+        ),
+        bytes.fromhex(
+            "ed 20 ec 69 20 c4 4e f5 7c 74 50 95 a2 00 23 ce"
+            " 74 81 cc 11 4f 7a 81 6d 02 de 7b 6b fa 5d 4d 7d"
+        ),
+    ),
+    _DEPLOY_TENANT_POLICY: (
+        bytes.fromhex(
+            "31 6c 9f 8d 42 0a 4e c4 c4 ff c7 b7 be 7d ab 98"
+            " 84 cb 84 ef 31 0b 1d bf 01 ff 74 08 fd 81 97 62"
+        ),
+        bytes.fromhex(
+            "fb 5e a3 c2 db 73 72 62 71 6c d1 4e f5 06 33 61"
+            " b1 4c f0 a8 70 8c 87 4e 48 21 6c 1b 73 9d 31 94"
+        ),
+    ),
+}
+# Canonical SHA-256 of policy record 476 before and after the rebind.
+_DEPLOY_TENANT_ROW_BEFORE = bytes.fromhex(
+    "5f 72 0d 15 65 45 31 36 24 e5 0b 11 81 69 f1 aa"
+    " 92 6a cd e6 f5 df 4a a8 ba 56 72 fe 19 60 19 1f"
+)
+_DEPLOY_TENANT_ROW_AFTER = bytes.fromhex(
+    "ab 08 f6 2c 46 fa c3 d7 e9 11 37 57 84 1c 22 73"
+    " e2 f2 44 3f 8e db ac 29 42 ea aa b2 c6 20 03 e0"
+)
+_DEPLOY_TENANT_NATS = b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+_DEPLOY_TENANT_VARIABLE = b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+# path -> ((anchor, inserted, occurrences), ...): each inserted fragment sits directly
+# after its anchor, and the pair is the exact fragment the layer removes.
+_DEPLOY_TENANT_INSERTIONS = {
+    _DEPLOY_TENANT_SCRIPT: (
+        (
+            b'chart="charts/university-ecosystem"\n\n',
+            b'# The one organization this deployment serves (ADR-053, docs/DEPLOY.md "Tenant"):\n'
+            b"# without it nobody can register or log in. A production release must name it with a\n"
+            b"# canonical UUID, checked here before any Helm or cluster call. It is an identifier,\n"
+            b"# not a secret, but the value is only ever passed as one argv element and never echoed.\n"
+            b"tenant_uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            b"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'\n"
+            b"tenant_args=()\n"
+            b'if [[ "${MVP_TENANT_ID:-}" =~ $tenant_uuid_pattern ]]; then\n'
+            b'  tenant_args=(--set-string "backend.config.mvpTenantId=$MVP_TENANT_ID")\n'
+            b"else\n"
+            b'  tenant_problem="is not set"\n'
+            b'  if [[ -n "${MVP_TENANT_ID:-}" ]]; then\n'
+            b'    tenant_problem="is not a canonical UUID"\n'
+            b"  fi\n"
+            b'  if [[ "${DEPLOY_ENVIRONMENT:-}" == "production" ]]; then\n'
+            b'    echo "MVP_TENANT_ID $tenant_problem. A production deployment needs the UUID of '
+            b"the existing active organization in the MVP_TENANT_ID variable of the 'production' "
+            b'GitHub Environment; see docs/DEPLOY.md, section \\"Tenant\\"." >&2\n'
+            b"    exit 1\n"
+            b"  fi\n"
+            b'  echo "::warning::MVP_TENANT_ID $tenant_problem; this release is deployed without '
+            b"a tenant, so nobody can register or log in until one is configured "
+            b'(docs/DEPLOY.md, section \\"Tenant\\")." >&2\n'
+            b"fi\n"
+            b"\n",
+            1,
+        ),
+        (b'  "${release_args[@]}"\n', b'  "${tenant_args[@]}"\n', 1),
+    ),
+    _DEPLOY_TENANT_WORKFLOW: (
+        (
+            _DEPLOY_TENANT_NATS,
+            b"          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}\n"
+            + _DEPLOY_TENANT_VARIABLE,
+            1,
+        ),
+        (_DEPLOY_TENANT_NATS, _DEPLOY_TENANT_VARIABLE, 4),
+        (
+            b'              echo "::error::$name must be a host:port endpoint."\n'
+            b"              exit 1\n"
+            b"            fi\n"
+            b"          done\n",
+            b"          # The one organization this deployment serves (ADR-053): without it nobody can\n"
+            b"          # register or log in. Production names it with a canonical UUID; the same rule\n"
+            b"          # runs again in .github/scripts/deploy-helm.sh and the value is never echoed.\n"
+            b'          if [[ "$DEPLOY_ENVIRONMENT" == "production" && ! "${MVP_TENANT_ID:-}" =~ '
+            b"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            b"[0-9a-fA-F]{12}$ ]]; then\n"
+            b'            echo "::error::MVP_TENANT_ID must be the canonical UUID of the existing '
+            b"active organization, set as a variable of the production GitHub Environment "
+            b'(docs/DEPLOY.md, section Tenant)."\n'
+            b"            exit 1\n"
+            b"          fi\n",
+            1,
+        ),
+    ),
+}
+
+
+def _deploy_tenant_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DEPLOY_TENANT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _DEPLOY_TENANT_POLICY:
+        restored = _email_change_mail_policy_text(
+            _deploy_tenant_restore_rows(json.loads(actual))
+        )
+    elif path == _DEPLOY_TENANT_LEDGER:
+        old_workflow, new_workflow = _DEPLOY_TENANT_PINS[_DEPLOY_TENANT_WORKFLOW]
+        current_literal = new_workflow.hex().encode("ascii")
+        assert actual.count(current_literal) == _DEPLOY_TENANT_LEDGER_ROWS, message
+        restored = actual.replace(current_literal, old_workflow.hex().encode("ascii"))
+    else:
+        restored = actual
+        for anchor, inserted, occurrences in _DEPLOY_TENANT_INSERTIONS[path]:
+            assert restored.count(anchor + inserted) == occurrences, message
+            restored = restored.replace(anchor + inserted, anchor)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _deploy_tenant_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _DEPLOY_TENANT_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _deploy_tenant_source_predecessor(path, actual)
+    return actual
+
+
+def _deploy_tenant_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the baseline-extractor layer it runs ahead of.
+    records = restored["records"]
+    if len(records) <= _DEPLOY_TENANT_ROW:
+        return restored
+    row = records[_DEPLOY_TENANT_ROW]
+    identity = row["identity"]
+    previous, current = _DEPLOY_TENANT_PINS[_DEPLOY_TENANT_WORKFLOW]
+    if identity["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "deploy tenant disposition count changed"
+    assert _mvp_rebind_row_digest(row) == _DEPLOY_TENANT_ROW_AFTER, (
+        "deploy tenant disposition approval metadata changed"
+    )
+    assert identity["path"] == _DEPLOY_TENANT_LEDGER
+    assert identity["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    identity["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _mvp_rebind_row_digest(row) == _DEPLOY_TENANT_ROW_BEFORE, (
+        "deploy tenant predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _deploy_tenant_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _deploy_tenant_restore_rows(copy.deepcopy(policy))
+
+
+def _deploy_tenant_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _DEPLOY_TENANT_POLICY:
+        # The frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def _deploy_tenant_live_policy() -> dict[str, Any]:
+    return json.loads(_deploy_tenant_live_bytes(_DEPLOY_TENANT_POLICY))
+
+
+def test_deploy_tenant_rebind_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPLOY_TENANT_PINS.items():
+        live = _deploy_tenant_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _deploy_tenant_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _deploy_tenant_source_predecessor(path, restored) == restored
+        assert _deploy_tenant_source_if_current(path, live) == restored
+        assert _deploy_tenant_source_if_current(path, restored) == restored
+        # Every older layer sees the restored generation through the chain heads.
+        for head in (
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+        ):
+            assert head(path, live) == head(path, restored)
+    assert _deploy_tenant_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _deploy_tenant_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_deploy_tenant_rebind_continues_through_the_cleanup_layer() -> None:
+    for path in (_DEPLOY_TENANT_SCRIPT, _DEPLOY_TENANT_WORKFLOW):
+        live = _deploy_tenant_live_bytes(path)
+        restored = _deploy_tenant_source_predecessor(path, live)
+        # The generation the cleanup layer pinned, and so the older layers' view.
+        assert _email_change_mail_source_if_current(path, live) == restored
+        assert hashlib.sha256(restored).digest() == _CLEANUP1212_PINS[path][1]
+        older = _cleanup1212_source_if_current(path, live)
+        assert hashlib.sha256(older).digest() == _CLEANUP1212_PINS[path][0]
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == older
+    for path in (_DEPLOY_TENANT_LEDGER, _DEPLOY_TENANT_POLICY):
+        live = _deploy_tenant_live_bytes(path)
+        assert _cleanup1212_source_if_current(path, live) == (
+            _cleanup1212_source_if_current(
+                path, _deploy_tenant_source_predecessor(path, live)
+            )
+        )
+
+
+def test_deploy_tenant_edits_only_insert_the_tenant_handling() -> None:
+    for path, insertions in _DEPLOY_TENANT_INSERTIONS.items():
+        live = _deploy_tenant_live_bytes(path)
+        restored = _deploy_tenant_source_predecessor(path, live)
+        assert b"MVP_TENANT_ID" not in restored
+        added = 0
+        for anchor, inserted, occurrences in insertions:
+            assert re.search(rb"(?i)tenant", inserted) is not None
+            assert live.count(anchor + inserted) == occurrences
+            # The inserted fragments hold no digest and no suppression marker.
+            assert re.search(rb"[0-9A-Fa-f]{16}", inserted) is None
+            assert re.search(rb"(?i)nosemgrep|noqa|nolint|allowlist", inserted) is None
+            added += len(inserted) * occurrences
+        # Nothing but the fragments was added, and nothing existing was changed.
+        assert len(live) - len(restored) == added
+    workflow = _deploy_tenant_live_bytes(_DEPLOY_TENANT_WORKFLOW)
+    assert workflow.count(b"vars.MVP_TENANT_ID") == 5
+    assert b"secrets.MVP_TENANT_ID" not in workflow
+
+
+def test_deploy_tenant_ledger_rebind_moves_only_the_workflow_companions() -> None:
+    live = json.loads(_deploy_tenant_live_bytes(_DEPLOY_TENANT_LEDGER))
+    restored = json.loads(
+        _deploy_tenant_source_predecessor(
+            _DEPLOY_TENANT_LEDGER, _deploy_tenant_live_bytes(_DEPLOY_TENANT_LEDGER)
+        )
+    )
+    previous, current = (
+        digest.hex() for digest in _DEPLOY_TENANT_PINS[_DEPLOY_TENANT_WORKFLOW]
+    )
+    assert len(live["dispositions"]) == 15
+    moved = 0
+    for now, before in zip(live["dispositions"], restored["dispositions"], strict=True):
+        for item, old in zip(now["companions"], before["companions"], strict=True):
+            if item != old:
+                assert item["path"] == _DEPLOY_TENANT_WORKFLOW
+                assert (old["sha256"], item["sha256"]) == (previous, current)
+                moved += 1
+        assert {k: v for k, v in now.items() if k != "companions"} == {
+            k: v for k, v in before.items() if k != "companions"
+        }
+    assert moved == _DEPLOY_TENANT_LEDGER_ROWS
+    # The digest the ledger binds is the digest of the live workflow.
+    workflow = (_CLEANUP1212_ROOT / _DEPLOY_TENANT_WORKFLOW).read_bytes()
+    assert hashlib.sha256(workflow).hexdigest() == current
+
+
+def test_deploy_tenant_policy_rebind_changes_only_one_identity() -> None:
+    policy = _deploy_tenant_live_policy()
+    assert len(policy["records"]) == 524
+    restored = _deploy_tenant_policy_predecessor(policy)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if current != previous
+    ] == [_DEPLOY_TENANT_ROW]
+    previous_hex, current_hex = (
+        digest.hex() for digest in _DEPLOY_TENANT_PINS[_DEPLOY_TENANT_WORKFLOW]
+    )
+    identity = restored["records"][_DEPLOY_TENANT_ROW]["identity"]
+    assert identity["hashed_secret_bytes"] == _nov15_identity(previous_hex)
+    live_row = policy["records"][_DEPLOY_TENANT_ROW]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current_hex)
+    assert live_row["identity"]["path"] == _DEPLOY_TENANT_LEDGER
+    assert live_row["expires_on"] == "2027-01-10"
+    assert _deploy_tenant_policy_predecessor(restored) == restored
+
+
+@pytest.mark.parametrize("path", sorted(_DEPLOY_TENANT_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate"])
+def test_deploy_tenant_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _deploy_tenant_live_bytes(path)
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif path == _DEPLOY_TENANT_LEDGER:
+        token = _DEPLOY_TENANT_PINS[_DEPLOY_TENANT_WORKFLOW][1].hex().encode("ascii")
+        changed = actual.replace(token, token + b" " + token, 1)
+    elif path == _DEPLOY_TENANT_POLICY:
+        changed = actual + actual
+    else:
+        anchor, inserted, _occurrences = _DEPLOY_TENANT_INSERTIONS[path][-1]
+        changed = actual + anchor + inserted
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deploy_tenant_source_predecessor(path, changed)
+    # The layer itself passes an unknown generation on to the older layers.
+    assert _deploy_tenant_source_if_current(path, changed) == changed
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_DEPLOY_TENANT_INSERTIONS)
+        for index in range(len(_DEPLOY_TENANT_INSERTIONS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["truncated", "duplicate", "changed", "moved"])
+def test_deploy_tenant_rejects_spoofed_fragment_drift(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _deploy_tenant_live_bytes(path)
+    anchor, inserted, occurrences = _DEPLOY_TENANT_INSERTIONS[path][index]
+    assert actual.count(anchor + inserted) == occurrences
+    if mutation == "truncated":
+        changed = actual.replace(inserted, inserted[: len(inserted) // 2], 1)
+    elif mutation == "duplicate":
+        changed = actual.replace(anchor + inserted, anchor + inserted * 2, 1)
+    elif mutation == "changed":
+        changed = actual.replace(inserted, inserted[:-2] + b"!" + inserted[-1:], 1)
+    else:
+        changed = actual.replace(anchor + inserted, anchor, 1) + inserted
+    previous, _ = _DEPLOY_TENANT_PINS[path]
+    # Pass the digest guard so the exact fragment guards are the ones that fire.
+    monkeypatch.setitem(
+        _DEPLOY_TENANT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _deploy_tenant_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("field", ["category", "identity", "digest"])
+def test_deploy_tenant_policy_rejects_approval_drift(field: str) -> None:
+    policy = _deploy_tenant_live_policy()
+    row = policy["records"][_DEPLOY_TENANT_ROW]
+    if field == "identity":
+        row["identity"]["type"] = "Secret Keyword"
+    elif field == "category":
+        row["category"] = "test_fixture"
+    else:
+        row["reviewed_on"] = "2026-01-01"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _deploy_tenant_policy_predecessor(policy)
+
+
+def test_deploy_tenant_policy_layer_keeps_the_record_count() -> None:
+    policy = _deploy_tenant_live_policy()
+    policy["records"].append(copy.deepcopy(policy["records"][0]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _deploy_tenant_policy_predecessor(policy)
+
+
+def test_deploy_tenant_rebind_adds_no_identity() -> None:
+    root = _CLEANUP1212_ROOT
+    policy = _deploy_tenant_live_policy()
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _DEPLOY_TENANT_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    identities = Counter(
+        (
+            row["identity"]["path"],
+            row["identity"]["type"],
+            tuple(row["identity"]["hashed_secret_bytes"]),
+        )
+        for row in policy["records"]
+    )
+    assert max(identities.values()) == 1
+    row = policy["records"][_DEPLOY_TENANT_ROW]
+    assert row["approval_status"] == "approved"
+    assert row["owner"] == "egorribun"
+    assert row["expires_on"] == "2027-01-10"

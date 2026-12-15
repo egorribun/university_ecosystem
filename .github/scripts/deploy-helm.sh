@@ -4,6 +4,26 @@ set -euo pipefail
 mode="${1:-}"
 chart="charts/university-ecosystem"
 
+# The one organization this deployment serves (ADR-053, docs/DEPLOY.md "Tenant"):
+# without it nobody can register or log in. A production release must name it with a
+# canonical UUID, checked here before any Helm or cluster call. It is an identifier,
+# not a secret, but the value is only ever passed as one argv element and never echoed.
+tenant_uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+tenant_args=()
+if [[ "${MVP_TENANT_ID:-}" =~ $tenant_uuid_pattern ]]; then
+  tenant_args=(--set-string "backend.config.mvpTenantId=$MVP_TENANT_ID")
+else
+  tenant_problem="is not set"
+  if [[ -n "${MVP_TENANT_ID:-}" ]]; then
+    tenant_problem="is not a canonical UUID"
+  fi
+  if [[ "${DEPLOY_ENVIRONMENT:-}" == "production" ]]; then
+    echo "MVP_TENANT_ID $tenant_problem. A production deployment needs the UUID of the existing active organization in the MVP_TENANT_ID variable of the 'production' GitHub Environment; see docs/DEPLOY.md, section \"Tenant\"." >&2
+    exit 1
+  fi
+  echo "::warning::MVP_TENANT_ID $tenant_problem; this release is deployed without a tenant, so nobody can register or log in until one is configured (docs/DEPLOY.md, section \"Tenant\")." >&2
+fi
+
 test -s "$chart/Chart.lock" || {
   echo "Pinned Helm dependency lock is missing or empty: $chart/Chart.lock" >&2
   exit 1
@@ -190,6 +210,7 @@ common_args=(
   --set outboxWorker.enabled=true
   --set deploymentContract.enabled=false
   "${release_args[@]}"
+  "${tenant_args[@]}"
 )
 
 case "$mode" in

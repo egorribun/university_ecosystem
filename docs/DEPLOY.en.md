@@ -282,8 +282,20 @@ UUID once and keep it; `MVP_TENANT_SLUG` is 1-64 lowercase letters, digits or
 hyphens. The Helm chart takes the same UUID in `backend.config.mvpTenantId`, which
 it renders as `MVP_TENANT_ID` for the backend and the outbox worker: empty means
 unset, as in Compose, and any other value must be a canonical UUID. The chart does
-not create the tenant row, and `.github/scripts/deploy-helm.sh` does not set the
-value, so pass it with `--set-string`. Create the first administrator after the
+not create the tenant row: it must exist and be active before the deployment, or
+nobody can register or log in.
+
+The deploy workflow reads the UUID from the `MVP_TENANT_ID` GitHub Environment
+variable and hands it to `.github/scripts/deploy-helm.sh` through `env:`, and the
+script hands it to the chart. It is an identifier, not a secret: set it as a
+variable (not a secret) of the `production` Environment, for example
+`gh variable set MVP_TENANT_ID --env production`. Production requires it: if the
+variable is missing or is not a canonical UUID, the deployment stops with an error
+that names `MVP_TENANT_ID`, before any tool is installed, any cluster access is
+configured, or any `helm` or `kubectl` command runs. In staging and development a
+missing or malformed value only prints a warning, and the release is deployed
+without a tenant. The script checks the format only; confirming that the active
+`tenants` row exists is an operator step. Create the first administrator after the
 stack is up:
 
 ```bash
