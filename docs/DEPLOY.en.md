@@ -460,6 +460,16 @@ reconciliation proof, and an explicit rollout applies the new values.
   validated one by one without blocking readers or writers, and an interrupted
   validation is finished by rerunning the upgrade. Downgrade drops only these
   constraints.
+- For databases already at `202612130001`, apply `202612140001` before starting the
+  updated application. It adds `chat_participants.joined_at`, backfilled with each
+  chat's creation time, so a group whose owner leaves passes to the member who
+  joined first instead of the lowest user id (ADR-036). The column is added under a
+  brief `ACCESS EXCLUSIVE` lock that fails after 10 seconds instead of waiting; the
+  backfill then runs in committed batches of 1,000 rows, so chat traffic continues.
+  Older application instances keep working during and after the upgrade because
+  new memberships get `now()` from the column default. Downgrade drops the column
+  and the heir rule reverts to the lowest user id; stop the updated application
+  first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

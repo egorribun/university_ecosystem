@@ -577,6 +577,51 @@ one revision.
 baseline schema with the historical models, which differ in those lengths by
 construction.
 
+## 2026-12-14: chat membership join time
+
+When a group owner left, ownership went to the member with the lowest user id
+(UUIDv7, so the oldest account), because `chat_participants` stored no join time.
+Revision `202612140001` adds `joined_at timestamptz NOT NULL DEFAULT now()` to that
+association table. The owner approved the change for v1.0.1 (not part of v1.0.0).
+
+- **Heir rule.** The member who joined first inherits the group; members who
+  joined at the same instant go to the lowest user id; the leaving owner is never
+  chosen (`ChatRepository.select_group_heir`, read after the owner's row is deleted,
+  under the roster lock the snapshot already holds). Everyone present when a group
+  is created is stamped with the chat's `created_at`, so they tie and the old rule
+  still decides between them. `joined_at` is not exposed by any DTO or route.
+- **Defaults.** The association table is now also mapped as `ChatParticipant`,
+  because the model-default inventory reads only `mapped_column` declarations and a
+  default on a bare Core `Table` column would fail it as undeclared. The column
+  declares `default=utc_now` and `server_default=func.now()`. `chat_participants`
+  stays the Core handle of the same table, used as the relationship `secondary`
+  (still `lazy="noload"`) and by the repositories; nothing instantiates the class
+  and no relationship targets it. The inventory moves from `both: 87` to `both: 88`
+  for the source and the effective counts, and `source_mapped_column_count` from
+  103 to 104.
+- **Legacy rows.** Existing memberships take their chat's `created_at`. The column
+  is added `NOT NULL DEFAULT '-infinity'`, a constant default that needs no table
+  rewrite and no `CHECK`-then-`SET NOT NULL` validation, and `-infinity` marks rows
+  whose time is not known yet. A `CHECK ... NOT VALID` first was rejected: it would
+  force `SET DEFAULT now()` to run last (instances that predate the column would
+  fail on the check meanwhile) or earlier in a transaction that Squawk's
+  `prefer-robust-stmts` rule rejects once the revision commits in several steps.
+- **Phases.** (1) Preflight, then the column, under a short `ACCESS EXCLUSIVE`
+  lock. (2) Backfill in `autocommit_block()`: one `DO` statement loops over batches
+  of 1,000 rows, each committed, so no lock is held between batches (15 minute
+  statement budget). (3) In the last transaction, with the version stamp, the table
+  is locked once more, rows still marked (written meanwhile by an older instance)
+  take `now()`, and the default becomes `now()`. An interrupted upgrade resumes:
+  the column is added only if missing and the backfill touches only marked rows.
+- **Downgrade.** It drops the column. Join times are lost and the heir rule goes
+  back to the lowest user id; a later upgrade backfills from `created_at` again.
+  The planner's safe target stays the baseline.
+
+`tests/integration/test_chat_joined_at_migration_postgres.py` runs upgrade,
+downgrade and upgrade against PostgreSQL with data, a 2,500-row batched backfill,
+a row written during the upgrade, an interrupted first phase and both preflight
+refusals; the schema-agreement and baseline-equivalence proofs cover the model.
+
 ## Related Decisions
 
 - [ADR-003: Background Jobs](ADR-003-background-jobs.md)

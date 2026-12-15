@@ -726,6 +726,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             new_chat.participants.append(participant)
         self.db.add(new_chat)
         await self.db.flush()
+        # Everyone present at creation joined at the same instant, so the heir
+        # order between them falls to the lowest user id, as it does for groups
+        # whose rows were backfilled from the chat's created_at.
+        await self.db.execute(
+            update(chat_participants)
+            .where(chat_participants.c.chat_id == new_chat.id)
+            .values(joined_at=new_chat.created_at)
+        )
         return self._to_dto(new_chat)
 
     async def add_participant(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> bool:
@@ -763,6 +771,27 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(stmt)
         affected = int(getattr(result, "rowcount", 0) or 0)
         return affected if affected > 0 else 0
+
+    async def select_group_heir(
+        self, chat_id: uuid.UUID, leaving_user_id: uuid.UUID
+    ) -> uuid.UUID | None:
+        """Return the member who inherits a group from ``leaving_user_id``.
+
+        The member who joined first wins. Members who joined at the same instant
+        (the creation cohort, and rows backfilled from the chat's created_at) go to
+        the lowest user id, the oldest account. The leaving member is never chosen;
+        None means nobody else is in the group.
+        """
+        result = await self.db.execute(
+            select(chat_participants.c.user_id)
+            .where(
+                chat_participants.c.chat_id == chat_id,
+                chat_participants.c.user_id != leaving_user_id,
+            )
+            .order_by(chat_participants.c.joined_at, chat_participants.c.user_id)
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
 
     async def set_group_owner(self, chat_id: uuid.UUID, owner_id: uuid.UUID) -> int:
         """Make ``owner_id`` the group's owner. Returns the affected rowcount."""
