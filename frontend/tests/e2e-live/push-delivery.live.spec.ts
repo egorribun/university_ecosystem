@@ -1179,6 +1179,11 @@ test("quoted group author gets one chat.reply push with group context and no gen
 
     const ownerLog = groupOwnerPage.getByRole("log", { name: /Сообщения чата/i })
     await expect(ownerLog.getByText(quotedText, { exact: true })).toBeVisible()
+    // The quoted author stops reading the chat before the reply is sent, as the
+    // direct-message recipient stays on Settings. An open, visible chat marks
+    // the chat's bell entries read when the live frame lands, which races the
+    // entry's commit. Away from the chat the reply entry stays unread.
+    await page.goto("/settings?tab=3")
     const quotedMessageRow = ownerLog
       .getByText(quotedText, { exact: true })
       .locator(

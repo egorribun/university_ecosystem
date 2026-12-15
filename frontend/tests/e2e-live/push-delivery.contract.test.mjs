@@ -328,6 +328,23 @@ test("live Chromium proves post-action permission and real service-worker Web Pu
   assert.match(groupReplyFlow, /reply_to\?\.id[\s\S]*?quotedMessageId/u)
   assert.match(groupReplyFlow, /quotedAuthorReplies[\s\S]*?toHaveLength\(1\)/u)
   assert.match(groupReplyFlow, /quotedAuthorGenericReplies[\s\S]*?toHaveLength\(0\)/u)
+  // Reading an open chat marks the reader's bell entries for it read, so the
+  // quoted author must leave the chat before the reply is sent. Otherwise the
+  // "remains unread" assertion races the entry's commit.
+  const ownerSeesQuoted = groupReplyFlow.indexOf(
+    "await expect(ownerLog.getByText(quotedText, { exact: true })).toBeVisible()"
+  )
+  const quotedAuthorLeavesChat = groupReplyFlow.indexOf(
+    'await page.goto("/settings?tab=3")',
+    ownerSeesQuoted
+  )
+  const replyArmed = groupReplyFlow.indexOf('recipientObservation.arm("reply"')
+  assert.ok(
+    ownerSeesQuoted >= 0 &&
+      quotedAuthorLeavesChat > ownerSeesQuoted &&
+      replyArmed > quotedAuthorLeavesChat,
+    "the quoted author leaves the chat before the reply that must stay unread is sent"
+  )
   const finalGenericStart = groupReplyFlow.indexOf("const thirdMemberNotifications =")
   const thirdReplyStart = groupReplyFlow.indexOf(
     "const thirdMemberReplyNotifications",
