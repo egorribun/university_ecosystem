@@ -177,9 +177,14 @@ _PLAYWRIGHT_MAP_ZOOM_ATTRIBUTION_LIMIT = 64
 _PlaywrightMapZoomAttribution = tuple[str, int, int, str]
 
 _PLAYWRIGHT_FOOTER_CONSOLE_LINE = re.compile(
-    r"UE_LIVE_FOOTER_CONSOLE_V1 project=(?P<project>desktop|mobile) "
+    r"UE_LIVE_FOOTER_CONSOLE_V2 project=(?P<project>desktop|mobile) "
     r"phase=(?P<phase>burst|repeat|drawer-open|drawer-route|back|forward) "
     r"kind=(?P<kind>http-4xx|http-5xx|network|csp|react-418|other|unavailable) "
+    r"status=(?P<status>none|[45][0-9]{2}) "
+    r"route=(?P<route>dashboard|news|events|schedule|messenger|settings|profile|auth"
+    r"|api-users|api-news|api-events|api-schedule|api-notifications|api-img"
+    r"|api-other|ws|asset|other) "
+    r"resource=(?P<resource>document|script|style|image|font|data|socket|other) "
     r"count=(?P<count>[1-9][0-9]{0,2})"
 )
 _PLAYWRIGHT_FOOTER_CONSOLE_LIMIT = 4
@@ -2419,10 +2424,18 @@ def _live_playwright_footer_console_diagnostics(
         match = _PLAYWRIGHT_FOOTER_CONSOLE_LINE.fullmatch(line)
         if match is None:
             continue
+        kind, status = match["kind"], match["status"]
+        # The status belongs to an HTTP failure and to nothing else.
+        if status != "none" and kind != f"http-{status[0]}xx":
+            continue
+        if status == "none" and kind.startswith("http-"):
+            continue
+        # The tuple keeps its shape for the pinned runner, which prints the third
+        # element after "kind=": it carries the closed status, route and resource.
         record: _PlaywrightFooterConsole = (
             _PLAYWRIGHT_FAILURE_PROJECTS[match["project"]],
             match["phase"],
-            match["kind"],
+            f"{kind} status={status} route={match['route']} resource={match['resource']}",
             int(match["count"]),
         )
         if record in records:
@@ -4095,7 +4108,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "notification-topics-delivery.live.spec.ts": (1153,),
     "password-reset.live.spec.ts": (129,),
     "profile-csrf.live.spec.ts": (99,),
-    "profile-persistence.live.spec.ts": (102, 305, 413),
+    "profile-persistence.live.spec.ts": (102, 306, 414),
     "push-delivery.live.spec.ts": (493, 591, 936),
     "push-permission-default.live.spec.ts": (17,),
     "push-permission-denied.live.spec.ts": (44,),
