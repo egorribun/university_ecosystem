@@ -36,7 +36,9 @@ test("dashboard panels stay flat and centered and an event row tints on hover", 
       await expect(panel).toBeVisible()
       const resting = await panel.evaluate((element) => getComputedStyle(element).backgroundColor)
       // Flat minimalism: hovering a panel never lifts, scales, glows or tints it.
-      await panel.hover({ position: { x: 8, y: 8 } })
+      // The panel corner is rounded by 2rem, so 8px in from both edges lies outside
+      // the curve and over whatever sits behind it; 16px is on the panel itself.
+      await panel.hover({ position: { x: 16, y: 16 } })
       await expect.poll(() => panel.evaluate(readTransform)).toEqual(flat)
       await expect(panel).toHaveCSS("background-color", resting)
       await expect(panel).toHaveCSS("background-image", "none")
@@ -89,7 +91,7 @@ test("dashboard panels stay flat and centered and an event row tints on hover", 
   await page.emulateMedia({ reducedMotion: "reduce" })
   for (const name of ["schedule", "news", "events"] as const) {
     const panel = page.locator(`.vt-dash-${name} .refetch-shimmer`)
-    await panel.hover({ position: { x: 8, y: 8 } })
+    await panel.hover({ position: { x: 16, y: 16 } })
     await expect
       .poll(() => panel.evaluate((element) => getComputedStyle(element).transform))
       .toBe("none")
