@@ -65,6 +65,27 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
 
   const [draft, setDraft] = useState(() => draftFromUser(null))
   const [dndSaving, setDndSaving] = useState(false)
+  // Zones already sent (or refused) for an account, so none is retried in a loop.
+  const reportedZonesRef = useRef(new Set<string>())
+  const userId = user?.id
+
+  const putPreferences = (preferences: Record<string, unknown>) =>
+    api.put<User>("/users/me", { preferences })
+
+  // Turning quiet hours on is the first moment the server needs this browser's
+  // zone, so it travels with that save instead of in a second request that
+  // races the next edit. A zone the server refuses must never block the range:
+  // the save is repeated without it, and the zone is not offered again.
+  const putQuietHours = async (range: Record<string, unknown>, zone: string | null) => {
+    if (zone === null) return putPreferences(range)
+    try {
+      return await putPreferences({ ...range, timezone: zone })
+    } catch (error: unknown) {
+      if (!isAxiosError(error) || error.response?.status !== 422) throw error
+      reportedZonesRef.current.add(`${userId}:${zone}`)
+      return putPreferences(range)
+    }
+  }
 
   const persistDnd = async (nextEnabled: boolean, nextStart: string, nextEnd: string) => {
     const isCurrent = captureOperation()
@@ -93,15 +114,19 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
 
     setDndSaving(true)
     try {
-      const response = await api.put<User>("/users/me", {
-        preferences: nextEnabled
+      const browserZone = getBrowserTimeZone()
+      const zone =
+        nextEnabled && !previousEnabled && browserZone !== previous?.timezone ? browserZone : null
+      const response = await putQuietHours(
+        nextEnabled
           ? {
               dnd_enabled: true,
               dnd_start: toServerTime(normalizedStart),
               dnd_end: toServerTime(normalizedEnd),
             }
           : { dnd_enabled: false, dnd_start: null, dnd_end: null },
-      })
+        zone
+      )
       if (!isCurrent() || response.data.id !== user?.id) return
       setUser(response.data)
       setDraft(draftFromUser(response.data))
@@ -186,11 +211,11 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   }, [user])
 
   // Quiet hours are wall-clock times: the server needs this browser's zone to
-  // know when they apply. It is reported on its own request, so a zone the
-  // server rejects can never block saving the range, and once per zone and
-  // account so a failure is not retried in a loop.
-  const reportedZonesRef = useRef(new Set<string>())
-  const userId = user?.id
+  // know when they apply. Turning them on sends the zone with the range (see
+  // putQuietHours). Quiet hours that are already on, and a browser that has
+  // since changed zone, report it here on a request of its own, so a zone the
+  // server rejects can never block saving the range, once per zone and account
+  // so a failure is not retried in a loop.
   const quietHoursOn = user?.preferences?.dnd_enabled === true
   const storedZone = user?.preferences?.timezone
   useEffect(() => {

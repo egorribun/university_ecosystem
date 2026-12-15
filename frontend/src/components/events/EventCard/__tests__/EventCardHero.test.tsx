@@ -125,6 +125,64 @@ describe("EventCardHero", () => {
     expect(img).toHaveAttribute("fetchpriority", "high")
   })
 
+  it("requests the priority image only after the commit, so no request is in flight when React assigns its src", () => {
+    const srcWrites: Array<string | null> = []
+    const setAttribute = Element.prototype.setAttribute
+    const srcDescriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!
+    vi.spyOn(Element.prototype, "setAttribute").mockImplementation(function (
+      this: Element,
+      name: string,
+      value: string
+    ) {
+      if (this instanceof HTMLImageElement && name === "src") {
+        srcWrites.push(this.getAttribute("loading"))
+      }
+      return setAttribute.call(this, name, value)
+    })
+    Object.defineProperty(HTMLImageElement.prototype, "src", {
+      ...srcDescriptor,
+      set(this: HTMLImageElement, value: string) {
+        srcWrites.push(this.getAttribute("loading"))
+        srcDescriptor.set!.call(this, value)
+      },
+    })
+    try {
+      render(<EventCardHero {...baseProps} priority />)
+    } finally {
+      Object.defineProperty(HTMLImageElement.prototype, "src", srcDescriptor)
+    }
+
+    // An eager <img> is fetched the moment it has a src. React assigns the src
+    // while rendering and again at the commit; a cancelled first request
+    // (net::ERR_ABORTED) comes from an eager image caught between the two.
+    expect(srcWrites.length).toBeGreaterThan(0)
+    expect(srcWrites).not.toContain("eager")
+    const img = screen.getByAltText("events:alt.image")
+    expect(img).toHaveAttribute("loading", "eager")
+    expect(img).toHaveAttribute("fetchpriority", "high")
+  })
+
+  it("keeps a card that is not the first lazy", () => {
+    render(<EventCardHero {...baseProps} />)
+    const img = screen.getByAltText("events:alt.image")
+    expect(img).toHaveAttribute("loading", "lazy")
+    expect(img).not.toHaveAttribute("fetchpriority")
+  })
+
+  it("follows the priority when the list order changes", () => {
+    const { rerender } = render(<EventCardHero {...baseProps} priority />)
+    const img = screen.getByAltText("events:alt.image")
+    expect(img).toHaveAttribute("loading", "eager")
+
+    rerender(<EventCardHero {...baseProps} priority={false} />)
+    expect(img).toHaveAttribute("loading", "lazy")
+    expect(img).not.toHaveAttribute("fetchpriority")
+
+    rerender(<EventCardHero {...baseProps} priority />)
+    expect(img).toHaveAttribute("loading", "eager")
+    expect(img).toHaveAttribute("fetchpriority", "high")
+  })
+
   it("renders the placeholder calendar icon when no imageUrl is provided", () => {
     const { container } = render(<EventCardHero {...baseProps} imageUrl={undefined} />)
     // No image → fallback branch (no <img>), but date badge still present

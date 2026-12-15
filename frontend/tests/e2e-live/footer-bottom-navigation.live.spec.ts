@@ -392,8 +392,14 @@ async function verifyRapidMobileNavigation(page: Page, hasTouch: boolean): Promi
         } catch {
           text = undefined
         }
+        let source: unknown
         try {
-          consoleDiagnostic.record(text)
+          source = message.location().url
+        } catch {
+          source = undefined
+        }
+        try {
+          consoleDiagnostic.record(text, source)
         } catch {
           // Classification must not alter the console-error count.
         }

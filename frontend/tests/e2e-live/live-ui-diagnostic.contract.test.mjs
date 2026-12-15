@@ -19,37 +19,148 @@ const helperExports = [
 test("footer console diagnostics emit only closed first-error categories", () => {
   const output = reportInChild(`
     const examples = [
-      ["burst", "Failed to load resource: the server responded with a status of 403 (private-token)", "http-4xx"],
-      ["repeat", "Failed to load resource: the server responded with a status of 503 (private-token)", "http-5xx"],
-      ["drawer-open", "Failed to load resource: net::ERR_FAILED private-url", "network"],
-      ["drawer-route", "Connecting to private-url violates the following Content Security Policy directive", "csp"],
-      ["back", "Error: Minified React error #418; private-token", "react-418"],
-      ["forward", "private-message", "other"],
+      ["burst", "Failed to load resource: the server responded with a status of 429 (private-token)", "http://localhost:30001/api/v1/notifications/check-schedule?token=private-token"],
+      ["repeat", "Failed to load resource: the server responded with a status of 503 (private-token)", "/api/v1/img/news_images/private.person@example.com.webp?sig=private-sig#private-fragment"],
+      ["drawer-open", "Failed to load resource: net::ERR_FAILED private-url", "http://127.0.0.1:41234/assets/events-private123.js"],
+      ["drawer-route", "Connecting to private-url violates the following Content Security Policy directive", "http://localhost:30001/ws/chat?ticket=private-ticket"],
+      ["back", "Error: Minified React error #418; private-token", undefined],
+      ["forward", "private-message", "http://localhost:30001/events/0b1f2c3d-4e5f-6789-abcd-ef0123456789?email=private.person@example.com"],
     ];
-    for (const [phase, message] of examples) {
+    for (const [phase, message, source] of examples) {
       const diagnostic = liveUiDiagnostics.createFooterConsoleDiagnostic();
       diagnostic.setPhase(phase);
-      diagnostic.record(message);
+      diagnostic.record(message, source);
       diagnostic.report("desktop", 1);
     }
     const unavailable = liveUiDiagnostics.createFooterConsoleDiagnostic();
-    unavailable.record({ toString() { throw new Error("private-object"); } });
+    unavailable.record({ toString() { throw new Error("private-object"); } }, { toString() { throw new Error("private-source"); } });
     unavailable.report("mobile", 1);
   `)
   assert.equal(
     output,
     [
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=burst kind=http-4xx count=1",
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=repeat kind=http-5xx count=1",
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=drawer-open kind=network count=1",
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=drawer-route kind=csp count=1",
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=back kind=react-418 count=1",
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=forward kind=other count=1",
-      "UE_LIVE_FOOTER_CONSOLE_V1 project=mobile phase=burst kind=unavailable count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=burst kind=http-4xx status=429 route=api-notifications resource=data count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=repeat kind=http-5xx status=503 route=api-img resource=image count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=drawer-open kind=network status=none route=asset resource=script count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=drawer-route kind=csp status=none route=ws resource=socket count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=back kind=react-418 status=none route=other resource=other count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=forward kind=other status=none route=events resource=document count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=unavailable status=none route=other resource=other count=1",
       "",
     ].join("\n")
   )
-  assert.doesNotMatch(output, /private|https?:/u)
+  // Negative controls: no token, e-mail, identifier, query string, fragment, host or path survives.
+  assert.doesNotMatch(
+    output,
+    /private|https?:|@|example\.com|0b1f2c3d|abcd-ef01|[?#&=]\w+=|sig=|ticket|token|fragment|localhost|127\.0\.0\.1|41234|30001|check-schedule|events-/u
+  )
+})
+
+test("footer console diagnostics classify the failing resource into closed route and resource types", () => {
+  const cases = [
+    ["http://localhost:30001/api/v1/users/me", "api-users", "data"],
+    ["/api/v1/news?limit=20", "api-news", "data"],
+    ["http://127.0.0.1:2/api/v1/events/123e4567-e89b-12d3-a456-426614174000", "api-events", "data"],
+    ["/api/v1/schedule/abc", "api-schedule", "data"],
+    ["/api/v1/notifications", "api-notifications", "data"],
+    ["/api/v1/img/tmp/event_images/x.webp", "api-img", "image"],
+    ["/api/v1/chats", "api-other", "data"],
+    ["/api/v2/news", "api-other", "data"],
+    ["/api", "api-other", "data"],
+    ["/api/v1", "api-other", "data"],
+    ["/api/v1/constructor", "api-other", "data"],
+    ["/ws/chat", "ws", "socket"],
+    ["/assets/vendor-AbC.js", "asset", "script"],
+    ["/assets/app.css", "asset", "style"],
+    ["/assets/Onest.woff2", "asset", "font"],
+    ["/assets/logo.PNG", "asset", "image"],
+    ["/assets/mod.wasm", "asset", "other"],
+    ["/assets/noext", "asset", "other"],
+    ["/assets/x.constructor", "asset", "other"],
+    ["/favicon.ico", "asset", "image"],
+    ["/sw.js", "asset", "script"],
+    ["/dashboard", "dashboard", "document"],
+    ["/news/some-id", "news", "document"],
+    ["/events", "events", "document"],
+    ["/schedule", "schedule", "document"],
+    ["/messenger/abc", "messenger", "document"],
+    ["/settings?tab=3", "settings", "document"],
+    ["/profile#top", "profile", "document"],
+    ["/login", "auth", "document"],
+    ["/mfa", "auth", "document"],
+    ["http://[::1]:3000/news", "news", "document"],
+    ["http://[::1]/news", "news", "document"],
+    ["HTTPS://LOCALHOST/events", "events", "document"],
+    ["/Events", "other", "other"],
+    ["/", "other", "other"],
+    ["/admin/audit", "other", "other"],
+    ["/constructor", "other", "other"],
+    ["/x.constructor", "other", "other"],
+    ["constructor", "other", "other"],
+    ["http://localhost:30001", "other", "other"],
+    ["https://example.com/api/v1/news", "other", "other"],
+    ["ftp://localhost/api/v1/news", "other", "other"],
+    ["//localhost/api/v1/news", "other", "other"],
+    ["http://localhost.example.test/api/v1/news", "other", "other"],
+    ["http://localhost:99999x/api/v1/news", "other", "other"],
+    ["/api/v1/news/" + "a".repeat(3000), "api-news", "data"],
+    [42, "other", "other"],
+    [null, "other", "other"],
+    [undefined, "other", "other"],
+  ]
+  const lines = []
+  for (let start = 0; start < cases.length; start += 12) {
+    const chunk = cases.slice(start, start + 12)
+    lines.push(
+      ...reportInChild(`
+        const sources = ${JSON.stringify(chunk.map(([source]) => (source === undefined ? "__undefined__" : source)))};
+        sources.forEach((source, index) => {
+          const diagnostic = liveUiDiagnostics.createFooterConsoleDiagnostic();
+          diagnostic.record("Failed to load resource: the server responded with a status of 404 ()", source === "__undefined__" ? undefined : source);
+          diagnostic.report("desktop", index + 1);
+        });
+      `)
+        .trimEnd()
+        .split("\n")
+    )
+  }
+  assert.equal(lines.length, cases.length)
+  cases.forEach(([source, route, resource], index) => {
+    assert.equal(
+      lines[index],
+      `UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=burst kind=http-4xx status=404 route=${route} resource=${resource} count=${(index % 12) + 1}`,
+      String(source).slice(0, 80)
+    )
+  })
+})
+
+test("footer console diagnostics report a status only for an HTTP failure", () => {
+  assert.equal(
+    reportInChild(`
+      const messages = [
+        "Failed to load resource: the server responded with a status of 399 ()",
+        "Failed to load resource: the server responded with a status of 600 ()",
+        "Failed to load resource: the server responded with a status of 4040 ()",
+        "Failed to load resource: the server responded with a status of 499 ()",
+        "Failed to load resource: the server responded with a status of 500",
+        "Failed to load resource: net::ERR_ABORTED",
+      ];
+      messages.forEach((message, index) => {
+        const diagnostic = liveUiDiagnostics.createFooterConsoleDiagnostic();
+        diagnostic.record(message, "/events");
+        diagnostic.report("mobile", index + 1);
+      });
+    `),
+    [
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=other status=none route=events resource=document count=1",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=other status=none route=events resource=document count=2",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=other status=none route=events resource=document count=3",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=http-4xx status=499 route=events resource=document count=4",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=http-5xx status=500 route=events resource=document count=5",
+      "UE_LIVE_FOOTER_CONSOLE_V2 project=mobile phase=burst kind=network status=none route=events resource=document count=6",
+      "",
+    ].join("\n")
+  )
 })
 
 test("footer console diagnostics retain the first observation and cap the total", () => {
@@ -57,13 +168,13 @@ test("footer console diagnostics retain the first observation and cap the total"
     reportInChild(`
       const diagnostic = liveUiDiagnostics.createFooterConsoleDiagnostic();
       diagnostic.setPhase("repeat");
-      diagnostic.record("Failed to load resource: the server responded with a status of 503 private");
+      diagnostic.record("Failed to load resource: the server responded with a status of 503 private", "/api/v1/news");
       diagnostic.setPhase("forward");
-      diagnostic.record("Minified React error #418; private");
+      diagnostic.record("Minified React error #418; private", "/events");
       diagnostic.report("desktop", 1200);
       diagnostic.report("desktop", 1200);
     `),
-    "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=repeat kind=http-5xx count=999\n"
+    "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=repeat kind=http-5xx status=503 route=api-news resource=data count=999\n"
   )
 })
 
@@ -85,7 +196,7 @@ test("footer console diagnostics reject invalid labels and counts without coerci
       diagnostic.report("desktop", Infinity);
       diagnostic.report("desktop", 1);
     `),
-    "UE_LIVE_FOOTER_CONSOLE_V1 project=desktop phase=burst kind=other count=1\n"
+    "UE_LIVE_FOOTER_CONSOLE_V2 project=desktop phase=burst kind=other status=none route=other resource=other count=1\n"
   )
 })
 
@@ -138,6 +249,8 @@ test("footer console observation stays gated by the existing zero-error assertio
   assert.ok(gate >= 0 && gate < report && report < assertion)
   assert.match(rapid, /if \(message\.type\(\) === "error"\)\s*\{\s*consoleErrorCount \+= 1/u)
   assert.match(rapid, /finally\s*\{\s*page\.off\("console", onConsole\)/u)
+  assert.match(rapid, /source = message\.location\(\)\.url/u)
+  assert.match(rapid, /consoleDiagnostic\.record\(text, source\)/u)
 })
 
 function reportInChild(calls) {

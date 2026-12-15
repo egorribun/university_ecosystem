@@ -439,49 +439,153 @@ const FOOTER_CONSOLE_PHASES = [
 type FooterConsolePhase = (typeof FOOTER_CONSOLE_PHASES)[number]
 type FooterConsoleKind =
   "http-4xx" | "http-5xx" | "network" | "csp" | "react-418" | "other" | "unavailable"
+const FOOTER_CONSOLE_PAGE_ROUTES = new Set([
+  "dashboard",
+  "news",
+  "events",
+  "schedule",
+  "messenger",
+  "settings",
+  "profile",
+])
+const FOOTER_CONSOLE_AUTH_SEGMENTS = new Set([
+  "login",
+  "register",
+  "logout",
+  "password",
+  "forgot",
+  "reset",
+  "mfa",
+])
+const FOOTER_CONSOLE_API_ROUTES = new Map([
+  ["users", "api-users"],
+  ["news", "api-news"],
+  ["events", "api-events"],
+  ["schedule", "api-schedule"],
+  ["notifications", "api-notifications"],
+  ["img", "api-img"],
+])
+type FooterConsoleResource =
+  "document" | "script" | "style" | "image" | "font" | "data" | "socket" | "other"
+const FOOTER_CONSOLE_EXTENSION_RESOURCES = new Map<string, FooterConsoleResource>([
+  ["js", "script"],
+  ["mjs", "script"],
+  ["css", "style"],
+  ["woff", "font"],
+  ["woff2", "font"],
+  ["ttf", "font"],
+  ["otf", "font"],
+  ["png", "image"],
+  ["jpg", "image"],
+  ["jpeg", "image"],
+  ["gif", "image"],
+  ["svg", "image"],
+  ["webp", "image"],
+  ["avif", "image"],
+  ["ico", "image"],
+  ["wasm", "other"],
+  ["map", "other"],
+  ["json", "other"],
+  ["webmanifest", "other"],
+])
+// Only a loopback origin or a bare path is read; anything else stays "other".
+const FOOTER_CONSOLE_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 const emittedFooterConsoleRecords = new Set<string>()
 const MAX_FOOTER_CONSOLE_RECORDS = 16
 
-function footerConsoleKind(value: unknown): FooterConsoleKind {
-  if (typeof value !== "string") return "unavailable"
+function footerConsoleKind(value: unknown): { kind: FooterConsoleKind; status: string } {
+  if (typeof value !== "string") return { kind: "unavailable", status: "none" }
   const text = value.slice(0, 2048)
-  if (
-    /^Failed to load resource: the server responded with a status of 4\d\d(?:\s|\(|$)/u.test(text)
-  ) {
-    return "http-4xx"
-  }
-  if (
-    /^Failed to load resource: the server responded with a status of 5\d\d(?:\s|\(|$)/u.test(text)
-  ) {
-    return "http-5xx"
+  const http =
+    /^Failed to load resource: the server responded with a status of ([45][0-9]{2})(?:\s|\(|$)/u.exec(
+      text
+    )
+  if (http?.[1]) {
+    return { kind: http[1].startsWith("4") ? "http-4xx" : "http-5xx", status: http[1] }
   }
   const reactText = text.startsWith("Error: ") ? text.slice(7) : text
   if (
     reactText === "Minified React error #418" ||
     reactText.startsWith("Minified React error #418;")
   ) {
-    return "react-418"
+    return { kind: "react-418", status: "none" }
   }
   if (/^(?:Refused to |Connecting to |Loading |Executing ).*Content Security Policy/u.test(text)) {
-    return "csp"
+    return { kind: "csp", status: "none" }
   }
   if (/^Failed to load resource: net::ERR_/u.test(text) || /^Failed to fetch(?:\s|$)/u.test(text)) {
-    return "network"
+    return { kind: "network", status: "none" }
   }
-  return "other"
+  return { kind: "other", status: "none" }
 }
 
-/** Capture the first error's phase and kind; report the total console error count. */
+function footerConsolePathSegments(value: string): string[] {
+  const text = value.slice(0, 2048)
+  let rest = text
+  const schemeEnd = text.indexOf("://")
+  if (schemeEnd >= 0) {
+    const scheme = text.slice(0, schemeEnd).toLowerCase()
+    const afterScheme = text.slice(schemeEnd + 3)
+    const hostEnd = afterScheme.search(/[/?#]/u)
+    const authority = (hostEnd < 0 ? afterScheme : afterScheme.slice(0, hostEnd)).toLowerCase()
+    const colon = authority.lastIndexOf(":")
+    const port = authority.slice(colon + 1)
+    const host =
+      colon > authority.lastIndexOf("]") && /^[0-9]{1,5}$/u.test(port)
+        ? authority.slice(0, colon)
+        : authority
+    if ((scheme !== "http" && scheme !== "https") || !FOOTER_CONSOLE_LOOPBACK_HOSTS.has(host)) {
+      return []
+    }
+    rest = hostEnd < 0 ? "" : afterScheme.slice(hostEnd)
+  }
+  if (!rest.startsWith("/") || rest.startsWith("//")) return []
+  const end = rest.search(/[?#]/u)
+  return (end < 0 ? rest : rest.slice(0, end)).split("/").filter((segment) => segment !== "")
+}
+
+/** Reduce the failing resource's address to a route class and a resource type; nothing else is kept. */
+function footerConsoleSource(value: unknown): { route: string; resource: FooterConsoleResource } {
+  const fallback = { route: "other", resource: "other" } as const
+  if (typeof value !== "string") return fallback
+  const segments = footerConsolePathSegments(value)
+  const [first, second, third] = segments
+  if (first === undefined) return fallback
+  if (first === "api") {
+    const route = (second === "v1" && FOOTER_CONSOLE_API_ROUTES.get(third ?? "")) || "api-other"
+    return { route, resource: route === "api-img" ? "image" : "data" }
+  }
+  if (first === "ws") return { route: "ws", resource: "socket" }
+  const extension = segments.slice(-1).join("").split(".").slice(1).pop() ?? ""
+  const typed = FOOTER_CONSOLE_EXTENSION_RESOURCES.get(extension.toLowerCase())
+  if (first === "assets" || typed !== undefined) {
+    return { route: "asset", resource: typed ?? "other" }
+  }
+  const route = FOOTER_CONSOLE_AUTH_SEGMENTS.has(first) ? "auth" : first
+  return route === "auth" || FOOTER_CONSOLE_PAGE_ROUTES.has(route)
+    ? { route, resource: "document" }
+    : fallback
+}
+
+/** Capture the first error's phase, kind, status, route class and resource type; report the total count. */
 export function createFooterConsoleDiagnostic() {
   let phase: FooterConsolePhase = "burst"
-  let first: { phase: FooterConsolePhase; kind: FooterConsoleKind } | undefined
+  let first:
+    | {
+        phase: FooterConsolePhase
+        kind: FooterConsoleKind
+        status: string
+        route: string
+        resource: FooterConsoleResource
+      }
+    | undefined
   let reported = false
   return {
     setPhase(next: FooterConsolePhase): void {
       if (FOOTER_CONSOLE_PHASES.includes(next)) phase = next
     },
-    record(text: unknown): void {
-      if (!first) first = { phase, kind: footerConsoleKind(text) }
+    record(text: unknown, source?: unknown): void {
+      if (!first) first = { phase, ...footerConsoleKind(text), ...footerConsoleSource(source) }
     },
     report(project: unknown, count: unknown): void {
       if (
@@ -497,7 +601,7 @@ export function createFooterConsoleDiagnostic() {
       reported = true
       const boundedCount = Math.min(count, 999)
       writeRecord(
-        `UE_LIVE_FOOTER_CONSOLE_V1 project=${project} phase=${first.phase} kind=${first.kind} count=${boundedCount}\n`,
+        `UE_LIVE_FOOTER_CONSOLE_V2 project=${project} phase=${first.phase} kind=${first.kind} status=${first.status} route=${first.route} resource=${first.resource} count=${boundedCount}\n`,
         emittedFooterConsoleRecords,
         MAX_FOOTER_CONSOLE_RECORDS
       )

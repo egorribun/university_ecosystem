@@ -347,7 +347,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "notification-topics-delivery.live.spec.ts": [1153],
   "password-reset.live.spec.ts": [129],
   "profile-csrf.live.spec.ts": [99],
-  "profile-persistence.live.spec.ts": [102, 302, 410],
+  "profile-persistence.live.spec.ts": [102, 306, 414],
   "push-delivery.live.spec.ts": [493, 591, 936],
   "push-permission-default.live.spec.ts": [17],
   "push-permission-denied.live.spec.ts": [44],
