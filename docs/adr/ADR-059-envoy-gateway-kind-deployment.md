@@ -1,0 +1,290 @@
+# ADR-059: Envoy Gateway and Gateway API for the v1.1 kind deployment
+
+## Status
+
+Proposed (draft, 2026-12-16). Nothing in it is adopted, and nothing authorizes a
+Kubernetes deployment: [ADR-054](ADR-054-mvp-docker-compose-deployment-target.md)
+still makes Docker Compose the target of v1.0.0 and v1.0.x.
+
+The number 059 is a placeholder. It is the next free number on `egorribun`, but
+another draft ADR is being written on a different branch and may claim it.
+Renumber this file and its links when the second draft lands; the file name, the
+title and the references in `deploy/kind/` and `docs/runbooks/kind-envoy-deployment.md`
+are the only places that carry the number.
+
+## Date
+
+2026-12-16
+
+## Context
+
+The MVP plan puts "kind deployment of the application and Envoy Gateway" in v1.1
+([plan section 1 and 12](../superpowers/plans/MVP_MASTER_PLAN.md)): an ADR for the
+move to Envoy Gateway and the Gateway API, the six published digests running in
+kind, and TLS, routes and policies. kind with Calico is already the accepted proof
+environment for the NetworkPolicy and SPIRE findings (ADR-054, 2026-11-13 and
+2026-11-17 addenda), but those proofs run stand-ins and one chart slice, not the
+application. Helm stays the canonical Kubernetes artifact ([ADR-034](ADR-034-helm-canonical-application-deployment.md)).
+
+Today Caddy is the edge of every Compose stack (`services/caddy/Caddyfile`).
+Kubernetes has no Caddy: the release workflow builds its image, but the chart does
+not deploy it (`k8s/README.md`).
+
+### What exists
+
+- `charts/university-ecosystem` renders the six first-party workloads, the
+  migration hook, partition maintenance, the cache Redis and NATS, and
+  default-deny NetworkPolicies. `gatewayApi.enabled` renders Gateway API resources
+  but is blocked by an unconditional `fail`.
+- `scripts/kind_gateway_api.py` creates a run-owned kind cluster and installs
+  Gateway API v1.6.1 (Standard), Envoy Gateway v1.9.2 and cert-manager v1.21.2.
+  Its smoke test covers controller and GatewayClass readiness only.
+- `scripts/k8s/networkpolicy_runtime_proof.sh` and `scripts/kind/internal_mtls_proof.sh`
+  create disposable kind clusters in CI and delete only the cluster they named.
+
+### Gap analysis (helm template and helm lint, Helm v4.2.4, chart 0.2.2, base `508b9bfe4`)
+
+Evidence: `helm template` of the chart defaults with `global.environment=development`
+renders 53 objects, of staging values 58 objects. No object of either render is a
+database, an object store, a SpiceDB, a Temporal, a certificate or a route.
+
+| Check | Result |
+| --- | --- |
+| `helm lint --strict charts/university-ecosystem` on the chart defaults | Fails: `global.environment` is required and `ingress.issuer.kind` must be `Issuer`. |
+| `helm lint --strict` with `deploy/kind/values-kind.yaml` and digests | Passes (1 chart linted, 0 failed). |
+| `helm template ... --set gatewayApi.enabled=true` with every Gateway API input supplied | Fails at `templates/validate-config.yaml:169`: `gatewayApi.enabled is blocked`. |
+| `helm template` with `global.environment=staging` and `ingress.enabled=false` | Fails the schema `allOf`. Staging and production require `ingress.enabled` or `gatewayApi.enabled`, and the second is blocked. |
+
+| Component | State in the chart | What does not deploy into kind today |
+| --- | --- | --- |
+| Gateway API and Envoy | `templates/gateway-api.yaml` renders Gateway, HTTPRoutes and policies when enabled | The block above. Staging and production profiles are unusable for kind, so the application runs `global.environment=development`, with development guards. The dormant template also renders local rate-limit rules with `sourceCIDR.type: Distinct`, which Envoy Gateway v1.9 does not support per client (chart README). |
+| backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. No `MVP_TENANT_ID` (the v1.0.1 branch adds `backend.config.mvpTenantId`). Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered. |
+| outbox-worker | Deployment | Same S3 egress and `SPICEDB_INSECURE` gaps. |
+| notifications-worker | Not in the chart (ADR-054 addendum, 2026-11-13) | Compose runs it; Helm has no workload for it. |
+| frontend | Deployment, Service | Nothing blocking. Needs an edge: no NetworkPolicy admits an edge controller unless `ingress.enabled` or `gatewayApi.enabled`. |
+| gateway (Go) | Deployment, Service | `/health/ready` follows the file processor's gRPC health, so the file processor and Temporal are on the critical path. OTLP points at `otel-collector:4317`, which nothing runs. |
+| ws-hub | Deployment, Service | Default allowed origins are `http://localhost:3000` and `:5173`; trusted proxies are loopback only. |
+| file-processor | Deployment, Service | Needs `minio:9000` and `temporal:7233`. The values `minio.enabled`, `temporal.enabled`, `postgres.enabled` and `postgresql.enabled` are read by no template. |
+| Migration | Helm hook Job runs `alembic upgrade head` and partition maintenance | No tenant bootstrap. Compose also runs `python -m app.services.tenant_bootstrap`; without the row nobody can register or sign in (ADR-053). |
+| Partition CronJob | Deployment-ready | Renders a `PrometheusRule`; the CRD is absent in kind. |
+| PostgreSQL | None | Needs a StatefulSet, the role bootstrap of `infrastructure/postgres-roles/`, and the `spicedb` and `temporal` databases. The Compose pgbouncer is not modelled. |
+| Cache Redis, NATS | Subcharts, digest pinned | Fine. The chart uses Redis 7.4.11; Compose uses Valkey 9.1.2. |
+| Revocation store | Separate chart `charts/revocation-store`, a separate release | Must be installed before the application release; `helm install` of the application chart alone fails the migration hook. |
+| Object storage | None | SeaweedFS as in ADR-042. |
+| SpiceDB | None | Needs a Deployment, a migration step and `SPICEDB_INSECURE` on its clients. |
+| Temporal | None | See "Temporal" below. |
+| imgproxy | None | No application code reads the imgproxy settings. |
+| ClamAV, Elasticsearch | None | Both are off when unset in development; staging requires them. |
+| flagd | `k8s/flagd/` (outside the chart) | Usable as is. |
+| Observability | `PrometheusRule` only | No collector, Prometheus, Tempo or Loki. |
+| Secrets | `existingSecret` references | The chart creates none when they are set; no ExternalSecrets or Kyverno in kind. |
+| HPA, KEDA | Optional | Need metrics-server and KEDA, neither installed. Off in this profile. |
+
+## Decision
+
+Everything below is a proposal for the owner.
+
+### 1. Edge: Envoy Gateway with a single origin
+
+Run Envoy Gateway v1.9.x with Gateway API v1.6.1 Standard in the kind cluster, and
+serve one origin, `https://ue.localhost:8443`, as Caddy does in Compose. The data
+plane is a NodePort Service (30443 and 30080) that kind maps onto loopback-only host
+ports 8443 and 8080, so it never collides with the Compose stack's 80 and 443 and is
+never reachable from the network. TLS comes from cert-manager: its Gateway API
+integration reads a self-signed ClusterIssuer from an annotation on the Gateway and
+creates the certificate. The certificate exists only inside the cluster; a client pins
+its public part (`ue-kind.sh cert-export`) and the host trust store is not touched. A
+CA-backed issuer is needed only for the JWKS-over-TLS path of the production Temporal
+(see "Temporal").
+
+The resources live in `deploy/kind/edge/`, not in the chart. The chart keeps its
+unconditional `gatewayApi.enabled is blocked` failure, because lifting it means
+replacing the retired Ingress contract (50 requests per second with 5x burst, 20
+connections per client, 50m bodies) and that is an owner decision (question 1).
+
+### 2. Routes (parity with `services/caddy/Caddyfile`)
+
+| Caddy | Gateway API | Notes |
+| --- | --- | --- |
+| `/healthz` answers 200 | `Exact /healthz` with a direct-response filter | |
+| `/.well-known/*` to `backend:8000` | `PathPrefix /.well-known` | |
+| `/api/*` to `gateway:8080` | `PathPrefix /api` on its own route | Own route so the body limit reaches nothing else. |
+| `/ws/ticket` to `gateway:8080` | `Exact /ws/ticket` | |
+| `/ws/chat*` rewritten to `/ws`, to `ws-hub:8081` | `PathPrefix /ws/chat`, `URLRewrite ReplaceFullPath /ws` | Caddy's `/ws/chat*` also matches `/ws/chatter`; a Gateway API prefix does not. The ticket in the query string must survive the rewrite: checked by `ue-kind.sh verify`, not yet run. |
+| `/ws/*` to `ws-hub:8081` | `PathPrefix /ws` | |
+| `/static/*` to `backend:8000` | `PathPrefix /static` | |
+| `/storage/*`, GET and HEAD of five public prefixes, else 404 | One rule per prefix with GET and HEAD matches, a prefix rewrite, and a deny rule | Equal to the Caddyfile list; a test compares the two. |
+| `/sw.js` with `Service-Worker-Allowed` and no-store | `Exact /sw.js` with a response-header filter | |
+| default to `frontend:3000` | `PathPrefix /` | |
+| `/imgproxy/*` to imgproxy | none | See "Caddy behaviour without an equivalent". |
+
+The edge-to-pod hop needs NetworkPolicies the chart does not render
+(`deploy/kind/edge/50-network-policies.yaml`): Envoy to gateway, ws-hub, frontend and
+backend on their exact ports, and backend and outbox-worker to the object store. They
+are additive and select the chart's own labels. Two tests fail when the chart learns
+these paths, so the supplementary files are deleted then.
+
+### 3. Upload limits
+
+Caddy sets no edge limit ("no edge" body cap): the Go gateway reads bodies with a
+deadline of at most five minutes and the backend caps requests at 50 MiB. The
+proposal keeps that parity and adds one bounded guard on the API route only: a
+`BackendTrafficPolicy.requestBuffer` of `50Mi`, equal to the backend cap and to the
+retired `proxy-body-size: 50m`. Envoy buffers a whole request before forwarding, so
+the Envoy memory limit is 1Gi and the policy never targets the WebSocket or storage
+routes. The chart README rejects the same policy for production because no
+concurrent-buffer memory budget is accepted; for a disposable cluster the budget is
+the Envoy pod limit.
+
+### 4. Timeouts
+
+- `/api`: 360 s, above the Go gateway's body deadline (five minutes) plus its 30 s
+  upstream header timeout. Envoy's default route timeout is 15 s, which would cut a
+  slow upload.
+- WebSocket routes: `0s` (no route timeout). The client heartbeats every 30 s and
+  ws-hub reads with a 60 s deadline, both inside Envoy's five-minute stream idle
+  timeout, so no idle-timeout setting is needed.
+- Frontend: 60 s, enough for the cold SSR load that the Caddyfile guards with a 20 s
+  health timeout.
+- Caddy's active upstream health checks are replaced by Kubernetes readiness probes,
+  which Envoy Gateway follows through EndpointSlices.
+
+### 5. Client IP
+
+Envoy takes the TCP peer as the client (`clientIPDetection.xForwardedFor.numTrustedHops: 0`)
+and appends it to `X-Forwarded-For`. The Go gateway and ws-hub read the rightmost
+untrusted entry, so a client cannot forge its address, and they trust the Envoy pods
+through `trustedProxies`. In kind the Envoy pods have dynamic addresses, so the
+overlay trusts the pod CIDR `192.168.0.0/16`. That lets every pod set the header; it
+is accepted only for this disposable cluster, and the narrower option is a dedicated
+Calico IPPool for the `envoy-gateway-system` namespace (question 4). Docker's port
+mapping makes the peer the bridge address, so a host client always looks the same;
+tests of per-client behaviour must run from a pod.
+
+### 6. Rate limiting
+
+Caddy's only edge limit is 120 WebSocket upgrades per minute per client IP
+(`WS_UPGRADE_RATE_PER_MINUTE`). The same budget is built into ws-hub
+(`DefaultWSUpgradeRatePerMinute = 120`), and the Go gateway limits 100 requests per
+second with burst 200 per trusted-proxy-aware client IP. Envoy Gateway v1.9 local
+rate limiting is per proxy and per route and cannot key on the client, and a global
+limit needs the Envoy rate-limit service and a datastore, which are new components.
+The proposal installs no edge rate limit in kind and relies on the application
+limits, the same as Caddy does for everything except upgrades. The edge upgrade
+limit is the first Caddy behaviour that has no equivalent here.
+
+### 7. Security headers and logs
+
+`ClientTrafficPolicy.headers.lateResponseHeaders` sets the five headers of the
+Caddyfile (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`,
+`Referrer-Policy`) with the same values, replacing what an upstream also sends.
+The TLS floor is 1.3, stricter than Caddy's 1.2 and equal to the retired Ingress
+contract. The access log omits the query string through `REQ_WITHOUT_QUERY` and does
+not log `Referer` or `Location`; that is stricter than Caddy's per-parameter
+redaction, and it keeps WebSocket tickets and reset tokens out of the log.
+
+### Caddy behaviour without an equivalent
+
+| Caddy behaviour | Equivalent | Replacement |
+| --- | --- | --- |
+| `rate_limit` of 120 upgrades per minute per client IP | None per client in Envoy Gateway v1.9 | ws-hub's own `WS_UPGRADE_RATE_PER_MINUTE` (default 120). Global rate limiting is a later, separate adoption. |
+| Reject `TRACE`, `TRACK` and `CONNECT` with 405 on every path | Partial: `TRACE` and `CONNECT` only, and only for paths that fall through to the frontend; Gateway API has no `TRACK` method | `TRACK` reaches the frontend and the Go gateway. The Node Fetch API restriction behind this rule is the reason; confirming the frontend's behaviour is a first-run check. |
+| `/reset-password?token=` and `/reset-password/<token>` redirected to a URL fragment | None. Gateway API redirects cannot build a fragment | The access log drops the query, so Envoy never records the token. The legacy reset link is otherwise served as is; the options are a Lua `EnvoyExtensionPolicy` (needs a runtime proof) or handling it in the SSR server, which is a product change (question 5). |
+| Remove the `Server` header, drop `Via` | `Via` is never added. Envoy always sets `server: envoy`, and a late response header cannot remove it | Accepted fingerprint. Removing it needs `EnvoyPatchPolicy`, which is disabled by default. |
+| HTTP/3 and the `Alt-Svc` header | `ClientTrafficPolicy.http3` exists | Not enabled: it needs a UDP Service and a UDP host mapping. No `Alt-Svc` is sent. |
+| `/imgproxy/*` to imgproxy | None needed | No application code reads the imgproxy settings (`app/core/config/security.py` defines them; nothing signs a URL). imgproxy is not deployed and the prefix falls through to the frontend. Question 6. |
+| Edge log filter that redacts `token`, `ticket`, `code`, `password`, `state` | Replaced, not equal | Whole query dropped (section 7). |
+| Gzip and Zstandard compression | `BackendTrafficPolicy.compression` | Equal. Envoy Gateway v1.10 renames the field `compressor`. |
+| `caddy:8443` internal JWKS listener for Temporal (`tls internal`, public root copied by `temporal-jwks-ca`) | None built in | See "Temporal". |
+
+### Dependencies and Temporal
+
+The chart deploys no PostgreSQL, object store, SpiceDB or Temporal, so
+`deploy/kind/deps/` adds them from the images and digests already pinned for Compose:
+PostgreSQL with the repository's own role bootstrap, SeaweedFS, SpiceDB with an init
+container for its migration, and flagd from `k8s/flagd/`. No new image is introduced.
+
+Temporal is the open piece. Compose runs the server on PostgreSQL with a JWT
+authorizer whose keys it fetches over TLS from Caddy's `caddy:8443` listener, and
+creates the namespace with an admin token that expires in five minutes
+(`scripts/temporal/namespace-init.sh`, which must share the server's network
+namespace). None of that has a Kubernetes form yet. This slice runs the
+`temporal server start-dev` command of the pinned admin-tools image: in-memory state,
+plaintext gRPC, no authorizer. The chart's values already call this default "Local
+Temporal dev server is plaintext". It lets the file processor start and the gateway
+become ready; it proves nothing about the production Temporal wiring, loses state on
+restart, and must not be read as a Temporal result (question 3).
+
+### Profile
+
+`global.environment=development` is forced by the chart, as shown in the gap
+analysis. Inside it the Go services and the API run their development guards, so
+ADR-058's production-mode checks are not exercised, and `ALLOWED_HOSTS` stays unset.
+Pod Security is `enforce: baseline` with `restricted` as warning and audit, because
+the dependency manifests are unverified; the chart's own pods already meet
+`restricted`. Kyverno, ExternalSecrets, KEDA, metrics-server and HPA tests, failover
+and rollback are not part of this slice and remain on the v1.1 backlog row.
+
+## Alternatives considered
+
+- **Lift the chart block and run `values-staging.yaml` in kind.** The right end state
+  for the production-like proof, but it changes a gate and needs the new contract
+  from question 1 plus TLS to every dependency, three NATS nodes and clamd. Left for
+  a second slice.
+- **Keep Caddy as the kind edge.** Preserves every behaviour above and the
+  `caddy:8443` listener, but proves nothing about the v1.1 goal and keeps the
+  Kubernetes path dependent on an image the chart does not deploy.
+- **ingress-nginx.** The retired contract targeted it, but the owner's backlog names
+  Envoy Gateway, and the repository already pins and tests its pair.
+
+## Consequences
+
+- The kind deployment can be brought up and removed by one script that touches only
+  the cluster it created, and the whole static contract is checked without a cluster.
+- Until the first run, every runtime claim here is an expectation: route precedence,
+  the `/ws/chat` rewrite with its query string, header precedence, the direct
+  responses, policy field names in Envoy Gateway v1.9.2 and the Pod Security
+  warnings. `ue-kind.sh` runs a server-side dry run of the edge resources and a
+  `verify` step so the first run reports them.
+- A passing kind run in this profile is not production evidence: development guards,
+  a Temporal stand-in, no pgbouncer, no clamd, no Elasticsearch, a broad trusted
+  proxy range, no observability.
+
+## Pins
+
+Tools, node image, Calico, Gateway API, Envoy Gateway and cert-manager reuse the
+versions already pinned by `scripts/kind_gateway_api.py` and the two kind proofs; a
+test keeps `deploy/kind/pins.env` equal to them. Dependency images reuse the Compose
+digests. New or changed:
+
+| Item | Version | Digest source | Published | Licence | State |
+| --- | --- | --- | --- | --- | --- |
+| Envoy proxy image `docker.io/envoyproxy/envoy` | `distroless-v1.39.6` | Registry manifest (HEAD, nothing pulled): `sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994` | 2026-10-27 | Apache-2.0 | Proposed. Named by the Envoy Gateway v1.9.3 and v1.9.4 notes as the patched proxy. |
+| Envoy Gateway charts `gateway-helm` and `gateway-crds-helm` | `v1.9.2` | `sha256:be034275b55deeddd6b7bc1f4da6eeb02b8efc418a4a29e2b1977851b24b1e63` and `sha256:940b88fe361cb22fb651e3075f649e9be885f35b1c8a990658c1a2acc2d2a678` | 2026-09-28 | Apache-2.0 | Existing version, digests added. |
+| cert-manager chart | `v1.21.2` | `sha256:634dce9c13b56677a2c05e2ab76c312d0be2664022d5dd05815da67e1fd5f610` | 2026-09-11 | Apache-2.0 | Existing version, digest added. |
+| Envoy Gateway patch release | `v1.9.4` charts | `sha256:34ea35e4e79924115ed18f454caaa26d0d416cd5536de53f10a2b1f419776e44` and `sha256:69329f783759ce6d773d9564132c72e3f0256ab794c70578a6859d5ea8ab1864` | 2026-11-17 | Apache-2.0 | Proposed bump. The notes of v1.9.3 and v1.9.4 fix CVE-2026-35189 and advisories in the OAuth2 and API-key filters and update the proxy to v1.39.6. Past the seven-day cooldown. |
+| Envoy Gateway patch release | `v1.9.5` charts | `sha256:be9fb615d9d7f242d451f0909cca54cb5a672f620ff0e0a31b0ce936c022a7a6` and `sha256:4f04c38c4c84fee351cd26246f83824e6cefdaf89e7752790dbd7b3c7c415ba5` | 2026-12-10 | Apache-2.0 | Candidate. Fixes SSRF, authorization bypass and certificate-verification issues. Its seven-day cooldown ends on 2026-12-17. |
+
+The digests were read from the registries' manifest endpoints on 2026-12-16 (HEAD
+requests; nothing was pulled). `deploy/kind/pins.env` holds the ones in use. Adopting a bump changes `scripts/kind_gateway_api.py`,
+`scripts/check_gateway_api_prerequisites.sh` and `k8s/README.md` together, and the
+Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
+
+## Open questions
+
+1. Replace the retired Ingress contract (50 requests per second with 5x burst, 20
+   connections per client, 50m bodies)? Proposal: define the v1.1 edge contract as
+   Caddy parity plus section 3, and lift `gatewayApi.enabled is blocked` against it.
+2. Adopt the Envoy proxy image pin and a patch bump of Envoy Gateway (v1.9.4 now,
+   v1.9.5 after 2026-12-17)?
+3. Is a Temporal development server acceptable for the first kind slice, or must the
+   JWKS-authenticated server with the namespace-init sidecar come first?
+4. Trust the kind pod CIDR for `X-Forwarded-For`, or add a Calico IPPool for the
+   Envoy namespace?
+5. Legacy reset links: Lua policy at the edge, SSR handling, or retire them?
+6. Is imgproxy still used? If not, remove it from the Caddyfile and the Compose files.
+7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
+   bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
+   NetworkPolicies would remove most supplementary files. Which of these are v1.1?
+8. Global rate limiting (Envoy rate-limit service plus Redis) for the upgrade
+   budget: wanted in v1.1?
