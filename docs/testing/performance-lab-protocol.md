@@ -59,11 +59,13 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   `map-zoom-longtask.live.spec.ts` (50 ms threshold) and the web-vitals collector in
   `frontend/src/app/webVitals.ts`. Lab INP at CPU 4x and Slow 4G has no measurer yet.
 
-One defect was found while building the scenarios. `ws_hub_mvp_load_test.js` posts messages with a
-JSON body, but `POST /api/v1/chats/{id}/messages` reads `content` as a form field, and an empty
-message is rejected. The frontend sends form data. This was read from source and not run. The new
-script sends a form-encoded body. The old script is unchanged; `tests/test_ws_hub_mvp_load_profile_contract.py`
-pins its JSON body.
+`ws_hub_mvp_load_test.js` used to post messages with a JSON body, but
+`POST /api/v1/chats/{id}/messages` reads `content` as a form field (the generated OpenAPI document
+lists only `multipart/form-data`), so the body arrived empty and the service rejects an empty
+message. The script now sends a form-encoded body. A rejected message was already counted in
+`ws_mvp_send_failures`, which has the threshold `count==0`, so such a run could not pass. No hosted
+job has ever executed the script: CI only runs `k6 inspect` on it, so no earlier result exists and
+no document cites one.
 
 ## 3. Scenarios
 
