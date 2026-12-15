@@ -6,8 +6,9 @@ container from the backend image, derives the probe input from inspected records
 runs the probe through stdin, and rechecks the stack before removing the probe.
 
 Output is limited to case names, status codes, timings and gateway window
-counts. Addresses, identities, headers and bodies stay private. Deployment paths
-are not assessed.
+counts. A refused probe attempt adds only closed phase, step and detail labels,
+the probe's exit status and the attach duration. Addresses, identities, headers,
+bodies and probe stderr stay private. Deployment paths are not assessed.
 """
 
 from __future__ import annotations
