@@ -65,10 +65,21 @@ unchanged and fails on an inactive row or a slug owned by another tenant, so it
 never reactivates or adopts a tenant. `docker-compose.prod.yml` requires all three,
 and `docs/DEPLOY.md` describes the first-administrator step. The step is skipped
 while any of them is empty, which keeps owned stands that seed their own project
-tenant unaffected. The Helm chart does not render `MVP_TENANT_ID` yet (staging and
-production reject free-form `backend.env`, and the values schema is a pinned
-source), so Helm deployments stay outside this bootstrap until a reviewed change
-adds a chart value.
+tenant unaffected. The Helm chart does not run this bootstrap: its migration job
+stops after Alembic and partition maintenance, so a Helm deployment provisions the
+tenant row through an authorized operator process.
+
+2026-12-14 addendum (owner approved 2026-12-14): the Helm chart gains a typed
+`backend.config.mvpTenantId` that renders `MVP_TENANT_ID` for the backend and the
+outbox worker, because staging and production reject free-form `backend.env`. It
+keeps the Compose semantics: empty, the default, means unset and leaves the
+fail-closed tenant RLS in force, and any other value must be a canonical UUID,
+which the values schema enforces. The name is reserved against `backend.env` and
+`outboxWorker.env`. The chart renders no tenant row, and
+`.github/scripts/deploy-helm.sh` does not set the value yet, so a Helm release
+still reaches a working authentication state only when the operator passes it and
+the matching active row exists. The pinned chart sources were rebound one to one
+(ADR-047, 2026-12-14).
 
 The existing `/health/ready` probes database connectivity through the engine;
 it does not acquire an application request session and is not a claim that the

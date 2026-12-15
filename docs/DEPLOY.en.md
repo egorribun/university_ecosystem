@@ -279,7 +279,12 @@ inserts the row from `MVP_TENANT_NAME` and `MVP_TENANT_SLUG` when it is missing,
 leaves an existing active row alone, and fails if the row is inactive or the slug
 belongs to another tenant (the API never creates or reactivates tenants). Pick the
 UUID once and keep it; `MVP_TENANT_SLUG` is 1-64 lowercase letters, digits or
-hyphens. Create the first administrator after the stack is up:
+hyphens. The Helm chart takes the same UUID in `backend.config.mvpTenantId`, which
+it renders as `MVP_TENANT_ID` for the backend and the outbox worker: empty means
+unset, as in Compose, and any other value must be a canonical UUID. The chart does
+not create the tenant row, and `.github/scripts/deploy-helm.sh` does not set the
+value, so pass it with `--set-string`. Create the first administrator after the
+stack is up:
 
 ```bash
 read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
