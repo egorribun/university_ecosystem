@@ -58,3 +58,4 @@ This directory contains architectural decision records (ADRs) for the University
 56. [ADR-056: Account Lockout Keyed on Email](ADR-056-account-lockout-keyed-on-email.md)
 57. [ADR-057: Flat, Minimal Design System](ADR-057-flat-minimal-design-system.md)
 58. [ADR-058: Production-mode Go Services and Internal TLS on Docker Compose](ADR-058-production-internal-tls.md)
+59. [ADR-059: Kill Every Non-Equivalent Mutant, Outside the Release Gates](ADR-059-full-mutation-kill-target-outside-release-gates.md) (proposed; would supersede the mutation target in ADR-047 decision 3)
