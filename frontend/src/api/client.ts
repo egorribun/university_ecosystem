@@ -84,6 +84,14 @@ export type ApiRequestConfig<D = unknown> = AxiosRequestConfig<D> & {
    * it unmarked. Unrelated to `skipRateLimitQueue`, whose allow-list is kept.
    */
   backgroundRequest?: boolean
+  /**
+   * Only for a `backgroundRequest`. By default it is retried after its own
+   * Retry-After. `"never"` is for a request whose answer is stale once that
+   * wait is over (a typing signal): the 429 then reaches the caller at once,
+   * with its Retry-After header, and the caller decides when to ask again.
+   * Ignored on any other request.
+   */
+  backgroundRetry?: "retry-after" | "never"
   __rateLimitRetryCount?: number
   __clientRateLimitAcquired?: boolean
   etagCacheKey?: string
@@ -1022,11 +1030,15 @@ api.interceptors.response.use(
       }
     }
 
+    // Only an explicit, strictly true mark makes a request background; any
+    // other value keeps the client-wide pause every request got before.
+    const background = config?.backgroundRequest === true
     const retryCount = config?.__rateLimitRetryCount ?? 0
     const willRetryRateLimitedRequest =
       responseStatus === 429 &&
       config !== undefined &&
       !config.skipRateLimitQueue &&
+      !(background && config.backgroundRetry === "never") &&
       retryCount < RATE_LIMIT_MAX_RETRY &&
       !config.signal?.aborted &&
       !isAbortError(error)
@@ -1042,9 +1054,6 @@ api.interceptors.response.use(
     }
 
     if (responseStatus === 429 && config && !config.skipRateLimitQueue) {
-      // Only an explicit, strictly true mark makes a request background; any
-      // other value keeps the client-wide pause every request got before.
-      const background = config.backgroundRequest === true
       const delay = background
         ? getBackgroundRetryDelay(error.response.headers)
         : getRetryDelay(error.response.headers)

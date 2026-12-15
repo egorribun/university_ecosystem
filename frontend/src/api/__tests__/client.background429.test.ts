@@ -330,6 +330,65 @@ describe("API client — a 429 on a background request", () => {
     expect(adapter.times("/news")).toEqual([12_000])
   })
 
+  it('hands the 429 and its Retry-After to the caller at once when backgroundRetry is "never"', async () => {
+    const { default: api } = await import("@/api/client")
+    const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+    const adapter = installAdapter(api, {
+      "/typing": alwaysLimited({ "retry-after": "30" }),
+      "/news": answerOk,
+    })
+    const options: ApiRequestConfig = { ...background, backgroundRetry: "never" }
+
+    const settled = api.post("/typing", undefined, options).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(0)
+
+    // Settled without advancing time: nothing waits and nothing is scheduled.
+    await expect(settled).resolves.toMatchObject({
+      response: { status: 429, headers: expect.any(AxiosHeaders) },
+    })
+    expect(
+      ((await settled) as { response: { headers: AxiosHeaders } }).response.headers.get(
+        "retry-after"
+      )
+    ).toBe("30")
+    expect(adapter.sent("/typing")).toBe(1)
+    expect(isRateLimited()).toBe(false)
+    await expect(api.get("/news")).resolves.toMatchObject({ status: 200 })
+    expect(adapter.times("/news")).toEqual([0])
+
+    // It is never asked again, not even once its Retry-After is over.
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(adapter.sent("/typing")).toBe(1)
+  })
+
+  it.each([["retry-after"], ["NEVER"], [true], [undefined]])(
+    "retries as usual when backgroundRetry is %j: only the exact value never opts out",
+    async (value) => {
+      const { default: api } = await import("@/api/client")
+      const adapter = installAdapter(api, { "/background": limitedOnce({ "retry-after": "5" }) })
+
+      const pending = api.get("/background", { ...background, backgroundRetry: value } as never)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      await expect(pending).resolves.toMatchObject({ status: 200 })
+      expect(adapter.times("/background")).toEqual([0, 5_000])
+    }
+  )
+
+  it('ignores backgroundRetry "never" on a request that is not background: it pauses and retries as before', async () => {
+    const { default: api } = await import("@/api/client")
+    const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+    const adapter = installAdapter(api, { "/events": limitedOnce({ "retry-after": "10" }) })
+
+    const pending = api.get("/events", { backgroundRetry: "never" } as never)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(isRateLimited()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(pending).resolves.toMatchObject({ status: 200 })
+    expect(adapter.times("/events")).toEqual([0, 10_000])
+  })
+
   it("rejects with an AbortError, without a second dispatch, when it is aborted during its own wait", async () => {
     const { default: api } = await import("@/api/client")
     const adapter = installAdapter(api, { "/background": alwaysLimited({ "retry-after": "30" }) })

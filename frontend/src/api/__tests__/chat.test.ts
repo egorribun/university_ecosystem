@@ -265,9 +265,11 @@ describe("chatApi", () => {
   it("sendTyping POSTs the fire-and-forget typing endpoint", async () => {
     vi.mocked(client.post).mockResolvedValueOnce({ data: undefined })
     await chatApi.sendTyping("chat1")
-    // Nobody waits for a typing signal, so its 429 must not pause the client.
+    // Nobody waits for a typing signal, so its 429 must not pause the client,
+    // and a late retry would be false information.
     expect(client.post).toHaveBeenCalledWith("/chats/chat1/typing", undefined, {
       backgroundRequest: true,
+      backgroundRetry: "never",
     })
   })
 })
