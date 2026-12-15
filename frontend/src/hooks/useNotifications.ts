@@ -365,9 +365,13 @@ export function useNotifications() {
   // the background worker is idle. The server matches lessons by weekday and
   // time in the campus zone; nothing is compared on the client. The reply is the
   // newest notifications: when it carries one the loaded list lacks, refetch.
+  // The shared check can settle after this bell unmounted; a reply or failure
+  // that arrives then belongs to no mounted bell and is ignored.
   useEffect(() => {
+    let mounted = true
     void shareScheduleCheck(qc, ownerId)
       .then((reply) => {
+        if (!mounted) return
         const loaded = qc.getQueryData<NotificationPages>(NOTIFICATIONS_QUERY_KEY)
         if (!loaded) return
         const known = new Set(loaded.pages.flatMap((page) => page.items.map((item) => item.id)))
@@ -376,8 +380,12 @@ export function useNotifications() {
         }
       })
       .catch((error: unknown) => {
+        if (!mounted) return
         logWarning("Failed to generate schedule notifications", error)
       })
+    return () => {
+      mounted = false
+    }
   }, [qc, ownerId])
 
   useEffect(() => {

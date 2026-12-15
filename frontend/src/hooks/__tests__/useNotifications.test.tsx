@@ -237,6 +237,52 @@ describe("useNotifications — list query", () => {
       expect(generatedCheckSchedule).toHaveBeenCalledTimes(1)
     })
 
+    it("ignores a check that fails after the bell unmounted", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      let rejectCheck: (reason: unknown) => void = () => undefined
+      generatedCheckSchedule.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectCheck = reject
+        })
+      )
+      const first = setup()
+      await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(1))
+      first.unmount()
+
+      rejectCheck(new Error("late failure"))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(logWarning).not.toHaveBeenCalled()
+    })
+
+    it("ignores a check reply that arrives after the bell unmounted", async () => {
+      vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
+      const reply = {
+        ...checkScheduleSuccess,
+        data: {
+          items: [entry("reminder-late")],
+          unread_count: 1,
+          has_more: false,
+          next_cursor: null,
+        },
+      }
+      let resolveCheck: (value: typeof reply) => void = () => undefined
+      generatedCheckSchedule.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveCheck = resolve
+        })
+      )
+      const first = setup()
+      await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+      first.unmount()
+      const invalidate = vi.spyOn(first.qc, "invalidateQueries")
+
+      resolveCheck(reply)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(invalidate).not.toHaveBeenCalled()
+    })
+
     it("asks at mount and not again when the account is confirmed afterwards", async () => {
       useAuthStore.setState({ user: null, loading: true })
       vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([]))
@@ -300,7 +346,11 @@ describe("useNotifications — list query", () => {
       await waitFor(() => expect(generatedCheckSchedule).toHaveBeenCalledTimes(2))
 
       failFirst(new Error("offline"))
-      await waitFor(() => expect(logWarning).toHaveBeenCalledTimes(1))
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      // The failure belongs to the account that signed out; no bell reports it.
+      expect(logWarning).not.toHaveBeenCalled()
       first.unmount()
       renderHook(() => useNotifications(), { wrapper: first.wrapper })
       await act(async () => {
