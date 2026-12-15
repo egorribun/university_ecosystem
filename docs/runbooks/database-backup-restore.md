@@ -323,3 +323,5 @@ paired database/S3 restore on the local Core Compose stand on 2026-11-30 at
 unchanged. The operator attested source quiescence. See [MVP status](../superpowers/plans/STATUS.md).
 Certification of RPO ≤24 hours and RTO ≤30 minutes requires an isolated end-to-end
 restore, freshness monitoring, concurrent-write controls, and measured recovery evidence.
+The [restore drill](restore-drill.md) repeats the isolated restore under a concurrent
+writer and measures both numbers; it does not provide freshness monitoring.
