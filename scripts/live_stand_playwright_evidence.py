@@ -4097,7 +4097,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "messenger-reconnect-ordering.live.spec.ts": (352,),
     "messenger-reconnect.live.spec.ts": (261,),
     "messenger-unread-read.live.spec.ts": (322,),
-    "navbar-layout-stability.live.spec.ts": (267, 375, 439, 480, 554),
+    "navbar-layout-stability.live.spec.ts": (267, 407, 471, 512, 586),
     "navigation-icons-motion.live.spec.ts": (50, 149),
     "new-chat-hit-targets.live.spec.ts": (3,),
     "news-responsive-matrix.live.spec.ts": (336, 352),
