@@ -12601,6 +12601,64 @@ def test_live_full_caddy_pin_accepts_declared_mounts_and_stopped_other_service(
     ]
 
 
+@pytest.mark.parametrize("reverse_projection", [False, True])
+@pytest.mark.parametrize("reverse_inspect", [False, True])
+def test_live_full_caddy_pin_ignores_docker_mount_order(
+    reverse_inspect: bool,
+    reverse_projection: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Docker 28 lists ``Mounts`` in Go map order, new on every inspect call."""
+    owner, evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
+    expected_identity = live_stand._core_container_record_from_inspect(
+        state["caddy_id"], owner, evidence, state["raw_caddy"]
+    ).identity
+    if reverse_inspect:
+        state["raw_caddy"]["Mounts"].reverse()
+    if reverse_projection:
+        state["rows"][state["caddy_id"]]["Mounts"].reverse()
+    monkeypatch.setattr(live_stand.time, "monotonic", lambda: state["clock"][0])
+
+    assert live_stand._verified_live_caddy_container(
+        owner,
+        deadline=state["deadline"],
+        docker_context=context,
+    ) == (state["caddy_id"], expected_identity)
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [
+        ("bind",),
+        ("volume", "bind", "bind"),
+        ("volume", "volume"),
+    ],
+)
+def test_live_full_caddy_pin_still_rejects_mount_set_drift_between_inspects(
+    projection: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    owner, _evidence, context, state = _full_probe_setup(monkeypatch, tmp_path)
+    state["rows"][state["caddy_id"]]["Mounts"] = [
+        {"Type": kind, "Name": f"{owner.project_name}_app-data"}
+        if kind == "volume"
+        else {"Type": kind, "Name": None}
+        for kind in projection
+    ]
+    monkeypatch.setattr(live_stand.time, "monotonic", lambda: state["clock"][0])
+
+    with pytest.raises(
+        live_stand.StandError, match="Caddy access-log redaction proof failed"
+    ):
+        live_stand._verified_live_caddy_container(
+            owner,
+            deadline=state["deadline"],
+            docker_context=context,
+        )
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
