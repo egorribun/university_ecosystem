@@ -34,5 +34,16 @@ no score, never passes the regression check and is never a baseline.
 `mutation_regression.py compare` fails when any scope falls by more than one
 percentage point against the previous complete run (ADR-047 decision 3). The
 previous run is chosen by `select_mutation_baseline_cli.py` from the artifacts
-of earlier runs, or from a local directory with `--baseline-dir`. No scheduled
-workflow runs these scripts yet, so the rendered trend is empty until one does.
+of earlier runs, or from a local directory with `--baseline-dir`.
+
+The scheduled **Mutation Score Record** workflow
+(`.github/workflows/mutation-score-record.yml`) runs these scripts. It reads the
+shard evidence of finished Nightly Full Quality Gate runs and never edits the
+nightly workflow. Each invocation records the oldest finished nightly run that
+has no record yet (a run that is still running waits for the next invocation),
+for the frontend (Stryker) and backend (mutmut) lanes separately. The record is
+uploaded as `mutation-score-record-<tool>-<nightly run>-<attempt>`; its presence
+is the "already recorded" guard. An incomplete nightly is recorded as incomplete
+and the job fails. The workflow does nothing until the repository variable
+`MUTATION_SCORE_RECORD_ENABLED` is set to `true`; switching it on is the owner's
+decision, and the trend stays empty until then.

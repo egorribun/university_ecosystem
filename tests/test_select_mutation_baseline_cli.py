@@ -99,6 +99,7 @@ class Network:
         branch: str = "main",
         age_days: float = 1,
         attempt: int = 1,
+        nightly: str | None = None,
         artifact: dict[str, Any] | None = None,
         detail: dict[str, Any] | None = None,
         created_at: Any = "unset",
@@ -130,12 +131,16 @@ class Network:
             self.artifacts[run_id] = []
             return
         payload = archive if archive is not None else _archive(record)
+        described = record["run"] if isinstance(record, dict) else {}
         artifact_id = run_id * 10 + attempt
         self.archives[artifact_id] = payload
         self.artifacts[run_id] = [
             {
                 "id": artifact_id,
-                "name": f"{PREFIX}{run_id}-{attempt}",
+                "name": (
+                    f"{PREFIX}{nightly or described.get('workflow_run_id', '1')}"
+                    f"-{described.get('run_attempt', 1)}"
+                ),
                 "expired": False,
                 "size_in_bytes": len(payload),
                 "digest": f"sha256:{hashlib.sha256(payload).hexdigest()}",
@@ -242,24 +247,46 @@ def test_no_earlier_complete_record_is_reported_not_invented() -> None:
     assert _select(Network()).record is None
 
 
-def test_the_highest_attempt_of_a_run_is_used_and_other_artifacts_ignored() -> None:
+def test_one_run_may_hold_several_records_and_the_newest_nightly_is_read_first() -> (
+    None
+):
     network = Network()
-    network.add_run(890, record=_record("480"), attempt=1)
+    network.add_run(890, record=_record("470"))
     first = network.artifacts[890][0]
-    second = {**first, "id": 8902, "name": f"{PREFIX}890-2"}
-    network.archives[8902] = _archive(_record("480", complete=False))
-    second["size_in_bytes"] = len(network.archives[8902])
-    second["digest"] = f"sha256:{hashlib.sha256(network.archives[8902]).hexdigest()}"
+    newer_archive = _archive(_record("480", complete=False))
+    network.archives[8902] = newer_archive
+    newer = {
+        **first,
+        "id": 8902,
+        "name": f"{PREFIX}480-1",
+        "size_in_bytes": len(newer_archive),
+        "digest": f"sha256:{hashlib.sha256(newer_archive).hexdigest()}",
+    }
     network.artifacts[890] = [
         {"id": 1, "name": "unrelated", "expired": False},
-        second,
         first,
+        newer,
     ]
 
     selection = _select(network)
 
-    assert selection.record is None
+    assert selection.record is not None
+    assert selection.record["run"]["workflow_run_id"] == "470"
     assert selection.skipped == ["run 480: incomplete, never a baseline"]
+
+
+def test_a_record_must_match_the_nightly_run_named_by_its_artifact() -> None:
+    network = Network()
+    network.add_run(890, record=_record("470"), nightly="471")
+    network.add_run(880, record=_record("460"), artifact={"name": f"{PREFIX}460-2"})
+
+    selection = _select(network)
+
+    assert selection.record is None
+    assert selection.skipped == [
+        "workflow run 890: record does not match its artifact name",
+        "workflow run 880: record does not match its artifact name",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -609,3 +636,83 @@ def test_module_runs_as_a_script(
 
     assert exit_info.value.code == 0
     assert "usage:" in capsys.readouterr().out
+
+
+def _history_arguments(**overrides: Any) -> selector.BaselineArguments:
+    return _arguments(nightly_run_id="1", **overrides)
+
+
+def _collect(
+    network: Network, limit: int = 3, **overrides: Any
+) -> selector.BaselineSelection:
+    return selector.collect_history(
+        _history_arguments(**overrides),
+        token="token",
+        request=network,
+        limit=limit,
+        now=NOW,
+    )
+
+
+def test_history_collects_complete_and_incomplete_records_for_the_dashboard() -> None:
+    network = Network()
+    network.add_run(890, record=_record("480", complete=False))
+    network.add_run(880, record=_record("470", tool="mutmut"))
+    network.add_run(870)
+    network.add_run(860, record=_record("460"))
+    network.add_run(850, record=_record("450"))
+    network.add_run(840, record=_record("440"))
+
+    selection = _collect(network, limit=3)
+
+    assert selection.record is None
+    assert selection.diagnostic == "3 earlier record(s) collected"
+    assert [item["run"]["workflow_run_id"] for item in selection.history_records] == [
+        "480",
+        "460",
+        "450",
+    ]
+    assert selection.skipped == [
+        "run 470: other tool",
+        "workflow run 870: no mutation record artifact",
+    ]
+    assert not any("/runs/840" in call for call in network.calls)
+
+
+@pytest.mark.parametrize("limit", [0, -1, selector.MAX_RUNS_SCANNED + 1, True, "3"])
+def test_history_limit_is_bounded(limit: Any) -> None:
+    network = Network()
+
+    with pytest.raises(InvalidHistory, match="history limit is invalid"):
+        _collect(network, limit=limit)
+    assert network.calls == []
+
+
+def test_cli_collects_history_files_for_the_dashboard(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    network = _recent_network(
+        (890, _record("480", complete=False)), (880, _record("470"))
+    )
+    target = tmp_path / "history"
+
+    code = selector.main(
+        [
+            *CLI_ARGUMENTS,
+            "--history-dir",
+            str(target),
+            "--history-limit",
+            "5",
+        ],
+        token="t",
+        request=network,
+    )
+
+    assert code == 0
+    assert sorted(path.name for path in target.iterdir()) == [
+        "470-1.json",
+        "480-1.json",
+    ]
+    assert mr.load_record(target / "470-1.json")["complete"] is True
+    assert mr.load_record(target / "480-1.json")["complete"] is False
+    assert "2 earlier record(s) collected" in capsys.readouterr().out

@@ -2820,6 +2820,48 @@
       }
     },
     {
+      "path": ".github/workflows/mutation-score-record.yml",
+      "name": "Mutation Score Record",
+      "owner": "@egorribun",
+      "events": [
+        {
+          "event": "schedule",
+          "guard": "[{\"cron\":\"20 5,13,21 * * *\"}]"
+        },
+        {
+          "event": "repository_dispatch",
+          "guard": "{\"types\":[\"run-mutation-score-record\"]}"
+        }
+      ],
+      "jobs": {
+        "record": {
+          "profile": "nightly",
+          "check_name_template": "Record ${{ matrix.tool }} mutation score",
+          "expected_timeout_minutes": 30,
+          "expected_duration_seconds": 1800,
+          "guard": "${{ github.repository == 'egorribun/university_ecosystem' && github.ref == 'refs/heads/main' && vars.MUTATION_SCORE_RECORD_ENABLED == 'true' }}",
+          "needs": [],
+          "artifacts": [
+            {
+              "name_pattern": "mutation-score-record-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}",
+              "path_pattern": "mutation-record/mutation-score-record.json",
+              "required": false,
+              "provenance": "run_id_attempt"
+            }
+          ],
+          "retry_policy": {
+            "mode": "none",
+            "first_failure_preserved": true,
+            "classifier": "not_applicable",
+            "review_required": false
+          },
+          "matrix_governance": {
+            "max_parallel": 2
+          }
+        }
+      }
+    },
+    {
       "path": ".github/workflows/nightly-full-gate.yml",
       "name": "Nightly Full Quality Gate",
       "owner": "@egorribun",

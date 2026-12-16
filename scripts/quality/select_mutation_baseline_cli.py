@@ -26,6 +26,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -67,9 +68,10 @@ class BaselineSelection:
     record: dict[str, Any] | None
     diagnostic: str
     skipped: list[str] = field(default_factory=list)
+    history_records: list[dict[str, Any]] = field(default_factory=list)
 
 
-def _budgeted(request: transport.RequestTransport) -> transport.RequestTransport:
+def budgeted(request: transport.RequestTransport) -> transport.RequestTransport:
     remaining = MAX_CALLS
     deadline = time.monotonic() + MAX_SECONDS
 
@@ -107,7 +109,7 @@ def _validate(arguments: BaselineArguments, token: str) -> None:
         raise history.InvalidHistory("baseline search arguments are invalid")
 
 
-def _recent(run: dict[str, Any], now: datetime) -> bool:
+def recent(run: dict[str, Any], now: datetime) -> bool:
     created = run.get("created_at")
     if not isinstance(created, str):
         return False
@@ -118,7 +120,7 @@ def _recent(run: dict[str, Any], now: datetime) -> bool:
     return parsed.tzinfo is not None and now - MAX_AGE <= parsed <= now
 
 
-def _artifact_catalog(
+def artifact_catalog(
     api: str, run_id: int, token: str, request: transport.RequestTransport
 ) -> list[Any]:
     artifacts: list[Any] = []
@@ -148,13 +150,17 @@ def _artifact_catalog(
     raise history.InvalidHistory("artifact catalog exceeded its page bound")
 
 
-def _record_artifact(
-    arguments: BaselineArguments, run: dict[str, Any], artifacts: list[Any]
-) -> dict[str, Any] | None:
-    pattern = re.compile(
-        rf"{re.escape(arguments.artifact_prefix)}{run['id']}-([1-9][0-9]*)$"
-    )
-    best: tuple[int, dict[str, Any]] | None = None
+def record_artifacts(
+    prefix: str, run: dict[str, Any], artifacts: list[Any]
+) -> list[tuple[str, int, dict[str, Any]]]:
+    """Return ``(nightly run id, attempt, artifact)`` for every record artifact.
+
+    The name carries the nightly run the record describes; the artifact itself
+    must belong to ``run``, whichever workflow that is.
+    """
+
+    pattern = re.compile(rf"{re.escape(prefix)}([1-9][0-9]*)-([1-9][0-9]*)$")
+    found: list[tuple[str, int, dict[str, Any]]] = []
     for item in artifacts:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str):
             raise history.InvalidHistory("artifact inventory entry is malformed")
@@ -175,25 +181,24 @@ def _record_artifact(
             or workflow_run.get("head_sha") != run["head_sha"]
         ):
             raise history.InvalidHistory("record artifact provenance is invalid")
-        attempt = int(match.group(1))
-        if best is not None and best[0] == attempt:
-            raise history.InvalidHistory("duplicate record artifact attempt")
-        if best is None or attempt > best[0]:
-            best = (attempt, item)
-    return None if best is None else best[1]
+        found.append((match.group(1), int(match.group(2)), item))
+    if len({(nightly, attempt) for nightly, attempt, _ in found}) != len(found):
+        raise history.InvalidHistory("duplicate record artifact")
+    return found
 
 
-def select_baseline_record(
+def _scan_records(
     arguments: BaselineArguments,
     *,
     token: str,
     request: transport.RequestTransport,
-    now: datetime | None = None,
-) -> BaselineSelection:
-    """Return the newest complete earlier record, or ``None`` with the reasons."""
+    now: datetime | None,
+    skipped: list[str],
+) -> Iterator[dict[str, Any]]:
+    """Yield every verified record of earlier runs, newest run first."""
 
     _validate(arguments, token)
-    bounded = _budgeted(request)
+    bounded = budgeted(request)
     api = f"https://api.github.com/repos/{arguments.repository}"
     listing = history._api_json(
         f"{api}/actions/workflows/{arguments.workflow_path.rsplit('/', 1)[-1]}/runs"
@@ -222,9 +227,8 @@ def select_baseline_record(
         and run.get("id") != arguments.current_run_id
         and run.get("event") in arguments.events
         and run.get("head_branch") == arguments.branch
-        and _recent(run, moment)
+        and recent(run, moment)
     ][:MAX_RUNS_SCANNED]
-    skipped: list[str] = []
     for summary in candidates:
         run_id = summary.get("id")
         if type(run_id) is not int or run_id < 1:
@@ -235,22 +239,49 @@ def select_baseline_record(
         history._identity(
             run, dataclasses.replace(identity, event=run["event"]), run_id
         )
-        artifact = _record_artifact(
-            arguments, run, _artifact_catalog(api, run_id, token, bounded)
+        found = record_artifacts(
+            arguments.artifact_prefix,
+            run,
+            artifact_catalog(api, run_id, token, bounded),
         )
-        if artifact is None:
+        if not found:
             skipped.append(f"workflow run {run_id}: no mutation record artifact")
-            continue
-        raw = history._download(artifact, identity, token, bounded, RECORD_MEMBER)
-        try:
-            record = regression.verify_record(
-                regression.parse_json_object(
-                    raw, limit=regression.MAX_RECORD_BYTES, what="record"
+        for nightly, attempt, artifact in sorted(
+            found, key=lambda item: (int(item[0]), item[1]), reverse=True
+        ):
+            raw = history._download(artifact, identity, token, bounded, RECORD_MEMBER)
+            try:
+                record = regression.verify_record(
+                    regression.parse_json_object(
+                        raw, limit=regression.MAX_RECORD_BYTES, what="record"
+                    )
                 )
-            )
-        except regression.RecordError as error:
-            skipped.append(f"workflow run {run_id}: {error}")
-            continue
+                if (
+                    record["run"]["workflow_run_id"] != nightly
+                    or record["run"]["run_attempt"] != attempt
+                ):
+                    raise regression.RecordError(
+                        "record does not match its artifact name"
+                    )
+            except regression.RecordError as error:
+                skipped.append(f"workflow run {run_id}: {error}")
+                continue
+            yield record
+
+
+def select_baseline_record(
+    arguments: BaselineArguments,
+    *,
+    token: str,
+    request: transport.RequestTransport,
+    now: datetime | None = None,
+) -> BaselineSelection:
+    """Return the newest complete earlier record, or ``None`` with the reasons."""
+
+    skipped: list[str] = []
+    for record in _scan_records(
+        arguments, token=token, request=request, now=now, skipped=skipped
+    ):
         chosen, reasons = regression.select_baseline(
             [record], tool=arguments.tool, current_run_id=arguments.nightly_run_id
         )
@@ -260,6 +291,39 @@ def select_baseline_record(
                 chosen, "earlier complete record selected", skipped
             )
     return BaselineSelection(None, "no earlier complete mutation record", skipped)
+
+
+def collect_history(
+    arguments: BaselineArguments,
+    *,
+    token: str,
+    request: transport.RequestTransport,
+    limit: int,
+    now: datetime | None = None,
+) -> BaselineSelection:
+    """Collect up to ``limit`` verified records of the tool, complete or not.
+
+    Used only to render the dashboard trend; the regression check never reads
+    this list. ``BaselineSelection.record`` is always ``None`` here and the
+    collected records are returned through ``history_records``.
+    """
+
+    if type(limit) is not int or not 1 <= limit <= MAX_RUNS_SCANNED:
+        raise history.InvalidHistory("history limit is invalid")
+    skipped: list[str] = []
+    records: list[dict[str, Any]] = []
+    for record in _scan_records(
+        arguments, token=token, request=request, now=now, skipped=skipped
+    ):
+        if record["tool"] != arguments.tool:
+            skipped.append(f"run {record['run']['workflow_run_id']}: other tool")
+            continue
+        records.append(record)
+        if len(records) == limit:
+            break
+    return BaselineSelection(
+        None, f"{len(records)} earlier record(s) collected", skipped, records
+    )
 
 
 def main(
@@ -279,6 +343,12 @@ def main(
     parser.add_argument("--artifact-prefix", required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--github-output", type=Path)
+    parser.add_argument(
+        "--history-dir",
+        type=Path,
+        help="collect earlier records here for the dashboard instead of selecting a baseline",
+    )
+    parser.add_argument("--history-limit", type=int, default=MAX_RUNS_SCANNED)
     options = parser.parse_args(argv)
     arguments = BaselineArguments(
         repository=options.repository,
@@ -290,12 +360,28 @@ def main(
         tool=options.tool,
         artifact_prefix=options.artifact_prefix,
     )
+    token = os.environ.get("GH_TOKEN", "") if token is None else token
     try:
-        selection = select_baseline_record(
-            arguments,
-            token=os.environ.get("GH_TOKEN", "") if token is None else token,
-            request=request,
-        )
+        if options.history_dir is not None:
+            selection = collect_history(
+                arguments,
+                token=token,
+                request=request,
+                limit=options.history_limit,
+            )
+            options.history_dir.mkdir(parents=True, exist_ok=True)
+            for record in selection.history_records:
+                run = record["run"]
+                (
+                    options.history_dir
+                    / f"{run['workflow_run_id']}-{run['run_attempt']}.json"
+                ).write_text(
+                    json.dumps(record, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+        else:
+            selection = select_baseline_record(arguments, token=token, request=request)
         if selection.record is not None and options.output is not None:
             options.output.parent.mkdir(parents=True, exist_ok=True)
             options.output.write_text(

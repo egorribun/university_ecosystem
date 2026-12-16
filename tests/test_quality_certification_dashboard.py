@@ -105,7 +105,7 @@ def test_dashboard_distinguishes_configured_mutation_value_from_release_gate() -
     assert "nightly/manual lanes" in output
     assert "mutation jobs from the MVP release gate" in output
     assert "Q2 regression check" in output
-    assert "no scheduled workflow supplies mutation records yet" in output
+    assert "Mutation Score Record workflow supplies the records only" in output
     assert "planned, not implemented" not in output
     assert "## Mutation score trend" in output
     assert "no mutation records" in output
