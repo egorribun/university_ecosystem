@@ -2947,6 +2947,12 @@ class _DockerContainerProjection:
     mounts: tuple[_DockerMountProjection, ...]
 
 
+def _docker_mount_projection_sort_key(
+    mount: _DockerMountProjection,
+) -> tuple[str, bool, str]:
+    return (mount.mount_type, mount.name is not None, mount.name or "")
+
+
 def _bounded_docker_strings(values: Iterable[str], *, maximum: int) -> tuple[str, ...]:
     if isinstance(values, (str, bytes)) or maximum < 0:
         raise _DockerProjectionError
@@ -7715,7 +7721,13 @@ def _verified_live_full_caddy_container(
                 raise StandError(_LIVE_CADDY_PROBE_FAILURE)
             inspected_mounts.append(_DockerMountProjection(mount_type, mount_name))
             inspected_mount_contract.append((mount_type, mount_source, mount_target))
-        if tuple(inspected_mounts) != caddy_projections[0].mounts:
+        # Docker does not define the order of ``Mounts``: through Docker 28 it is
+        # Go map order, redrawn on every inspect call, so the batch projection and
+        # this inspect can list the same mounts differently. Compare the mounts
+        # as a sorted list; the exact contract below is order-free as well.
+        if sorted(inspected_mounts, key=_docker_mount_projection_sort_key) != sorted(
+            caddy_projections[0].mounts, key=_docker_mount_projection_sort_key
+        ):
             raise StandError(_LIVE_CADDY_PROBE_FAILURE)
         if len({mount[2] for mount in inspected_mount_contract}) != len(
             inspected_mount_contract
