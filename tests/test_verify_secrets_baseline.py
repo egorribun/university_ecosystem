@@ -56037,6 +56037,8 @@ _CADDY_MOUNT_ORDER_REVERSALS = (
 
 
 def _caddy_mount_order_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer BusyBox layer restores its exact predecessor first.
+    actual = _busybox_r34_source_if_current(path, actual)
     pins = _CADDY_MOUNT_ORDER_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -56067,6 +56069,8 @@ def _caddy_mount_order_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _caddy_mount_order_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer BusyBox layer restores its exact predecessor first.
+    actual = _busybox_r34_source_if_current(path, actual)
     pins = _CADDY_MOUNT_ORDER_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -56264,3 +56268,221 @@ def test_caddy_mount_order_policy_layer_keeps_the_record_count() -> None:
     policy["records"].append(copy.deepcopy(policy["records"][0]))
     with pytest.raises(AssertionError, match="disposition count changed"):
         _caddy_mount_order_policy_predecessor(policy)
+
+
+# BusyBox 1.37.0-r33/r34 early adoption (2026-12-16): Alpine replaced BusyBox in
+# both package indexes and removed the pinned 1.37.0-r31 (Caddy, Alpine 3.23) and
+# 1.37.0-r32 (frontend runtime, Alpine 3.24), so both image builds failed. The
+# two Dockerfiles pin the revisions that fix CVE-2026-38753 and CVE-2026-38754,
+# and the contract test of the Caddy build names them. All three files are
+# conditional-disposition sources pinned by the cleanup layer, so their digests
+# moved. Only the pin lines (and the Caddy comment that names the revision)
+# changed: no line was added or removed, so every disposition line reference and
+# every identity is unchanged. This layer restores the exact predecessor bytes
+# and nothing else. It is newer than the Caddy mount-order layer and runs ahead
+# of it. Inventory and approvals are unchanged.
+# (exact predecessor digest, exact current digest)
+_BUSYBOX_R34_PINS = {
+    "frontend.Dockerfile": (
+        bytes.fromhex(
+            "8c 21 d1 cc 65 04 44 a4 6c d2 5b 7d 67 ff d8 f5"
+            " 75 ef 54 f0 8e 2e 6e 3f b6 c4 f8 1f 32 d1 dd 0b"
+        ),
+        bytes.fromhex(
+            "28 95 d5 54 56 21 24 51 4d e8 a3 fe 5b b2 ba 9d"
+            " 67 65 cb 80 e9 5e 22 b5 3c 3f c4 bf 08 70 e0 ce"
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        bytes.fromhex(
+            "52 91 24 e5 9a 9d 7b ed 00 00 aa 61 c0 2d bc c9"
+            " 8d 6f c0 d4 36 23 70 2f 39 69 af 74 6a a8 53 b2"
+        ),
+        bytes.fromhex(
+            "d9 a5 f6 b0 46 49 e9 64 f7 c3 c6 ed fc ed 81 73"
+            " 1e 0a 81 0a 1f f1 9b 29 64 01 c6 d5 fe a5 70 50"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "63 22 9e aa ab 3f f4 de 38 bc 02 7d dd 8c df cb"
+            " 1e 48 10 51 b6 6a 29 b3 11 30 86 ca bf 36 fd 99"
+        ),
+        bytes.fromhex(
+            "2e 3d 82 8f 67 57 e4 45 22 28 71 cf 34 ea 16 fd"
+            " df 42 d3 06 b8 5f 57 85 f8 f9 1b 77 f9 fd a3 e5"
+        ),
+    ),
+}
+_BUSYBOX_R34_PIN_BLOCK = (
+    b"      busybox=1.37.0-rXX \\\n"
+    b"      busybox-binsh=1.37.0-rXX \\\n"
+    b"      ssl_client=1.37.0-rXX \\\n"
+)
+_BUSYBOX_R34_TEST_BLOCK = (
+    b'        "busybox=1.37.0-rXX",\n'
+    b'        "busybox-binsh=1.37.0-rXX",\n'
+    b'        "ssl_client=1.37.0-rXX",\n'
+)
+# Source edits per path, current text first.
+_BUSYBOX_R34_REVERSALS = {
+    "frontend.Dockerfile": (
+        (
+            _BUSYBOX_R34_PIN_BLOCK.replace(b"rXX", b"r34"),
+            _BUSYBOX_R34_PIN_BLOCK.replace(b"rXX", b"r32"),
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        (
+            _BUSYBOX_R34_PIN_BLOCK.replace(b"rXX", b"r33"),
+            _BUSYBOX_R34_PIN_BLOCK.replace(b"rXX", b"r31"),
+        ),
+        (
+            b"# 1.37.0-r33 allocates klogd on the first free GID >=101 if created first).\n",
+            b"# 1.37.0-r31 allocates klogd on the first free GID >=101 if created first).\n",
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            _BUSYBOX_R34_TEST_BLOCK.replace(b"rXX", b"r33"),
+            _BUSYBOX_R34_TEST_BLOCK.replace(b"rXX", b"r31"),
+        ),
+        (
+            b"    # CVE-2026-38753/38754: r30 and r31 are vulnerable or withdrawn; r32 and r34\n"
+            b"    # are the Alpine 3.24 revisions, which the Caddy runtime's 3.23 index lacks.\n"
+            b'    for package in ("busybox", "busybox-binsh", "ssl_client"):\n'
+            b'        for rejected in ("r30", "r31", "r32", "r34"):\n'
+            b'            assert f"{package}=1.37.0-{rejected}" not in dockerfile\n',
+            b"    # CVE-2026-140044: r30 is the vulnerable base package and r32 is the\n"
+            b"    # Alpine 3.24 fix, which the Caddy runtime's 3.23 index does not offer.\n"
+            b'    for package in ("busybox", "busybox-binsh", "ssl_client"):\n'
+            b'        assert f"{package}=1.37.0-r30" not in dockerfile\n'
+            b'        assert f"{package}=1.37.0-r32" not in dockerfile\n',
+        ),
+    ),
+}
+
+
+def _busybox_r34_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _BUSYBOX_R34_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _BUSYBOX_R34_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _busybox_r34_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _BUSYBOX_R34_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _busybox_r34_source_predecessor(path, actual)
+    return actual
+
+
+def _busybox_r34_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_busybox_r34_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _BUSYBOX_R34_PINS.items():
+        actual = _busybox_r34_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _busybox_r34_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _busybox_r34_source_predecessor(path, restored) == restored
+        assert _busybox_r34_source_if_current(path, actual) == restored
+        assert _busybox_r34_source_if_current(path, restored) == restored
+    assert _busybox_r34_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _busybox_r34_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_busybox_r34_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _BUSYBOX_R34_PINS.items():
+        actual = _busybox_r34_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _busybox_r34_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _caddy_mount_order_source_if_current(path, actual) == restored
+        assert _caddy_mount_order_source_predecessor(path, actual) == restored
+        assert _contract_consumer_source_if_current(path, actual) == restored
+        assert _baseline_ast_source_if_current(path, actual) == (
+            _baseline_ast_source_if_current(path, restored)
+        )
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, restored)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_busybox_r34_edit_changes_only_the_pinned_revisions() -> None:
+    for path in _BUSYBOX_R34_PINS:
+        actual = _busybox_r34_live_bytes(path)
+        restored = _busybox_r34_source_predecessor(path, actual)
+        # No line was added or removed, so every line reference stays valid.
+        assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _BUSYBOX_R34_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+    # The live pins are the revisions the layer names.
+    for path, revision in (
+        ("frontend.Dockerfile", b"r34"),
+        ("services/caddy/Dockerfile", b"r33"),
+    ):
+        actual = _busybox_r34_live_bytes(path)
+        assert actual.count(_BUSYBOX_R34_PIN_BLOCK.replace(b"rXX", revision)) == 1
+
+
+@pytest.mark.parametrize("path", sorted(_BUSYBOX_R34_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_busybox_r34_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _busybox_r34_live_bytes(path)
+    current_fragment = _BUSYBOX_R34_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _busybox_r34_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_BUSYBOX_R34_PINS))
+def test_busybox_r34_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _busybox_r34_live_bytes(path)
+    current_fragment = _BUSYBOX_R34_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_BUSYBOX_R34_PINS",
+        {
+            **_BUSYBOX_R34_PINS,
+            path: (_BUSYBOX_R34_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _busybox_r34_source_predecessor(path, changed)

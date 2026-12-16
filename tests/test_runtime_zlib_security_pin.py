@@ -11,10 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILES = (ROOT / "services/caddy/Dockerfile", ROOT / "frontend.Dockerfile")
 ZLIB_PIN = "zlib=1.3.2-r1"
 ARCHIVE_BRANCHES = {"services/caddy/Dockerfile": "3.23", "frontend.Dockerfile": "3.24"}
-# CVE-2026-140044: Alpine fixed BusyBox in a different revision on each branch.
+# CVE-2026-38753/38754: Alpine fixed BusyBox in a different revision per branch.
 BUSYBOX_PACKAGES = ("busybox", "busybox-binsh", "ssl_client")
-BUSYBOX_VERSIONS = {"3.23": "1.37.0-r31", "3.24": "1.37.0-r32"}
-VULNERABLE_BUSYBOX_VERSIONS = {"3.23": "1.37.0-r30", "3.24": "1.37.0-r31"}
+BUSYBOX_VERSIONS = {"3.23": "1.37.0-r33", "3.24": "1.37.0-r34"}
+VULNERABLE_BUSYBOX_VERSIONS = {"3.23": "1.37.0-r31", "3.24": "1.37.0-r32"}
 # SHA256 of the official, signed October 6 backports, not the moving APKINDEX.
 ARCHIVE_SHA256 = {
     "3.23": {
