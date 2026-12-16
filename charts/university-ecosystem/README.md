@@ -42,9 +42,12 @@ which means unset: no default tenant is selected and tenant row-level security
 stays fail-closed. A non-empty value must be a canonical hyphenated UUID, and the
 schema rejects anything else, including whitespace-only text. The chart does not
 create the `tenants` row; the named organization must already exist and be
-active. Staging and production reject `backend.env`, and
-`.github/scripts/deploy-helm.sh` does not set the value, so pass it with
-`--set-string backend.config.mvpTenantId=<uuid>`.
+active. Staging and production reject `backend.env`, so pass the value with
+`--set-string backend.config.mvpTenantId=<uuid>`. `.github/scripts/deploy-helm.sh`
+does this from its `MVP_TENANT_ID` environment variable, which the deploy workflow
+fills from the GitHub Environment variable of the same name. For a production
+release the script stops before any Helm call when it is missing or not a canonical
+UUID, and elsewhere it prints a warning and leaves the chart value empty.
 
 The dependency trust boundary is deliberately narrow: the cache-compatible
 Redis image must render as `docker.io/redis:7.4.11-alpine`, its metrics sidecar as

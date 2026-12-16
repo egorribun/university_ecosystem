@@ -4083,3 +4083,40 @@ are not bound. No identity is added and no ledger row changes: the inventory
 remains 524 dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15
 Semgrep rows, and `.secrets.baseline` only moves line numbers. This record is not
 scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-16
+
+### Deploy script and workflow MVP_TENANT_ID rebind (owner approved 2026-12-16)
+
+The owner approved on 2026-12-16 that the Helm deploy path carry `MVP_TENANT_ID`
+(ADR-053). The chart already renders `backend.config.mvpTenantId`, but a release
+without a tenant succeeded silently and then nobody could register or log in.
+`.github/scripts/deploy-helm.sh` now takes the value from the `MVP_TENANT_ID`
+environment variable and passes it to the chart as one `--set-string` argument. A
+production deployment without a canonical UUID stops before any Helm or cluster
+call with an error that names the variable and points to `docs/DEPLOY.md`; other
+environments warn and keep the present behaviour. `.github/workflows/deploy.yml`
+reads the GitHub Environment variable `MVP_TENANT_ID` (an identifier, not a secret)
+into the `env:` of the four steps that call the script and of the early contract
+step, which repeats the production check before tools or credentials are touched.
+Both checks accept and reject exactly the same values, and the value is never
+interpolated into a shell line or echoed. Every edit is a pure insertion.
+
+Both files are bound. `.github/scripts/deploy-helm.sh` and
+`.github/workflows/deploy.yml` are pinned in the source chain, and the workflow is
+also a whole-file companion of three Semgrep ledger rows. The owner approved a
+one-to-one rebind: the three companion digests in `quality/semgrep-dispositions.json`
+move together from `20dcd812…` to `05ff119a…`, and policy record `476` in
+`quality/security-false-positive-dispositions.json` rebinds only its
+`identity.hashed_secret_bytes` to the SHA-1 of the new digest hex. Path, detector
+type, category, owner, review date, evidence and expiry (`2027-01-10`) are
+unchanged, as are every other ledger row and policy record. A newest `_deploy_tenant`
+layer in `tests/test_verify_secrets_baseline.py` heads the chain above the Helm
+tenant layer: `_DEPLOY_TENANT_INSERTIONS` names every anchor and the exact fragment
+inserted after it, and the layer removes exactly those fragments, reverses the three
+ledger digests and restores record `476`, requiring each predecessor digest before
+any older layer judges its own generation. No identity is added and no expiry is
+extended: the inventory remains 524 dispositions, 242 baseline entries, 27 Gitleaks
+fingerprints and 15 Semgrep rows. The frozen-release-candidate record and
+`quality/frozen-rc.json` are not touched. This record is not scanner, hosted-check
+or release evidence.

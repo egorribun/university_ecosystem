@@ -517,6 +517,8 @@ jobs:
           REVOCATION_REDIS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_IMAGE_DIGEST }}
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
         run: |
           set -euo pipefail
 
@@ -623,6 +625,13 @@ jobs:
               exit 1
             fi
           done
+          # The one organization this deployment serves (ADR-053): without it nobody can
+          # register or log in. Production names it with a canonical UUID; the same rule
+          # runs again in .github/scripts/deploy-helm.sh and the value is never echoed.
+          if [[ "$DEPLOY_ENVIRONMENT" == "production" && ! "${MVP_TENANT_ID:-}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo "::error::MVP_TENANT_ID must be the canonical UUID of the existing active organization, set as a variable of the production GitHub Environment (docs/DEPLOY.md, section Tenant)."
+            exit 1
+          fi
 
           case "$HELM_VALUES_FILE" in
             *.yaml|*.yml) ;;
@@ -847,6 +856,7 @@ jobs:
           REVOCATION_REDIS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_IMAGE_DIGEST }}
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
+          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
         run: |
           set -euo pipefail
           rendered="$(mktemp "$RUNNER_TEMP/rendered-release.XXXXXX.yaml")"
@@ -906,6 +916,7 @@ jobs:
           REVOCATION_REDIS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_IMAGE_DIGEST }}
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
+          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
           MFA_SMOKE_STATE_DIR: ${{ runner.temp }}/mfa-overlap-smoke
         run: |
           set -euo pipefail
@@ -1348,6 +1359,7 @@ jobs:
           REVOCATION_REDIS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_IMAGE_DIGEST }}
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
+          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
         run: |
           set -euo pipefail
 
@@ -1565,6 +1577,7 @@ jobs:
           REVOCATION_REDIS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_IMAGE_DIGEST }}
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
+          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
         run: |
           set -euo pipefail
           bash .github/scripts/deploy-helm.sh lint
