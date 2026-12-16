@@ -37,7 +37,7 @@ RUN grep -Fq "github.com/caddyserver/caddy/v2 v${CADDY_VERSION}" go.mod \
 FROM caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
 
 # Create the 100:101 runtime account before pinned package installs (busybox
-# 1.37.0-r31 allocates klogd on the first free GID >=101 if created first).
+# 1.37.0-r33 allocates klogd on the first free GID >=101 if created first).
 RUN addgroup -S -g 101 caddy \
     && adduser -S -D -H -u 100 -G caddy caddy
 
@@ -82,9 +82,9 @@ RUN zlib_arch="$(apk --print-arch)" \
       apk-tools=3.0.12-r0 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
-      busybox=1.37.0-r31 \
-      busybox-binsh=1.37.0-r31 \
-      ssl_client=1.37.0-r31 \
+      busybox=1.37.0-r33 \
+      busybox-binsh=1.37.0-r33 \
+      ssl_client=1.37.0-r33 \
       c-ares=1.34.9-r0 \
       brotli-libs=1.2.1-r0 \
       libcurl=8.23.0-r0 \
