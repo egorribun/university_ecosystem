@@ -104,7 +104,14 @@ for (const viewport of [
       const returned = await layoutTop(card)
 
       for (const excerpt of await excerpts.all()) await expect(excerpt).not.toBeEmpty()
-      await page.waitForFunction(() => Array.from(document.images).every((image) => image.complete))
+      await page.waitForFunction(() =>
+        Array.from(document.images)
+          .filter((image) => {
+            const rect = image.getBoundingClientRect()
+            return rect.bottom > 0 && rect.top < window.innerHeight
+          })
+          .every((image) => image.complete)
+      )
       expect(await layoutTop(card)).toBe(returned)
     })
   })
