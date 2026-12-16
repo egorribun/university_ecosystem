@@ -1000,3 +1000,36 @@ Closure procedure:
    `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that
    the frontend and Caddy Trivy image scans report no CVE-2026-38753 or
    CVE-2026-38754 finding.
+
+## Routine npm semver repair (no exception), 2026-12-17
+
+[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+(moderate, ReDoS in range parsing) affects the npm package `semver` 6.0.0
+through 6.3.1 and 7.0.0 through 7.8.5; 6.3.2 and 7.8.6 fix it. Both releases
+were published on 2026-11-02 (`2026-11-02T19:47:36.521Z` and
+`2026-11-02T17:05:43.359Z`), so they passed the seven-day maturity period under
+`min-release-age=7` long ago. No cooldown exception is requested or applied.
+The required check "Security Audit / Node.js Dependency Audit" failed in its
+step "Block moderate and low npm advisories" on PR #1831.
+
+The change is confined to development tooling. In `frontend/package-lock.json`
+seventeen nested `semver` 6.3.1 records (the Babel, ESLint plugin, workbox-build
+and node-exports-info consumers, whose parents accept `^6.3.1`) move to 6.3.2
+with the version, resolved URL and integrity already recorded for the existing
+6.3.2 records. `@hey-api/shared` 0.5.0, the dependency of the latest
+`@hey-api/openapi-ts` 0.99.0, pins `semver` exactly to 7.8.4, and no newer
+release of either package exists. A scoped override `@hey-api/shared` to
+`semver` 7.8.6 in `frontend/package.json` resolves that edge to the existing
+direct `semver` 7.8.6 pin, and the nested 7.8.4 record is removed from the lock.
+Remove the override once `@hey-api/shared` itself requires 7.8.6 or later.
+
+A comparison of both lock files by package path shows exactly these eighteen
+changes and no other record, version or top-level field. The generated API
+client and mocks are unchanged. The npm sanitizer projections of the SafeHtml
+Semgrep row do not select `semver`, so their companion digests and the
+disposition records 451 and 494 are unchanged; the pinned-source test chain in
+`tests/test_verify_secrets_baseline.py` only gains a test-only layer that
+restores the exact predecessor bytes of `frontend/package.json`. No advisory
+suppression, scanner bypass, baseline change, ledger or policy change, global
+cooldown change, merge or deployment is authorized by this repair, and all
+required hosted checks remain mandatory on the final source.

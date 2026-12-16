@@ -56364,6 +56364,8 @@ _BUSYBOX_R34_REVERSALS = {
 
 
 def _busybox_r34_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer semver layer restores its exact predecessor first.
+    actual = _semver_redos_source_if_current(path, actual)
     pins = _BUSYBOX_R34_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -56382,6 +56384,8 @@ def _busybox_r34_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _busybox_r34_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer semver layer restores its exact predecessor first.
+    actual = _semver_redos_source_if_current(path, actual)
     pins = _BUSYBOX_R34_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -56486,3 +56490,167 @@ def test_busybox_r34_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _busybox_r34_source_predecessor(path, changed)
+
+
+# npm semver 7.8.6 override (2026-12-17): GHSA-rfgr-cjwv-66j6 (moderate) failed the
+# required npm advisory gate for the nested semver 6.3.1 copies and for the semver
+# 7.8.4 that @hey-api/shared pins exactly. The fixed 6.3.2 and 7.8.6 are older than
+# the seven-day maturity window, so no exception applies. The lock records moved
+# (seventeen nested 6.3.1 records to 6.3.2, the nested 7.8.4 record removed); the
+# lock is not a whole-file pin of the cleanup layer, so only the manifest needs
+# this layer. frontend/package.json gained one scoped override that sends
+# @hey-api/shared to the existing direct semver 7.8.6 pin, so its digest moved. The
+# sanitizer projections of the SafeHtml row do not select semver, so both
+# companion pins, every disposition record and every identity are unchanged. This
+# layer restores the exact predecessor bytes and nothing else. It is newer than the
+# BusyBox layer and runs ahead of it. Inventory and approvals are unchanged.
+# (exact predecessor digest, exact current digest)
+_SEMVER_REDOS_PINS = {
+    "frontend/package.json": (
+        bytes.fromhex(
+            "16 74 16 75 0b 77 d1 96 10 a3 fd ec da 49 2f 65"
+            " 18 09 c1 93 85 1a 6f c7 b8 d5 36 d2 07 d1 33 b3"
+        ),
+        bytes.fromhex(
+            "e1 4e fc 34 28 1d ff 90 10 5a ab 2f 20 6d 4d d2"
+            " c2 e8 93 a0 7a 28 1d 8c a3 1b 15 72 5f f9 c6 b9"
+        ),
+    ),
+}
+_SEMVER_REDOS_OVERRIDE = "@hey-api/shared"
+# Source edits per path, current text first.
+_SEMVER_REDOS_REVERSALS = {
+    "frontend/package.json": (
+        (
+            b'    "@hey-api/shared": {\n      "semver": "7.8.6"\n    },\n',
+            b"",
+        ),
+    ),
+}
+
+
+def _semver_redos_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SEMVER_REDOS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _SEMVER_REDOS_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _semver_redos_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _SEMVER_REDOS_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _semver_redos_source_predecessor(path, actual)
+    return actual
+
+
+def _semver_redos_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_semver_redos_edit_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SEMVER_REDOS_PINS.items():
+        actual = _semver_redos_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _semver_redos_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _semver_redos_source_predecessor(path, restored) == restored
+        assert _semver_redos_source_if_current(path, actual) == restored
+        assert _semver_redos_source_if_current(path, restored) == restored
+    assert _semver_redos_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _semver_redos_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_semver_redos_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _SEMVER_REDOS_PINS.items():
+        actual = _semver_redos_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _semver_redos_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _busybox_r34_source_if_current(path, actual) == restored
+        assert _busybox_r34_source_predecessor(path, actual) == restored
+        assert _caddy_mount_order_source_if_current(path, actual) == restored
+        assert _caddy_mount_order_source_predecessor(path, actual) == restored
+        assert _contract_consumer_source_if_current(path, actual) == restored
+        assert _baseline_ast_source_if_current(path, actual) == (
+            _baseline_ast_source_if_current(path, restored)
+        )
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, restored)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_semver_redos_edit_changes_only_the_scoped_override() -> None:
+    path = "frontend/package.json"
+    actual = _semver_redos_live_bytes(path)
+    restored = _semver_redos_source_predecessor(path, actual)
+    live = json.loads(actual)
+    older = json.loads(restored)
+    assert live["overrides"].pop(_SEMVER_REDOS_OVERRIDE) == {"semver": "7.8.6"}
+    assert live == older
+    # The override resolves to the direct pin, which the edit leaves alone.
+    assert older["devDependencies"]["semver"] == "7.8.6"
+    # The npm sanitizer projections of the manifests do not see the edit.
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    projection = "npm-manifest-sanitizer/v1"
+    assert gate.projected_companion_digest(projection, actual) == (
+        gate.projected_companion_digest(projection, restored)
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_SEMVER_REDOS_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "altered"])
+def test_semver_redos_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _semver_redos_live_bytes(path)
+    current_fragment = _SEMVER_REDOS_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        # Removing the fragment would restore the predecessor itself, so alter it.
+        altered = current_fragment.replace(b"semver", b"semvex", 1)
+        changed = actual.replace(current_fragment, altered, 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _semver_redos_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_SEMVER_REDOS_PINS))
+def test_semver_redos_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _semver_redos_live_bytes(path)
+    current_fragment = _SEMVER_REDOS_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_SEMVER_REDOS_PINS",
+        {
+            **_SEMVER_REDOS_PINS,
+            path: (_SEMVER_REDOS_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _semver_redos_source_predecessor(path, changed)
