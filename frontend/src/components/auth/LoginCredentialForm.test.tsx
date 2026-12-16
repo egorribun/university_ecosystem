@@ -426,6 +426,71 @@ describe("LoginCredentialForm — errors", () => {
       " "
     )
   })
+
+  it("does not move focus to the password when a submission unlocks without an error", async () => {
+    function SettlingHarness(): ReactNode {
+      const [submitting, setSubmitting] = useState(true)
+      const stub = useFormStub({ submitting })
+      return (
+        <>
+          <button type="button" onClick={() => setSubmitting(false)}>
+            unlock
+          </button>
+          <LoginCredentialForm form={stub} />
+        </>
+      )
+    }
+
+    await renderWithRouter({
+      ui: SettlingHarness,
+      authProvider: false,
+      extraRoutes: [
+        { path: "/forgot-password", Component: () => <div>forgot</div> },
+        { path: "/register", Component: () => <div>register</div> },
+      ],
+    })
+    const password = screen.getByLabelText(/password/i, { selector: "input" })
+    expect(password).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "unlock" }))
+
+    await waitFor(() => expect(password).toBeEnabled())
+    expect(password).not.toHaveFocus()
+  })
+
+  it("does not focus the password while a retry with a prior error is submitting", async () => {
+    const setFocus = vi.fn<FormStub["form"]["setFocus"]>()
+
+    function RetryingHarness(): ReactNode {
+      const stub = useFormStub({
+        submitting: true,
+        submitError: "Invalid credentials",
+      })
+      return (
+        <LoginCredentialForm
+          form={{
+            ...stub,
+            form: {
+              ...stub.form,
+              setFocus,
+            },
+          }}
+        />
+      )
+    }
+
+    await renderWithRouter({
+      ui: RetryingHarness,
+      authProvider: false,
+      extraRoutes: [
+        { path: "/forgot-password", Component: () => <div>forgot</div> },
+        { path: "/register", Component: () => <div>register</div> },
+      ],
+    })
+
+    expect(screen.getByLabelText(/password/i, { selector: "input" })).toBeDisabled()
+    expect(setFocus).not.toHaveBeenCalled()
+  })
 })
 
 // Email blur is intentionally not asserted at the unit level: the explicit
