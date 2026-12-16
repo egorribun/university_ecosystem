@@ -55630,7 +55630,9 @@ def _baseline_ast_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _baseline_ast_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
-    # In place, like the email-change layer it runs ahead of.
+    # In place, like the email-change layer it runs ahead of. The newer Caddy
+    # mount-order layer restores its record first.
+    _caddy_mount_order_restore_rows(restored)
     records = restored["records"]
     if len(records) <= _BASELINE_AST_ROW:
         return restored
@@ -55663,7 +55665,8 @@ def _baseline_ast_live_bytes(path: str) -> bytes:
     if path == _BASELINE_AST_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer Caddy mount-order layer restores its predecessor first.
+    return _caddy_mount_order_source_if_current(path, live)
 
 
 def _baseline_ast_live_policy() -> dict[str, Any]:
@@ -55834,6 +55837,8 @@ _CONTRACT_CONSUMER_REVERSALS = (
 
 
 def _contract_consumer_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Caddy mount-order layer restores its exact predecessor first.
+    actual = _caddy_mount_order_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path != _CONTRACT_CONSUMER_SOURCE:
         return actual
     previous, current = _CONTRACT_CONSUMER_PINS
@@ -55851,6 +55856,8 @@ def _contract_consumer_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _contract_consumer_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Caddy mount-order layer restores its exact predecessor first.
+    actual = _caddy_mount_order_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path == _CONTRACT_CONSUMER_SOURCE
@@ -55949,3 +55956,311 @@ def test_contract_consumer_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _contract_consumer_source_predecessor(_CONTRACT_CONSUMER_SOURCE, changed)
+
+
+# Caddy pin check mount order (2026-12-16): the live stand's post-test check
+# compared the mounts of two Docker reads of the Caddy container without
+# sorting them, and Docker 28 lists them in Go map order, new on every call.
+# scripts/live_stand.py now compares them as sorted lists. live_stand.py is a
+# Semgrep companion (row 7), so this is a one-to-one rebind of that companion
+# digest and of its public-integrity identity (record 495). This layer is newer
+# than the contract-consumer layer and runs ahead of it: it restores the exact
+# predecessor of the stand source, the ledger, the policy bytes and record 495,
+# and the older layers then judge the generation they pinned. Inventory and
+# approvals are unchanged.
+_CADDY_MOUNT_ORDER_SOURCE = "scripts/live_stand.py"
+_CADDY_MOUNT_ORDER_LEDGER = "quality/semgrep-dispositions.json"
+_CADDY_MOUNT_ORDER_POLICY = "quality/security-false-positive-dispositions.json"
+_CADDY_MOUNT_ORDER_ROW = 495
+# (exact predecessor digest, exact current digest)
+_CADDY_MOUNT_ORDER_PINS = {
+    _CADDY_MOUNT_ORDER_SOURCE: (
+        bytes.fromhex(
+            "cb 96 fd 00 33 50 f6 d3 d2 d7 2b 0c c5 58 e1 4f"
+            " 50 7e 8f 10 d7 78 52 1d c3 02 68 17 cf 43 de 5b"
+        ),
+        bytes.fromhex(
+            "36 56 9c b6 4b 34 f3 af af 6f 65 e9 ba fe 4b 82"
+            " e0 b0 ab 00 06 ea 48 42 5e e1 67 44 d6 42 67 a6"
+        ),
+    ),
+    _CADDY_MOUNT_ORDER_LEDGER: (
+        bytes.fromhex(
+            "aa 2a 6c e8 23 1b 04 4f ac be f2 ff 6f c0 fa 25"
+            " 51 28 71 38 ba f9 87 dd 84 b5 96 e1 0e 44 6a d2"
+        ),
+        bytes.fromhex(
+            "c1 c6 56 28 0c 9e e8 4e 7c 0e d5 aa 04 e7 0a b1"
+            " 98 96 da 3d d8 a6 5a b0 82 36 11 07 7e d7 4a f3"
+        ),
+    ),
+    _CADDY_MOUNT_ORDER_POLICY: (
+        bytes.fromhex(
+            "31 6c 9f 8d 42 0a 4e c4 c4 ff c7 b7 be 7d ab 98"
+            " 84 cb 84 ef 31 0b 1d bf 01 ff 74 08 fd 81 97 62"
+        ),
+        bytes.fromhex(
+            "30 c6 00 6f 8c c5 fb a7 e9 51 47 57 bf 3c e9 13"
+            " 2d 36 ed 18 95 50 75 0c 5c 2e ae 1b 08 9e b1 2d"
+        ),
+    ),
+}
+_CADDY_MOUNT_ORDER_ROW_BEFORE = bytes.fromhex(
+    "01 8c 90 f3 95 1b da ab 5d 96 d8 54 e0 c0 01 9c"
+    " bf ce 4d c3 64 87 50 27 15 bb ad 65 6b 9a c3 f6"
+)
+_CADDY_MOUNT_ORDER_ROW_AFTER = bytes.fromhex(
+    "ef 58 c7 0e 11 ab a5 ad 3f e5 77 a4 2a 9b 4f 2a"
+    " 76 56 d8 83 0c 8c 72 6b 10 83 ce 87 71 85 c3 e5"
+)
+# Source edits, current text first: the added sort key, then the comparison.
+_CADDY_MOUNT_ORDER_REVERSALS = (
+    (
+        b"def _docker_mount_projection_sort_key(\n"
+        b"    mount: _DockerMountProjection,\n"
+        b") -> tuple[str, bool, str]:\n"
+        b'    return (mount.mount_type, mount.name is not None, mount.name or "")\n'
+        b"\n\n",
+        b"",
+    ),
+    (
+        b"        # Docker does not define the order of ``Mounts``: through Docker 28 it is\n"
+        b"        # Go map order, redrawn on every inspect call, so the batch projection and\n"
+        b"        # this inspect can list the same mounts differently. Compare the mounts\n"
+        b"        # as a sorted list; the exact contract below is order-free as well.\n"
+        b"        if sorted(inspected_mounts, key=_docker_mount_projection_sort_key) != sorted(\n"
+        b"            caddy_projections[0].mounts, key=_docker_mount_projection_sort_key\n"
+        b"        ):\n",
+        b"        if tuple(inspected_mounts) != caddy_projections[0].mounts:\n",
+    ),
+)
+
+
+def _caddy_mount_order_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CADDY_MOUNT_ORDER_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _CADDY_MOUNT_ORDER_POLICY:
+        restored = _email_change_mail_policy_text(
+            _caddy_mount_order_restore_rows(json.loads(actual))
+        )
+    else:
+        if path == _CADDY_MOUNT_ORDER_LEDGER:
+            old_source, new_source = _CADDY_MOUNT_ORDER_PINS[_CADDY_MOUNT_ORDER_SOURCE]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        else:
+            reversals = _CADDY_MOUNT_ORDER_REVERSALS
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _caddy_mount_order_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _CADDY_MOUNT_ORDER_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _caddy_mount_order_source_predecessor(path, actual)
+    return actual
+
+
+def _caddy_mount_order_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the baseline-extractor layer it runs ahead of.
+    records = restored["records"]
+    if len(records) <= _CADDY_MOUNT_ORDER_ROW:
+        return restored
+    row = records[_CADDY_MOUNT_ORDER_ROW]
+    identity = row["identity"]
+    previous, current = _CADDY_MOUNT_ORDER_PINS[_CADDY_MOUNT_ORDER_SOURCE]
+    if identity["hashed_secret_bytes"] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "Caddy mount-order disposition count changed"
+    assert _mvp_rebind_row_digest(row) == _CADDY_MOUNT_ORDER_ROW_AFTER, (
+        "Caddy mount-order disposition approval metadata changed"
+    )
+    assert identity["path"] == _CADDY_MOUNT_ORDER_LEDGER
+    assert identity["type"] == "Hex High Entropy String"
+    assert row["category"] == "public_integrity_digest"
+    identity["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    assert _mvp_rebind_row_digest(row) == _CADDY_MOUNT_ORDER_ROW_BEFORE, (
+        "Caddy mount-order predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _caddy_mount_order_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _caddy_mount_order_restore_rows(copy.deepcopy(policy))
+
+
+def _caddy_mount_order_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _CADDY_MOUNT_ORDER_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def _caddy_mount_order_live_policy() -> dict[str, Any]:
+    return json.loads(_caddy_mount_order_live_bytes(_CADDY_MOUNT_ORDER_POLICY))
+
+
+def test_caddy_mount_order_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _CADDY_MOUNT_ORDER_PINS.items():
+        actual = _caddy_mount_order_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _caddy_mount_order_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _caddy_mount_order_source_predecessor(path, restored) == restored
+        assert _caddy_mount_order_source_if_current(path, actual) == restored
+        assert _caddy_mount_order_source_if_current(path, restored) == restored
+    assert _caddy_mount_order_source_predecessor("unrelated", b"unchanged") == (
+        b"unchanged"
+    )
+    assert _caddy_mount_order_source_if_current("unrelated", b"unchanged") == (
+        b"unchanged"
+    )
+    ledger = json.loads(_caddy_mount_order_live_bytes(_CADDY_MOUNT_ORDER_LEDGER))
+    current_hex = _CADDY_MOUNT_ORDER_PINS[_CADDY_MOUNT_ORDER_SOURCE][1].hex()
+    assert [
+        item["sha256"]
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _CADDY_MOUNT_ORDER_SOURCE
+    ] == [current_hex]
+
+
+def test_caddy_mount_order_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _CADDY_MOUNT_ORDER_PINS.items():
+        actual = _caddy_mount_order_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _caddy_mount_order_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _contract_consumer_source_if_current(path, actual) == restored
+        assert _baseline_ast_source_if_current(path, actual) == (
+            _baseline_ast_source_if_current(path, restored)
+        )
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, restored)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+    assert _baseline_ast_live_bytes(_BASELINE_AST_POLICY) == (
+        _caddy_mount_order_source_predecessor(
+            _CADDY_MOUNT_ORDER_POLICY,
+            _caddy_mount_order_live_bytes(_CADDY_MOUNT_ORDER_POLICY),
+        )
+    )
+
+
+def test_caddy_mount_order_edit_changes_only_the_mount_comparison() -> None:
+    actual = _caddy_mount_order_live_bytes(_CADDY_MOUNT_ORDER_SOURCE)
+    restored = _caddy_mount_order_source_predecessor(_CADDY_MOUNT_ORDER_SOURCE, actual)
+    sort_key, comparison = _CADDY_MOUNT_ORDER_REVERSALS
+    assert actual.count(b"_docker_mount_projection_sort_key") == 3
+    assert restored.count(b"_docker_mount_projection_sort_key") == 0
+    assert actual.count(b"tuple(inspected_mounts)") == 0
+    assert restored.count(comparison[1]) == 1
+    # Everything outside the two edited regions is shared byte for byte.
+    assert actual.count(sort_key[0]) == 1
+    assert actual.count(comparison[0]) == 1
+    assert len(actual) - len(restored) == (
+        len(sort_key[0]) - len(sort_key[1]) + len(comparison[0]) - len(comparison[1])
+    )
+    assert actual.replace(sort_key[0], b"", 1).replace(
+        comparison[0], comparison[1], 1
+    ) == (restored)
+
+
+def test_caddy_mount_order_ledger_edit_changes_only_the_companion_digest() -> None:
+    actual = _caddy_mount_order_live_bytes(_CADDY_MOUNT_ORDER_LEDGER)
+    restored = _caddy_mount_order_source_predecessor(_CADDY_MOUNT_ORDER_LEDGER, actual)
+    previous, current = _CADDY_MOUNT_ORDER_PINS[_CADDY_MOUNT_ORDER_SOURCE]
+    assert actual.count(current.hex().encode("ascii")) == 1
+    assert restored.count(previous.hex().encode("ascii")) == 1
+    assert len(actual) == len(restored)
+    assert actual.replace(current.hex().encode("ascii"), b"", 1) == restored.replace(
+        previous.hex().encode("ascii"), b"", 1
+    )
+    # The digest the ledger binds is the digest of the live stand source.
+    source = (_CLEANUP1212_ROOT / _CADDY_MOUNT_ORDER_SOURCE).read_bytes()
+    assert hashlib.sha256(source).digest() == current
+
+
+def test_caddy_mount_order_policy_rebind_changes_only_one_identity() -> None:
+    policy = _caddy_mount_order_live_policy()
+    assert len(policy["records"]) == 524
+    restored = _caddy_mount_order_policy_predecessor(policy)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if current != previous
+    ] == [_CADDY_MOUNT_ORDER_ROW]
+    previous_hex, current_hex = (
+        digest.hex() for digest in _CADDY_MOUNT_ORDER_PINS[_CADDY_MOUNT_ORDER_SOURCE]
+    )
+    identity = restored["records"][_CADDY_MOUNT_ORDER_ROW]["identity"]
+    assert identity["hashed_secret_bytes"] == _nov15_identity(previous_hex)
+    live_identity = policy["records"][_CADDY_MOUNT_ORDER_ROW]["identity"]
+    assert live_identity["hashed_secret_bytes"] == _nov15_identity(current_hex)
+    assert live_identity["path"] == _CADDY_MOUNT_ORDER_LEDGER
+    assert _caddy_mount_order_policy_predecessor(restored) == restored
+
+
+@pytest.mark.parametrize("path", sorted(_CADDY_MOUNT_ORDER_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate"])
+def test_caddy_mount_order_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _caddy_mount_order_live_bytes(path)
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif path == _CADDY_MOUNT_ORDER_LEDGER:
+        token = (
+            _CADDY_MOUNT_ORDER_PINS[_CADDY_MOUNT_ORDER_SOURCE][1].hex().encode("ascii")
+        )
+        changed = actual.replace(token, token + b" " + token, 1)
+    elif path == _CADDY_MOUNT_ORDER_POLICY:
+        changed = actual + actual
+    else:
+        changed = actual + _CADDY_MOUNT_ORDER_REVERSALS[0][0]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _caddy_mount_order_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("field", ["category", "identity", "digest"])
+def test_caddy_mount_order_policy_rejects_approval_drift(field: str) -> None:
+    policy = _caddy_mount_order_live_policy()
+    row = policy["records"][_CADDY_MOUNT_ORDER_ROW]
+    if field == "identity":
+        row["identity"]["type"] = "Secret Keyword"
+    elif field == "category":
+        row["category"] = "test_fixture"
+    else:
+        row["reviewed_on"] = "2026-01-01"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _caddy_mount_order_policy_predecessor(policy)
+
+
+def test_caddy_mount_order_policy_layer_keeps_the_record_count() -> None:
+    policy = _caddy_mount_order_live_policy()
+    policy["records"].append(copy.deepcopy(policy["records"][0]))
+    with pytest.raises(AssertionError, match="disposition count changed"):
+        _caddy_mount_order_policy_predecessor(policy)
