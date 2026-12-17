@@ -46,6 +46,26 @@ SCAN_TIMEOUT_SECONDS = 900
 RULE_TIMEOUT_SECONDS = 10
 FIXPOINT_CONFIRMATION_TIMEOUT_SECONDS = 300
 FIXPOINT_CONFIRMATION_MAX_TARGETS = 64
+# Files that still lack a complete analysis after the confirmation scan are
+# scanned once more, one file per container, under the same limits. The bound
+# comes from the 15 minute Semgrep job: setup and upload take about two minutes,
+# the slowest recorded gate step took 433 s, and a one-file scan stays well under
+# the 60 s that the small Dockerfile and inline JavaScript scans are given, so
+# four rechecks (about 240 s) fit into the remaining slack. More files than that
+# point to a runner that is too slow to trust, and the gate fails as before.
+FIXPOINT_RECHECK_MAX_TARGETS = 4
+FIXPOINT_RECHECK_PREFIX = "semgrep-fixpoint-recheck"
+_FIXPOINT_REPORT_NAMES = tuple(
+    f"{prefix}{suffix}.{extension}"
+    for prefix, suffix in (
+        ("semgrep-fixpoint-confirmation", ""),
+        *(
+            (FIXPOINT_RECHECK_PREFIX, f"-{index:02d}")
+            for index in range(1, FIXPOINT_RECHECK_MAX_TARGETS + 1)
+        ),
+    )
+    for extension in ("json", "sarif")
+)
 HELM_ARCHIVE_MAX_BYTES = 128 * 1024 * 1024
 HELM_ARCHIVE_TIMEOUT_SECONDS = 30
 HELM_ARCHIVE_CHUNK_BYTES = 64 * 1024
@@ -2102,41 +2122,107 @@ def _sarif_result_identity(result: Any) -> str:
     return json.dumps([result.get("ruleId"), result.get("locations")], sort_keys=True)
 
 
+def _fixpoint_incomplete_targets(
+    report: dict[str, Any], targets: Sequence[str]
+) -> tuple[str, ...]:
+    """Return the confirmed files whose analysis is missing or timed out.
+
+    Missing timeout evidence says nothing about any single file, so it concerns
+    every target. A timeout entry must name one of the confirmed targets.
+    """
+    expected = set(targets)
+    timing = report.get("time")
+    timeouts = timing.get("fixpoint_timeouts") if isinstance(timing, dict) else None
+    if not isinstance(timeouts, list):
+        return tuple(sorted(expected))
+    named: set[str] = set()
+    for entry in timeouts:
+        location = entry.get("location") if isinstance(entry, dict) else None
+        path = location.get("path") if isinstance(location, dict) else None
+        if not isinstance(path, str):
+            raise SemgrepGateError("fixpoint confirmation timeout names no target")
+        target = _normalize_report_path(path)
+        if target not in expected:
+            raise SemgrepGateError(
+                "fixpoint confirmation timeout names a file outside its target set"
+            )
+        named.add(target)
+    return tuple(sorted(named))
+
+
+def _validate_fixpoint_confirmation_report(
+    report: dict[str, Any], targets: Sequence[str]
+) -> tuple[str, ...]:
+    """Validate the confirmation scan except for timeouts, which get a recheck.
+
+    Every other irregularity (diagnostics, skipped rules or targets, a target
+    mismatch, a finding outside the targets) stays fatal.
+    """
+    incomplete = _fixpoint_incomplete_targets(report, targets)
+    timing = report.get("time")
+    timing_without_timeouts = {
+        **(timing if isinstance(timing, dict) else {}),
+        "fixpoint_timeouts": [],
+    }
+    _validate_mts_supplement_report(
+        {**report, "time": timing_without_timeouts},
+        targets,
+        label="fixpoint confirmation",
+    )
+    return incomplete
+
+
+def _print_fixpoint_recheck_record(needed: int, rechecked: int, result: str) -> None:
+    """Print the closed one-line record of the per-file recheck."""
+    print(
+        f"semgrep-fixpoint-recheck needed={needed} rechecked={rechecked} "
+        f"bound={FIXPOINT_RECHECK_MAX_TARGETS} result={result}",
+        flush=True,
+    )
+
+
 def _merge_fixpoint_confirmation(
-    report: dict[str, Any], confirmation: dict[str, Any], targets: Sequence[str]
+    report: dict[str, Any],
+    confirmation: dict[str, Any],
+    targets: Sequence[str],
+    rechecks: Sequence[tuple[str, dict[str, Any]]] = (),
 ) -> dict[str, Any]:
-    """Keep every finding of both scans and clear only the confirmed timeouts."""
+    """Keep every finding of all scans and clear only the confirmed timeouts."""
     results = report.get("results")
-    confirmed_results = confirmation.get("results")
     timing = report.get("time")
     evidence = report.get("supplemental_scan_evidence", [])
+    sources = [confirmation, *(recheck for _, recheck in rechecks)]
+    source_results = [source.get("results") for source in sources]
     if (
         not isinstance(results, list)
-        or not isinstance(confirmed_results, list)
+        or not all(isinstance(item, list) for item in source_results)
         or not isinstance(timing, dict)
         or not isinstance(evidence, list)
     ):
         raise SemgrepGateError("Semgrep fixpoint confirmation inputs are malformed")
     seen = {_semgrep_result_identity(result) for result in results}
     merged = dict(report)
-    merged["results"] = [
-        *results,
-        *(
+    merged_results = list(results)
+    for confirmed_results in source_results:
+        fresh = [
             result
             for result in confirmed_results
             if _semgrep_result_identity(result) not in seen
-        ),
-    ]
+        ]
+        merged_results.extend(fresh)
+        seen.update(_semgrep_result_identity(result) for result in fresh)
+    merged["results"] = merged_results
     merged["time"] = {**timing, "fixpoint_timeouts": []}
-    merged["supplemental_scan_evidence"] = [
-        *evidence,
-        {
-            "mode": "fixpoint-timeout-confirmation",
-            "targets": list(targets),
-            "confirmed_fixpoint_timeouts": timing.get("fixpoint_timeouts"),
-            "time": confirmation.get("time"),
-        },
-    ]
+    record: dict[str, Any] = {
+        "mode": "fixpoint-timeout-confirmation",
+        "targets": list(targets),
+        "confirmed_fixpoint_timeouts": timing.get("fixpoint_timeouts"),
+        "time": confirmation.get("time"),
+    }
+    if rechecks:
+        record["rechecked_targets"] = [target for target, _ in rechecks]
+        record["recheck_time"] = [recheck.get("time") for _, recheck in rechecks]
+    merged["supplemental_scan_evidence"] = [*evidence, record]
     return merged
 
 
@@ -3945,6 +4031,7 @@ def _prepare_output_directory(
             "semgrep-targets.json",
             "semgrep-targets-consistency.json",
             "semgrep-rendered-target-overlay.json",
+            *_FIXPOINT_REPORT_NAMES,
         ):
             report_path = destination / name
             if not report_path.exists() and not report_path.is_symlink():
@@ -3981,8 +4068,7 @@ def _persist_reports(output_directory: Path, report_directory: Path | None) -> N
         "semgrep-inline-js-raw.sarif",
         "semgrep-inline-js-inputs.json",
         "security-rules-mts.json",
-        "semgrep-fixpoint-confirmation.json",
-        "semgrep-fixpoint-confirmation.sarif",
+        *_FIXPOINT_REPORT_NAMES,
     ):
         source = output_directory / name
         try:
@@ -4556,24 +4642,19 @@ def _run_inline_javascript_supplement(
     return primary_reports_preserved
 
 
-def _run_fixpoint_confirmation(
-    context: _SupplementContext, *, primary_reports_preserved: bool
-) -> bool:
-    """Re-analyse files whose taint analysis timed out on a loaded runner.
+def _run_fixpoint_scan(
+    context: _SupplementContext,
+    targets: Sequence[str],
+    *,
+    prefix: str,
+    what: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Scan only ``targets`` once more and return the raw JSON and SARIF reports.
 
-    Semgrep's fixpoint limit is wall-clock time, so a timeout can follow from CPU
-    contention rather than from the code. It leaves only that file's analysis
-    incomplete, so those files alone are scanned again, one job at a time, under
-    the same rules and limits. The result counts only if that scan completes with
-    no timeout. Otherwise the gate still fails.
+    The scan runs one job at a time under the primary rules, image and limits.
+    The source, overlay and index snapshots are verified afterwards. The caller
+    validates the analysis itself.
     """
-    report = _read_semgrep_report(context.results_path)
-    targets = _fixpoint_timeout_targets(report)
-    if not targets:
-        return primary_reports_preserved
-    if not primary_reports_preserved:
-        _preserve_primary_scan_reports(context.scan_output_directory)
-    prefix = "semgrep-fixpoint-confirmation"
     scan_status: int | None = None
     scan_error: SemgrepGateError | None = None
     try:
@@ -4584,7 +4665,7 @@ def _run_fixpoint_confirmation(
             command_runner=context.run_command,
             scan_id=prefix,
             report_prefix=prefix,
-            target_paths=targets,
+            target_paths=tuple(targets),
             explicit_file_targets=True,
             jobs=1,
             timeout_seconds=FIXPOINT_CONFIRMATION_TIMEOUT_SECONDS,
@@ -4594,11 +4675,11 @@ def _run_fixpoint_confirmation(
     _persist_reports(context.scan_output_directory, context.report_directory)
     _verify_source_snapshot(context.scan_root, context.snapshot_manifest)
     actual_overlay_hashes = _tree_file_hashes(
-        context.overlay_root, description="rendered scan overlay after confirmation"
+        context.overlay_root, description=f"rendered scan overlay after {what}"
     )
     if actual_overlay_hashes != context.overlay_target_hashes:
         scan_error = scan_error or SemgrepGateError(
-            "rendered scan overlay changed during fixpoint confirmation"
+            f"rendered scan overlay changed during {what}"
         )
     _verify_index_unchanged(
         repository_root=context.repository_root,
@@ -4611,7 +4692,7 @@ def _run_fixpoint_confirmation(
     if scan_error is not None:
         raise scan_error
     if scan_status not in (0, 1):
-        raise SemgrepGateError("fixpoint confirmation scan returned an invalid status")
+        raise SemgrepGateError(f"{what} scan returned an invalid status")
     json_path = context.scan_output_directory / f"{prefix}.json"
     sarif_path = context.scan_output_directory / f"{prefix}.sarif"
     for evidence_path in (json_path, sarif_path):
@@ -4621,25 +4702,86 @@ def _run_fixpoint_confirmation(
             or evidence_path.is_junction()
             or evidence_path.stat().st_size == 0
         ):
+            raise SemgrepGateError(f"{what} evidence is missing or invalid")
+    return _read_semgrep_report(json_path), _read_semgrep_report(sarif_path)
+
+
+def _recheck_incomplete_fixpoint_targets(
+    context: _SupplementContext, incomplete: Sequence[str]
+) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """Scan each file that lacks a complete analysis once more, alone.
+
+    A clean file is confirmed and a finding is kept as a finding. A repeated
+    timeout, missing analysis, an error, or more files than the bound fails the
+    gate at the first such file. The one-line record never names a file.
+    """
+    needed = len(incomplete)
+    rechecked = 0
+    rechecks: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+    try:
+        if needed > FIXPOINT_RECHECK_MAX_TARGETS:
             raise SemgrepGateError(
-                "fixpoint confirmation evidence is missing or invalid"
+                "Semgrep fixpoint files without complete analysis exceed the "
+                "per-file recheck bound"
             )
-    confirmation = _read_semgrep_report(json_path)
-    _validate_mts_supplement_report(
-        confirmation, targets, label="fixpoint confirmation"
+        for index, target in enumerate(incomplete, start=1):
+            rechecked += 1
+            report, sarif = _run_fixpoint_scan(
+                context,
+                (target,),
+                prefix=f"{FIXPOINT_RECHECK_PREFIX}-{index:02d}",
+                what="fixpoint recheck",
+            )
+            _validate_mts_supplement_report(report, (target,), label="fixpoint recheck")
+            rechecks.append((target, report, sarif))
+    except SemgrepGateError:
+        _print_fixpoint_recheck_record(needed, rechecked, "failed")
+        raise
+    _print_fixpoint_recheck_record(needed, rechecked, "confirmed")
+    return rechecks
+
+
+def _run_fixpoint_confirmation(
+    context: _SupplementContext, *, primary_reports_preserved: bool
+) -> bool:
+    """Re-analyse files whose taint analysis timed out on a loaded runner.
+
+    Semgrep's fixpoint limit is wall-clock time, so a timeout can follow from CPU
+    contention rather than from the code. It leaves only that file's analysis
+    incomplete, so those files alone are scanned again, one job at a time, under
+    the same rules and limits. A file that is still without a complete analysis
+    after that is scanned once more on its own, within a small bound. The result
+    counts only if every such scan completes with no timeout. Otherwise the gate
+    still fails.
+    """
+    report = _read_semgrep_report(context.results_path)
+    targets = _fixpoint_timeout_targets(report)
+    if not targets:
+        return primary_reports_preserved
+    if not primary_reports_preserved:
+        _preserve_primary_scan_reports(context.scan_output_directory)
+    confirmation, confirmation_sarif = _run_fixpoint_scan(
+        context,
+        targets,
+        prefix="semgrep-fixpoint-confirmation",
+        what="fixpoint confirmation",
     )
-    confirmation_sarif = _read_semgrep_report(sarif_path)
+    incomplete = _validate_fixpoint_confirmation_report(confirmation, targets)
+    rechecks = _recheck_incomplete_fixpoint_targets(context, incomplete)
     primary_sarif = _read_semgrep_report(context.sarif_path)
-    _write_semgrep_json(
-        context.results_path,
-        _merge_fixpoint_confirmation(report, confirmation, targets),
+    merged_report = _merge_fixpoint_confirmation(
+        report,
+        confirmation,
+        targets,
+        [(target, recheck) for target, recheck, _ in rechecks],
     )
-    _write_semgrep_sarif(
-        context.sarif_path,
-        _merge_sarif_reports(
-            primary_sarif, _new_sarif_results_only(primary_sarif, confirmation_sarif)
-        ),
-    )
+    merged_sarif = primary_sarif
+    for source_sarif in (confirmation_sarif, *(sarif for _, _, sarif in rechecks)):
+        merged_sarif = _merge_sarif_reports(
+            merged_sarif, _new_sarif_results_only(merged_sarif, source_sarif)
+        )
+    _write_semgrep_json(context.results_path, merged_report)
+    _write_semgrep_sarif(context.sarif_path, merged_sarif)
     _persist_reports(context.scan_output_directory, context.report_directory)
     return True
 

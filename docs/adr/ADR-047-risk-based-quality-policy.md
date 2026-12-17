@@ -2437,6 +2437,18 @@ same path, type and line, with only the digest following the reviewed file bytes
   the affected files, one job at a time, with the same rules and limits. It keeps
   every finding from both scans. A repeated timeout, a diagnostic or a target
   mismatch still fails. No limit or rule changed.
+- Owner decision of 2026-12-17: a file whose analysis is still missing or timed out
+  after that scan is scanned once more on its own, in its own container, with the
+  same image, rules and limits. A clean result confirms the file, a finding stays a
+  finding for the disposition gate, and any other outcome fails the gate at the
+  first such file: a repeated timeout, missing analysis, a diagnostic, a scan error,
+  or more than four files. The bound of four fits the 15 minute job: about two
+  minutes of setup and upload, at most 433 s recorded for the slowest gate step, and
+  a one-file scan that stays well under the 60 s granted to the small supplemental
+  scans leave room for four rechecks (about 240 s). The gate prints one closed
+  record, `semgrep-fixpoint-recheck needed=N rechecked=N bound=4
+  result=confirmed|failed`, with counts only. No rule, severity, disposition,
+  timeout or exclusion changed.
 - The selection now includes the Rust security rules. HTML rules stay out because
   the inline JavaScript supplement already owns those files.
 
