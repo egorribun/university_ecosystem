@@ -824,7 +824,7 @@ test("actual Stryker configuration opts in only exact 1 while preserving release
         low: 100,
         break: shard === "1" ? null : 100,
       })
-      assert.equal(config.dryRunTimeoutMinutes, 30)
+      assert.equal(config.dryRunTimeoutMinutes, 60)
       assert.equal(config.incremental, false)
       assert.equal(config.coverageAnalysis, "perTest")
       assert.deepEqual(config.checkers, ["typescript"])
