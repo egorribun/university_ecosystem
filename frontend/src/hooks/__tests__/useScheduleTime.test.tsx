@@ -379,4 +379,51 @@ describe("useScheduleTime", () => {
     expect(result.current.currentProgress).toBe(50)
     unmount()
   })
+
+  it("keeps the internal clock idle while externalNow is supplied so switching to live time in a hidden tab preserves the initial minute", () => {
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    let visibilityState: DocumentVisibilityState = "visible"
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibilityState,
+    })
+
+    const initialInstant = new Date("2026-04-26T09:00:00Z")
+    const shortLesson: Lesson = {
+      ...mockLessons[0]!,
+      id: "one-minute-lesson",
+      start_time: "09:00",
+      end_time: "09:01",
+    }
+
+    try {
+      vi.setSystemTime(initialInstant)
+      const { result, rerender, unmount } = renderHook(
+        ({ now }: { now?: Date }) => useScheduleTime([shortLesson], true, now),
+        {
+          initialProps: { now: initialInstant as Date | undefined },
+          wrapper: ({ children }: { children: ReactNode }) => (
+            <CampusTimezoneProvider timeZone="UTC">{children}</CampusTimezoneProvider>
+          ),
+        }
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+
+      visibilityState = "hidden"
+      rerender({ now: undefined })
+
+      expect(result.current.currentLesson?.id).toBe("one-minute-lesson")
+      expect(result.current.timeLeftShort).toBe("1m")
+      unmount()
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility)
+      } else {
+        Reflect.deleteProperty(document, "visibilityState")
+      }
+    }
+  })
 })
