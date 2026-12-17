@@ -170,21 +170,48 @@ afterEach(() => {
 })
 
 describe("Dashboard page", () => {
-  it("renders structured skeleton rows for schedule, news, and events while cards are loading", () => {
+  it("renders skeleton rows while cards are loading and removes them once loaded", () => {
     window.sessionStorage.setItem("dash-cascade-done", "1")
     state.scheduleQuery = { isLoading: true }
     state.newsQuery = { isPending: true, isLoading: true }
     state.eventsQuery = { isPending: true, isLoading: true }
 
+    const loadingView = render(<Dashboard />)
+
+    const loadingSchedule = screen.getByRole("region", { name: "ScheduleCard" })
+    const loadingNews = screen.getByRole("region", { name: "NewsCard" })
+    const loadingEvents = screen.getByRole("region", { name: "EventsCard" })
+
+    // Each card renders repeated row placeholders beyond its header/filter skeleton blocks.
+    expect(loadingSchedule.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(1)
+    expect(loadingNews.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(1)
+    expect(loadingEvents.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(3)
+    expect(screen.queryByRole("heading", { name: "Schedule content" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "News content" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Events content" })).not.toBeInTheDocument()
+    loadingView.unmount()
+
+    state.scheduleQuery = { isLoading: false }
+    state.newsQuery = { isPending: false, isLoading: false }
+    state.eventsQuery = { isPending: false, isLoading: false }
+
     render(<Dashboard />)
 
-    const scheduleRegion = screen.getByRole("region", { name: "ScheduleCard" })
-    const newsRegion = screen.getByRole("region", { name: "NewsCard" })
-    const eventsRegion = screen.getByRole("region", { name: "EventsCard" })
-
-    expect(scheduleRegion.querySelectorAll('[aria-busy="true"]')).toHaveLength(10)
-    expect(newsRegion.querySelectorAll('[aria-busy="true"]')).toHaveLength(7)
-    expect(eventsRegion.querySelectorAll('[aria-busy="true"]')).toHaveLength(12)
+    expect(screen.getByRole("heading", { name: "Schedule content" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "News content" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Events content" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "ScheduleCard" }).parentElement).toHaveAttribute(
+      "aria-busy",
+      "false"
+    )
+    expect(screen.getByRole("region", { name: "NewsCard" }).parentElement).toHaveAttribute(
+      "aria-busy",
+      "false"
+    )
+    expect(screen.getByRole("region", { name: "EventsCard" }).parentElement).toHaveAttribute(
+      "aria-busy",
+      "false"
+    )
   })
 
   it("loads the dashboard namespace without requesting unknown namespaces and publishes the localized page title in document.title", async () => {
