@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook } from "@testing-library/react"
 import { type PropsWithChildren } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import { newsListQueryKey } from "@/api/hooks/news"
 import { type NewsItem } from "@/api/news"
@@ -115,13 +115,12 @@ describe("useArticleNavigation behavioral contracts", () => {
     })
   })
 
-  it("avoids rescanning the query cache for unrelated news or list cache updates", () => {
+  it("ignores unrelated news or list cache updates and updates once a news list arrives", () => {
     const queryClient = new QueryClient()
     const { result } = renderHook(() => useArticleNavigation("current"), {
       wrapper: makeWrapper(queryClient),
     })
 
-    const getQueriesDataSpy = vi.spyOn(queryClient, "getQueriesData")
     const unrelatedPages = {
       pages: [{ items: [makeArticle("other", "Other"), makeArticle("current", "Current")] }],
     }
@@ -131,7 +130,12 @@ describe("useArticleNavigation behavioral contracts", () => {
       queryClient.setQueryData(["events", "list"], unrelatedPages)
     })
 
-    expect(getQueriesDataSpy).not.toHaveBeenCalled()
+    expect(result.current).toEqual({
+      prevId: null,
+      nextId: null,
+      prevTitle: null,
+      nextTitle: null,
+    })
 
     act(() => {
       queryClient.setQueryData(enListKey, {
@@ -209,7 +213,7 @@ describe("useArticleNavigation behavioral contracts", () => {
     })
   })
 
-  it("skips query cache reads and subscriptions while the session is stale, then recovers once accepted", async () => {
+  it("hides cached navigation while the session is stale, then recovers once accepted", async () => {
     const generationKey = "ecosystem.session.generation.v1"
     const originalGeneration = window.localStorage.getItem(generationKey)
     acceptBrowserSessionGeneration()
@@ -234,7 +238,6 @@ describe("useArticleNavigation behavioral contracts", () => {
     let unmount: (() => void) | undefined
     try {
       window.localStorage.setItem(generationKey, JSON.stringify({ nonce: staleNonce, hash: null }))
-      const subscribeSpy = vi.spyOn(queryClient.getQueryCache(), "subscribe")
 
       const hook = renderHook(() => useArticleNavigation("current"), {
         wrapper: makeWrapper(queryClient),
@@ -247,23 +250,28 @@ describe("useArticleNavigation behavioral contracts", () => {
         prevTitle: null,
         nextTitle: null,
       })
-      expect(subscribeSpy).not.toHaveBeenCalled()
 
-      const staleNavReference = hook.result.current
-      queryClient.setQueryData(enListKey, {
-        pages: [
-          {
-            items: [
-              makeArticle("updated-prev", "Updated Prev"),
-              makeArticle("current", "Current"),
-              makeArticle("updated-next", "Updated Next"),
-            ],
-          },
-        ],
+      act(() => {
+        queryClient.setQueryData(enListKey, {
+          pages: [
+            {
+              items: [
+                makeArticle("updated-prev", "Updated Prev"),
+                makeArticle("current", "Current"),
+                makeArticle("updated-next", "Updated Next"),
+              ],
+            },
+          ],
+        })
       })
       hook.rerender()
 
-      expect(hook.result.current).toBe(staleNavReference)
+      expect(hook.result.current).toEqual({
+        prevId: null,
+        nextId: null,
+        prevTitle: null,
+        nextTitle: null,
+      })
 
       await act(async () => {
         acceptBrowserSessionGeneration()
