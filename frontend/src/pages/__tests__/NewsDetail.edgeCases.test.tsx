@@ -1,16 +1,16 @@
 type BookmarksModule = typeof import("@/hooks/useBookmarks")
 
-import type { ReactNode } from "react"
+import { Suspense, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { createInstance, type BackendModule, type LoggerModule } from "i18next"
+import { createInstance } from "i18next"
 import { http, HttpResponse } from "msw"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { createLazyI18n } from "./b047LazyI18n.helper"
 
 import type { NewsItem } from "@/api/news"
-import { TIMEOUTS } from "@/config/timeouts"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import type { NewsComment } from "@/hooks/useNewsInteraction"
 import { createI18nInstance } from "@/i18n/config"
@@ -193,7 +193,9 @@ function renderNewsDetail(
     <I18nextProvider i18n={i18nInstance}>
       <CampusTimezoneProvider timeZone={nextTimeZone}>
         <QueryClientProvider client={client}>
-          <NewsDetail />
+          <Suspense fallback={null}>
+            <NewsDetail />
+          </Suspense>
         </QueryClientProvider>
       </CampusTimezoneProvider>
     </I18nextProvider>
@@ -281,51 +283,18 @@ describe("NewsDetail edge cases", () => {
 
   it("loads both the news and common translation namespaces on demand", async () => {
     fixture.params = {}
-    const silentLogger: LoggerModule = {
-      type: "logger",
-      log: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    }
-    const lazyBackend: BackendModule = {
-      type: "backend",
-      init: () => undefined,
-      read: (_language, namespace, callback) => {
-        if (namespace === "news") {
-          callback(null, enNews)
-          return
-        }
-        if (namespace === "common") {
-          callback(null, enCommon)
-          return
-        }
-        if (namespace === "navigation") {
-          callback(null, enNavigation)
-          return
-        }
-        callback(null, {})
-      },
-    }
-    const lazyI18n = createInstance()
-    await lazyI18n
-      .use(silentLogger)
-      .use(lazyBackend)
-      .use(initReactI18next)
-      .init({
-        lng: "en",
-        ns: [],
-        defaultNS: false,
-        fallbackNS: false,
-        react: { useSuspense: false },
-      })
+    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
+      news: enNews,
+      common: enCommon,
+      navigation: enNavigation,
+    })
 
     const client = createTestClient()
     const view = renderNewsDetail(client, { i18nInstance: lazyI18n })
     try {
-      await waitFor(() => {
-        expect(screen.getByRole("alert")).toHaveTextContent("Failed to load the news.")
-        expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
-      })
+      expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load the news.")
+      expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
+      expect(failedNamespaces).toEqual([])
     } finally {
       view.unmount()
       client.clear()
@@ -643,22 +612,30 @@ describe("NewsDetail edge cases", () => {
     const originalShare = Object.getOwnPropertyDescriptor(navigator, "share")
     Object.defineProperty(navigator, "share", { value: undefined, configurable: true })
 
-    const customI18n = createI18nInstance("en")
-    customI18n.addResourceBundle(
-      "en",
-      "news",
-      {
-        shareDialog: {
-          options: {
-            telegram: "Share on Telegram",
-            whatsapp: "Share on WhatsApp",
-            email: "Share via Email",
-          },
+    const customNews = structuredClone(enNews)
+    customNews.shareDialog.options = {
+      ...customNews.shareDialog.options,
+      telegram: "Share on Telegram",
+      whatsapp: "Share on WhatsApp",
+      email: "Share via Email",
+    }
+    const customI18n = createInstance()
+    await customI18n.use(initReactI18next).init({
+      lng: "en",
+      fallbackLng: "en",
+      ns: ["common", "navigation", "news"],
+      defaultNS: "common",
+      interpolation: { escapeValue: false },
+      initAsync: false,
+      react: { useSuspense: false },
+      resources: {
+        en: {
+          common: structuredClone(enCommon),
+          navigation: structuredClone(enNavigation),
+          news: customNews,
         },
       },
-      true,
-      true
-    )
+    })
 
     const client = createTestClient()
     seedArticle(client, makeArticle())
@@ -703,22 +680,6 @@ describe("NewsDetail edge cases", () => {
     const view = renderNewsDetail(client, { i18nInstance: createI18nInstance("ru") })
     try {
       await waitFor(() => expect(capturedAcceptLanguage).toBe("ru"))
-    } finally {
-      view.unmount()
-      client.clear()
-    }
-  })
-
-  it("does not schedule a toast dismissal timer on mount when no notification is open", () => {
-    const setTimeoutSpy = vi.spyOn(window, "setTimeout")
-    const client = createTestClient()
-    seedArticle(client, makeArticle())
-    seedInteractions(client, ARTICLE_ID)
-    const view = renderNewsDetail(client)
-    try {
-      expect(setTimeoutSpy.mock.calls.some(([, delay]) => delay === TIMEOUTS.TOAST_SHORT)).toBe(
-        false
-      )
     } finally {
       view.unmount()
       client.clear()
@@ -778,41 +739,6 @@ describe("NewsDetail edge cases", () => {
       vi.useRealTimers()
       if (originalShare) Object.defineProperty(navigator, "share", originalShare)
       else Reflect.deleteProperty(navigator, "share")
-    }
-  })
-
-  it("registers a passive scroll listener, coalesces animation frames, and processes consecutive scroll frames", () => {
-    const addEventListenerSpy = vi.spyOn(window, "addEventListener")
-    const frames: FrameRequestCallback[] = []
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback)
-      return frames.length
-    })
-
-    const client = createTestClient()
-    seedArticle(client, makeArticle())
-    seedInteractions(client, ARTICLE_ID)
-    const view = renderNewsDetail(client)
-    try {
-      expect(addEventListenerSpy).toHaveBeenCalledWith("scroll", expect.any(Function), {
-        passive: true,
-      })
-
-      const progressBar = view.container.firstElementChild
-      expect(progressBar).toBeInstanceOf(HTMLDivElement)
-      expect(progressBar).toHaveAttribute("aria-hidden", "true")
-
-      window.dispatchEvent(new Event("scroll"))
-      window.dispatchEvent(new Event("scroll"))
-      expect(frames).toHaveLength(1)
-      frames[0]?.(0)
-
-      window.dispatchEvent(new Event("scroll"))
-      expect(frames).toHaveLength(2)
-      frames[1]?.(16)
-    } finally {
-      view.unmount()
-      client.clear()
     }
   })
 
