@@ -2,7 +2,7 @@ name: Mutation Score Record
 
 # ADR-047 decision 3 (stage Q2). Reads the evidence of finished runs of the
 # Nightly Full Quality Gate, records their mutation scores, fails a fall of more
-# than one percentage point against the previous complete run and publishes the
+# than one percentage point against the last passing complete run and publishes the
 # trend. It never edits, triggers or waits for the nightly workflow.
 #
 # Each run records at most one nightly run per tool: the oldest finished run
@@ -134,7 +134,7 @@ jobs:
           overwrite: false
           retention-days: 90
 
-      - name: Select the previous complete record
+      - name: Select the last passing complete record
         if: ${{ steps.pick.outputs.has_run == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}

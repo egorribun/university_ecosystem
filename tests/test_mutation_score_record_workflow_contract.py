@@ -158,7 +158,7 @@ def test_every_step_after_the_choice_waits_for_a_finished_unrecorded_run() -> No
 def test_the_record_is_uploaded_before_it_is_judged_and_failures_stay_visible() -> None:
     build = _index("Build the mutation score record")
     upload = _index("Upload the mutation score record")
-    baseline = _index("Select the previous complete record")
+    baseline = _index("Select the last passing complete record")
     history = _index("Collect the earlier records for the trend")
     judge = _index("Fail on a mutation score regression or an incomplete run")
     publish = _index("Publish the mutation score trend")
@@ -278,7 +278,7 @@ def _flags(script: Path) -> set[str]:
             "select_nightly_mutation_run_cli.py",
         ),
         ("Build the mutation score record", "mutation_regression.py"),
-        ("Select the previous complete record", "select_mutation_baseline_cli.py"),
+        ("Select the last passing complete record", "select_mutation_baseline_cli.py"),
         (
             "Collect the earlier records for the trend",
             "select_mutation_baseline_cli.py",
@@ -303,7 +303,7 @@ def test_workflow_arguments_exist_in_the_scripts_they_call(
 
 def test_the_recorder_and_baseline_selectors_agree_on_names_and_paths() -> None:
     choose = _step("Choose the finished nightly run without a record")["run"]
-    baseline = _step("Select the previous complete record")["run"]
+    baseline = _step("Select the last passing complete record")["run"]
 
     assert f'--recorder-workflow-path "{RECORDER_PATH}"' in choose
     assert f'--nightly-workflow-path "{NIGHTLY_PATH}"' in choose

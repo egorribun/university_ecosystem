@@ -44,7 +44,11 @@ def _entry(killed: int, survived: int, key: str = "k") -> dict[str, Any]:
 
 
 def _record(
-    nightly_run: str, *, tool: str = "stryker", complete: bool = True
+    nightly_run: str,
+    *,
+    tool: str = "stryker",
+    complete: bool = True,
+    counts: tuple[int, int] = (9, 1),
 ) -> dict[str, Any]:
     return mr._finish_record(
         tool=tool,
@@ -57,7 +61,7 @@ def _record(
             "shards_present": [0],
         },
         reasons=[] if complete else ["shard-000 is missing"],
-        files={"src/a.ts": _entry(9, 1)} if complete else {},
+        files={"src/a.ts": _entry(*counts)} if complete else {},
     )
 
 
@@ -225,15 +229,32 @@ def test_newest_complete_record_wins_and_every_skip_is_explained() -> None:
 
     assert selection.record is not None
     assert selection.record["run"]["workflow_run_id"] == "460"
-    assert selection.diagnostic == "earlier complete record selected"
+    assert selection.diagnostic == "earlier passing complete record selected"
     assert selection.skipped == [
-        "run 480: incomplete, never a baseline",
         "workflow run 880: no mutation record artifact",
         "workflow run 870: record must be a JSON object",
+        "run 480: incomplete, never a baseline",
         "run 470: belongs to mutmut",
         "run 600: is not older than the current run",
     ]
-    assert not any("/runs/830" in call for call in network.calls)
+    # The last passing record is known only after every night in the window is
+    # judged, so the oldest run is read as well.
+    assert any("/runs/830" in call for call in network.calls)
+
+
+def test_the_last_passing_record_is_selected_not_the_newest_complete_one() -> None:
+    network = Network()
+    network.add_run(890, record=_record("480", counts=(70, 30)))
+    network.add_run(880, record=_record("470", counts=(90, 10)))
+    network.add_run(870, record=_record("460", counts=(91, 9)))
+
+    selection = _select(network)
+
+    assert selection.record is not None
+    assert selection.record["run"]["workflow_run_id"] == "470"
+    assert selection.diagnostic == "earlier passing complete record selected"
+    assert len(selection.skipped) == 1
+    assert selection.skipped[0].startswith("run 480: regressed, never a baseline (")
 
 
 def test_no_earlier_complete_record_is_reported_not_invented() -> None:
@@ -243,7 +264,7 @@ def test_no_earlier_complete_record_is_reported_not_invented() -> None:
     selection = _select(network)
 
     assert selection.record is None
-    assert selection.diagnostic == "no earlier complete mutation record"
+    assert selection.diagnostic == "no earlier passing complete mutation record"
     assert _select(Network()).record is None
 
 
@@ -583,7 +604,7 @@ def test_cli_writes_the_baseline_and_reports_to_github_output(
     assert mr.load_record(output)["run"]["workflow_run_id"] == "470"
     assert github_output.read_text("utf-8") == "has_baseline=true\n"
     captured = capsys.readouterr()
-    assert "earlier complete record selected" in captured.out
+    assert "earlier passing complete record selected" in captured.out
     assert "skipped run 480: incomplete" in captured.err
 
     assert selector.main(arguments, token="t", request=Network()) == 0

@@ -1049,6 +1049,100 @@ def test_no_baseline_is_none_not_an_incomplete_run() -> None:
     assert mr.select_baseline([], tool="stryker", current_run_id="1") == (None, [])
 
 
+def _scored(
+    run_id: str, killed: int, survived: int, attempt: int = 1, **kwargs: Any
+) -> dict[str, Any]:
+    return _record(
+        {"src/a.ts": _entry(killed, survived)},
+        run_id=run_id,
+        attempt=attempt,
+        **kwargs,
+    )
+
+
+def _ran(record: dict[str, Any] | None) -> tuple[str, int] | None:
+    if record is None:
+        return None
+    return record["run"]["workflow_run_id"], record["run"]["run_attempt"]
+
+
+def test_a_regressed_night_never_becomes_the_baseline() -> None:
+    passing = _scored("100", 90, 10)
+    regressed = _scored("110", 80, 20)
+
+    baseline, skipped = mr.select_baseline(
+        [regressed, passing], tool="stryker", current_run_id="120"
+    )
+
+    assert _ran(baseline) == ("100", 1)
+    assert len(skipped) == 1
+    assert skipped[0].startswith("run 110: regressed, never a baseline (")
+    # The next night is as bad as the regressed one: against the last passing
+    # night that is still a regression, against the regressed one it was not.
+    current = _scored("120", 79, 21)
+    assert not mr.compare_records(current, baseline).passed
+    assert mr.compare_records(current, regressed).passed
+
+
+def test_the_baseline_is_the_newest_night_that_passed_its_own_check() -> None:
+    first = _scored("100", 90, 10)
+    regressed = _scored("110", 80, 20)
+    recovered = _scored("120", 895, 105)  # 89.5 %: within a point of the first
+    regressed_again = _scored("130", 70, 30)
+
+    baseline, skipped = mr.select_baseline(
+        [regressed_again, recovered, regressed, first],
+        tool="stryker",
+        current_run_id="140",
+    )
+
+    assert _ran(baseline) == ("120", 1)
+    assert len(skipped) == 2
+    assert {item.split(":")[0] for item in skipped} == {"run 110", "run 130"}
+    assert all("regressed, never a baseline" in item for item in skipped)
+
+
+def test_the_replay_judges_each_night_with_the_current_allowed_drop() -> None:
+    nights = [_scored("100", 90, 10), _scored("110", 80, 20)]
+
+    strict, _ = mr.select_baseline(nights, tool="stryker", current_run_id="120")
+    lenient, skipped = mr.select_baseline(
+        nights,
+        tool="stryker",
+        current_run_id="120",
+        max_drop_pp=Fraction(10),
+    )
+
+    assert _ran(strict) == ("100", 1)
+    assert _ran(lenient) == ("110", 1)
+    assert skipped == []
+
+
+def test_the_oldest_complete_night_starts_the_chain() -> None:
+    only = _scored("100", 50, 50)
+
+    baseline, skipped = mr.select_baseline(
+        [only, _scored("90", 40, 60, reasons=["gap"])],
+        tool="stryker",
+        current_run_id="120",
+    )
+
+    assert _ran(baseline) == ("100", 1)
+    assert skipped == ["run 90: incomplete, never a baseline"]
+
+
+def test_later_attempts_of_one_run_are_judged_in_order() -> None:
+    first = _scored("100", 90, 10, attempt=1)
+    worse = _scored("100", 70, 30, attempt=2)
+
+    baseline, skipped = mr.select_baseline(
+        [worse, first], tool="stryker", current_run_id="120"
+    )
+
+    assert _ran(baseline) == ("100", 1)
+    assert skipped[0].startswith("run 100: regressed, never a baseline")
+
+
 # ---------------------------------------------------------------------------
 # The regression rule
 # ---------------------------------------------------------------------------
@@ -1356,7 +1450,7 @@ def test_cli_builds_and_compares_stryker_records(
     assert json.loads(verdict.read_text("utf-8"))["passed"] is True
     assert "becomes the baseline" in summary.read_text("utf-8")
     assert _cli("compare", "--current", output, "--require-baseline") == 1
-    assert "no earlier complete run was found" in capsys.readouterr().out
+    assert "no earlier passing complete run was found" in capsys.readouterr().out
 
 
 def test_cli_compare_uses_the_newest_complete_record_in_a_directory(
@@ -1398,6 +1492,37 @@ def test_cli_compare_uses_the_newest_complete_record_in_a_directory(
             history,
             "--max-drop-pp",
             "3",
+        )
+        == 0
+    )
+
+
+def test_cli_compare_skips_a_regressed_night_in_a_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    history = tmp_path / "history"
+    history.mkdir()
+    (history / "passing.json").write_text(json.dumps(_scored("100", 90, 10)), "utf-8")
+    (history / "regressed.json").write_text(json.dumps(_scored("110", 80, 20)), "utf-8")
+    current = tmp_path / "current.json"
+    current.write_text(json.dumps(_scored("120", 79, 21)), "utf-8")
+
+    code = _cli(
+        "compare", "--current", current, "--baseline-dir", history, "--require-baseline"
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "**FAIL**" in captured.out
+    assert "skipped run 110: regressed, never a baseline" in captured.err
+    # With the regressed night as the norm the same score would have passed.
+    assert (
+        _cli(
+            "compare",
+            "--current",
+            current,
+            "--baseline",
+            history / "regressed.json",
         )
         == 0
     )

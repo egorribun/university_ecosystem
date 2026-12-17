@@ -5,13 +5,18 @@ A *record* is the machine-readable score of one complete nightly mutation run
 (Stryker for the frontend, mutmut for the backend).  It carries exact integer
 counters per source file and the derived scopes ``total``, ``component:<name>``
 and ``tier0``.  ``compare_records`` fails when a scope's score falls by more
-than one percentage point against the previous *complete* record.
+than one percentage point against the *last passing complete* record: the newest
+earlier complete record that passed this same check when the nights before it are
+replayed oldest first.
 
 Fail-closed rules enforced here:
 
 * A run with a missing, unverifiable or non-terminal shard, or any status that
   cannot count as terminal, produces an *incomplete* record.  An incomplete
   record carries no scores, never passes the check and is never a baseline.
+* A complete night that regressed never becomes the baseline. The next night is
+  compared with the last night that passed, so a drop cannot be accepted by
+  repeating it.
 * A scope that has mutants in the baseline but none now fails as ``scope-lost``;
   an empty universe never scores 100 %.
 * Scores are exact fractions of the viable denominator of their own run, so a
@@ -711,11 +716,22 @@ def _recency(record: Mapping[str, Any]) -> tuple[int, int]:
 
 
 def select_baseline(
-    candidates: Iterable[object], *, tool: str, current_run_id: str
+    candidates: Iterable[object],
+    *,
+    tool: str,
+    current_run_id: str,
+    max_drop_pp: Fraction = DEFAULT_MAX_DROP_PP,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Pick the newest complete record of an earlier run; explain every skip."""
+    """Pick the last passing complete record of an earlier run; explain every skip.
 
-    chosen: dict[str, Any] | None = None
+    The earlier complete records of the tool are replayed oldest first with the
+    rule that judges the current run. The oldest one starts the chain; each later
+    one is judged against the last record that passed, and a record that regressed
+    is skipped. A regressed night therefore never becomes the norm that the next
+    night is compared with. An incomplete record is never a baseline either.
+    """
+
+    eligible: list[dict[str, Any]] = []
     skipped: list[str] = []
     for index, candidate in enumerate(candidates):
         try:
@@ -730,8 +746,16 @@ def select_baseline(
             skipped.append(f"{label}: is not older than the current run")
         elif not record["complete"]:
             skipped.append(f"{label}: incomplete, never a baseline")
-        elif chosen is None or _recency(record) > _recency(chosen):
+        else:
+            eligible.append(record)
+    chosen: dict[str, Any] | None = None
+    for record in sorted(eligible, key=_recency):
+        verdict = compare_records(record, chosen, max_drop_pp=max_drop_pp)
+        if verdict.passed:
             chosen = record
+        else:
+            label = f"run {record['run']['workflow_run_id']}"
+            skipped.append(f"{label}: regressed, never a baseline ({verdict.summary})")
     return chosen, skipped
 
 
@@ -978,7 +1002,7 @@ def _build_parser() -> argparse.ArgumentParser:
     compare.add_argument(
         "--require-baseline",
         action="store_true",
-        help="fail instead of passing when no earlier complete record exists",
+        help="fail instead of passing when no earlier passing complete record exists",
     )
     compare.add_argument("--verdict-output", type=Path)
     compare.add_argument("--summary-output", type=Path)
@@ -1034,12 +1058,15 @@ def _run_compare(options: argparse.Namespace) -> int:
             candidates,
             tool=current["tool"],
             current_run_id=current["run"]["workflow_run_id"],
+            max_drop_pp=max_drop,
         )
         for reason in skipped:
             print(f"skipped {reason}", file=sys.stderr)
     verdict = compare_records(current, baseline, max_drop_pp=max_drop)
     if options.require_baseline and baseline is None and verdict.passed:
-        verdict = Verdict(False, "no earlier complete run was found", (), max_drop)
+        verdict = Verdict(
+            False, "no earlier passing complete run was found", (), max_drop
+        )
     summary = render_markdown(verdict, current)
     print(summary)
     if options.verdict_output is not None:

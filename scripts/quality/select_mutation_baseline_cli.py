@@ -1,8 +1,11 @@
-"""Select the previous complete mutation-score record from earlier workflow runs.
+"""Select the last passing complete mutation-score record from earlier workflow runs.
 
-The regression check compares a run with the previous *complete* run. This helper
-finds that run's score record (``mutation_regression.py build``) among the
-artifacts of earlier runs of the workflow that publishes them. It reuses the
+The regression check compares a run with the last *passing complete* run: the
+earlier complete records are replayed oldest first with the check itself, so a
+night that regressed never becomes the baseline. This helper finds that run's
+score record (``mutation_regression.py build``) among the artifacts of the
+earlier runs of the workflow that publishes them. The replay starts at the oldest
+record inside the scanned window. It reuses the
 trust-boundary helpers of ``select_stryker_history_artifact_cli`` (run identity,
 redirect and digest verification, single-member archives, strict JSON) and the
 bounded transport of ``download_stryker_cost_artifacts``.
@@ -12,9 +15,10 @@ Fail-closed behaviour:
 * A GitHub API, redirect, digest or archive problem aborts with exit code 1.
   The check must not pass because its baseline could not be fetched.
 * A record that is malformed, belongs to another tool, is not older than the
-  current run or is incomplete is skipped and reported. It is never a baseline.
+  current run, is incomplete or regressed against the last passing record is
+  skipped and reported. It is never a baseline.
 * ``has_baseline=false`` is reported only when the run listing succeeded and
-  no earlier complete record exists.
+  no earlier passing complete record exists.
 """
 
 from __future__ import annotations
@@ -276,21 +280,27 @@ def select_baseline_record(
     request: transport.RequestTransport,
     now: datetime | None = None,
 ) -> BaselineSelection:
-    """Return the newest complete earlier record, or ``None`` with the reasons."""
+    """Return the last passing complete earlier record, or ``None`` with the reasons.
+
+    Every record of the scanned window is read, because the last passing one is
+    known only after the nights between it and the current run are judged.
+    """
 
     skipped: list[str] = []
-    for record in _scan_records(
-        arguments, token=token, request=request, now=now, skipped=skipped
-    ):
-        chosen, reasons = regression.select_baseline(
-            [record], tool=arguments.tool, current_run_id=arguments.nightly_run_id
+    records = list(
+        _scan_records(arguments, token=token, request=request, now=now, skipped=skipped)
+    )
+    chosen, reasons = regression.select_baseline(
+        records, tool=arguments.tool, current_run_id=arguments.nightly_run_id
+    )
+    skipped.extend(reasons)
+    if chosen is not None:
+        return BaselineSelection(
+            chosen, "earlier passing complete record selected", skipped
         )
-        skipped.extend(reasons)
-        if chosen is not None:
-            return BaselineSelection(
-                chosen, "earlier complete record selected", skipped
-            )
-    return BaselineSelection(None, "no earlier complete mutation record", skipped)
+    return BaselineSelection(
+        None, "no earlier passing complete mutation record", skipped
+    )
 
 
 def collect_history(
