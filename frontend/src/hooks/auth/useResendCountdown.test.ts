@@ -68,4 +68,21 @@ describe("useResendCountdown", () => {
 
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it("does not schedule a timer when the countdown is at 0", () => {
+    const { result: idleResult } = renderHook(() => useResendCountdown(null))
+    expect(idleResult.current).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+
+    const { result } = renderHook(() => useResendCountdown("2026-12-13T12:00:01Z"))
+    expect(result.current).toBe(1)
+    expect(vi.getTimerCount()).toBe(1)
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+
+    expect(result.current).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })
