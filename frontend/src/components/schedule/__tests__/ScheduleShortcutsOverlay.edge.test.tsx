@@ -40,7 +40,14 @@ describe("ScheduleShortcutsOverlay edge behavior", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("Navigate cells")).toBeInTheDocument()
     expect(screen.getByText("Open lesson details")).toBeInTheDocument()
+    expect(screen.getByText(scheduleEn.shortcuts.edit)).toBeInTheDocument()
+    expect(screen.getByText(scheduleEn.shortcuts.delete)).toBeInTheDocument()
+    expect(screen.getByText(scheduleEn.shortcuts.today)).toBeInTheDocument()
+    expect(screen.getByText(scheduleEn.shortcuts.help)).toBeInTheDocument()
     expect(screen.getByText("Close / Deselect")).toBeInTheDocument()
+    expect(screen.getByText("E")).toBeInTheDocument()
+    expect(screen.getByText("Del")).toBeInTheDocument()
+    expect(screen.getByText("?")).toBeInTheDocument()
   })
 
   it("uses the updated onClose callback when focus trap deactivates on Escape after rerender", () => {

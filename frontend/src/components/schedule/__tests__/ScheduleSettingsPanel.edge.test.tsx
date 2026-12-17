@@ -1,4 +1,4 @@
-import { type ReactNode } from "react"
+import { createRef, type ReactNode, type RefObject } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { I18nextProvider } from "react-i18next"
@@ -13,7 +13,11 @@ vi.mock("framer-motion", async () =>
 )
 
 vi.mock("@/components/schedule/ExportDropdown", () => ({
-  ExportDropdown: () => <div />,
+  ExportDropdown: ({ gridRef }: { gridRef?: RefObject<HTMLElement | null> }) => (
+    <button type="button" disabled={!gridRef?.current}>
+      Export visual
+    </button>
+  ),
 }))
 
 import { ScheduleSettingsPanel } from "@/components/schedule/ScheduleSettingsPanel"
@@ -56,6 +60,7 @@ describe("ScheduleSettingsPanel edge behavior", () => {
     )
 
     const dialog = screen.getByRole("dialog", { name: "Schedule settings" })
+    expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(dialog).toHaveAccessibleDescription("Schedule settings")
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 3, name: "Week navigation" })).toBeInTheDocument()
@@ -147,5 +152,32 @@ describe("ScheduleSettingsPanel edge behavior", () => {
     expect(thirdClose).toHaveBeenCalledTimes(1)
     expect(secondClose).toHaveBeenCalledTimes(1)
     expect(firstClose).not.toHaveBeenCalled()
+  })
+
+  it("returns to the current week via the offset button and forwards gridRef to export controls", async () => {
+    const user = userEvent.setup()
+    const gridRef = createRef<HTMLDivElement>()
+    gridRef.current = document.createElement("div")
+
+    renderWithLazyI18n(
+      <ScheduleSettingsPanel
+        open
+        onClose={vi.fn()}
+        weekdayLabels={WEEKDAYS}
+        currentParity="odd"
+        setCurrentParity={vi.fn()}
+        gridRef={gridRef}
+      />
+    )
+
+    expect(screen.getByRole("button", { name: "Export visual" })).toBeEnabled()
+
+    await user.click(screen.getByRole("button", { name: scheduleEn.toolbar.nextWeek }))
+    expect(useScheduleUIStore.getState().weekOffset).toBe(1)
+
+    const offsetButton = screen.getByRole("button", { name: /\+1/ })
+    await user.click(offsetButton)
+    expect(useScheduleUIStore.getState().weekOffset).toBe(0)
+    expect(screen.getByRole("button", { name: scheduleEn.toolbar.thisWeek })).toBeInTheDocument()
   })
 })

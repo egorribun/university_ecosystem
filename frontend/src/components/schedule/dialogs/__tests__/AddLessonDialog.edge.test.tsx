@@ -370,6 +370,7 @@ describe("AddLessonDialog edge behavior", () => {
     })
 
     expect(props.refresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("dialog", { name: "Add lesson" })).toBeInTheDocument()
     expect(secondSubmit).toHaveAttribute("aria-busy", "true")
 
     const form = secondSubmit.closest("form")
@@ -383,5 +384,38 @@ describe("AddLessonDialog edge behavior", () => {
 
     expect(props.refresh).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole("dialog", { name: "Add lesson" })).not.toBeInTheDocument()
+  })
+
+  it("submits the selected non-Monday weekday and clears unsaved draft fields on Escape close", async () => {
+    const user = userEvent.setup()
+    renderWithProvider(makeBaseProps(), "wednesday")
+
+    fillValidLesson("Unsaved Draft", "11:00", "12:30")
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Add lesson" })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Open new session" }))
+    expect(screen.getByLabelText<HTMLInputElement>("Subject").value).toBe("")
+    expect(screen.getByLabelText<HTMLInputElement>("Start time").value).toBe("")
+    expect(screen.getByLabelText<HTMLInputElement>("End time").value).toBe("")
+  })
+
+  it("posts the exact resolved weekday and recurring timestamps for a Wednesday lesson", async () => {
+    const user = userEvent.setup()
+    renderWithProvider(makeBaseProps(), "wednesday")
+
+    fillValidLesson("Algorithms", "14:00", "15:30")
+    await user.click(screen.getByRole("button", { name: "Add lesson" }))
+
+    expect(apiMocks.post).toHaveBeenCalledTimes(1)
+    expect(apiMocks.post).toHaveBeenCalledWith(
+      "/schedule",
+      expect.objectContaining({
+        subject: "Algorithms",
+        weekday: "wednesday",
+        start_time: "1970-01-07T14:00:00",
+        end_time: "1970-01-07T15:30:00",
+      })
+    )
   })
 })
