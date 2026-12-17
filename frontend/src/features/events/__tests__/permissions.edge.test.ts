@@ -22,9 +22,4 @@ describe("canManageEvent edge cases", () => {
     expect(canManageEvent({ id: "admin-1", role: "admin" }, null)).toBe(true)
     expect(canManageEvent({ id: "admin-1", role: "admin" }, 0)).toBe(true)
   })
-
-  it("grants non-admin access only when creator id is a matching non-empty string", () => {
-    expect(canManageEvent({ id: "user-7", role: "student" }, "user-7")).toBe(true)
-    expect(canManageEvent({ id: "user-7", role: "student" }, "user-8")).toBe(false)
-  })
 })

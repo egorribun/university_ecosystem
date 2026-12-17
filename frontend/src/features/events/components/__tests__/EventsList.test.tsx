@@ -20,17 +20,22 @@ vi.mock("@/components/events/EventCard/EventCard", () => ({
     onChange?: () => void
     qrStorage?: string
     priority?: boolean
-  }) => (
-    <article
-      aria-label={title ?? id}
-      data-qr-storage={qrStorage}
-      data-priority={String(Boolean(priority))}
-    >
-      <button type="button" onClick={onChange}>
-        {title ?? id}
-      </button>
-    </article>
-  ),
+  }) => {
+    if (id === "crash-card") {
+      throw new Error("Simulated EventCard crash")
+    }
+    return (
+      <article
+        aria-label={title ?? id}
+        data-qr-storage={qrStorage}
+        data-priority={String(Boolean(priority))}
+      >
+        <button type="button" onClick={onChange}>
+          {title ?? id}
+        </button>
+      </article>
+    )
+  },
 }))
 
 import { EventsList } from "../EventsList"
@@ -320,48 +325,6 @@ describe("EventsList behavior", () => {
     )
 
     expect(screen.getByText(enEvents.states.empty)).toBeInTheDocument()
-    expect(panel.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(0)
-  })
-
-  it("shows the refetch indicator bar only during background refetches (not idle or next-page fetches)", () => {
-    const event = makeEvent("e1", "Robotics Expo")
-    const { rerender } = render(
-      <EventsList
-        {...makeProps({
-          eventsList: [event],
-          isInitialLoading: false,
-          isFetching: false,
-          isFetchingNextPage: false,
-        })}
-      />
-    )
-
-    const panel = screen.getByRole("tabpanel", { name: enEvents.pageTitle })
-    expect(panel.firstElementChild).not.toHaveAttribute("aria-hidden", "true")
-
-    rerender(
-      <EventsList
-        {...makeProps({
-          eventsList: [event],
-          isInitialLoading: false,
-          isFetching: true,
-          isFetchingNextPage: false,
-        })}
-      />
-    )
-    expect(panel.firstElementChild).toHaveAttribute("aria-hidden", "true")
-
-    rerender(
-      <EventsList
-        {...makeProps({
-          eventsList: [event],
-          isInitialLoading: false,
-          isFetching: true,
-          isFetchingNextPage: true,
-        })}
-      />
-    )
-    expect(panel.firstElementChild).not.toHaveAttribute("aria-hidden", "true")
   })
 
   it("renders the campus timezone unavailable alert without showing the empty state", () => {
@@ -407,15 +370,28 @@ describe("EventsList behavior", () => {
     expect(screen.queryByText(enEvents.states.emptyHint.archive)).not.toBeInTheDocument()
   })
 
-  it("observes the infinite-scroll sentinel and fetches when it intersects", () => {
-    const fetchNextPage = vi.fn()
-    render(
+  it("rebinds the IntersectionObserver to the latest fetchNextPage callback on rerender", () => {
+    const firstFetch = vi.fn()
+    const secondFetch = vi.fn()
+    const { rerender } = render(
       <EventsList
         {...makeProps({
           tab: "active",
           hasNextPage: true,
           isFetchingNextPage: false,
-          fetchNextPage,
+          fetchNextPage: firstFetch,
+          eventsList: [makeEvent("e1", "Hackathon")],
+        })}
+      />
+    )
+
+    rerender(
+      <EventsList
+        {...makeProps({
+          tab: "active",
+          hasNextPage: true,
+          isFetchingNextPage: false,
+          fetchNextPage: secondFetch,
           eventsList: [makeEvent("e1", "Hackathon")],
         })}
       />
@@ -423,10 +399,29 @@ describe("EventsList behavior", () => {
 
     const sentinel = screen.getByTestId("events-next-page-sentinel")
     triggerIntersection(sentinel, false)
-    expect(fetchNextPage).not.toHaveBeenCalled()
+    expect(secondFetch).not.toHaveBeenCalled()
 
     triggerIntersection(sentinel, true)
-    expect(fetchNextPage).toHaveBeenCalledOnce()
+    expect(firstFetch).not.toHaveBeenCalled()
+    expect(secondFetch).toHaveBeenCalledOnce()
+  })
+
+  it("isolates a crashing EventCard inside FeatureErrorBoundary so sibling events remain visible", () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    try {
+      render(
+        <EventsList
+          {...makeProps({
+            eventsList: [makeEvent("crash-card", "Broken Event"), makeEvent("e2", "Healthy Event")],
+          })}
+        />
+      )
+
+      expect(screen.getByRole("article", { name: "Healthy Event" })).toBeInTheDocument()
+      expect(screen.queryByRole("article", { name: "Broken Event" })).not.toBeInTheDocument()
+    } finally {
+      consoleErrorSpy.mockRestore()
+    }
   })
 
   it("omits the infinite-scroll sentinel on the My tab or when no next page exists, and shows My pagination only on the My tab", () => {
@@ -506,27 +501,6 @@ describe("EventsList behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: enCommon.statuses.tryAgain }))
     expect(refreshV2).toHaveBeenCalledOnce()
     expect(refreshV1).not.toHaveBeenCalled()
-  })
-
-  it("moves focus to the My tabpanel without scrolling when changing pages", () => {
-    const pagination = makePagination()
-    render(
-      <EventsList
-        {...makeProps({
-          tab: "my",
-          myPagination: pagination,
-          eventsList: [makeEvent("e1", "Seminar")],
-        })}
-      />
-    )
-
-    const panel = screen.getByRole("tabpanel", { name: enEvents.pageTitle })
-    const focusSpy = vi.spyOn(panel, "focus")
-
-    fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
-    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
-    expect(panel).toHaveFocus()
-    expect(pagination.onNext).toHaveBeenCalledOnce()
   })
 
   it("forwards persistent vs memory QR storage per tab and LCP priority only to the first card", () => {

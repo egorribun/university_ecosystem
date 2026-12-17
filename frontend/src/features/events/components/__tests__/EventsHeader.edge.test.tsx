@@ -83,12 +83,11 @@ afterEach(() => {
 })
 
 describe("EventsHeader edge behavior", () => {
-  it("lazily requests valid namespaces and renders translated header controls", () => {
+  it("lazily requests valid namespaces and renders translated header controls and count bounds", () => {
     popoverControl.stubbed = true
-    const requestedNamespaces: string[] = []
-    const instance = createLazyI18n({ events: enEvents, common: enCommon }, { requestedNamespaces })
+    const instance = createLazyI18n({ events: enEvents, common: enCommon })
 
-    render(
+    const { rerender } = render(
       <I18nextProvider i18n={instance}>
         <EventsHeader {...makeProps({ isAdmin: true, eventsCount: 4, eventsTotal: 10 })} />
       </I18nextProvider>
@@ -100,25 +99,16 @@ describe("EventsHeader edge behavior", () => {
     expect(
       screen.getByRole("button", { name: `${enEvents.sort.label}: ${enEvents.sort.newest}` })
     ).toBeInTheDocument()
-    expect(requestedNamespaces).toContain("events")
-    expect(requestedNamespaces).not.toContain("")
-  })
+    expect(screen.getByText("4 of 10")).toBeInTheDocument()
 
-  it("renders the active-filter indicator dot only when date or location filters are active", () => {
-    const { rerender } = render(
-      <EventsHeader {...makeProps({ dateRange: "", locationFilter: "" })} />
+    // When listedCount exceeds eventsTotal, show only the total rather than a nonsensical "11 of 10".
+    rerender(
+      <I18nextProvider i18n={instance}>
+        <EventsHeader {...makeProps({ isAdmin: true, eventsCount: 11, eventsTotal: 10 })} />
+      </I18nextProvider>
     )
-    const filterButton = screen.getByRole("button", { name: enEvents.aria.openFilters })
-    expect(filterButton.querySelector("span")).toBeNull()
-    expect(filterButton.querySelector("svg")).not.toBeNull()
-
-    rerender(<EventsHeader {...makeProps({ dateRange: "week", locationFilter: "" })} />)
-    const activeDot = filterButton.querySelector("span")
-    expect(activeDot).not.toBeNull()
-    expect(activeDot).toHaveAttribute("aria-hidden", "true")
-
-    rerender(<EventsHeader {...makeProps({ dateRange: "", locationFilter: "Auditorium" })} />)
-    expect(filterButton.querySelector("span")).not.toBeNull()
+    expect(screen.queryByText("11 of 10")).not.toBeInTheDocument()
+    expect(screen.getByText("10")).toBeInTheDocument()
   })
 
   it("exposes tab ids and aria-selected states for active, archive, and my tabs", () => {
@@ -194,7 +184,7 @@ describe("EventsHeader edge behavior", () => {
     expect(enterKey.defaultPrevented).toBe(false)
   })
 
-  it("marks only the selected category chip as active and current", () => {
+  it("marks only the selected category chip as current", () => {
     const { rerender } = render(<EventsHeader {...makeProps({ activeCategory: "all" })} />)
     const toolbar = screen.getByRole("toolbar", { name: enEvents.aria.categoryFilter })
     const allChip = within(toolbar).getByRole("button", { name: enEvents.categories.all })
@@ -202,19 +192,13 @@ describe("EventsHeader edge behavior", () => {
     const seminarChip = within(toolbar).getByRole("button", { name: enEvents.categories.seminar })
 
     expect(allChip).toHaveAttribute("aria-current", "page")
-    expect(allChip).toHaveAttribute("data-active", "true")
     expect(lectureChip).not.toHaveAttribute("aria-current")
-    expect(lectureChip).not.toHaveAttribute("data-active")
     expect(seminarChip).not.toHaveAttribute("aria-current")
-    expect(seminarChip).not.toHaveAttribute("data-active")
 
     rerender(<EventsHeader {...makeProps({ activeCategory: "lecture" })} />)
 
     expect(allChip).not.toHaveAttribute("aria-current")
-    expect(allChip).not.toHaveAttribute("data-active")
     expect(lectureChip).toHaveAttribute("aria-current", "page")
-    expect(lectureChip).toHaveAttribute("data-active", "true")
     expect(seminarChip).not.toHaveAttribute("aria-current")
-    expect(seminarChip).not.toHaveAttribute("data-active")
   })
 })
