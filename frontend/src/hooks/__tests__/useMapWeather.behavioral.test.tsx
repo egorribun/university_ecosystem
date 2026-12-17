@@ -434,12 +434,12 @@ describe("useMapWeather — behavioral contracts", () => {
       localStorage.clear()
 
       act(() => {
-        vi.advanceTimersByTime(60_000)
+        vi.advanceTimersByTime(2 * CACHE_TTL - 1)
       })
       expect(client.getQueryData(["campus-weather"])).toEqual(result.current.data)
 
       act(() => {
-        vi.advanceTimersByTime(2 * CACHE_TTL)
+        vi.advanceTimersByTime(1)
       })
       expect(client.getQueryData(["campus-weather"])).toBeUndefined()
     } finally {
