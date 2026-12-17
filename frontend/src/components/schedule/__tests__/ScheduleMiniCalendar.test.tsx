@@ -1,0 +1,296 @@
+import { useState } from "react"
+import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
+import i18next, { type BackendModule } from "i18next"
+import { I18nextProvider, initReactI18next } from "react-i18next"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import enCommon from "@/i18n/locales/en/common.json"
+import ruCommon from "@/i18n/locales/ru/common.json"
+import { ScheduleMiniCalendar } from "@/components/schedule/ScheduleMiniCalendar"
+
+function createLazyI18n(lng: "en" | "ru" = "en") {
+  const bundles: Record<string, Record<string, Record<string, unknown>>> = {
+    en: { common: enCommon as Record<string, unknown> },
+    ru: { common: ruCommon as Record<string, unknown> },
+  }
+  const backend: BackendModule = {
+    type: "backend",
+    init() {},
+    read(language, namespace, callback) {
+      const resource = bundles[language]?.[namespace]
+      if (resource) {
+        callback(null, resource)
+      } else {
+        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
+      }
+    },
+  }
+  const instance = i18next.createInstance()
+  void instance
+    .use(backend)
+    .use(initReactI18next)
+    .init({
+      lng,
+      fallbackLng: false,
+      ns: [],
+      defaultNS: false,
+      interpolation: { escapeValue: false },
+      react: { useSuspense: false },
+      initAsync: false,
+    })
+  return instance
+}
+
+function getDayButton(day: number): HTMLButtonElement {
+  const button = document.querySelector<HTMLButtonElement>(`[data-calendar-day="${day}"]`)
+  if (!button) throw new Error(`Missing day button ${day}`)
+  return button
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe("ScheduleMiniCalendar", () => {
+  it("loads common navigation labels lazily", () => {
+    const i18n = createLazyI18n("en")
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={new Date(2026, 5, 15, 12, 0)} />
+      </I18nextProvider>
+    )
+
+    expect(screen.getByRole("button", { name: "Previous" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Today" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument()
+  })
+
+  it("distinguishes both year and month when picking the initial tab stop and current-month badge", () => {
+    const i18n = createLazyI18n("en")
+    const todayTick = new Date(2026, 5, 15, 12, 0)
+
+    const { unmount } = render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2025, 5, 1)} nowTick={todayTick} />
+      </I18nextProvider>
+    )
+
+    expect(getDayButton(1)).toHaveAttribute("tabindex", "0")
+    expect(getDayButton(15)).toHaveAttribute("tabindex", "-1")
+    expect(getDayButton(15)).not.toHaveAttribute("aria-current")
+    expect(screen.getByRole("button", { name: "Today" })).toBeInTheDocument()
+    unmount()
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={todayTick} />
+      </I18nextProvider>
+    )
+
+    expect(getDayButton(1)).toHaveAttribute("tabindex", "0")
+    expect(getDayButton(15)).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("updates the roving tab stop on day click and falls back to day 1 when controlled month changes", () => {
+    const i18n = createLazyI18n("en")
+    const todayTick = new Date(2026, 5, 15, 12, 0)
+
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 5, 1)} nowTick={todayTick} />
+      </I18nextProvider>
+    )
+
+    fireEvent.click(getDayButton(20))
+    expect(getDayButton(20)).toHaveAttribute("tabindex", "0")
+    expect(getDayButton(15)).toHaveAttribute("tabindex", "-1")
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2025, 5, 1)} nowTick={todayTick} />
+      </I18nextProvider>
+    )
+    expect(getDayButton(1)).toHaveAttribute("tabindex", "0")
+    expect(getDayButton(20)).toHaveAttribute("tabindex", "-1")
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={todayTick} />
+      </I18nextProvider>
+    )
+    expect(getDayButton(1)).toHaveAttribute("tabindex", "0")
+    expect(getDayButton(20)).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("reverts keyboard focus to origin when the controlled month matches only the month index in a different year", () => {
+    const i18n = createLazyI18n("en")
+
+    function RedirectingCalendar() {
+      const [month, setMonth] = useState(() => new Date(2026, 0, 1))
+      return (
+        <ScheduleMiniCalendar
+          month={month}
+          nowTick={new Date(2026, 5, 15, 12, 0)}
+          onMonthChange={() => {
+            setMonth(new Date(2026, 11, 1))
+          }}
+        />
+      )
+    }
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <RedirectingCalendar />
+      </I18nextProvider>
+    )
+
+    const day1 = getDayButton(1)
+    day1.focus()
+    fireEvent.keyDown(day1, { key: "ArrowLeft" })
+
+    expect(getDayButton(1)).toHaveFocus()
+    expect(getDayButton(31)).not.toHaveFocus()
+  })
+
+  it("clears the pending today focus request once the current month is reached during loading", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
+    const i18n = createLazyI18n("en")
+    const todayTick = new Date(2026, 5, 15, 12, 0)
+
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={todayTick} isLoading />
+      </I18nextProvider>
+    )
+
+    const todayButton = screen.getByRole("button", { name: "Today" })
+    todayButton.focus()
+    fireEvent.click(todayButton)
+
+    const nextButton = screen.getByRole("button", { name: "Next" })
+    expect(nextButton).toHaveFocus()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 5, 1)} nowTick={todayTick} isLoading />
+      </I18nextProvider>
+    )
+    expect(nextButton).toHaveFocus()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={todayTick} isLoading={false} />
+      </I18nextProvider>
+    )
+    expect(nextButton).toHaveFocus()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 5, 1)} nowTick={todayTick} isLoading={false} />
+      </I18nextProvider>
+    )
+    expect(nextButton).toHaveFocus()
+  })
+
+  it("uses updated month and callbacks for day clicks and prevents default on arrow keys", () => {
+    const i18n = createLazyI18n("en")
+    const firstClick = vi.fn()
+    const secondClick = vi.fn()
+    const firstMonthChange = vi.fn()
+    const secondMonthChange = vi.fn()
+
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar
+          month={new Date(2026, 5, 1)}
+          nowTick={new Date(2026, 5, 15, 12, 0)}
+          onDayClick={firstClick}
+          onMonthChange={firstMonthChange}
+        />
+      </I18nextProvider>
+    )
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar
+          month={new Date(2026, 6, 1)}
+          nowTick={new Date(2026, 5, 15, 12, 0)}
+          onDayClick={secondClick}
+          onMonthChange={secondMonthChange}
+        />
+      </I18nextProvider>
+    )
+
+    fireEvent.click(getDayButton(10))
+    expect(firstClick).not.toHaveBeenCalled()
+    expect(secondClick).toHaveBeenCalledWith(new Date(2026, 6, 10))
+
+    const day31 = getDayButton(31)
+    day31.focus()
+    const arrowRight = createEvent.keyDown(day31, { key: "ArrowRight", cancelable: true })
+    fireEvent(day31, arrowRight)
+
+    expect(arrowRight.defaultPrevented).toBe(true)
+    expect(firstMonthChange).not.toHaveBeenCalled()
+    expect(secondMonthChange).toHaveBeenCalledWith(new Date(2026, 7, 1))
+  })
+
+  it("updates weekday headers and day aria-labels when the active language changes", async () => {
+    const i18n = createLazyI18n("en")
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 5, 1)} nowTick={new Date(2026, 5, 15, 12, 0)} />
+      </I18nextProvider>
+    )
+
+    const grid = screen.getByRole("grid")
+    const weekdayHeaderRow = grid.previousElementSibling as HTMLElement
+    const expectedEnMon = new Intl.DateTimeFormat("en", { weekday: "narrow" }).format(
+      new Date(2025, 0, 6)
+    )
+    const expectedEnDay1 = new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(
+      new Date(2026, 5, 1)
+    )
+    expect(weekdayHeaderRow.firstElementChild?.textContent).toBe(expectedEnMon)
+    expect(getDayButton(1)).toHaveAttribute("aria-label", expectedEnDay1)
+
+    await act(async () => {
+      await i18n.changeLanguage("ru")
+    })
+
+    const expectedRuMon = new Intl.DateTimeFormat("ru", { weekday: "narrow" }).format(
+      new Date(2025, 0, 6)
+    )
+    const expectedRuDay1 = new Intl.DateTimeFormat("ru", { dateStyle: "long" }).format(
+      new Date(2026, 5, 1)
+    )
+    expect(weekdayHeaderRow.firstElementChild?.textContent).toBe(expectedRuMon)
+    expect(getDayButton(1)).toHaveAttribute("aria-label", expectedRuDay1)
+  })
+
+  it("chunks exact 28-cell months into 4 rows and sets ARIA row/column indices", () => {
+    const i18n = createLazyI18n("en")
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2027, 1, 1)} nowTick={new Date(2027, 1, 10, 12, 0)} />
+      </I18nextProvider>
+    )
+
+    expect(screen.getAllByRole("row")).toHaveLength(4)
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar
+          month={new Date(2026, 10, 1)}
+          nowTick={new Date(2026, 10, 10, 12, 0)}
+        />
+      </I18nextProvider>
+    )
+
+    const rows = screen.getAllByRole("row")
+    expect(rows[0]).toHaveAttribute("aria-rowindex", "1")
+    const firstEmptyCell = rows[0]?.querySelector('[role="gridcell"]')
+    expect(firstEmptyCell).toHaveAttribute("aria-colindex", "1")
+  })
+})
