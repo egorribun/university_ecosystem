@@ -85,4 +85,44 @@ describe("AdminFeatureFlagsFeature", () => {
     const table = within(scrollRegion).getByRole("table", { name: "Feature flags" })
     expect(within(table).getByText("campus_schedule_v2")).toBeInTheDocument()
   })
+
+  it("shows both the error alert and the cached flags table when a background refresh fails", async () => {
+    let failNext = false
+    server.use(
+      http.get("*/admin/feature-flags", () => {
+        if (failNext) {
+          return HttpResponse.json({ detail: "backend unavailable" }, { status: 500 })
+        }
+        return HttpResponse.json([sampleFlag])
+      })
+    )
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    activeClients.push(queryClient)
+    const i18n = createLazyI18n(
+      { admin: enAdmin, common: enCommon },
+      { ns: ["common"], defaultNS: "common" }
+    )
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AdminFeatureFlagsFeature />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+
+    expect(await screen.findByRole("table", { name: "Feature flags" })).toBeInTheDocument()
+
+    failNext = true
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["admin", "feature-flags"] })
+    })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(enCommon.statuses.error)
+    expect(screen.getByRole("table", { name: "Feature flags" })).toBeInTheDocument()
+    expect(screen.getByText("campus_schedule_v2")).toBeInTheDocument()
+  })
 })

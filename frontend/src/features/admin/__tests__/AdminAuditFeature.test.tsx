@@ -484,4 +484,82 @@ describe("AdminAuditFeature", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled()
     expect(requestedOffsets).toEqual(["0", "50", "100"])
   })
+
+  it("enforces fail-closed signature verification for canonical_v2, legacy_json_array_v1, unsigned missing is_valid, and renders actor_user_id", async () => {
+    server.use(
+      http.get("*/admin/audit", () =>
+        HttpResponse.json({
+          items: [
+            makeAuditLog({
+              id: "log-canon-invalid",
+              actor_name: "Canon Invalid",
+              actor_user_id: "actor-uuid-42",
+              signature_scheme: "canonical_v2",
+              is_valid: false,
+              authenticated_fields: ["action"],
+              unauthenticated_fields: [],
+            }),
+            makeAuditLog({
+              id: "log-canon-missing-unauth",
+              actor_name: "Canon Missing Unauth",
+              actor_user_id: "actor-uuid-43",
+              signature_scheme: "canonical_v2",
+              is_valid: true,
+              authenticated_fields: ["action"],
+              unauthenticated_fields: undefined,
+            }),
+            makeAuditLog({
+              id: "log-legacy-missing-auth",
+              actor_name: "Legacy Missing Auth",
+              actor_user_id: "actor-uuid-44",
+              signature_scheme: "legacy_json_array_v1",
+              is_valid: true,
+              authenticated_fields: undefined,
+              unauthenticated_fields: [],
+            }),
+            makeAuditLog({
+              id: "log-unsigned-undef",
+              actor_name: "Unsigned Undef",
+              actor_user_id: "actor-uuid-45",
+              signature_scheme: "unsigned",
+              is_valid: undefined,
+            }),
+          ],
+          total: 4,
+        })
+      )
+    )
+
+    renderAuditFeature()
+
+    const canonInvalidRow = (await screen.findByText("Canon Invalid")).closest("tr")!
+    expect(within(canonInvalidRow).getByText("actor-uuid-42")).toBeInTheDocument()
+    expect(
+      within(canonInvalidRow).getByText(enAdmin.audit.details.integrityInvalid)
+    ).toBeInTheDocument()
+
+    const canonMissingRow = screen.getByText("Canon Missing Unauth").closest("tr")!
+    expect(
+      within(canonMissingRow).getByText(enAdmin.audit.details.integrityUnknown)
+    ).toBeInTheDocument()
+    expect(
+      within(canonMissingRow).queryByText(enAdmin.audit.details.integrityCanonicalVerified)
+    ).not.toBeInTheDocument()
+
+    const legacyMissingRow = screen.getByText("Legacy Missing Auth").closest("tr")!
+    expect(
+      within(legacyMissingRow).getByText(enAdmin.audit.details.integrityUnknown)
+    ).toBeInTheDocument()
+    expect(
+      within(legacyMissingRow).queryByText(enAdmin.audit.details.integrityLegacyArrayVerified)
+    ).not.toBeInTheDocument()
+
+    const unsignedUndefRow = screen.getByText("Unsigned Undef").closest("tr")!
+    expect(
+      within(unsignedUndefRow).getByText(enAdmin.audit.details.integrityInvalid)
+    ).toBeInTheDocument()
+    expect(
+      within(unsignedUndefRow).queryByText(enAdmin.audit.details.integrityUnsigned)
+    ).not.toBeInTheDocument()
+  })
 })
