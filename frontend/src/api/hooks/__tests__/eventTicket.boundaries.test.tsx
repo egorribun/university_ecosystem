@@ -127,26 +127,25 @@ describe("useEventTicketQuery boundary contracts", () => {
     expect(mocks.getTicket).not.toHaveBeenCalled()
   })
 
-  it("disables the query and withholds pre-seeded tickets during SSR when window is undefined", () => {
+  it("disables the query and withholds SSR-keyed tickets during server rendering because auth starts unconfirmed", () => {
     const { client } = trackHarness()
-    const queryKey = [
+    const ssrQueryKey = [
       "events",
       "ticket",
       {
         eventId: EVENT_ID,
-        owner: "attendee-a",
+        owner: null,
         epoch: getSessionEpoch(),
         generation: getBrowserSessionGeneration(),
       },
     ] as const
-    client.setQueryData(queryKey, makeTicket())
+    client.setQueryData(ssrQueryKey, makeTicket())
 
     function Probe() {
       const query = useEventTicketQuery(EVENT_ID, { enabled: true })
       return <div>{`${query.isEnabled}|${query.data?.short_code ?? "hidden"}`}</div>
     }
 
-    vi.stubGlobal("window", undefined)
     const html = renderToString(
       <QueryClientProvider client={client}>
         <Probe />

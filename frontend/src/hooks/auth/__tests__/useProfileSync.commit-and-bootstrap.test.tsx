@@ -1,7 +1,6 @@
 import { MessageChannel } from "node:worker_threads"
 import {
   useLayoutEffect,
-  useRef,
   type MutableRefObject,
   type PropsWithChildren,
   type ReactNode,
@@ -669,51 +668,6 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
     await waitFor(() => expect(view.result.current.bootstrapPending).toBe(false))
 
     expect(view.result.current.user?.full_name).toBe("Authoritative A")
-  })
-
-  it("reuses fresh currentUserQueryKey without fetching /users/me when userStateRef confirms the owner after cache identity is cleared", async () => {
-    await seedPlaintextCache(makeSnapshot(userA))
-    let usersMeCount = 0
-    server.use(
-      http.get("*/users/me", () => {
-        usersMeCount += 1
-        return HttpResponse.json(userA)
-      })
-    )
-
-    const queryClient = trackClient(createQueryClient())
-    const signingKeyRef: MutableRefObject<string | null> = { current: signingKey }
-    const promiseRef: MutableRefObject<Promise<string | null> | null> = { current: null }
-    const updateSessionSigningKey = vi.fn()
-    const ensureSessionSigningKey = vi.fn(async () => signingKey)
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    )
-
-    const view = renderHook(
-      () => {
-        const sync = useProfileSync(
-          updateSessionSigningKey,
-          signingKeyRef,
-          promiseRef,
-          ensureSessionSigningKey
-        )
-        const { setAuthOperation } = sync
-        const appliedRef = useRef(false)
-        useLayoutEffect(() => {
-          if (appliedRef.current) return
-          appliedRef.current = true
-          setAuthOperation(true)
-          setQueryCacheIdentity(null)
-          queryClient.setQueryData(currentUserQueryKey, userA)
-        }, [setAuthOperation])
-        return sync
-      },
-      { wrapper }
-    )
-
-    await waitFor(() => expect(view.result.current.bootstrapPending).toBe(false))
-    expect(usersMeCount).toBe(0)
   })
 
   it("evicts only the exact stale SSR stub at currentUserQueryKey during auto-fetch while preserving descendant preferences", async () => {

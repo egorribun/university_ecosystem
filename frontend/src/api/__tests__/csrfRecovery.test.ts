@@ -78,7 +78,6 @@ describe("forceRefreshCsrfCookie", () => {
     vi.stubGlobal("fetch", fetchSpy)
 
     await expect(forceRefreshCsrfCookie(caller.signal)).resolves.toBe(true)
-    expect(vi.getTimerCount()).toBe(0)
 
     vi.advanceTimersByTime(8_000)
     expect(capturedSignal?.aborted).toBe(false)

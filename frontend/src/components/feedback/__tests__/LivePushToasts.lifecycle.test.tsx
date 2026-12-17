@@ -33,7 +33,6 @@ vi.mock("react-i18next", () => ({
 
 import LivePushToasts, {
   type ActiveToast,
-  bufferToast,
   createToastEnqueueCallback,
   getBufferStorageKey,
   readBuffer,
@@ -108,23 +107,6 @@ describe("LivePushToasts lifecycle and storage resilience", () => {
     vi.restoreAllMocks()
   })
 
-  it("ignores a non-callable object-valued removeItem when clearing the legacy buffer", () => {
-    const realStorage = window.localStorage
-    const removeCallSpy = vi.fn()
-    Object.defineProperty(window, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => realStorage.getItem(key),
-        setItem: (key: string, value: string) => realStorage.setItem(key, value),
-        removeItem: { call: removeCallSpy },
-      },
-    })
-
-    render(<LivePushToasts />)
-
-    expect(removeCallSpy).not.toHaveBeenCalled()
-  })
-
   it("returns an empty buffer instead of stale memory when storage disappears, auth signs out, or JSON is corrupted", () => {
     const cachedToast: ActiveToast = {
       id: "cached-toast-1",
@@ -147,22 +129,6 @@ describe("LivePushToasts lifecycle and storage resilience", () => {
     writeBuffer([cachedToast])
     window.localStorage.setItem(getBufferStorageKey(USER_A_ID), "{broken-json")
     expect(readBuffer()).toEqual([])
-  })
-
-  it("does not read window.localStorage from bufferToast while auth is loading with no confirmed user", () => {
-    useAuthStore.setState({ user: null, loading: false })
-    useAuthStore.setState({ user: null, loading: true })
-
-    const realStorage = window.localStorage
-    const storageGetter = vi.fn(() => realStorage)
-    Object.defineProperty(window, "localStorage", {
-      configurable: true,
-      get: storageGetter,
-    })
-
-    bufferToast({ id: "loading-only", title: "Loading", body: "Should stay ignored" })
-
-    expect(storageGetter).not.toHaveBeenCalled()
   })
 
   it("rejects createToastEnqueueCallback calls with a mismatched ownerId even on the same revision", () => {

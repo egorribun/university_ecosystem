@@ -1,3 +1,4 @@
+import { Profiler } from "react"
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -49,5 +50,36 @@ describe("OfflineIndicator announcements", () => {
     })
 
     expect(statusRegion).toHaveTextContent("Back online")
+  })
+
+  it("mounts an empty status live region before publishing the initial offline announcement", () => {
+    setOnline(false)
+    const commitSnapshots: Array<{ hasStatus: boolean; text: string }> = []
+
+    render(
+      <Profiler
+        id="offline-indicator-live-region"
+        onRender={() => {
+          const region = document.body.querySelector('[role="status"]')
+          commitSnapshots.push({
+            hasStatus: region !== null,
+            text: region?.textContent?.trim() ?? "",
+          })
+        }}
+      >
+        <OfflineIndicator />
+      </Profiler>
+    )
+
+    const emptyRegionCommitIndex = commitSnapshots.findIndex(
+      (snapshot) => snapshot.hasStatus && snapshot.text === ""
+    )
+    const announcedCommitIndex = commitSnapshots.findIndex(
+      (snapshot) => snapshot.hasStatus && snapshot.text === "You're offline"
+    )
+
+    expect(emptyRegionCommitIndex).toBeGreaterThanOrEqual(0)
+    expect(announcedCommitIndex).toBeGreaterThan(emptyRegionCommitIndex)
+    expect(screen.getByRole("status")).toHaveTextContent("You're offline")
   })
 })

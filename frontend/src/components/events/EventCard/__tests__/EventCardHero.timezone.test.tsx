@@ -16,11 +16,8 @@ import EventCardHero from "@/components/events/EventCard/EventCardHero"
 
 const createEventsI18n = () =>
   createOnDemandI18n({
-    language: "en",
-    resources: {
-      events: enEvents,
-      common: enCommon,
-    },
+    events: enEvents,
+    common: enCommon,
   })
 
 describe("EventCardHero campus timezone boundary", () => {
@@ -56,7 +53,37 @@ describe("EventCardHero campus timezone boundary", () => {
         </CampusTimezoneProvider>
       </I18nextProvider>
     )
-    expect(ssrHtml).toContain(`dateTime="${props.startsAt}"`)
-    expect(ssrHtml).not.toContain('title=""')
+    const ssrDoc = new DOMParser().parseFromString(ssrHtml, "text/html")
+    const ssrTime = ssrDoc.querySelector("time")
+    expect(ssrTime).not.toBeNull()
+    expect(ssrTime?.getAttribute("datetime")).toBe(props.startsAt)
+    expect(ssrTime?.hasAttribute("title")).toBe(false)
+    expect(ssrTime?.textContent).toBe("")
+  })
+
+  it("renders the campus-formatted SSR date text and tooltip when a campus timezone is available", async () => {
+    const i18n = createEventsI18n()
+    await i18n.loadNamespaces(["events", "common"])
+    const props = {
+      id: "evt-msk-tz",
+      title: "Orientation",
+      startsAt: "2026-09-01T10:00:00.000Z",
+      timeStatus: "live" as const,
+    }
+
+    const ssrHtml = renderToString(
+      <I18nextProvider i18n={i18n}>
+        <CampusTimezoneProvider timeZone="Europe/Moscow">
+          <EventCardHero {...props} />
+        </CampusTimezoneProvider>
+      </I18nextProvider>
+    )
+    const ssrDoc = new DOMParser().parseFromString(ssrHtml, "text/html")
+    const ssrTime = ssrDoc.querySelector("time")
+    expect(ssrTime).not.toBeNull()
+    expect(ssrTime?.getAttribute("datetime")).toBe(props.startsAt)
+    expect(ssrTime?.getAttribute("title")).toContain("13:00")
+    expect(ssrTime?.textContent).toContain("13:00")
+    expect(ssrDoc.body.textContent).toContain(enEvents.card.statuses.live)
   })
 })
