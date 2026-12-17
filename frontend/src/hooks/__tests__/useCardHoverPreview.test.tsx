@@ -374,3 +374,112 @@ describe("readClippedCardFields", () => {
     expect(screen.getByTestId("clipped")).toHaveTextContent("excerpt")
   })
 })
+
+describe("useCardHoverPreview — pointer filtering and focus-visible gating", () => {
+  it("queries the exact fine-pointer hover media feature", () => {
+    render(<PreviewCard />)
+    expect(media.queries).toContain("(hover: hover) and (pointer: fine)")
+  })
+
+  it("ignores emulated mouse hover after a touch pointer entry on hybrid devices", () => {
+    vi.useFakeTimers()
+    render(<PreviewCard />)
+
+    const touchOver = new MouseEvent("pointerover", { bubbles: true })
+    Object.defineProperty(touchOver, "pointerType", { value: "touch" })
+    fireEvent(link(), touchOver)
+    fireEvent.mouseEnter(link())
+    act(() => {
+      vi.advanceTimersByTime(CARD_PREVIEW_DELAY.open * 2)
+    })
+    expect(preview()).toBeNull()
+
+    const mouseOver = new MouseEvent("pointerover", { bubbles: true })
+    Object.defineProperty(mouseOver, "pointerType", { value: "mouse" })
+    fireEvent(link(), mouseOver)
+    fireEvent.mouseEnter(link())
+    act(() => {
+      vi.advanceTimersByTime(CARD_PREVIEW_DELAY.open)
+    })
+    expect(preview()).toBeInTheDocument()
+  })
+
+  it("does not evaluate hasContent on focus when disabled or without a fine pointer", () => {
+    const disabledHasContent = vi.fn(() => true)
+    const disabledView = render(<PreviewCard disabled hasContent={disabledHasContent} />)
+    act(() => {
+      link().focus()
+    })
+    expect(disabledHasContent).not.toHaveBeenCalled()
+    expect(preview()).toBeNull()
+    disabledView.unmount()
+
+    media.matches = false
+    const touchHasContent = vi.fn(() => true)
+    render(<PreviewCard hasContent={touchHasContent} />)
+    act(() => {
+      link().focus()
+    })
+    expect(touchHasContent).not.toHaveBeenCalled()
+    expect(preview()).toBeNull()
+  })
+
+  it("opens on focus only when focus-visible matches in browser user agents", () => {
+    const uaSpy = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0")
+    try {
+      render(<PreviewCard />)
+      const target = link()
+      let focusVisible = false
+      const originalMatches = target.matches.bind(target)
+      Object.defineProperty(target, "matches", {
+        configurable: true,
+        value: (selector: string) =>
+          selector === ":focus-visible" ? focusVisible : originalMatches(selector),
+      })
+
+      act(() => {
+        target.focus()
+      })
+      expect(preview()).toBeNull()
+
+      focusVisible = true
+      act(() => {
+        target.blur()
+      })
+      act(() => {
+        target.focus()
+      })
+      expect(preview()).toBeInTheDocument()
+    } finally {
+      uaSpy.mockRestore()
+    }
+  })
+})
+
+describe("useCardHoverPreview — settled modal attribute transitions", () => {
+  it("stays open on unrelated attribute updates and closes once a settled dialog switches aria-modal to true", async () => {
+    const dialog = mountModal("false")
+    render(<PreviewCard />)
+
+    await act(async () => {
+      link().focus()
+    })
+    await act(async () => undefined)
+    expect(preview()).toBeInTheDocument()
+
+    await act(async () => {
+      dialog.setAttribute("data-state", "open")
+    })
+    await act(async () => undefined)
+    expect(preview()).toBeInTheDocument()
+
+    await act(async () => {
+      dialog.setAttribute("aria-modal", "true")
+    })
+    await act(async () => undefined)
+    expect(preview()).toBeNull()
+    expect(link()).not.toHaveAttribute("aria-describedby")
+  })
+})
