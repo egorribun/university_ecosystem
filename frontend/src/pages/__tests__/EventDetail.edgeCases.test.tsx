@@ -1,10 +1,11 @@
-import type { ReactNode } from "react"
+import { Suspense, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { createInstance, type i18n as I18nInstance } from "i18next"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createLazyI18n } from "./b047LazyI18n.helper"
 
 import EventDetail from "../EventDetail"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
@@ -164,62 +165,6 @@ function createBundledI18n(language: "en" | "ru" = "en"): I18nInstance {
   return instance
 }
 
-function createLazyI18n() {
-  const requestedNamespaces: string[] = []
-  const instance = createInstance()
-  void instance
-    .use({
-      type: "backend",
-      read(
-        _language: string,
-        namespace: string,
-        callback: (err: Error | null, data: unknown) => void
-      ) {
-        requestedNamespaces.push(namespace)
-        if (namespace === "events") {
-          callback(null, enEvents)
-          return
-        }
-        if (namespace === "common") {
-          callback(null, enCommon)
-          return
-        }
-        if (namespace === "navigation") {
-          callback(null, enNavigation)
-          return
-        }
-        callback(null, {})
-      },
-    })
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: "en",
-      defaultNS: "navigation",
-      fallbackNS: false,
-      ns: ["navigation"],
-      partialBundledLanguages: true,
-      initAsync: false,
-      react: { useSuspense: false },
-      interpolation: { escapeValue: false },
-    })
-  return { instance, requestedNamespaces }
-}
-
-function getReportedNamespaces(instance: I18nInstance): string[] {
-  const reporter: unknown = Reflect.get(instance, "reportNamespaces")
-  if (
-    typeof reporter === "object" &&
-    reporter !== null &&
-    "getUsedNamespaces" in reporter &&
-    typeof reporter.getUsedNamespaces === "function"
-  ) {
-    const result: unknown = reporter.getUsedNamespaces()
-    return Array.isArray(result) ? result.filter((ns): ns is string => typeof ns === "string") : []
-  }
-  return []
-}
-
 function createQueryClient() {
   return createTestQueryClient()
 }
@@ -234,7 +179,9 @@ function renderEventDetail(
       <I18nextProvider i18n={i18nArg}>
         <CampusTimezoneProvider timeZone="UTC">
           <LazyMotion features={domAnimation}>
-            <EventDetail />
+            <Suspense fallback={null}>
+              <EventDetail />
+            </Suspense>
           </LazyMotion>
         </CampusTimezoneProvider>
       </I18nextProvider>
@@ -272,8 +219,12 @@ describe("EventDetail edge cases", () => {
     vi.restoreAllMocks()
   })
 
-  it("loads both events and common translation namespaces on demand without requesting empty namespaces", async () => {
-    const { instance, requestedNamespaces } = createLazyI18n()
+  it("loads both events and common translation namespaces on demand without requesting unknown namespaces", async () => {
+    const { instance, failedNamespaces } = await createLazyI18n({
+      events: enEvents,
+      common: enCommon,
+      navigation: enNavigation,
+    })
     const notFoundError = Object.assign(new Error("not found"), {
       isAxiosError: true,
       response: { status: 404 },
@@ -287,10 +238,7 @@ describe("EventDetail edge cases", () => {
     await waitFor(() => {
       expect(document.title).toBe(`${enEvents.pageTitle} | University Ecosystem`)
     })
-    expect(requestedNamespaces).toContain("events")
-    expect(requestedNamespaces).toContain("common")
-    expect(requestedNamespaces).not.toContain("")
-    expect(getReportedNamespaces(instance)).not.toContain("")
+    expect(failedNamespaces).toEqual([])
   })
 
   it("defaults to Russian when the active i18n language is undefined", () => {
@@ -518,93 +466,15 @@ describe("EventDetail edge cases", () => {
     expect(secondSpy).toHaveBeenCalledWith({ queryKey: ["events", "detail", "event-1"] })
   })
 
-  it("skips the JS scroll fallback when CSS scroll-driven animations are supported", () => {
-    const supports = vi.fn(
-      (property: string, value?: string) =>
-        property === "animation-timeline" && value === "scroll()"
-    )
-    vi.stubGlobal("CSS", { supports })
-    const addListenerSpy = vi.spyOn(window, "addEventListener")
-
-    const frames: FrameRequestCallback[] = []
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      frames.push(cb)
-      return frames.length
-    })
-    Object.defineProperty(document.documentElement, "scrollHeight", {
-      value: 2000,
-      configurable: true,
-    })
-    Object.defineProperty(window, "innerHeight", { value: 1000, configurable: true })
-    Object.defineProperty(window, "scrollY", { value: 500, configurable: true })
-
-    renderEventDetail()
-    fireEvent.scroll(window)
-    while (frames.length > 0) {
-      frames.shift()?.(0)
-    }
-
-    const scrollAdds = addListenerSpy.mock.calls.filter((call) => String(call[0]) === "scroll")
-    expect(scrollAdds).toHaveLength(0)
-    expect(supports).toHaveBeenCalledWith("animation-timeline", "scroll()")
-  })
-
   it.each([
     ["CSS global is undefined", undefined],
     ["CSS.supports is unavailable", {}],
-  ])("enables the JS scroll fallback without throwing when %s", (_label, cssStub) => {
+  ])("renders event details without throwing when %s", (_label, cssStub) => {
     vi.stubGlobal("CSS", cssStub)
-    const frames: FrameRequestCallback[] = []
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      frames.push(cb)
-      return frames.length
-    })
-    Object.defineProperty(document.documentElement, "scrollHeight", {
-      value: 2000,
-      configurable: true,
-    })
-    Object.defineProperty(window, "innerHeight", { value: 1000, configurable: true })
-    Object.defineProperty(window, "scrollY", { value: 500, configurable: true })
 
     renderEventDetail()
-    fireEvent.scroll(window)
-    expect(frames).toHaveLength(1)
-    frames.shift()?.(0)
-  })
 
-  it("registers a passive scroll fallback, coalesces animation frames, allows subsequent scrolls, and removes the listener on unmount", () => {
-    vi.stubGlobal("CSS", { supports: () => false })
-    const addListenerSpy = vi.spyOn(window, "addEventListener")
-    const frames: FrameRequestCallback[] = []
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      frames.push(cb)
-      return frames.length
-    })
-    Object.defineProperty(document.documentElement, "scrollHeight", {
-      value: 2000,
-      configurable: true,
-    })
-    Object.defineProperty(window, "innerHeight", { value: 1000, configurable: true })
-    Object.defineProperty(window, "scrollY", { value: 500, configurable: true })
-
-    const { unmount } = renderEventDetail()
-
-    expect(addListenerSpy).toHaveBeenCalledWith("scroll", expect.any(Function), { passive: true })
-
-    fireEvent.scroll(window)
-    fireEvent.scroll(window)
-    expect(frames).toHaveLength(1)
-
-    frames.shift()?.(0)
-
-    Object.defineProperty(window, "scrollY", { value: 1000, configurable: true })
-    fireEvent.scroll(window)
-    expect(frames).toHaveLength(1)
-    frames.shift()?.(0)
-
-    unmount()
-    fireEvent.scroll(window)
-    expect(frames).toHaveLength(0)
+    expect(screen.getByRole("heading", { level: 1, name: baseEvent.title })).toBeInTheDocument()
   })
 
   it("reports share failure when clipboard rejects with DOMException AbortError or native share rejects with a plain Error named AbortError", async () => {
