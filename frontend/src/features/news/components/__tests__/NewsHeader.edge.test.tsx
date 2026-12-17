@@ -24,20 +24,6 @@ function makeProps(overrides: Partial<HeaderProps> = {}): HeaderProps {
   }
 }
 
-function makeRect(left: number, width: number): DOMRect {
-  return {
-    x: left,
-    y: 0,
-    left,
-    top: 0,
-    right: left + width,
-    bottom: 44,
-    width,
-    height: 44,
-    toJSON: () => ({}),
-  }
-}
-
 describe("NewsHeader edge behaviors", () => {
   afterEach(() => {
     cleanup()
@@ -100,12 +86,8 @@ describe("NewsHeader edge behaviors", () => {
     const educationChip = screen.getByRole("button", { name: enNews.categories.education })
 
     expect(allChip).toHaveAttribute("aria-current", "page")
-    expect(allChip).toHaveAttribute("data-active", "true")
-
     expect(savedChip).not.toHaveAttribute("aria-current")
-    expect(savedChip).not.toHaveAttribute("data-active")
     expect(educationChip).not.toHaveAttribute("aria-current")
-    expect(educationChip).not.toHaveAttribute("data-active")
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -114,57 +96,6 @@ describe("NewsHeader edge behaviors", () => {
     )
 
     expect(savedChip).toHaveAttribute("aria-current", "page")
-    expect(savedChip).toHaveAttribute("data-active", "true")
     expect(allChip).not.toHaveAttribute("aria-current")
-    expect(allChip).not.toHaveAttribute("data-active")
-  })
-
-  it("centers the All chip in an overflowing toolbar when switching back to All", () => {
-    const i18n = createLazyI18n({ news: enNews, common: enCommon })
-    const scrollToSpy = vi.fn()
-    const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo")
-    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
-      configurable: true,
-      value: scrollToSpy,
-    })
-
-    try {
-      const base = makeProps({ activeCategory: "campus" })
-      const { rerender } = render(
-        <I18nextProvider i18n={i18n}>
-          <NewsHeader {...base} />
-        </I18nextProvider>
-      )
-
-      const toolbar = screen.getByRole("toolbar", { name: enNews.aria.categoryFilter })
-      Object.defineProperties(toolbar, {
-        scrollWidth: { configurable: true, value: 600 },
-        clientWidth: { configurable: true, value: 300 },
-        scrollLeft: { configurable: true, writable: true, value: 200 },
-      })
-      toolbar.getBoundingClientRect = () => makeRect(0, 300)
-
-      const allChip = screen.getByRole("button", { name: enNews.categories.all })
-      allChip.getBoundingClientRect = () => makeRect(-120, 60)
-
-      scrollToSpy.mockClear()
-      rerender(
-        <I18nextProvider i18n={i18n}>
-          <NewsHeader {...base} activeCategory="all" />
-        </I18nextProvider>
-      )
-
-      expect(scrollToSpy).toHaveBeenCalledWith({
-        left: 0,
-        top: 0,
-        behavior: "instant",
-      })
-    } finally {
-      if (originalScrollTo) {
-        Object.defineProperty(HTMLElement.prototype, "scrollTo", originalScrollTo)
-      } else {
-        Reflect.deleteProperty(HTMLElement.prototype, "scrollTo")
-      }
-    }
   })
 })

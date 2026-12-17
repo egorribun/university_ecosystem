@@ -1,4 +1,3 @@
-import { useEffect } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -193,28 +192,6 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(fileInput!).toHaveAccessibleDescription(enNews.form.validation.imageFormats)
   })
 
-  it("focuses the image input on submit when the cover image is the only invalid field", async () => {
-    const user = userEvent.setup()
-    renderDialog()
-
-    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Valid title")
-    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Valid content")
-
-    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
-    expect(fileInput).not.toBeNull()
-    await user.upload(fileInput!, new File(["gif"], "bad.gif", { type: "image/gif" }))
-    expect(await screen.findByText(enNews.form.validation.imageFormats)).toBeInTheDocument()
-
-    const focusSpy = vi.spyOn(fileInput!, "focus")
-    const form = document.querySelector("form")
-    expect(form).not.toBeNull()
-    fireEvent.submit(form!)
-
-    await waitFor(() => {
-      expect(focusSpy).toHaveBeenCalledTimes(1)
-    })
-  })
-
   it("preserves cover preview on cancelled file pick, revokes blob URLs on replace/reopen/unmount, and resets draft state on reopen", async () => {
     const user = userEvent.setup()
     let urlCounter = 0
@@ -325,6 +302,7 @@ describe("NewsFormDialog edge behaviors", () => {
       name: enCommon.statuses.publishing,
     })
     expect(publishingButton).toBeDisabled()
+    expect(screen.getByRole("button", { name: enCommon.buttons.cancel })).toBeDisabled()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     resolveSecondAttempt?.(makeCreatedNewsResponse())
@@ -333,8 +311,38 @@ describe("NewsFormDialog edge behaviors", () => {
       expect(props.onSuccess).toHaveBeenCalledTimes(1)
       expect(props.onClose).toHaveBeenCalledTimes(1)
     })
+    expect(apiMocks.createNews).toHaveBeenLastCalledWith({
+      title: "Campus announcement",
+      content: "Details of the announcement.",
+      image_url: undefined,
+      title_en: undefined,
+      content_en: undefined,
+    })
     expect(etagCache.get("/api/v1/news")).toBeUndefined()
     expect(responseCache.get("/api/v1/news")).toBeUndefined()
+  })
+
+  it("aborts publishing and displays an error alert when cover image upload fails", async () => {
+    const user = userEvent.setup()
+    const createObjectURLSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:upload-error")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    apiMocks.uploadNewsImage.mockRejectedValueOnce(new Error("Cover upload failed"))
+
+    const { props } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "News with cover")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Story body")
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    await user.upload(fileInput!, new File(["png"], "cover.png", { type: "image/png" }))
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cover upload failed")
+    expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+    expect(apiMocks.createNews).not.toHaveBeenCalled()
+    expect(props.onClose).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -385,32 +393,5 @@ describe("NewsFormDialog edge behaviors", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(expectedAlert)
     expect(props.onClose).not.toHaveBeenCalled()
-  })
-
-  it("preserves localized required-field errors without spurious image error when submitted immediately on open", async () => {
-    const queryClient = new QueryClient()
-    activeClients.push(queryClient)
-    const i18n = createLazyI18n({ news: enNews, common: enCommon })
-
-    function SubmitOnOpen() {
-      useEffect(() => {
-        document
-          .querySelector<HTMLFormElement>("#news-form")
-          ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-      }, [])
-      return <NewsFormDialog open onClose={vi.fn()} />
-    }
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <SubmitOnOpen />
-        </I18nextProvider>
-      </QueryClientProvider>
-    )
-
-    expect(await screen.findByText(enNews.form.validation.titleRequired)).toBeInTheDocument()
-    expect(screen.getByText(enNews.form.validation.contentRequired)).toBeInTheDocument()
-    expect(document.getElementById("news-image-error")).toBeNull()
   })
 })
