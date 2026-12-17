@@ -1077,8 +1077,9 @@ On 2026-12-17 Alpine again replaced BusyBox in both package indexes and removed 
 revisions this repository pinned under the 2026-12-16 entry above: `1.37.0-r34`
 from `v3.24/main`, where `1.37.0-r35` is now the only BusyBox revision, and
 `1.37.0-r33` from `v3.23/main`, where `1.37.0-r34` is now the only one. The
-v1.0.0 release image build then failed at the frontend `apk add` with `unable to
-select packages: busybox-1.37.0-r31: breaks: world[busybox=1.37.0-r34]` (and
+rerun of the v1.0.0 release acceptance (`live-acceptance.yml` run 50013073097,
+attempt 2) then failed while building the frontend image at `apk add` with
+`unable to select packages: busybox-1.37.0-r31: breaks: world[busybox=1.37.0-r34]` (and
 likewise for `busybox-binsh` and `ssl_client`), so the v1.0.0 images could not be
 built. The removal of the reviewed revisions, not only the advisories, forces this
 change. A simulated install of the old pins on the pinned base images now fails
