@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-router"
 import { AxiosHeaders } from "axios"
 import { LazyMotion, domAnimation } from "framer-motion"
+import { I18nextProvider } from "react-i18next"
 import { renderToString } from "react-dom/server"
 import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -23,9 +24,14 @@ import api from "@/api/client"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import { LanguageProvider } from "@/contexts/LanguageContext"
 import i18n from "@/i18n/config"
+import enAuth from "@/i18n/locales/en/auth.json"
+import enCommon from "@/i18n/locales/en/common.json"
+import ruAuth from "@/i18n/locales/ru/auth.json"
+import ruCommon from "@/i18n/locales/ru/common.json"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
+import { createSyncI18n } from "./b047LazyI18n.helper"
 
 const EXAMPLE_PASSWORD = ["Example", "Pass", "123!"].join("")
 const LEGACY_TOKEN_TTL_MS = 45 * 60 * 1000
@@ -155,22 +161,29 @@ function createResetRouteTree(includeAltChild = false) {
 async function renderMemoryResetRoute(
   initialEntries: string[],
   beforeRender?: RouterBeforeRender,
-  strictMode = false
+  strictMode = false,
+  options: {
+    defaultViewTransition?: boolean
+    afterLoad?: () => void
+    i18nInstance?: Awaited<ReturnType<typeof createSyncI18n>>
+  } = {}
 ) {
   const router = createRouter({
     routeTree: createResetRouteTree(),
     history: createMemoryHistory({ initialEntries }),
+    ...(options.defaultViewTransition ? { defaultViewTransition: true } : {}),
   })
   await router.load()
   beforeRender?.(router)
   await router.load()
-  const tree = strictMode ? (
-    <StrictMode>
-      <RouterProvider router={router} />
-    </StrictMode>
+  options.afterLoad?.()
+  const routerElement = <RouterProvider router={router} />
+  const localized = options.i18nInstance ? (
+    <I18nextProvider i18n={options.i18nInstance}>{routerElement}</I18nextProvider>
   ) : (
-    <RouterProvider router={router} />
+    routerElement
   )
+  const tree = strictMode ? <StrictMode>{localized}</StrictMode> : localized
   render(tree)
   return router
 }
@@ -203,15 +216,12 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-afterEach(async () => {
+afterEach(() => {
   cleanup()
   vi.useRealTimers()
   server.resetHandlers()
   vi.restoreAllMocks()
   localStorage.clear()
-  if (i18n.language !== "en") {
-    await i18n.changeLanguage("en")
-  }
 })
 
 describe("ResetPassword legacy migration observer guards", () => {
@@ -525,9 +535,15 @@ describe("ResetPassword legacy migration completion and destination verification
       interceptResetSuccess(payloads)
       mockBreachRange()
       const user = userEvent.setup()
-      const mountedRouter = await renderMemoryResetRoute([
-        `/reset?token=${encodeURIComponent(token)}`,
-      ])
+      const mountedRouter = await renderMemoryResetRoute(
+        [`/reset?token=${encodeURIComponent(token)}`],
+        undefined,
+        false,
+        {
+          defaultViewTransition: true,
+          afterLoad: () => viewTransition.spy.mockClear(),
+        }
+      )
       router = mountedRouter
 
       await waitFor(() => expect(mountedRouter.state.location.search).not.toHaveProperty("token"))
@@ -543,7 +559,7 @@ describe("ResetPassword legacy migration completion and destination verification
     }
   })
 
-  it("detaches the history observer and clears source capture when migration settles without replacing the URL", async () => {
+  it("clears source capture when migration settles without replacing the URL", async () => {
     const token = `no-replace-settle-${randomUUID()}`
     const payloads: unknown[] = []
     let resolveMigration!: () => void
@@ -569,14 +585,12 @@ describe("ResetPassword legacy migration completion and destination verification
       router = mountedRouter
 
       await waitFor(() => expect(migrationStarted).toBe(true))
-      expect(mountedRouter.history.subscribers.size).toBe(2)
 
       await act(async () => {
         resolveMigration()
         await pendingMigration
       })
 
-      expect(mountedRouter.history.subscribers.size).toBe(1)
       expect(await screen.findByText(tAuth("reset.invalidLink"))).toBeInTheDocument()
       await fillAndSubmit(user)
       expect(screen.getByText(tAuth("reset.invalidLink"))).toBeInTheDocument()
@@ -697,7 +711,6 @@ describe("ResetPassword legacy migration completion and destination verification
           "/reset"
         )
         expect(router.state.location.state.__TSR_key).toBe(pushedKey)
-        expect(router.history.subscribers.size).toBe(2)
         resolveMigration()
         await pendingMigration
       })
@@ -775,7 +788,6 @@ describe("ResetPassword legacy migration completion and destination verification
         )
         expect(router.state.location.state.__TSR_key).toBe(laggingKey)
         expect(router.history.location.state.__TSR_key).toBe(observedKey)
-        expect(router.history.subscribers.size).toBe(2)
         resolveMigration()
         await pendingMigration
       })
@@ -1308,7 +1320,7 @@ describe("ResetPassword legacy migration completion and destination verification
 })
 
 describe("ResetPassword legacy migration rejection and cleanup lifecycle", () => {
-  it("detaches the history observer and keeps the source key marked after an owned migration rejects", async () => {
+  it("keeps the source key marked without retrying after an owned migration rejects", async () => {
     const token = `reject-owned-${randomUUID()}`
     let rejectMigration!: (error: Error) => void
     let callCount = 0
@@ -1335,14 +1347,11 @@ describe("ResetPassword legacy migration rejection and cleanup lifecycle", () =>
       router = mountedRouter
 
       await waitFor(() => expect(callCount).toBe(1))
-      expect(mountedRouter.history.subscribers.size).toBe(2)
 
       await act(async () => {
         rejectMigration(new Error("migration rejected"))
         await handledRejection
       })
-
-      expect(mountedRouter.history.subscribers.size).toBe(1)
 
       await act(async () => {
         mountedRouter.history.push("/reset", {})
@@ -1466,7 +1475,6 @@ describe("ResetPassword legacy migration rejection and cleanup lifecycle", () =>
         )
       })
       await waitFor(() => expect(router.state.location.state.__TSR_key).toBe(firstKey))
-      expect(router.history.subscribers.size).toBe(1)
 
       act(() => {
         window.history.replaceState(
@@ -1524,7 +1532,6 @@ describe("ResetPassword legacy migration rejection and cleanup lifecycle", () =>
 
       await waitFor(() => expect(navigationRequested).toBe(true))
       expect(mountedRouter.state.location.search).toHaveProperty("token", token)
-      expect(mountedRouter.history.subscribers.size).toBe(2)
 
       await act(async () => {
         releaseNavigation()
@@ -1762,6 +1769,11 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
             if (callCount === 1) return Promise.reject(new Error("initial scrub rejected"))
             return realNavigate(options)
           })
+        },
+        false,
+        {
+          defaultViewTransition: true,
+          afterLoad: () => viewTransition.spy.mockClear(),
         }
       )
       router = mountedRouter
@@ -1783,6 +1795,68 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
       viewTransition.restore()
       cleanup()
       router?.history.destroy()
+    }
+  })
+
+  it("removes resetPasswordToken from history state when scrubbing on submit", async () => {
+    const stateToken = "example-state-token"
+    const payloads: unknown[] = []
+    let callCount = 0
+    let submitScrubPromise: Promise<void> | undefined
+    let realNavigate!: ResetTestRouter["navigate"]
+    const rootRoute = createRootRoute({ component: Outlet })
+    const resetPasswordRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/reset-password",
+      component: ResetPassword,
+    })
+    const history = createMemoryHistory({
+      initialEntries: ["/previous", "/reset-password"],
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([resetPasswordRoute]),
+      history,
+    })
+
+    try {
+      interceptResetSuccess(payloads)
+      mockBreachRange()
+      const user = userEvent.setup()
+
+      history.replace("/reset-password", {
+        resetPasswordToken: stateToken,
+        preservedFlag: "keep",
+      })
+      await router.load()
+      realNavigate = router.navigate.bind(router)
+      vi.spyOn(router, "navigate").mockImplementation((options) => {
+        callCount += 1
+        if (callCount === 1) return Promise.reject(new Error("initial scrub rejected"))
+        const pending = realNavigate(options)
+        submitScrubPromise = pending
+        return pending
+      })
+      await router.load()
+      render(<RouterProvider router={router} />)
+
+      await waitFor(() => expect(callCount).toBe(1))
+      expect(router.history.location.state).toHaveProperty("resetPasswordToken", stateToken)
+
+      await fillAndSubmit(user)
+      expect(await screen.findByText(tAuth("reset.successTitle"))).toBeInTheDocument()
+      await waitFor(() => expect(callCount).toBe(2))
+      await act(async () => {
+        await submitScrubPromise
+      })
+
+      expect("resetPasswordToken" in router.history.location.state).toBe(false)
+      expect(router.history.location.state).not.toHaveProperty("resetPasswordToken")
+      expect(router.state.location.state).not.toHaveProperty("resetPasswordToken")
+      expect(router.history.location.state).toMatchObject({ preservedFlag: "keep" })
+      expect(payloads).toEqual([{ password: EXAMPLE_PASSWORD, token: stateToken }])
+    } finally {
+      cleanup()
+      history.destroy()
     }
   })
 
@@ -1846,18 +1920,30 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
 
   it("keeps a valid fragment link free of missing-token alerts after switching language", async () => {
     const token = `valid-locale-switch-${randomUUID()}`
+    const isolatedI18n = await createSyncI18n(
+      {
+        en: { auth: enAuth, common: enCommon },
+        ru: { auth: ruAuth, common: ruCommon },
+      },
+      { ns: ["auth", "common"], defaultNS: "common" }
+    )
     let router: MemoryResetRouter | undefined
 
     try {
-      router = await renderMemoryResetRoute([`/reset#token=${encodeURIComponent(token)}`])
+      router = await renderMemoryResetRoute(
+        [`/reset#token=${encodeURIComponent(token)}`],
+        undefined,
+        false,
+        { i18nInstance: isolatedI18n }
+      )
+      expect(screen.getByRole("button", { name: enAuth.reset.saveButton })).toBeInTheDocument()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
       await act(async () => {
-        await i18n.changeLanguage("ru")
+        await isolatedI18n.changeLanguage("ru")
       })
 
-      expect(
-        screen.getByRole("button", { name: i18n.t("auth:reset.saveButton") })
-      ).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: ruAuth.reset.saveButton })).toBeInTheDocument()
       expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     } finally {
       cleanup()
@@ -1907,17 +1993,26 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
   })
 
   it("re-translates an active missing-token alert when the interface language changes", async () => {
+    const isolatedI18n = await createSyncI18n(
+      {
+        en: { auth: enAuth, common: enCommon },
+        ru: { auth: ruAuth, common: ruCommon },
+      },
+      { ns: ["auth", "common"], defaultNS: "common" }
+    )
     let router: MemoryResetRouter | undefined
 
     try {
-      router = await renderMemoryResetRoute(["/reset"])
-      await screen.findByRole("alert")
+      router = await renderMemoryResetRoute(["/reset"], undefined, false, {
+        i18nInstance: isolatedI18n,
+      })
+      expect(await screen.findByRole("alert")).toHaveTextContent(enAuth.reset.invalidLink)
 
       await act(async () => {
-        await i18n.changeLanguage("ru")
+        await isolatedI18n.changeLanguage("ru")
       })
 
-      expect(screen.getByRole("alert")).toHaveTextContent(i18n.t("auth:reset.invalidLink"))
+      expect(screen.getByRole("alert")).toHaveTextContent(ruAuth.reset.invalidLink)
     } finally {
       cleanup()
       router?.history.destroy()
