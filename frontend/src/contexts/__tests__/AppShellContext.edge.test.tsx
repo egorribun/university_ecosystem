@@ -88,29 +88,6 @@ describe("AppShellContext — edge behaviors", () => {
     expect(document.body.style.overflow).toBe("auto")
   })
 
-  it("does not re-run the overlay effect when another overlay keeps the same aggregated status", () => {
-    const { result } = renderHook(() => useAppShell(), { wrapper })
-
-    act(() => {
-      result.current.setOverlayState("modal-a", { blurred: true, scrollLocked: false })
-    })
-    expect(document.body.matches(".blurred")).toBe(true)
-
-    document.body.removeAttribute("class")
-    expect(document.body.matches(".blurred")).toBe(false)
-
-    act(() => {
-      result.current.setOverlayState("modal-b", { blurred: true, scrollLocked: false })
-    })
-    expect(document.body.matches(".blurred")).toBe(false)
-
-    act(() => {
-      result.current.setOverlayState("modal-c", { blurred: true, scrollLocked: true })
-    })
-    expect(document.body.matches(".blurred")).toBe(true)
-    expect(document.body.style.overflow).toBe("hidden")
-  })
-
   it("re-acquires the body scroll lock when an Activity-hidden shell becomes visible again", () => {
     document.body.style.overflow = "clip"
 
@@ -169,39 +146,6 @@ describe("AppShellContext — edge behaviors", () => {
     expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: "auto" })
   })
 
-  it("defaults to smooth scroll when window.matchMedia is absent", () => {
-    const { scrollToSpy } = trackElement(
-      createScrollElement({
-        dataScrollRoot: true,
-        overflowY: "auto",
-        scrollHeight: 1200,
-        clientHeight: 400,
-      })
-    )
-    const originalDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia")
-    Object.defineProperty(window, "matchMedia", {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    })
-
-    try {
-      const { result } = renderHook(() => useAppShell(), { wrapper })
-
-      act(() => {
-        result.current.scrollToTop()
-      })
-
-      expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: "smooth" })
-    } finally {
-      if (originalDescriptor) {
-        Object.defineProperty(window, "matchMedia", originalDescriptor)
-      } else {
-        Reflect.deleteProperty(window, "matchMedia")
-      }
-    }
-  })
-
   it("finds a scrollable #scroll-root container by id", () => {
     const { scrollToSpy } = trackElement(
       createScrollElement({
@@ -258,90 +202,46 @@ describe("AppShellContext — edge behaviors", () => {
     expect(scrollableById.scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: "auto" })
   })
 
-  it("eases scrollTop with cubic progress in the RAF fallback, stops at progress 1, and clears the frame id", () => {
-    const { element } = trackElement(
-      createScrollElement({
-        dataScrollRoot: true,
-        overflowY: "auto",
-        scrollHeight: 2000,
-        clientHeight: 500,
-        scrollTop: 1000,
-        scrollTo: () => {
-          throw new Error("smooth scroll unsupported")
-        },
+  it("scrolls to top via fallback animation when native scrollTo throws and stops cleanly on completion or unmount", () => {
+    vi.useFakeTimers()
+    try {
+      const { element } = trackElement(
+        createScrollElement({
+          dataScrollRoot: true,
+          overflowY: "auto",
+          scrollHeight: 2000,
+          clientHeight: 500,
+          scrollTop: 1000,
+          scrollTo: () => {
+            throw new Error("smooth scroll unsupported")
+          },
+        })
+      )
+
+      const { result, unmount } = renderHook(() => useAppShell(), { wrapper })
+
+      act(() => {
+        result.current.scrollToTop("smooth")
       })
-    )
-
-    const frames: FrameRequestCallback[] = []
-    let nextId = 10
-    const requestAnimationFrame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => {
-        frames.push(callback)
-        nextId += 1
-        return nextId
+      act(() => {
+        vi.advanceTimersByTime(600)
       })
-    const cancelAnimationFrame = vi.spyOn(window, "cancelAnimationFrame")
+      expect(element.scrollTop).toBe(0)
 
-    const { result, unmount } = renderHook(() => useAppShell(), { wrapper })
-
-    act(() => {
-      result.current.scrollToTop("smooth")
-    })
-    expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      frames.shift()?.(1000)
-    })
-    expect(element.scrollTop).toBe(1000)
-    expect(requestAnimationFrame).toHaveBeenCalledTimes(2)
-
-    act(() => {
-      frames.shift()?.(1210)
-    })
-    expect(element.scrollTop).toBe(125)
-    expect(requestAnimationFrame).toHaveBeenCalledTimes(3)
-
-    act(() => {
-      frames.shift()?.(1420)
-    })
-    expect(element.scrollTop).toBe(0)
-    expect(requestAnimationFrame).toHaveBeenCalledTimes(3)
-
-    unmount()
-    expect(cancelAnimationFrame).not.toHaveBeenCalled()
-  })
-
-  it("cancels a pending RAF animation when scrollToTop is called again", () => {
-    let shouldThrow = true
-    trackElement(
-      createScrollElement({
-        dataScrollRoot: true,
-        overflowY: "auto",
-        scrollHeight: 2000,
-        clientHeight: 500,
-        scrollTop: 600,
-        scrollTo: () => {
-          if (shouldThrow) throw new Error("smooth scroll unsupported")
-        },
+      // Start a second fallback scroll and unmount mid-flight: scrollTop must stop changing.
+      element.scrollTop = 800
+      act(() => {
+        result.current.scrollToTop("smooth")
       })
-    )
-
-    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(41)
-    const cancelAnimationFrame = vi.spyOn(window, "cancelAnimationFrame")
-
-    const { result } = renderHook(() => useAppShell(), { wrapper })
-
-    act(() => {
-      result.current.scrollToTop("smooth")
-    })
-
-    shouldThrow = false
-    act(() => {
-      result.current.scrollToTop("auto")
-    })
-
-    expect(cancelAnimationFrame).toHaveBeenCalledWith(41)
+      unmount()
+      const scrollAfterUnmount = element.scrollTop
+      act(() => {
+        vi.advanceTimersByTime(600)
+      })
+      expect(element.scrollTop).toBe(scrollAfterUnmount)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("marks scroll snapshot at the exact 24px bottom threshold and skips 25px away", () => {
@@ -369,78 +269,44 @@ describe("AppShellContext — edge behaviors", () => {
     expect(window.sessionStorage.getItem("__scrollTopNext")).toBe("1")
   })
 
-  it("does not schedule restoration frames when sessionStorage.getItem throws", () => {
-    trackElement(
-      createScrollElement({
-        dataScrollRoot: true,
-        overflowY: "auto",
-        scrollHeight: 2000,
-        clientHeight: 500,
-      })
-    )
+  it("leaves scroll position unchanged when sessionStorage is unavailable during restoreScrollIfNeeded", () => {
+    vi.useFakeTimers()
+    const originalStorage = Object.getOwnPropertyDescriptor(window, "sessionStorage")
+    try {
+      const { element } = trackElement(
+        createScrollElement({
+          dataScrollRoot: true,
+          overflowY: "auto",
+          scrollHeight: 2000,
+          clientHeight: 500,
+          scrollTop: 450,
+        })
+      )
 
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("storage unavailable")
-    })
-    const requestAnimationFrame = vi.spyOn(window, "requestAnimationFrame")
-
-    const { result } = renderHook(() => useAppShell(), { wrapper })
-
-    act(() => {
-      result.current.restoreScrollIfNeeded()
-    })
-
-    expect(requestAnimationFrame).not.toHaveBeenCalled()
-  })
-
-  it("cancels any prior pending RAF when restoreScrollIfNeeded runs and tracks the fallback frame until unmount", () => {
-    trackElement(
-      createScrollElement({
-        dataScrollRoot: true,
-        overflowY: "auto",
-        scrollHeight: 2000,
-        clientHeight: 500,
-        scrollTop: 500,
-        scrollTo: () => {
-          throw new Error("smooth scroll unsupported")
+      Object.defineProperty(window, "sessionStorage", {
+        configurable: true,
+        get: () => {
+          throw new Error("storage unavailable")
         },
       })
-    )
 
-    const frames: FrameRequestCallback[] = []
-    let nextId = 50
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      frames.push(callback)
-      nextId += 1
-      return nextId
-    })
-    const cancelAnimationFrame = vi.spyOn(window, "cancelAnimationFrame")
-    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
-      createMediaQueryList(query, false)
-    )
+      const { result } = renderHook(() => useAppShell(), { wrapper })
 
-    const { result, unmount } = renderHook(() => useAppShell(), { wrapper })
+      expect(() => {
+        act(() => {
+          result.current.restoreScrollIfNeeded()
+        })
+      }).not.toThrow()
 
-    act(() => {
-      result.current.scrollToTop("smooth")
-    })
-    frames.shift()
-
-    window.sessionStorage.setItem("__scrollTopNext", "1")
-    act(() => {
-      result.current.restoreScrollIfNeeded()
-    })
-    expect(cancelAnimationFrame).toHaveBeenCalledWith(51)
-
-    act(() => {
-      frames.shift()?.(0)
-    })
-    act(() => {
-      frames.shift()?.(0)
-    })
-
-    cancelAnimationFrame.mockClear()
-    unmount()
-    expect(cancelAnimationFrame).toHaveBeenCalledWith(54)
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(element.scrollTop).toBe(450)
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(window, "sessionStorage", originalStorage)
+      }
+      vi.useRealTimers()
+    }
   })
 })

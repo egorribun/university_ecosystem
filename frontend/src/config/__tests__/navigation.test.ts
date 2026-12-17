@@ -1,39 +1,32 @@
-import { createInstance } from "i18next"
 import { describe, expect, it } from "vitest"
 
 import { getNavigationConfig } from "@/config/navigation"
 import enNavigation from "@/i18n/locales/en/navigation.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 const createTranslator = () => {
-  const instance = createInstance()
-  void instance.init({
-    lng: "en",
-    initAsync: false,
-    resources: {
-      en: {
-        navigation: enNavigation,
-      },
-    },
-    fallbackLng: false,
-    interpolation: { escapeValue: false },
-  })
+  const instance = createLazyI18n({ navigation: enNavigation })
+  void instance.loadNamespaces("navigation")
   return (key: string) => instance.t(key)
 }
 
 describe("getNavigationConfig", () => {
-  it("returns localized base destinations for non-admin users", () => {
-    const t = createTranslator()
-    const items = getNavigationConfig(t, "student")
+  it.each(["student", "teacher", undefined] as const)(
+    "returns only localized base destinations and hides admin routes for role %s",
+    (role) => {
+      const t = createTranslator()
+      const items = getNavigationConfig(t, role)
 
-    expect(items.map(({ to, label }) => ({ to, label }))).toEqual([
-      { to: "/dashboard", label: "Home" },
-      { to: "/news", label: "News" },
-      { to: "/schedule", label: "Schedule" },
-      { to: "/events", label: "Events" },
-      { to: "/activity", label: "Activity" },
-      { to: "/map", label: "Campus map" },
-    ])
-  })
+      expect(items.map(({ to, label }) => ({ to, label }))).toEqual([
+        { to: "/dashboard", label: "Home" },
+        { to: "/news", label: "News" },
+        { to: "/schedule", label: "Schedule" },
+        { to: "/events", label: "Events" },
+        { to: "/activity", label: "Activity" },
+        { to: "/map", label: "Campus map" },
+      ])
+    }
+  )
 
   it("appends every localized admin destination with its menu label for admins", () => {
     const t = createTranslator()

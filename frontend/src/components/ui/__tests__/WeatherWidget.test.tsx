@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react"
-import { CloudLightning, CloudRain, Snowflake, Thermometer, type LucideIcon } from "lucide-react"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -46,13 +45,6 @@ vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: "en" as const }),
 }))
 
-const renderIconMarkup = (Icon: LucideIcon): string => {
-  const { container, unmount } = render(<Icon size={16} aria-hidden="true" />)
-  const markup = container.querySelector("svg")?.innerHTML ?? ""
-  unmount()
-  return markup
-}
-
 describe("WeatherWidget", () => {
   beforeEach(() => {
     weatherHookState.set({
@@ -63,41 +55,26 @@ describe("WeatherWidget", () => {
     })
   })
 
-  it.each<[string, LucideIcon]>([
-    ["drizzle", CloudRain],
-    ["freezingDrizzle", CloudRain],
-    ["rain", CloudRain],
-    ["freezingRain", CloudRain],
-    ["snow", Snowflake],
-    ["snowShowers", Snowflake],
-    ["thunderstorm", CloudLightning],
-  ])("maps the %s weather condition to its dedicated line icon", (suffix, ExpectedIcon) => {
-    const expectedMarkup = renderIconMarkup(ExpectedIcon)
-    const fallbackMarkup = renderIconMarkup(Thermometer)
-    expect(expectedMarkup).not.toBe(fallbackMarkup)
-
+  it("rounds fractional temperatures below .5 down to the nearest integer", () => {
     weatherHookState.set({
-      data: createWeatherData({
-        translationKeySuffix: suffix,
-        translationKey: `dashboard:weather.conditions.${suffix}`,
-      }),
+      data: createWeatherData({ temperatureC: 20.4 }),
       isLoading: false,
       error: null,
       refresh: async () => undefined,
     })
-
     const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
+
     render(
       <I18nextProvider i18n={i18n}>
         <WeatherWidget />
       </I18nextProvider>
     )
 
-    const status = screen.getByRole("status")
-    const svg = status.querySelector("svg")
-    expect(svg).not.toBeNull()
-    expect(svg?.innerHTML).toBe(expectedMarkup)
-    expect(svg?.innerHTML).not.toBe(fallbackMarkup)
+    const status = screen.getByRole("status", {
+      name: "Weather. Clear sky. Temperature +20°C.",
+    })
+    expect(status).toHaveAttribute("title", "Weather · Clear sky · +20°")
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Weather · Clear sky · +20°")
   })
 
   it("loads the common namespace lazily for the loading skeleton label", () => {

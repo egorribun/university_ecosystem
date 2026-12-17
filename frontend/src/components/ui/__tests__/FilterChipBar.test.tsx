@@ -41,14 +41,7 @@ const ChipBarHarness = ({ initial = "all" }: { initial?: string }) => {
 }
 
 describe("FilterChipBar", () => {
-  const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo")
-
   afterEach(() => {
-    if (originalScrollTo) {
-      Object.defineProperty(HTMLElement.prototype, "scrollTo", originalScrollTo)
-    } else {
-      Reflect.deleteProperty(HTMLElement.prototype, "scrollTo")
-    }
     vi.restoreAllMocks()
   })
 
@@ -72,13 +65,10 @@ describe("FilterChipBar", () => {
 
   it("does not scroll when scrollWidth equals clientWidth even if scrollLeft is non-zero", async () => {
     const scrollTo = vi.fn()
-    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
-      configurable: true,
-      value: scrollTo,
-    })
 
     render(<ChipBarHarness />)
     const toolbar = screen.getByRole("toolbar", { name: "Categories" })
+    toolbar.scrollTo = scrollTo
     Object.defineProperties(toolbar, {
       scrollWidth: { configurable: true, value: 300 },
       clientWidth: { configurable: true, value: 300 },
@@ -95,13 +85,10 @@ describe("FilterChipBar", () => {
 
   it("clamps horizontal centering at scrollWidth minus clientWidth", async () => {
     const scrollTo = vi.fn()
-    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
-      configurable: true,
-      value: scrollTo,
-    })
 
     render(<ChipBarHarness />)
     const toolbar = screen.getByRole("toolbar", { name: "Categories" })
+    toolbar.scrollTo = scrollTo
     Object.defineProperties(toolbar, {
       scrollWidth: { configurable: true, value: 600 },
       clientWidth: { configurable: true, value: 300 },
@@ -116,31 +103,30 @@ describe("FilterChipBar", () => {
     expect(scrollTo).toHaveBeenCalledWith({ left: 300, top: 0, behavior: "instant" })
   })
 
-  it("scrolls when the centering delta is exactly 1px and skips sub-pixel deltas", async () => {
+  it("scrolls when the centering delta is exactly 1px and accounts for a non-zero toolbar left offset", async () => {
     const scrollTo = vi.fn()
-    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
-      configurable: true,
-      value: scrollTo,
-    })
 
     render(<ChipBarHarness />)
     const toolbar = screen.getByRole("toolbar", { name: "Categories" })
+    toolbar.scrollTo = scrollTo
     Object.defineProperties(toolbar, {
       scrollWidth: { configurable: true, value: 600 },
       clientWidth: { configurable: true, value: 300 },
       scrollLeft: { configurable: true, writable: true, value: 20 },
     })
-    toolbar.getBoundingClientRect = () => makeRect(0, 300)
+    toolbar.getBoundingClientRect = () => makeRect(100, 300)
 
     const sportChip = screen.getByRole("button", { name: "sport" })
-    sportChip.getBoundingClientRect = () => makeRect(111, 80)
+    // Offset relative to toolbarRect.left (100): chipLeft = 111 -> chipCenter = 151, toolbarCenter = 150 -> target = 21.
+    sportChip.getBoundingClientRect = () => makeRect(211, 80)
 
     await userEvent.click(sportChip)
     expect(scrollTo).toHaveBeenCalledWith({ left: 21, top: 0, behavior: "instant" })
 
     scrollTo.mockClear()
     const scienceChip = screen.getByRole("button", { name: "science" })
-    scienceChip.getBoundingClientRect = () => makeRect(110.5, 80)
+    // Offset relative to toolbarRect.left (100): chipLeft = 110.5 -> chipCenter = 150.5, delta = 0.5 (< 1px).
+    scienceChip.getBoundingClientRect = () => makeRect(210.5, 80)
 
     await userEvent.click(scienceChip)
     expect(scrollTo).not.toHaveBeenCalled()

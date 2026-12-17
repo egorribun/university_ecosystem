@@ -188,4 +188,34 @@ describe("StoryViewer — edge cases", () => {
     expect(firstResume).not.toHaveBeenCalled()
     expect(secondResume).toHaveBeenCalledTimes(1)
   })
+
+  it("accepts uppercase HTTPS CTA links and preloads cover_url_optimized for the next story", async () => {
+    const i18n = createLazyI18n({ dashboard: enDashboard })
+    const props = {
+      ...createDefaultProps(),
+      stories: [
+        createStory({ id: "s1", cta_url: "HTTPS://EXAMPLE.EDU/NEWS" }),
+        createStory({
+          id: "s2",
+          title: "Next Story",
+          cover_url: "https://cdn.example.edu/raw.jpg",
+          cover_url_optimized: "https://cdn.example.edu/optimized.webp",
+        }),
+      ],
+    }
+
+    const ViewerPage = () => (
+      <I18nextProvider i18n={i18n}>
+        <StoryViewer {...props} />
+      </I18nextProvider>
+    )
+
+    await renderWithRouter({ ui: ViewerPage, authProvider: false })
+    const link = screen.getByRole("link", { name: "Open link" })
+    expect(link).toHaveAttribute("href", "https://example.edu/NEWS")
+
+    const preload = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="image"]')
+    expect(preload).not.toBeNull()
+    expect(preload).toHaveAttribute("href", "https://cdn.example.edu/optimized.webp")
+  })
 })

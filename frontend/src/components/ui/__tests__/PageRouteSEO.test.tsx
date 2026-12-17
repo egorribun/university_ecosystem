@@ -100,6 +100,7 @@ describe("PageRouteSEO", () => {
   it.each([
     ["/_public/login", "Sign in | University Ecosystem"],
     ["/_auth/settings", "Settings | University Ecosystem"],
+    ["/_auth/settings_/email-confirm", `${enSettings.emailConfirm.title} | University Ecosystem`],
     ["/_auth/map", "Campus map | University Ecosystem"],
     ["/_auth/messenger", "Messages | University Ecosystem"],
   ])(

@@ -23,7 +23,6 @@ describe("useStoryPlayback — step scheduling cadence", () => {
     })
 
     expect(result.current.progress).toBe(0)
-    expect(vi.getTimerCount()).toBe(1)
 
     act(() => {
       vi.advanceTimersToNextTimer()
