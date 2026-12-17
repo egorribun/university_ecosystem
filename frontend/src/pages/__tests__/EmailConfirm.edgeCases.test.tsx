@@ -1,0 +1,157 @@
+import { Suspense, type ReactNode } from "react"
+import { AxiosError, AxiosHeaders } from "axios"
+import { createLazyI18n } from "./b047LazyI18n.helper"
+import { I18nextProvider } from "react-i18next"
+import { act, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import enCommon from "@/i18n/locales/en/common.json"
+import enSettings from "@/i18n/locales/en/settings.json"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
+
+const mocks = vi.hoisted(() => ({
+  searchStr: "?token=mailed-token",
+  post: vi.fn(),
+  navigate: vi.fn(),
+  refreshUser: vi.fn(),
+  authUser: { id: "user-1", email: "old@example.test" },
+  authLoading: false,
+}))
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    search,
+    children,
+  }: {
+    to: string
+    search?: Record<string, string>
+    children?: ReactNode
+  }) => {
+    const query = search ? `?${new URLSearchParams(search).toString()}` : ""
+    return <a href={`${to}${query}`}>{children}</a>
+  },
+  useNavigate: () => mocks.navigate,
+  useRouterState: ({
+    select,
+  }: {
+    select: (state: { location: { searchStr: string } }) => string
+  }) => select({ location: { searchStr: mocks.searchStr } }),
+}))
+
+vi.mock("@/api/client", () => ({ default: { post: mocks.post } }))
+
+vi.mock("@/components/layout/PageLayout", () => ({
+  PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+}))
+
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({
+    user: mocks.authUser,
+    loading: mocks.authLoading,
+    setUser: vi.fn(),
+  }),
+}))
+
+vi.mock("@/pages/settings/hooks/useSessionProfileRefresh", () => ({
+  useSessionProfileRefresh: () => mocks.refreshUser,
+}))
+
+import EmailConfirm from "../EmailConfirm"
+
+function createHttpError(status: number, detail?: string): AxiosError {
+  return new AxiosError("request failed", "ERR_BAD_RESPONSE", undefined, undefined, {
+    status,
+    statusText: "",
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+    data: detail === undefined ? undefined : { detail },
+  })
+}
+
+beforeEach(() => {
+  acceptBrowserSessionGeneration()
+  mocks.searchStr = "?token=mailed-token"
+  mocks.authUser = { id: "user-1", email: "old@example.test" }
+  mocks.authLoading = false
+  mocks.post.mockReset().mockResolvedValue({ data: { email: "new@example.test" } })
+  mocks.navigate.mockReset()
+  mocks.refreshUser.mockReset().mockResolvedValue({ id: "user-1" })
+})
+
+afterEach(() => {
+  acceptBrowserSessionGeneration()
+})
+
+describe("EmailConfirm edge cases", () => {
+  it("loads settings and common translations, shows failure guidance, and retries after a session epoch update", async () => {
+    const user = userEvent.setup()
+    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
+      settings: enSettings,
+      common: enCommon,
+    })
+    mocks.post.mockRejectedValueOnce(createHttpError(503)).mockResolvedValueOnce({
+      data: { email: "updated@example.test" },
+    })
+
+    render(
+      <I18nextProvider i18n={lazyI18n}>
+        <Suspense fallback={<span>Loading translations</span>}>
+          <EmailConfirm />
+        </Suspense>
+      </I18nextProvider>
+    )
+
+    const alert = await screen.findByRole("alert")
+    expect(
+      screen.getByRole("heading", { level: 1, name: enSettings.emailConfirm.title })
+    ).toBeInTheDocument()
+    expect(alert).toHaveTextContent(enSettings.emailConfirm.failed.title)
+    expect(alert).toHaveTextContent(enSettings.emailConfirm.failed.body)
+
+    const retryButton = screen.getByRole("button", { name: enCommon.statuses.tryAgain })
+
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
+
+    await user.click(retryButton)
+
+    expect(await screen.findByText(enSettings.emailConfirm.success.title)).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your account now uses updated@example.test."
+    )
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole("link", { name: enSettings.emailConfirm.toSecurity })).toHaveAttribute(
+      "href",
+      "/settings?tab=security"
+    )
+    expect(failedNamespaces).toEqual([])
+  })
+
+  it("renders the Security settings link label when the confirmation link lacks a token", async () => {
+    mocks.searchStr = ""
+    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
+      settings: enSettings,
+      common: enCommon,
+    })
+
+    render(
+      <I18nextProvider i18n={lazyI18n}>
+        <Suspense fallback={<span>Loading translations</span>}>
+          <EmailConfirm />
+        </Suspense>
+      </I18nextProvider>
+    )
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(enSettings.emailConfirm.rejected.title)
+    expect(alert).toHaveTextContent(enSettings.emailConfirm.rejected.missing)
+    expect(screen.getByRole("link", { name: enSettings.emailConfirm.toSecurity })).toHaveAttribute(
+      "href",
+      "/settings?tab=security"
+    )
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(failedNamespaces).toEqual([])
+  })
+})

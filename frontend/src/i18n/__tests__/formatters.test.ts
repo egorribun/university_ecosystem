@@ -48,4 +48,13 @@ describe("locale formatters", () => {
     expect(result.current.formatDate("2024-06-15")).toContain("Jun")
     expect(result.current.getPlural(1)).toBe("one")
   })
+
+  it("includes the formatted time in the datetime preset unlike the date preset", () => {
+    const value = new Date("2024-06-15T14:30:00.000Z")
+    const dateOnly = formatDate("en", value, { preset: "date", timeZone: "UTC" })
+    const dateTime = formatDate("en", value, { preset: "datetime", timeZone: "UTC" })
+
+    expect(dateTime).not.toBe(dateOnly)
+    expect(dateTime).toMatch(/2:30|14:30/)
+  })
 })
