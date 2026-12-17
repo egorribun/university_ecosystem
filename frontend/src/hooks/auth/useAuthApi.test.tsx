@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { useLayoutEffect } from "react"
 import { renderHook, act, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -561,6 +562,22 @@ describe("login", () => {
     }
   )
 
+  it("rejects a callable login payload even when it carries a user property", async () => {
+    const w = makeWires()
+    const callablePayload = Object.assign(() => undefined, { user: fullUser() })
+    mocks.apiPost.mockResolvedValueOnce({ status: 200, data: callablePayload })
+    const { result } = renderApi(w)
+
+    await expect(
+      act(async () => {
+        await result.current.login("test@example.com", "password")
+      })
+    ).rejects.toThrow("Invalid response from server")
+
+    expect(w.setUser).not.toHaveBeenCalled()
+    expect(w.updateSessionSigningKey).not.toHaveBeenCalled()
+  })
+
   it("maps 423 lockout WITHOUT retry-after to plain locked message (lines 196-197)", async () => {
     const w = makeWires()
     mocks.apiPost.mockRejectedValue(lockedError())
@@ -840,6 +857,48 @@ describe("login → prefetchDashboardData branches", () => {
       "Failed to prefetch dashboard data",
       expect.objectContaining({ error: failure })
     )
+  })
+
+  it("prefetches dashboard queries into the latest QueryClient after a provider swap", async () => {
+    const firstClient = new QueryClient()
+    const secondClient = new QueryClient()
+    let activeClient = firstClient
+    const swappableWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={activeClient}>{children}</QueryClientProvider>
+    )
+    const w = makeWires()
+    mocks.apiPost.mockResolvedValueOnce({ status: 200, data: { user: fullUser() } })
+    const { result, rerender } = renderHook(
+      () =>
+        useAuthApi(
+          w.user,
+          w.setUser,
+          w.updatePendingMfa,
+          w.handleUnauthorized,
+          w.updateSessionSigningKey,
+          w.authOperation,
+          w.setAuthOperation,
+          w.resetEtagCache,
+          w.pendingMfa
+        ),
+      { wrapper: swappableWrapper }
+    )
+
+    activeClient = secondClient
+    rerender()
+
+    await act(async () => {
+      await result.current.login("a@b.dev", "pw")
+    })
+
+    await waitFor(() => {
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledOnce()
+      expect(mocks.prefetchDashboardNews).toHaveBeenCalledOnce()
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledOnce()
+    })
+    expect(mocks.prefetchDashboardStories.mock.calls[0]?.[0]).toBe(secondClient)
+    expect(mocks.prefetchDashboardNews.mock.calls[0]?.[0]).toBe(secondClient)
+    expect(mocks.prefetchDashboardEvents.mock.calls[0]?.[0]).toBe(secondClient)
   })
 })
 
@@ -1614,6 +1673,183 @@ describe("logout", () => {
     ])
     expect(JSON.stringify(mocks.logWarning.mock.calls)).not.toContain("private response detail")
   })
+
+  it("keeps logout uncertainty for a 403 whose body is a callable with a revoked type", async () => {
+    const callableBody = Object.assign(() => undefined, {
+      type: "https://api.university.edu/probs/session-revoked",
+    })
+    const failure = new AxiosError("logout failed", undefined, undefined, undefined, {
+      status: 403,
+      headers: {},
+      data: callableBody,
+      statusText: "Forbidden",
+      config: { headers: new AxiosHeaders() },
+    })
+    const w = makeWires({ user: fullUser() })
+    mocks.apiPost.mockRejectedValueOnce(failure)
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(true)
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: "server-unconfirmed",
+      signedOut: true,
+    })
+  })
+
+  it("uses the latest unauthorized handler for a denied local sign-out after rerender", async () => {
+    const previousGeneration = localStorage.getItem(generationStorageKey)
+    localStorage.setItem(generationStorageKey, "not-json")
+    const firstHandler = vi.fn()
+    const secondHandler = vi.fn()
+    const w = makeWires({ user: fullUser(), handleUnauthorized: firstHandler })
+    const { result, rerender } = renderApi(w)
+    w.handleUnauthorized = secondHandler
+    rerender()
+
+    try {
+      await act(async () => {
+        await result.current.logout({ serverRevocationConfirmed: true })
+      })
+
+      expect(secondHandler).toHaveBeenCalledExactlyOnceWith(localSignOut)
+      expect(firstHandler).not.toHaveBeenCalled()
+    } finally {
+      restoreGeneration(previousGeneration)
+    }
+  })
+
+  it("does not adopt a cleared browser session marker when server logout failed", async () => {
+    const handleUnauthorized = vi.fn(() => {
+      localStorage.removeItem(generationStorageKey)
+    })
+    const w = makeWires({ user: fullUser(), handleUnauthorized })
+    mocks.apiPost.mockRejectedValueOnce(new Error("server unavailable"))
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(true)
+    expect(handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
+    expect(isCurrentBrowserSession()).toBe(false)
+    expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+  })
+
+  it("reports supersession without local sign-out when an anonymous logout loses its session", async () => {
+    const w = makeWires({ user: null })
+    mocks.captureOfflineSession.mockReturnValue("session-anon")
+    mocks.discardOfflineSession.mockImplementationOnce(async () => {
+      rotateBrowserSession()
+      return false
+    })
+    const { result } = renderApi(w)
+    let signedOut: boolean | undefined
+
+    await act(async () => {
+      signedOut = await result.current.logout()
+    })
+
+    expect(signedOut).toBe(false)
+    expect(w.handleUnauthorized).not.toHaveBeenCalled()
+    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
+      "Logout was superseded by another session change"
+    )
+  })
+
+  it("keeps logout uncertainty when a second unconfirmed caller joins a failing sign-out", async () => {
+    const w = makeWires({ user: fullUser() })
+    let fail!: () => void
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new Error("logout unavailable"))
+        })
+    )
+    const { result } = renderApi(w)
+    let first!: Promise<boolean>
+    let joined!: Promise<boolean>
+
+    act(() => {
+      first = result.current.logout()
+    })
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledOnce())
+    act(() => {
+      joined = result.current.logout()
+    })
+    expect(joined).toBe(first)
+
+    await act(async () => {
+      fail()
+      await first
+    })
+
+    await expect(joined).resolves.toBe(true)
+    expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
+  })
+
+  it("keeps joining account B's active sign-out after account A's superseded sign-out settles", async () => {
+    let resolveA!: (value: { status: number; data: object }) => void
+    let resolveB!: (value: { status: number; data: object }) => void
+    mocks.apiPost
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveA = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveB = resolve
+          })
+      )
+    const w = makeWires({ user: fullUser({ id: "account-a" }) })
+    const { result, rerender } = renderApi(w)
+    let flightA!: Promise<boolean>
+    let flightB!: Promise<boolean>
+    let joinedB!: Promise<boolean>
+
+    act(() => {
+      flightA = result.current.logout()
+    })
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledTimes(1))
+
+    rotateBrowserSession()
+    w.user = fullUser({ id: "account-b" })
+    rerender()
+    act(() => {
+      flightB = result.current.logout()
+    })
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      resolveA({ status: 200, data: {} })
+      await flightA
+    })
+    await expect(flightA).resolves.toBe(false)
+
+    act(() => {
+      joinedB = result.current.logout()
+    })
+    expect(joinedB).toBe(flightB)
+    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      resolveB({ status: 200, data: {} })
+      await Promise.all([flightB, joinedB])
+    })
+    await expect(joinedB).resolves.toBe(true)
+    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -2059,6 +2295,29 @@ describe("requireMfa", () => {
       })
     ).rejects.toBe(err)
   })
+
+  it("uses the latest pending-MFA updater when requireMfa succeeds after rerender", async () => {
+    const firstUpdater = vi.fn()
+    const secondUpdater = vi.fn()
+    const w = makeWires({ updatePendingMfa: firstUpdater })
+    const { result, rerender } = renderApi(w)
+    w.updatePendingMfa = secondUpdater
+    rerender()
+
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 202,
+      data: { status: "mfa_required", user_id: "u-1", methods: [] },
+    })
+
+    await act(async () => {
+      await result.current.requireMfa()
+    })
+
+    expect(secondUpdater).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: "step-up", user_id: "u-1" })
+    )
+    expect(firstUpdater).not.toHaveBeenCalled()
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -2278,6 +2537,56 @@ describe("refresh", () => {
 
     expect(currentHandler).toHaveBeenCalledTimes(1)
     expect(previousHandler).not.toHaveBeenCalled()
+  })
+
+  it("clears an unconfirmed logout notice after a successful profile refresh", async () => {
+    useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
+    const w = makeWires()
+    mocks.fetchCurrentUser.mockResolvedValueOnce(fullUser())
+    const { result } = renderApi(w)
+
+    await act(async () => {
+      await result.current.refresh()
+    })
+
+    expect(useLogoutNoticeStore.getState().notice).toBeNull()
+    expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
+  })
+
+  it("dispatches refresh when invoked synchronously inside useLayoutEffect on mount", async () => {
+    const w = makeWires()
+    const profile = fullUser({ id: "layout-refreshed" })
+    mocks.fetchCurrentUser.mockResolvedValueOnce(profile)
+    let pending: Promise<void> | undefined
+
+    renderHook(
+      () => {
+        const auth = useAuthApi(
+          w.user,
+          w.setUser,
+          w.updatePendingMfa,
+          w.handleUnauthorized,
+          w.updateSessionSigningKey,
+          w.authOperation,
+          w.setAuthOperation,
+          w.resetEtagCache,
+          w.pendingMfa
+        )
+        const { refresh } = auth
+        useLayoutEffect(() => {
+          pending = refresh()
+        }, [refresh])
+        return auth
+      },
+      { wrapper }
+    )
+
+    await act(async () => {
+      await pending
+    })
+
+    expect(mocks.fetchCurrentUser).toHaveBeenCalledOnce()
+    expect(w.setUser).toHaveBeenCalledWith(profile)
   })
 })
 
@@ -2525,6 +2834,36 @@ describe("same-tab sign-in after a failed session-key rotation", () => {
       await result.current.login("next@example.com", "password")
     })
 
+    expect(w.updateSessionSigningKey).toHaveBeenCalledWith(null)
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
+    expect(isCurrentBrowserSession()).toBe(false)
+  })
+
+  it("keeps the latch for an MFA sign-in answer without a new session key", async () => {
+    latchFailedRotation()
+    const w = makeWires({ user: null })
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 202,
+      data: { status: "mfa_required", user_id: "keyless-mfa", methods: [] },
+    })
+    const { result, rerender } = renderApi(w)
+    let challenge: PendingMfaState | null = null
+    await act(async () => {
+      challenge = await result.current.login("mfa@example.com", "password")
+    })
+    w.pendingMfa = challenge
+    rerender()
+
+    mocks.apiPost.mockResolvedValueOnce({
+      status: 200,
+      data: { user: fullUser({ id: "keyless-mfa" }), session: null },
+    })
+    let accepted: boolean | undefined
+    await act(async () => {
+      accepted = await result.current.submitMfaChallenge({ code: "123456", challengeToken: "ct" })
+    })
+
+    expect(accepted).toBe(true)
     expect(w.updateSessionSigningKey).toHaveBeenCalledWith(null)
     expect(hasFailedBrowserSessionRotation()).toBe(true)
     expect(isCurrentBrowserSession()).toBe(false)
@@ -2784,6 +3123,42 @@ describe("authenticated MFA step-up", () => {
     ).rejects.toThrow("MFA response does not match")
     expect(w.setUser).not.toHaveBeenCalled()
   })
+
+  it("ignores an authenticated step-up verification when the session epoch changes mid-flight", async () => {
+    let resolveVerify!: (value: { status: number; data: { user: User } }) => void
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveVerify = resolve
+        })
+    )
+    const currentUser = fullUser()
+    const w = makeWires({
+      user: currentUser,
+      pendingMfa: { status: "mfa_required", user_id: "u-1", methods: [], reason: "step-up" },
+    })
+    const { result } = renderApi(w)
+    let pending!: Promise<boolean>
+
+    act(() => {
+      pending = result.current.submitMfaChallenge({
+        method: "totp",
+        code: "123456",
+        challengeToken: "step-up",
+      })
+    })
+    invalidateSessionEpoch()
+
+    let accepted: boolean | undefined
+    await act(async () => {
+      resolveVerify({ status: 200, data: { user: currentUser } })
+      accepted = await pending
+    })
+
+    expect(accepted).toBe(false)
+    expect(w.setUser).not.toHaveBeenCalled()
+    expect(w.updatePendingMfa).not.toHaveBeenCalled()
+  })
 })
 
 describe("authentication cancellation boundaries", () => {
@@ -2926,6 +3301,240 @@ describe("authentication cancellation boundaries", () => {
     rotateBrowserSession()
     reject(new Error("401"))
     await expect(pending).resolves.toBeNull()
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
+
+  it("resolves false when logout finishes after unmount", async () => {
+    let resolve!: (value: { status: number; data: object }) => void
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const w = makeWires({ user: fullUser() })
+    const { result, unmount } = renderApi(w)
+    const pending = result.current.logout()
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout"))
+    unmount()
+    resolve({ status: 200, data: {} })
+
+    await expect(pending).resolves.toBe(false)
+    expect(w.handleUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it("resolves false without sending a request for a retained MFA submit after unmount", async () => {
+    const { result, unmount } = renderApi(makeWires({ user: fullUser() }))
+    const actions = result.current
+    unmount()
+
+    await expect(actions.submitMfaChallenge({ code: "123456" })).resolves.toBe(false)
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+  })
+})
+
+describe("overlapping auth operations", () => {
+  it("keeps authOperation active when an earlier refresh settles while login is still in flight", async () => {
+    let resolveFirstRefresh!: (value: User) => void
+    let resolveSecondRefresh!: (value: User) => void
+    let resolveLogin!: (value: { status: number; data: { user: User } }) => void
+    mocks.fetchCurrentUser
+      .mockImplementationOnce(
+        () =>
+          new Promise<User>((resolve) => {
+            resolveFirstRefresh = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<User>((resolve) => {
+            resolveSecondRefresh = resolve
+          })
+      )
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLogin = resolve
+        })
+    )
+
+    const w = makeWires()
+    const { result } = renderApi(w)
+    let firstRefresh!: Promise<void>
+    let secondRefresh!: Promise<void>
+    let pendingLogin!: Promise<PendingMfaState | null>
+
+    act(() => {
+      firstRefresh = result.current.refresh()
+      secondRefresh = result.current.refresh()
+      pendingLogin = result.current.login("a@b.dev", "pw")
+    })
+
+    await act(async () => {
+      resolveFirstRefresh(fullUser({ id: "r1" }))
+      await firstRefresh
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveSecondRefresh(fullUser({ id: "r2" }))
+      await secondRefresh
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveLogin({ status: 200, data: { user: fullUser({ id: "logged-in" }) } })
+      await pendingLogin
+    })
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
+
+  it("keeps authOperation active when an earlier refresh settles while MFA verification is still in flight", async () => {
+    let resolveFirstRefresh!: (value: User) => void
+    let resolveSecondRefresh!: (value: User) => void
+    let resolveVerify!: (value: { status: number; data: { user: User } }) => void
+    mocks.fetchCurrentUser
+      .mockImplementationOnce(
+        () =>
+          new Promise<User>((resolve) => {
+            resolveFirstRefresh = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<User>((resolve) => {
+            resolveSecondRefresh = resolve
+          })
+      )
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveVerify = resolve
+        })
+    )
+
+    const w = makeWires()
+    const { result } = renderApi(w)
+    let firstRefresh!: Promise<void>
+    let secondRefresh!: Promise<void>
+    let pendingMfa!: Promise<boolean>
+
+    act(() => {
+      firstRefresh = result.current.refresh()
+      secondRefresh = result.current.refresh()
+      pendingMfa = result.current.submitMfaChallenge({ code: "123456", challengeToken: "ct" })
+    })
+
+    await act(async () => {
+      resolveFirstRefresh(fullUser({ id: "r1" }))
+      await firstRefresh
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveSecondRefresh(fullUser({ id: "r2" }))
+      await secondRefresh
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveVerify({ status: 200, data: { user: fullUser({ id: "mfa-done" }) } })
+      await pendingMfa
+    })
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
+
+  it("keeps authOperation active when an earlier login settles while a newer refresh is still in flight", async () => {
+    let resolveFirstLogin!: (value: { status: number; data: { user: User } }) => void
+    let resolveSecondLogin!: (value: { status: number; data: { user: User } }) => void
+    let resolveRefresh!: (value: User) => void
+    mocks.apiPost
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirstLogin = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondLogin = resolve
+          })
+      )
+    mocks.fetchCurrentUser.mockImplementationOnce(
+      () =>
+        new Promise<User>((resolve) => {
+          resolveRefresh = resolve
+        })
+    )
+
+    const w = makeWires()
+    const { result } = renderApi(w)
+    let firstLogin!: Promise<PendingMfaState | null>
+    let secondLogin!: Promise<PendingMfaState | null>
+    let pendingRefresh!: Promise<void>
+
+    act(() => {
+      firstLogin = result.current.login("first@b.dev", "pw")
+      secondLogin = result.current.login("second@b.dev", "pw")
+      pendingRefresh = result.current.refresh()
+    })
+
+    await act(async () => {
+      resolveFirstLogin({ status: 200, data: { user: fullUser({ id: "l1" }) } })
+      await firstLogin
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveSecondLogin({ status: 200, data: { user: fullUser({ id: "l2" }) } })
+      await secondLogin
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveRefresh(fullUser({ id: "refreshed" }))
+      await pendingRefresh
+    })
+    expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
+  })
+
+  it("keeps authOperation active when an earlier MFA verification settles while a newer refresh is still in flight", async () => {
+    let resolveVerify!: (value: { status: number; data: { user: User } }) => void
+    let resolveRefresh!: (value: User) => void
+    mocks.apiPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveVerify = resolve
+        })
+    )
+    mocks.fetchCurrentUser.mockImplementationOnce(
+      () =>
+        new Promise<User>((resolve) => {
+          resolveRefresh = resolve
+        })
+    )
+
+    const w = makeWires()
+    const { result } = renderApi(w)
+    let pendingVerify!: Promise<boolean>
+    let pendingRefresh!: Promise<void>
+
+    act(() => {
+      pendingVerify = result.current.submitMfaChallenge({ code: "123456", challengeToken: "ct" })
+      pendingRefresh = result.current.refresh()
+    })
+
+    await act(async () => {
+      resolveVerify({ status: 200, data: { user: fullUser({ id: "mfa-1" }) } })
+      await pendingVerify
+    })
+    expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
+
+    await act(async () => {
+      resolveRefresh(fullUser({ id: "refreshed" }))
+      await pendingRefresh
+    })
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
 })
