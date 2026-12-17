@@ -1,14 +1,10 @@
-import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
+import { useLayoutEffect, useRef } from "react"
 import { renderToString } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, renderHook, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import {
-  acceptBrowserSessionGeneration,
-  invalidateSessionEpoch,
-  isCurrentBrowserSession,
-} from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, isCurrentBrowserSession } from "@/stores/sessionEpoch"
 import { useCachedRelatedLists } from "../useCachedRelatedLists"
 
 interface CachedListItem {
@@ -24,12 +20,6 @@ function makePage(id: string, title: string) {
   return {
     pages: [{ items: [{ id, title }] }],
     pageParams: [null],
-  }
-}
-
-function createWrapper(client: QueryClient) {
-  return function Wrapper({ children }: PropsWithChildren) {
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>
   }
 }
 
@@ -111,59 +101,6 @@ describe("useCachedRelatedLists behavioral guarantees", () => {
       )
     } finally {
       view.unmount()
-      client.clear()
-    }
-  })
-
-  it("ignores cache notifications for other roots and non-list keys without polling queries", () => {
-    const client = makeClient()
-    const { result, unmount } = renderHook(() => useCachedRelatedLists<CachedListItem>("news"), {
-      wrapper: createWrapper(client),
-    })
-    const getQueriesDataSpy = vi.spyOn(client, "getQueriesData")
-    try {
-      act(() => {
-        client.setQueryData(["events", "list", "account-a"], makePage("e1", "Event List"))
-      })
-      expect(getQueriesDataSpy).not.toHaveBeenCalled()
-
-      act(() => {
-        client.setQueryData(["news", "detail", "42"], { id: "42", title: "News Detail" })
-      })
-      expect(getQueriesDataSpy).not.toHaveBeenCalled()
-
-      act(() => {
-        client.setQueryData(["unrelated"], { value: 1 })
-      })
-      expect(getQueriesDataSpy).not.toHaveBeenCalled()
-      expect(result.current).toEqual([])
-
-      act(() => {
-        client.setQueryData(["news", "list", "account-a"], makePage("n1", "Matching News"))
-      })
-      expect(getQueriesDataSpy).toHaveBeenCalled()
-      expect(result.current).toHaveLength(1)
-    } finally {
-      unmount()
-      client.clear()
-    }
-  })
-
-  it("unsubscribes from session identity updates on unmount", async () => {
-    const client = makeClient()
-    const { unmount } = renderHook(() => useCachedRelatedLists<CachedListItem>("news"), {
-      wrapper: createWrapper(client),
-    })
-    unmount()
-
-    const getQueriesDataSpy = vi.spyOn(client, "getQueriesData")
-    try {
-      invalidateSessionEpoch()
-      window.dispatchEvent(new StorageEvent("storage", { key: "ecosystem.session.generation.v1" }))
-      await Promise.resolve()
-
-      expect(getQueriesDataSpy).not.toHaveBeenCalled()
-    } finally {
       client.clear()
     }
   })

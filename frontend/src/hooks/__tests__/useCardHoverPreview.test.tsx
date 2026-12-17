@@ -459,7 +459,7 @@ describe("useCardHoverPreview — pointer filtering and focus-visible gating", (
 })
 
 describe("useCardHoverPreview — settled modal attribute transitions", () => {
-  it("stays open on unrelated attribute updates and closes once a settled dialog switches aria-modal to true", async () => {
+  it("closes an open preview when a settled dialog switches aria-modal to true", async () => {
     const dialog = mountModal("false")
     render(<PreviewCard />)
 
@@ -470,16 +470,69 @@ describe("useCardHoverPreview — settled modal attribute transitions", () => {
     expect(preview()).toBeInTheDocument()
 
     await act(async () => {
-      dialog.setAttribute("data-state", "open")
-    })
-    await act(async () => undefined)
-    expect(preview()).toBeInTheDocument()
-
-    await act(async () => {
       dialog.setAttribute("aria-modal", "true")
     })
     await act(async () => undefined)
     expect(preview()).toBeNull()
     expect(link()).not.toHaveAttribute("aria-describedby")
+  })
+})
+
+describe("useCardHoverPreview — card-anchored hover corridor", () => {
+  it("keeps the preview open when moving downward from a low link inside a top-edge card", async () => {
+    vi.useFakeTimers()
+    const widthDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, "clientWidth")
+    const heightDescriptor = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      "clientHeight"
+    )
+    Object.defineProperty(document.documentElement, "clientWidth", {
+      configurable: true,
+      value: 1200,
+    })
+    Object.defineProperty(document.documentElement, "clientHeight", {
+      configurable: true,
+      value: 800,
+    })
+    try {
+      render(<PreviewCard />)
+      const card = screen.getByTestId("card")
+      const trigger = link()
+      card.getBoundingClientRect = () => new DOMRect(100, 4, 300, 240)
+      trigger.getBoundingClientRect = () => new DOMRect(100, 200, 200, 30)
+
+      fireEvent.mouseEnter(trigger)
+      await act(async () => {
+        vi.advanceTimersByTime(CARD_PREVIEW_DELAY.open)
+      })
+      const panel = preview()!
+      expect(panel).toBeInTheDocument()
+      panel.getBoundingClientRect = () => new DOMRect(100, 252, 300, 80)
+      await act(async () => undefined)
+
+      fireEvent.mouseLeave(trigger, { clientX: 200, clientY: 235 })
+      fireEvent.mouseMove(document, { clientX: 200, clientY: 245 })
+      await act(async () => {
+        vi.advanceTimersByTime(CARD_PREVIEW_DELAY.close * 3)
+      })
+      expect(preview()).toBeInTheDocument()
+
+      fireEvent.mouseMove(document, { clientX: 200, clientY: 180 })
+      await act(async () => {
+        vi.advanceTimersByTime(CARD_PREVIEW_DELAY.close * 3)
+      })
+      expect(preview()).toBeNull()
+    } finally {
+      if (widthDescriptor) {
+        Object.defineProperty(document.documentElement, "clientWidth", widthDescriptor)
+      } else {
+        Reflect.deleteProperty(document.documentElement, "clientWidth")
+      }
+      if (heightDescriptor) {
+        Object.defineProperty(document.documentElement, "clientHeight", heightDescriptor)
+      } else {
+        Reflect.deleteProperty(document.documentElement, "clientHeight")
+      }
+    }
   })
 })

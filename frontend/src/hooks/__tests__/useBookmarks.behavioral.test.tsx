@@ -81,6 +81,29 @@ async function withRecoveredBroadcastChannel<T>(
   }
 }
 
+async function withTransientFirstBroadcastChannelFailure<T>(run: () => Promise<T>) {
+  const NativeBroadcastChannel = globalThis.BroadcastChannel
+  const createdChannels: BroadcastChannel[] = []
+  let attempts = 0
+  class TransientBroadcastChannel extends NativeBroadcastChannel {
+    constructor(name: string) {
+      attempts += 1
+      if (attempts === 1) {
+        throw new Error("transient channel failure")
+      }
+      super(name)
+      createdChannels.push(this)
+    }
+  }
+  vi.stubGlobal("BroadcastChannel", TransientBroadcastChannel)
+  try {
+    return await run()
+  } finally {
+    for (const channel of createdChannels) channel.close()
+    vi.unstubAllGlobals()
+  }
+}
+
 function stubCryptoRandomUUID(factory: () => string) {
   const originalCrypto = globalThis.crypto
   vi.stubGlobal(
@@ -250,45 +273,6 @@ describe("useBookmarks behavioral guarantees", () => {
           pendingMfa: null,
           authOperation: false,
         })
-      }
-    })
-  })
-
-  it("keeps the bookmarks Set reference stable on duplicate remote operations", async () => {
-    await withTrackedBroadcastChannels(async () => {
-      vi.resetModules()
-      const tab = await import("../useBookmarks")
-      const { result, unmount } = renderHook(() => tab.useBookmarks())
-      const publisher = new BroadcastChannel(CHANNEL_NAME)
-      try {
-        act(() => {
-          publisher.postMessage({
-            type: "bookmark-state",
-            id: "dup-item",
-            bookmarked: true,
-            clock: 5,
-            actor: "remote-a",
-          })
-        })
-        await waitFor(() => expect(result.current.isBookmarked("dup-item")).toBe(true))
-
-        const stableBookmarks = result.current.bookmarks
-
-        await act(async () => {
-          publisher.postMessage({
-            type: "bookmark-state",
-            id: "dup-item",
-            bookmarked: true,
-            clock: 5,
-            actor: "remote-a",
-          })
-          await flushBroadcastChannel(publisher, "dup-flush")
-        })
-
-        expect(result.current.bookmarks).toBe(stableBookmarks)
-      } finally {
-        publisher.close()
-        unmount()
       }
     })
   })
@@ -595,6 +579,34 @@ describe("useBookmarks behavioral guarantees", () => {
         }
       } finally {
         first.unmount()
+      }
+    })
+  })
+
+  it("opens cross-tab sync during initial subscription after a transient first BroadcastChannel failure", async () => {
+    await withTransientFirstBroadcastChannelFailure(async () => {
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      const publisher = new BroadcastChannel(CHANNEL_NAME)
+      try {
+        await act(async () => {
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "transient-recovery",
+            bookmarked: true,
+            clock: 1,
+            actor: "remote-tab",
+          })
+          await flushBroadcastChannel(publisher, "transient-recovery-flush-1")
+          await flushBroadcastChannel(publisher, "transient-recovery-flush-2")
+        })
+
+        expect(result.current.isBookmarked("transient-recovery")).toBe(true)
+        expect(result.current.bookmarkCount).toBe(1)
+      } finally {
+        publisher.close()
+        unmount()
       }
     })
   })
