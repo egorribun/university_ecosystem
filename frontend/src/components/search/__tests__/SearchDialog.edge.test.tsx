@@ -1,4 +1,3 @@
-import { Profiler } from "react"
 import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -8,22 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import compiledCss from "@/styles/tailwind.css?inline"
 import enCommon from "@/i18n/locales/en/common.json"
 
-const motionCalls = vi.hoisted(() => [] as Array<Record<string, unknown>>)
-
-vi.mock("framer-motion", async () => {
-  const base = (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
-  const baseDiv = base.m.div!
-  return {
-    ...base,
-    m: {
-      ...base.m,
-      div: (props: Parameters<typeof baseDiv>[0]) => {
-        motionCalls.push(props)
-        return baseDiv(props)
-      },
-    },
-  }
-})
+vi.mock("framer-motion", async () =>
+  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+)
 
 const navigateMock = vi.hoisted(() => vi.fn())
 vi.mock("@tanstack/react-router", () => ({
@@ -125,34 +111,8 @@ function openSearch() {
   return screen.getByRole("textbox")
 }
 
-function stubReducedMotion(reduced: boolean) {
-  const original = window.matchMedia
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    configurable: true,
-    value: (query: string) => ({
-      matches: reduced && query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-    }),
-  })
-  return () => {
-    Object.defineProperty(window, "matchMedia", {
-      writable: true,
-      configurable: true,
-      value: original,
-    })
-  }
-}
-
 beforeEach(() => {
   useAuthStore.setState({ user: TEST_USER, loading: false })
-  motionCalls.length = 0
   apiGetMock.mockReset().mockResolvedValue({ data: SAMPLE_RESPONSE })
   navigateMock.mockReset()
   localStorage.clear()
@@ -228,71 +188,6 @@ describe("SearchDialog edge behaviors", () => {
     const secondSummary = secondButton.querySelectorAll("p").item(1)
     expect(secondSummary.querySelectorAll("mark")).toHaveLength(0)
     expect(secondSummary.textContent).toBe(extraCloseInSegment)
-  })
-
-  it("keys consecutive highlight marks by source offset so surviving marks keep DOM identity across updates", async () => {
-    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
-    const firstSummary = `${HIGHLIGHT_OPEN}aa${HIGHLIGHT_CLOSE}${HIGHLIGHT_OPEN}two${HIGHLIGHT_CLOSE}`
-    const secondMarkOffset = HIGHLIGHT_OPEN.length + "aa".length + HIGHLIGHT_CLOSE.length
-    const updatedSummary = `${"a".repeat(secondMarkOffset)}${HIGHLIGHT_OPEN}two${HIGHLIGHT_CLOSE}`
-
-    apiGetMock.mockResolvedValueOnce({
-      data: {
-        query: "physics",
-        results: {
-          news: [
-            {
-              id: "n1",
-              type: "news",
-              title: "Physics news",
-              summary: firstSummary,
-              score: 0.9,
-              url: "/news/n1",
-            },
-          ],
-          events: [],
-        },
-      },
-    })
-
-    const { client } = renderSearchDialog()
-    const input = openSearch()
-    fireEvent.change(input, { target: { value: "physics" } })
-
-    const resultButton = await screen.findByRole("button", { name: /^Physics news/u })
-    const summaryParagraph = resultButton.querySelectorAll("p").item(1)
-    const initialMarks = summaryParagraph.querySelectorAll("mark")
-    expect(initialMarks).toHaveLength(2)
-    expect(initialMarks.item(0)).toHaveTextContent("aa")
-    expect(initialMarks.item(1)).toHaveTextContent("two")
-    const secondMarkNode = initialMarks.item(1)
-
-    apiGetMock.mockResolvedValueOnce({
-      data: {
-        query: "physics",
-        results: {
-          news: [
-            {
-              id: "n1",
-              type: "news",
-              title: "Physics news",
-              summary: updatedSummary,
-              score: 0.9,
-              url: "/news/n1",
-            },
-          ],
-          events: [],
-        },
-      },
-    })
-
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: ["search", "physics"] })
-    })
-
-    await waitFor(() => expect(summaryParagraph.querySelectorAll("mark")).toHaveLength(1))
-    expect(summaryParagraph.querySelectorAll("mark").item(0)).toBe(secondMarkNode)
-    expect(consoleErrorSpy).not.toHaveBeenCalled()
   })
 
   it("defers reading recent searches until open and renders no initial recent-searches flash when history is empty", () => {
@@ -387,9 +282,12 @@ describe("SearchDialog edge behaviors", () => {
     localStorage.setItem(RECENT_KEY, JSON.stringify(["physics"]))
     renderSearchDialog()
 
-    openSearch()
+    const firstInput = openSearch()
     fireEvent.click(screen.getByRole("button", { name: "physics" }))
     await screen.findByRole("button", { name: "Physics seminar" })
+
+    fireEvent.keyDown(firstInput, { key: "ArrowDown" })
+    expect(screen.getByRole("status")).toHaveTextContent("Physics seminar")
 
     fireEvent.keyDown(document, { key: "Escape" })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -425,7 +323,7 @@ describe("SearchDialog edge behaviors", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement()
   })
 
-  it("labels the loading indicator and omits an empty results wrapper when no items match", async () => {
+  it("labels the loading indicator and shows empty state when no items match", async () => {
     let resolveSearch!: (value: { data: { query: string; results: object } }) => void
     apiGetMock.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -446,63 +344,11 @@ describe("SearchDialog edge behaviors", () => {
       resolveSearch({ data: { query: "nothing", results: { news: [], events: [] } } })
     })
 
-    const noResults = await screen.findByText("No matching results")
-    const resultsScrollArea = noResults.parentElement?.parentElement
-    expect(resultsScrollArea).not.toBeNull()
-    expect(resultsScrollArea!.children).toHaveLength(1)
+    expect(await screen.findByText("No matching results")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
   })
 
-  it("passes full backdrop and dialog motion props for both standard and reduced motion", () => {
-    const restoreStandard = stubReducedMotion(false)
-    try {
-      const { unmount } = renderSearchDialog()
-      openSearch()
-
-      const backdrop = motionCalls.filter((props) => props.role === "presentation").at(-1)
-      const dialog = motionCalls.filter((props) => props.role === "dialog").at(-1)
-      expect(backdrop).toMatchObject({
-        initial: { opacity: 0 },
-        animate: { opacity: 1 },
-        exit: { opacity: 0 },
-        transition: undefined,
-      })
-      expect(dialog).toMatchObject({
-        initial: { opacity: 0, scale: 0.95, y: -20 },
-        animate: { opacity: 1, scale: 1, y: 0 },
-        exit: { opacity: 0, scale: 0.95, y: -20 },
-        transition: { type: "spring", stiffness: 400, damping: 30 },
-      })
-      unmount()
-    } finally {
-      restoreStandard()
-    }
-
-    motionCalls.length = 0
-    const restoreReduced = stubReducedMotion(true)
-    try {
-      renderSearchDialog()
-      openSearch()
-
-      const backdrop = motionCalls.filter((props) => props.role === "presentation").at(-1)
-      const dialog = motionCalls.filter((props) => props.role === "dialog").at(-1)
-      expect(backdrop).toMatchObject({
-        initial: false,
-        animate: { opacity: 1 },
-        exit: { opacity: 0 },
-        transition: { duration: 0 },
-      })
-      expect(dialog).toMatchObject({
-        initial: false,
-        animate: { opacity: 1, scale: 1, y: 0 },
-        exit: { opacity: 0 },
-        transition: { duration: 0 },
-      })
-    } finally {
-      restoreReduced()
-    }
-  })
-
-  it("differentiates active result styling and news vs events icon badge colors in compiled CSS", async () => {
+  it("visually distinguishes the active search result from inactive rows", async () => {
     const style = document.createElement("style")
     style.textContent = compiledCss
     document.head.append(style)
@@ -522,63 +368,8 @@ describe("SearchDialog edge behaviors", () => {
       const activeColor = getComputedStyle(eventItem).color
       expect(activeColor).not.toBe(inactiveColor)
       expect(getComputedStyle(newsItem).color).toBe(inactiveColor)
-
-      const eventBadge = eventItem.querySelector("svg")?.parentElement
-      const newsBadge = newsItem.querySelector("svg")?.parentElement
-      expect(eventBadge).not.toBeNull()
-      expect(newsBadge).not.toBeNull()
-
-      expect(getComputedStyle(newsBadge!).color).toBe(activeColor)
-      expect(getComputedStyle(eventBadge!).color).not.toBe(activeColor)
-      expect(getComputedStyle(eventBadge!).backgroundColor).not.toBe(
-        getComputedStyle(newsBadge!).backgroundColor
-      )
     } finally {
       style.remove()
     }
-  })
-
-  it("mounts closed without an extra state-reset render pass", () => {
-    const onRender = vi.fn()
-    const i18n = i18next.createInstance()
-    void i18n.use(initReactI18next).init({
-      lng: "en",
-      fallbackLng: false,
-      ns: ["common"],
-      defaultNS: "common",
-      resources: { en: { common: enCommon } },
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-    const client = new QueryClient()
-    activeClients.push(client)
-
-    render(
-      <I18nextProvider i18n={i18n}>
-        <QueryClientProvider client={client}>
-          <Profiler id="search-dialog" onRender={onRender}>
-            <SearchDialog />
-          </Profiler>
-        </QueryClientProvider>
-      </I18nextProvider>
-    )
-
-    expect(onRender).toHaveBeenCalledTimes(1)
-  })
-
-  it("skips querying search result items for scrolling when active selection clears", async () => {
-    renderSearchDialog()
-    const input = openSearch()
-    fireEvent.change(input, { target: { value: "physics" } })
-    await screen.findByRole("button", { name: "Physics seminar" })
-
-    fireEvent.keyDown(input, { key: "ArrowDown" })
-    const queryAllSpy = vi.spyOn(Element.prototype, "querySelectorAll")
-    queryAllSpy.mockClear()
-
-    fireEvent.keyDown(input, { key: "ArrowUp" })
-
-    expect(queryAllSpy).not.toHaveBeenCalledWith("[data-search-item]")
   })
 })

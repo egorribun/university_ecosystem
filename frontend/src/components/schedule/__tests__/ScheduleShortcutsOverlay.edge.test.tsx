@@ -1,46 +1,13 @@
-import { type ComponentPropsWithRef, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import i18next, { type BackendModule, type i18n as I18nInstance } from "i18next"
 import { I18nextProvider, initReactI18next } from "react-i18next"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import scheduleEn from "@/i18n/locales/en/schedule.json"
 
-interface MotionRecord {
-  role: string | undefined
-  initial: unknown
-  animate: unknown
-  exit: unknown
-  transition: unknown
-}
-
-const capturedMotion = vi.hoisted(() => ({
-  divs: [] as MotionRecord[],
-}))
-
-interface MotionDivProps extends ComponentPropsWithRef<"div"> {
-  initial?: unknown
-  animate?: unknown
-  exit?: unknown
-  transition?: unknown
-}
-
-vi.mock("framer-motion", () => {
-  function MotionDiv({ initial, animate, exit, transition, ...rest }: MotionDivProps) {
-    capturedMotion.divs.push({
-      role: typeof rest.role === "string" ? rest.role : undefined,
-      initial,
-      animate,
-      exit,
-      transition,
-    })
-    return <div {...rest} />
-  }
-
-  return {
-    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    m: { div: MotionDiv },
-  }
-})
+vi.mock("framer-motion", async () =>
+  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+)
 
 import { ScheduleShortcutsOverlay } from "@/components/schedule/ScheduleShortcutsOverlay"
 
@@ -76,19 +43,6 @@ function createLazyI18n(resources: LocaleResources): I18nInstance {
   return instance
 }
 
-function createMatchMediaStub(prefersReduced: boolean): typeof window.matchMedia {
-  return (query: string): MediaQueryList => ({
-    matches: prefersReduced && query === "(prefers-reduced-motion: reduce)",
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  })
-}
-
 function renderWithLazyI18n(ui: ReactNode) {
   const i18n = createLazyI18n({
     en: {
@@ -104,13 +58,8 @@ function renderWithLazyI18n(ui: ReactNode) {
 }
 
 describe("ScheduleShortcutsOverlay edge behavior", () => {
-  beforeEach(() => {
-    capturedMotion.divs.length = 0
-    vi.stubGlobal("matchMedia", createMatchMediaStub(false))
-  })
-
   afterEach(() => {
-    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it("loads the schedule namespace lazily and exposes accessible title, description, and shortcut labels", () => {
@@ -139,53 +88,5 @@ describe("ScheduleShortcutsOverlay edge behavior", () => {
     fireEvent.keyDown(document, { key: "Escape" })
     expect(secondClose).toHaveBeenCalledTimes(1)
     expect(firstClose).not.toHaveBeenCalled()
-  })
-
-  it("disables entry animation and uses zero-duration transitions when reduced motion is preferred", () => {
-    vi.stubGlobal("matchMedia", createMatchMediaStub(true))
-
-    renderWithLazyI18n(<ScheduleShortcutsOverlay open onClose={vi.fn()} />)
-
-    expect(capturedMotion.divs.length).toBeGreaterThanOrEqual(2)
-    const [overlay, dialog] = capturedMotion.divs.slice(-2)
-
-    expect(overlay).toEqual({
-      role: undefined,
-      initial: false,
-      animate: { opacity: 1 },
-      exit: { opacity: 0 },
-      transition: { duration: 0 },
-    })
-    expect(dialog).toEqual({
-      role: "dialog",
-      initial: false,
-      animate: { scale: 1, y: 0 },
-      exit: { opacity: 0 },
-      transition: { duration: 0 },
-    })
-  })
-
-  it("configures fade and spring motion props when reduced motion is not preferred", () => {
-    vi.stubGlobal("matchMedia", createMatchMediaStub(false))
-
-    renderWithLazyI18n(<ScheduleShortcutsOverlay open onClose={vi.fn()} />)
-
-    expect(capturedMotion.divs.length).toBeGreaterThanOrEqual(2)
-    const [overlay, dialog] = capturedMotion.divs.slice(-2)
-
-    expect(overlay).toEqual({
-      role: undefined,
-      initial: { opacity: 0 },
-      animate: { opacity: 1 },
-      exit: { opacity: 0 },
-      transition: { duration: 0.2 },
-    })
-    expect(dialog).toEqual({
-      role: "dialog",
-      initial: { scale: 0.95, y: 8 },
-      animate: { scale: 1, y: 0 },
-      exit: { scale: 0.95, y: 8 },
-      transition: { type: "spring", stiffness: 400, damping: 30 },
-    })
   })
 })

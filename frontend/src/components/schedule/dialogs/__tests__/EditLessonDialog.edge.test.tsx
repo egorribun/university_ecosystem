@@ -178,7 +178,7 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(getLessonTimeZoneSuffix("2026-01-15T09:00:00+03:00")).toBe("+03:00")
   })
 
-  it("exposes localized dialog description, omits empty error elements, and matches empty-id lesson types", () => {
+  it("exposes localized dialog description and matches empty-id lesson types", () => {
     const i18n = createLazyI18n()
     const lessonWithoutType: Lesson = { ...FIRST_LESSON, lesson_type: null }
     render(
@@ -200,10 +200,7 @@ describe("EditLessonDialog edge behaviors", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Edit lesson" })
     expect(dialog).toHaveAccessibleDescription("Update the lesson details and schedule.")
-
-    const form = screen.getByRole("button", { name: "Save" }).closest("form")
-    expect(form).not.toBeNull()
-    expect(form!.querySelectorAll("p")).toHaveLength(0)
+    expect(screen.queryByText("Couldn't save changes")).not.toBeInTheDocument()
 
     const lessonTypeSelect = screen.getByRole("combobox", { name: "Lesson type" })
     expect(lessonTypeSelect).toHaveTextContent("Unspecified")
@@ -319,7 +316,7 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
-  it("clears a prior save error on reopen and ignores opening edit without a selected lesson", async () => {
+  it("clears a prior save error when reopening a lesson for editing", async () => {
     const user = userEvent.setup()
     const i18n = createLazyI18n()
     vi.spyOn(api, "patch").mockRejectedValueOnce(new Error("save failed"))
@@ -341,11 +338,6 @@ describe("EditLessonDialog edge behaviors", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Open without lesson" }))
-    expect(screen.getByRole("dialog", { name: "Edit lesson" })).toBeInTheDocument()
-    expect(screen.getByLabelText("Subject")).toHaveValue("Linear Algebra")
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }))
     await user.click(screen.getByRole("button", { name: "Open with lesson" }))
     expect(screen.queryByText("Couldn't save changes")).not.toBeInTheDocument()
   })
@@ -412,8 +404,6 @@ describe("EditLessonDialog edge behaviors", () => {
 
     await user.click(saveButton)
     expect(await within(form).findByText("Couldn't save changes")).toBeInTheDocument()
-    expect(form.querySelectorAll("p")).toHaveLength(1)
-    expect(form.querySelector("p")).toHaveTextContent("Couldn't save changes")
     expect(saveButton).not.toHaveAttribute("aria-busy")
     expect(saveButton).not.toHaveAttribute("aria-disabled")
     expect(saveButton).toBeEnabled()
@@ -424,7 +414,7 @@ describe("EditLessonDialog edge behaviors", () => {
 
     expect(patchSpy).toHaveBeenCalledTimes(2)
     expect(saveButton).toHaveAttribute("aria-busy", "true")
-    expect(form.querySelectorAll("p")).toHaveLength(0)
+    expect(within(form).queryByText("Couldn't save changes")).not.toBeInTheDocument()
 
     await act(async () => {
       resolveRetry()

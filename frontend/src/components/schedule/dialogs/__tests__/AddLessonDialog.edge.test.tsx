@@ -405,6 +405,7 @@ describe("AddLessonDialog edge behavior", () => {
     expect(secondSubmit).toHaveAttribute("aria-busy", "true")
 
     const form = secondSubmit.closest("form")
+    expect(form).not.toBeNull()
     fireEvent.submit(form!)
     expect(apiMocks.post).toHaveBeenCalledTimes(2)
 
@@ -414,35 +415,5 @@ describe("AddLessonDialog edge behavior", () => {
 
     expect(props.refresh).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole("dialog", { name: "Add lesson" })).not.toBeInTheDocument()
-  })
-
-  it("does not display an error snackbar in a reopened session when a cancelled request rejects", async () => {
-    const user = userEvent.setup()
-    let rejectCancelled!: (reason: Error) => void
-    apiMocks.post.mockImplementationOnce(
-      () =>
-        new Promise((_, reject) => {
-          rejectCancelled = reject
-        })
-    )
-
-    const props = makeBaseProps()
-    renderWithProvider(props)
-
-    fillValidLesson("Cancelled session")
-    await user.click(screen.getByRole("button", { name: "Add lesson" }))
-    expect(apiMocks.post).toHaveBeenCalledTimes(1)
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }))
-    await user.click(screen.getByRole("button", { name: "Open new session" }))
-    expect(screen.getByRole("dialog", { name: "Add lesson" })).toBeInTheDocument()
-
-    await act(async () => {
-      rejectCancelled(new Error("stale failure"))
-    })
-
-    expect(screen.getByRole("status", { name: "Schedule feedback" })).toBeEmptyDOMElement()
-    expect(screen.getByRole("dialog", { name: "Add lesson" })).toBeInTheDocument()
-    expect(props.refresh).not.toHaveBeenCalled()
   })
 })

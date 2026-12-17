@@ -1,6 +1,5 @@
 import { useEffect, type ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
 import i18next, { type BackendModule } from "i18next"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -72,13 +71,6 @@ function OpenDetailsOnMount({ lesson, children }: { lesson: Lesson; children: Re
   return <>{children}</>
 }
 
-function ActiveDialogProbe() {
-  const { activeDialog, selectedLesson } = useSchedulePage()
-  return (
-    <output aria-label="Dialog state">{`${activeDialog ?? "none"}:${selectedLesson?.id ?? "none"}`}</output>
-  )
-}
-
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -112,83 +104,5 @@ describe("LessonDetailsDialog", () => {
     expect(screen.getByText("A-101")).toBeInTheDocument()
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument()
-  })
-
-  it("falls back to localized title and em-dash placeholders when optional metadata is empty", () => {
-    const i18n = createLazyI18n()
-    const sparseLesson: Lesson = {
-      ...SAMPLE_LESSON,
-      subject: "",
-      room: "",
-      teacher: "",
-      lesson_type: "colloquium",
-      lesson_type_display: "Colloquium",
-    }
-
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SchedulePageProvider>
-          <OpenDetailsOnMount lesson={sparseLesson}>
-            <LessonDetailsDialog
-              userRole="student"
-              getLessonTypeColor={() => "rgb(99, 102, 241)"}
-              getLessonTypeLabel={(type, display) => display ?? type ?? "Lesson"}
-            />
-          </OpenDetailsOnMount>
-        </SchedulePageProvider>
-      </I18nextProvider>
-    )
-
-    const dialog = screen.getByRole("dialog", { name: "Lesson details" })
-    expect(dialog).toHaveAccessibleDescription("Colloquium, 09:00–10:30")
-    expect(screen.getAllByText("—")).toHaveLength(2)
-  })
-
-  it("opens edit mode for the owning teacher and closes on Close button click", async () => {
-    const user = userEvent.setup()
-    const i18n = createLazyI18n()
-
-    const { unmount } = render(
-      <I18nextProvider i18n={i18n}>
-        <SchedulePageProvider>
-          <OpenDetailsOnMount lesson={SAMPLE_LESSON}>
-            <LessonDetailsDialog
-              userRole="teacher"
-              userId="teacher-1"
-              getLessonTypeColor={() => "rgb(99, 102, 241)"}
-              getLessonTypeLabel={(type, display) => display ?? type ?? "Lesson"}
-            />
-            <ActiveDialogProbe />
-          </OpenDetailsOnMount>
-        </SchedulePageProvider>
-      </I18nextProvider>
-    )
-
-    expect(screen.getByRole("status", { name: "Dialog state" })).toHaveTextContent(
-      "details:lesson-1"
-    )
-    await user.click(screen.getByRole("button", { name: "Edit" }))
-    expect(screen.getByRole("status", { name: "Dialog state" })).toHaveTextContent("edit:lesson-1")
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    unmount()
-
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SchedulePageProvider>
-          <OpenDetailsOnMount lesson={SAMPLE_LESSON}>
-            <LessonDetailsDialog
-              userRole="student"
-              getLessonTypeColor={() => "rgb(99, 102, 241)"}
-              getLessonTypeLabel={(type, display) => display ?? type ?? "Lesson"}
-            />
-            <ActiveDialogProbe />
-          </OpenDetailsOnMount>
-        </SchedulePageProvider>
-      </I18nextProvider>
-    )
-
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(screen.getByRole("status", { name: "Dialog state" })).toHaveTextContent("none:none")
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })

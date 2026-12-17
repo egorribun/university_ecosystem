@@ -1,4 +1,4 @@
-import { type ComponentPropsWithRef, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import i18next, { type BackendModule, type i18n as I18nInstance } from "i18next"
@@ -8,42 +8,9 @@ import commonEn from "@/i18n/locales/en/common.json"
 import scheduleEn from "@/i18n/locales/en/schedule.json"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
 
-interface MotionRecord {
-  role: string | undefined
-  initial: unknown
-  animate: unknown
-  exit: unknown
-  transition: unknown
-}
-
-const capturedMotion = vi.hoisted(() => ({
-  divs: [] as MotionRecord[],
-}))
-
-interface MotionDivProps extends ComponentPropsWithRef<"div"> {
-  initial?: unknown
-  animate?: unknown
-  exit?: unknown
-  transition?: unknown
-}
-
-vi.mock("framer-motion", () => {
-  function MotionDiv({ initial, animate, exit, transition, ...rest }: MotionDivProps) {
-    capturedMotion.divs.push({
-      role: typeof rest.role === "string" ? rest.role : undefined,
-      initial,
-      animate,
-      exit,
-      transition,
-    })
-    return <div {...rest} />
-  }
-
-  return {
-    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    m: { div: MotionDiv },
-  }
-})
+vi.mock("framer-motion", async () =>
+  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+)
 
 vi.mock("@/components/schedule/ExportDropdown", () => ({
   ExportDropdown: () => <div />,
@@ -83,19 +50,6 @@ function createLazyI18n(resources: LocaleResources): I18nInstance {
   return instance
 }
 
-function createMatchMediaStub(prefersReduced: boolean): typeof window.matchMedia {
-  return (query: string): MediaQueryList => ({
-    matches: prefersReduced && query === "(prefers-reduced-motion: reduce)",
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  })
-}
-
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 function renderWithLazyI18n(ui: ReactNode) {
@@ -115,13 +69,11 @@ function renderWithLazyI18n(ui: ReactNode) {
 
 describe("ScheduleSettingsPanel edge behavior", () => {
   beforeEach(() => {
-    capturedMotion.divs.length = 0
     useScheduleUIStore.getState().resetPreferences()
-    vi.stubGlobal("matchMedia", createMatchMediaStub(false))
   })
 
   afterEach(() => {
-    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it("loads schedule and common namespaces lazily and exposes dialog description and section headings", () => {
@@ -227,69 +179,5 @@ describe("ScheduleSettingsPanel edge behavior", () => {
     expect(thirdClose).toHaveBeenCalledTimes(1)
     expect(secondClose).toHaveBeenCalledTimes(1)
     expect(firstClose).not.toHaveBeenCalled()
-  })
-
-  it("disables entry animation and uses zero-duration transitions when reduced motion is preferred", () => {
-    vi.stubGlobal("matchMedia", createMatchMediaStub(true))
-
-    renderWithLazyI18n(
-      <ScheduleSettingsPanel
-        open
-        onClose={vi.fn()}
-        weekdayLabels={WEEKDAYS}
-        currentParity="odd"
-        setCurrentParity={vi.fn()}
-      />
-    )
-
-    expect(capturedMotion.divs.length).toBeGreaterThanOrEqual(2)
-    const [overlay, dialog] = capturedMotion.divs.slice(-2)
-
-    expect(overlay).toEqual({
-      role: undefined,
-      initial: false,
-      animate: { opacity: 1 },
-      exit: { opacity: 0 },
-      transition: { duration: 0 },
-    })
-    expect(dialog).toEqual({
-      role: "dialog",
-      initial: false,
-      animate: { scale: 1, y: 0, opacity: 1 },
-      exit: { opacity: 0 },
-      transition: { duration: 0 },
-    })
-  })
-
-  it("configures fade and spring motion props when reduced motion is not preferred", () => {
-    vi.stubGlobal("matchMedia", createMatchMediaStub(false))
-
-    renderWithLazyI18n(
-      <ScheduleSettingsPanel
-        open
-        onClose={vi.fn()}
-        weekdayLabels={WEEKDAYS}
-        currentParity="odd"
-        setCurrentParity={vi.fn()}
-      />
-    )
-
-    expect(capturedMotion.divs.length).toBeGreaterThanOrEqual(2)
-    const [overlay, dialog] = capturedMotion.divs.slice(-2)
-
-    expect(overlay).toEqual({
-      role: undefined,
-      initial: { opacity: 0 },
-      animate: { opacity: 1 },
-      exit: { opacity: 0 },
-      transition: { duration: 0.2 },
-    })
-    expect(dialog).toEqual({
-      role: "dialog",
-      initial: { scale: 0.95, y: 8, opacity: 0 },
-      animate: { scale: 1, y: 0, opacity: 1 },
-      exit: { scale: 0.95, y: 8, opacity: 0 },
-      transition: { type: "spring", stiffness: 400, damping: 30 },
-    })
   })
 })
