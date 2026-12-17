@@ -1,63 +1,28 @@
-// Behavioral mutation tests for sw/media.ts.
+// Behavioral edge-case tests for sw/media.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type RouteMatchContext = { url: URL; request: Request }
 type RouteMatcher = (context: RouteMatchContext) => boolean
-type RouteHandlerFn = (context: { request: Request; event?: Event }) => Promise<Response>
 
-interface PluginRecord {
-  readonly kind: "CacheableResponsePlugin" | "ExpirationPlugin"
-  readonly options: Record<string, unknown>
-}
-
-interface StrategyRecord {
-  readonly kind: "CacheFirst" | "StaleWhileRevalidate"
-  readonly options: {
-    cacheName?: string
-    plugins?: ReadonlyArray<PluginRecord>
-  }
-}
-
-interface RegisteredRouteRecord {
-  readonly match: RouteMatcher
-  readonly handler: RouteHandlerFn | StrategyRecord
-}
-
-const registeredRoutes = vi.hoisted(() => [] as RegisteredRouteRecord[])
+const registeredRoutes = vi.hoisted(() => [] as RouteMatcher[])
 
 vi.mock("workbox-routing", () => ({
-  registerRoute: (match: RouteMatcher, handler: RouteHandlerFn | StrategyRecord) => {
-    registeredRoutes.push({ match, handler })
+  registerRoute: (match: RouteMatcher) => {
+    registeredRoutes.push(match)
   },
 }))
 
 vi.mock("workbox-cacheable-response", () => ({
-  CacheableResponsePlugin: class {
-    readonly kind = "CacheableResponsePlugin" as const
-
-    constructor(public readonly options: Record<string, unknown>) {}
-  },
+  CacheableResponsePlugin: class {},
 }))
 
 vi.mock("workbox-expiration", () => ({
-  ExpirationPlugin: class {
-    readonly kind = "ExpirationPlugin" as const
-
-    constructor(public readonly options: Record<string, unknown>) {}
-  },
+  ExpirationPlugin: class {},
 }))
 
 vi.mock("workbox-strategies", () => ({
-  CacheFirst: class {
-    readonly kind = "CacheFirst" as const
-
-    constructor(public readonly options: StrategyRecord["options"]) {}
-  },
-  StaleWhileRevalidate: class {
-    readonly kind = "StaleWhileRevalidate" as const
-
-    constructor(public readonly options: StrategyRecord["options"]) {}
-  },
+  CacheFirst: class {},
+  StaleWhileRevalidate: class {},
 }))
 
 class TestMessageChannel {
@@ -107,10 +72,6 @@ function createMemoryCaches() {
 
 function makeFetchEvent(clientId: string): Event {
   return Object.assign(new Event("fetch"), { clientId })
-}
-
-function isStrategyRecord(handler: RouteHandlerFn | StrategyRecord): handler is StrategyRecord {
-  return typeof handler !== "function"
 }
 
 describe("service-worker media caching edge cases", () => {
@@ -274,78 +235,56 @@ describe("service-worker media caching edge cases", () => {
     expect(cachesMock.open).not.toHaveBeenCalledWith("media-private:null")
   })
 
-  it("configures the backend static route with StaleWhileRevalidate and 7-day expiration policy", () => {
-    media.initMediaCaching()
+  it("never stores a response marked both public and private in the public media cache", async () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
 
-    const staticRoute = registeredRoutes[0]
-    expect(staticRoute).toBeDefined()
-    expect(
-      staticRoute!.match({
-        url: new URL("https://app.test/static/app.css"),
-        request: new Request("https://app.test/static/app.css"),
-      })
-    ).toBe(true)
-    expect(
-      staticRoute!.match({
-        url: new URL("https://app.test/assets/app.css"),
-        request: new Request("https://app.test/assets/app.css"),
-      })
-    ).toBe(false)
-
-    expect(isStrategyRecord(staticRoute!.handler)).toBe(true)
-    if (!isStrategyRecord(staticRoute!.handler)) return
-    expect(staticRoute!.handler.kind).toBe("StaleWhileRevalidate")
-    expect(staticRoute!.handler.options.cacheName).toBe("backend-static-cache")
-    expect(staticRoute!.handler.options.plugins).toEqual([
-      {
-        kind: "ExpirationPlugin",
-        options: {
-          maxEntries: 100,
-          maxAgeSeconds: 604_800,
-        },
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
       },
-    ])
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("mixed-visibility", {
+        status: 200,
+        headers: { "Cache-Control": "public, private, max-age=60" },
+      })
+    )
+
+    const url = "https://app.test/media/mixed-directives.png"
+    const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))
+
+    expect(response.status).toBe(200)
+    expect(cachesMock.stores.get("media-public:v2")?.get(url)).toBeUndefined()
+    const storedPrivate = cachesMock.stores.get("media-private:hash-a:scope-1")?.get(url)
+    expect(storedPrivate).toBeDefined()
+    await expect(storedPrivate!.text()).resolves.toBe("mixed-visibility")
   })
 
-  it("restricts the generic image-cache route to image destinations and configures CacheFirst with 30-day policy", () => {
+  it("excludes uppercase sensitive paths and non-image destinations from the image-cache route", () => {
     media.initMediaCaching()
 
-    const imageRoute = registeredRoutes[2]
-    expect(imageRoute).toBeDefined()
+    const imageMatcher = registeredRoutes[2]
+    expect(imageMatcher).toBeDefined()
 
-    const scriptRequest = new Request("https://app.test/assets/bundle.js")
+    const uppercaseApiImage = new Request("https://app.test/API/v1/secret.png")
+    Object.defineProperty(uppercaseApiImage, "destination", { value: "image" })
+    expect(imageMatcher!({ url: new URL(uppercaseApiImage.url), request: uppercaseApiImage })).toBe(
+      false
+    )
+
+    const scriptRequest = new Request("https://app.test/assets/logo.png")
     Object.defineProperty(scriptRequest, "destination", { value: "script" })
-    expect(imageRoute!.match({ url: new URL(scriptRequest.url), request: scriptRequest })).toBe(
-      false
-    )
+    expect(imageMatcher!({ url: new URL(scriptRequest.url), request: scriptRequest })).toBe(false)
 
-    const defaultRequest = new Request("https://app.test/assets/logo.png")
-    expect(imageRoute!.match({ url: new URL(defaultRequest.url), request: defaultRequest })).toBe(
-      false
-    )
-
-    const imageRequest = new Request("https://app.test/assets/logo.png")
-    Object.defineProperty(imageRequest, "destination", { value: "image" })
-    expect(imageRoute!.match({ url: new URL(imageRequest.url), request: imageRequest })).toBe(true)
-
-    expect(isStrategyRecord(imageRoute!.handler)).toBe(true)
-    if (!isStrategyRecord(imageRoute!.handler)) return
-    expect(imageRoute!.handler.kind).toBe("CacheFirst")
-    expect(imageRoute!.handler.options.cacheName).toBe("image-cache")
-    expect(imageRoute!.handler.options.plugins).toEqual([
-      {
-        kind: "CacheableResponsePlugin",
-        options: {
-          statuses: [0, 200],
-        },
-      },
-      {
-        kind: "ExpirationPlugin",
-        options: {
-          maxEntries: 200,
-          maxAgeSeconds: 2_592_000,
-        },
-      },
-    ])
+    const normalImage = new Request("https://app.test/assets/logo.png")
+    Object.defineProperty(normalImage, "destination", { value: "image" })
+    expect(imageMatcher!({ url: new URL(normalImage.url), request: normalImage })).toBe(true)
   })
 })

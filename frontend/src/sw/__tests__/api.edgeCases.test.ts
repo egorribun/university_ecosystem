@@ -1,4 +1,4 @@
-// Behavioral mutation tests for sw/api.ts.
+// Behavioral edge-case tests for sw/api.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 class TestMessageChannel {
@@ -207,6 +207,35 @@ describe("service-worker api session state edge cases", () => {
     await expect(identityPromise).resolves.toBe(false)
     expect(postMessage).not.toHaveBeenCalled()
     expect(api.getSessionHash()).toBeNull()
+  })
+
+  it("rejects a late ensureSessionIdentity reply when clearSessionCaches runs from a cold worker", async () => {
+    expect(api.getSessionHash()).toBeNull()
+
+    const replyPortDeferred = createDeferred<{ postMessage: (data: unknown) => void }>()
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        replyPortDeferred.resolve(ports[0]!)
+      }
+    )
+    vi.stubGlobal("self", {
+      clients: { get: vi.fn(async () => ({ type: "window", postMessage })) },
+      location: new URL("https://app.test/"),
+    })
+
+    const fetchEvent = Object.assign(new Event("fetch"), { clientId: "client-cold" })
+    const identityPromise = api.ensureSessionIdentity(fetchEvent)
+    const replyPort = await replyPortDeferred.promise
+
+    await api.clearSessionCaches()
+    replyPort.postMessage({
+      sessionHash: "hash-a",
+      sessionScope: "hash-a:scope-1",
+    })
+
+    await expect(identityPromise).resolves.toBe(false)
+    expect(api.getSessionHash()).toBeNull()
+    expect(api.getSessionCacheScope()).toBeNull()
   })
 
   it("never reuses a prior session lineage across repeated clears and same-scope login", async () => {

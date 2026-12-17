@@ -1,4 +1,4 @@
-// Behavioral mutation tests for pushMessageBus.ts.
+// Behavioral edge-case tests for pushMessageBus.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { UserState } from "@/types/Auth"
 
@@ -22,28 +22,18 @@ describe("push message bus edge cases", () => {
   let bus: typeof import("../pushMessageBus")
   let auth: typeof import("@/stores/useAuthStore")
   let sessionEpoch: typeof import("@/stores/sessionEpoch")
-  const addedWindowStorageListeners: Array<EventListenerOrEventListenerObject> = []
 
   beforeEach(async () => {
     vi.resetModules()
-    window.localStorage.clear()
-    const originalWindowAdd: (
-      type: string,
-      listener: EventListenerOrEventListenerObject,
-      options?: boolean | AddEventListenerOptions
-    ) => void = window.addEventListener.bind(window)
-    vi.spyOn(window, "addEventListener").mockImplementation(
-      (
-        type: string,
-        listener: EventListenerOrEventListenerObject,
-        options?: boolean | AddEventListenerOptions
-      ) => {
-        if (type === "storage") {
-          addedWindowStorageListeners.push(listener)
-        }
-        originalWindowAdd(type, listener, options)
-      }
-    )
+    const storage = globalThis.localStorage
+    storage.clear()
+    const windowTarget = new EventTarget()
+    vi.stubGlobal("window", {
+      localStorage: storage,
+      addEventListener: windowTarget.addEventListener.bind(windowTarget),
+      removeEventListener: windowTarget.removeEventListener.bind(windowTarget),
+      dispatchEvent: windowTarget.dispatchEvent.bind(windowTarget),
+    })
 
     auth = await import("@/stores/useAuthStore")
     sessionEpoch = await import("@/stores/sessionEpoch")
@@ -55,10 +45,7 @@ describe("push message bus edge cases", () => {
   })
 
   afterEach(() => {
-    for (const listener of addedWindowStorageListeners.splice(0)) {
-      window.removeEventListener("storage", listener)
-    }
-    window.localStorage.clear()
+    globalThis.localStorage.clear()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -123,12 +110,32 @@ describe("push message bus edge cases", () => {
   })
 
   it("registers only one window storage listener across repeated identity tracking calls", () => {
+    window.localStorage.setItem(
+      SESSION_GENERATION_KEY,
+      JSON.stringify({ nonce: "gen-1", hash: null })
+    )
+    sessionEpoch.acceptBrowserSessionGeneration()
+
     bus.getCurrentPushIdentitySnapshot()
     bus.getCurrentPushUserId()
-    const unsubscribe = bus.subscribeToPushIdentity(vi.fn())
+    const onIdentityChange = vi.fn(() => {
+      if (onIdentityChange.mock.calls.length === 1) {
+        window.localStorage.setItem(
+          SESSION_GENERATION_KEY,
+          JSON.stringify({ nonce: "gen-1", hash: null })
+        )
+      }
+    })
+    const unsubscribe = bus.subscribeToPushIdentity(onIdentityChange)
     bus.ensurePushMessageBridge()
 
-    expect(addedWindowStorageListeners).toHaveLength(1)
+    window.localStorage.setItem(
+      SESSION_GENERATION_KEY,
+      JSON.stringify({ nonce: "gen-2", hash: null })
+    )
+
+    window.dispatchEvent(new StorageEvent("storage", { key: SESSION_GENERATION_KEY }))
+    expect(onIdentityChange).toHaveBeenCalledTimes(1)
     unsubscribe()
   })
 

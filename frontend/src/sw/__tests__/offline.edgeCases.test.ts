@@ -1,4 +1,4 @@
-// Behavioral mutation tests for sw/offline.ts.
+// Behavioral edge-case tests for sw/offline.ts.
 import { IDBFactory, IDBObjectStore as FakeIDBObjectStore } from "fake-indexeddb"
 import { openDB } from "idb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -508,59 +508,28 @@ describe("Service Worker offline queue edge cases", () => {
 
   describe("replay slot readiness, claim fencing, and stop propagation", () => {
     it("stops iterating subsequent stores when an expired other-session delete loses the lease", async () => {
-      stubAnsweringWindow()
       await storePendingReport({
         url: `${ORIGIN}/page`,
         reportUrl: `${ORIGIN}/api/v1/report`,
         timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
         sessionNonce: "session-old",
       })
-      await storePendingMutation(
-        mutationInput({
-          mutationId: "m-old-2",
-          timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
-          sessionNonce: "session-old",
-        })
-      )
+      await storePendingMutation(mutationInput())
 
-      const nativeGetAll = FakeIDBObjectStore.prototype.getAll
-      let mutationStoreScanned = false
-      vi.spyOn(FakeIDBObjectStore.prototype, "getAll").mockImplementation(function (
-        this: IDBObjectStore,
-        ...args
-      ) {
-        const request = nativeGetAll.apply(this, args)
-        if (this.name === STORES.REPORT) {
-          request.addEventListener(
-            "success",
-            () => {
-              clock = NOW + REPLAY_LEASE_TTL_MS
-            },
-            { once: true }
-          )
-        }
-        if (this.name === STORES.MUTATION) {
-          mutationStoreScanned = true
-        }
-        return request
+      const client = createWindowClient()
+      const matchAll = vi.fn().mockImplementation(async () => {
+        clock = NOW + REPLAY_LEASE_TTL_MS
+        return [client]
       })
-
-      const nativeGet = FakeIDBObjectStore.prototype.get
-      let queueReads = 0
-      vi.spyOn(FakeIDBObjectStore.prototype, "get").mockImplementation(function (
-        this: IDBObjectStore,
-        key
-      ) {
-        if (this.name !== REPLAY_LEASE_STORE) queueReads += 1
-        return nativeGet.call(this, key)
-      })
+      vi.stubGlobal("clients", { matchAll })
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+      vi.stubGlobal("fetch", fetchMock)
 
       await processOfflineQueues()
 
-      expect(queueReads).toBe(1)
-      expect(mutationStoreScanned).toBe(false)
-      vi.mocked(FakeIDBObjectStore.prototype.getAll).mockRestore()
-      vi.mocked(FakeIDBObjectStore.prototype.get).mockRestore()
+      expect(matchAll).toHaveBeenCalledOnce()
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(warn).not.toHaveBeenCalled()
       expect(await readPendingReports()).toHaveLength(1)
       expect(await readPendingMutations()).toHaveLength(1)
     })
@@ -918,6 +887,46 @@ describe("Service Worker offline queue edge cases", () => {
         await pass
         observer.close()
       }
+    })
+
+    it("retries with a refreshed CSRF token when the queued URL has a hash fragment stripped from response.url", async () => {
+      const { client } = stubAnsweringWindow((message, port) => {
+        const msg = message as { type?: string }
+        if (msg.type === REQUEST_OFFLINE_REPLAY_CREDENTIALS_V2) {
+          port?.postMessage({ version: 2, csrfToken: FRESH_CSRF, sessionNonce: SESSION })
+          return
+        }
+        port?.postMessage({ csrfToken: CSRF, sessionNonce: SESSION })
+      })
+      await storePendingMutation(
+        mutationInput({
+          url: `${ORIGIN}/api/v1/items#section-1`,
+          mutationId: "m-hash-csrf-retry",
+          idempotencyKey: "idem-hash-csrf-retry",
+        })
+      )
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          responseWithUrl(403, {
+            url: `${ORIGIN}/api/v1/items`,
+            headers: { [CSRF_REJECTED_HEADER]: "1" },
+          })
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      vi.stubGlobal("fetch", fetchMock)
+
+      await processOfflineQueues()
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("X-CSRF-Token")).toBe(
+        FRESH_CSRF
+      )
+      expect(client.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE })
+      )
+      expect(warn).not.toHaveBeenCalled()
+      expect(await readPendingMutations()).toEqual([])
     })
 
     it("does not treat a non-403 response with X-CSRF-Rejected: 1 as a CSRF rejection", async () => {

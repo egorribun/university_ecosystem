@@ -1,4 +1,4 @@
-// Behavioral mutation tests for sw/push.ts.
+// Behavioral edge-case tests for sw/push.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -282,6 +282,28 @@ describe("Service Worker push handler edge cases", () => {
         url: "/events",
         notificationId: "notif-2",
       })
+    })
+
+    it("preserves query parameters and hash fragments in in-app toast URLs", async () => {
+      const client: MockWindowClient = { visibilityState: "visible", postMessage: vi.fn() }
+      mockClients.matchAll.mockResolvedValue([client])
+
+      await dispatchPush({
+        title: "New reply",
+        body: "Someone mentioned you",
+        url: "/messenger?chat=42#rsvp",
+        data: {
+          type: "in-app",
+          notificationId: "notif-3",
+        },
+      })
+
+      expect(client.postMessage).toHaveBeenCalledOnce()
+      const posted = client.postMessage.mock.calls[0]?.[0] as {
+        toast: { url: string; data: Record<string, unknown> }
+      }
+      expect(posted.toast.url).toBe("/messenger?chat=42#rsvp")
+      expect(posted.toast.data.url).toBe("/messenger?chat=42#rsvp")
     })
   })
 
