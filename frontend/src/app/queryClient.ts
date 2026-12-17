@@ -449,7 +449,10 @@ const withoutSensitiveQueries = (client: PersistedClient): PersistedClient => ({
           query.queryKey.length === 2 &&
           query.queryKey[0] === "notifications" &&
           query.queryKey[1] === "list"
-        )
+        ) &&
+        // Older snapshots predate the admin factories' persist:false flag. Admin
+        // lists hold other people's e-mails, IPs and user agents.
+        query.queryKey[0] !== "admin"
     ),
   },
 })

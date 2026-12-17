@@ -49,8 +49,10 @@ import { StorageItem } from "@/utils/storage"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import {
   captureSessionEpoch,
+  getBrowserSessionGeneration,
   getSessionEpoch,
   hasStaleBrowserSessionBinding,
+  subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
@@ -388,7 +390,12 @@ const subscribeToSessionGeneration = (onChange: () => void) => {
     if (event.key === null || event.key === SESSION_GENERATION_STORAGE_KEY) onChange()
   }
   window.addEventListener("storage", onStorage)
-  return () => window.removeEventListener("storage", onStorage)
+  // This tab accepting the new marker (same-tab transitions) is no storage event.
+  const unsubscribeIdentity = subscribeSessionIdentity(onChange)
+  return () => {
+    window.removeEventListener("storage", onStorage)
+    unsubscribeIdentity()
+  }
 }
 
 const getStaleSessionSnapshot = () =>
@@ -397,6 +404,10 @@ const getStaleSessionSnapshot = () =>
 /** Re-render on cross-tab generation changes, then read the shared fence live. */
 const useStaleBrowserSessionBinding = (): boolean =>
   useSyncExternalStore(subscribeToSessionGeneration, getStaleSessionSnapshot, () => false)
+
+/** The marker this tab sees. Unlike useSessionIdentity, an epoch change alone does not re-render. */
+const useBrowserSessionGeneration = (): string | null =>
+  useSyncExternalStore(subscribeSessionIdentity, getBrowserSessionGeneration, () => null)
 
 const subscribeToClientHydration = () => () => undefined
 const getClientHydrationSnapshot = () => typeof window !== "undefined"
@@ -434,7 +445,14 @@ export const useNewsListQuery = (
   const normalized = normalizeNewsListFilters(filters)
   const { owner, anonymous } = useAnonymousReadMode()
   const epoch = getSessionEpoch()
-  const isCurrentSession = useMemo(() => captureSessionEpoch(epoch), [epoch])
+  // The session check binds to the marker it was captured under. Capture it
+  // again when the marker changes, so a session this tab re-confirms under a
+  // new marker shows its feed again.
+  const generation = useBrowserSessionGeneration()
+  const { isCurrent: isCurrentSession } = useMemo(
+    () => ({ isCurrent: captureSessionEpoch(epoch), generation }),
+    [epoch, generation]
+  )
   const queryKey = anonymous ? anonymousNewsListQueryKey(filters) : newsListQueryKey(filters)
   const { enabled = true, ...rest } = pickPrivateListControls(options)
 

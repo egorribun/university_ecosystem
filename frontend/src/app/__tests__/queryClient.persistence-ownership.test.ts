@@ -18,6 +18,10 @@ import { ENCRYPTED_CACHE_PLACEHOLDER_USER_ID, SSR_STUB_USER_ID } from "@/stores/
 import { testUser } from "@/tests/mocks/handlers"
 import type { UserState } from "@/types/Auth"
 import { anonymousNewsListQueryKey, newsListQueryKey } from "@/api/hooks/news"
+import { adminAuditLogsQueryOptions } from "@/api/hooks/adminAudit"
+import { adminFeatureFlagsQueryOptions } from "@/api/hooks/adminFeatureFlags"
+import { adminDeadLetterQueueQueryOptions } from "@/api/hooks/adminNotifications"
+import { adminGroupsQueryOptions, adminUsersQueryOptions } from "@/api/hooks/adminUsers"
 
 // Keep real IndexedDB transactions and structured cloning. Only the delivery of
 // an operation's result is held, so account transitions can occur while the
@@ -673,6 +677,74 @@ describe("profile persistence boundaries", () => {
     })
     source.clear()
     client.clear()
+  })
+
+  describe("admin queries", () => {
+    const adminSentinel = "admin-pii-sentinel"
+    const adminQueries = (): { queryKey: QueryKey; meta?: Record<string, unknown> }[] => [
+      adminUsersQueryOptions({ full_name: "", group_id: "", role: "" }),
+      adminGroupsQueryOptions(),
+      adminAuditLogsQueryOptions({ resource_type: "", action: "" }, { page: 0, rowsPerPage: 25 }),
+      adminDeadLetterQueueQueryOptions(),
+      adminDeadLetterQueueQueryOptions({ limit: 20, offset: 20 }),
+      adminFeatureFlagsQueryOptions(),
+    ]
+
+    it("never writes the admin factories' queries to the durable snapshot", async () => {
+      publishAccount("A")
+      setQueryCacheIdentity("A")
+      acceptBrowserSessionGeneration()
+      const source = createQueryClient()
+      for (const options of adminQueries()) {
+        source.setQueryDefaults(options.queryKey, { meta: options.meta })
+        source.setQueryData(options.queryKey, { privateText: adminSentinel })
+      }
+      source.setQueryData(["schedule"], ["offline schedule A"])
+
+      const configured = dehydrate(source, persistOptions.dehydrateOptions)
+      expect(configured.queries.map((query) => query.queryKey)).toEqual([["schedule"]])
+
+      const inclusive = dehydrate(source, { shouldDehydrateQuery: () => true })
+      expect(inclusive.queries).toHaveLength(adminQueries().length + 1)
+      await idbPersister.persistClient({
+        timestamp: Date.now(),
+        buster: "1.0.0",
+        clientState: inclusive,
+      })
+      const saved = await get<PersistedClient>(accountKey("A"))
+      expect(JSON.stringify(saved)).not.toContain(adminSentinel)
+      expect(saved!.clientState.queries.map((query) => query.queryKey)).toEqual([["schedule"]])
+      source.clear()
+    })
+
+    it("purges admin queries from snapshots written by older versions before restore", async () => {
+      publishAccount("A")
+      setQueryCacheIdentity("A")
+      acceptBrowserSessionGeneration()
+      const source = createQueryClient()
+      // An older version wrote these without any persist flag.
+      for (const options of adminQueries()) {
+        source.setQueryData(options.queryKey, { privateText: adminSentinel })
+      }
+      const neighborKeys = [["admin-like"], ["schedule"], ["notifications", "preferences"]]
+      for (const key of neighborKeys) source.setQueryData(key, "offline value")
+      const legacy = { timestamp: Date.now(), buster: "1.0.0", clientState: dehydrate(source) }
+      expect(legacy.clientState.queries).toHaveLength(adminQueries().length + neighborKeys.length)
+      await set(accountKey("A"), legacy)
+      await set(accountKey("B"), legacy)
+
+      const restored = await idbPersister.restoreClient()
+      expect(restored).toBeDefined()
+      expect(JSON.stringify(restored)).not.toContain(adminSentinel)
+      expect(restored!.clientState.queries.map((query) => query.queryKey)).toEqual(neighborKeys)
+      for (const owner of ["A", "B"]) {
+        const saved = await get<PersistedClient>(accountKey(owner))
+        expect(saved).toBeDefined()
+        expect(JSON.stringify(saved)).not.toContain(adminSentinel)
+        expect(saved!.clientState.queries.map((query) => query.queryKey)).toEqual(neighborKeys)
+      }
+      source.clear()
+    })
   })
 
   it("rejects malformed news list states before hydrate and preserves valid owner data", async () => {
