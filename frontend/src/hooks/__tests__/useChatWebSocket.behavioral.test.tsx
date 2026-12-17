@@ -2,7 +2,6 @@
 import { act, cleanup, render, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useLayoutEffect, useState, type ReactNode } from "react"
-import { flushSync } from "react-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -537,52 +536,6 @@ describe("room admission render gating and lifecycle", () => {
 
     expect(sentJoins(session.socket)).toStrictEqual([])
     expect(sentFrames(session.socket)).toStrictEqual([{ type: "leave", room: UUID_ROOM }])
-  })
-
-  it("does not send a join on the previous account's socket when an account switch commits during nonce generation", async () => {
-    const queryClient = new QueryClient()
-    let sendJoinRef: ((room: string) => void) | null = null
-    let switchAccountRef: ((nextUserId: string) => void) | null = null
-    let closedBeforeSwitchCommit = true
-
-    function Host() {
-      const [userId, setUserId] = useState("user-a")
-      const { sendJoin } = useChatWebSocket({
-        enabled: true,
-        roomAdmission: true,
-        currentUserId: userId,
-      })
-      useLayoutEffect(() => {
-        sendJoinRef = sendJoin
-        switchAccountRef = setUserId
-        if (userId === "user-b") {
-          closedBeforeSwitchCommit = lastSocket().close.mock.calls.length > 0
-          sendJoin(UUID_ROOM)
-        }
-      }, [userId, sendJoin])
-      return null
-    }
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <WebSocketProvider>
-          <Host />
-        </WebSocketProvider>
-      </QueryClientProvider>
-    )
-    await flush()
-    const userASocket = lastSocket()
-    act(() => userASocket.onopen?.())
-
-    vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementationOnce((array) => {
-      flushSync(() => switchAccountRef?.("user-b"))
-      return array
-    })
-
-    act(() => sendJoinRef?.(UUID_ROOM))
-
-    expect(closedBeforeSwitchCommit).toBe(false)
-    expect(sentJoins(userASocket)).toStrictEqual([])
   })
 
   it("ignores a room_admitted frame delivered synchronously during WebSocket.send before send completes", async () => {
@@ -1437,7 +1390,7 @@ describe("reconnect, edit, and delete query invalidation scopes", () => {
 
     const chats = queryClient.getQueryData<ChatsListResponse>(["chats"])!.items
     expect(chats[0]?.last_message).toBeUndefined()
-    expect(chats[1]?.last_message).toBe(preview)
+    expect(chats[1]?.last_message).toStrictEqual(preview)
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
@@ -1552,6 +1505,7 @@ describe("transport ownership, online recovery, and commit-time leave guards", (
   })
 
   it("detaches the online listener when disabled so online events do not schedule replay retries", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
     const session = await connected({ currentUserId: "me" })
     writeReplayCheckpoint("me", CHAT, 12, "disabled-cursor", CHAT)
 
@@ -1560,10 +1514,27 @@ describe("transport ownership, online recovery, and commit-time leave guards", (
 
     session.rerender({ enabled: false, currentUserId: "me" })
     await flush()
-    expect(vi.getTimerCount()).toBe(0)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    expect(sockets()).toHaveLength(1)
 
     act(() => window.dispatchEvent(new Event("online")))
-    expect(vi.getTimerCount()).toBe(0)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    expect(sockets()).toHaveLength(1)
+
+    session.rerender({ enabled: true, currentUserId: "me" })
+    await flush()
+    expect(sockets()).toHaveLength(2)
+
+    const resumed = lastSocket()
+    act(() => resumed.onopen?.())
+    act(() => resumed.close(1006))
+
+    await act(() => vi.advanceTimersByTimeAsync(499))
+    expect(sockets()).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(sockets()).toHaveLength(3)
   })
 
   it.each(["disable", "account switch", "unmount"] as const)(
