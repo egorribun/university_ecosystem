@@ -1,0 +1,830 @@
+// Behavioral tests for useNewsInteraction cursor contract, optimistic updates, and cache scoping.
+import {
+  QueryClient,
+  QueryClientProvider,
+  notifyManager,
+  type InfiniteData,
+} from "@tanstack/react-query"
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from "axios"
+import type { PropsWithChildren } from "react"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import api from "@/api/client"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { User } from "@/types/User"
+import {
+  NEWS_COMMENTS_PAGE_SIZE,
+  useNewsInteraction,
+  type NewsComment,
+  type NewsInteractions,
+} from "../useNewsInteraction"
+
+const authFixture = vi.hoisted(() => ({ user: null as User | null }))
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: authFixture.user }) }))
+
+const NEWS_ID = "00000000-0000-4000-8000-000000000001"
+const OTHER_NEWS_ID = "00000000-0000-4000-8000-000000000002"
+const AUTHOR_ID = "11111111-1111-4111-8111-111111111111"
+const OTHER_USER_ID = "22222222-2222-4222-8222-222222222222"
+const VALID_CURSOR = ["1790856000123456", "019961d3-bb00-7000-8000-000000000019"].join(":")
+
+const makeUser = (id: string, fullName = "Author User"): User => ({
+  id,
+  email: `${id}@example.edu`,
+  is_active: true,
+  full_name: fullName,
+})
+
+const makeComment = (index: number, content = `Comment ${index}`): NewsComment => ({
+  id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  content,
+  user_id: AUTHOR_ID,
+  user_name: "Author User",
+  created_at: `2026-08-09T12:00:${String(index % 60).padStart(2, "0")}Z`,
+})
+
+const okResponse = <T,>(data: T): AxiosResponse<T> => ({
+  status: 200,
+  statusText: "OK",
+  headers: {},
+  config: { headers: new AxiosHeaders() },
+  data,
+})
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const createWrapper = () => {
+  const client = new QueryClient()
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  )
+  return { client, wrapper }
+}
+
+const interactionKey = (newsId: string) => ["news", newsId, "interactions"] as const
+
+beforeAll(() => {
+  notifyManager.setNotifyFunction((callback) => {
+    act(callback)
+  })
+})
+
+afterAll(() => {
+  notifyManager.setNotifyFunction((callback) => callback())
+})
+
+beforeEach(() => {
+  vi.useRealTimers()
+  localStorage.clear()
+  acceptBrowserSessionGeneration()
+  invalidateSessionEpoch()
+  const signedIn = makeUser(AUTHOR_ID)
+  authFixture.user = signedIn
+  useAuthStore.setState({ user: signedIn, loading: false })
+})
+
+afterEach(() => {
+  cleanup()
+  authFixture.user = null
+  useAuthStore.setState({ user: null, loading: true })
+  localStorage.clear()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe("useNewsInteraction — cursor, pagination, and cache contracts", () => {
+  it("rejects with the exact session-change message when session expires before mutation executes", async () => {
+    const initial: NewsInteractions = {
+      likes_count: 1,
+      is_liked: false,
+      comments: [makeComment(1)],
+      comments_count: 1,
+    }
+    vi.spyOn(api, "get").mockResolvedValue(okResponse(initial))
+    const post = vi.spyOn(api, "post")
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+
+    const cancelGate = deferred<void>()
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+
+      const cancelSpy = vi.spyOn(client, "cancelQueries").mockReturnValueOnce(cancelGate.promise)
+      let pendingMutation!: Promise<void>
+      act(() => {
+        pendingMutation = result.current.toggleLikeAsync()
+      })
+      await waitFor(() => expect(cancelSpy).toHaveBeenCalledOnce())
+
+      invalidateSessionEpoch()
+      const rejection = expect(pendingMutation).rejects.toThrow("News interaction session changed")
+      await act(async () => {
+        cancelGate.resolve()
+        await rejection
+      })
+
+      expect(post).not.toHaveBeenCalled()
+    } finally {
+      cancelGate.resolve()
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("stops legacy offset pagination when the server returns an empty page despite positive comments_count", async () => {
+    vi.spyOn(api, "get").mockResolvedValueOnce(
+      okResponse<NewsInteractions>({
+        likes_count: 2,
+        is_liked: false,
+        comments: [],
+        comments_count: 5,
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+      expect(result.current.hasMoreComments).toBe(false)
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("keeps commentsStatus loading when the cached page list is empty", async () => {
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(
+      () => useNewsInteraction(NEWS_ID, { loadComments: false }),
+      { wrapper }
+    )
+    try {
+      expect(result.current.interactions).toBeUndefined()
+
+      act(() => {
+        client.setQueryData<InfiniteData<NewsInteractions, number>>(interactionKey(NEWS_ID), {
+          pages: [],
+          pageParams: [],
+        })
+      })
+
+      await waitFor(() =>
+        expect(result.current.interactions).toEqual({
+          likes_count: 0,
+          is_liked: false,
+          comments: [],
+          comments_count: undefined,
+        })
+      )
+      expect(result.current.commentsStatus).toBe("loading")
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("seeds initialData with a matching initial pageParam entry in the infinite cache", () => {
+    const { client, wrapper } = createWrapper()
+    const { unmount } = renderHook(
+      () =>
+        useNewsInteraction(NEWS_ID, {
+          initialData: { likes_count: 4, comments_count: 2 },
+          loadComments: false,
+        }),
+      { wrapper }
+    )
+    try {
+      const cached = client.getQueryData<InfiniteData<NewsInteractions, unknown>>(
+        interactionKey(NEWS_ID)
+      )
+      expect(cached?.pages).toHaveLength(1)
+      expect(cached?.pageParams).toEqual([{ cursor: "start", requiresCursor: false }])
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("rejects an invalid non-null next_cursor with the cursor contract error", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(api, "get").mockResolvedValue(
+      okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: [makeComment(1)],
+        comments_count: 2,
+        next_cursor: "",
+      })
+    )
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+
+      expect(result.current.commentsStatus).toBe("error")
+      expect(client.getQueryState(interactionKey(NEWS_ID))?.error).toMatchObject({
+        message: "News interactions cursor contract changed",
+      })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("rejects a mid-refetch cursor downgrade when a legacy multi-page cache upgrades on page zero", async () => {
+    vi.useFakeTimers()
+    const firstPageComments = Array.from({ length: NEWS_COMMENTS_PAGE_SIZE }, (_, idx) =>
+      makeComment(idx)
+    )
+    const secondPageComments = Array.from({ length: 3 }, (_, idx) =>
+      makeComment(NEWS_COMMENTS_PAGE_SIZE + idx)
+    )
+
+    let refetchPhase = false
+    vi.spyOn(api, "get").mockImplementation(async (_url, config?: AxiosRequestConfig) => {
+      const params = config?.params as { offset?: number; cursor?: string } | undefined
+      if (!refetchPhase) {
+        const isSecond = params?.offset === NEWS_COMMENTS_PAGE_SIZE
+        return okResponse<NewsInteractions>({
+          likes_count: 1,
+          is_liked: false,
+          comments: isSecond ? secondPageComments : firstPageComments,
+          comments_count: firstPageComments.length + secondPageComments.length,
+        })
+      }
+      if (params?.cursor === "start") {
+        return okResponse<NewsInteractions>({
+          likes_count: 1,
+          is_liked: false,
+          comments: firstPageComments,
+          comments_count: firstPageComments.length + secondPageComments.length,
+          next_cursor: VALID_CURSOR,
+        })
+      }
+      // Second page during the same refetch omits next_cursor (downgrade).
+      return okResponse<NewsInteractions>({
+        likes_count: 1,
+        is_liked: false,
+        comments: secondPageComments,
+        comments_count: firstPageComments.length + secondPageComments.length,
+      })
+    })
+
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(result.current.interactions?.comments).toHaveLength(NEWS_COMMENTS_PAGE_SIZE)
+      expect(result.current.hasMoreComments).toBe(true)
+
+      act(() => {
+        result.current.loadMoreComments()
+      })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(result.current.interactions?.comments).toHaveLength(
+        firstPageComments.length + secondPageComments.length
+      )
+
+      refetchPhase = true
+      act(() => {
+        result.current.retryComments()
+      })
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+
+      expect(client.getQueryState(interactionKey(NEWS_ID))?.error).toMatchObject({
+        message: "News interactions cursor contract changed",
+      })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("rejects cursor loss when only a later cached page previously carried next_cursor", async () => {
+    vi.useFakeTimers()
+    const firstPageComments = Array.from({ length: NEWS_COMMENTS_PAGE_SIZE }, (_, idx) =>
+      makeComment(idx)
+    )
+    const secondPageComments = [makeComment(NEWS_COMMENTS_PAGE_SIZE)]
+
+    let refetchPhase = false
+    vi.spyOn(api, "get").mockImplementation(async (_url, config?: AxiosRequestConfig) => {
+      const params = config?.params as { offset?: number } | undefined
+      if (!refetchPhase && params?.offset === NEWS_COMMENTS_PAGE_SIZE) {
+        return okResponse<NewsInteractions>({
+          likes_count: 1,
+          is_liked: false,
+          comments: secondPageComments,
+          comments_count: firstPageComments.length + secondPageComments.length,
+          next_cursor: null,
+        })
+      }
+      return okResponse<NewsInteractions>({
+        likes_count: 1,
+        is_liked: false,
+        comments: firstPageComments,
+        comments_count: firstPageComments.length + secondPageComments.length,
+      })
+    })
+
+    const { client, wrapper } = createWrapper()
+    client.setQueryData<InfiniteData<NewsInteractions, number>>(interactionKey(NEWS_ID), {
+      pages: [
+        {
+          likes_count: 1,
+          is_liked: false,
+          comments: firstPageComments,
+          comments_count: firstPageComments.length + secondPageComments.length,
+        },
+      ],
+      pageParams: [0],
+    })
+
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      act(() => {
+        result.current.loadMoreComments()
+      })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(result.current.interactions?.comments).toHaveLength(firstPageComments.length + 1)
+
+      refetchPhase = true
+      act(() => {
+        result.current.retryComments()
+      })
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+
+      expect(client.getQueryState(interactionKey(NEWS_ID))?.error).toMatchObject({
+        message: "News interactions cursor contract changed",
+      })
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+})
+
+describe("useNewsInteraction — optimistic mutations and query scoping", () => {
+  it("appends an optimistic comment only to the last page while POST is still pending", async () => {
+    const firstPage = Array.from({ length: NEWS_COMMENTS_PAGE_SIZE }, (_, idx) => makeComment(idx))
+    const secondPage = [
+      makeComment(NEWS_COMMENTS_PAGE_SIZE),
+      makeComment(NEWS_COMMENTS_PAGE_SIZE + 1),
+    ]
+    const total = firstPage.length + secondPage.length
+
+    vi.spyOn(api, "get").mockImplementation(async (_url, config?: AxiosRequestConfig) => {
+      const params = config?.params as { offset?: number } | undefined
+      const isSecond = params?.offset === NEWS_COMMENTS_PAGE_SIZE
+      return okResponse<NewsInteractions>({
+        likes_count: 0,
+        is_liked: false,
+        comments: isSecond ? secondPage : firstPage,
+        comments_count: total,
+      })
+    })
+    const postGate = deferred<AxiosResponse<NewsComment>>()
+    const post = vi.spyOn(api, "post").mockReturnValueOnce(postGate.promise)
+
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      await waitFor(() =>
+        expect(result.current.interactions?.comments).toHaveLength(NEWS_COMMENTS_PAGE_SIZE)
+      )
+      act(() => {
+        result.current.loadMoreComments()
+      })
+      await waitFor(() => expect(result.current.interactions?.comments).toHaveLength(total))
+
+      let createdPromise!: Promise<unknown>
+      act(() => {
+        createdPromise = result.current.addComment("Pending single copy")
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledOnce())
+
+      const pendingComments = result.current.interactions?.comments ?? []
+      expect(pendingComments).toHaveLength(total + 1)
+      expect(
+        pendingComments.filter((comment) => comment.content === "Pending single copy")
+      ).toHaveLength(1)
+      expect(pendingComments.at(-1)?.content).toBe("Pending single copy")
+
+      await act(async () => {
+        postGate.resolve(okResponse(makeComment(999, "Pending single copy")))
+        await createdPromise
+      })
+    } finally {
+      postGate.resolve(okResponse(makeComment(999, "Pending single copy")))
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("updates only the matching comment optimistically while PATCH is still pending", async () => {
+    const first = makeComment(1, "First original")
+    const second = makeComment(2, "Second untouched")
+    const initial: NewsInteractions = {
+      likes_count: 0,
+      is_liked: false,
+      comments: [first, second],
+      comments_count: 2,
+    }
+    const authoritative: NewsInteractions = {
+      ...initial,
+      comments: [{ ...first, content: "Server canonical" }, second],
+    }
+
+    let getCalls = 0
+    vi.spyOn(api, "get").mockImplementation(async () => {
+      getCalls += 1
+      return okResponse(getCalls === 1 ? initial : authoritative)
+    })
+    const patchGate = deferred<AxiosResponse<{ id: string; content: string }>>()
+    const patch = vi.spyOn(api, "patch").mockReturnValueOnce(patchGate.promise)
+
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.interactions?.comments).toHaveLength(2))
+
+      act(() => {
+        result.current.updateComment(first.id, "Optimistic edit")
+      })
+      await waitFor(() => expect(patch).toHaveBeenCalledOnce())
+
+      expect(result.current.isUpdatingComment).toBe(true)
+      expect(result.current.interactions?.comments).toEqual([
+        { ...first, content: "Optimistic edit" },
+        second,
+      ])
+
+      await act(async () => {
+        patchGate.resolve(okResponse({ id: first.id, content: "Server canonical" }))
+        await patchGate.promise
+      })
+
+      await waitFor(() =>
+        expect(result.current.interactions?.comments[0]?.content).toBe("Server canonical")
+      )
+    } finally {
+      patchGate.resolve(okResponse({ id: first.id, content: "Server canonical" }))
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("does not overwrite a successor session's matching comment when session changes during updateComment cancellation", async () => {
+    const sharedComment = makeComment(1, "Previous user text")
+    const initial: NewsInteractions = {
+      likes_count: 0,
+      is_liked: false,
+      comments: [sharedComment],
+      comments_count: 1,
+    }
+    const successorPage: NewsInteractions = {
+      likes_count: 5,
+      is_liked: true,
+      comments: [{ ...sharedComment, content: "Successor user text" }],
+      comments_count: 1,
+    }
+
+    vi.spyOn(api, "get").mockResolvedValue(okResponse(initial))
+    const patch = vi.spyOn(api, "patch")
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    const cancelGate = deferred<void>()
+    try {
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+
+      const cancelSpy = vi.spyOn(client, "cancelQueries").mockReturnValueOnce(cancelGate.promise)
+      let pendingUpdate!: Promise<unknown>
+      act(() => {
+        pendingUpdate = result.current.updateCommentAsync(sharedComment.id, "Stale overwrite")
+      })
+      await waitFor(() => expect(cancelSpy).toHaveBeenCalledOnce())
+
+      act(() => {
+        invalidateSessionEpoch()
+        const successor = makeUser(OTHER_USER_ID, "Successor")
+        authFixture.user = successor
+        useAuthStore.setState({ user: successor, loading: false })
+        client.setQueryData<InfiniteData<NewsInteractions, number>>(interactionKey(NEWS_ID), {
+          pages: [successorPage],
+          pageParams: [0],
+        })
+      })
+
+      const rejection = expect(pendingUpdate).rejects.toThrow("News interaction session changed")
+      await act(async () => {
+        cancelGate.resolve()
+        await rejection
+      })
+
+      expect(patch).not.toHaveBeenCalled()
+      const cached = client.getQueryData<InfiniteData<NewsInteractions, number>>(
+        interactionKey(NEWS_ID)
+      )
+      expect(cached?.pages[0]?.comments[0]?.content).toBe("Successor user text")
+    } finally {
+      cancelGate.resolve()
+      unmount()
+      client.clear()
+    }
+  })
+
+  it("decrements comments_count optimistically while DELETE is still pending", async () => {
+    const first = makeComment(1, "To delete")
+    const second = makeComment(2, "Remaining")
+    const initial: NewsInteractions = {
+      likes_count: 0,
+      is_liked: false,
+      comments: [first, second],
+      comments_count: 2,
+    }
+    vi.spyOn(api, "get").mockResolvedValue(okResponse(initial))
+    const deleteGate = deferred<AxiosResponse<null>>()
+    const del = vi.spyOn(api, "delete").mockReturnValueOnce(deleteGate.promise)
+
+    const { client, wrapper } = createWrapper()
+    const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.interactions?.comments).toHaveLength(2))
+
+      act(() => {
+        result.current.deleteComment(first.id)
+      })
+      await waitFor(() => expect(del).toHaveBeenCalledOnce())
+
+      expect(result.current.isDeletingComment).toBe(true)
+      expect(result.current.interactions?.comments).toEqual([second])
+      expect(result.current.interactions?.comments_count).toBe(1)
+
+      await act(async () => {
+        deleteGate.resolve(okResponse(null))
+        await deleteGate.promise
+      })
+    } finally {
+      deleteGate.resolve(okResponse(null))
+      unmount()
+      client.clear()
+    }
+  })
+
+  it.each(["like", "edit", "delete"] as const)(
+    "keeps another news item's fetch running during %s query cancellation",
+    async (operation) => {
+      const existing = makeComment(1, "Original")
+      const currentData: NewsInteractions = {
+        likes_count: 1,
+        is_liked: false,
+        comments: [existing],
+        comments_count: 1,
+      }
+      const otherData: NewsInteractions = {
+        likes_count: 7,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      }
+      const otherGetGate = deferred<AxiosResponse<NewsInteractions>>()
+      let otherSignal: AbortSignal | undefined
+      vi.spyOn(api, "get").mockImplementation((url, config?: AxiosRequestConfig) => {
+        if (url === `/news/${OTHER_NEWS_ID}/interactions`) {
+          otherSignal = config?.signal as AbortSignal | undefined
+          return otherGetGate.promise
+        }
+        return Promise.resolve(okResponse(currentData))
+      })
+
+      const mutationGate = deferred<AxiosResponse<unknown>>()
+      const post = vi.spyOn(api, "post").mockReturnValue(mutationGate.promise)
+      const patch = vi.spyOn(api, "patch").mockReturnValue(mutationGate.promise)
+      const del = vi.spyOn(api, "delete").mockReturnValue(mutationGate.promise)
+
+      const { client, wrapper } = createWrapper()
+      const { result, unmount } = renderHook(
+        () => ({
+          current: useNewsInteraction(NEWS_ID),
+          other: useNewsInteraction(OTHER_NEWS_ID),
+        }),
+        { wrapper }
+      )
+      try {
+        await waitFor(() => expect(result.current.current.commentsStatus).toBe("ready"))
+        expect(result.current.other.isLoading).toBe(true)
+
+        act(() => {
+          if (operation === "like") result.current.current.toggleLike()
+          if (operation === "edit") result.current.current.updateComment(existing.id, "Updated")
+          if (operation === "delete") result.current.current.deleteComment(existing.id)
+        })
+
+        const activeSpy = operation === "like" ? post : operation === "edit" ? patch : del
+        await waitFor(() => expect(activeSpy).toHaveBeenCalledOnce())
+        expect(otherSignal?.aborted).toBe(false)
+        expect(result.current.other.isLoading).toBe(true)
+
+        await act(async () => {
+          otherGetGate.resolve(okResponse(otherData))
+          await otherGetGate.promise
+        })
+        await waitFor(() => expect(result.current.other.isLoading).toBe(false))
+        expect(result.current.other.interactions).toEqual(otherData)
+      } finally {
+        mutationGate.resolve(okResponse({}))
+        otherGetGate.resolve(okResponse(otherData))
+        unmount()
+        client.clear()
+      }
+    }
+  )
+
+  it.each(["like", "comment", "edit", "delete"] as const)(
+    "invalidates only the mutated news item's query after %s settles",
+    async (operation) => {
+      const existing = makeComment(1, "Original")
+      const initialCurrent: NewsInteractions = {
+        likes_count: 1,
+        is_liked: false,
+        comments: [existing],
+        comments_count: 1,
+      }
+      const authoritativeCurrent: NewsInteractions = {
+        likes_count: 99,
+        is_liked: true,
+        comments: [existing],
+        comments_count: 1,
+      }
+      const initialOther: NewsInteractions = {
+        likes_count: 4,
+        is_liked: false,
+        comments: [],
+        comments_count: 0,
+      }
+
+      let currentGets = 0
+      let otherGets = 0
+      vi.spyOn(api, "get").mockImplementation(async (url) => {
+        if (url === `/news/${OTHER_NEWS_ID}/interactions`) {
+          otherGets += 1
+          return okResponse(initialOther)
+        }
+        currentGets += 1
+        return okResponse(currentGets === 1 ? initialCurrent : authoritativeCurrent)
+      })
+      vi.spyOn(api, "post").mockResolvedValue(okResponse(makeComment(2, "Created")))
+      vi.spyOn(api, "patch").mockResolvedValue(okResponse({ id: existing.id, content: "Edited" }))
+      vi.spyOn(api, "delete").mockResolvedValue(okResponse(null))
+
+      const { client, wrapper } = createWrapper()
+      const { result, unmount } = renderHook(
+        () => ({
+          current: useNewsInteraction(NEWS_ID),
+          other: useNewsInteraction(OTHER_NEWS_ID),
+        }),
+        { wrapper }
+      )
+      try {
+        await waitFor(() => {
+          expect(result.current.current.commentsStatus).toBe("ready")
+          expect(result.current.other.commentsStatus).toBe("ready")
+        })
+        expect(currentGets).toBe(1)
+        expect(otherGets).toBe(1)
+
+        await act(async () => {
+          if (operation === "like") await result.current.current.toggleLikeAsync()
+          if (operation === "comment") await result.current.current.addComment("Created")
+          if (operation === "edit")
+            await result.current.current.updateCommentAsync(existing.id, "Edited")
+          if (operation === "delete") await result.current.current.deleteCommentAsync(existing.id)
+        })
+
+        await waitFor(() => expect(result.current.current.interactions?.likes_count).toBe(99))
+        expect(currentGets).toBe(2)
+        expect(otherGets).toBe(1)
+        expect(client.getQueryState(interactionKey(OTHER_NEWS_ID))?.isInvalidated).toBe(false)
+      } finally {
+        unmount()
+        client.clear()
+      }
+    }
+  )
+
+  it.each(["like", "comment", "edit", "delete"] as const)(
+    "skips query invalidation when %s settles after the session has changed",
+    async (operation) => {
+      const existing = makeComment(1, "Original")
+      const initial: NewsInteractions = {
+        likes_count: 1,
+        is_liked: false,
+        comments: [existing],
+        comments_count: 1,
+      }
+      let getCount = 0
+      vi.spyOn(api, "get").mockImplementation(async () => {
+        getCount += 1
+        return okResponse(initial)
+      })
+
+      const mutationGate = deferred<AxiosResponse<unknown>>()
+      const post = vi.spyOn(api, "post").mockReturnValueOnce(mutationGate.promise)
+      const patch = vi.spyOn(api, "patch").mockReturnValueOnce(mutationGate.promise)
+      const del = vi.spyOn(api, "delete").mockReturnValueOnce(mutationGate.promise)
+
+      const { client, wrapper } = createWrapper()
+      const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+      try {
+        await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
+        expect(getCount).toBe(1)
+
+        let pending!: Promise<unknown>
+        act(() => {
+          if (operation === "like") pending = result.current.toggleLikeAsync()
+          if (operation === "comment") pending = result.current.addComment("Draft")
+          if (operation === "edit")
+            pending = result.current.updateCommentAsync(existing.id, "Edited")
+          if (operation === "delete") pending = result.current.deleteCommentAsync(existing.id)
+        })
+
+        const activeSpy = operation === "edit" ? patch : operation === "delete" ? del : post
+        await waitFor(() => expect(activeSpy).toHaveBeenCalledOnce())
+
+        act(() => {
+          invalidateSessionEpoch()
+          const nextUser = makeUser(OTHER_USER_ID, "Other User")
+          authFixture.user = nextUser
+          useAuthStore.setState({ user: nextUser, loading: false })
+        })
+
+        await act(async () => {
+          mutationGate.resolve(okResponse({ id: existing.id, content: "Edited" }))
+          await pending
+        })
+        await waitFor(() => expect(client.isMutating()).toBe(0))
+
+        expect(getCount).toBe(1)
+        expect(client.getQueryState(interactionKey(NEWS_ID))?.isInvalidated).toBe(false)
+      } finally {
+        mutationGate.resolve(okResponse({}))
+        unmount()
+        client.clear()
+      }
+    }
+  )
+
+  it("keeps the polling cadence uninterrupted when loadComments changes from omitted to explicit true", async () => {
+    vi.useFakeTimers()
+    const initial: NewsInteractions = {
+      likes_count: 2,
+      is_liked: false,
+      comments: [makeComment(1)],
+      comments_count: 1,
+    }
+    const get = vi.spyOn(api, "get").mockResolvedValue(okResponse(initial))
+    const client = new QueryClient({
+      defaultOptions: { queries: { refetchInterval: 1000 } },
+    })
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+
+    const { rerender, unmount } = renderHook(
+      ({ loadComments }: { loadComments?: boolean }) =>
+        useNewsInteraction(NEWS_ID, loadComments === undefined ? {} : { loadComments }),
+      {
+        initialProps: { loadComments: undefined as boolean | undefined },
+        wrapper,
+      }
+    )
+
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(get).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      rerender({ loadComments: true })
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      expect(get).toHaveBeenCalledTimes(2)
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+})
