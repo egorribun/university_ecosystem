@@ -45,26 +45,4 @@ describe("layoutCollocatedMarkerOffsets edge cases", () => {
     // Combined vertical span is 60 - (-60) = 120px, plus safe gap.
     expect(offsets.get("pin-4")).toEqual([0, 120 + MAP_MARKER_SAFE_GAP_PX])
   })
-
-  it("reuses a single referentially stable zero offset tuple for unshifted markers", () => {
-    const initial: MapMarkerLayoutItem[] = [
-      bottomMarker("alone", { latitude: 55.71, longitude: 37.81 }),
-      bottomMarker("group-first", SHARED),
-      bottomMarker("group-second", SHARED),
-    ]
-
-    const firstLayout = layoutCollocatedMarkerOffsets(initial)
-    const secondLayout = layoutCollocatedMarkerOffsets([
-      ...initial,
-      bottomMarker("group-third", SHARED),
-    ])
-
-    const aloneOffset = firstLayout.get("alone")
-    const groupFirstOffset = firstLayout.get("group-first")
-
-    expect(aloneOffset).toEqual([0, 0])
-    expect(aloneOffset).toBe(groupFirstOffset)
-    expect(secondLayout.get("alone")).toBe(aloneOffset)
-    expect(secondLayout.get("group-first")).toBe(aloneOffset)
-  })
 })

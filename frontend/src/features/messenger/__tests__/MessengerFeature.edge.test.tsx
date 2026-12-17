@@ -29,7 +29,11 @@ vi.mock("@/hooks/useChatWebSocket", () => ({
 }))
 
 vi.mock("@/components/messenger", () => ({
-  ChatArea: () => <section aria-label="Chat area" />,
+  ChatArea: ({ canManageChat }: { canManageChat: boolean }) => (
+    <section aria-label="Chat area">
+      {canManageChat ? <button type="button">Manage chat</button> : null}
+    </section>
+  ),
   MessengerSidebar: () => <aside aria-label="Conversation sidebar" />,
   NewChatModal: () => null,
   ForwardModal: ({ open }: { open: boolean }) =>
@@ -399,5 +403,21 @@ describe("MessengerFeature edge behaviors", () => {
     expect(alertDialog).toHaveTextContent("Clear chat")
     expect(screen.getByRole("button", { name: enCommon.buttons.confirm })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: enCommon.buttons.cancel })).toBeInTheDocument()
+  })
+
+  it("forwards canManageChat permission to ChatArea without elevating regular members", () => {
+    mockController.mockReturnValue(makeController({ canManageChat: false }))
+    const { i18n, rerender } = renderMessenger()
+
+    expect(screen.queryByRole("button", { name: "Manage chat" })).not.toBeInTheDocument()
+
+    mockController.mockReturnValue(makeController({ canManageChat: true }))
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <MessengerFeature />
+      </I18nextProvider>
+    )
+
+    expect(screen.getByRole("button", { name: "Manage chat" })).toBeInTheDocument()
   })
 })

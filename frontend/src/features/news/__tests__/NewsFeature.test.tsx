@@ -327,4 +327,29 @@ describe("NewsFeature", () => {
       "Weekly Digest",
     ])
   })
+
+  it("restores the original newest article order after switching to popular sort and back without mutating cached news", () => {
+    const cachedNews = [...ARTICLES]
+    state.query = { ...state.query, news: cachedNews }
+    state.urlParams = { q: "", cat: "all", sort: "popular" }
+
+    const { rerender, client, i18n } = renderNewsFeature()
+
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)
+    ).toEqual(["Weekly Digest", "Chemistry Lecture"])
+
+    state.urlParams = { q: "", cat: "all", sort: "newest" }
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <NewsFeature />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)
+    ).toEqual(["Chemistry Lecture", "Weekly Digest"])
+  })
 })

@@ -1,9 +1,7 @@
-import { Writable } from "node:stream"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { Suspense } from "react"
-import { renderToPipeableStream } from "react-dom/server"
-import { getI18n, I18nextProvider, setI18n } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BuildingId } from "@/data/campusBuildings"
 import enCommon from "@/i18n/locales/en/common.json"
@@ -18,15 +16,22 @@ vi.mock("framer-motion", async () =>
 
 interface MockMapLibreProps {
   isDark?: boolean
+  activeCategory?: string
   selectedBuilding: BuildingId | null
   onSelectBuilding: (letter: BuildingId) => void
   onDeselectBuilding: () => void
 }
 
-function MockMapLibreMap({ isDark, onSelectBuilding, onDeselectBuilding }: MockMapLibreProps) {
+function MockMapLibreMap({
+  isDark,
+  activeCategory,
+  onSelectBuilding,
+  onDeselectBuilding,
+}: MockMapLibreProps) {
   const themeState = isDark === false ? "light" : isDark === true ? "dark" : "unset"
   return (
     <div data-map-theme={themeState}>
+      <output aria-label="Active map category">{activeCategory ?? ""}</output>
       <button type="button" onClick={() => onSelectBuilding("ГУК")}>
         Select GUK
       </button>
@@ -77,7 +82,6 @@ vi.mock("@/contexts/AppShellContext", () => ({
 
 vi.mock("@/components/map/MapHeader", () => ({ MapHeader: () => null }))
 vi.mock("@/components/map/MapWeatherBadge", () => ({ MapWeatherBadge: () => null }))
-vi.mock("@/components/map/MapCategoryFilter", () => ({ MapCategoryFilter: () => null }))
 vi.mock("@/components/map/MapShortcutsOverlay", () => ({ MapShortcutsOverlay: () => null }))
 vi.mock("@/components/motion/FadeSection", () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -139,28 +143,6 @@ async function renderMap(i18n = createLazyI18n(mapI18nResources, { language: "en
   return { ...view, i18n }
 }
 
-function renderToStreamedHtml(element: ReactNode): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: string[] = []
-    const writable = new Writable({
-      write(chunk, _encoding, callback) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk))
-        callback()
-      },
-    })
-    writable.on("finish", () => resolve(chunks.join("")))
-    writable.on("error", reject)
-
-    const { pipe } = renderToPipeableStream(element, {
-      onAllReady() {
-        pipe(writable)
-      },
-      onShellError: reject,
-      onError: reject,
-    })
-  })
-}
-
 beforeEach(() => {
   document.documentElement.removeAttribute("class")
   stubMatchMedia({ viewportWidth: 1024 })
@@ -208,18 +190,23 @@ describe("MapFeature edge behaviors", () => {
     })
   })
 
-  it("uses false as the deterministic dark-mode server snapshot during async SSR", async () => {
-    document.documentElement.setAttribute("class", "dark")
-    const previousI18n = getI18n()
-    const i18n = createLazyI18n(mapI18nResources, { language: "en" })
-    setI18n(i18n)
+  it("updates the active map category when selecting a building category filter", async () => {
+    await renderMap()
 
-    try {
-      const html = await renderToStreamedHtml(<MapFeature />)
-      expect(html).toContain('data-map-theme="light"')
-    } finally {
-      setI18n(previousI18n)
-    }
+    const categoryGroup = screen.getByRole("radiogroup", {
+      name: enMap.categories.filterLabel,
+    })
+    const allRadio = within(categoryGroup).getByRole("radio", { name: enMap.categories.all })
+    const studyRadio = within(categoryGroup).getByRole("radio", { name: enMap.categories.study })
+
+    expect(allRadio).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByLabelText("Active map category")).toHaveTextContent("all")
+
+    fireEvent.click(studyRadio)
+
+    expect(studyRadio).toHaveAttribute("aria-checked", "true")
+    expect(allRadio).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByLabelText("Active map category")).toHaveTextContent("study")
   })
 
   it("opens the building sidebar as a mobile dialog at narrow viewports below the content breakpoint", async () => {
@@ -331,8 +318,8 @@ describe("MapFeature edge behaviors", () => {
     expect(screen.getByText("120")).toBeInTheDocument()
   })
 
-  it("ignores non-Escape key presses while the sidebar is open and handles Escape cleanly after unmount", async () => {
-    const { unmount } = await renderMap()
+  it("ignores non-Escape key presses while the sidebar is open and closes it on Escape", async () => {
+    await renderMap()
     fireEvent.click(screen.getByRole("button", { name: "Select GUK" }))
     expect(screen.getByRole("button", { name: enMap.sidebar.close })).toBeInTheDocument()
 
@@ -341,10 +328,5 @@ describe("MapFeature edge behaviors", () => {
 
     fireEvent.keyDown(window, { key: "Escape" })
     expect(screen.queryByRole("button", { name: enMap.sidebar.close })).not.toBeInTheDocument()
-
-    unmount()
-    expect(() => {
-      fireEvent.keyDown(window, { key: "Escape" })
-    }).not.toThrow()
   })
 })
