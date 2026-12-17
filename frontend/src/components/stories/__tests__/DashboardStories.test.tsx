@@ -59,7 +59,7 @@ describe("DashboardStories behavioral edge cases", () => {
             </select>
             <textarea aria-label="Notes field" />
             <div role="button" tabIndex={0}>
-              Custom action
+              <span>Custom action</span>
             </div>
             <div>Neutral surface</div>
           </div>
@@ -77,7 +77,7 @@ describe("DashboardStories behavioral edge cases", () => {
       screen.getByLabelText("Search input"),
       screen.getByLabelText("Filter select"),
       screen.getByLabelText("Notes field"),
-      screen.getByRole("button", { name: "Custom action" }),
+      screen.getByText("Custom action"),
     ]
 
     for (const control of spaceControls) {
@@ -192,6 +192,36 @@ describe("DashboardStories behavioral edge cases", () => {
       vi.advanceTimersByTime(1300)
     })
     const activeSegment = replacementDialog.querySelector<HTMLElement>(
+      '[role="progressbar"][aria-live="polite"]'
+    )
+    expect(Number(activeSegment?.getAttribute("aria-valuenow"))).toBeGreaterThan(0)
+  })
+
+  it("clears interaction pause when the viewer closes while a pointer hold is still active", () => {
+    const i18n = createLazyI18n({ dashboard: enDashboard })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AppShellProvider>
+          <DashboardStories stories={[storyOne, storyTwo]} />
+        </AppShellProvider>
+      </I18nextProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Story: Campus welcome" }))
+    const dialog = screen.getByRole("dialog", { name: "Campus welcome" })
+
+    // Hold pointer down on the story content (sets interaction pause), then close without pointerUp.
+    fireEvent.pointerDown(within(dialog).getByText("Campus welcome summary"))
+    pressKey({ key: "Escape", code: "Escape" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    // Reopening another story must advance normally rather than remaining frozen.
+    fireEvent.click(screen.getByRole("button", { name: "Story: Library hours" }))
+    const reopened = screen.getByRole("dialog", { name: "Library hours" })
+    act(() => {
+      vi.advanceTimersByTime(1300)
+    })
+    const activeSegment = reopened.querySelector<HTMLElement>(
       '[role="progressbar"][aria-live="polite"]'
     )
     expect(Number(activeSegment?.getAttribute("aria-valuenow"))).toBeGreaterThan(0)

@@ -5,7 +5,7 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
-import { Tab, Tabs, tabStripScrollLeft } from "@/components/settings/ui/Layout"
+import { AccordionSection, Tab, Tabs, tabStripScrollLeft } from "@/components/settings/ui/Layout"
 
 beforeEach(() => {
   const globalWithCss = globalThis as {
@@ -161,5 +161,37 @@ describe("settings layout edge behaviors", () => {
     })
     fireEvent(screen.getByRole("tablist", { name: "Single tab" }), singleKey)
     expect(singleKey.defaultPrevented).toBe(false)
+  })
+
+  it("wraps ArrowRight from the last tab back to the first tab and allows collapsing an expanded disabled section", () => {
+    const onChange = vi.fn()
+    render(
+      <>
+        <Tabs value={2} onChange={onChange} panelId="wrap-tabs" ariaLabel="Wrap tabs">
+          <Tab label="General" />
+          <Tab label="Security" />
+          <Tab label="Sessions" />
+        </Tabs>
+        <AccordionSection title="Security lock" defaultExpanded disableExpansion>
+          <p>Protected content</p>
+        </AccordionSection>
+      </>
+    )
+
+    fireEvent.keyDown(screen.getByRole("tablist", { name: "Wrap tabs" }), { key: "ArrowRight" })
+    expect(onChange).toHaveBeenCalledWith(null, 0)
+
+    const toggle = screen.getByRole("button", { name: "Security lock" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).not.toHaveAttribute("aria-disabled")
+
+    // An already-expanded section can still be collapsed even when expansion is disabled.
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+
+    // Once collapsed, disableExpansion prevents reopening it.
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
 })

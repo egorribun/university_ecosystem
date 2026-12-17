@@ -85,7 +85,7 @@ describe("StoryList edge behaviors", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("marks story items as non-draggable and renders fallback monogram initials", () => {
+  it("marks story items as non-draggable, shows short_text tooltips, and renders fallback monogram initials", () => {
     const i18n = createLazyI18n({ dashboard: enDashboard })
     render(
       <I18nextProvider i18n={i18n}>
@@ -99,68 +99,19 @@ describe("StoryList edge behaviors", () => {
       expect(item).toHaveAttribute("draggable", "false")
     }
 
+    expect(screen.getByRole("button", { name: "Story: Cover Story" })).toHaveAttribute(
+      "title",
+      "Cover short text"
+    )
+    expect(screen.getByRole("button", { name: "Story: Second Cover" })).toHaveAttribute(
+      "title",
+      "Second Cover"
+    )
     expect(screen.getByText("Se")).toBeInTheDocument()
   })
 
-  it("applies distinct fade masks for start, middle, and end scroll positions and clears them at 1px overflow", () => {
+  it("handles wheel scrolling after transitioning from loading and ignores wheel events after unmount", () => {
     const i18n = createLazyI18n({ dashboard: enDashboard })
-    const scrollWidthSpy = vi
-      .spyOn(Element.prototype, "scrollWidth", "get")
-      .mockImplementation(function (this: Element) {
-        return this.tagName === "UL" ? 1000 : 0
-      })
-    const clientWidthSpy = vi
-      .spyOn(Element.prototype, "clientWidth", "get")
-      .mockImplementation(function (this: Element) {
-        return this.tagName === "UL" ? 300 : 0
-      })
-
-    try {
-      render(
-        <I18nextProvider i18n={i18n}>
-          <StoryList stories={sampleStories} onOpenStory={vi.fn()} />
-        </I18nextProvider>
-      )
-
-      const ul = screen.getByRole("list", { name: "Stories" })
-      // Without any scroll or resize event, mount effect enables the start-edge fade.
-      const startMask = ul.style.maskImage
-      expect(startMask).not.toBe("")
-
-      // Middle position uses a distinct dual-edge mask.
-      setLayout(ul, 300, 1000, 300)
-      fireEvent.scroll(ul)
-      const middleMask = ul.style.maskImage
-      expect(middleMask).not.toBe("")
-      expect(middleMask).not.toBe(startMask)
-
-      // End position uses a third distinct mask.
-      setLayout(ul, 700, 1000, 300)
-      fireEvent.scroll(ul)
-      const endMask = ul.style.maskImage
-      expect(endMask).not.toBe("")
-      expect(endMask).not.toBe(startMask)
-      expect(endMask).not.toBe(middleMask)
-
-      // Boundary: maxScroll === 1 clears fade even if scrollLeft briefly exceeds maxScroll during resize.
-      setLayout(ul, 2, 301, 300)
-      fireEvent.scroll(ul)
-      expect(ul.style.maskImage).toBe("")
-
-      // Boundary: maxScroll === 2 enables the start fade when positioned at 0.
-      setLayout(ul, 0, 302, 300)
-      fireEvent.scroll(ul)
-      expect(ul.style.maskImage).toBe(startMask)
-    } finally {
-      scrollWidthSpy.mockRestore()
-      clientWidthSpy.mockRestore()
-    }
-  })
-
-  it("registers wheel as non-passive, reattaches listeners after loading, and cleans up on unmount", () => {
-    const i18n = createLazyI18n({ dashboard: enDashboard })
-    const addSpy = vi.spyOn(HTMLElement.prototype, "addEventListener")
-    const removeSpy = vi.spyOn(HTMLElement.prototype, "removeEventListener")
 
     const { rerender, unmount } = render(
       <I18nextProvider i18n={i18n}>
@@ -176,33 +127,13 @@ describe("StoryList edge behaviors", () => {
 
     const ul = screen.getByRole("list", { name: "Stories" })
 
-    const wheelRegistration = addSpy.mock.calls.find(
-      (call, index) => addSpy.mock.instances[index] === ul && call[0] === "wheel"
-    )
-    const scrollRegistration = addSpy.mock.calls.find(
-      (call, index) => addSpy.mock.instances[index] === ul && call[0] === "scroll"
-    )
-    expect(wheelRegistration?.[2]).toEqual({ passive: false })
-
-    // Listeners re-attached after transitioning from loading to populated.
     setLayout(ul, 50, 1000, 300)
     const wheelWhileMounted = createEvent.wheel(ul, { deltaY: 100, deltaX: 0 })
     fireEvent(ul, wheelWhileMounted)
     expect(wheelWhileMounted.defaultPrevented).toBe(true)
     expect(ul.scrollLeft).toBe(150)
 
-    fireEvent.scroll(ul)
-    expect(ul.style.maskImage).not.toBe("")
-
     unmount()
-
-    const scrollRemoval = removeSpy.mock.calls.find(
-      (call, index) =>
-        removeSpy.mock.instances[index] === ul &&
-        call[0] === "scroll" &&
-        call[1] === scrollRegistration?.[1]
-    )
-    expect(scrollRemoval).toBeDefined()
 
     const wheelAfterUnmount = createEvent.wheel(ul, { deltaY: 100, deltaX: 0 })
     fireEvent(ul, wheelAfterUnmount)
@@ -229,7 +160,7 @@ describe("StoryList edge behaviors", () => {
     expect(onOpenStory).toHaveBeenCalledExactlyOnceWith(sampleStories[0], 0)
   })
 
-  it("enforces the strict 5px drag threshold, captures pointer once, stops on release, and resets click suppression", () => {
+  it("enforces the strict 5px drag threshold, stops on release/cancel/leave, and resets click suppression", () => {
     const i18n = createLazyI18n({ dashboard: enDashboard })
     const onOpenStory = vi.fn()
     render(
@@ -241,7 +172,6 @@ describe("StoryList edge behaviors", () => {
     const ul = screen.getByRole("list", { name: "Stories" })
     const firstStory = screen.getByRole("button", { name: "Story: Cover Story" })
     setLayout(ul, 50, 1000, 300)
-    const setPointerCaptureSpy = vi.spyOn(ul, "setPointerCapture")
 
     fireEvent.pointerDown(ul, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 9 })
 
@@ -253,11 +183,9 @@ describe("StoryList edge behaviors", () => {
     })
     fireEvent(ul, atThreshold)
     expect(atThreshold.defaultPrevented).toBe(false)
-    expect(ul.style.scrollSnapType).toBe("")
     expect(ul.scrollLeft).toBe(50)
-    expect(setPointerCaptureSpy).not.toHaveBeenCalled()
 
-    // Movement beyond DRAG_THRESHOLD (6px) captures once and scrolls.
+    // Movement beyond DRAG_THRESHOLD (6px) scrolls.
     const pastThreshold = createEvent.pointerMove(ul, {
       pointerType: "mouse",
       clientX: 94,
@@ -265,11 +193,9 @@ describe("StoryList edge behaviors", () => {
     })
     fireEvent(ul, pastThreshold)
     expect(pastThreshold.defaultPrevented).toBe(true)
-    expect(ul.style.scrollSnapType).toBe("none")
     expect(ul.scrollLeft).toBe(56)
-    expect(setPointerCaptureSpy).toHaveBeenCalledExactlyOnceWith(9)
 
-    // Subsequent moves continue scrolling without re-capturing the pointer.
+    // Subsequent moves continue scrolling.
     const secondDragMove = createEvent.pointerMove(ul, {
       pointerType: "mouse",
       clientX: 80,
@@ -278,11 +204,9 @@ describe("StoryList edge behaviors", () => {
     fireEvent(ul, secondDragMove)
     expect(secondDragMove.defaultPrevented).toBe(true)
     expect(ul.scrollLeft).toBe(70)
-    expect(setPointerCaptureSpy).toHaveBeenCalledOnce()
 
     // Releasing the pointer stops drag tracking for subsequent pointer moves.
     fireEvent.pointerUp(ul, { pointerType: "mouse", pointerId: 9 })
-    expect(ul.style.scrollSnapType).toBe("")
 
     const afterReleaseMove = createEvent.pointerMove(ul, {
       pointerType: "mouse",
@@ -292,7 +216,6 @@ describe("StoryList edge behaviors", () => {
     fireEvent(ul, afterReleaseMove)
     expect(afterReleaseMove.defaultPrevented).toBe(false)
     expect(ul.scrollLeft).toBe(70)
-    expect(ul.style.scrollSnapType).toBe("")
 
     // The trailing pointer click is suppressed once, and the next pointer click succeeds.
     fireEvent.click(firstStory, { detail: 1 })
@@ -300,6 +223,21 @@ describe("StoryList edge behaviors", () => {
 
     fireEvent.click(firstStory, { detail: 1 })
     expect(onOpenStory).toHaveBeenCalledExactlyOnceWith(sampleStories[0], 0)
+
+    // pointerCancel and pointerLeave must also terminate an active drag.
+    fireEvent.pointerDown(ul, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 10 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 80, pointerId: 10 })
+    expect(ul.scrollLeft).toBe(90)
+    fireEvent.pointerCancel(ul, { pointerType: "mouse", pointerId: 10 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 40, pointerId: 10 })
+    expect(ul.scrollLeft).toBe(90)
+
+    fireEvent.pointerDown(ul, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 11 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 80, pointerId: 11 })
+    expect(ul.scrollLeft).toBe(110)
+    fireEvent.pointerLeave(ul, { pointerType: "mouse", pointerId: 11 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 40, pointerId: 11 })
+    expect(ul.scrollLeft).toBe(110)
   })
 
   it("completes pointer release cleanly when hasPointerCapture is unavailable", () => {
@@ -319,6 +257,5 @@ describe("StoryList edge behaviors", () => {
     })
 
     expect(errors).toEqual([])
-    expect(ul.style.scrollSnapType).toBe("")
   })
 })

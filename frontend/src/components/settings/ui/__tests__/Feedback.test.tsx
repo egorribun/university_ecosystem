@@ -133,5 +133,22 @@ describe("Feedback primitives behavioral contracts", () => {
       })
       expect(thirdClose).not.toHaveBeenCalled()
     })
+
+    it("keeps a persistent snackbar open without autoHideDuration and announces default info severity politely", () => {
+      const onClose = vi.fn()
+      render(
+        <Snackbar open message="Persistent update" onClose={onClose}>
+          Persistent update
+        </Snackbar>
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(10_000)
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      const politeRegion = document.querySelector('[aria-live="polite"]')
+      expect(politeRegion).toHaveTextContent("Persistent update")
+    })
   })
 })
