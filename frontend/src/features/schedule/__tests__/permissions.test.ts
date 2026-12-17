@@ -36,4 +36,10 @@ describe("canManageLesson", () => {
     expect(canManageLesson(null, "teacher-1")).toBe(false)
     expect(canManageLesson(undefined, "teacher-1")).toBe(false)
   })
+
+  it("denies teachers when creatorId is not a non-empty string even if it matches user.id", () => {
+    expect(canManageLesson({ id: 42, role: "teacher" }, 42)).toBe(false)
+    expect(canManageLesson({ id: undefined, role: "teacher" }, undefined)).toBe(false)
+    expect(canManageLesson({ id: "", role: "teacher" }, "")).toBe(false)
+  })
 })
