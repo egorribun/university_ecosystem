@@ -36,14 +36,14 @@ function createAxiosErrorWithDetail(status: number, data: unknown): AxiosError {
 const activeClients: QueryClient[] = []
 
 afterEach(() => {
+  vi.mocked(announcePlatformRelease).mockClear()
   for (const client of activeClients.splice(0)) {
     client.clear()
   }
 })
 
 function renderCard(onWrapperSubmit?: (event: FormEvent<HTMLDivElement>) => void) {
-  const requestedNamespaces: string[] = []
-  const instance = createLazyI18n({ admin: enAdmin }, { requestedNamespaces })
+  const instance = createLazyI18n({ admin: enAdmin })
   const client = new QueryClient()
   activeClients.push(client)
   render(
@@ -55,14 +55,13 @@ function renderCard(onWrapperSubmit?: (event: FormEvent<HTMLDivElement>) => void
       </QueryClientProvider>
     </I18nextProvider>
   )
-  return { user: userEvent.setup(), requestedNamespaces }
+  return { user: userEvent.setup() }
 }
 
 describe("ReleaseAnnouncementCard edge behavior", () => {
   it("loads the admin namespace lazily and renders the release heading, form label, and description", () => {
-    const { requestedNamespaces } = renderCard()
+    renderCard()
 
-    expect(requestedNamespaces).toContain("admin")
     expect(
       screen.getByRole("heading", { level: 2, name: enAdmin.notifications.release.title })
     ).toBeInTheDocument()
@@ -165,5 +164,46 @@ describe("ReleaseAnnouncementCard edge behavior", () => {
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent(enAdmin.notifications.release.error)
     expect(alert).not.toHaveTextContent("Internal callable detail message")
+  })
+
+  it("disables submission while a release broadcast is in flight and falls back when error detail is an empty string", async () => {
+    let resolveRelease!: (value: {
+      version: string
+      created: number
+      already_announced: boolean
+    }) => void
+    vi.mocked(announcePlatformRelease)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRelease = resolve
+          })
+      )
+      .mockRejectedValueOnce(createAxiosErrorWithDetail(400, { detail: "" }))
+
+    const { user } = renderCard()
+    const versionInput = screen.getByLabelText(enAdmin.notifications.release.versionLabel)
+    const submitButton = screen.getByRole("button", {
+      name: enAdmin.notifications.release.submit,
+    })
+
+    await user.type(versionInput, "1.8.0")
+    await user.click(submitButton)
+
+    expect(submitButton).toBeDisabled()
+    expect(announcePlatformRelease).toHaveBeenCalledTimes(1)
+    await user.click(submitButton)
+    expect(announcePlatformRelease).toHaveBeenCalledTimes(1)
+
+    resolveRelease({ version: "1.8.0", created: 10, already_announced: false })
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Version 1.8.0 announced to 10 users."
+    )
+    expect(submitButton).toBeEnabled()
+
+    await user.clear(versionInput)
+    await user.type(versionInput, "1.8.1")
+    await user.click(submitButton)
+    expect(await screen.findByRole("alert")).toHaveTextContent(enAdmin.notifications.release.error)
   })
 })

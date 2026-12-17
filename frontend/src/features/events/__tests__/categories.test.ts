@@ -46,6 +46,23 @@ describe("event categories metadata and inference", () => {
     expect(inferEventCategory("LESSON")).toBe("lecture")
   })
 
+  it.each([
+    "встреча",
+    "meetup",
+    "вечер",
+    "party",
+    "концерт",
+    "concert",
+    "фестиваль",
+    "festival",
+    "выставка",
+    "exhibition",
+    "праздник",
+    "celebration",
+  ])("classifies social keyword %s as social", (keyword) => {
+    expect(inferEventCategory(keyword)).toBe("social")
+  })
+
   it("returns other for empty or undefined event types", () => {
     expect(inferEventCategory("")).toBe("other")
     expect(inferEventCategory(undefined)).toBe("other")

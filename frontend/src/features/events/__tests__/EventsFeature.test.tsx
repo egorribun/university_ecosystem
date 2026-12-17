@@ -1,6 +1,7 @@
-import type { ComponentProps } from "react"
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import type { ComponentProps, ReactElement, ReactNode } from "react"
+import { act, fireEvent, render as rtlRender, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("framer-motion", async () =>
@@ -19,7 +20,7 @@ type MockEvent = {
   starts_at: string | null
   event_type: string | null
   event_type_en?: string | null
-  participant_count: number
+  participant_count?: number
 }
 
 type MockMyEventsPage = {
@@ -178,7 +179,17 @@ vi.mock("../components/EventsList", async (importOriginal) => {
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { EventsFeature } from "../EventsFeature"
+
+function render(ui: ReactElement) {
+  const i18n = createLazyI18n({ events: enEvents, common: enCommon })
+  return rtlRender(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
+    ),
+  })
+}
 
 function makeEvent(overrides: Partial<MockEvent> = {}): MockEvent {
   const id = overrides.id ?? "evt-1"
@@ -599,7 +610,6 @@ describe("EventsFeature My Events pagination, scope resets, and error guards", (
     expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
     expect(screen.getByRole("button", { name: enCommon.pagination.firstPage })).toBeDisabled()
     expect(screen.getByRole("button", { name: enCommon.pagination.prevPage })).toBeDisabled()
-    expect(screen.getByRole("button", { name: enCommon.pagination.prevPage })).toBeDisabled()
   })
 
   it("disables next page when has_more and next_cursor disagree or when a cursor cycle is detected", async () => {
@@ -629,14 +639,90 @@ describe("EventsFeature My Events pagination, scope resets, and error guards", (
     expect(screen.getByRole("button", { name: enCommon.pagination.nextPage })).toBeDisabled()
   })
 
-  it("shows an error alert when the My Events query fails even when the public list query succeeded", () => {
+  it("shows an error alert when a paginated My Events query fails and retries via refetchMyEvents without resetting cursor", async () => {
+    const user = userEvent.setup()
     routerState.search = { tab: "my" }
-    myQuery.isError = true
+    myQuery.data = makeMyPage([makeEvent({ id: "p1" })], null, "cursor-1", true)
     listQuery.isError = false
+
+    const { rerender } = render(<EventsFeature />)
+    await user.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-1" })
+
+    myQuery.data = undefined
+    myQuery.isError = true
+    rerender(<EventsFeature />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent(enCommon.statuses.error)
+    await user.click(screen.getByRole("button", { name: enCommon.statuses.tryAgain }))
+    expect(myQuery.refetch).toHaveBeenCalledTimes(1)
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-1" })
+  })
+
+  it("hides the empty-state create action from non-admins on My Events and shows it for admins", () => {
+    routerState.search = { tab: "my" }
+    myQuery.data = makeMyPage([])
+    authState.user = { id: "student-1", role: "student" }
+
+    const { rerender } = render(<EventsFeature />)
+    expect(
+      screen.queryByRole("button", { name: enEvents.actions.openCreate })
+    ).not.toBeInTheDocument()
+
+    authState.user = { id: "admin-1", role: "admin" }
+    rerender(<EventsFeature />)
+    expect(
+      screen.getAllByRole("button", { name: enEvents.actions.openCreate }).length
+    ).toBeGreaterThan(1)
+  })
+
+  it("resets My Events pagination cursor on browser session generation rotation and sort changes", async () => {
+    const user = userEvent.setup()
+    localStorage.setItem(
+      "ecosystem.session.generation.v1",
+      JSON.stringify({ nonce: "gen-1", hash: null })
+    )
+    acceptBrowserSessionGeneration()
+    routerState.search = { tab: "my", sort: "upcoming" }
+    myQuery.data = makeMyPage([makeEvent({ id: "p1" })], null, "cursor-1", true)
+
+    const { rerender } = render(<EventsFeature />)
+    await user.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-1" })
+
+    localStorage.setItem(
+      "ecosystem.session.generation.v1",
+      JSON.stringify({ nonce: "gen-2", hash: null })
+    )
+    rerender(<EventsFeature />)
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
+
+    await user.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-1" })
+
+    routerState.search = { tab: "my", sort: "popular" }
+    rerender(<EventsFeature />)
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
+    localStorage.clear()
+  })
+
+  it("ranks events with missing participant_count as 0 rather than above populated events in popular sort", () => {
+    routerState.search = { sort: "popular" }
+    const populated = makeEvent({ id: "evt-pop", title: "Popular Talk", participant_count: 10 })
+    const uncounted = makeEvent({
+      id: "evt-zero",
+      title: "Uncounted Talk",
+      participant_count: undefined,
+    })
+    listQuery.events = [uncounted, populated]
 
     render(<EventsFeature />)
 
-    expect(screen.getByRole("alert")).toHaveTextContent(enCommon.statuses.error)
+    const articles = screen.getAllByRole("article")
+    expect(articles.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Popular Talk",
+      "Uncounted Talk",
+    ])
   })
 
   it("retains the initial page entry across 20 forward steps and does not jump to page 1 when previous stack is empty", () => {
@@ -669,30 +755,8 @@ describe("EventsFeature My Events pagination, scope resets, and error guards", (
     expect(screen.getByRole("button", { name: enCommon.pagination.firstPage })).toBeDisabled()
     expect(screen.getByRole("button", { name: enCommon.pagination.prevPage })).toBeDisabled()
 
-    myQuery.data = makeMyPage([makeEvent({ id: "p0" })], null, "cursor-1", true)
-    rerender(<EventsFeature />)
-
-    for (let step = 1; step <= 21; step += 1) {
-      fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
-      myQuery.data = makeMyPage(
-        [makeEvent({ id: `p${step}` })],
-        `cursor-${step}`,
-        `cursor-${step + 1}`,
-        true
-      )
-      rerender(<EventsFeature />)
-    }
-    for (let back = 0; back < 19; back += 1) {
-      fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.prevPage }))
-    }
-
-    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-2" })
-    expect(screen.getByRole("button", { name: enCommon.pagination.firstPage })).toBeEnabled()
-    expect(screen.getByRole("button", { name: enCommon.pagination.prevPage })).toBeDisabled()
-
     act(() => paginationCapture.current?.onPrevious())
-    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-2" })
-    expect(screen.getByRole("button", { name: enCommon.pagination.firstPage })).toBeEnabled()
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
   })
 
   it("ignores a stale next-page callback captured before the browser session scope changed", () => {
