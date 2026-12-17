@@ -911,3 +911,125 @@ as ordinary reproducibility pins; no source change is required. Close the
 exception with a docs-only change that appends a closing paragraph to this
 entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
+
+## Exact BusyBox ash and awk replacement exception, 2026-12-16
+
+CVE-2026-38754 reports an out-of-bounds read in the BusyBox `ash` shell, and
+CVE-2026-38753 reports a use-after-free in the BusyBox `awk` applet. Alpine
+fixed both in the `busybox` source package, which builds `busybox`,
+`busybox-binsh` and `ssl_client`. The fixed revision differs per branch:
+`1.37.0-r33` on 3.23 in aports commits
+[22454934](https://github.com/alpinelinux/aports/commit/224549340465)
+(CVE-2026-38754, committed 2026-12-16 at 13:21:38 UTC) and
+[1fe9ee6d](https://github.com/alpinelinux/aports/commit/1fe9ee6d2144)
+(CVE-2026-38753, 13:21:41 UTC), and `1.37.0-r34` on 3.24 in commits
+[ed1bc41a](https://github.com/alpinelinux/aports/commit/ed1bc41a7fd8)
+(CVE-2026-38754, 13:21:30 UTC) and
+[6422f83c](https://github.com/alpinelinux/aports/commit/6422f83c4def)
+(CVE-2026-38753, 13:21:33 UTC).
+
+Both applets are present in both runtime images, because BusyBox is a single
+multi-call binary: `/bin/sh` is `ash` and `awk` is an applet link. The images
+themselves start `caddy run` and `node` directly, the Caddy image defines no
+health check, and the Dockerfiles, the copied runtime scripts and the
+deployment files of these two images contain no `awk` call. The repository
+starts `ash` in the frontend container only for two fixed command lines: the
+Compose health check `wget -qO- http://127.0.0.1:3000/healthz` run through
+`CMD-SHELL`, and the Kubernetes `preStop` hook `sleep 10`. A search of the
+repository found no path that passes request data to `ash` or `awk` in these
+images, so this does not establish exploitation or exposure of a live
+deployment. The packages remain reachable to anyone who already has command
+execution inside a container. The `awk` call in the Compose NATS service
+belongs to the upstream `nats` image, which this exception does not pin.
+
+On 2026-12-16 Alpine replaced BusyBox in both package indexes and removed the
+revisions this repository pinned under the 2026-12-03 entry above:
+`1.37.0-r31` from `v3.23/main` and `1.37.0-r32` from `v3.24/main`. Both image
+builds then failed at `apk add` (PR
+[#1831](https://github.com/egorribun/university_ecosystem/pull/1831), job
+"Checkov Scan": `unable to select packages: busybox ... breaks:
+world[busybox=1.37.0-r32]`), and v1.0.0 could not be built. The removal of the
+reviewed revisions, not only the advisories, forces this change. A simulated
+install of the old pins on the pinned base images now fails the same way.
+
+On 2026-12-16 owner egorribun, the approving security reviewer, explicitly
+approved early adoption of exactly `busybox`, `busybox-binsh` and `ssl_client`
+`1.37.0-r33` in `services/caddy/Dockerfile` and `1.37.0-r34` in
+`frontend.Dockerfile` for PR #1831. The runtime `apk add` of each image pins
+all three packages exactly: `1.37.0-r33` in Caddy (Alpine 3.23) and
+`1.37.0-r34` in the frontend (Alpine 3.24), with matching contract
+expectations; the old revisions `1.37.0-r31` and `1.37.0-r32` are now rejected
+by the contract tests as vulnerable. The `v3.23/main` index does not offer
+`-r34`, so Caddy cannot share the frontend revision. The base image digests,
+the zlib backport, the other APK pins and the global maturity rule remain
+unchanged. The exception expires when the releases complete the seven-day
+maturity period: on 2026-12-23 at 13:21:41 UTC (Caddy) and 13:21:33 UTC
+(frontend).
+
+On 2026-12-16 `apk add --simulate` with all runtime pins together resolved
+`1.37.0-r33` from `v3.23/main` on the pinned Caddy base image and
+`1.37.0-r34` from `v3.24/main` on the pinned frontend base image, in three
+repeated runs each. A local build of the Caddy runtime image from this source
+installed all three packages at `1.37.0-r33`, and the `apk add` step of the
+frontend runtime stage (built alone, without the Node build stages) installed
+`1.37.0-r34`; `apk list -I` reported the exact versions in
+both images, and the BusyBox banners carry the build times of the fixing
+commits. With `1.37.0-r33` the `busybox` package still creates the `klogd`
+account on the first free ID (UID 100 and GID 101 when installed first), so the
+Caddy runtime account must still be created first: it keeps 100:101 and `klogd`
+takes 101:102. A local Trivy 0.75.0 scan (CRITICAL and HIGH, unfixed ignored,
+as in CI) with the database of 2026-12-16 at 19:08 UTC reported no
+operating-system finding in either image, but that
+database does not yet list CVE-2026-38753 or CVE-2026-38754, even for the
+vulnerable base packages, so it cannot confirm the fix. This is not a hosted
+Trivy result. The required image scans, the offline Caddy package check and all
+final-source hosted checks remain mandatory. No advisory suppression,
+`.trivyignore` entry, scanner bypass, merge or deployment is authorized by this
+exception.
+
+Closure procedure:
+
+1. Until 2026-12-23 13:21:33 UTC, keep these exact revisions. If Alpine removes
+   one from its index first, the build fails closed, as it did on 2026-12-16.
+   Record a new owner-approved entry for any replacement instead of unpinning.
+2. After 2026-12-23 13:21:41 UTC both releases are mature. The exact pins remain
+   as ordinary reproducibility pins, like the other runtime APK pins; no
+   source change is required.
+3. Append a closing paragraph to this entry that records the expiry, as for the
+   2026-12-03 BusyBox exception, and update the early-exception tracking in
+   `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that
+   the frontend and Caddy Trivy image scans report no CVE-2026-38753 or
+   CVE-2026-38754 finding.
+
+## Routine npm semver repair (no exception), 2026-12-17
+
+[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+(moderate, ReDoS in range parsing) affects the npm package `semver` 6.0.0
+through 6.3.1 and 7.0.0 through 7.8.5; 6.3.2 and 7.8.6 fix it. Both releases
+were published on 2026-11-02 (`2026-11-02T19:47:36.521Z` and
+`2026-11-02T17:05:43.359Z`), so they passed the seven-day maturity period under
+`min-release-age=7` long ago. No cooldown exception is requested or applied.
+The required check "Security Audit / Node.js Dependency Audit" failed in its
+step "Block moderate and low npm advisories" on PR #1831.
+
+The change is confined to development tooling. In `frontend/package-lock.json`
+seventeen nested `semver` 6.3.1 records (the Babel, ESLint plugin, workbox-build
+and node-exports-info consumers, whose parents accept `^6.3.1`) move to 6.3.2
+with the version, resolved URL and integrity already recorded for the existing
+6.3.2 records. `@hey-api/shared` 0.5.0, the dependency of the latest
+`@hey-api/openapi-ts` 0.99.0, pins `semver` exactly to 7.8.4, and no newer
+release of either package exists. A scoped override `@hey-api/shared` to
+`semver` 7.8.6 in `frontend/package.json` resolves that edge to the existing
+direct `semver` 7.8.6 pin, and the nested 7.8.4 record is removed from the lock.
+Remove the override once `@hey-api/shared` itself requires 7.8.6 or later.
+
+A comparison of both lock files by package path shows exactly these eighteen
+changes and no other record, version or top-level field. The generated API
+client and mocks are unchanged. The npm sanitizer projections of the SafeHtml
+Semgrep row do not select `semver`, so their companion digests and the
+disposition records 451 and 494 are unchanged; the pinned-source test chain in
+`tests/test_verify_secrets_baseline.py` only gains a test-only layer that
+restores the exact predecessor bytes of `frontend/package.json`. No advisory
+suppression, scanner bypass, baseline change, ledger or policy change, global
+cooldown change, merge or deployment is authorized by this repair, and all
+required hosted checks remain mandatory on the final source.
