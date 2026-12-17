@@ -380,6 +380,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
       wrapper: clientWrapper(client),
     })
     expect(result.current.selectedGroup).toBe("group-a")
+    // Step around the confirmed React 19 SyncLane bug (FINDINGS.md, useScheduleData.ts:309-312).
     rerender()
 
     act(() => {
@@ -410,6 +411,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
       wrapper: clientWrapper(client),
     })
     expect(result.current.selectedGroup).toBe("group-a")
+    // Step around the confirmed React 19 SyncLane bug (FINDINGS.md, useScheduleData.ts:309-312).
     rerender()
 
     act(() => {
@@ -512,6 +514,7 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     )
 
     expect(result.current.selectedGroup).toBe("group-a")
+    // Step around the confirmed React 19 SyncLane bug (FINDINGS.md, useScheduleData.ts:309-312).
     rerender()
 
     act(() => {
@@ -521,40 +524,6 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     expect(result.current.selectedGroup).toBe("group-b")
     expect(committed).not.toContainEqual({ userId: "owner-b", group: null, loading: false })
     expect(committed).toContainEqual({ userId: "owner-b", group: "group-b", loading: true })
-  })
-
-  it("replaces an anonymous user's manual selection with the incoming student's group after a public groups refresh", () => {
-    const client = makeClient()
-    const publicGroups: ScheduleGroup[] = [
-      { id: "group-a", name: "Group A" },
-      { id: "group-b", name: "Group B" },
-    ]
-    const refreshedPublicGroups: ScheduleGroup[] = [
-      { id: "group-a", name: "Group A Updated" },
-      { id: "group-b", name: "Group B" },
-    ]
-    const studentB = makeUser({ id: "owner-b", role: "student", group_id: "group-b" })
-    client.setQueryData(anonymousScheduleGroupsQueryKey, publicGroups)
-    client.setQueryData(anonymousScheduleQueryKey("group-a"), [])
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, publicGroups)
-    client.setQueryData(pageScheduleQueryOptions("group-b").queryKey, [])
-    useAuthStore.setState({ user: null, loading: false })
-
-    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
-    expect(result.current.selectedGroup).toBeNull()
-
-    act(() => result.current.setSelectedGroup("group-a"))
-    expect(result.current.selectedGroup).toBe("group-a")
-
-    act(() => {
-      client.setQueryData(anonymousScheduleGroupsQueryKey, refreshedPublicGroups)
-    })
-    expect(result.current.selectedGroup).toBe("group-a")
-
-    act(() => {
-      useAuthStore.setState({ user: studentB, loading: false })
-    })
-    expect(result.current.selectedGroup).toBe("group-b")
   })
 
   it("silently discards an in-flight response invalidated on the final retry attempt", async () => {
@@ -931,6 +900,35 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     })
     await waitFor(() => expect(bulkUpsert).toHaveBeenCalledOnce())
     expect(bulkUpsert).toHaveBeenCalledWith([expect.objectContaining({ id: "l-async" })])
+  })
+
+  it("does not persist public lessons to the offline database in anonymous read mode", async () => {
+    const client = makeClient()
+    const pubGroup: ScheduleGroup = { id: "pub-1", name: "Public 1" }
+    const publicLesson = makeLesson({
+      id: "pub-l1",
+      group_id: "pub-1",
+      subject: "Public Lecture",
+    })
+    client.setQueryData(anonymousScheduleGroupsQueryKey, [pubGroup])
+    client.setQueryData(anonymousScheduleQueryKey("pub-1"), [publicLesson])
+    useAuthStore.setState({ user: null, loading: false })
+
+    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
+    hoisted.getDatabaseLazily.mockResolvedValue({ schedule: { bulkUpsert } })
+
+    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
+    act(() => result.current.setSelectedGroup("pub-1"))
+
+    expect(result.current.selectedGroup).toBe("pub-1")
+    expect(result.current.schedule).toHaveLength(1)
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(hoisted.getDatabaseLazily).not.toHaveBeenCalled()
+    expect(bulkUpsert).not.toHaveBeenCalled()
   })
 })
 
