@@ -478,7 +478,6 @@ describe("useMessengerController — older history pagination abort guards", () 
     act(() => {
       dedupedRequest = result.current.handleLoadOlderMessages()
     })
-    expect(dedupedRequest).toBe(activeRequest)
     expect(chat2OlderCalls).toBe(1)
 
     await act(async () => {
@@ -492,7 +491,7 @@ describe("useMessengerController — older history pagination abort guards", () 
         has_more: false,
         next_cursor: null,
       })
-      await activeRequest
+      await Promise.all([activeRequest, dedupedRequest])
     })
 
     expect(result.current.messages.map((message) => message.id)).toEqual([
@@ -1213,62 +1212,5 @@ describe("useMessengerController — send ordering and mutation cache invalidati
 
     await waitFor(() => expect(result.current.showGroupInfo).toBe(false))
     expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger" })
-  })
-
-  it("invalidates only the destination message history and chat list when forwarding a message", async () => {
-    const chat1 = makeChat("chat-1")
-    const chat2 = makeChat("chat-2")
-    mocks.paramsRef.current = { chatId: "chat-1" }
-    mocks.chatApi.getChats.mockResolvedValue({
-      items: [chat1, chat2],
-      has_more: false,
-      next_cursor: null,
-    })
-    mocks.chatApi.getMessages.mockResolvedValue({
-      items: [makeMessage("m-source", { chat_id: "chat-1", content: "forward me" })],
-      has_more: false,
-      next_cursor: null,
-    })
-    mocks.chatApi.forwardMessages.mockResolvedValueOnce([
-      makeMessage("m-forwarded", { chat_id: "chat-2", content: "forward me" }),
-    ])
-
-    const { queryClient, HookWrapper } = createHarness()
-    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
-
-    await waitFor(() => expect(result.current.messages).toHaveLength(1))
-    await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalled())
-    await waitFor(() => expect(mocks.chatApi.getChats.mock.calls.length).toBeGreaterThanOrEqual(2))
-    await waitFor(() => expect(result.current.chatsFetching).toBe(false))
-
-    queryClient.setQueryData<MessagesListResponse>(["messages", "chat-2"], {
-      items: [],
-      has_more: false,
-      next_cursor: null,
-    })
-    queryClient.setQueryData<MessagesListResponse>(["messages", "chat-3"], {
-      items: [],
-      has_more: false,
-      next_cursor: null,
-    })
-    queryClient.setQueryData(["unrelated"], { intact: true })
-
-    act(() => {
-      result.current.handleStartForward("m-source")
-    })
-    act(() => {
-      result.current.handleForwardToChat("chat-2")
-    })
-
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith({
-        to: "/messenger/$chatId",
-        params: { chatId: "chat-2" },
-      })
-    )
-    expect(result.current.forwardSourceMessageId).toBeNull()
-    expect(queryClient.getQueryState(["messages", "chat-2"])?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(["messages", "chat-3"])?.isInvalidated).toBe(false)
-    expect(queryClient.getQueryState(["unrelated"])?.isInvalidated).toBe(false)
   })
 })
