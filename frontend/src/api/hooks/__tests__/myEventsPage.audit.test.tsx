@@ -312,7 +312,9 @@ describe("bounded My Events query", () => {
     } finally {
       client.clear()
       await del("reactQuery:v2:account-a")
-      setQueryCacheIdentity(null)
+      await act(async () => {
+        setQueryCacheIdentity(null)
+      })
     }
   })
 
@@ -382,7 +384,9 @@ describe("bounded My Events query", () => {
 
     const inFlight = run()
     expect(spy).toHaveBeenCalledOnce()
-    invalidateSessionEpoch()
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
     release({ status: 200, data: firstPage() })
     await expect(inFlight).rejects.toMatchObject({ name: "AbortError" })
     await expect(run()).rejects.toMatchObject({ name: "AbortError" })
