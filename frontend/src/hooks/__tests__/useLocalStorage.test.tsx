@@ -1,6 +1,7 @@
 import { renderHook, act } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLocalStorage } from "../useLocalStorage"
+import { logWarning } from "@/app/logger"
 
 // Suppress expected warning logs in error-path tests
 vi.mock("@/app/logger", () => ({
@@ -340,5 +341,223 @@ describe("useLocalStorage", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: null }))
     })
     expect(lazy.result.current[0]).toBe("lazy-fallback")
+  })
+
+  it("uses updated custom serializer and key when props change before setValue", () => {
+    const { result, rerender } = renderHook(
+      ({ storageKey, serializer }: { storageKey: string; serializer: (v: string) => string }) =>
+        useLocalStorage<string>(storageKey, "init", { serializer }),
+      {
+        initialProps: {
+          storageKey: "ser-a",
+          serializer: (v: string) => `v1:${v}`,
+        },
+      }
+    )
+
+    act(() => result.current[1]("one"))
+    expect(localStorage.getItem("ser-a")).toBe("v1:one")
+
+    rerender({
+      storageKey: "ser-a",
+      serializer: (v: string) => `v2:${v}`,
+    })
+    act(() => result.current[1]("two"))
+    expect(localStorage.getItem("ser-a")).toBe("v2:two")
+
+    rerender({
+      storageKey: "ser-b",
+      serializer: (v: string) => `v2:${v}`,
+    })
+    act(() => result.current[1]("three"))
+    expect(localStorage.getItem("ser-b")).toBe("v2:three")
+    expect(localStorage.getItem("ser-a")).toBe("v2:two")
+  })
+
+  it("uses updated deserializer, key, and initialValue for StorageEvent sync", () => {
+    const { result, rerender } = renderHook(
+      ({
+        storageKey,
+        initial,
+        deserializer,
+      }: {
+        storageKey: string
+        initial: string
+        deserializer: (raw: string) => string
+      }) => useLocalStorage(storageKey, initial, { deserializer }),
+      {
+        initialProps: {
+          storageKey: "sync-a",
+          initial: "init-a",
+          deserializer: (raw: string) => `d1:${raw}`,
+        },
+      }
+    )
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "sync-a", newValue: "x" }))
+    })
+    expect(result.current[0]).toBe("d1:x")
+
+    rerender({
+      storageKey: "sync-b",
+      initial: "init-b",
+      deserializer: (raw: string) => `d2:${raw}`,
+    })
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "sync-a", newValue: "stale" }))
+    })
+    expect(result.current[0]).toBe("init-b")
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "sync-b", newValue: "y" }))
+    })
+    expect(result.current[0]).toBe("d2:y")
+
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "sync-b", newValue: null }))
+    })
+    expect(result.current[0]).toBe("init-b")
+  })
+
+  it("detaches the storage listener on unmount", () => {
+    const deserializer = vi.fn((raw: string) => raw)
+    const { unmount } = renderHook(() =>
+      useLocalStorage("unmount-sync-key", "init", { deserializer })
+    )
+
+    unmount()
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "unmount-sync-key", newValue: "after-unmount" })
+      )
+    })
+    expect(deserializer).not.toHaveBeenCalled()
+  })
+
+  it("removes the updated key and resets to the updated initialValue after prop changes", () => {
+    localStorage.setItem("rm-a", JSON.stringify("val-a"))
+    localStorage.setItem("rm-b", JSON.stringify("val-b"))
+
+    const { result, rerender } = renderHook(
+      ({ storageKey, initial }: { storageKey: string; initial: string }) =>
+        useLocalStorage(storageKey, initial),
+      { initialProps: { storageKey: "rm-a", initial: "init-a" } }
+    )
+    expect(result.current[0]).toBe("val-a")
+
+    rerender({ storageKey: "rm-b", initial: "init-b" })
+    expect(result.current[0]).toBe("val-b")
+
+    act(() => result.current[2]())
+    expect(result.current[0]).toBe("init-b")
+    expect(localStorage.getItem("rm-b")).toBeNull()
+    expect(localStorage.getItem("rm-a")).toBe(JSON.stringify("val-a"))
+  })
+
+  it("dispatches a keyed StorageEvent on removeValue without resetting unrelated keys", () => {
+    const first = renderHook(() => useLocalStorage("rm-sync-key", "first-init"))
+    const peer = renderHook(() => useLocalStorage("rm-sync-key", "peer-init"))
+    const unrelated = renderHook(() => useLocalStorage("unrelated-key", "other-init"))
+
+    act(() => {
+      first.result.current[1]("changed")
+      unrelated.result.current[1]("keep-me")
+    })
+    expect(peer.result.current[0]).toBe("changed")
+    expect(unrelated.result.current[0]).toBe("keep-me")
+
+    const events: StorageEvent[] = []
+    const handler = (event: StorageEvent) => events.push(event)
+    window.addEventListener("storage", handler)
+
+    try {
+      act(() => first.result.current[2]())
+    } finally {
+      window.removeEventListener("storage", handler)
+    }
+
+    expect(peer.result.current[0]).toBe("peer-init")
+    expect(unrelated.result.current[0]).toBe("keep-me")
+
+    const removeEvent = events.find((event) => event.key === "rm-sync-key")
+    expect(removeEvent).toBeDefined()
+    expect(removeEvent?.newValue).toBeNull()
+    expect(removeEvent?.url).toBe(window.location.href)
+  })
+
+  it("logs warning details on read, write, remove, and sync errors and resets state when remove fails", () => {
+    const readError = new Error("read failed")
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw readError
+    })
+    try {
+      const readHook = renderHook(() => useLocalStorage("read-err-key", "fallback"))
+      expect(readHook.result.current[0]).toBe("fallback")
+      expect(logWarning).toHaveBeenCalledWith(
+        '[useLocalStorage] Error reading key "read-err-key":',
+        { error: readError }
+      )
+      readHook.unmount()
+    } finally {
+      getItemSpy.mockRestore()
+    }
+
+    vi.mocked(logWarning).mockClear()
+    const writeError = new Error("write failed")
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw writeError
+    })
+    try {
+      const writeHook = renderHook(() => useLocalStorage("write-err-key", "initial"))
+      act(() => writeHook.result.current[1]("next"))
+      expect(writeHook.result.current[0]).toBe("next")
+      expect(logWarning).toHaveBeenCalledWith(
+        '[useLocalStorage] Error setting key "write-err-key":',
+        { error: writeError }
+      )
+      writeHook.unmount()
+    } finally {
+      setItemSpy.mockRestore()
+    }
+
+    vi.mocked(logWarning).mockClear()
+    const removeHook = renderHook(() => useLocalStorage("remove-err-key", "initial"))
+    act(() => removeHook.result.current[1]("modified"))
+    expect(removeHook.result.current[0]).toBe("modified")
+
+    const removeError = new Error("remove failed")
+    const removeItemSpy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw removeError
+    })
+    try {
+      act(() => removeHook.result.current[2]())
+      expect(removeHook.result.current[0]).toBe("initial")
+      expect(logWarning).toHaveBeenCalledWith(
+        '[useLocalStorage] Error removing key "remove-err-key":',
+        { error: removeError }
+      )
+    } finally {
+      removeItemSpy.mockRestore()
+      removeHook.unmount()
+    }
+
+    vi.mocked(logWarning).mockClear()
+    const syncHook = renderHook(() => useLocalStorage("sync-err-detail-key", "initial"))
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "sync-err-detail-key",
+          newValue: "{invalid",
+        })
+      )
+    })
+    expect(syncHook.result.current[0]).toBe("initial")
+    expect(logWarning).toHaveBeenCalledWith("[useLocalStorage] Sync error", {
+      error: expect.any(SyntaxError),
+    })
+    syncHook.unmount()
   })
 })

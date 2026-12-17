@@ -6,6 +6,10 @@
  * and handles Escape via onKeyDown on the backdrop rather than a global
  * window listener, so that path is also tested here.
  */
+import { I18nextProvider } from "react-i18next"
+import enCommon from "@/i18n/locales/en/common.json"
+import enNews from "@/i18n/locales/en/news.json"
+import { createLazyI18n, createTestI18n } from "@/tests/__tests__/lazyI18nTestHelper"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it } from "vitest"
@@ -177,5 +181,140 @@ describe("NewsShortcutsOverlay", () => {
     for (const key of expectedKeys) {
       expect(screen.getAllByText(key).length).toBeGreaterThan(0)
     }
+  })
+
+  it("ignores '?' inside an INPUT element", () => {
+    render(
+      <>
+        <input aria-label="Search news" />
+        <NewsShortcutsOverlay />
+      </>
+    )
+    const input = screen.getByRole("textbox", { name: "Search news" })
+    input.focus()
+
+    fireEvent.keyDown(input, { key: "?" })
+
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("prevents default browser action for '?' and for Escape while open", () => {
+    renderOverlay()
+
+    const openEvent = new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })
+    act(() => {
+      document.body.dispatchEvent(openEvent)
+    })
+    expect(openEvent.defaultPrevented).toBe(true)
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const closeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    act(() => {
+      document.body.dispatchEvent(closeEvent)
+    })
+    expect(closeEvent.defaultPrevented).toBe(true)
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("marks the dialog backdrop as programmatically focusable and lists translated actions", () => {
+    renderOverlay()
+    pressKey("?")
+
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toHaveAttribute("tabindex", "-1")
+    expect(within(dialog).getByText("Next news item")).toBeInTheDocument()
+    expect(within(dialog).getByText("Previous news item")).toBeInTheDocument()
+    expect(within(dialog).getByText("Open news item")).toBeInTheDocument()
+    expect(within(dialog).getByText("Deselect")).toBeInTheDocument()
+    expect(within(dialog).getByText("Toggle shortcuts")).toBeInTheDocument()
+  })
+
+  it("closes on Escape at the backdrop even when document stops propagation to window", () => {
+    const stopEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") event.stopPropagation()
+    }
+    document.addEventListener("keydown", stopEscape)
+    try {
+      renderOverlay()
+      pressKey("?")
+      const dialog = screen.getByRole("dialog")
+
+      fireEvent.keyDown(dialog, { key: "Escape" })
+
+      expect(screen.queryByRole("dialog")).toBeNull()
+    } finally {
+      document.removeEventListener("keydown", stopEscape)
+    }
+  })
+
+  it("requests both news and common namespaces on demand and falls back to leaf action names", async () => {
+    const lazyI18n = await createLazyI18n({
+      news: enNews,
+      common: enCommon,
+    })
+
+    const { unmount } = render(
+      <I18nextProvider i18n={lazyI18n}>
+        <NewsShortcutsOverlay />
+      </I18nextProvider>
+    )
+    pressKey("?")
+
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toHaveAccessibleName("Keyboard shortcuts")
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument()
+    expect(within(dialog).getByText("Next news item")).toBeInTheDocument()
+    unmount()
+
+    const emptyI18n = createTestI18n({ en: { news: {}, common: {} } })
+
+    render(
+      <I18nextProvider i18n={emptyI18n}>
+        <NewsShortcutsOverlay />
+      </I18nextProvider>
+    )
+    pressKey("?")
+    const fallbackDialog = screen.getByRole("dialog")
+    expect(within(fallbackDialog).getByText("next")).toBeInTheDocument()
+    expect(within(fallbackDialog).getByText("prev")).toBeInTheDocument()
+    expect(within(fallbackDialog).getByText("open")).toBeInTheDocument()
+    expect(within(fallbackDialog).getByText("deselect")).toBeInTheDocument()
+    expect(within(fallbackDialog).getByText("toggleHelp")).toBeInTheDocument()
+  })
+
+  it("does not preventDefault Escape or release the focus trap when Escape fires inside another dialog", async () => {
+    // Focus trap must stay active when Escape targets a sibling dialog.
+    const user = userEvent.setup()
+    render(
+      <>
+        <button type="button">Opener</button>
+        <div role="dialog" aria-label="Secondary modal">
+          <button type="button">Secondary button</button>
+        </div>
+        <NewsShortcutsOverlay />
+      </>
+    )
+    const opener = screen.getByRole("button", { name: "Opener" })
+    opener.focus()
+
+    await user.keyboard("?")
+    const overlay = screen.getByRole("dialog", { name: "Keyboard shortcuts" })
+    await waitFor(() => expect(overlay.contains(document.activeElement)).toBe(true))
+
+    const secondaryButton = screen.getByRole("button", { name: "Secondary button" })
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    fireEvent(secondaryButton, escapeEvent)
+
+    expect(escapeEvent.defaultPrevented).toBe(false)
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+    expect(opener).not.toHaveFocus()
   })
 })

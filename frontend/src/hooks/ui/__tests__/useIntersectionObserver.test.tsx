@@ -155,4 +155,16 @@ describe("useIntersectionObserver", () => {
     expect(screen.getByTestId("probe")).toHaveAttribute("data-visible", "false")
     expect(TestIntersectionObserver.instances).toHaveLength(0)
   })
+
+  it.each([
+    { name: "omitted", options: {} },
+    { name: "undefined", options: { rootMargin: undefined } },
+  ])("defaults rootMargin to 0% when $name", ({ options }) => {
+    render(<Probe options={options} />)
+    expect(activeObserver().options).toEqual({
+      threshold: 0,
+      root: null,
+      rootMargin: "0%",
+    })
+  })
 })
