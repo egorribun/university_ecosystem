@@ -1,0 +1,316 @@
+import { Suspense, type PropsWithChildren } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createSyncSettingsI18n } from "../../__tests__/b055SyncI18n.helper"
+import { I18nextProvider } from "react-i18next"
+import { renderToStaticMarkup } from "react-dom/server"
+import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import enSettings from "@/i18n/locales/en/settings.json"
+import { rotateBrowserSession } from "@/stores/sessionEpoch"
+import type { User } from "@/types/User"
+
+const mocks = vi.hoisted(() => ({
+  user: null as User | null,
+  loading: false,
+  setUser: vi.fn(),
+  post: vi.fn(),
+  delete: vi.fn(),
+  fetchCurrentUser: vi.fn(),
+}))
+
+vi.mock("@/api/client", () => ({
+  default: { post: mocks.post, delete: mocks.delete },
+}))
+
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: mocks.user, loading: mocks.loading, setUser: mocks.setUser }),
+}))
+
+vi.mock("@/hooks/auth/useProfileSync", () => ({
+  currentUserQueryKey: ["users", "me"],
+  fetchCurrentUser: mocks.fetchCurrentUser,
+}))
+
+import { useAvatarUpload } from "../useAvatarUpload"
+
+function makeUser(id: string, avatarUrl: string | null = `/media/${id}.png`): User {
+  return {
+    id,
+    email: `${id}@example.test`,
+    is_active: true,
+    avatar_url: avatarUrl,
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function createSyncI18n() {
+  return createSyncSettingsI18n(enSettings)
+}
+
+function createHookWrapper(i18n: Awaited<ReturnType<typeof createSyncI18n>>) {
+  const queryClient = new QueryClient()
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>
+        <Suspense fallback={null}>{children}</Suspense>
+      </I18nextProvider>
+    </QueryClientProvider>
+  )
+  return { queryClient, wrapper }
+}
+
+const imageFile = (name = "photo.png") => new File(["image-bytes"], name, { type: "image/png" })
+
+describe("useAvatarUpload edge cases", () => {
+  let previewSequence = 0
+
+  beforeEach(() => {
+    previewSequence = 0
+    rotateBrowserSession()
+    mocks.user = makeUser("user-1")
+    mocks.loading = false
+    mocks.setUser.mockReset()
+    mocks.post.mockReset().mockResolvedValue({ data: {} })
+    mocks.delete.mockReset().mockResolvedValue({ data: {} })
+    mocks.fetchCurrentUser.mockReset().mockImplementation(async () => mocks.user)
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:preview-${++previewSequence}`)
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it("loads the settings namespace lazily and reports localized format validation feedback", async () => {
+    const setSnackbar = vi.fn()
+    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
+      settings: enSettings,
+    })
+    const { wrapper } = createHookWrapper(lazyI18n)
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    await waitFor(() => expect(result.current).not.toBeNull())
+    expect(failedNamespaces).toEqual([])
+
+    await act(async () => {
+      await result.current.upload(new File(["plain"], "notes.txt", { type: "text/plain" }))
+    })
+    expect(setSnackbar).toHaveBeenCalledWith({
+      text: enSettings.media.validation.supportedFormats,
+      severity: "error",
+    })
+  })
+
+  it("starts idle before mount effects run during server rendering", async () => {
+    const syncI18n = await createSyncI18n()
+    const queryClient = new QueryClient()
+    function AvatarActionButton() {
+      const { busy } = useAvatarUpload(vi.fn())
+      return (
+        <button type="button" disabled={busy}>
+          Change photo
+        </button>
+      )
+    }
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={syncI18n}>
+          <AvatarActionButton />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    const ssrContainer = document.createElement("div")
+    ssrContainer.innerHTML = html
+
+    expect(within(ssrContainer).getByRole("button", { name: "Change photo" })).toBeEnabled()
+  })
+
+  it("revokes and clears an active local preview immediately when switching accounts mid-upload", async () => {
+    const pendingUpload = deferred<{ data: object }>()
+    mocks.post.mockReturnValueOnce(pendingUpload.promise)
+    const syncI18n = await createSyncI18n()
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result, rerender } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+
+    let operation!: Promise<void>
+    act(() => {
+      operation = result.current.upload(imageFile())
+    })
+    expect(result.current.avatarSrc).toBe("blob:preview-1")
+
+    rotateBrowserSession()
+    mocks.user = makeUser("user-2", "/media/user-2.png")
+    rerender()
+
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-1")
+    expect(result.current.avatarSrc).toContain("/media/user-2.png")
+
+    await act(async () => {
+      pendingUpload.resolve({ data: {} })
+      await operation
+    })
+  })
+
+  it("reports busy while upload and remove mutations are in flight", async () => {
+    const pendingUpload = deferred<{ data: object }>()
+    const pendingRemove = deferred<{ data: object }>()
+    mocks.post.mockReturnValueOnce(pendingUpload.promise)
+    mocks.delete.mockReturnValueOnce(pendingRemove.promise)
+    const syncI18n = await createSyncI18n()
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+
+    let uploadOp!: Promise<void>
+    act(() => {
+      uploadOp = result.current.upload(imageFile())
+    })
+    expect(result.current.busy).toBe(true)
+
+    await act(async () => {
+      pendingUpload.resolve({ data: {} })
+      await uploadOp
+    })
+    expect(result.current.busy).toBe(false)
+
+    let removeOp!: Promise<void>
+    act(() => {
+      removeOp = result.current.remove()
+    })
+    expect(result.current.busy).toBe(true)
+
+    await act(async () => {
+      pendingRemove.resolve({ data: {} })
+      await removeOp
+    })
+    expect(result.current.busy).toBe(false)
+  })
+
+  it("advances the cache-busting version monotonically on upload and remove within the same clock tick and after clock jumps", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_700_000_000_000)
+
+    const syncI18n = await createSyncI18n()
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+    expect(result.current.avatarSrc).toContain("_v=1700000000000")
+
+    await act(async () => {
+      await result.current.upload(imageFile())
+    })
+    expect(result.current.avatarSrc).toContain("_v=1700000000001")
+
+    vi.setSystemTime(1_700_000_005_000)
+    await act(async () => {
+      await result.current.upload(imageFile("later.png"))
+    })
+    expect(result.current.avatarSrc).toContain("_v=1700000005000")
+
+    await act(async () => {
+      await result.current.remove()
+    })
+    expect(result.current.avatarSrc).toContain("_v=1700000005001")
+
+    vi.setSystemTime(1_700_000_010_000)
+    await act(async () => {
+      await result.current.remove()
+    })
+    expect(result.current.avatarSrc).toContain("_v=1700000010000")
+  })
+
+  it.each(["upload", "remove"] as const)(
+    "does not let an obsolete %s settlement clear the next account's active upload state",
+    async (action) => {
+      const obsoletePending = deferred<{ data: object }>()
+      const activePending = deferred<{ data: object }>()
+      if (action === "upload") {
+        mocks.post
+          .mockReturnValueOnce(obsoletePending.promise)
+          .mockReturnValueOnce(activePending.promise)
+      } else {
+        mocks.delete.mockReturnValueOnce(obsoletePending.promise)
+        mocks.post.mockReturnValueOnce(activePending.promise)
+      }
+
+      const syncI18n = await createSyncI18n()
+      const { wrapper } = createHookWrapper(syncI18n)
+      const { result, rerender } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+
+      let obsoleteOp!: Promise<void>
+      act(() => {
+        obsoleteOp =
+          action === "upload" ? result.current.upload(imageFile()) : result.current.remove()
+      })
+      expect(result.current.busy).toBe(true)
+
+      rotateBrowserSession()
+      mocks.user = makeUser("user-2")
+      rerender()
+      expect(result.current.busy).toBe(false)
+
+      let activeOp!: Promise<void>
+      act(() => {
+        activeOp = result.current.upload(imageFile("account-b.png"))
+      })
+      const activePreview = result.current.avatarSrc
+      expect(activePreview).toMatch(/^blob:preview-/u)
+      expect(result.current.busy).toBe(true)
+
+      await act(async () => {
+        obsoletePending.resolve({ data: {} })
+        await obsoleteOp
+      })
+
+      expect(result.current.busy).toBe(true)
+      expect(result.current.avatarSrc).toBe(activePreview)
+
+      await act(async () => {
+        activePending.resolve({ data: {} })
+        await activeOp
+      })
+      expect(result.current.busy).toBe(false)
+    }
+  )
+
+  it("refreshes upload and remove callbacks when the account changes so the new account can mutate", async () => {
+    const setSnackbar = vi.fn()
+    const syncI18n = await createSyncI18n()
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    rotateBrowserSession()
+    mocks.user = makeUser("user-2")
+    rerender()
+
+    await act(async () => {
+      await result.current.upload(imageFile("user-2.png"))
+    })
+    expect(mocks.post).toHaveBeenCalledOnce()
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.media.avatar.updated,
+      severity: "success",
+    })
+
+    await act(async () => {
+      await result.current.remove()
+    })
+    expect(mocks.delete).toHaveBeenCalledOnce()
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.media.avatar.deleted,
+      severity: "success",
+    })
+  })
+})
