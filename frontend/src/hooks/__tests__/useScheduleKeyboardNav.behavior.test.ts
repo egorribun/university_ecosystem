@@ -335,4 +335,47 @@ describe("schedule keyboard interaction", () => {
     expect(result.current.activeCell).toBeNull()
     expect(onClear).toHaveBeenCalledTimes(1)
   })
+
+  it("queries only prefers-reduced-motion to pick instant versus smooth scrolling", () => {
+    const reduced = Object.assign(new EventTarget(), { matches: true })
+    const fallback = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(prefers-reduced-motion: reduce)" ? reduced : fallback
+    )
+    const target = cell(0, 1)
+    const scrollIntoView = vi.spyOn(target, "scrollIntoView")
+    renderHook(() => useScheduleKeyboardNav(options()))
+
+    press("ArrowRight")
+
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+      behavior: "instant",
+      block: "nearest",
+      inline: "nearest",
+    })
+  })
+
+  it("does not attach a document keydown listener while disabled", () => {
+    const addListener = vi.spyOn(document, "addEventListener")
+    const removeListener = vi.spyOn(document, "removeEventListener")
+    const opts = options({ enabled: false })
+
+    const { rerender, unmount } = renderHook(
+      (current: Options) => useScheduleKeyboardNav(current),
+      {
+        initialProps: opts,
+      }
+    )
+
+    expect(addListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(0)
+
+    rerender({ ...opts, enabled: true })
+    expect(addListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1)
+
+    rerender({ ...opts, enabled: false })
+    expect(removeListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1)
+    unmount()
+    addListener.mockRestore()
+    removeListener.mockRestore()
+  })
 })
