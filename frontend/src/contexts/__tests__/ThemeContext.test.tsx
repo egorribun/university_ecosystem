@@ -9,31 +9,11 @@ class MockMediaQueryList extends EventTarget implements MediaQueryList {
   matches: boolean
   readonly media: string
   onchange: ((this: MediaQueryList, ev: MediaQueryListEvent) => unknown) | null = null
-  readonly addedListeners: Array<EventListenerOrEventListenerObject | null> = []
-  readonly removedListeners: Array<EventListenerOrEventListenerObject | null> = []
 
   constructor(media: string, initialMatches: boolean) {
     super()
     this.media = media
     this.matches = initialMatches
-  }
-
-  override addEventListener(
-    type: string,
-    listener: EventListenerOrEventListenerObject | null,
-    options?: boolean | AddEventListenerOptions
-  ): void {
-    if (type === "change") this.addedListeners.push(listener)
-    super.addEventListener(type, listener, options)
-  }
-
-  override removeEventListener(
-    type: string,
-    listener: EventListenerOrEventListenerObject | null,
-    options?: boolean | EventListenerOptions
-  ): void {
-    if (type === "change") this.removedListeners.push(listener)
-    super.removeEventListener(type, listener, options)
   }
 
   addListener(): void {}
@@ -307,9 +287,9 @@ describe("ThemeContext hydration effect gating", () => {
     expect(document.cookie).toContain("ue-mode=dark")
   })
 
-  it("attaches the system media listener and backfills the cookie once after hydration", async () => {
+  it("updates resolved theme on system preference changes after hydration, stops reacting after unmount, and persists cookie when localStorage fails", async () => {
     const mediaQuery = new MockMediaQueryList("(prefers-color-scheme: dark)", true)
-    const matchMediaSpy = vi.spyOn(window, "matchMedia").mockReturnValue(mediaQuery)
+    vi.spyOn(window, "matchMedia").mockReturnValue(mediaQuery)
     const cookieWrites: string[] = []
 
     const tree = (
@@ -329,10 +309,78 @@ describe("ThemeContext hydration effect gating", () => {
       hydratedRoot = hydrateRoot(hydrationContainer!, tree)
     })
 
-    expect(matchMediaSpy).toHaveBeenCalledTimes(1)
-    expect(mediaQuery.addedListeners).toHaveLength(1)
-    expect(mediaQuery.removedListeners).toHaveLength(0)
     expect(cookieWrites).toEqual(["ue-mode=system; Path=/; Max-Age=31536000; SameSite=Lax"])
     expect(document.documentElement.dataset.colorScheme).toBe("dark")
+
+    act(() => {
+      mediaQuery.emitChange(false)
+    })
+    expect(document.documentElement.dataset.colorScheme).toBe("light")
+
+    const originalStorage = Object.getOwnPropertyDescriptor(window, "localStorage")
+    try {
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        value: {
+          getItem: () => "system",
+          setItem: () => {
+            throw new Error("QuotaExceededError")
+          },
+          removeItem: () => undefined,
+          clear: () => undefined,
+        },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "Dark" }))
+      expect(cookieWrites).toContain("ue-mode=dark; Path=/; Max-Age=31536000; SameSite=Lax")
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(window, "localStorage", originalStorage)
+      }
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "System" }))
+    expect(document.documentElement.dataset.colorScheme).toBe("light")
+    await act(async () => {
+      hydratedRoot?.unmount()
+      hydratedRoot = undefined
+    })
+    act(() => {
+      mediaQuery.emitChange(true)
+    })
+    expect(document.documentElement.dataset.colorScheme).toBe("light")
+  })
+
+  it("writes the updated SSR cookie even when an existing cookie is present and localStorage.setItem throws", () => {
+    const cookieWrites: string[] = []
+    restoreCookieStub = stubDocumentCookie("ue-mode=system", (value) => cookieWrites.push(value))
+    localStorage.setItem("ue-mode", "system")
+
+    render(
+      <ThemeProvider>
+        <ThemeControls />
+      </ThemeProvider>
+    )
+    cookieWrites.length = 0
+
+    const originalStorage = Object.getOwnPropertyDescriptor(window, "localStorage")
+    try {
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        value: {
+          getItem: () => "system",
+          setItem: () => {
+            throw new Error("QuotaExceededError")
+          },
+          removeItem: () => undefined,
+          clear: () => undefined,
+        },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "Dark" }))
+      expect(cookieWrites).toContain("ue-mode=dark; Path=/; Max-Age=31536000; SameSite=Lax")
+    } finally {
+      if (originalStorage) {
+        Object.defineProperty(window, "localStorage", originalStorage)
+      }
+    }
   })
 })

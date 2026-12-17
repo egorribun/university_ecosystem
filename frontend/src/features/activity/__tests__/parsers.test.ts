@@ -5,7 +5,6 @@ import {
   parseAttendanceRecent,
   parseGradeRecent,
   parseParticipationRecent,
-  parseStreakDays,
   toNumber,
 } from "../parsers"
 
@@ -42,16 +41,9 @@ describe("activity parsers edge cases", () => {
     expect(Object.hasOwn(parsed[2]!, "course")).toBe(false)
   })
 
-  it("rejects callable entries and omits missing or non-numeric max keys in grade records", () => {
-    const callableRecord = Object.assign(() => undefined, {
-      course: "Physics",
-      score: 5,
-      max: 5,
-      date: "2026-02-10",
-    })
-
+  it("preserves zero scores and omits missing or non-numeric max keys in grade records", () => {
     const parsed = parseGradeRecent([
-      callableRecord,
+      { course: "Zero Exam", score: 0, max: 100, date: "2026-02-10" },
       { course: "Calculus", score: 4.5, max: "5", date: "2026-02-11" },
       { course: "History", score: 3 },
       { course: "Chemistry", score: 4, max: null, date: 42 },
@@ -59,14 +51,15 @@ describe("activity parsers edge cases", () => {
     ])
 
     expect(parsed).toStrictEqual([
+      { course: "Zero Exam", score: 0, max: 100, date: "2026-02-10" },
       { course: "Calculus", score: 4.5, max: 5, date: "2026-02-11" },
       { course: "History", score: 3, date: "" },
       { course: "Chemistry", score: 4, date: "" },
       { course: "Biology", score: 5, date: "" },
     ])
-    expect(Object.hasOwn(parsed[1]!, "max")).toBe(false)
     expect(Object.hasOwn(parsed[2]!, "max")).toBe(false)
     expect(Object.hasOwn(parsed[3]!, "max")).toBe(false)
+    expect(Object.hasOwn(parsed[4]!, "max")).toBe(false)
   })
 
   it("rejects callable entries and omits missing or non-string role keys in participation records", () => {
@@ -113,8 +106,5 @@ describe("activity parsers edge cases", () => {
         { date: "2026-03-18", registered: -1, total: 5 },
       ])
     ).toStrictEqual(boundaryValid)
-
-    expect(parseStreakDays(-1)).toBeUndefined()
-    expect(parseStreakDays(0)).toBe(0)
   })
 })

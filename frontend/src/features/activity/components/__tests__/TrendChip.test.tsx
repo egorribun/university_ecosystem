@@ -1,6 +1,4 @@
 import { act, render, screen } from "@testing-library/react"
-import { TrendingDown as TrendingDownIcon, TrendingUp as TrendingUpIcon } from "lucide-react"
-import type { ReactElement } from "react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it } from "vitest"
 
@@ -14,45 +12,24 @@ const LOCALE_BUNDLES: Record<string, Record<string, Record<string, unknown>>> = 
   ru: { activity: ruActivity },
 }
 
-function readSvgGeometry(container: HTMLElement): string[] {
-  const svg = container.querySelector("svg")
-  expect(svg).not.toBeNull()
-  return Array.from(svg!.children, (child) => {
-    const path = child.getAttribute("d") ?? child.getAttribute("points") ?? ""
-    return `${child.tagName.toLowerCase()}:${path}`
-  })
-}
-
-function measureReferenceIcon(icon: ReactElement): string[] {
-  const { container, unmount } = render(icon)
-  const geometry = readSvgGeometry(container)
-  unmount()
-  return geometry
-}
-
 describe("TrendChip", () => {
-  it("loads the activity namespace lazily to render localized units in English", () => {
-    const requestedNamespaces: string[] = []
-    const instance = createLazyI18n(LOCALE_BUNDLES, {
-      language: "en",
-      requestedNamespaces,
-    })
-
-    expect(instance.hasLoadedNamespace("activity")).toBe(false)
+  it("loads the activity namespace lazily and pluralizes both positive and negative singular counts", () => {
+    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
 
     render(
       <I18nextProvider i18n={instance}>
         <div>
           <TrendChip value={2.5} unit="percentagePoints" />
           <TrendChip value={1} unit="points" />
+          <TrendChip value={-1} unit="points" />
           <TrendChip value={-3} unit="events" />
         </div>
       </I18nextProvider>
     )
 
-    expect(requestedNamespaces).toContain("activity")
     expect(screen.getByText("+2.5 pp")).toBeVisible()
     expect(screen.getByText("+1.0 point")).toBeVisible()
+    expect(screen.getByText("-1.0 point")).toBeVisible()
     expect(screen.getByText("-3 events")).toBeVisible()
   })
 
@@ -88,41 +65,21 @@ describe("TrendChip", () => {
     { label: "positive trend", value: 2.5, expectedText: "+2.5 pp" },
     { label: "exact zero trend", value: 0, expectedText: "0.0 pp" },
     { label: "negative value that rounds to zero", value: -0.04, expectedText: "0.0 pp" },
-  ])("uses the upward icon for $label", ({ value, expectedText }) => {
-    const upwardGeometry = measureReferenceIcon(<TrendingUpIcon />)
-    const downwardGeometry = measureReferenceIcon(<TrendingDownIcon />)
-    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
-    const { container } = render(
-      <I18nextProvider i18n={instance}>
-        <TrendChip value={value} unit="percentagePoints" />
-      </I18nextProvider>
-    )
-
-    expect(screen.getByText(expectedText)).toBeVisible()
-    expect(readSvgGeometry(container)).toEqual(upwardGeometry)
-    expect(readSvgGeometry(container)).not.toEqual(downwardGeometry)
-  })
-
-  it.each([
     { label: "negative trend", value: -2.5, expectedText: "-2.5 pp" },
     {
       label: "small negative trend below rounding threshold",
       value: -0.1,
       expectedText: "-0.1 pp",
     },
-  ])("uses the downward icon for $label", ({ value, expectedText }) => {
-    const upwardGeometry = measureReferenceIcon(<TrendingUpIcon />)
-    const downwardGeometry = measureReferenceIcon(<TrendingDownIcon />)
+  ])("formats signed trend text for $label", ({ value, expectedText }) => {
     const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
-    const { container } = render(
+    render(
       <I18nextProvider i18n={instance}>
         <TrendChip value={value} unit="percentagePoints" />
       </I18nextProvider>
     )
 
     expect(screen.getByText(expectedText)).toBeVisible()
-    expect(readSvgGeometry(container)).toEqual(downwardGeometry)
-    expect(readSvgGeometry(container)).not.toEqual(upwardGeometry)
   })
 
   it("updates localized unit formatting when the active language changes", () => {

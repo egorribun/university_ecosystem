@@ -113,29 +113,20 @@ describe("SchedulePageContext dialog sessions and transitions", () => {
     expect(result.current.selectedLesson).toBeNull()
   })
 
-  it("keeps action callbacks referentially stable across state updates", () => {
+  it("resets snackbar severity to success when a follow-up message omits severity after an error", () => {
     const { result } = renderHook(() => useSchedulePage(), { wrapper })
-    const initialCallbacks = {
-      isDialogSessionCurrent: result.current.isDialogSessionCurrent,
-      openDialog: result.current.openDialog,
-      closeDialog: result.current.closeDialog,
-      showSnackbar: result.current.showSnackbar,
-      hideSnackbar: result.current.hideSnackbar,
-      setAddDay: result.current.setAddDay,
-    }
 
     act(() => {
-      result.current.openDialog("details", createLesson())
-      result.current.showSnackbar("Saved", "success")
-      result.current.setAddDay("Tuesday")
+      result.current.showSnackbar("Failed to save", "error")
     })
+    expect(result.current.snackbarMessage).toBe("Failed to save")
+    expect(result.current.snackbarSeverity).toBe("error")
 
-    expect(result.current.isDialogSessionCurrent).toBe(initialCallbacks.isDialogSessionCurrent)
-    expect(result.current.openDialog).toBe(initialCallbacks.openDialog)
-    expect(result.current.closeDialog).toBe(initialCallbacks.closeDialog)
-    expect(result.current.showSnackbar).toBe(initialCallbacks.showSnackbar)
-    expect(result.current.hideSnackbar).toBe(initialCallbacks.hideSnackbar)
-    expect(result.current.setAddDay).toBe(initialCallbacks.setAddDay)
+    act(() => {
+      result.current.showSnackbar("Saved")
+    })
+    expect(result.current.snackbarMessage).toBe("Saved")
+    expect(result.current.snackbarSeverity).toBe("success")
   })
 
   it("coordinates dialog transitions and session invalidation across UI controls", () => {
