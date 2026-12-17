@@ -245,28 +245,33 @@ def test_users_provider():
 
 # 7. app/core/di/spicedb.py
 @pytest.mark.asyncio
-async def test_spicedb_provider():
+async def test_spicedb_provider(monkeypatch):
     provider = SpiceDBProvider()
-    from app.core.config import settings
+    from types import SimpleNamespace
 
-    # spicedb_channel with insecure_channel
-    with patch("app.core.config.settings", spec=settings) as mock_settings:
-        mock_settings.spicedb_endpoint = "localhost:50051"
-        mock_settings.spicedb_preshared_key = "token"
+    monkeypatch.setattr(spicedb_module, "_global_channel", None)
+    monkeypatch.setattr(spicedb_module, "_global_channel_lock", None)
+    monkeypatch.setattr(
+        spicedb_module,
+        "settings",
+        SimpleNamespace(
+            spicedb_endpoint="localhost:50051", spicedb_preshared_key="token"
+        ),
+    )
 
-        mock_channel = AsyncMock()
-        mock_channel.close = AsyncMock()
+    mock_channel = AsyncMock()
+    mock_channel.close = AsyncMock()
 
-        with (
-            patch("grpc.aio.insecure_channel", return_value=mock_channel),
-            patch("grpc.aio.secure_channel", return_value=mock_channel),
-        ):
-            gen = provider.spicedb_channel()
-            channel = await gen.__anext__()
-            assert channel == mock_channel
-            with pytest.raises(StopAsyncIteration):
-                await gen.__anext__()
-            mock_channel.close.assert_called_once()
+    with (
+        patch("grpc.aio.insecure_channel", return_value=mock_channel),
+        patch("grpc.aio.secure_channel", return_value=mock_channel),
+    ):
+        # The provider borrows the process-wide channel and leaves closing to
+        # the shutdown hook.
+        channel = await provider.spicedb_channel()
+        assert channel == mock_channel
+        assert await provider.spicedb_channel() is mock_channel
+        mock_channel.close.assert_not_called()
 
     # provide_permission_checker
     assert provider.provide_permission_checker(MagicMock()) is not None

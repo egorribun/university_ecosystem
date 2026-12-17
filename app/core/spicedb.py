@@ -214,9 +214,13 @@ def _get_channel_lock() -> asyncio.Lock:
 async def acquire_shared_spicedb_channel() -> grpc.aio.Channel:
     """Return the process-wide grpc.aio.Channel, opening it on first use.
 
-    Used by request paths (through ``get_async_spicedb_channel``) and by
-    non-request code such as the relationship writers and backfill scripts,
-    which cannot use Dishka scopes.
+    Every SpiceDB caller shares this one channel: request authorisation
+    (``SpiceDBProvider``), the readiness probe (through
+    ``get_async_spicedb_channel``) and non-request code such as the
+    relationship writers and backfill scripts, which cannot use Dishka scopes.
+    The first caller opens it, so a successful readiness probe leaves a
+    connected channel for the first request. The process entry point owns
+    closing it through ``close_global_spicedb_channel``.
     """
     global _global_channel
 
@@ -241,8 +245,8 @@ async def acquire_shared_spicedb_channel() -> grpc.aio.Channel:
                     target, token, use_ssl=use_ssl, options=_KEEPALIVE_OPTIONS
                 )
 
-                logger.debug(
-                    "SpiceDB async channel opened: %s:%s ssl=%s", host, port, use_ssl
+                logger.info(
+                    "SpiceDB shared channel opened: %s (ssl=%s)", target, use_ssl
                 )
 
     channel = _global_channel
@@ -263,7 +267,10 @@ async def get_async_spicedb_channel() -> AsyncIterator[object]:
 
 
 async def close_global_spicedb_channel() -> None:
-    """Close the global SpiceDB async channel. Must be called during app shutdown."""
+    """Close the shared SpiceDB async channel. Must be called during app shutdown.
+
+    Safe to call repeatedly: a second call finds no channel and does nothing.
+    """
     global _global_channel
     # Acquire the lock around the close + None assignment to prevent a
     # concurrent get_async_spicedb_channel() from seeing a half-closed channel.
@@ -271,4 +278,4 @@ async def close_global_spicedb_channel() -> None:
         if _global_channel is not None:
             await _global_channel.close()
             _global_channel = None
-            logger.debug("SpiceDB async channel closed globally")
+            logger.info("SpiceDB shared channel closed")
