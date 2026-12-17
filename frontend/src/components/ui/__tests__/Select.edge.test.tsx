@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { createInstance, type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import enCommon from "@/i18n/locales/en/common.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { Select, type SelectOption } from "../Select"
 
 const OPTIONS: SelectOption[] = [
@@ -12,34 +12,6 @@ const OPTIONS: SelectOption[] = [
   { value: "banana", label: "Banana" },
   { value: "cherry", label: "Cherry" },
 ]
-
-const createCommonI18n = () => {
-  const instance = createInstance()
-  const backend: BackendModule = {
-    type: "backend",
-    init: () => undefined,
-    read: (_language, namespace, callback) => {
-      if (namespace === "common") {
-        callback(null, enCommon)
-        return
-      }
-      callback(new Error(`Unexpected namespace: ${namespace}`), null)
-    },
-  }
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      initAsync: false,
-      ns: [],
-      defaultNS: false,
-      fallbackLng: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-    })
-  return instance
-}
 
 describe("Select — timer cleanup", () => {
   afterEach(() => {
@@ -49,7 +21,7 @@ describe("Select — timer cleanup", () => {
 
   it("clears the pending type-ahead reset timer when unmounted", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const i18n = createCommonI18n()
+    const i18n = createLazyI18n({ common: enCommon })
 
     const { unmount } = render(
       <I18nextProvider i18n={i18n}>

@@ -1,10 +1,10 @@
 import { useEffect, type ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -13,41 +13,6 @@ vi.mock("framer-motion", async () =>
 import { LessonDetailsDialog } from "@/components/schedule/dialogs/LessonDetailsDialog"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageContext"
-
-function createLazyI18n() {
-  const bundles: Record<string, Record<string, Record<string, unknown>>> = {
-    en: {
-      schedule: enSchedule,
-      common: enCommon,
-    },
-  }
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      const resource = bundles[language]?.[namespace]
-      if (resource) {
-        callback(null, resource)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
-}
 
 const SAMPLE_LESSON: Lesson = {
   id: "lesson-1",
@@ -77,7 +42,12 @@ afterEach(() => {
 
 describe("LessonDetailsDialog", () => {
   it("renders accessible description and localized field labels with the real Dialog", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({
+      en: {
+        schedule: enSchedule,
+        common: enCommon,
+      },
+    })
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>

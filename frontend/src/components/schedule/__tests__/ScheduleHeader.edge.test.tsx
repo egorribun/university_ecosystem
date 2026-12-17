@@ -1,9 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -13,40 +13,11 @@ import { ScheduleHeader } from "@/components/schedule/ScheduleHeader"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import type { User } from "@/types/User"
 
-function createLazyI18n(requestedNamespaces: string[] = []) {
-  const bundles: Record<string, Record<string, Record<string, unknown>>> = {
-    en: {
-      schedule: enSchedule as Record<string, unknown>,
-      common: enCommon as Record<string, unknown>,
-    },
-  }
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      requestedNamespaces.push(namespace)
-      const resource = bundles[language]?.[namespace]
-      if (resource) {
-        callback(null, resource)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
+const I18N_RESOURCES = {
+  en: {
+    schedule: enSchedule,
+    common: enCommon,
+  },
 }
 
 function makeUser(role: User["role"]): User {
@@ -96,7 +67,7 @@ afterEach(() => {
 describe("ScheduleHeader edge behaviors", () => {
   it("loads the schedule namespace lazily and renders localized heading and status labels", () => {
     const requestedNamespaces: string[] = []
-    const i18n = createLazyI18n(requestedNamespaces)
+    const i18n = createLazyI18n(I18N_RESOURCES, { requestedNamespaces })
     render(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader
@@ -116,7 +87,7 @@ describe("ScheduleHeader edge behaviors", () => {
   })
 
   it("renders teacher and room icons for the current lesson only when those fields are present", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader
@@ -142,7 +113,7 @@ describe("ScheduleHeader edge behaviors", () => {
   })
 
   it("renders teacher and room icons for the next lesson only when those fields are present", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader
@@ -181,7 +152,7 @@ describe("ScheduleHeader edge behaviors", () => {
   })
 
   it("matches an empty-id group option when selectedGroup is null", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader

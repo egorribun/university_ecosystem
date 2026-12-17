@@ -1,11 +1,11 @@
 import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import compiledCss from "@/styles/tailwind.css?inline"
 import enCommon from "@/i18n/locales/en/common.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -64,36 +64,12 @@ const SAMPLE_RESPONSE = {
 
 const activeClients: QueryClient[] = []
 
-function createLazyI18n() {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      if (language === "en" && namespace === "common") {
-        callback(null, enCommon)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
+const I18N_RESOURCES = {
+  en: { common: enCommon },
 }
 
 function renderSearchDialog(subscribeOpenRequest?: (listener: () => void) => () => void) {
-  const i18n = createLazyI18n()
+  const i18n = createLazyI18n(I18N_RESOURCES)
   const client = new QueryClient()
   activeClients.push(client)
   const view = render(
@@ -216,7 +192,7 @@ describe("SearchDialog edge behaviors", () => {
 
   it("renders safely during SSR when global navigator is undefined", () => {
     vi.stubGlobal("navigator", undefined)
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const client = new QueryClient()
     activeClients.push(client)
 
@@ -241,7 +217,7 @@ describe("SearchDialog edge behaviors", () => {
       return unsubscribeSecond
     })
 
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const client = new QueryClient()
     activeClients.push(client)
 

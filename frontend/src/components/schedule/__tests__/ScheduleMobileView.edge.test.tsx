@@ -1,9 +1,9 @@
 import { type ComponentProps } from "react"
 import { act, fireEvent, render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import enSchedule from "@/i18n/locales/en/schedule.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -16,33 +16,8 @@ import type { Lesson } from "@/components/schedule/scheduleUtils"
 
 type Props = ComponentProps<typeof ScheduleMobileView>
 
-function createLazyI18n(requestedNamespaces: string[] = []) {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      requestedNamespaces.push(namespace)
-      if (language === "en" && namespace === "schedule") {
-        callback(null, enSchedule as Record<string, unknown>)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
+const I18N_RESOURCES = {
+  en: { schedule: enSchedule },
 }
 
 function stubReducedMotion(reduced: boolean) {
@@ -110,7 +85,7 @@ afterEach(() => {
 describe("ScheduleMobileView edge behaviors", () => {
   it("loads schedule translations lazily for the tablist label and all-hidden status", () => {
     const requestedNamespaces: string[] = []
-    const i18n = createLazyI18n(requestedNamespaces)
+    const i18n = createLazyI18n(I18N_RESOURCES, { requestedNamespaces })
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>
@@ -130,7 +105,7 @@ describe("ScheduleMobileView edge behaviors", () => {
   })
 
   it("queries prefers-reduced-motion accurately for day-tab scroll behavior", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const scrollCalls: Array<{ id: string; arg: unknown }> = []
     const scrollSpy = vi
       .spyOn(HTMLElement.prototype, "scrollIntoView")
@@ -181,7 +156,7 @@ describe("ScheduleMobileView edge behaviors", () => {
   })
 
   it("selects the first weekday on initial mount when hasToday is false even if todayIdx is non-negative", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>
@@ -195,7 +170,7 @@ describe("ScheduleMobileView edge behaviors", () => {
   })
 
   it("ignores arrow key presses on the tablist when focus is outside day tabs", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>
@@ -213,7 +188,7 @@ describe("ScheduleMobileView edge behaviors", () => {
   })
 
   it("omits the filtered-empty status banner when weekdayBackend is empty", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>

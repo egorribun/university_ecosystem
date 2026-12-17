@@ -1,42 +1,14 @@
 import { useEffect } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
-import { createInstance, type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AppShellProvider, useAppShell } from "@/contexts/AppShellContext"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import { StoryViewer } from "../StoryViewer"
-
-const createDashboardI18n = () => {
-  const instance = createInstance()
-  const backend: BackendModule = {
-    type: "backend",
-    init: () => undefined,
-    read: (_language, namespace, callback) => {
-      if (namespace === "dashboard") {
-        callback(null, enDashboard)
-        return
-      }
-      callback(new Error(`Unexpected namespace: ${namespace}`), null)
-    },
-  }
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      initAsync: false,
-      ns: [],
-      defaultNS: false,
-      fallbackLng: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-    })
-  return instance
-}
 
 const createStory = (overrides: Partial<DashboardStory> = {}): DashboardStory => ({
   id: "story-1",
@@ -78,7 +50,7 @@ describe("StoryViewer — edge cases", () => {
   })
 
   it("keeps another overlay's empty-key scroll lock intact when the viewer opens and closes", () => {
-    const i18n = createDashboardI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const props = createDefaultProps()
 
     const OverlayHarness = ({ activeStoryIndex }: { activeStoryIndex: number | null }) => {
@@ -132,7 +104,7 @@ describe("StoryViewer — edge cases", () => {
     "https://example.edu/\u001f",
     "https://example.edu/\u007f",
   ])("rejects CTA URL %j containing an ASCII control character", async (ctaUrl) => {
-    const i18n = createDashboardI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const props = {
       ...createDefaultProps(),
       stories: [createStory({ cta_url: ctaUrl })],
@@ -150,7 +122,7 @@ describe("StoryViewer — edge cases", () => {
   })
 
   it("accepts internal CTA paths with printable space characters (0x20)", async () => {
-    const i18n = createDashboardI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const props = {
       ...createDefaultProps(),
       stories: [createStory({ cta_url: "/events/open day" })],
@@ -172,7 +144,7 @@ describe("StoryViewer — edge cases", () => {
     "bar/http://example.edu/news",
     "?next=https://example.edu/news",
   ])("rejects relative CTA %j that embeds an http(s) URL after a prefix", async (ctaUrl) => {
-    const i18n = createDashboardI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const props = {
       ...createDefaultProps(),
       stories: [createStory({ cta_url: ctaUrl })],
@@ -190,7 +162,7 @@ describe("StoryViewer — edge cases", () => {
   })
 
   it("calls the latest onResume callback on pointerup after props update", () => {
-    const i18n = createDashboardI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const firstResume = vi.fn()
     const secondResume = vi.fn()
     const baseProps = createDefaultProps()

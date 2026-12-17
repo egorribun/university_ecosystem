@@ -1,6 +1,5 @@
 import { render } from "@testing-library/react"
-import { createInstance, type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import enAuth from "@/i18n/locales/en/auth.json"
@@ -8,6 +7,7 @@ import enMessenger from "@/i18n/locales/en/messenger.json"
 import enNavigation from "@/i18n/locales/en/navigation.json"
 import enSettings from "@/i18n/locales/en/settings.json"
 import enSystem from "@/i18n/locales/en/system.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { PageRouteSEO } from "../PageRouteSEO"
 
 type RouteMatchStub = {
@@ -36,35 +36,6 @@ const localeBundles: Record<string, Record<string, unknown>> = {
   navigation: enNavigation,
 }
 
-const createLazyI18n = () => {
-  const instance = createInstance()
-  const backend: BackendModule = {
-    type: "backend",
-    init: () => undefined,
-    read: (_language, namespace, callback) => {
-      const resource = localeBundles[namespace]
-      if (resource) {
-        callback(null, resource)
-        return
-      }
-      callback(new Error(`Missing namespace: ${namespace}`), null)
-    },
-  }
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      initAsync: false,
-      ns: [],
-      defaultNS: false,
-      fallbackLng: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-    })
-  return instance
-}
-
 const getMetaTitle = () =>
   document.head.querySelector('meta[name="title"]')?.getAttribute("content")
 
@@ -84,7 +55,7 @@ describe("PageRouteSEO", () => {
       { routeId: "/_public/login", status: "success" },
       { routeId: "/_auth/settings", status: "success" },
     ]
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(localeBundles)
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -97,7 +68,7 @@ describe("PageRouteSEO", () => {
 
   it("renders metadata for a pending route when ssr is data-only", () => {
     routerState.matches = [{ routeId: "/_auth/settings", status: "pending", ssr: "data-only" }]
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(localeBundles)
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -115,7 +86,7 @@ describe("PageRouteSEO", () => {
     { routeId: "/_auth/settings", status: "error", ssr: "data-only" },
   ])("suppresses metadata for non-ready match %o", (match) => {
     routerState.matches = [match]
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(localeBundles)
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -135,7 +106,7 @@ describe("PageRouteSEO", () => {
     "loads the required translation namespace lazily for %s and renders %s",
     (routeId, expectedTitle) => {
       routerState.matches = [{ routeId, status: "success" }]
-      const i18n = createLazyI18n()
+      const i18n = createLazyI18n(localeBundles)
 
       render(
         <I18nextProvider i18n={i18n}>

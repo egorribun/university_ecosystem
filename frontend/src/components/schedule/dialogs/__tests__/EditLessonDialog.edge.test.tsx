@@ -9,11 +9,11 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -29,39 +29,11 @@ import {
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageContext"
 
-function createLazyI18n() {
-  const bundles: Record<string, Record<string, Record<string, unknown>>> = {
-    en: {
-      schedule: enSchedule,
-      common: enCommon,
-    },
-  }
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      const resource = bundles[language]?.[namespace]
-      if (resource) {
-        callback(null, resource)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
+const I18N_RESOURCES = {
+  en: {
+    schedule: enSchedule,
+    common: enCommon,
+  },
 }
 
 const FIRST_LESSON: Lesson = {
@@ -179,7 +151,7 @@ describe("EditLessonDialog edge behaviors", () => {
   })
 
   it("exposes localized dialog description and matches empty-id lesson types", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const lessonWithoutType: Lesson = { ...FIRST_LESSON, lesson_type: null }
     render(
       <I18nextProvider i18n={i18n}>
@@ -213,7 +185,7 @@ describe("EditLessonDialog edge behaviors", () => {
 
   it("renders all week parity options, submits their exact backend values, and falls back to the Week placeholder", async () => {
     const user = userEvent.setup()
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     const patchSpy = vi.spyOn(api, "patch").mockResolvedValue({ data: {} })
 
     const { unmount } = render(
@@ -292,7 +264,7 @@ describe("EditLessonDialog edge behaviors", () => {
   })
 
   it("does not display the inverted-range alert when either or both time inputs are cleared", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>
@@ -318,7 +290,7 @@ describe("EditLessonDialog edge behaviors", () => {
 
   it("clears a prior save error when reopening a lesson for editing", async () => {
     const user = userEvent.setup()
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     vi.spyOn(api, "patch").mockRejectedValueOnce(new Error("save failed"))
     vi.spyOn(logger, "logError").mockImplementation(() => undefined)
 
@@ -344,7 +316,7 @@ describe("EditLessonDialog edge behaviors", () => {
 
   it("rolls back the exact edited lesson when it is not first in the schedule", async () => {
     const user = userEvent.setup()
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     let schedule: Lesson[] = [FIRST_LESSON, SECOND_LESSON]
     const applyScheduleUpdate = vi.fn((updater: (prev: Lesson[]) => Lesson[]) => {
       schedule = updater(schedule)
@@ -374,7 +346,7 @@ describe("EditLessonDialog edge behaviors", () => {
 
   it("prevents default submit, clears error on retry, re-enables save after failure, and shows updated snackbar", async () => {
     const user = userEvent.setup()
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n(I18N_RESOURCES)
     let resolveRetry!: () => void
     const patchSpy = vi
       .spyOn(api, "patch")

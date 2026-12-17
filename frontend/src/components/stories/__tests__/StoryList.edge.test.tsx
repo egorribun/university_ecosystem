@@ -1,39 +1,11 @@
 import { createEvent, fireEvent, render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
 import { StoryList } from "@/components/stories/StoryList"
-
-function createLazyI18n() {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      if (language === "en" && namespace === "dashboard") {
-        callback(null, enDashboard as Record<string, unknown>)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
-}
 
 const sampleStories: DashboardStory[] = [
   {
@@ -72,7 +44,7 @@ afterEach(() => {
 
 describe("StoryList edge behaviors", () => {
   it("keeps loading skeletons, empty status, and story list mutually exclusive", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const { container, rerender } = render(
       <I18nextProvider i18n={i18n}>
         <StoryList stories={[]} loading onOpenStory={vi.fn()} />
@@ -114,7 +86,7 @@ describe("StoryList edge behaviors", () => {
   })
 
   it("marks story items as non-draggable and renders fallback monogram initials", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     render(
       <I18nextProvider i18n={i18n}>
         <StoryList stories={sampleStories} onOpenStory={vi.fn()} activeStoryId="c1" />
@@ -131,7 +103,7 @@ describe("StoryList edge behaviors", () => {
   })
 
   it("applies distinct fade masks for start, middle, and end scroll positions and clears them at 1px overflow", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const scrollWidthSpy = vi
       .spyOn(Element.prototype, "scrollWidth", "get")
       .mockImplementation(function (this: Element) {
@@ -186,7 +158,7 @@ describe("StoryList edge behaviors", () => {
   })
 
   it("registers wheel as non-passive, reattaches listeners after loading, and cleans up on unmount", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const addSpy = vi.spyOn(HTMLElement.prototype, "addEventListener")
     const removeSpy = vi.spyOn(HTMLElement.prototype, "removeEventListener")
 
@@ -239,7 +211,7 @@ describe("StoryList edge behaviors", () => {
   })
 
   it("opens a story on an initial touch tap without a preceding mouse press", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const onOpenStory = vi.fn()
     render(
       <I18nextProvider i18n={i18n}>
@@ -258,7 +230,7 @@ describe("StoryList edge behaviors", () => {
   })
 
   it("enforces the strict 5px drag threshold, captures pointer once, stops on release, and resets click suppression", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const onOpenStory = vi.fn()
     render(
       <I18nextProvider i18n={i18n}>
@@ -331,7 +303,7 @@ describe("StoryList edge behaviors", () => {
   })
 
   it("completes pointer release cleanly when hasPointerCapture is unavailable", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     render(
       <I18nextProvider i18n={i18n}>
         <StoryList stories={sampleStories} onOpenStory={vi.fn()} />

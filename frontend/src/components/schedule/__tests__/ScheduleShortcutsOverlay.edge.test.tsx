@@ -1,47 +1,15 @@
 import { type ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
-import i18next, { type BackendModule, type i18n as I18nInstance } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import scheduleEn from "@/i18n/locales/en/schedule.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
 import { ScheduleShortcutsOverlay } from "@/components/schedule/ScheduleShortcutsOverlay"
-
-type LocaleResources = Record<string, Record<string, Record<string, unknown>>>
-
-function createLazyI18n(resources: LocaleResources): I18nInstance {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      const bundle = resources[language]?.[namespace]
-      if (bundle) {
-        callback(null, bundle)
-      } else {
-        callback(new Error(`Namespace ${language}/${namespace} not found`), null)
-      }
-    },
-  }
-
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      initAsync: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-    })
-  return instance
-}
 
 function renderWithLazyI18n(ui: ReactNode) {
   const i18n = createLazyI18n({

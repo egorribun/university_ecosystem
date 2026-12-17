@@ -1,38 +1,10 @@
 import { render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { describe, expect, it } from "vitest"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { StoryProgressSegments, type StoryRun } from "@/components/stories/StoryProgressSegments"
-
-function createLazyI18n() {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      if (language === "en" && namespace === "dashboard") {
-        callback(null, enDashboard as Record<string, unknown>)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
-}
 
 const stories: DashboardStory[] = ["One", "Two", "Three"].map((title) => ({
   id: title.toLowerCase(),
@@ -46,7 +18,7 @@ const stories: DashboardStory[] = ["One", "Two", "Three"].map((title) => ({
 
 describe("StoryProgressSegments edge behaviors", () => {
   it("loads the dashboard namespace lazily for progressbar accessible names", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const run: StoryRun = { key: "two#1:0", offsetMs: 0, durationMs: 6500, paused: false }
 
     render(
@@ -70,7 +42,7 @@ describe("StoryProgressSegments edge behaviors", () => {
   })
 
   it("remounts the fill when an animated run with an empty key transitions to static rendering", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const emptyKeyRun: StoryRun = { key: "", offsetMs: 0, durationMs: 6500, paused: false }
 
     const { rerender } = render(

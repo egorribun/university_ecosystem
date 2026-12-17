@@ -1,37 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { Alert, Avatar, Snackbar } from "@/components/settings/ui/Feedback"
-
-function createLazyI18n() {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      if (language === "en" && namespace === "common") {
-        callback(null, enCommon as Record<string, unknown>)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
-}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -39,7 +11,7 @@ afterEach(() => {
 
 describe("Feedback primitives behavioral contracts", () => {
   it("loads the common namespace lazily to name the alert close button", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ common: enCommon })
     const onClose = vi.fn()
 
     render(

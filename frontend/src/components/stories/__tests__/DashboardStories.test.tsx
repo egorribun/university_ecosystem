@@ -1,41 +1,13 @@
 import { useEffect, useState } from "react"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
 import DashboardStories from "@/components/stories/DashboardStories"
-
-function createLazyI18n() {
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      if (language === "en" && namespace === "dashboard") {
-        callback(null, enDashboard as Record<string, unknown>)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
-}
 
 function makeStory(id: string, title: string): DashboardStory {
   return {
@@ -75,7 +47,7 @@ describe("DashboardStories behavioral edge cases", () => {
   })
 
   it("leaves Space to native interactive controls without errors and toggles playback elsewhere", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -123,7 +95,7 @@ describe("DashboardStories behavioral edge cases", () => {
   })
 
   it("clears viewer selection and user pause when the active story disappears from the collection", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
     const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <AppShellProvider>
@@ -178,7 +150,7 @@ describe("DashboardStories behavioral edge cases", () => {
   })
 
   it("keeps a replacement story open when it is activated right as the missing active story closes", () => {
-    const i18n = createLazyI18n()
+    const i18n = createLazyI18n({ dashboard: enDashboard })
 
     function ReopenReplacement({ stories }: { stories: DashboardStory[] }) {
       useEffect(() => {

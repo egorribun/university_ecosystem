@@ -1,43 +1,15 @@
 import { useState } from "react"
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
-import i18next, { type BackendModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
 import { ScheduleMiniCalendar } from "@/components/schedule/ScheduleMiniCalendar"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
-function createLazyI18n(lng: "en" | "ru" = "en") {
-  const bundles: Record<string, Record<string, Record<string, unknown>>> = {
-    en: { common: enCommon as Record<string, unknown> },
-    ru: { common: ruCommon as Record<string, unknown> },
-  }
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(language, namespace, callback) {
-      const resource = bundles[language]?.[namespace]
-      if (resource) {
-        callback(null, resource)
-      } else {
-        callback(new Error(`Missing namespace ${language}/${namespace}`), false)
-      }
-    },
-  }
-  const instance = i18next.createInstance()
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng,
-      fallbackLng: false,
-      ns: [],
-      defaultNS: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-      initAsync: false,
-    })
-  return instance
+const I18N_RESOURCES = {
+  en: { common: enCommon },
+  ru: { common: ruCommon },
 }
 
 function getDayButton(day: number): HTMLButtonElement {
@@ -53,7 +25,7 @@ afterEach(() => {
 
 describe("ScheduleMiniCalendar", () => {
   it("loads common navigation labels lazily", () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     render(
       <I18nextProvider i18n={i18n}>
         <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={new Date(2026, 5, 15, 12, 0)} />
@@ -66,7 +38,7 @@ describe("ScheduleMiniCalendar", () => {
   })
 
   it("distinguishes both year and month when picking the initial tab stop and current-month badge", () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     const todayTick = new Date(2026, 5, 15, 12, 0)
 
     const { unmount } = render(
@@ -92,7 +64,7 @@ describe("ScheduleMiniCalendar", () => {
   })
 
   it("updates the roving tab stop on day click and falls back to day 1 when controlled month changes", () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     const todayTick = new Date(2026, 5, 15, 12, 0)
 
     const { rerender } = render(
@@ -123,7 +95,7 @@ describe("ScheduleMiniCalendar", () => {
   })
 
   it("reverts keyboard focus to origin when the controlled month matches only the month index in a different year", () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
 
     function RedirectingCalendar() {
       const [month, setMonth] = useState(() => new Date(2026, 0, 1))
@@ -155,7 +127,7 @@ describe("ScheduleMiniCalendar", () => {
   it("clears the pending today focus request once the current month is reached during loading", () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     const todayTick = new Date(2026, 5, 15, 12, 0)
 
     const { rerender } = render(
@@ -194,7 +166,7 @@ describe("ScheduleMiniCalendar", () => {
   })
 
   it("uses updated month and callbacks for day clicks and prevents default on arrow keys", () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     const firstClick = vi.fn()
     const secondClick = vi.fn()
     const firstMonthChange = vi.fn()
@@ -237,7 +209,7 @@ describe("ScheduleMiniCalendar", () => {
   })
 
   it("updates weekday headers and day aria-labels when the active language changes", async () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     render(
       <I18nextProvider i18n={i18n}>
         <ScheduleMiniCalendar month={new Date(2026, 5, 1)} nowTick={new Date(2026, 5, 15, 12, 0)} />
@@ -270,7 +242,7 @@ describe("ScheduleMiniCalendar", () => {
   })
 
   it("chunks exact 28-cell months into 4 rows and sets ARIA row/column indices", () => {
-    const i18n = createLazyI18n("en")
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
     const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <ScheduleMiniCalendar month={new Date(2027, 1, 1)} nowTick={new Date(2027, 1, 10, 12, 0)} />

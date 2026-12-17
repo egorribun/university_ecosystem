@@ -1,12 +1,12 @@
 import { render, screen } from "@testing-library/react"
-import { createInstance, type BackendModule } from "i18next"
 import { CloudLightning, CloudRain, Snowflake, Thermometer, type LucideIcon } from "lucide-react"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { UseWeatherResult } from "@/hooks/useWeather"
 import enCommon from "@/i18n/locales/en/common.json"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import WeatherWidget from "../WeatherWidget"
 
 type WeatherData = NonNullable<UseWeatherResult["data"]>
@@ -45,35 +45,6 @@ vi.mock("@/hooks/useWeather", () => ({
 vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: "en" as const }),
 }))
-
-const createLazyI18n = (bundles: Record<string, Record<string, unknown>>) => {
-  const instance = createInstance()
-  const backend: BackendModule = {
-    type: "backend",
-    init: () => undefined,
-    read: (_language, namespace, callback) => {
-      const resource = bundles[namespace]
-      if (resource) {
-        callback(null, resource)
-        return
-      }
-      callback(new Error(`Missing namespace: ${namespace}`), null)
-    },
-  }
-  void instance
-    .use(backend)
-    .use(initReactI18next)
-    .init({
-      lng: "en",
-      initAsync: false,
-      ns: [],
-      defaultNS: false,
-      fallbackLng: false,
-      interpolation: { escapeValue: false },
-      react: { useSuspense: false },
-    })
-  return instance
-}
 
 const renderIconMarkup = (Icon: LucideIcon): string => {
   const { container, unmount } = render(<Icon size={16} aria-hidden="true" />)

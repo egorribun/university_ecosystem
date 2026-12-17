@@ -1,5 +1,4 @@
 import { act, render, screen } from "@testing-library/react"
-import { createInstance, type BackendModule } from "i18next"
 import { TrendingDown as TrendingDownIcon, TrendingUp as TrendingUpIcon } from "lucide-react"
 import type { ReactElement } from "react"
 import { I18nextProvider } from "react-i18next"
@@ -8,40 +7,11 @@ import { describe, expect, it } from "vitest"
 import TrendChip from "../TrendChip"
 import enActivity from "@/i18n/locales/en/activity.json"
 import ruActivity from "@/i18n/locales/ru/activity.json"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 const LOCALE_BUNDLES: Record<string, Record<string, Record<string, unknown>>> = {
   en: { activity: enActivity },
   ru: { activity: ruActivity },
-}
-
-function createLazyI18n(language: "en" | "ru") {
-  const requestedNamespaces: string[] = []
-  const backend: BackendModule = {
-    type: "backend",
-    init() {},
-    read(lng, ns, callback) {
-      requestedNamespaces.push(ns)
-      const bundle = LOCALE_BUNDLES[lng]?.[ns]
-      if (bundle) {
-        callback(null, bundle)
-      } else {
-        callback(new Error(`Missing namespace ${lng}/${ns}`), false)
-      }
-    },
-  }
-
-  const instance = createInstance()
-  instance.use(backend)
-  instance.init({
-    lng: language,
-    initAsync: false,
-    ns: [],
-    defaultNS: false,
-    fallbackLng: false,
-    interpolation: { escapeValue: false },
-    react: { useSuspense: false },
-  })
-  return { instance, requestedNamespaces }
 }
 
 function readSvgGeometry(container: HTMLElement): string[] {
@@ -62,7 +32,11 @@ function measureReferenceIcon(icon: ReactElement): string[] {
 
 describe("TrendChip", () => {
   it("loads the activity namespace lazily to render localized units in English", () => {
-    const { instance, requestedNamespaces } = createLazyI18n("en")
+    const requestedNamespaces: string[] = []
+    const instance = createLazyI18n(LOCALE_BUNDLES, {
+      language: "en",
+      requestedNamespaces,
+    })
 
     expect(instance.hasLoadedNamespace("activity")).toBe(false)
 
@@ -83,7 +57,7 @@ describe("TrendChip", () => {
   })
 
   it("formats percent unit with fixed decimal notation without locale grouping in English", () => {
-    const { instance } = createLazyI18n("en")
+    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
 
     render(
       <I18nextProvider i18n={instance}>
@@ -95,7 +69,7 @@ describe("TrendChip", () => {
   })
 
   it("formats percent unit with a dot decimal while localizing non-percent units in Russian", () => {
-    const { instance } = createLazyI18n("ru")
+    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "ru" })
 
     render(
       <I18nextProvider i18n={instance}>
@@ -117,7 +91,7 @@ describe("TrendChip", () => {
   ])("uses the upward icon for $label", ({ value, expectedText }) => {
     const upwardGeometry = measureReferenceIcon(<TrendingUpIcon />)
     const downwardGeometry = measureReferenceIcon(<TrendingDownIcon />)
-    const { instance } = createLazyI18n("en")
+    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
     const { container } = render(
       <I18nextProvider i18n={instance}>
         <TrendChip value={value} unit="percentagePoints" />
@@ -139,7 +113,7 @@ describe("TrendChip", () => {
   ])("uses the downward icon for $label", ({ value, expectedText }) => {
     const upwardGeometry = measureReferenceIcon(<TrendingUpIcon />)
     const downwardGeometry = measureReferenceIcon(<TrendingDownIcon />)
-    const { instance } = createLazyI18n("en")
+    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
     const { container } = render(
       <I18nextProvider i18n={instance}>
         <TrendChip value={value} unit="percentagePoints" />
@@ -152,7 +126,7 @@ describe("TrendChip", () => {
   })
 
   it("updates localized unit formatting when the active language changes", () => {
-    const { instance } = createLazyI18n("en")
+    const instance = createLazyI18n(LOCALE_BUNDLES, { language: "en" })
 
     render(
       <I18nextProvider i18n={instance}>
