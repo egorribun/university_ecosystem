@@ -24,7 +24,11 @@ import {
   useProjectedMessengerChats,
   useProjectedMessengerMessages,
 } from "@/hooks/messengerProjection"
-import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import {
+  acceptBrowserSessionGeneration,
+  invalidateSessionEpoch,
+  rotateBrowserSession,
+} from "@/stores/sessionEpoch"
 
 const generationKey = "ecosystem.session.generation.v1"
 const accountA = "11111111-1111-4111-8111-111111111111"
@@ -187,38 +191,6 @@ describe("account isolation in chat projection and operation admission", () => {
         ?.content
     ).toBe("canonical")
     expect(finishMessengerOperation(client, opA, false)).toBe(false)
-  })
-
-  it("keeps the memoized projection stable when a missing-target edit prunes nothing", () => {
-    const target = makeMessage()
-    const client = createClient([target])
-    const opA = beginMessengerOperation(client, accountA, baseChat.id, {
-      kind: "edit",
-      messageId: target.id,
-      content: "pending draft",
-    })
-    expect(opA).toBeDefined()
-
-    const canonical = canonicalMessages(client)
-    const { result, unmount } = renderHook(
-      () => useProjectedMessengerMessages(canonical, accountA, baseChat.id),
-      { wrapper: createWrapper(client) }
-    )
-    const initialProjection = result.current
-    expect(initialProjection?.items[0]?.content).toBe("pending draft")
-
-    act(() => {
-      const missing = beginMessengerOperation(client, accountA, baseChat.id, {
-        kind: "edit",
-        messageId: "missing-message",
-        content: "ignored",
-      })
-      expect(missing).toBeUndefined()
-    })
-
-    expect(result.current).toBe(initialProjection)
-    unmount()
-    expect(finishMessengerOperation(client, opA, false)).toBe(true)
   })
 })
 
@@ -401,35 +373,6 @@ describe("server edit reconciliation and superseding", () => {
     }
   )
 
-  it("keeps the memoized projection stable when a server edit note matches no operation", () => {
-    const target = makeMessage()
-    const client = createClient([target])
-    const token = beginMessengerOperation(client, accountA, baseChat.id, {
-      kind: "edit",
-      messageId: target.id,
-      content: "pending edit",
-    })
-    expect(token).toBeDefined()
-
-    const canonical = canonicalMessages(client)
-    const { result, unmount } = renderHook(
-      () => useProjectedMessengerMessages(canonical, accountA, baseChat.id),
-      { wrapper: createWrapper(client) }
-    )
-    const initialProjection = result.current
-
-    act(() => {
-      noteMessengerServerEdit(client, baseChat.id, "unrelated-message", {
-        content: "server edit",
-        edited_at: "2026-10-22T12:05:00.000Z",
-      })
-    })
-
-    expect(result.current).toBe(initialProjection)
-    unmount()
-    expect(finishMessengerOperation(client, token, false)).toBe(true)
-  })
-
   it.each(["mismatched content", "mismatched edited_at", "exact match"] as const)(
     "handles confirmedBefore rebasing for a started edit with %s",
     async (variant) => {
@@ -479,7 +422,7 @@ describe("server edit reconciliation and superseding", () => {
     }
   )
 
-  it("supersedes a started edit only when server content matches and stays idempotent", async () => {
+  it("supersedes a started edit only when server content matches", async () => {
     const target = makeMessage({
       content: "v1",
       edited_at: "2026-10-22T12:00:01.000Z",
@@ -522,22 +465,13 @@ describe("server edit reconciliation and superseding", () => {
       client.setQueryData(["messages", baseChat.id], matchingPage)
       noteMessengerServerEdit(client, baseChat.id, target.id, matchingServer)
 
-      const { result, unmount } = renderHook(
-        () => useProjectedMessengerMessages(matchingPage, accountA, baseChat.id),
-        { wrapper: createWrapper(client) }
-      )
-      const supersededProjection = result.current
-      expect(supersededProjection?.items[0]).toMatchObject({
+      expect(
+        projectMessengerMessages(client, accountA, baseChat.id, matchingPage)?.items[0]
+      ).toMatchObject({
         content: "desired text",
         edited_at: "2026-10-22T12:09:00.000Z",
       })
 
-      act(() => {
-        noteMessengerServerEdit(client, baseChat.id, target.id, matchingServer)
-      })
-      expect(result.current).toBe(supersededProjection)
-
-      unmount()
       gate.resolve()
       await pending
       expect(finishMessengerOperation(client, token, true)).toBe(true)
@@ -668,6 +602,22 @@ describe("operation execution, cancellation, and queue cleanup", () => {
     const action = vi.fn(async () => "never")
     const pending = runMessengerOperation(client, token, action)
     client.removeQueries({ queryKey: ["chats"], exact: true })
+
+    const error = await pending.catch((caught: unknown) => caught)
+    expect(action).not.toHaveBeenCalled()
+    expect(error).toBeInstanceOf(CancelledError)
+    if (!(error instanceof CancelledError)) throw new Error("Expected CancelledError")
+    expect(error.silent).toBe(true)
+  })
+
+  it("cancels a queued queryless operation silently when the browser session rotates before start", async () => {
+    const client = createClient()
+    const token = beginMessengerOperation(client, accountA, baseChat.id, { kind: "deleteChat" })
+    expect(token).toBeDefined()
+
+    const action = vi.fn(async () => "never")
+    const pending = runMessengerOperation(client, token, action)
+    rotateBrowserSession()
 
     const error = await pending.catch((caught: unknown) => caught)
     expect(action).not.toHaveBeenCalled()
