@@ -8,6 +8,7 @@
 import {
   useState,
   useEffect,
+  useEffectEvent,
   useMemo,
   useCallback,
   type Dispatch,
@@ -306,9 +307,14 @@ export function useScheduleData() {
   }, [activeGroupId, anonymous, confirmedOwner, groupScheduleRaw, isHydrated, scheduleQueryScope])
 
   // ── Auto-select group based on user role ───────────
+  // Dispatch only for an empty selection: a no-op update stays queued and can
+  // re-apply the previous account's group after an identity reset.
+  const selectDefaultGroup = useEffectEvent((group: string) => {
+    if (selectedGroup === null) setSelectedGroup((previous) => previous ?? group)
+  })
+
   useEffect(() => {
-    if (isHydrated && defaultGroup !== null)
-      setSelectedGroup((previous) => previous ?? defaultGroup)
+    if (isHydrated && defaultGroup !== null) selectDefaultGroup(defaultGroup)
   }, [isHydrated, user, groups, defaultGroup])
 
   // ── Parity filter ──────────────────────────────────
