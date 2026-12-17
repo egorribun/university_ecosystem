@@ -113,6 +113,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  window.localStorage.removeItem("ue:language")
   for (const client of activeClients.splice(0)) {
     client.clear()
   }
@@ -121,7 +122,7 @@ afterEach(() => {
 })
 
 describe("AdminNotificationsFeature behavioral contracts", () => {
-  it("loads both admin and common translation namespaces lazily on initial render", () => {
+  it("loads the common namespace lazily for pagination controls alongside admin queue headings", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity } },
     })
@@ -388,5 +389,82 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument()
     expect(prevButton).toBeDisabled()
     expect(screen.getByRole("checkbox", { name: "Select job dlq-job-19" })).not.toBeChecked()
+  })
+
+  it("purges only still-existing selected jobs after a partial queue refresh, disables row purge and Next while fetching, and resets topic feedback on user ID edits", async () => {
+    const twoJobQueue: Queue = {
+      items: [makeJob(1), makeJob(2)],
+      total: ADMIN_DEAD_LETTER_PAGE_SIZE + 2,
+    }
+    const reducedQueue: Queue = {
+      items: [makeJob(2)],
+      total: 1,
+    }
+    const refetchWhileIdle = createDeferred<Queue>()
+    const pendingRefetch = createDeferred<Queue>()
+    vi.mocked(fetchDeadLetterQueue)
+      .mockResolvedValueOnce(twoJobQueue)
+      .mockReturnValueOnce(refetchWhileIdle.promise)
+      .mockReturnValueOnce(pendingRefetch.promise)
+      .mockResolvedValue(reducedQueue)
+    vi.mocked(purgeDeadLetterJobs).mockResolvedValue({
+      data: { success: true, affected_count: 1, job_ids: ["dlq-job-2"] },
+      status: 200,
+      statusText: "OK",
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    })
+
+    const { user, queryClient } = renderFeature()
+    const table = await screen.findByRole("table", { name: "Dead-letter queue" })
+
+    // Trigger a background refetch before opening any dialog: row Purge and Next must disable while fetching.
+    act(() => {
+      void queryClient.refetchQueries({ queryKey: adminDeadLetterQueueQueryKey })
+    })
+    await waitFor(() => {
+      expect(within(table).getAllByRole("button", { name: "Delete" })[0]).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Go to next page" })).toBeDisabled()
+    })
+    await act(async () => {
+      refetchWhileIdle.resolve(twoJobQueue)
+    })
+    await waitFor(() => {
+      expect(within(table).getAllByRole("button", { name: "Delete" })[0]).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Go to next page" })).toBeEnabled()
+    })
+
+    // Select both jobs and open the bulk purge confirmation dialog.
+    await user.click(within(table).getByRole("checkbox", { name: "Select job dlq-job-1" }))
+    await user.click(within(table).getByRole("checkbox", { name: "Select job dlq-job-2" }))
+    await user.click(
+      screen.getByRole("button", { name: enAdmin.notifications.actions.purgeSelected })
+    )
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+
+    // While confirmation is open, a background queue refresh removes job 1 and keeps job 2.
+    act(() => {
+      void queryClient.refetchQueries({ queryKey: adminDeadLetterQueueQueryKey })
+    })
+    await act(async () => {
+      pendingRefetch.resolve(reducedQueue)
+    })
+    await waitFor(() => expect(screen.queryByText("dlq-record-1")).not.toBeInTheDocument())
+
+    // Confirming purge must submit only the still-present job id, not disappeared dlq-job-1.
+    const confirmDialog = screen.getByRole("alertdialog")
+    await user.click(within(confirmDialog).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(purgeDeadLetterJobs).toHaveBeenCalledWith(["dlq-job-2"]))
+
+    // Editing the user ID input must clear any prior topic feedback banner (success or error).
+    const userIdInput = screen.getByLabelText(enAdmin.notifications.topics.userIdLabel)
+    await user.clear(userIdInput)
+    await user.click(userIdInput)
+    await user.paste(sampleTopics.user_id)
+    await user.click(screen.getByRole("button", { name: enAdmin.notifications.topics.load }))
+    expect(await screen.findByRole("status")).toHaveTextContent(sampleTopics.email)
+
+    await user.type(userIdInput, "2")
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 })

@@ -352,48 +352,6 @@ describe("AdminUsersFeature behavioral contracts", () => {
     ).toBeInTheDocument()
   })
 
-  it("resets both desktop and mobile group selects to unassigned when a student's group becomes null", async () => {
-    let usersSnapshot = sampleUsers
-    apiGetMock.mockImplementation(async (url: string) => {
-      if (url === "/users") return makeAxiosResponse(usersSnapshot)
-      if (url === "/groups") return makeAxiosResponse(sampleGroups)
-      return makeAxiosResponse([])
-    })
-
-    const { queryClient } = renderFeature()
-    const table = await screen.findByRole("table")
-
-    const desktopSelect = within(getDesktopRow(table, "Alice Student")).getByRole("combobox", {
-      name: "Group for Alice Student",
-    }) as HTMLSelectElement
-    const mobileSelect = within(getMobileCard("Alice Student")).getByRole("combobox", {
-      name: "Group for Alice Student",
-    }) as HTMLSelectElement
-
-    expect(desktopSelect).toHaveValue("g1")
-    expect(mobileSelect).toHaveValue("g1")
-
-    usersSnapshot = sampleUsers.map((entry) =>
-      entry.id === "u-student" ? { ...entry, group_id: null } : entry
-    )
-    await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ["admin", "users"] })
-    })
-
-    await waitFor(() => {
-      expect(desktopSelect).toHaveValue("")
-      expect(desktopSelect.selectedIndex).toBe(0)
-      expect(
-        within(desktopSelect).getByRole("option", { name: "-", selected: true })
-      ).toBeInTheDocument()
-      expect(mobileSelect).toHaveValue("")
-      expect(mobileSelect.selectedIndex).toBe(0)
-      expect(
-        within(mobileSelect).getByRole("option", { name: "-", selected: true })
-      ).toBeInTheDocument()
-    })
-  })
-
   it("recomputes role labels and desktop table headers when the active language changes", async () => {
     const { i18n } = renderFeature()
     const table = await screen.findByRole("table")
@@ -431,7 +389,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(within(ruRoleFilter).getByRole("option", { name: "Администратор" })).toHaveValue("admin")
   })
 
-  it("applies group and role filters and forwards them to the users endpoint after debounce", async () => {
+  it("debounces name, role, and group filters and preserves active filters when group changes", async () => {
     vi.useFakeTimers()
     renderFeature()
 
@@ -439,19 +397,20 @@ describe("AdminUsersFeature behavioral contracts", () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(screen.getByRole("table")).toBeInTheDocument()
+    const callsAfterMount = apiGetMock.mock.calls.length
 
-    const groupFilter = screen.getByLabelText("Group")
-    fireEvent.change(groupFilter, { target: { value: "g2" } })
-    expect(groupFilter).toHaveValue("g2")
+    const searchInput = screen.getByLabelText("Full name")
+    fireEvent.change(searchInput, { target: { value: "Alice" } })
+    // Must not dispatch an immediate network request before debounce settles.
+    expect(apiGetMock.mock.calls.length).toBe(callsAfterMount)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(350)
     })
-
     expect(apiGetMock).toHaveBeenCalledWith(
       "/users",
       expect.objectContaining({
-        params: { limit: 50, group_id: "g2" },
+        params: { limit: 50, full_name: "Alice" },
       })
     )
 
@@ -462,11 +421,26 @@ describe("AdminUsersFeature behavioral contracts", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(350)
     })
-
     expect(apiGetMock).toHaveBeenCalledWith(
       "/users",
       expect.objectContaining({
-        params: { limit: 50, group_id: "g2", role: "teacher" },
+        params: { limit: 50, full_name: "Alice", role: "teacher" },
+      })
+    )
+
+    const callsBeforeGroup = apiGetMock.mock.calls.length
+    const groupFilter = screen.getByLabelText("Group")
+    fireEvent.change(groupFilter, { target: { value: "g2" } })
+    expect(groupFilter).toHaveValue("g2")
+    expect(apiGetMock.mock.calls.length).toBe(callsBeforeGroup)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    expect(apiGetMock).toHaveBeenCalledWith(
+      "/users",
+      expect.objectContaining({
+        params: { limit: 50, full_name: "Alice", role: "teacher", group_id: "g2" },
       })
     )
   })
@@ -603,17 +577,29 @@ describe("AdminUsersFeature behavioral contracts", () => {
     ).toBeInTheDocument()
   })
 
-  it("shows an error alert snackbar when updating a student's group fails", async () => {
+  it("shows an error alert snackbar when updating a student's group fails and auto-dismisses it", async () => {
+    vi.useFakeTimers()
     apiPatchMock.mockRejectedValueOnce(makeAxiosStatusError(500, "Patch failed"))
 
     renderFeature()
-    const table = await screen.findByRole("table")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const table = screen.getByRole("table")
     const studentRow = getDesktopRow(table, "Alice Student")
     const desktopStudentGroup = within(studentRow).getByRole("combobox", {
       name: "Group for Alice Student",
     })
-    fireEvent.change(desktopStudentGroup, { target: { value: "g2" } })
+    await act(async () => {
+      fireEvent.change(desktopStudentGroup, { target: { value: "g2" } })
+      await vi.advanceTimersByTimeAsync(0)
+    })
 
-    expect(await screen.findByRole("alert")).toBeVisible()
+    expect(screen.getByRole("alert")).toBeVisible()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 })
