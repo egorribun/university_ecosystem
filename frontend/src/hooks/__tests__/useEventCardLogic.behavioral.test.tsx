@@ -1,0 +1,545 @@
+// Behavioral tests for useEventCardLogic i18n namespaces, mutations, and card state.
+import { Activity, useLayoutEffect, useRef, type PropsWithChildren } from "react"
+import { createInstance } from "i18next"
+import { I18nextProvider } from "react-i18next"
+import { act, render, renderHook, screen } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
+import { fallbackLng, namespaces, resources, supportedLngs } from "@/i18n/config"
+import { defaultNS } from "@/i18n/metadata"
+import type { User } from "@/types/User"
+
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+}))
+
+const adminUser: User = {
+  id: "admin-1",
+  email: "admin@campus.example",
+  is_active: true,
+  role: "admin",
+}
+
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: adminUser }),
+}))
+
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => mocks.navigate,
+}))
+
+vi.mock("@/hooks/useEventRegistration", () => ({
+  useEventRegistration: () => ({
+    isRegistered: false,
+    participantCount: 0,
+    qrToken: undefined,
+    isLoading: false,
+    register: vi.fn(),
+    unregister: vi.fn(),
+    sync: vi.fn(),
+  }),
+}))
+
+vi.mock("@/api/client", () => ({
+  default: {
+    post: (...args: unknown[]) => mocks.post(...args),
+    patch: (...args: unknown[]) => mocks.patch(...args),
+    delete: (...args: unknown[]) => mocks.delete(...args),
+  },
+}))
+
+import { useEventCardLogic } from "../useEventCardLogic"
+
+type LogicProps = Parameters<typeof useEventCardLogic>[0]
+type LogicReturn = ReturnType<typeof useEventCardLogic>
+
+const baseProps: LogicProps = {
+  id: "event-1",
+  title: "Campus Talk",
+  starts_at: "2026-12-01T10:00:00.000Z",
+  ends_at: "2026-12-01T12:00:00.000Z",
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function CampusWrapper({ children }: PropsWithChildren) {
+  return <CampusTimezoneProvider timeZone="America/New_York">{children}</CampusTimezoneProvider>
+}
+
+function LogicActivityProbe({
+  props,
+  onCapture,
+}: {
+  props: LogicProps
+  onCapture: (logic: LogicReturn) => void
+}) {
+  const logic = useEventCardLogic(props)
+  useLayoutEffect(() => {
+    onCapture(logic)
+  })
+  return (
+    <div>
+      <output aria-label="loading">{String(logic.loading)}</output>
+      <output aria-label="image-loading">{String(logic.imageLoading)}</output>
+      <output aria-label="edit-open">{String(logic.editOpen)}</output>
+      <output aria-label="snackbar">{logic.snackbar}</output>
+    </div>
+  )
+}
+
+function PreMountInvokeProbe({ props, action }: { props: LogicProps; action: "delete" | "edit" }) {
+  const logic = useEventCardLogic(props)
+  const invokedRef = useRef(false)
+  useLayoutEffect(() => {
+    if (invokedRef.current) return
+    invokedRef.current = true
+    if (action === "delete") {
+      void logic.handleDelete()
+    } else {
+      void logic.handleEdit()
+    }
+  }, [action, logic])
+  return null
+}
+
+describe("useEventCardLogic behavioral contracts", () => {
+  beforeEach(() => {
+    mocks.navigate = vi.fn()
+    mocks.post.mockReset().mockResolvedValue({ data: { url: "/media/uploaded.png" } })
+    mocks.patch.mockReset().mockResolvedValue({ data: {} })
+    mocks.delete.mockReset().mockResolvedValue({ data: {} })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it("loads both events and common translation namespaces", () => {
+    const fallbackI18n = createInstance()
+    void fallbackI18n.init({
+      defaultNS,
+      fallbackLng,
+      supportedLngs,
+      ns: namespaces,
+      resources,
+      lng: "en",
+      initAsync: false,
+      react: { useSuspense: false, nsMode: "fallback" },
+    })
+
+    const { result } = renderHook(() => useEventCardLogic(baseProps), {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <I18nextProvider i18n={fallbackI18n}>
+          <CampusWrapper>{children}</CampusWrapper>
+        </I18nextProvider>
+      ),
+    })
+
+    expect(result.current.t("pageTitle")).toBe("Events")
+    expect(result.current.t("buttons.save")).toBe("Save")
+  })
+
+  it("parses RFC dates containing both spaces and T without corrupting them", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-12-01T11:00:00Z"))
+
+    const { result } = renderHook(
+      () =>
+        useEventCardLogic({
+          ...baseProps,
+          starts_at: "Tue, 01 Dec 2026 10:00:00 GMT",
+          ends_at: "Tue, 01 Dec 2026 12:00:00 GMT",
+        }),
+      { wrapper: CampusWrapper }
+    )
+
+    expect(result.current.timeStatus).toEqual({ status: "live" })
+    expect(result.current.eventEnded).toBe(false)
+  })
+
+  it("normalizes space-separated ISO timestamps lacking T before parsing", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-12-01T09:00:00Z"))
+
+    const { result } = renderHook(
+      () =>
+        useEventCardLogic({
+          ...baseProps,
+          starts_at: "0026-12-01 10:00:00Z",
+          ends_at: "0026-12-01 12:00:00Z",
+        }),
+      { wrapper: CampusWrapper }
+    )
+
+    expect(result.current.eventEnded).toBe(true)
+  })
+
+  it("updates menuId and navigate callback when event id or navigate function changes", () => {
+    const firstNavigate = vi.fn()
+    const secondNavigate = vi.fn()
+    mocks.navigate = firstNavigate
+
+    const { result, rerender } = renderHook((props: LogicProps) => useEventCardLogic(props), {
+      initialProps: baseProps,
+      wrapper: CampusWrapper,
+    })
+
+    expect(result.current.menuId).toBe("event-card-menu-event-1")
+
+    mocks.navigate = secondNavigate
+    rerender({ ...baseProps, id: "event-2" })
+
+    expect(result.current.menuId).toBe("event-card-menu-event-2")
+    act(() => {
+      result.current.navigate()
+    })
+
+    expect(firstNavigate).not.toHaveBeenCalled()
+    expect(secondNavigate).toHaveBeenCalledOnce()
+    expect(secondNavigate).toHaveBeenCalledWith({
+      to: "/events/$id",
+      params: { id: "event-2" },
+    })
+  })
+
+  it("ignores delete and edit invocations before mount effects have committed", () => {
+    render(
+      <CampusWrapper>
+        <PreMountInvokeProbe props={baseProps} action="delete" />
+        <PreMountInvokeProbe props={baseProps} action="edit" />
+      </CampusWrapper>
+    )
+
+    expect(mocks.delete).not.toHaveBeenCalled()
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
+
+  it("preserves untouched ambiguous DST fold instants using the original event timestamps", async () => {
+    // 2026-11-01T01:30 occurs twice in America/New_York (EDT UTC-4 and EST UTC-5).
+    const foldStartIso = "2026-11-01T05:30:00.000Z"
+    const foldEndIso = "2026-11-01T08:00:00.000Z"
+
+    const { result } = renderHook(
+      () =>
+        useEventCardLogic({
+          ...baseProps,
+          starts_at: foldStartIso,
+          ends_at: foldEndIso,
+        }),
+      { wrapper: CampusWrapper }
+    )
+
+    act(() => {
+      result.current.setEditOpen(true)
+      result.current.setEditData({
+        ...result.current.editData,
+        title_en: "Renamed Fold Event",
+        starts_at: "2026-11-01T01:30",
+        ends_at: "2026-11-01T03:00",
+      })
+    })
+
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+
+    expect(mocks.patch).toHaveBeenCalledOnce()
+    expect(mocks.patch).toHaveBeenCalledWith(
+      "/events/event-1",
+      expect.objectContaining({
+        title_en: "Renamed Fold Event",
+        starts_at: foldStartIso,
+        ends_at: foldEndIso,
+      })
+    )
+    expect(result.current.snackbar).toBe("Changes saved")
+  })
+
+  it("blocks saving when both timestamps parse cleanly but end is not after start", async () => {
+    const { result } = renderHook(() => useEventCardLogic(baseProps), { wrapper: CampusWrapper })
+
+    act(() => {
+      result.current.setEditData({
+        ...result.current.editData,
+        starts_at: "2026-12-01T14:00",
+        ends_at: "2026-12-01T13:00",
+      })
+    })
+
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+
+    expect(mocks.patch).not.toHaveBeenCalled()
+    expect(result.current.snackbar).toBe("End time must be after the start time")
+  })
+
+  it("clears imageLoading as soon as the upload finishes while the patch request is still in flight", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    mocks.patch.mockReturnValueOnce(patch.promise)
+
+    const { result } = renderHook(() => useEventCardLogic(baseProps), { wrapper: CampusWrapper })
+    const file = new File(["img"], "cover.png", { type: "image/png" })
+
+    act(() => {
+      result.current.setEditOpen(true)
+      result.current.setNewImage(file)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+    expect(result.current.imageLoading).toBe(true)
+    expect(result.current.loading).toBe(true)
+
+    await act(async () => {
+      upload.resolve({ data: { url: "/media/cover.png" } })
+      await upload.promise
+    })
+
+    expect(mocks.patch).toHaveBeenCalledOnce()
+    expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(true)
+
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+
+    expect(result.current.loading).toBe(false)
+    expect(result.current.imageLoading).toBe(false)
+  })
+
+  it("advances the edit session monotonically across hidden Activity cleanup and reopening (session started after open)", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+
+    let latest!: LogicReturn
+    const { rerender } = render(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    act(() => {
+      latest.setEditOpen(true)
+    })
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = latest.handleEdit()
+    })
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="hidden">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    act(() => {
+      latest.setEditOpen(true)
+    })
+
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+
+    expect(screen.getByLabelText("edit-open")).toHaveTextContent("true")
+    expect(screen.getByLabelText("snackbar")).toHaveTextContent("")
+  })
+
+  it("advances the edit session monotonically across hidden Activity cleanup and reopening (session started before open)", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+
+    let latest!: LogicReturn
+    const { rerender } = render(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = latest.handleEdit()
+    })
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="hidden">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    act(() => {
+      latest.setEditOpen(true)
+    })
+
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+
+    expect(screen.getByLabelText("edit-open")).toHaveTextContent("true")
+    expect(screen.getByLabelText("snackbar")).toHaveTextContent("")
+  })
+
+  it("does not update imageLoading or loading state when upload and patch settle while hidden in Activity", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    mocks.patch.mockReturnValueOnce(patch.promise)
+
+    let latest!: LogicReturn
+    const { rerender } = render(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    act(() => {
+      latest.setEditOpen(true)
+      latest.setNewImage(new File(["img"], "hidden.png", { type: "image/png" }))
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = latest.handleEdit()
+    })
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("true")
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="hidden">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    await act(async () => {
+      upload.resolve({ data: { url: "/media/hidden.png" } })
+      await upload.promise
+    })
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("true")
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="hidden">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("true")
+  })
+
+  it("does not mutate delete snackbar or loading state when delete rejects while hidden in Activity", async () => {
+    const removal = deferred<void>()
+    mocks.delete.mockReturnValueOnce(removal.promise)
+
+    let latest!: LogicReturn
+    const { rerender } = render(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = latest.handleDelete()
+    })
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="hidden">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    await act(async () => {
+      removal.reject(new Error("delete failed while hidden"))
+      await deletePromise
+    })
+
+    rerender(
+      <CampusWrapper>
+        <Activity mode="visible">
+          <LogicActivityProbe props={baseProps} onCapture={(logic) => (latest = logic)} />
+        </Activity>
+      </CampusWrapper>
+    )
+
+    expect(screen.getByLabelText("snackbar")).toHaveTextContent("")
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+  })
+})
