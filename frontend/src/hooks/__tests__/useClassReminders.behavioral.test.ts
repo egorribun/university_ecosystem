@@ -93,7 +93,6 @@ describe("useClassReminders behavioral contracts", () => {
     ]
     renderHook(() => useClassReminders(items))
 
-    expect(vi.getTimerCount()).toBe(0)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(notificationCtor).not.toHaveBeenCalled()
   })

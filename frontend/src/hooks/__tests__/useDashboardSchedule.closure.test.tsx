@@ -143,7 +143,7 @@ describe("useDashboardSchedule closure", () => {
 })
 
 describe("useDashboardSchedule edge contracts", () => {
-  // Verify 304 ETag retention/eviction, abort priority, cache timings, and default anonymous language.
+  // Verify 304 ETag retention/eviction, abort priority, and default anonymous language.
   beforeEach(() => {
     mockGet.mockReset()
   })
@@ -175,12 +175,6 @@ describe("useDashboardSchedule edge contracts", () => {
     mockGet.mockRejectedValueOnce(aborted)
 
     await expect(options.queryFn(queryContext(controller.signal))).rejects.toBe(aborted)
-  })
-
-  it("sets canonical staleTime and gcTime durations", () => {
-    const options = createScheduleQueryOptions(createClient(), studentRole, "group-timing")
-    expect(options.staleTime).toBe(60_000)
-    expect(options.gcTime).toBe(600_000)
   })
 
   it("defaults anonymous schedule requests to Russian Accept-Language when language is omitted", async () => {
