@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  BUILDING_COLORS,
+  BUILDING_IDS,
+  extractFloorFromRoomId,
+  findRoom,
+  getBuildingById,
+  getCampusBuildings,
+} from "@/data/campusBuildings"
+import enMapData from "@/i18n/locales/en/map.json"
+import ruMapData from "@/i18n/locales/ru/map.json"
+
+describe("campusBuildings palette and localization", () => {
+  it("provides valid, distinct CSS token and hex colors for every building", () => {
+    const cssColorTokenPattern = /^var\(--color-[a-z]+-\d+\)$/
+    const hexColorPattern = /^#[0-9a-f]{6}$/
+
+    const colorVars = new Set<string>()
+    const colorHexes = new Set<string>()
+    const badgeVars = new Set<string>()
+
+    for (const id of BUILDING_IDS) {
+      const palette = BUILDING_COLORS[id]
+      expect(palette.colorVar).toMatch(cssColorTokenPattern)
+      expect(palette.colorHex).toMatch(hexColorPattern)
+      expect(palette.badgeVar).toMatch(cssColorTokenPattern)
+      colorVars.add(palette.colorVar)
+      colorHexes.add(palette.colorHex)
+      badgeVars.add(palette.badgeVar)
+    }
+
+    expect(colorVars.size).toBe(BUILDING_IDS.length)
+    expect(colorHexes.size).toBe(BUILDING_IDS.length)
+    expect(badgeVars.size).toBe(BUILDING_IDS.length)
+
+    for (const building of getCampusBuildings("en")) {
+      const palette = BUILDING_COLORS[building.letter]
+      expect(building.colorVar).toBe(palette.colorVar)
+      expect(building.colorHex).toBe(palette.colorHex)
+    }
+  })
+
+  it("resolves regional locale subtags to their base language metadata", () => {
+    const ruDirect = getBuildingById("ГУК", "ru")
+    const ruRegional = getBuildingById("ГУК", "ru-RU")
+    const ruMixedCase = getBuildingById("ГУК", "RU-ru")
+    const enRegional = getBuildingById("ГУК", "en-US")
+
+    expect(ruDirect?.name).toBe(ruMapData.buildings["ГУК"].name)
+    expect(ruRegional?.name).toBe(ruMapData.buildings["ГУК"].name)
+    expect(ruMixedCase?.name).toBe(ruMapData.buildings["ГУК"].name)
+    expect(enRegional?.name).toBe(enMapData.buildings["ГУК"].name)
+    expect(ruRegional?.name).not.toBe(enRegional?.name)
+
+    expect(findRoom("ГУК-101", "ru-RU")?.room.name).toBe(ruMapData.rooms["ГУК-101"].name)
+    expect(findRoom("ГУК-101", "en-US")?.room.name).toBe(enMapData.rooms["ГУК-101"].name)
+  })
+
+  it("falls back to English metadata for omitted, empty, or unsupported locales", () => {
+    const defaultBuildings = getCampusBuildings()
+    const emptyLocaleBuildings = getCampusBuildings("")
+    const unsupportedBuildings = getCampusBuildings("fr-FR")
+
+    expect(getCampusBuildings()).toBe(defaultBuildings)
+    expect(defaultBuildings[0]?.name).toBe(enMapData.buildings["ГУК"].name)
+    expect(emptyLocaleBuildings[0]?.name).toBe(enMapData.buildings["ГУК"].name)
+    expect(unsupportedBuildings[0]?.name).toBe(enMapData.buildings["ГУК"].name)
+  })
+})
+
+describe("extractFloorFromRoomId", () => {
+  it("returns null for numeric room identifiers without a dash separator", () => {
+    expect(extractFloorFromRoomId("305")).toBeNull()
+    expect(extractFloorFromRoomId("102")).toBeNull()
+    expect(extractFloorFromRoomId("0")).toBeNull()
+    expect(extractFloorFromRoomId("")).toBeNull()
+  })
+
+  it("extracts the floor digit even when the dash separator is at index zero", () => {
+    expect(extractFloorFromRoomId("-305")).toBe(3)
+    expect(extractFloorFromRoomId("-0")).toBe(0)
+    expect(extractFloorFromRoomId("ГУК-401-A")).toBe(4)
+  })
+
+  it("returns null when no digit immediately follows the dash separator", () => {
+    expect(extractFloorFromRoomId("-")).toBeNull()
+    expect(extractFloorFromRoomId("-A05")).toBeNull()
+    expect(extractFloorFromRoomId("ГУК-")).toBeNull()
+  })
+})
