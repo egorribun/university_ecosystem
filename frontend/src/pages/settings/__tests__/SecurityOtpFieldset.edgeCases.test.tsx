@@ -309,4 +309,60 @@ describe("SecurityOtpFieldset edge cases", () => {
     rerender(view(false))
     expect(legendInput).toHaveFocus()
   })
+
+  it("does not steal focus on resume when the browser document does not have focus", async () => {
+    const hasFocusSpy = vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    const view = (identityPending: boolean) => (
+      <SecurityOtpFieldset identityPending={identityPending}>
+        <input aria-label="Digit 1" />
+      </SecurityOtpFieldset>
+    )
+    const { rerender } = render(view(false))
+    const digit1 = screen.getByRole("textbox", { name: "Digit 1" })
+
+    act(() => {
+      digit1.focus()
+    })
+    act(() => {
+      digit1.blur()
+      rerender(view(true))
+    })
+    await flushMicrotasks()
+    expect(document.body).toHaveFocus()
+
+    hasFocusSpy.mockReturnValue(false)
+    rerender(view(false))
+    expect(document.body).toHaveFocus()
+  })
+
+  it("does not capture an external focused input outside the fieldset during hydration or resume", async () => {
+    const externalInput = document.createElement("input")
+    externalInput.setAttribute("aria-label", "Outside password")
+    document.body.appendChild(externalInput)
+
+    const view = (identityPending: boolean) => (
+      <SecurityOtpFieldset identityPending={identityPending}>
+        <input aria-label="Digit 1" />
+      </SecurityOtpFieldset>
+    )
+
+    try {
+      externalInput.focus()
+      expect(externalInput).toHaveFocus()
+
+      const { rerender } = render(view(false))
+
+      act(() => {
+        externalInput.blur()
+        rerender(view(true))
+      })
+      await flushMicrotasks()
+      expect(document.body).toHaveFocus()
+
+      rerender(view(false))
+      expect(document.body).toHaveFocus()
+    } finally {
+      externalInput.remove()
+    }
+  })
 })

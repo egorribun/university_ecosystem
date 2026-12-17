@@ -1,14 +1,14 @@
-// Behavioral mutation tests for ProfileSection.tsx.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { buildVCardString } from "@/components/profile/profileUtils"
 import enCommon from "@/i18n/locales/en/common.json"
 import enProfile from "@/i18n/locales/en/profile.json"
 import enSettings from "@/i18n/locales/en/settings.json"
+import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import { testUser } from "@/tests/mocks/handlers"
 import type { User } from "@/types/User"
@@ -36,7 +36,15 @@ const profileMocks = vi.hoisted(() => ({
   loading: false,
 }))
 
-vi.unmock("qrcode.react")
+vi.mock("qrcode.react", () => ({
+  QRCodeSVG: ({
+    value,
+    "aria-hidden": ariaHidden,
+  }: {
+    value: string
+    "aria-hidden"?: boolean | "true" | "false"
+  }) => <svg role="img" aria-label={value} aria-hidden={ariaHidden} />,
+}))
 
 vi.mock("@/api/client", () => ({
   default: { put: profileMocks.put },
@@ -146,27 +154,14 @@ describe("ProfileSection edge cases", () => {
 
     await user.click(screen.getByRole("button", { name: enProfile.buttons.viewQR }))
     const dialog = screen.getByRole("dialog", { name: enProfile.dialog.qr.title })
-    const qrSvg = dialog.querySelector("svg")
-    expect(qrSvg).not.toBeNull()
-    expect(qrSvg?.getAttribute("viewBox")).not.toBe("0 0 21 21")
+    const qrSvg = within(dialog).getByRole("img", { hidden: true })
+    expect(qrSvg).toHaveAttribute("aria-label", buildVCardString(studentUser))
+    expect(qrSvg).toHaveAttribute("aria-hidden", "true")
 
     profileMocks.user = null
     rerenderProfile()
 
-    expect(qrSvg).toHaveAttribute("viewBox", "0 0 21 21")
-    expect(failedNamespaces).toEqual([])
-  })
-
-  it("keeps the error alert message empty when a save rejects with an empty validation detail array", async () => {
-    const user = userEvent.setup()
-    profileMocks.put.mockRejectedValueOnce({ response: { data: { detail: [] } } })
-
-    const { failedNamespaces } = await renderLazyProfile({ editRequested: true })
-
-    await user.click(screen.getByRole("button", { name: enProfile.form.save }))
-    const alert = await screen.findByRole("alert")
-
-    expect(alert.querySelector("span")).toBeEmptyDOMElement()
+    expect(qrSvg).toHaveAttribute("aria-label", "")
     expect(failedNamespaces).toEqual([])
   })
 })

@@ -1,13 +1,12 @@
-// Behavioral mutation tests for PasswordSection.tsx.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import enAuth from "@/i18n/locales/en/auth.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSettings from "@/i18n/locales/en/settings.json"
+import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
 import { PasswordSection } from "../PasswordSection"
 
 function createProps() {
@@ -61,9 +60,16 @@ describe("PasswordSection edge cases", () => {
 
     fireEvent.click(accordion)
 
-    expect(screen.getByLabelText(enSettings.security.password.currentLabel)).toBeInTheDocument()
-    expect(screen.getByLabelText(enSettings.security.password.newLabel)).toBeInTheDocument()
-    expect(screen.getByLabelText(enSettings.security.password.confirmLabel)).toBeInTheDocument()
+    const currentField = screen.getByLabelText(enSettings.security.password.currentLabel)
+    const newField = screen.getByLabelText(enSettings.security.password.newLabel)
+    const confirmField = screen.getByLabelText(enSettings.security.password.confirmLabel)
+
+    expect(currentField).toBeInTheDocument()
+    expect(currentField).toHaveAttribute("type", "password")
+    expect(newField).toBeInTheDocument()
+    expect(newField).toHaveAttribute("type", "password")
+    expect(confirmField).toBeInTheDocument()
+    expect(confirmField).toHaveAttribute("type", "password")
     expect(
       screen.getByRole("button", { name: enSettings.security.password.updateButton })
     ).toBeEnabled()

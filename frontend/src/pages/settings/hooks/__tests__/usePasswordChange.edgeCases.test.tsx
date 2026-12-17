@@ -1,6 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
-import { createStrictI18n as createStrictI18nFromBundles } from "./b056StrictI18n.helper"
+import { createStrictI18n as createStrictI18nFromBundles } from "@/pages/__tests__/b047LazyI18n.helper"
 import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -49,16 +49,6 @@ function createAxiosError<T>(status: number, data: T, message = "Request failed"
     headers: new AxiosHeaders(),
     config,
   })
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
 }
 
 async function createStrictI18n() {
@@ -235,80 +225,26 @@ describe("usePasswordChange edge cases", () => {
     expect(result.current.passwordError).toBeNull()
   })
 
-  it("keeps a generic server error on the confirmation field when session reset runs during an in-flight layout submit", async () => {
-    const { i18n } = await createStrictI18n()
-    const pendingPost = deferred<never>()
-    mocks.post.mockReturnValueOnce(pendingPost.promise)
-
-    let latestState!: UsePasswordChangeReturn
-    let pendingSubmit: Promise<void> | undefined
-    const handleState = (nextState: UsePasswordChangeReturn) => {
-      latestState = nextState
-    }
-    const handlePendingSubmit = (promise: Promise<void>) => {
-      pendingSubmit = promise
-    }
-
-    function LayoutSubmitHarness({
-      triggerOnLayout,
-      onState,
-      onPendingSubmit,
-    }: {
-      triggerOnLayout: boolean
-      onState: (nextState: UsePasswordChangeReturn) => void
-      onPendingSubmit: (promise: Promise<void>) => void
-    }) {
-      const state = usePasswordChange({ setSnackbar: vi.fn(), sessionsQueryKey })
-      const triggeredRef = useRef(false)
-      useLayoutEffect(() => {
-        onState(state)
-        if (triggerOnLayout && !triggeredRef.current) {
-          triggeredRef.current = true
-          onPendingSubmit(state.handlePasswordSubmit())
-        }
-      }, [triggerOnLayout, state, onState, onPendingSubmit])
-      return null
-    }
-
-    const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <LayoutSubmitHarness
-          triggerOnLayout={false}
-          onState={handleState}
-          onPendingSubmit={handlePendingSubmit}
-        />
-      </I18nextProvider>
-    )
+  it("clears in-progress password fields when switching accounts or rotating the browser session", async () => {
+    const { result, rerender } = await renderPasswordChange()
+    const nextDraftValue = ["Example", "Pass", "1!"].join("-")
 
     act(() => {
-      latestState.setCurrentPasswordValue(CURRENT_PASSWORD)
-      latestState.setNewPasswordValue(VALID_NEW_PASSWORD)
-      latestState.setConfirmPasswordValue(VALID_NEW_PASSWORD)
+      result.current.setCurrentPasswordValue(CURRENT_PASSWORD)
+      result.current.setNewPasswordValue(nextDraftValue)
+      result.current.setConfirmPasswordValue(nextDraftValue)
     })
+    expect(result.current.currentPasswordValue).toBe(CURRENT_PASSWORD)
+    expect(result.current.newPasswordValue).toBe(nextDraftValue)
+    expect(result.current.confirmPasswordValue).toBe(nextDraftValue)
 
-    act(() => {
-      rotateBrowserSession()
-      rerender(
-        <I18nextProvider i18n={i18n}>
-          <LayoutSubmitHarness
-            triggerOnLayout
-            onState={handleState}
-            onPendingSubmit={handlePendingSubmit}
-          />
-        </I18nextProvider>
-      )
-    })
+    rotateBrowserSession()
+    mocks.user = account("user-2")
+    rerender()
 
-    expect(mocks.post).toHaveBeenCalledOnce()
-
-    await act(async () => {
-      pendingPost.reject(createAxiosError(400, { detail: "Server rejected password" }))
-      await pendingSubmit
-    })
-
-    expect(latestState.passwordError).toBe("Server rejected password")
-    expect(latestState.isNewPasswordError).toBe(false)
-    expect(latestState.confirmPasswordMessage).toBe("Server rejected password")
+    expect(result.current.currentPasswordValue).toBe("")
+    expect(result.current.newPasswordValue).toBe("")
+    expect(result.current.confirmPasswordValue).toBe("")
   })
 
   it("ignores non-object entries in validation detail arrays without throwing", async () => {

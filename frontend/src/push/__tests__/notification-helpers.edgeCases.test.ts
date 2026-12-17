@@ -1,5 +1,5 @@
-// Behavioral mutation tests for notification-helpers.ts.
 import { afterEach, describe, expect, it, vi } from "vitest"
+
 import {
   DEFAULT_ICON,
   buildNotificationDetails,
@@ -156,5 +156,28 @@ describe("notification-helpers edge cases", () => {
 
     expect(result.options.actions).toBeUndefined()
     expect(result.data.actionUrls).toBeUndefined()
+  })
+
+  it("preserves a valid same-origin payload.data.url from canonical backend push payloads", () => {
+    const payload = parsePushEventData({
+      json: () => ({
+        title: "New message",
+        options: { body: "You have a reply", tag: "msg-42" },
+        data: { url: "/messenger/42?tab=inbox", type: "chat" },
+      }),
+      text: () => "",
+    })
+
+    const result = buildNotificationDetails(payload)
+
+    expect(result.data.url).toBe("/messenger/42?tab=inbox")
+    expect(result.options.data).toMatchObject({ url: "/messenger/42?tab=inbox", type: "chat" })
+    expect(result.payloadType).toBe("chat")
+
+    const withFallbackUrl = buildNotificationDetails({
+      url: "/fallback",
+      data: { url: "/messenger/42?tab=inbox" },
+    })
+    expect(withFallbackUrl.data.url).toBe("/messenger/42?tab=inbox")
   })
 })

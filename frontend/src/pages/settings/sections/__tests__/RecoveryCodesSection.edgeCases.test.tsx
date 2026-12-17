@@ -1,4 +1,3 @@
-// Behavioral mutation tests for RecoveryCodesSection.tsx.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
@@ -27,7 +26,6 @@ function createProps() {
 describe("RecoveryCodesSection edge cases", () => {
   afterEach(() => {
     cleanup()
-    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -64,15 +62,45 @@ describe("RecoveryCodesSection edge cases", () => {
     expect(failedNamespaces).toEqual([])
   })
 
+  it("loads the common namespace for the Done button when Suspense is disabled", async () => {
+    const { instance, failedNamespaces } = await createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { useSuspense: false }
+    )
+    const props = createProps()
+    const wrap = (nextProps: ReturnType<typeof createProps>) => (
+      <LazyMotion features={domAnimation}>
+        <I18nextProvider i18n={instance}>
+          <RecoveryCodesSection {...nextProps} />
+        </I18nextProvider>
+      </LazyMotion>
+    )
+
+    const { rerender } = render(wrap(props))
+
+    const accordion = await screen.findByRole("button", {
+      name: enSettings.security.recovery.title,
+    })
+    fireEvent.click(accordion)
+
+    rerender(wrap({ ...props, codes: CODES }))
+
+    expect(await screen.findByRole("button", { name: enCommon.buttons.done })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "buttons.done" })).not.toBeInTheDocument()
+    expect(failedNamespaces).toEqual([])
+  })
+
   it("downloads generated recovery codes as a text/plain Blob", async () => {
     const { instance, failedNamespaces } = await createLazyI18n({
       settings: enSettings,
       common: enCommon,
     })
-    const createObjectURL = vi.fn<(obj: Blob | MediaSource) => string>(() => "blob:recovery-codes")
-    const revokeObjectURL = vi.fn<(url: string) => void>()
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }))
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
+    const downloadUrl = window.location.href
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue(downloadUrl)
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
 
     render(
       <LazyMotion features={domAnimation}>
@@ -97,7 +125,7 @@ describe("RecoveryCodesSection edge cases", () => {
     }
     expect(firstCallArg.type).toBe("text/plain")
     expect(await firstCallArg.text()).toBe(`${CODES.join("\n")}\n`)
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:recovery-codes")
+    expect(revokeObjectURL).toHaveBeenCalledWith(downloadUrl)
     expect(failedNamespaces).toEqual([])
   })
 })

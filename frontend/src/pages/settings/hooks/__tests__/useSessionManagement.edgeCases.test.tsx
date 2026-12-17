@@ -1,4 +1,3 @@
-// Behavioral mutation tests for useSessionManagement.ts.
 import { Suspense, type PropsWithChildren } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
@@ -126,6 +125,61 @@ describe("useSessionManagement edge cases", () => {
     expect(result.current.sessions).toEqual([cachedSession])
     expect(result.current.formatSessionTimestamp(null)).toBe(enSettings.sessions.lastSeen.never)
     expect(mocks.apiGet).not.toHaveBeenCalled()
+    expect(failedNamespaces).toEqual([])
+    queryClient.clear()
+  })
+
+  it("updates the signed-in user's cached sessions list rather than the fallback me key when revoking a non-current session", async () => {
+    const queryClient = new QueryClient()
+    const currentSession = makeSession({
+      id: "session-current",
+      user_id: "user-42",
+      is_current: true,
+      revoked_at: null,
+    })
+    const otherSession = makeSession({
+      id: "session-other",
+      user_id: "user-42",
+      is_current: false,
+      revoked_at: null,
+    })
+    const revokedSession = makeSession({
+      id: "session-other",
+      user_id: "user-42",
+      is_current: false,
+      revoked_at: "2026-07-30T12:00:00Z",
+    })
+    const fallbackSession = makeSession({
+      id: "session-other",
+      user_id: "fallback",
+      is_current: false,
+      revoked_at: null,
+    })
+
+    mocks.user = makeUser({ id: "user-42" })
+    queryClient.setQueryData(sessionsQueryKey("user-42"), [currentSession, otherSession])
+    queryClient.setQueryData(sessionsQueryKey("me"), [fallbackSession])
+    mocks.apiDelete.mockResolvedValueOnce({ data: revokedSession })
+
+    const { result, failedNamespaces } = await renderSessionHook(
+      { setSnackbar: vi.fn(), tabActive: false },
+      queryClient
+    )
+
+    await act(async () => {
+      await result.current.handleRevokeSession("session-other")
+    })
+
+    expect(mocks.apiGet).not.toHaveBeenCalled()
+    expect(mocks.logout).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData<ActiveSession[]>(["auth", "sessions", "user-42"])).toEqual([
+      currentSession,
+      revokedSession,
+    ])
+    await waitFor(() => expect(result.current.sessions).toEqual([currentSession, revokedSession]))
+    expect(queryClient.getQueryData<ActiveSession[]>(["auth", "sessions", "me"])).toEqual([
+      fallbackSession,
+    ])
     expect(failedNamespaces).toEqual([])
     queryClient.clear()
   })

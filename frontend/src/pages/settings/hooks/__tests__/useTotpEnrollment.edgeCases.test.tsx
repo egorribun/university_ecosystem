@@ -2,13 +2,12 @@ import { Suspense, useLayoutEffect, useRef, type PropsWithChildren } from "react
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { AxiosError, AxiosHeaders } from "axios"
-import { createInstance } from "i18next"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import enCommon from "@/i18n/locales/en/common.json"
 import enSettings from "@/i18n/locales/en/settings.json"
+import { createLazyI18n, createSyncI18n } from "@/pages/__tests__/b047LazyI18n.helper"
 import type { SetSnackbar } from "@/pages/settings/types"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { MfaTotpEnrollment, TotpEnrollmentStart } from "@/types/Mfa"
@@ -97,25 +96,7 @@ const deferred = <T,>() => {
   return { promise, resolve, reject }
 }
 
-function createSyncI18n() {
-  const instance = createInstance()
-  void instance.init({
-    lng: "en",
-    fallbackLng: "en",
-    ns: ["settings", "common"],
-    defaultNS: "common",
-    resources: {
-      en: {
-        settings: enSettings,
-        common: enCommon,
-      },
-    },
-    interpolation: { escapeValue: false },
-    react: { useSuspense: false },
-    initAsync: false,
-  })
-  return instance
-}
+let syncI18n: Awaited<ReturnType<typeof createSyncI18n>> | null = null
 
 function FirstPaintTotpProbe({ onFirstCommit }: { onFirstCommit: (disabled: boolean) => void }) {
   const { totpBusy, defaultMethodText } = useTotpEnrollment({
@@ -143,12 +124,15 @@ function FirstPaintTotpProbe({ onFirstCommit }: { onFirstCommit: (disabled: bool
 }
 
 function renderSyncTotpHook(openStepUpFor = vi.fn<(action: () => Promise<void>) => void>()) {
+  if (!syncI18n) {
+    throw new Error("Expected sync i18n instance to be initialized before rendering hook")
+  }
+  const i18n = syncI18n
   const snackbars: SnackbarEntry[] = []
   const setSnackbar: SetSnackbar = (next) => {
     snackbars.push(next)
   }
   const queryClient = new QueryClient()
-  const i18n = createSyncI18n()
   const wrapper = ({ children }: PropsWithChildren) => (
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -159,9 +143,13 @@ function renderSyncTotpHook(openStepUpFor = vi.fn<(action: () => Promise<void>) 
 }
 
 describe("useTotpEnrollment edge cases", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     rotateBrowserSession()
+    syncI18n = await createSyncI18n(
+      { en: { settings: enSettings, common: enCommon } },
+      { ns: ["settings", "common"], defaultNS: "common" }
+    )
     mocks.loading = false
     mocks.displayZone = "Europe/Moscow"
     mocks.user = makeUser()
@@ -178,6 +166,7 @@ describe("useTotpEnrollment edge cases", () => {
   })
 
   afterEach(() => {
+    syncI18n = null
     cleanup()
   })
 
@@ -349,13 +338,19 @@ describe("useTotpEnrollment edge cases", () => {
 
     const { result, rerender, queryClient } = renderSyncTotpHook()
 
-    // Mutate localStorage before the queued microtask executes without notifying
-    // the React subscription so captureOperation keeps the same identity.
-    localStorage.setItem(GENERATION_KEY, JSON.stringify({ nonce: "other-tab", hash: null }))
-    await act(async () => {})
-    expect(mocks.startTotpEnrollment).not.toHaveBeenCalled()
-
-    localStorage.setItem(GENERATION_KEY, originalGeneration!)
+    try {
+      // Mutate localStorage before the queued microtask executes without notifying
+      // the React subscription so captureOperation keeps the same identity.
+      localStorage.setItem(GENERATION_KEY, JSON.stringify({ nonce: "other-tab", hash: null }))
+      await act(async () => {})
+      expect(mocks.startTotpEnrollment).not.toHaveBeenCalled()
+    } finally {
+      if (originalGeneration === null) {
+        localStorage.removeItem(GENERATION_KEY)
+      } else {
+        localStorage.setItem(GENERATION_KEY, originalGeneration)
+      }
+    }
     mocks.user = makeUser({
       id: "user-1",
       totp_enrollments: [makeEnrollment({ id: "pending-1", confirmed_at: null })],

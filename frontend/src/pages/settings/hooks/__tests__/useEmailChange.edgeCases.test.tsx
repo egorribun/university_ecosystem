@@ -1,8 +1,11 @@
-import { Suspense, type PropsWithChildren } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AxiosError, AxiosHeaders } from "axios"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
-import { createSyncSettingsI18n } from "../../__tests__/b055SyncI18n.helper"
+import {
+  createHookWrapper,
+  createLazyI18n,
+  createSyncI18n,
+  deferred,
+} from "@/pages/__tests__/b047LazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"
@@ -58,30 +61,11 @@ function createHttpError(status: number, detail?: unknown): AxiosError {
   })
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
-function createSyncI18n() {
-  return createSyncSettingsI18n(enSettings)
-}
-
-function createHookWrapper(i18n: Awaited<ReturnType<typeof createSyncI18n>>) {
-  const queryClient = new QueryClient()
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <QueryClientProvider client={queryClient}>
-      <I18nextProvider i18n={i18n}>
-        <Suspense fallback={null}>{children}</Suspense>
-      </I18nextProvider>
-    </QueryClientProvider>
+function createSettingsI18n() {
+  return createSyncI18n(
+    { en: { settings: enSettings } },
+    { ns: ["settings"], defaultNS: "settings" }
   )
-  return { queryClient, wrapper }
 }
 
 describe("useEmailChange edge cases", () => {
@@ -120,7 +104,7 @@ describe("useEmailChange edge cases", () => {
 
   it("initializes empty email, empty password, and idle state during server rendering without a user", async () => {
     mocks.user = null
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const queryClient = new QueryClient()
 
     function EmailFormSnapshot() {
@@ -151,8 +135,33 @@ describe("useEmailChange edge cases", () => {
     expect(within(ssrContainer).getByRole("button", { name: "Update email" })).toBeEnabled()
   })
 
+  it("initializes the current user email in server-rendered markup before client effects run", async () => {
+    mocks.user = makeUser("user-1", "ssr-user@example.test")
+    const syncI18n = await createSettingsI18n()
+    const queryClient = new QueryClient()
+
+    function EmailFormSnapshot() {
+      const { emailValue } = useEmailChange({ setSnackbar: vi.fn() })
+      return <input aria-label="New email" value={emailValue} readOnly />
+    }
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={syncI18n}>
+          <EmailFormSnapshot />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    const ssrContainer = document.createElement("div")
+    ssrContainer.innerHTML = html
+
+    expect(within(ssrContainer).getByRole("textbox", { name: "New email" })).toHaveValue(
+      "ssr-user@example.test"
+    )
+  })
+
   it("clears draft password, validation errors, and busy state when switching accounts", async () => {
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), {
       wrapper,
@@ -204,7 +213,7 @@ describe("useEmailChange edge cases", () => {
   })
 
   it("clears stale email and password errors on subsequent validation passes", async () => {
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), { wrapper })
 
@@ -243,7 +252,7 @@ describe("useEmailChange edge cases", () => {
   })
 
   it("blocks submitting an unchanged address even when a password is provided", async () => {
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), { wrapper })
 
@@ -262,7 +271,7 @@ describe("useEmailChange edge cases", () => {
 
   it("submits a different new email even when another pending email already exists", async () => {
     mocks.user = makeUser("user-1", "current@example.test", "pending@example.test")
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), { wrapper })
 
@@ -288,7 +297,7 @@ describe("useEmailChange edge cases", () => {
       createHttpError(422, ["plain-string-entry", 42, { msg: "Address already registered" }])
     )
     const setSnackbar = vi.fn()
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useEmailChange({ setSnackbar }), { wrapper })
 
@@ -310,7 +319,7 @@ describe("useEmailChange edge cases", () => {
   it("does not invoke step-up for non-428 Axios errors or non-Axios errors when step-up is configured", async () => {
     const openStepUpFor = vi.fn()
     const setSnackbar = vi.fn()
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useEmailChange({ setSnackbar, openStepUpFor }), {
       wrapper,
@@ -349,7 +358,7 @@ describe("useEmailChange edge cases", () => {
       .mockRejectedValueOnce(createHttpError(428))
       .mockRejectedValueOnce(createHttpError(428))
 
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useEmailChange({ setSnackbar, openStepUpFor }), {
       wrapper,
@@ -384,7 +393,7 @@ describe("useEmailChange edge cases", () => {
     })
     mocks.post.mockRejectedValueOnce(createHttpError(428))
 
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result, rerender } = renderHook(
       () => useEmailChange({ setSnackbar: vi.fn(), openStepUpFor }),
@@ -419,7 +428,7 @@ describe("useEmailChange edge cases", () => {
       .mockReturnValueOnce(obsoletePending.promise)
       .mockReturnValueOnce(activePending.promise)
 
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), {
       wrapper,

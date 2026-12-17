@@ -1,7 +1,10 @@
-import { Suspense, type PropsWithChildren } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
-import { createSyncSettingsI18n } from "../../__tests__/b055SyncI18n.helper"
+import {
+  createHookWrapper,
+  createLazyI18n,
+  createSyncI18n,
+  deferred,
+} from "@/pages/__tests__/b047LazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"
@@ -44,30 +47,11 @@ function makeUser(id: string, avatarUrl: string | null = `/media/${id}.png`): Us
   }
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
-function createSyncI18n() {
-  return createSyncSettingsI18n(enSettings)
-}
-
-function createHookWrapper(i18n: Awaited<ReturnType<typeof createSyncI18n>>) {
-  const queryClient = new QueryClient()
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <QueryClientProvider client={queryClient}>
-      <I18nextProvider i18n={i18n}>
-        <Suspense fallback={null}>{children}</Suspense>
-      </I18nextProvider>
-    </QueryClientProvider>
+function createSettingsI18n() {
+  return createSyncI18n(
+    { en: { settings: enSettings } },
+    { ns: ["settings"], defaultNS: "settings" }
   )
-  return { queryClient, wrapper }
 }
 
 const imageFile = (name = "photo.png") => new File(["image-bytes"], name, { type: "image/png" })
@@ -115,7 +99,7 @@ describe("useAvatarUpload edge cases", () => {
   })
 
   it("starts idle before mount effects run during server rendering", async () => {
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const queryClient = new QueryClient()
     function AvatarActionButton() {
       const { busy } = useAvatarUpload(vi.fn())
@@ -142,7 +126,7 @@ describe("useAvatarUpload edge cases", () => {
   it("revokes and clears an active local preview immediately when switching accounts mid-upload", async () => {
     const pendingUpload = deferred<{ data: object }>()
     mocks.post.mockReturnValueOnce(pendingUpload.promise)
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result, rerender } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
 
@@ -170,7 +154,7 @@ describe("useAvatarUpload edge cases", () => {
     const pendingRemove = deferred<{ data: object }>()
     mocks.post.mockReturnValueOnce(pendingUpload.promise)
     mocks.delete.mockReturnValueOnce(pendingRemove.promise)
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
 
@@ -203,7 +187,7 @@ describe("useAvatarUpload edge cases", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_700_000_000_000)
 
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
     expect(result.current.avatarSrc).toContain("_v=1700000000000")
@@ -245,7 +229,7 @@ describe("useAvatarUpload edge cases", () => {
         mocks.post.mockReturnValueOnce(activePending.promise)
       }
 
-      const syncI18n = await createSyncI18n()
+      const syncI18n = await createSettingsI18n()
       const { wrapper } = createHookWrapper(syncI18n)
       const { result, rerender } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
 
@@ -287,7 +271,7 @@ describe("useAvatarUpload edge cases", () => {
 
   it("refreshes upload and remove callbacks when the account changes so the new account can mutate", async () => {
     const setSnackbar = vi.fn()
-    const syncI18n = await createSyncI18n()
+    const syncI18n = await createSettingsI18n()
     const { wrapper } = createHookWrapper(syncI18n)
     const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
 
@@ -312,5 +296,25 @@ describe("useAvatarUpload edge cases", () => {
       text: enSettings.media.avatar.deleted,
       severity: "success",
     })
+  })
+
+  it("clears img.onerror on image load failure so a broken fallback cannot trigger an infinite error loop", async () => {
+    const syncI18n = await createSettingsI18n()
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+
+    const img = document.createElement("img")
+    const onError = vi.fn()
+    img.onerror = onError
+
+    act(() => {
+      result.current.handleError({
+        currentTarget: img,
+      } as React.SyntheticEvent<HTMLImageElement>)
+    })
+
+    expect(img.onerror).toBeNull()
+    expect(img.getAttribute("src")).toContain("default_avatar")
+    expect(onError).not.toHaveBeenCalled()
   })
 })

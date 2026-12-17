@@ -1,4 +1,3 @@
-// Behavioral mutation tests for EmailSection.tsx.
 import { Suspense } from "react"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -61,7 +60,9 @@ describe("EmailSection edge cases", () => {
     const passwordField = screen.getByLabelText(enSettings.security.email.passwordLabel)
     const saveButton = screen.getByRole("button", { name: enCommon.buttons.save })
 
+    expect(newEmailField).toHaveAttribute("type", "email")
     expect(newEmailField).toHaveValue("student@example.test")
+    expect(passwordField).toHaveAttribute("type", "password")
     expect(passwordField).toHaveValue(SAMPLE_INPUT)
     expect(saveButton).toBeEnabled()
     expect(failedNamespaces).toEqual([])
