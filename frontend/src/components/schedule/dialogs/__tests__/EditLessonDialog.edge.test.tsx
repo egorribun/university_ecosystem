@@ -1,3 +1,4 @@
+import { AxiosError, AxiosHeaders } from "axios"
 import { useEffect, type ReactNode } from "react"
 import {
   act,
@@ -388,6 +389,10 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(saveButton).toHaveAttribute("aria-busy", "true")
     expect(within(form).queryByText("Couldn't save changes")).not.toBeInTheDocument()
 
+    // Submitting again while a save is already in flight must not dispatch a duplicate PATCH.
+    fireEvent.submit(form)
+    expect(patchSpy).toHaveBeenCalledTimes(2)
+
     await act(async () => {
       resolveRetry()
     })
@@ -395,5 +400,43 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.getByRole("status")).toHaveTextContent("Changes saved")
     expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it("maps lesson_type through toBackendLessonType, surfaces 409 conflict feedback, and closes on Escape", async () => {
+    const user = userEvent.setup()
+    const i18n = createLazyI18n(I18N_RESOURCES)
+    const conflictError = new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+      status: 409,
+      statusText: "Conflict",
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+      data: {},
+    })
+    const patchSpy = vi.spyOn(api, "patch").mockRejectedValueOnce(conflictError)
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SchedulePageProvider>
+          <OpenEditOnMount lesson={FIRST_LESSON}>
+            <EditLessonDialog
+              {...makeDialogProps({
+                toBackendLessonType: (value) => (value ? `BACKEND_${value.toUpperCase()}` : ""),
+              })}
+            />
+          </OpenEditOnMount>
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    expect(patchSpy).toHaveBeenCalledWith(
+      "/schedule/lesson-1",
+      expect.objectContaining({ lesson_type: "BACKEND_LECTURE" })
+    )
+    expect(await screen.findByText("Schedule conflict")).toBeInTheDocument()
+
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })

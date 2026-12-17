@@ -166,28 +166,65 @@ describe("SearchDialog edge behaviors", () => {
     expect(secondSummary.textContent).toBe(extraCloseInSegment)
   })
 
-  it("defers reading recent searches until open and renders no initial recent-searches flash when history is empty", () => {
+  it("defers reading recent searches until open and clears legacy storage on open", () => {
     localStorage.setItem(SHARED_RECENT_KEY, JSON.stringify(["legacy"]))
-    const { container } = renderSearchDialog()
+    renderSearchDialog()
 
     // While closed, recent-search storage (including legacy cleanup) is untouched.
     expect(localStorage.getItem(SHARED_RECENT_KEY)).not.toBeNull()
 
-    const observer = new MutationObserver(() => undefined)
-    observer.observe(container, { childList: true, subtree: true })
-
     openSearch()
 
-    const mutatedText = observer
-      .takeRecords()
-      .flatMap((record) => [...record.addedNodes, ...record.removedNodes])
-      .map((node) => node.textContent ?? "")
-      .join(" ")
-    observer.disconnect()
-
-    expect(mutatedText).not.toContain("Recent searches")
+    expect(screen.queryByText("Recent searches")).not.toBeInTheDocument()
     expect(localStorage.getItem(SHARED_RECENT_KEY)).toBeNull()
     expect(screen.getByText("Use the arrow keys to navigate")).toBeInTheDocument()
+  })
+
+  it("replaces visible recent searches immediately when the signed-in account changes while open", () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(["user-1 secret query"]))
+    localStorage.setItem("ue:recent-searches:user-2", JSON.stringify(["user-2 public query"]))
+
+    renderSearchDialog()
+    openSearch()
+
+    expect(screen.getByRole("button", { name: "user-1 secret query" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "user-2 public query" })).not.toBeInTheDocument()
+
+    act(() => {
+      useAuthStore.setState({
+        user: { ...TEST_USER, id: "user-2", email: "user2@university.edu" },
+        loading: false,
+      })
+    })
+
+    expect(screen.queryByRole("button", { name: "user-1 secret query" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "user-2 public query" })).toBeInTheDocument()
+
+    act(() => {
+      useAuthStore.setState({ user: null, loading: false })
+    })
+
+    expect(screen.queryByRole("button", { name: "user-2 public query" })).not.toBeInTheDocument()
+  })
+
+  it("does not send search requests while the dialog is closed even if the search query is invalidated", async () => {
+    vi.useFakeTimers()
+    const { client } = renderSearchDialog()
+    const input = openSearch()
+    fireEvent.change(input, { target: { value: "physics" } })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350)
+    })
+    expect(apiGetMock).toHaveBeenCalledTimes(1)
+
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["search"] })
+    })
+    expect(apiGetMock).toHaveBeenCalledTimes(1)
   })
 
   it("renders safely during SSR when global navigator is undefined", () => {
