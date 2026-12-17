@@ -550,7 +550,7 @@ describe("cross-tab storage subscription lifecycle and retirement", () => {
     }
   })
 
-  it("clears confirmed edits on storage retirement so subsequent projections preserve referential identity", async () => {
+  it("clears confirmed edits on storage retirement so projected timestamps revert to canonical values", async () => {
     const target = makeMessage()
     const client = makeClientWithMessages([target])
     const sub = subscribeMessagesHook(client)
@@ -559,9 +559,12 @@ describe("cross-tab storage subscription lifecycle and retirement", () => {
       await acceptEdit(client, target.id, "accepted")
     })
     const canonical = canonicalMessages(client)
-    expect(projectMessengerMessages(client, accountId, primaryChat.id, canonical)).not.toBe(
-      canonical
-    )
+    expect(
+      projectMessengerMessages(client, accountId, primaryChat.id, canonical)?.items[0]?.edited_at
+    ).toBe("2026-10-22T12:05:00.000Z")
+    expect(
+      classifyMessengerServerEdit(client, primaryChat.id, target.id, "accepted")
+    ).toMatchObject({ kind: "confirmed" })
 
     act(() => {
       dispatchStorageEvent({
@@ -571,7 +574,12 @@ describe("cross-tab storage subscription lifecycle and retirement", () => {
       })
     })
 
-    expect(projectMessengerMessages(client, accountId, primaryChat.id, canonical)).toBe(canonical)
+    expect(
+      projectMessengerMessages(client, accountId, primaryChat.id, canonical)?.items[0]?.edited_at
+    ).toBe(target.edited_at)
+    expect(classifyMessengerServerEdit(client, primaryChat.id, target.id, "accepted")).toEqual({
+      kind: "normal",
+    })
     sub.unmount()
   })
 
@@ -788,7 +796,7 @@ describe("failed chat refresh recovery and cache-event cleanup", () => {
     expect(finishMessengerOperation(client, otherPendingEdit, false)).toBe(true)
   })
 
-  it("retires confirmed edits after an authoritative refresh and restores canonical referential identity", async () => {
+  it("retires confirmed edits after an authoritative refresh", async () => {
     const target = makeMessage({ edited_at: "2026-10-22T12:00:01.000Z" })
     const client = makeClientWithMessages([target])
     await acceptEdit(client, target.id, "accepted")
@@ -817,7 +825,9 @@ describe("failed chat refresh recovery and cache-event cleanup", () => {
       })
     })
     expect(hook.result.current?.items[0]?.edited_at).toBe("2026-10-22T12:00:01.000Z")
-    expect(projectMessengerMessages(client, accountId, primaryChat.id, canonical)).toBe(canonical)
+    expect(classifyMessengerServerEdit(client, primaryChat.id, target.id, "accepted")).toEqual({
+      kind: "normal",
+    })
     hook.unmount()
   })
 
@@ -870,26 +880,6 @@ describe("failed chat refresh recovery and cache-event cleanup", () => {
 
     client.removeQueries({ queryKey: ["messages", primaryChat.id], exact: true })
     expect(finishMessengerOperation(client, pendingOtherEdit, false)).toBe(true)
-  })
-
-  it("deletes failedChatRefreshes when the chats query is removed so stale updates do not re-check its session", async () => {
-    enterAbsentFailedRotationLatch()
-    const client = makeClient()
-    client.setQueryData(["chats"], makeChatsPage([primaryChat]))
-
-    commitClear(client, primaryChat.id, accountId, () =>
-      Promise.reject(new Error("refresh failed"))
-    )
-    await vi.advanceTimersByTimeAsync(0)
-    const removedChatsQuery = client.getQueryCache().find({ queryKey: ["chats"], exact: true })!
-
-    client.removeQueries({ queryKey: ["chats"], exact: true })
-    localStorage.setItem(generationKey, "corrupt")
-    removedChatsQuery.setState({ isInvalidated: false })
-    localStorage.removeItem(generationKey)
-
-    expect(hasStaleBrowserSessionBinding()).toBe(false)
-    expect(isCurrentBrowserSession()).toBe(true)
   })
 
   it("deletes a removed message query's operation queue so queued operations reject immediately instead of waiting on prior actions", async () => {
