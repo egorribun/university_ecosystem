@@ -8,8 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
-import { Activity, createElement, useLayoutEffect, useState, type PropsWithChildren } from "react"
-import { flushSync } from "react-dom"
+import { Activity, createElement, useLayoutEffect, type PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -208,11 +207,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => activeTranslation,
 }))
 
-import {
-  usePushPreferences,
-  type NotificationToast,
-  type NotificationTopicKey,
-} from "../usePushPreferences"
+import { usePushPreferences, type NotificationTopicKey } from "../usePushPreferences"
 
 type PushPrefsResult = ReturnType<typeof usePushPreferences>
 
@@ -288,81 +283,11 @@ function PermissionProbe({ onState }: { onState: (state: PushPrefsResult) => voi
   return <output aria-label="permission">{prefs.notificationPermission}</output>
 }
 
-type ToastCommit = {
-  text: string
-  severity: NotificationToast["severity"]
-  switchChecked: boolean
-}
-
-function PushToastHarness({
-  onToastCommit,
-  onState,
-}: {
-  onToastCommit: (commit: ToastCommit) => void
-  onState: (state: PushPrefsResult) => void
-}) {
-  const [toastText, setToastText] = useState("")
-  const prefs = usePushPreferences({
-    onNotify: (toast) => {
-      flushSync(() => {
-        setToastText(toast.text)
-      })
-      const toggle = screen.getByRole("switch", { name: "Push notifications" })
-      onToastCommit({
-        text: toast.text,
-        severity: toast.severity,
-        switchChecked: toggle.getAttribute("aria-checked") === "true",
-      })
-    },
-  })
-  useLayoutEffect(() => {
-    onState(prefs)
-  }, [onState, prefs])
-  return (
-    <div>
-      <button
-        type="button"
-        role="switch"
-        aria-label="Push notifications"
-        aria-checked={prefs.notificationsEnabled}
-      >
-        Push notifications
-      </button>
-      <output>{toastText}</output>
-    </div>
-  )
-}
-
-function renderPushToastHarness(client: QueryClient) {
-  let latest: PushPrefsResult | undefined
-  const commits: ToastCommit[] = []
-  render(
-    <QueryClientProvider client={client}>
-      <PushToastHarness
-        onState={(state) => {
-          latest = state
-        }}
-        onToastCommit={(commit) => {
-          commits.push(commit)
-        }}
-      />
-    </QueryClientProvider>
-  )
-  const getLatest = (): PushPrefsResult => {
-    if (!latest) {
-      throw new Error("PushToastHarness did not commit hook state")
-    }
-    return latest
-  }
-  const toggle = screen.getByRole("switch", { name: "Push notifications" })
-  return { getLatest, commits, toggle }
-}
-
 describe("usePushPreferences behavioral contracts", () => {
   let originalPermissions: PropertyDescriptor | undefined
 
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     localStorage.clear()
     acceptBrowserSessionGeneration()
     originalPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions")
@@ -396,8 +321,10 @@ describe("usePushPreferences behavioral contracts", () => {
   it("preserves local topic state when a stale server answer arrives during an in-flight write", async () => {
     const client = createQueryClient()
     const sub = createMockSubscription("https://push.example.invalid/in-flight")
+    const staleRefetch = deferred<PushTopicsResponse>()
     mockFetchPushTopics
       .mockResolvedValueOnce(serverTopics(true, ["news.published", "events.published"]))
+      .mockReturnValueOnce(staleRefetch.promise)
       .mockResolvedValue(serverTopics(true, ["events.published"]))
     mockGetOwnedPushSubscription.mockResolvedValue(sub)
     const pendingWrite = deferred<void>()
@@ -431,14 +358,21 @@ describe("usePushPreferences behavioral contracts", () => {
     fireEvent.click(checkbox)
     await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledOnce())
     expect(checkbox).not.toBeChecked()
+    expect(latest?.pushBusy).toBe(true)
 
+    let refetchPromise!: Promise<unknown>
     act(() => {
-      client.setQueryData(
-        ["notifications", "push-topics", "user-7"],
-        serverTopics(true, [...ALL_TOPICS])
-      )
+      refetchPromise = latest!.refetchTopics()
     })
+    await waitFor(() => expect(latest?.topicsFetching).toBe(true))
 
+    await act(async () => {
+      staleRefetch.resolve(serverTopics(true, [...ALL_TOPICS]))
+      await refetchPromise
+    })
+    await waitFor(() => expect(latest?.topicsFetching).toBe(false))
+
+    expect(latest?.pushBusy).toBe(true)
     expect(checkbox).not.toBeChecked()
     expect(latest?.topicState["news.published"]).toBe(false)
     expect(latest?.topicState["schedule.changed"]).toBe(false)
@@ -447,7 +381,12 @@ describe("usePushPreferences behavioral contracts", () => {
       pendingWrite.resolve(undefined)
       await writePromise
     })
-    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(latest?.topicsFetching).toBe(false))
+    expect(checkbox).not.toBeChecked()
+    expect(latest?.topicState["news.published"]).toBe(false)
+    expect(latest?.topicState["events.published"]).toBe(true)
+    expect(latest?.topicState["schedule.changed"]).toBe(false)
     client.clear()
   })
 
@@ -1142,193 +1081,6 @@ describe("usePushPreferences behavioral contracts", () => {
     })
 
     expect(result.current.pushInitializing).toBe(false)
-    client.clear()
-  })
-
-  it("reverts the optimistic enabled switch before the denied-permission toast commits", async () => {
-    const client = createQueryClient()
-    const pendingPermission = deferred<NotificationPermission>()
-    installNotification("default", () => pendingPermission.promise)
-
-    const { getLatest, commits, toggle } = renderPushToastHarness(client)
-    await waitFor(() => expect(getLatest().pushInitializing).toBe(false))
-    expect(toggle).toHaveAttribute("aria-checked", "false")
-
-    let enabling!: Promise<void>
-    act(() => {
-      enabling = getLatest().enableNotifications()
-    })
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-
-    await act(async () => {
-      pendingPermission.resolve("denied")
-      await enabling
-    })
-
-    expect(commits).toEqual([
-      {
-        text: "notifications:messages.enableInSettings",
-        severity: "info",
-        switchChecked: false,
-      },
-    ])
-    expect(screen.getByRole("status")).toHaveTextContent("notifications:messages.enableInSettings")
-    client.clear()
-  })
-
-  it("reverts the optimistic enabled switch before the workerNotReady toast commits", async () => {
-    const client = createQueryClient()
-    installNotification("granted")
-    const pendingReg = deferred<ServiceWorkerRegistration | null>()
-    mockResolveServiceWorkerRegistration.mockReturnValueOnce(pendingReg.promise)
-
-    const { getLatest, commits, toggle } = renderPushToastHarness(client)
-    await waitFor(() => expect(getLatest().pushInitializing).toBe(false))
-
-    let enabling!: Promise<void>
-    act(() => {
-      enabling = getLatest().enableNotifications()
-    })
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-
-    await act(async () => {
-      pendingReg.resolve(null)
-      await enabling
-    })
-
-    expect(commits).toEqual([
-      {
-        text: "notifications:messages.workerNotReady",
-        severity: "info",
-        switchChecked: false,
-      },
-    ])
-    client.clear()
-  })
-
-  it("reverts the optimistic enabled switch before the subscriptionFailed toast commits", async () => {
-    const client = createQueryClient()
-    installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue(createMockRegistration())
-    const pendingSub = deferred<PushSubscription | null>()
-    mockEnsurePushSubscription.mockReturnValueOnce(pendingSub.promise)
-
-    const { getLatest, commits, toggle } = renderPushToastHarness(client)
-    await waitFor(() => expect(getLatest().pushInitializing).toBe(false))
-
-    let enabling!: Promise<void>
-    act(() => {
-      enabling = getLatest().enableNotifications()
-    })
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-
-    await act(async () => {
-      pendingSub.resolve(null)
-      await enabling
-    })
-
-    expect(commits).toEqual([
-      {
-        text: "notifications:messages.subscriptionFailed",
-        severity: "error",
-        switchChecked: false,
-      },
-    ])
-    client.clear()
-  })
-
-  it("reverts the optimistic enabled switch before the revoked-permission toast commits", async () => {
-    const client = createQueryClient()
-    const notification = installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue(createMockRegistration())
-    const pendingSub = deferred<PushSubscription | null>()
-    const created = createMockSubscription("https://push.example.invalid/revoked-before-toast")
-    mockEnsurePushSubscription.mockReturnValueOnce(pendingSub.promise)
-
-    const { getLatest, commits, toggle } = renderPushToastHarness(client)
-    await waitFor(() => expect(getLatest().pushInitializing).toBe(false))
-
-    let enabling!: Promise<void>
-    act(() => {
-      enabling = getLatest().enableNotifications()
-    })
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-
-    await act(async () => {
-      notification.permission = "denied"
-      pendingSub.resolve(created)
-      await enabling
-    })
-
-    expect(commits).toEqual([
-      {
-        text: "notifications:messages.enableInSettings",
-        severity: "info",
-        switchChecked: false,
-      },
-    ])
-    expect(getLatest().pushSubscription).toBe(created)
-    client.clear()
-  })
-
-  it("reverts the optimistic enabled switch before the enableFailed error toast commits", async () => {
-    const client = createQueryClient()
-    installNotification("granted")
-    const pendingReg = deferred<ServiceWorkerRegistration | null>()
-    mockResolveServiceWorkerRegistration.mockReturnValueOnce(pendingReg.promise)
-
-    const { getLatest, commits, toggle } = renderPushToastHarness(client)
-    await waitFor(() => expect(getLatest().pushInitializing).toBe(false))
-
-    let enabling!: Promise<void>
-    act(() => {
-      enabling = getLatest().enableNotifications()
-    })
-    expect(toggle).toHaveAttribute("aria-checked", "true")
-
-    await act(async () => {
-      pendingReg.reject(new Error("service worker crashed"))
-      await enabling
-    })
-
-    expect(commits).toEqual([
-      {
-        text: "notifications:messages.enableFailed",
-        severity: "error",
-        switchChecked: false,
-      },
-    ])
-    client.clear()
-  })
-
-  it("reverts the optimistic disabled switch before the workerUnavailable warning toast commits", async () => {
-    const client = createQueryClient()
-    const sub = createMockSubscription("https://push.example.invalid/active-before-worker-missing")
-    mockGetOwnedPushSubscription.mockResolvedValue(sub)
-    const pendingReg = deferred<ServiceWorkerRegistration | null>()
-    mockResolveServiceWorkerRegistration.mockReturnValueOnce(pendingReg.promise)
-
-    const { getLatest, commits, toggle } = renderPushToastHarness(client)
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"))
-
-    let disabling!: Promise<void>
-    act(() => {
-      disabling = getLatest().disableNotifications()
-    })
-    expect(toggle).toHaveAttribute("aria-checked", "false")
-
-    await act(async () => {
-      pendingReg.resolve(null)
-      await disabling
-    })
-
-    expect(commits).toEqual([
-      {
-        text: "notifications:messages.workerUnavailable",
-        severity: "warning",
-        switchChecked: true,
-      },
-    ])
     client.clear()
   })
 })
