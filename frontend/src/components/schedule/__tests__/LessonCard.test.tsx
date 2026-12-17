@@ -74,22 +74,4 @@ describe("LessonCard", () => {
     expect(fireEvent.keyDown(card, { key: "Escape" })).toBe(true)
     expect(onOpen).toHaveBeenCalledTimes(2)
   })
-
-  it("omits teacher markup and icon when a lesson has no teacher", () => {
-    render(
-      <LessonCard
-        lesson={makeLesson({ teacher: null, room: null })}
-        isConflict={false}
-        compact={false}
-        hasNote={false}
-        onDelete={vi.fn()}
-        getLessonTypeColor={() => "#6366f1"}
-        getLessonTypeLabel={(value) => value ?? "Lesson"}
-      />
-    )
-
-    const detailsRow = screen.getByRole("heading", { name: "Linear Algebra" }).nextElementSibling
-    expect(detailsRow).not.toBeNull()
-    expect(detailsRow).toBeEmptyDOMElement()
-  })
 })

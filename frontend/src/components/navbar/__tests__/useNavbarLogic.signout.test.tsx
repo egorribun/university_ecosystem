@@ -75,18 +75,6 @@ import { useNavbarLogic } from "@/components/navbar/useNavbarLogic"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 
-function spyAuthStoreSubscriptions() {
-  const originalSubscribe = useAuthStore.subscribe
-  const unsubscribes: Array<ReturnType<typeof vi.fn>> = []
-  const subscribeSpy = vi.spyOn(useAuthStore, "subscribe").mockImplementation((listener) => {
-    const realUnsubscribe = originalSubscribe(listener)
-    const unsubscribeSpy = vi.fn(() => realUnsubscribe())
-    unsubscribes.push(unsubscribeSpy)
-    return unsubscribeSpy
-  })
-  return { subscribeSpy, unsubscribes }
-}
-
 describe("useNavbarLogic sign-out and navigation contracts", () => {
   beforeEach(() => {
     mocks.pathname = "/"
@@ -110,10 +98,9 @@ describe("useNavbarLogic sign-out and navigation contracts", () => {
     vi.restoreAllMocks()
   })
 
-  it("navigates immediately without warning or subscribing when the auth store is already cleared", async () => {
+  it("navigates immediately without warning or waiting when the auth store is already cleared", async () => {
     vi.useFakeTimers()
     mocks.logout.mockResolvedValueOnce(true)
-    const subscribeSpy = vi.spyOn(useAuthStore, "subscribe")
     const { result } = renderHook(() => useNavbarLogic())
 
     act(() => result.current.onLogout())
@@ -121,59 +108,64 @@ describe("useNavbarLogic sign-out and navigation contracts", () => {
 
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true })
     expect(mocks.logWarning).not.toHaveBeenCalled()
-    expect(subscribeSpy).not.toHaveBeenCalled()
-    expect(vi.getTimerCount()).toBe(0)
+
+    await act(() => vi.advanceTimersByTimeAsync(20_000))
+    act(() => {
+      useAuthStore.setState({ user: SIGNED_IN_USER, loading: false })
+      useAuthStore.setState({ user: null, loading: false })
+    })
+    expect(mocks.navigate).toHaveBeenCalledTimes(1)
+    expect(mocks.logWarning).not.toHaveBeenCalled()
   })
 
-  it("waits for the auth store user to clear, ignores unrelated updates, and unsubscribes once signed out", async () => {
+  it("waits for the auth store user to clear, ignores unrelated updates, and navigates once without later warnings", async () => {
     vi.useFakeTimers()
     useAuthStore.setState({ user: SIGNED_IN_USER, loading: true })
     mocks.logout.mockResolvedValueOnce(true)
-    const { subscribeSpy, unsubscribes } = spyAuthStoreSubscriptions()
     const { result } = renderHook(() => useNavbarLogic())
 
     act(() => result.current.onLogout())
     await act(() => vi.advanceTimersByTimeAsync(0))
 
-    expect(subscribeSpy).toHaveBeenCalledOnce()
     expect(mocks.navigate).not.toHaveBeenCalled()
 
     act(() => useAuthStore.setState({ loading: false }))
     await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(mocks.navigate).not.toHaveBeenCalled()
-    expect(unsubscribes[0]).not.toHaveBeenCalled()
 
     act(() => useAuthStore.setState({ user: null }))
     await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/login", replace: true })
     expect(mocks.logWarning).not.toHaveBeenCalled()
-    expect(unsubscribes[0]).toHaveBeenCalledOnce()
-    expect(vi.getTimerCount()).toBe(0)
+
+    await act(() => vi.advanceTimersByTimeAsync(20_000))
+    act(() => {
+      useAuthStore.setState({ user: SIGNED_IN_USER, loading: false })
+      useAuthStore.setState({ user: null, loading: false })
+    })
+    expect(mocks.navigate).toHaveBeenCalledTimes(1)
+    expect(mocks.logWarning).not.toHaveBeenCalled()
   })
 
-  it("releases the auth store subscription only once when unmount races with store sign-out", async () => {
+  it("does not navigate or warn when unmounted while waiting for store sign-out", async () => {
     vi.useFakeTimers()
     useAuthStore.setState({ user: SIGNED_IN_USER, loading: false })
     mocks.logout.mockResolvedValueOnce(true)
-    const { unsubscribes } = spyAuthStoreSubscriptions()
     const { result, unmount } = renderHook(() => useNavbarLogic())
 
     act(() => result.current.onLogout())
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(unsubscribes).toHaveLength(1)
 
     act(() => {
-      useAuthStore.setState({ user: null })
       unmount()
+      useAuthStore.setState({ user: null })
     })
-    await act(() => vi.advanceTimersByTimeAsync(0))
+    await act(() => vi.advanceTimersByTimeAsync(20_000))
 
-    expect(unsubscribes[0]).toHaveBeenCalledOnce()
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(mocks.logWarning).not.toHaveBeenCalled()
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("uses updated logout and navigate handlers after re-rendering", async () => {

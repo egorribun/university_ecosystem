@@ -50,7 +50,7 @@ describe("EventMarker invalid date fallback", () => {
     mockedLogger.logError.mockReset()
   })
 
-  it("logs the formatting error and renders an empty date line before location", () => {
+  it("logs the formatting error and omits invalid date text while keeping title and location visible", () => {
     render(
       <CampusTimezoneProvider timeZone="Europe/Moscow">
         <EventMarker event={INVALID_DATE_EVENT} isPopupOpen />
@@ -61,11 +61,9 @@ describe("EventMarker invalid date fallback", () => {
     expect(mockedLogger.logError).toHaveBeenCalledWith(expect.any(RangeError))
 
     expect(screen.getByRole("button", { name: "Event: Open Lecture" })).toBeInTheDocument()
-
-    const locationLine = screen.getByText("GUK-305")
-    const dateLine = locationLine.previousElementSibling
-    expect(dateLine).not.toBeNull()
-    expect(dateLine?.tagName).toBe("P")
-    expect(dateLine?.textContent).toBe("")
+    expect(screen.getByText("Open Lecture")).toBeInTheDocument()
+    expect(screen.getByText("GUK-305")).toBeInTheDocument()
+    expect(screen.queryByText(/not-a-date/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Invalid Date/i)).not.toBeInTheDocument()
   })
 })

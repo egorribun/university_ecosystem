@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react"
+import { renderToString } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NewsDetailBody } from "@/components/news/NewsDetailBody"
 
@@ -258,5 +259,20 @@ describe("NewsDetailBody raw inline HTML handling", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
     expect(screen.getByText(/Read/)).toBeInTheDocument()
     expect(screen.getByText("more")).toBeInTheDocument()
+  })
+
+  it("strips tags from block raw HTML during SSR and when sanitization returns null", () => {
+    const rawBlockHtml = "# Heading\n\n<div>Hello <b>world</b></div>"
+    const ssrHtml = renderToString(<NewsDetailBody content={rawBlockHtml} />)
+    const ssrDoc = new DOMParser().parseFromString(ssrHtml, "text/html")
+    expect(ssrDoc.body.textContent).toContain("Hello world")
+    expect(ssrDoc.body.textContent).not.toContain("<div>")
+    expect(ssrDoc.body.textContent).not.toContain("<b>")
+
+    sanitizeArticleFragment.mockReturnValueOnce(null)
+    const { container } = render(<NewsDetailBody content={rawBlockHtml} />)
+    expect(screen.getByText("Hello world")).toBeInTheDocument()
+    expect(container.textContent).not.toContain("<div>")
+    expect(container.textContent).not.toContain("<b>")
   })
 })

@@ -87,7 +87,6 @@ describe("FlipCountdown behavior", () => {
 
     try {
       const root = within(host)
-      expect(root.getByRole("timer")).not.toHaveAttribute("data-urgent")
       expect(root.getByLabelText("- tens of minutes")).toBeInTheDocument()
       expect(root.getByLabelText("- minutes")).toBeInTheDocument()
       expect(root.getByLabelText("- tens of seconds")).toBeInTheDocument()

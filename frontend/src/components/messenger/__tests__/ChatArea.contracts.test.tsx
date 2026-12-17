@@ -244,4 +244,30 @@ describe("ChatArea behavioral contracts", () => {
     fireEvent.mouseDown(document.body)
     expect(secondClose).not.toHaveBeenCalled()
   })
+
+  it("ignores inherited prototype presence entries and only displays online status for own presence keys", () => {
+    const chat = createChat()
+    const inheritedPresenceMap: ChatAreaProps["presenceMap"] = Object.create({
+      "user-peer": { active: true, last_seen_at: null },
+    })
+
+    const { rerender } = render(
+      <ChatArea {...createBaseProps({ activeChat: chat, presenceMap: inheritedPresenceMap })} />,
+      { wrapper }
+    )
+
+    expect(screen.queryByText(i18n.t("messenger:online"))).not.toBeInTheDocument()
+    expect(screen.getByText(i18n.t("messenger:offline"))).toBeInTheDocument()
+
+    rerender(
+      <ChatArea
+        {...createBaseProps({
+          activeChat: chat,
+          presenceMap: { "user-peer": { active: true, last_seen_at: null } },
+        })}
+      />
+    )
+
+    expect(screen.getByText(i18n.t("messenger:online"))).toBeInTheDocument()
+  })
 })

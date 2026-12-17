@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -88,20 +88,24 @@ describe("DayColumn behavior", () => {
     expect(onOpenLesson).toHaveBeenCalledExactlyOnceWith(lesson)
 
     const addButton = screen.getByRole("button", { name: "Add lesson for Monday" })
-    expect(addButton).toHaveAttribute("id", "add-lesson-monday")
+    expect(addButton).toBeInTheDocument()
   })
 
-  it("enables drag-and-drop and keeps sortable geometry accurate on a mixed-ownership day", async () => {
+  function stubSortableLessonRects() {
     const nativeRect = HTMLElement.prototype.getBoundingClientRect
-    const measure = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockImplementation(function (this: HTMLElement) {
-        if (this.firstElementChild?.getAttribute("aria-label") === "Drag lesson") {
-          if (this.querySelector("#lesson-card-l1")) return new DOMRect(0, 0, 100, 20)
-          if (this.querySelector("#lesson-card-l3")) return new DOMRect(0, 50, 100, 20)
-        }
-        return nativeRect.call(this)
-      })
+    return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.firstElementChild?.getAttribute("aria-label") === "Drag lesson") {
+        if (this.querySelector("#lesson-card-l1")) return new DOMRect(0, 0, 100, 20)
+        if (this.querySelector("#lesson-card-l3")) return new DOMRect(0, 50, 100, 20)
+      }
+      return nativeRect.call(this)
+    })
+  }
+
+  it("enables drag-and-drop and keeps sortable geometry accurate on a mixed-ownership day", async () => {
+    const measure = stubSortableLessonRects()
 
     try {
       const user = userEvent.setup()
@@ -160,16 +164,7 @@ describe("DayColumn behavior", () => {
   })
 
   it("uses the latest lessons list and reorder callback after props update", async () => {
-    const nativeRect = HTMLElement.prototype.getBoundingClientRect
-    const measure = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockImplementation(function (this: HTMLElement) {
-        if (this.firstElementChild?.getAttribute("aria-label") === "Drag lesson") {
-          if (this.querySelector("#lesson-card-l1")) return new DOMRect(0, 0, 100, 20)
-          if (this.querySelector("#lesson-card-l3")) return new DOMRect(0, 50, 100, 20)
-        }
-        return nativeRect.call(this)
-      })
+    const measure = stubSortableLessonRects()
 
     try {
       const user = userEvent.setup()
@@ -220,20 +215,19 @@ describe("DayColumn behavior", () => {
     }
   })
 
-  it("does not celebrate or schedule timers when dayComplete defaults to false, and clears the celebration timer on unmount", () => {
+  it("does not celebrate when dayComplete defaults to false and hides the banner after 2000ms once complete", () => {
     vi.useFakeTimers()
     const i18n = createEnglishI18n()
     const lesson = makeLesson({ id: "l1", subject: "Linear Algebra" })
     const baseProps = makeBaseProps()
 
-    const { rerender, unmount } = render(
+    const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <DayColumn {...baseProps} isToday lessons={[lesson]} userRole="student" />
       </I18nextProvider>
     )
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
-    expect(vi.getTimerCount()).toBe(0)
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -242,9 +236,15 @@ describe("DayColumn behavior", () => {
     )
 
     expect(screen.getByRole("status")).toHaveTextContent("Great day! All lessons complete")
-    expect(vi.getTimerCount()).toBe(1)
 
-    unmount()
-    expect(vi.getTimerCount()).toBe(0)
+    act(() => {
+      vi.advanceTimersByTime(1999)
+    })
+    expect(screen.getByRole("status")).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 })

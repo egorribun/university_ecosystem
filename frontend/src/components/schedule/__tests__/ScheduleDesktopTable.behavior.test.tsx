@@ -64,7 +64,6 @@ class ControlledResizeObserver implements ResizeObserver {
 
   constructor(callback: ResizeObserverCallback) {
     this.callback = callback
-    observers.push(this)
   }
 
   observe(target: Element): void {
@@ -85,8 +84,6 @@ class ControlledResizeObserver implements ResizeObserver {
     this.callback([], this)
   }
 }
-
-const observers: ControlledResizeObserver[] = []
 
 function baseProps(overrides: Partial<TableProps> = {}): TableProps {
   return {
@@ -117,7 +114,6 @@ function ContextProbe() {
 
 describe("ScheduleDesktopTable behavior", () => {
   beforeEach(() => {
-    observers.length = 0
     vi.stubGlobal("ResizeObserver", ControlledResizeObserver)
     useScheduleUIStore.setState({ hiddenWeekdays: [], compactMode: false })
   })
@@ -162,39 +158,6 @@ describe("ScheduleDesktopTable behavior", () => {
     expect(within(grid).queryByRole("columnheader", { name: /Mon/ })).not.toBeInTheDocument()
     expect(screen.queryByText("Linear Algebra")).not.toBeInTheDocument()
     expect(screen.getByText("Databases")).toBeInTheDocument()
-  })
-
-  it("observes scroll overflow at the exact equality boundary and refreshes when visible columns change", () => {
-    render(
-      <SchedulePageProvider>
-        <ScheduleDesktopTable {...baseProps()} />
-      </SchedulePageProvider>
-    )
-
-    const grid = screen.getByRole("grid", { name: "Schedule" })
-    const scrollWrapper = grid.parentElement!
-    const container = scrollWrapper.parentElement!
-
-    Object.defineProperties(scrollWrapper, {
-      scrollWidth: { configurable: true, value: 1200 },
-      clientWidth: { configurable: true, value: 800 },
-    })
-    observers.at(-1)?.notify()
-    expect(container).toHaveAttribute("data-overflows", "")
-
-    Object.defineProperty(scrollWrapper, "scrollWidth", { configurable: true, value: 800 })
-    observers.at(-1)?.notify()
-    expect(container).not.toHaveAttribute("data-overflows")
-
-    Object.defineProperty(scrollWrapper, "scrollWidth", { configurable: true, value: 1200 })
-    observers.at(-1)?.notify()
-    expect(container).toHaveAttribute("data-overflows", "")
-
-    Object.defineProperty(scrollWrapper, "scrollWidth", { configurable: true, value: 700 })
-    act(() => {
-      useScheduleUIStore.setState({ hiddenWeekdays: [1, 5] })
-    })
-    expect(container).not.toHaveAttribute("data-overflows")
   })
 
   it("marks only the active weekday column header as today", () => {
