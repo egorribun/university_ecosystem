@@ -1,0 +1,160 @@
+// Behavioral mutation tests for notification-helpers.ts.
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  DEFAULT_ICON,
+  buildNotificationDetails,
+  getDefaultNotificationBody,
+  getDefaultNotificationTitle,
+  parsePushEventData,
+} from "../notification-helpers"
+
+const originalLanguageDescriptor = Object.getOwnPropertyDescriptor(navigator, "language")
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  if (originalLanguageDescriptor) {
+    Object.defineProperty(navigator, "language", originalLanguageDescriptor)
+  } else {
+    Object.defineProperty(navigator, "language", {
+      configurable: true,
+      value: "en-US",
+    })
+  }
+})
+
+describe("notification-helpers edge cases", () => {
+  it("returns English fallback title and body for non-Russian navigator languages", () => {
+    Object.defineProperty(navigator, "language", { configurable: true, value: "en-US" })
+    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationBody()).toBe("You have a new notification.")
+
+    Object.defineProperty(navigator, "language", { configurable: true, value: "fr-FR" })
+    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationBody()).toBe("You have a new notification.")
+  })
+
+  it("exports the canonical maskable default icon and falls back to it when icon and badge are omitted", () => {
+    expect(DEFAULT_ICON).toBe("/maskable-icon-192.png")
+
+    const result = buildNotificationDetails({})
+    expect(result.options.icon).toBe("/maskable-icon-192.png")
+    expect(result.options.badge).toBe("/maskable-icon-192.png")
+  })
+
+  it("ignores callable options objects and omits undefined keys when normalizing partial nested options", () => {
+    const callableOptions = Object.assign(() => undefined, {
+      body: "from-callable",
+      tag: "fn-tag",
+    })
+
+    expect(
+      parsePushEventData({
+        json: () => ({ title: "Notice", options: callableOptions }),
+        text: () => "",
+      })
+    ).toStrictEqual({ title: "Notice" })
+
+    const partialNested = parsePushEventData({
+      json: () => ({ title: "Notice", options: { body: "Nested only" } }),
+      text: () => "",
+    })
+    expect(partialNested).toStrictEqual({ title: "Notice", body: "Nested only" })
+    expect(Object.keys(partialNested)).toEqual(["title", "body"])
+  })
+
+  it("accepts absolute same-origin URLs using self.location.origin and handles missing self.location safely", () => {
+    const origin = self.location.origin
+    const sameOriginUrl = `${origin}/events/42`
+    const sameOriginIcon = `${origin}/icons/bell.png`
+
+    const sameOriginResult = buildNotificationDetails({
+      url: sameOriginUrl,
+      icon: sameOriginIcon,
+    })
+    expect(sameOriginResult.data.url).toBe(sameOriginUrl)
+    expect(sameOriginResult.options.icon).toBe(sameOriginIcon)
+
+    vi.stubGlobal("self", {})
+    const fallbackResult = buildNotificationDetails({
+      url: "/events/1",
+      icon: "/icons/bell.png",
+    })
+    expect(fallbackResult.data.url).toBe("/events/1")
+    expect(fallbackResult.options.icon).toBe("/icons/bell.png")
+  })
+
+  it("trims surrounding whitespace from valid same-origin notification URLs and icons", () => {
+    const result = buildNotificationDetails({
+      url: "  /events/42  ",
+      icon: "  /icons/a.png  ",
+      badge: "  /icons/b.png  ",
+    })
+
+    expect(result.data.url).toBe("/events/42")
+    expect(result.options.icon).toBe("/icons/a.png")
+    expect(result.options.badge).toBe("/icons/b.png")
+  })
+
+  it("rejects prototype and __proto__ action keys while keeping safe sibling actions", () => {
+    const result = buildNotificationDetails({
+      actions: [
+        { action: "prototype", title: "Prototype", url: "/safe" },
+        { action: "__proto__", title: "Proto", url: "/safe" },
+        { action: "open", title: "Open", url: "/inbox" },
+      ],
+    })
+
+    expect(result.options.actions).toStrictEqual([{ action: "open", title: "Open" }])
+    expect(result.data.actionUrls).toBeDefined()
+    expect({ ...result.data.actionUrls }).toStrictEqual({ open: "/inbox" })
+    expect(Object.keys(result.data.actionUrls ?? {})).toEqual(["open"])
+  })
+
+  it("ignores non-object primitive payload.data instead of spreading string characters into notification data", () => {
+    const payload = parsePushEventData({
+      json: () => ({ title: "Hi", data: "abc" }),
+      text: () => "",
+    })
+    const result = buildNotificationDetails(payload)
+
+    expect(result.data).toStrictEqual({ url: "/" })
+    expect(result.payloadType).toBeUndefined()
+  })
+
+  it("omits optional renotify, timestamp, vibrate, and action icon keys when not present", () => {
+    const result = buildNotificationDetails({
+      actions: [{ action: "reply", title: "Reply" }],
+    })
+
+    expect(Object.hasOwn(result.options, "renotify")).toBe(false)
+    expect(Object.hasOwn(result.options, "timestamp")).toBe(false)
+    expect(Object.hasOwn(result.options, "vibrate")).toBe(false)
+    expect(result.options.actions).toStrictEqual([{ action: "reply", title: "Reply" }])
+    const firstAction = result.options.actions?.[0]
+    expect(firstAction).toBeDefined()
+    if (firstAction) {
+      expect(Object.hasOwn(firstAction, "icon")).toBe(false)
+    }
+  })
+
+  it("skips callable action entries and actions with a single non-string key or title", () => {
+    const callableAction = Object.assign(() => undefined, {
+      action: "callable",
+      title: "Callable",
+    })
+    const payload = parsePushEventData({
+      json: () => ({
+        actions: [
+          callableAction,
+          { action: 42, title: "Valid title" },
+          { action: "open", title: 123 },
+        ],
+      }),
+      text: () => "",
+    })
+    const result = buildNotificationDetails(payload)
+
+    expect(result.options.actions).toBeUndefined()
+    expect(result.data.actionUrls).toBeUndefined()
+  })
+})
