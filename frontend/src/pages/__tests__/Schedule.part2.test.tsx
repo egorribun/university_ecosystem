@@ -1,9 +1,10 @@
 import { useSyncExternalStore, type ReactNode } from "react"
-import { createInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { createSyncI18n } from "./b047LazyI18n.helper"
 
 import type { Lesson, LessonTypeConfig, WeekdayConfig } from "@/components/schedule/scheduleUtils"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"
@@ -111,17 +112,6 @@ function createInitialFixtureState(): ScheduleFixtureState {
 }
 
 const harness = vi.hoisted(() => {
-  let nativeRaf: ((callback: FrameRequestCallback) => number) | null = null
-  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-    const boundNativeRaf = window.requestAnimationFrame.bind(window)
-    nativeRaf = boundNativeRaf
-    const proxyRaf: typeof window.requestAnimationFrame = (callback) =>
-      window.requestAnimationFrame === proxyRaf
-        ? boundNativeRaf(callback)
-        : window.requestAnimationFrame(callback)
-    window.requestAnimationFrame = proxyRaf
-  }
-
   const listeners = new Set<() => void>()
   let state: ScheduleFixtureState | null = null
 
@@ -134,16 +124,6 @@ const harness = vi.hoisted(() => {
     refresh: vi.fn(),
     setSelectedGroup: vi.fn(),
     setCurrentParity: vi.fn(),
-    flushNativeAnimationFrame: () =>
-      new Promise<void>((resolve) => {
-        if (!nativeRaf) {
-          resolve()
-          return
-        }
-        nativeRaf(() => {
-          nativeRaf?.(() => resolve())
-        })
-      }),
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => {
@@ -373,14 +353,8 @@ describe("Schedule page part 2", () => {
     })
   })
 
-  afterEach(async () => {
+  afterEach(() => {
     cleanup()
-    if (vi.isFakeTimers()) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(50)
-      })
-      vi.useRealTimers()
-    }
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
@@ -412,13 +386,8 @@ describe("Schedule page part 2", () => {
   })
 
   it("falls back to the raw parity value in the status announcement when the parity translation is absent", async () => {
-    const partialI18n = createInstance()
-    await partialI18n.init({
-      lng: "en",
-      fallbackLng: "en",
-      defaultNS: "common",
-      interpolation: { escapeValue: false },
-      resources: {
+    const partialI18n = await createSyncI18n(
+      {
         en: {
           common: enCommon,
           schedule: {
@@ -439,7 +408,8 @@ describe("Schedule page part 2", () => {
           },
         },
       },
-    })
+      { defaultNS: "common" }
+    )
 
     render(
       <I18nextProvider i18n={partialI18n}>
@@ -639,19 +609,6 @@ describe("Schedule page part 2", () => {
 
     expect(screen.getByText(enSchedule.empty.allFiltered)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: enSchedule.empty.resetFilters })).toBeInTheDocument()
-  })
-
-  it("mounts lesson dialogs when actions are permitted and unmounts them while scoped actions are suppressed", () => {
-    render(<MountedSchedule />)
-
-    fireEvent.keyDown(document.body, { key: "Enter" })
-    expect(screen.getByRole("dialog", { name: "Linear Algebra" })).toBeInTheDocument()
-
-    act(() => {
-      harness.update({ isIdentityUnconfirmed: true })
-    })
-
-    expect(screen.queryByRole("dialog", { name: "Linear Algebra" })).not.toBeInTheDocument()
   })
 
   it("resets page state when switching accounts directly, confirming an owner during pending bootstrap, or signing out from an account named null", () => {

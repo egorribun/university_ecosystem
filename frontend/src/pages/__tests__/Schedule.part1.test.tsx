@@ -1,9 +1,11 @@
 import type { ReactNode } from "react"
 import { useSyncExternalStore } from "react"
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
-import { createInstance, type BackendModule, type LoggerModule } from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import type { i18n as I18nInstance } from "i18next"
+import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { createLazyI18n } from "./b047LazyI18n.helper"
 
 import type {
   Lesson,
@@ -374,7 +376,7 @@ vi.mock("@/components/schedule/ScheduleSettingsPanel", async (importOriginal) =>
 interface RenderScheduleOptions {
   initialPath?: string
   timeZone?: string | null
-  i18nInstance?: ReturnType<typeof createInstance>
+  i18nInstance?: I18nInstance
 }
 
 async function renderSchedule(options: RenderScheduleOptions = {}) {
@@ -447,44 +449,13 @@ describe("Schedule page orchestration and filtering", () => {
       currentParity: "odd",
     })
 
-    const bundles: Record<string, Record<string, unknown>> = {
-      schedule: enSchedule,
-      common: enCommon,
-    }
-    const failedNamespaces: string[] = []
-    const silentLogger: LoggerModule = {
-      type: "logger",
-      log: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    }
-    const strictBackend: BackendModule = {
-      type: "backend",
-      init: () => undefined,
-      read: (_language, namespace, callback) => {
-        if (Object.prototype.hasOwnProperty.call(bundles, namespace)) {
-          callback(null, bundles[namespace])
-          return
-        }
-        callback(new Error(`Unknown namespace: ${namespace}`), null)
+    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n(
+      {
+        schedule: enSchedule,
+        common: enCommon,
       },
-    }
-
-    const lazyI18n = createInstance()
-    lazyI18n.on("failedLoading", (_lng, ns) => {
-      failedNamespaces.push(ns)
-    })
-    await lazyI18n
-      .use(silentLogger)
-      .use(strictBackend)
-      .use(initReactI18next)
-      .init({
-        lng: "en",
-        ns: [],
-        defaultNS: false,
-        fallbackNS: false,
-        react: { useSuspense: false },
-      })
+      { defaultNS: "translation", useSuspense: false, sync: true }
+    )
 
     await renderSchedule({ i18nInstance: lazyI18n })
 
