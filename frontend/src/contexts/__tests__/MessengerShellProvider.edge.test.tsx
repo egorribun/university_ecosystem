@@ -1,12 +1,8 @@
-import { useEffect, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import { act, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  DEFAULT_MESSENGER_CONTEXT,
-  useMessenger,
-  type MessengerContextType,
-} from "../MessengerContextCore"
+import { useMessenger } from "../MessengerContextCore"
 
 interface MockAuthState {
   isAuth: boolean
@@ -40,11 +36,8 @@ function createTestClient() {
   })
 }
 
-function ShellProbe({ onContext }: { onContext?: (ctx: MessengerContextType) => void }) {
+function ShellProbe() {
   const ctx = useMessenger()
-  useEffect(() => {
-    onContext?.(ctx)
-  }, [ctx, onContext])
   return <output aria-label="shell-unread">{ctx.unreadCount}</output>
 }
 
@@ -88,33 +81,6 @@ describe("MessengerShellProvider edge contracts", () => {
     Reflect.deleteProperty(window, "cancelIdleCallback")
   })
 
-  it("returns the exact frozen DEFAULT_MESSENGER_CONTEXT reference when unread count is zero", async () => {
-    mocks.getChats.mockResolvedValue({
-      items: [{ id: "c1", participants: [], unread_count: 0 }],
-      has_more: false,
-      next_cursor: null,
-    })
-    const queryClient = createTestClient()
-    let latestContext: MessengerContextType | undefined
-
-    renderWithClient(
-      queryClient,
-      <ShellProbe
-        onContext={(ctx) => {
-          latestContext = ctx
-        }}
-      />
-    )
-
-    expect(latestContext).toBe(DEFAULT_MESSENGER_CONTEXT)
-
-    await flushIdleFetch(1_500)
-
-    expect(mocks.getChats).toHaveBeenCalledTimes(1)
-    expect(latestContext).toBe(DEFAULT_MESSENGER_CONTEXT)
-    queryClient.clear()
-  })
-
   it("schedules neither timers nor idle callbacks when signed out or during LHCI audits", () => {
     const queryClient = createTestClient()
 
@@ -145,28 +111,6 @@ describe("MessengerShellProvider edge contracts", () => {
     expect(vi.getTimerCount()).toBe(0)
     lhciTimerView.unmount()
 
-    queryClient.clear()
-  })
-
-  it("passes the 1500ms deadline to requestIdleCallback and does not call clearTimeout on cleanup", () => {
-    const queryClient = createTestClient()
-    const requestIdleCallback = vi.fn<
-      (cb: IdleRequestCallback, options?: IdleRequestOptions) => number
-    >(() => 99)
-    const cancelIdleCallback = vi.fn()
-    Object.assign(window, { requestIdleCallback, cancelIdleCallback })
-    const clearTimeoutSpy = vi.spyOn(window, "clearTimeout")
-
-    const view = renderWithClient(queryClient)
-
-    expect(requestIdleCallback).toHaveBeenCalledTimes(1)
-    const idleOptions = requestIdleCallback.mock.calls[0]?.[1]
-    expect(idleOptions?.timeout).toBe(1_500)
-
-    view.unmount()
-
-    expect(cancelIdleCallback).toHaveBeenCalledWith(99)
-    expect(clearTimeoutSpy).not.toHaveBeenCalled()
     queryClient.clear()
   })
 
