@@ -1,0 +1,262 @@
+import { act, render, screen } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NewsDetailBody } from "@/components/news/NewsDetailBody"
+
+const { ensureWasmSanitizerInitialized, sanitizeArticleFragment, sanitizerState } = vi.hoisted(
+  () => ({
+    ensureWasmSanitizerInitialized: vi.fn<() => Promise<boolean>>(),
+    sanitizeArticleFragment:
+      vi.fn<(html: string, headingIds?: readonly string[]) => DocumentFragment | null>(),
+    sanitizerState: {
+      real: undefined as
+        ((html: string, headingIds?: readonly string[]) => DocumentFragment | null) | undefined,
+    },
+  })
+)
+
+vi.mock("@/utils/wasmSanitizer", () => ({ ensureWasmSanitizerInitialized }))
+vi.mock("@/utils/sanitizeArticleHtml", async () => {
+  const actual = await vi.importActual<typeof import("@/utils/sanitizeArticleHtml")>(
+    "@/utils/sanitizeArticleHtml"
+  )
+  sanitizerState.real = actual.sanitizeArticleFragment
+  sanitizeArticleFragment.mockImplementation(actual.sanitizeArticleFragment)
+  return { ...actual, sanitizeArticleFragment }
+})
+
+const VOID_TAGS = [
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+] as const
+
+const DROPPED_CONTENT_TAGS = [
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "object",
+  "script",
+  "style",
+  "template",
+  "textarea",
+  "title",
+  "xmp",
+] as const
+
+describe("NewsDetailBody raw inline HTML handling", () => {
+  beforeEach(() => {
+    ensureWasmSanitizerInitialized.mockReset().mockResolvedValue(false)
+    sanitizeArticleFragment.mockReset()
+    if (sanitizerState.real) {
+      sanitizeArticleFragment.mockImplementation(sanitizerState.real)
+    }
+  })
+
+  it.each(VOID_TAGS)(
+    "treats inline HTML void tag <%s> as standalone so an enclosed link stays intact",
+    (tag) => {
+      render(
+        <NewsDetailBody
+          content={[
+            "| Section | Note |",
+            "| --- | --- |",
+            `| Prefix <${tag}><a href="https://example.edu">read </${tag}>more</a> | ok |`,
+          ].join("\n")}
+        />
+      )
+
+      expect(screen.getByRole("link", { name: "read more" })).toHaveAttribute(
+        "href",
+        "https://example.edu"
+      )
+    }
+  )
+
+  it.each(DROPPED_CONTENT_TAGS)("omits enclosed text inside inline <%s> elements", (tag) => {
+    render(<NewsDetailBody content={`# Article\n\nPrefix <${tag}>hidden secret</${tag}> suffix`} />)
+
+    expect(screen.getByText(/Prefix/)).toBeInTheDocument()
+    expect(screen.getByText(/suffix/)).toBeInTheDocument()
+    expect(screen.queryByText(/hidden secret/)).not.toBeInTheDocument()
+  })
+
+  it("treats a self-closing inline container tag as standalone", () => {
+    render(
+      <NewsDetailBody
+        content={'# Article\n\nPrefix <span/><a href="https://example.edu">read </span>more</a>'}
+      />
+    )
+
+    expect(screen.getByRole("link", { name: "read more" })).toHaveAttribute(
+      "href",
+      "https://example.edu"
+    )
+  })
+
+  it("does not mistake a slash-angle sequence inside an attribute value for a self-closing tag", () => {
+    render(
+      <NewsDetailBody
+        content={'# Article\n\n<a href="https://example.edu" title="a/>b">Read **docs**</a>'}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: "Read docs" })
+    expect(link).toHaveAttribute("href", "https://example.edu")
+    expect(link).toHaveAttribute("title", "a/>b")
+  })
+
+  it("ignores closing tag markup embedded inside an HTML comment", () => {
+    render(
+      <NewsDetailBody
+        content={'# Article\n\n<a href="https://example.edu">first <!-- </a> --> second</a>'}
+      />
+    )
+
+    expect(screen.getByRole("link", { name: "first second" })).toHaveAttribute(
+      "href",
+      "https://example.edu"
+    )
+  })
+
+  it("ignores plain text starting with a closing tag prefix when pairing inline HTML", () => {
+    render(
+      <NewsDetailBody
+        content={'# Article\n\n<a href="https://example.edu">*emphasis*</a incomplete</a>'}
+      />
+    )
+
+    expect(screen.getByRole("link", { name: "emphasis</a incomplete" })).toHaveAttribute(
+      "href",
+      "https://example.edu"
+    )
+  })
+
+  it("keeps nested dropped raw elements balanced so trailing inner content never leaks", () => {
+    render(
+      <NewsDetailBody
+        content={"# Article\n\nPrefix <script>outer <script>inner</script> leaked</script> tail"}
+      />
+    )
+
+    expect(screen.getByText(/Prefix/)).toBeInTheDocument()
+    expect(screen.getByText(/tail/)).toBeInTheDocument()
+    expect(screen.queryByText(/leaked/)).not.toBeInTheDocument()
+  })
+
+  it("does not push an inner self-closing tag with the same name onto the open-tag stack", () => {
+    render(
+      <NewsDetailBody
+        content={"# Article\n\nPrefix <script>first <script/> second</script> tail"}
+      />
+    )
+
+    expect(screen.getByText(/Prefix/)).toBeInTheDocument()
+    expect(screen.getByText(/tail/)).toBeInTheDocument()
+    expect(screen.queryByText(/first/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/second/)).not.toBeInTheDocument()
+  })
+
+  it("preserves text immediately following a leading unclosed raw tag", () => {
+    render(<NewsDetailBody content="<strong>Opening **text**" />)
+
+    expect(screen.getByText(/Opening/)).toBeInTheDocument()
+    expect(screen.getByText("text")).toBeInTheDocument()
+  })
+
+  it("preserves text immediately following a leading standalone raw void tag", () => {
+    render(<NewsDetailBody content="<br/>After **break**" />)
+
+    expect(screen.getByText(/After/)).toBeInTheDocument()
+    expect(screen.getByText("break")).toBeInTheDocument()
+  })
+
+  it("skips async WASM sanitizer initialization when synchronous sanitization succeeds", () => {
+    render(<NewsDetailBody content={'# Heading\n\n<a href="https://example.edu">Docs</a>'} />)
+
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "https://example.edu"
+    )
+    expect(ensureWasmSanitizerInitialized).not.toHaveBeenCalled()
+  })
+
+  it("recovers and upgrades raw HTML after an initial sanitization error once WASM initializes", async () => {
+    let finishInitialization: ((ready: boolean) => void) | undefined
+    const initialization = new Promise<boolean>((resolve) => {
+      finishInitialization = resolve
+    })
+    ensureWasmSanitizerInitialized.mockReturnValue(initialization)
+    sanitizeArticleFragment.mockImplementationOnce(() => {
+      throw new Error("sanitizer unavailable")
+    })
+
+    render(<NewsDetailBody content={'# Heading\n\n<a href="https://example.edu">Docs</a>'} />)
+
+    expect(screen.queryByRole("link", { name: "Docs" })).not.toBeInTheDocument()
+    expect(screen.getByText("Docs")).toBeInTheDocument()
+
+    await act(async () => {
+      finishInitialization?.(true)
+      await initialization
+    })
+
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "https://example.edu"
+    )
+  })
+
+  it("keeps plain-text fallback without retrying when WASM initialization reports false", async () => {
+    let finishInitialization: ((ready: boolean) => void) | undefined
+    const initialization = new Promise<boolean>((resolve) => {
+      finishInitialization = resolve
+    })
+    ensureWasmSanitizerInitialized.mockReturnValue(initialization)
+    sanitizeArticleFragment.mockImplementationOnce(() => null)
+
+    render(<NewsDetailBody content={'# Heading\n\n<a href="https://example.edu">Docs</a>'} />)
+
+    expect(screen.queryByRole("link", { name: "Docs" })).not.toBeInTheDocument()
+    expect(screen.getByText("Docs")).toBeInTheDocument()
+
+    await act(async () => {
+      finishInitialization?.(false)
+      await initialization
+    })
+
+    expect(screen.queryByRole("link", { name: "Docs" })).not.toBeInTheDocument()
+    expect(screen.getByText("Docs")).toBeInTheDocument()
+  })
+
+  it("renders enclosed Markdown unwrapped when sanitization yields multiple sibling nodes", () => {
+    sanitizeArticleFragment.mockImplementationOnce(() => {
+      const fragment = document.createDocumentFragment()
+      const firstLink = document.createElement("a")
+      firstLink.setAttribute("href", "https://example.edu")
+      const secondLink = document.createElement("a")
+      secondLink.setAttribute("href", "https://example.edu/second")
+      fragment.append(firstLink, secondLink)
+      return fragment
+    })
+
+    render(
+      <NewsDetailBody content={'# Heading\n\n<a href="https://example.edu">Read **more**</a>'} />
+    )
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(screen.getByText(/Read/)).toBeInTheDocument()
+    expect(screen.getByText("more")).toBeInTheDocument()
+  })
+})
