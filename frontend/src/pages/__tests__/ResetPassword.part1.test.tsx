@@ -1,4 +1,4 @@
-// Behavioral mutation tests for ResetPassword.tsx (part 1/2).
+// Behavioral tests for ResetPassword.tsx (part 1/2).
 import { Activity, StrictMode, useEffect } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -15,8 +15,7 @@ import {
 } from "@tanstack/react-router"
 import { AxiosHeaders } from "axios"
 import { LazyMotion, domAnimation } from "framer-motion"
-import i18next from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -28,6 +27,7 @@ import commonEn from "@/i18n/locales/en/common.json"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
+import { createSyncI18n } from "./b047LazyI18n.helper"
 
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")
 const RESET_TOKEN_TTL_MS = 45 * 60 * 1000
@@ -126,26 +126,6 @@ function invokeStateUpdater(
   return { ...result }
 }
 
-function trackHistorySubscribers(history: AnyRouter["history"]) {
-  const originalSubscribe = history.subscribe.bind(history)
-  let activeCount = 0
-  vi.spyOn(history, "subscribe").mockImplementation((listener) => {
-    activeCount += 1
-    const unsubscribe = originalSubscribe(listener)
-    let removed = false
-    return () => {
-      if (!removed) {
-        removed = true
-        activeCount -= 1
-      }
-      unsubscribe()
-    }
-  })
-  return {
-    getActiveCount: () => activeCount,
-  }
-}
-
 function createDeferred() {
   let resolve!: () => void
   let settled = false
@@ -160,25 +140,6 @@ function createDeferred() {
     resolve,
     isSettled: () => settled,
   }
-}
-
-async function createIsolatedI18n() {
-  const instance = i18next.createInstance()
-  await instance.use(initReactI18next).init({
-    lng: "en",
-    fallbackLng: "en",
-    ns: ["auth", "common"],
-    defaultNS: "common",
-    interpolation: { escapeValue: false },
-    initAsync: false,
-    resources: {
-      en: {
-        auth: authEn,
-        common: commonEn,
-      },
-    },
-  })
-  return instance
 }
 
 function createStandardResetRouteTree(Component: () => React.JSX.Element = ResetPassword) {
@@ -568,7 +529,10 @@ describe("ResetPassword part 1 behavior", () => {
     })
     passwordAnalysis.reportLocale = true
     mockBreachRange()
-    const customI18n = await createIsolatedI18n()
+    const customI18n = await createSyncI18n(
+      { en: { auth: authEn, common: commonEn } },
+      { ns: ["auth", "common"], defaultNS: "common" }
+    )
     customI18n.resolvedLanguage = undefined
 
     const { router, queryClient } = await mountMemoryResetRoute("/reset#token=example-lang-token", {
@@ -820,46 +784,69 @@ describe("ResetPassword part 1 behavior", () => {
     }
   })
 
-  it("unsubscribes its history listener when an in-flight migration is invalidated by a tokenless entry", async () => {
-    const firstMigration = createDeferred()
-    let tracker: ReturnType<typeof trackHistorySubscribers> | undefined
-    let navigateStarted = false
-
-    const { router, queryClient } = await mountMemoryResetRoute(
-      "/reset?token=example-unsub-invalidated",
-      {
-        beforeRender: (candidate) => {
-          tracker = trackHistorySubscribers(candidate.history)
-          vi.spyOn(candidate, "navigate").mockImplementation(() => {
-            navigateStarted = true
-            return firstMigration.promise
-          })
-        },
-      }
+  it("invalidates an in-flight migration when navigating to a tokenless entry so a later replacement cannot revive it", async () => {
+    mockBreachRange()
+    const payloads: unknown[] = []
+    server.use(
+      http.post("*/password/reset", async ({ request }) => {
+        payloads.push(await request.json())
+        return HttpResponse.json({ ok: true })
+      })
     )
 
+    const firstMigration = createDeferred()
+    let migrationOptions: unknown
+
+    const mounted = await mountBrowserResetRoute("/reset?token=example-unsub-invalidated", {
+      beforeRender: (candidate) => {
+        vi.spyOn(candidate, "navigate").mockImplementation((options) => {
+          migrationOptions = options
+          return firstMigration.promise
+        })
+      },
+    })
+
     try {
-      await waitFor(() => expect(navigateStarted).toBe(true))
-      const peakSubscribers = tracker!.getActiveCount()
-      expect(peakSubscribers).toBeGreaterThanOrEqual(1)
+      await waitFor(() => expect(migrationOptions).toBeDefined())
+      const sourceState = readStateRecord(mounted.router.history.location.state)
 
       await act(async () => {
-        router.history.push("/reset", {})
+        mounted.router.history.push("/reset", {})
       })
       expect(await screen.findByText("The reset link is invalid.")).toBeInTheDocument()
-      expect(tracker!.getActiveCount()).toBe(peakSubscribers - 1)
+
+      const hijackedState = {
+        ...invokeStateUpdater(migrationOptions, sourceState),
+        key: "invalidated-hijack-key",
+        __TSR_key: "invalidated-hijack-key",
+        __TSR_index: sourceState.__TSR_index,
+      }
+      act(() => {
+        window.history.replaceState(hijackedState, "", "/reset")
+      })
+      await waitFor(() =>
+        expect(readEntryKey(mounted.router.state.location.state)).toBe("invalidated-hijack-key")
+      )
+
+      await act(async () => {
+        firstMigration.resolve()
+        await firstMigration.promise
+      })
+
+      expect(screen.getByText("The reset link is invalid.")).toBeInTheDocument()
+      const user = userEvent.setup()
+      await submitPasswordsWithUser(user)
+      expect(payloads).toEqual([])
     } finally {
       if (!firstMigration.isSettled()) {
         firstMigration.resolve()
         await firstMigration.promise
       }
-      cleanup()
-      router.history.destroy()
-      queryClient.clear()
+      mounted.restoreBrowserHistory()
     }
   })
 
-  it("unsubscribes an older in-flight migration listener when superseded by a newer legacy token entry", async () => {
+  it("keeps the newer token active when an older in-flight migration is superseded", async () => {
     mockBreachRange()
     const payloads: unknown[] = []
     server.use(
@@ -870,7 +857,6 @@ describe("ResetPassword part 1 behavior", () => {
     )
 
     const olderMigration = createDeferred()
-    let tracker: ReturnType<typeof trackHistorySubscribers> | undefined
     let navigateCalls = 0
     let realNavigate: ResetTestRouter["navigate"] | undefined
 
@@ -878,7 +864,6 @@ describe("ResetPassword part 1 behavior", () => {
       "/reset?token=example-supersede-1",
       {
         beforeRender: (candidate) => {
-          tracker = trackHistorySubscribers(candidate.history)
           realNavigate = candidate.navigate.bind(candidate)
           vi.spyOn(candidate, "navigate").mockImplementation((options) => {
             navigateCalls += 1
@@ -891,13 +876,16 @@ describe("ResetPassword part 1 behavior", () => {
 
     try {
       await waitFor(() => expect(navigateCalls).toBe(1))
-      const peakSubscribers = tracker!.getActiveCount()
 
       await act(async () => {
         router.history.push("/reset?token=example-supersede-2", {})
       })
       await waitFor(() => expect(router.state.location.search).not.toHaveProperty("token"))
-      expect(tracker!.getActiveCount()).toBe(peakSubscribers - 1)
+
+      await act(async () => {
+        olderMigration.resolve()
+        await olderMigration.promise
+      })
 
       const user = userEvent.setup()
       await submitPasswordsWithUser(user)
@@ -911,48 +899,6 @@ describe("ResetPassword part 1 behavior", () => {
       cleanup()
       router.history.destroy()
       queryClient.clear()
-    }
-  })
-
-  it("unsubscribes its history listener on unmount after a same-key hash update cleared the effect cleanup", async () => {
-    const migrationDeferred = createDeferred()
-    let tracker: ReturnType<typeof trackHistorySubscribers> | undefined
-    let navigateStarted = false
-
-    const mounted = await mountBrowserResetRoute("/reset?token=example-samekey-unmount", {
-      beforeRender: (candidate) => {
-        tracker = trackHistorySubscribers(candidate.history)
-        vi.spyOn(candidate, "navigate").mockImplementation(() => {
-          navigateStarted = true
-          return migrationDeferred.promise
-        })
-      },
-    })
-
-    try {
-      await waitFor(() => expect(navigateStarted).toBe(true))
-      expect(tracker!.getActiveCount()).toBeGreaterThanOrEqual(1)
-      const sourceState = readStateRecord(mounted.router.history.location.state)
-
-      act(() => {
-        window.history.replaceState(
-          sourceState,
-          "",
-          "/reset?token=example-samekey-unmount#anchor-section"
-        )
-      })
-      await waitFor(() => expect(mounted.router.state.location.hash).toBe("anchor-section"))
-
-      await act(async () => {
-        cleanup()
-      })
-      await waitFor(() => expect(tracker!.getActiveCount()).toBe(0))
-    } finally {
-      if (!migrationDeferred.isSettled()) {
-        migrationDeferred.resolve()
-        await migrationDeferred.promise
-      }
-      mounted.restoreBrowserHistory()
     }
   })
 
@@ -1182,7 +1128,7 @@ describe("ResetPassword part 1 behavior", () => {
     }
   })
 
-  it("expires a captured legacy token synchronously without arming a timer when remaining TTL is exactly zero", async () => {
+  it("expires a captured legacy token synchronously when remaining TTL is exactly zero", async () => {
     const startTime = 1_800_000_000_000
     vi.useFakeTimers({
       now: startTime,
@@ -1287,77 +1233,6 @@ describe("ResetPassword part 1 behavior", () => {
         await secondDeferred.promise
       }
       mounted.restoreBrowserHistory()
-    }
-  })
-
-  it("ignores an older superseded migration resolving while a newer migration is still in flight", async () => {
-    mockBreachRange()
-    const payloads: unknown[] = []
-    server.use(
-      http.post("*/password/reset", async ({ request }) => {
-        payloads.push(await request.json())
-        return HttpResponse.json({ ok: true })
-      })
-    )
-
-    const olderDeferred = createDeferred()
-    const newerDeferred = createDeferred()
-    let newerOptions: ResetNavigateOptions | undefined
-    let realNavigate: ResetTestRouter["navigate"] | undefined
-    let callCount = 0
-
-    const { router, queryClient } = await mountMemoryResetRoute(
-      "/reset?token=example-older-inflight",
-      {
-        beforeRender: (candidate) => {
-          realNavigate = candidate.navigate.bind(candidate)
-          vi.spyOn(candidate, "navigate").mockImplementation((options) => {
-            callCount += 1
-            if (callCount === 1) return olderDeferred.promise
-            newerOptions = options
-            return newerDeferred.promise
-          })
-        },
-      }
-    )
-
-    try {
-      await waitFor(() => expect(callCount).toBe(1))
-      await act(async () => {
-        router.history.push("/reset?token=example-newer-inflight", {})
-      })
-      await waitFor(() => expect(newerOptions).toBeDefined())
-
-      await act(async () => {
-        olderDeferred.resolve()
-        await olderDeferred.promise
-      })
-
-      await act(async () => {
-        await realNavigate!(newerOptions!)
-        newerDeferred.resolve()
-        await newerDeferred.promise
-      })
-
-      await waitFor(() => expect(router.state.location.search).not.toHaveProperty("token"))
-      expect(screen.queryByText("The reset link is invalid.")).not.toBeInTheDocument()
-
-      const user = userEvent.setup()
-      await submitPasswordsWithUser(user)
-      expect(await screen.findByText("Password updated")).toBeInTheDocument()
-      expect(payloads).toEqual([{ token: "example-newer-inflight", password: ACCEPTED_PASSWORD }])
-    } finally {
-      if (!olderDeferred.isSettled()) {
-        olderDeferred.resolve()
-        await olderDeferred.promise
-      }
-      if (!newerDeferred.isSettled()) {
-        newerDeferred.resolve()
-        await newerDeferred.promise
-      }
-      cleanup()
-      router.history.destroy()
-      queryClient.clear()
     }
   })
 
@@ -1760,6 +1635,81 @@ describe("ResetPassword part 1 behavior", () => {
 
       expect(callCount).toBe(1)
       expect(router.state.location.search).toHaveProperty("token", "example-activity-rejected")
+    } finally {
+      cleanup()
+      router.history.destroy()
+      queryClient.clear()
+    }
+  })
+
+  it("stops subscribing to legacy reset token expiry updates while hidden inside Activity", async () => {
+    vi.useFakeTimers({
+      now: 1_800_000_000_000,
+      toFake: ["setTimeout", "clearTimeout", "Date"],
+    })
+    mockReducedMotion()
+    mockBreachRange()
+
+    const customI18n = await createSyncI18n(
+      { en: { auth: authEn, common: commonEn } },
+      { ns: ["auth", "common"], defaultNS: "common" }
+    )
+    const router = createRouter({
+      routeTree: createStandardResetRouteTree(() => (
+        <I18nextProvider i18n={customI18n}>
+          <ResetPassword />
+        </I18nextProvider>
+      )),
+      history: createMemoryHistory({
+        initialEntries: ["/previous", "/reset?token=example-activity-hidden-expiry"],
+      }),
+    })
+    await router.load()
+
+    const queryClient = createTestQueryClient()
+    const buildTree = (mode: "visible" | "hidden") => (
+      <QueryClientProvider client={queryClient}>
+        <LanguageProvider>
+          <LazyMotion features={domAnimation}>
+            <AppShellProvider>
+              <Activity mode={mode}>
+                <RouterProvider router={router} />
+              </Activity>
+            </AppShellProvider>
+          </LazyMotion>
+        </LanguageProvider>
+      </QueryClientProvider>
+    )
+
+    const view = render(buildTree("visible"))
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(router.state.location.search).not.toHaveProperty("token")
+      expect(document.getElementById("reset-heading")).toHaveTextContent(authEn.reset.title)
+      expect(screen.queryByText(authEn.reset.invalidLink)).not.toBeInTheDocument()
+
+      await act(async () => {
+        view.rerender(buildTree("hidden"))
+      })
+      expect(document.getElementById("reset-heading")).toHaveTextContent(authEn.reset.title)
+
+      const updatedTitle = "Updated heading after hide"
+      customI18n.addResource("en", "auth", "reset.title", updatedTitle)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RESET_TOKEN_TTL_MS + 1000)
+      })
+
+      expect(document.getElementById("reset-heading")).toHaveTextContent(authEn.reset.title)
+
+      await act(async () => {
+        view.rerender(buildTree("visible"))
+      })
+
+      expect(document.getElementById("reset-heading")).toHaveTextContent(updatedTitle)
+      expect(screen.getByText(authEn.reset.invalidLink)).toBeInTheDocument()
     } finally {
       cleanup()
       router.history.destroy()

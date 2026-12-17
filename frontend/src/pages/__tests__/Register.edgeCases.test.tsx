@@ -1,16 +1,16 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import i18next from "i18next"
-import { I18nextProvider, initReactI18next } from "react-i18next"
+import { I18nextProvider } from "react-i18next"
 import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import Register from "../Register"
 import authEn from "@/i18n/locales/en/auth.json"
 import commonEn from "@/i18n/locales/en/common.json"
 import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
+import Register from "../Register"
+import { createSyncI18n } from "./b047LazyI18n.helper"
 
 // Valid password satisfying all client-side policy requirements.
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")
@@ -75,32 +75,6 @@ const fillValidForm = async (
   await user.type(screen.getByLabelText(matchText("Confirm password")), ACCEPTED_PASSWORD)
 }
 
-async function createIsolatedI18n(authOverrides?: Partial<typeof authEn>) {
-  const instance = i18next.createInstance()
-  await instance.use(initReactI18next).init({
-    lng: "en",
-    fallbackLng: "en",
-    ns: ["auth", "common"],
-    defaultNS: "common",
-    interpolation: { escapeValue: false },
-    initAsync: false,
-    resources: {
-      en: {
-        auth: {
-          ...authEn,
-          ...authOverrides,
-          fieldErrors: {
-            ...authEn.fieldErrors,
-            ...authOverrides?.fieldErrors,
-          },
-        },
-        common: commonEn,
-      },
-    },
-  })
-  return instance
-}
-
 describe("Register edge cases", () => {
   beforeEach(() => {
     passwordAnalysis.mode = "normal"
@@ -119,7 +93,10 @@ describe("Register edge cases", () => {
 
   it("falls back to i18n.language for password strength analysis when resolvedLanguage is undefined", async () => {
     passwordAnalysis.mode = "locale"
-    const customI18n = await createIsolatedI18n()
+    const customI18n = await createSyncI18n(
+      { en: { auth: authEn, common: commonEn } },
+      { ns: ["auth", "common"], defaultNS: "common" }
+    )
     customI18n.resolvedLanguage = undefined
 
     await renderRegister(() => (
@@ -271,6 +248,35 @@ describe("Register edge cases", () => {
     ])
   })
 
+  it("submits the entered invite code in the registration payload for invite-required roles", async () => {
+    const payloads: unknown[] = []
+    server.use(
+      http.post("*/auth/register", async ({ request }) => {
+        payloads.push(await request.json())
+        return HttpResponse.json({ status: "ok" })
+      })
+    )
+    const user = userEvent.setup()
+    await renderRegister()
+
+    await fillValidForm(user, {
+      email: "teacher@example.com",
+      inviteCode: "INVITE-CODE-2026",
+    })
+    await user.click(screen.getByRole("button", { name: "Sign up" }))
+
+    expect(await screen.findByText("Sign in page")).toBeInTheDocument()
+    expect(payloads).toEqual([
+      {
+        full_name: "Example Student",
+        email: "teacher@example.com",
+        password: ACCEPTED_PASSWORD,
+        role: "teacher",
+        invite_code: "INVITE-CODE-2026",
+      },
+    ])
+  })
+
   it("describes the role combobox with both its hint and server error after a role rejection", async () => {
     server.use(
       http.post("*/auth/register", () =>
@@ -317,14 +323,23 @@ describe("Register edge cases", () => {
   })
 
   it("renders server errors for name, email, and invite code verbatim without re-translating i18n keys", async () => {
-    const customI18n = await createIsolatedI18n({
-      fieldErrors: {
-        ...authEn.fieldErrors,
-        nameInvalid: "auth:fields.name",
-        emailReserved: "auth:fields.email",
-        inviteInvalid: "auth:fields.inviteCode",
+    const customI18n = await createSyncI18n(
+      {
+        en: {
+          auth: {
+            ...authEn,
+            fieldErrors: {
+              ...authEn.fieldErrors,
+              nameInvalid: "auth:fields.name",
+              emailReserved: "auth:fields.email",
+              inviteInvalid: "auth:fields.inviteCode",
+            },
+          },
+          common: commonEn,
+        },
       },
-    })
+      { ns: ["auth", "common"], defaultNS: "common" }
+    )
     server.use(
       http.post("*/auth/register", () =>
         HttpResponse.json(
@@ -365,15 +380,12 @@ describe("Register edge cases", () => {
 
     const passwordInput = screen.getByLabelText(matchText("Password"))
     const confirmInput = screen.getByLabelText(matchText("Confirm password"))
-    const modifierSpy = vi.spyOn(KeyboardEvent.prototype, "getModifierState")
 
     for (const field of [passwordInput, confirmInput]) {
-      modifierSpy.mockImplementation((key) => key === "CapsLock")
-      fireEvent.keyUp(field, { key: "A" })
+      fireEvent.keyUp(field, { key: "A", modifierCapsLock: true })
       expect(screen.getByText("Caps Lock is on")).toBeInTheDocument()
 
-      modifierSpy.mockImplementation(() => false)
-      fireEvent.keyUp(field, { key: "a" })
+      fireEvent.keyUp(field, { key: "a", modifierCapsLock: false })
       expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument()
     }
   })
