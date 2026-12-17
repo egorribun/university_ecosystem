@@ -106,4 +106,19 @@ describe("Login edge cases", () => {
     const resetLink = screen.getByRole("link", { name: i18n.t("auth:login.registeredReset") })
     expect(resetLink.closest("p")?.textContent).toBe(expectedSentence)
   })
+
+  it.each(["https://evil.example/phish", "//evil.example/phish"])(
+    "ignores unsafe external redirect %s and sends authenticated users to /dashboard",
+    async (unsafeTarget) => {
+      useAuthStore.setState({ user: testUser, loading: false })
+
+      const { router } = await renderLoginPage(
+        `/login?redirect=${encodeURIComponent(unsafeTarget)}`
+      )
+
+      expect(await screen.findByText("Dashboard home")).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe("/dashboard")
+      expect(router.state.location.href).toBe("/dashboard")
+    }
+  )
 })

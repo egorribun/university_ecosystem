@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createLazyI18n } from "./b047LazyI18n.helper"
 
 import EventDetail from "../EventDetail"
+import { createI18nInstance } from "@/i18n/config"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import enCommon from "@/i18n/locales/en/common.json"
@@ -147,33 +148,11 @@ vi.mock("@/components/events/EventTicketDialog", () => ({
   }) => (open ? <div role="dialog" aria-label={`Event ticket ${eventTitle}`} /> : null),
 }))
 
-function createBundledI18n(language: "en" | "ru" = "en"): I18nInstance {
-  const instance = createInstance()
-  void instance.use(initReactI18next).init({
-    lng: language,
-    fallbackLng: "en",
-    defaultNS: "common",
-    ns: ["common", "events", "navigation"],
-    resources: {
-      en: { common: enCommon, events: enEvents, navigation: enNavigation },
-      ru: { common: ruCommon, events: ruEvents, navigation: ruNavigation },
-    },
-    initAsync: false,
-    react: { useSuspense: false },
-    interpolation: { escapeValue: false },
-  })
-  return instance
-}
-
-function createQueryClient() {
-  return createTestQueryClient()
-}
-
 function renderEventDetail(
   options: { i18nInstance?: I18nInstance; queryClient?: QueryClient } = {}
 ) {
-  const i18nInstance = options.i18nInstance ?? createBundledI18n("en")
-  const queryClient = options.queryClient ?? createQueryClient()
+  const i18nInstance = options.i18nInstance ?? createI18nInstance("en")
+  const queryClient = options.queryClient ?? createTestQueryClient()
   const wrap = (client: QueryClient, i18nArg: I18nInstance) => (
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18nArg}>
@@ -199,6 +178,7 @@ function renderEventDetail(
 
 describe("EventDetail edge cases", () => {
   beforeEach(() => {
+    localStorage.clear()
     mocks.id = "event-1"
     mocks.user = { id: "admin-1", role: "admin" }
     mocks.detail = { data: { ...baseEvent }, isLoading: false, isPending: false, error: null }
@@ -214,6 +194,7 @@ describe("EventDetail edge cases", () => {
   })
 
   afterEach(() => {
+    localStorage.clear()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -271,7 +252,7 @@ describe("EventDetail edge cases", () => {
   })
 
   it("infers related-event category from event_type even when event_type_en is omitted", () => {
-    const queryClient = createQueryClient()
+    const queryClient = createTestQueryClient()
     queryClient.setQueryData(["events", "list", "en"], {
       pages: [
         {
@@ -450,8 +431,8 @@ describe("EventDetail edge cases", () => {
   })
 
   it("invalidates the latest QueryClient when the provider client changes", async () => {
-    const firstClient = createQueryClient()
-    const secondClient = createQueryClient()
+    const firstClient = createTestQueryClient()
+    const secondClient = createTestQueryClient()
     const firstSpy = vi.spyOn(firstClient, "invalidateQueries")
     const secondSpy = vi.spyOn(secondClient, "invalidateQueries")
 
@@ -529,7 +510,7 @@ describe("EventDetail edge cases", () => {
   it("uses the active language in clipboard share feedback after switching locale", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", { clipboard: { writeText } })
-    const i18nInstance = createBundledI18n("en")
+    const i18nInstance = createI18nInstance("en")
 
     renderEventDetail({ i18nInstance })
 
@@ -589,7 +570,7 @@ describe("EventDetail edge cases", () => {
 
   it("uses the updated language for delete failure feedback after switching locale", async () => {
     mocks.apiDelete.mockRejectedValueOnce(new Error("delete failed"))
-    const i18nInstance = createBundledI18n("en")
+    const i18nInstance = createI18nInstance("en")
 
     renderEventDetail({ i18nInstance })
 
