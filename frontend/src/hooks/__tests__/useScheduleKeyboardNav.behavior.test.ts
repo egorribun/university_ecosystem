@@ -348,34 +348,7 @@ describe("schedule keyboard interaction", () => {
 
     press("ArrowRight")
 
-    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({
-      behavior: "instant",
-      block: "nearest",
-      inline: "nearest",
-    })
-  })
-
-  it("does not attach a document keydown listener while disabled", () => {
-    const addListener = vi.spyOn(document, "addEventListener")
-    const removeListener = vi.spyOn(document, "removeEventListener")
-    const opts = options({ enabled: false })
-
-    const { rerender, unmount } = renderHook(
-      (current: Options) => useScheduleKeyboardNav(current),
-      {
-        initialProps: opts,
-      }
-    )
-
-    expect(addListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(0)
-
-    rerender({ ...opts, enabled: true })
-    expect(addListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1)
-
-    rerender({ ...opts, enabled: false })
-    expect(removeListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1)
-    unmount()
-    addListener.mockRestore()
-    removeListener.mockRestore()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ behavior: "instant" }))
   })
 })

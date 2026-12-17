@@ -929,15 +929,32 @@ describe("useScheduleReminders on the campus clock", () => {
     unmount()
   })
 
-  it("clears the midnight rollover timer when unmounted before midnight", () => {
+  it("cancels the previous timezone midnight rollover timer when the campus timezone becomes unavailable", async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-06-15T23:59:00.000Z"))
+    campus.timeZone = "UTC"
 
-    const { unmount } = renderHook(() => useScheduleReminders([]))
-    expect(vi.getTimerCount()).toBe(1)
+    const { rerender, unmount } = renderHook(() => useScheduleReminders([]))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    idbGet.mockClear()
 
+    campus.timeZone = null
+    rerender()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    idbGet.mockClear()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000)
+    })
+
+    expect(
+      idbGet.mock.calls.some(([key]) => typeof key === "string" && key.includes("2026-06-16"))
+    ).toBe(false)
     unmount()
-    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("waits for the incoming user's reminded IDs before scheduling after an account switch", async () => {

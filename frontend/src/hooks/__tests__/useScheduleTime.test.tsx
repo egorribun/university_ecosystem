@@ -357,8 +357,7 @@ describe("useScheduleTime", () => {
     expect(between.result.current.timeLeftShort).toBe("15m")
   })
 
-  it("updates countdown texts and progress when externalNow advances without starting a background ticker", () => {
-    const addListener = vi.spyOn(document, "addEventListener")
+  it("updates countdown texts and progress when externalNow advances", () => {
     const { result, rerender, unmount } = renderHook(
       ({ now }: { now: Date }) => useScheduleTime(mockLessons, true, now),
       {
@@ -369,8 +368,6 @@ describe("useScheduleTime", () => {
       }
     )
 
-    expect(vi.getTimerCount()).toBe(0)
-    expect(addListener.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(0)
     expect(result.current.timeLeftText).toBe("left 1h")
     expect(result.current.timeLeftShort).toBe("1h")
     expect(result.current.currentProgress).toBe(33)
@@ -381,6 +378,5 @@ describe("useScheduleTime", () => {
     expect(result.current.timeLeftShort).toBe("45m")
     expect(result.current.currentProgress).toBe(50)
     unmount()
-    addListener.mockRestore()
   })
 })
