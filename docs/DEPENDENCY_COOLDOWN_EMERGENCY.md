@@ -1001,6 +1001,11 @@ Closure procedure:
    the frontend and Caddy Trivy image scans report no CVE-2026-38753 or
    CVE-2026-38754 finding.
 
+Superseded on 2026-12-17: Alpine replaced these revisions again, so the live
+pins and the maturity times above moved to the entry "Exact BusyBox wget and ash
+replacement exception, 2026-12-17" below; the 2026-12-23 expiry no longer
+applies to the pins in the source.
+
 ## Routine npm semver repair (no exception), 2026-12-17
 
 [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
@@ -1033,3 +1038,100 @@ restores the exact predecessor bytes of `frontend/package.json`. No advisory
 suppression, scanner bypass, baseline change, ledger or policy change, global
 cooldown change, merge or deployment is authorized by this repair, and all
 required hosted checks remain mandatory on the final source.
+
+## Exact BusyBox wget and ash replacement exception, 2026-12-17
+
+CVE-2025-60876 reports that the BusyBox `wget` applet accepts control characters
+and spaces in a URL, so a crafted URL can inject HTTP request headers.
+CVE-2026-124747 reports a heap overflow in `wget` when it resumes an FTP download
+(`-c`): a server that reports a size smaller than the local partial file makes the
+remaining length negative. CVE-2026-38755 reports a stack overflow in the `ash`
+shell, where a recursive shell function can exhaust the process stack. Alpine fixed
+all three in the `busybox` source package, which builds `busybox`, `busybox-binsh`
+and `ssl_client`, by adding the patches `0044-wget-control-chars-or-spaces-in-url`,
+`0045-wget-fix-heap-overflow-on-FTP-resume-past-reported-file-size` and
+`0046-ash-fix-stack-overflow-in-evalfun`. The fixed revision differs per branch:
+`1.37.0-r34` on 3.23 in aports commit
+[f6af83ad](https://gitlab.alpinelinux.org/alpine/aports/-/commit/f6af83adcb64af9bf1f0cdb7f6955f17775e38d1)
+(`main/busybox: security fixes (CVE-2025-60876, CVE-2026-124747, CVE-2026-38755)`,
+committed 2026-12-17 at 16:23:36 UTC, `pkgrel` 33 to 34), and `1.37.0-r35` on 3.24 in
+commit
+[6886ccb0](https://gitlab.alpinelinux.org/alpine/aports/-/commit/6886ccb041fe43c9cf0f1a76ad3d9a1f2a24785c)
+(the same subject, committed 2026-12-17 at 16:15:48 UTC, `pkgrel` 34 to 35). The
+`APKINDEX` build times of both packages equal these commit times, and the BusyBox
+banners of the installed packages carry them.
+
+Both applets are present in both runtime images, because BusyBox is a single
+multi-call binary. The only `wget` calls of these images are the frontend health
+probes, which request the fixed loopback URL `http://127.0.0.1:3000/healthz` over
+HTTP: the image `HEALTHCHECK` and the Compose `CMD-SHELL` check, neither with `-c`
+and neither with an FTP URL. The Caddy image defines no health check and no `wget`
+call. The repository starts `ash` in the frontend container only for two fixed
+command lines, the Compose health check and the Kubernetes `preStop` hook
+`sleep 10`, and neither defines a shell function. A search of the repository found
+no path that passes request data to `wget` or `ash` in these images, so this does
+not establish exploitation or exposure of a live deployment. The packages remain
+reachable to anyone who already has command execution inside a container.
+
+On 2026-12-17 Alpine again replaced BusyBox in both package indexes and removed the
+revisions this repository pinned under the 2026-12-16 entry above: `1.37.0-r34`
+from `v3.24/main`, where `1.37.0-r35` is now the only BusyBox revision, and
+`1.37.0-r33` from `v3.23/main`, where `1.37.0-r34` is now the only one. The
+v1.0.0 release image build then failed at the frontend `apk add` with `unable to
+select packages: busybox-1.37.0-r31: breaks: world[busybox=1.37.0-r34]` (and
+likewise for `busybox-binsh` and `ssl_client`), so the v1.0.0 images could not be
+built. The removal of the reviewed revisions, not only the advisories, forces this
+change. A simulated install of the old pins on the pinned base images now fails
+the same way (`breaks: world[busybox-binsh=1.37.0-r34]` on the frontend base,
+`breaks: world[ssl_client=1.37.0-r33]` on the Caddy base).
+
+Owner egorribun's standing decision of 2026-12-17 allows early adoption, without a
+further question, of exactly the version that removes a release blocker (a
+withdrawn package or a security fix) when it comes from the official source, is
+verified and is recorded as an exception. The aports commits above are in the
+official Alpine repository, and `apk` verifies the Alpine signature of the index
+and of each package at install. Under that decision this change adopts exactly
+`busybox`, `busybox-binsh` and `ssl_client` `1.37.0-r34` in
+`services/caddy/Dockerfile` and `1.37.0-r35` in `frontend.Dockerfile`. The runtime
+`apk add` of each image pins all three packages exactly, with matching contract
+expectations; the replaced revisions `1.37.0-r33` (Caddy) and `1.37.0-r34`
+(frontend) are now rejected by the contract tests as vulnerable. The `v3.23/main`
+index does not offer `-r35`, so Caddy cannot share the frontend revision. The base
+image digests, the zlib backport, the other APK pins and the global maturity rule
+remain unchanged. The exception expires when the releases complete the seven-day
+maturity period: on 2026-12-24 at 16:23:36 UTC (Caddy) and 16:15:48 UTC (frontend).
+The pinned-source test chain in `tests/test_verify_secrets_baseline.py` only gains
+a test-only layer that restores the exact predecessor bytes of the two Dockerfiles
+and the Caddy contract test; no line was added or removed in them, and no ledger
+row, identity or digest changed.
+
+On 2026-12-17 `apk add --simulate` of the three pins resolved `1.37.0-r34` from
+`v3.23/main` on the pinned Caddy base image (Alpine 3.23.6, which ships
+`1.37.0-r30`) and `1.37.0-r35` from `v3.24/main` on the pinned frontend base image
+(Alpine 3.24.2, which ships `1.37.0-r31`). The exact `apk add` step of each
+runtime stage was then built alone on its pinned base image digest: the Caddy
+stage without the Go builder copy, the frontend stage without the Node build
+stages. `apk list -I` reported `busybox`, `busybox-binsh` and `ssl_client` at
+`1.37.0-r34` in the Caddy image and at `1.37.0-r35` in the frontend image, with
+`zlib-1.3.2-r1`, and the BusyBox banners read `2026-12-17 16:23:36 UTC` and
+`2026-12-17 16:15:48 UTC`. The `klogd` account is still created on the first free
+ID, so the Caddy runtime account must still be created first: it keeps 100:101 and
+`klogd` takes 101:102. This was a local check of the install step, not a hosted
+result: no local Trivy scan was run for these revisions. The required image scans,
+the offline Caddy package check and all final-source hosted checks remain
+mandatory. No advisory suppression, `.trivyignore` entry, scanner bypass, merge or
+deployment is authorized by this exception.
+
+Closure procedure:
+
+1. Until 2026-12-24 16:15:48 UTC, keep these exact revisions. If Alpine removes one
+   from its index first, the build fails closed, as it did on 2026-12-16 and
+   2026-12-17. Record a new entry for any replacement instead of unpinning.
+2. After 2026-12-24 16:23:36 UTC both releases are mature. The exact pins remain
+   as ordinary reproducibility pins, like the other runtime APK pins; no source
+   change is required.
+3. Append a closing paragraph to this entry that records the expiry, as for the
+   2026-12-03 BusyBox exception, and update the early-exception tracking in
+   `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that the
+   frontend and Caddy Trivy image scans report no CVE-2025-60876, CVE-2026-124747,
+   CVE-2026-38755, CVE-2026-38753 or CVE-2026-38754 finding.
