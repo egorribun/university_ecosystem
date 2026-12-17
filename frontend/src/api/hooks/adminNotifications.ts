@@ -83,6 +83,7 @@ export const adminDeadLetterQueueQueryOptions = (params?: AdminDeadLetterQueuePa
     },
     staleTime: QUERY_STALE_TIME_MS,
     gcTime: QUERY_GC_TIME_MS,
+    meta: { persist: false },
   })
 
 type UseAdminDeadLetterQueueOptions = Omit<
