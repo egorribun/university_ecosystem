@@ -1,5 +1,6 @@
 import { createElement, Suspense } from "react"
 import { render, screen } from "@testing-library/react"
+import { createInstance } from "i18next"
 import { I18nextProvider, useTranslation } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n, {
@@ -54,7 +55,6 @@ describe("i18n config", () => {
 
       expect(instance.language).toBe("en")
       expect(instance.t("activity:title")).toBe("Activity")
-      expect(instance.options.nonExplicitSupportedLngs).toBe(false)
     })
 
     it("normalizes uppercase language codes before matching bundled locales", async () => {
@@ -97,15 +97,19 @@ describe("i18n config", () => {
         )
 
         expect(screen.getByRole("status")).toHaveTextContent("pending")
-        expect(baseInstance.options.react?.useSuspense).toBe(false)
       } finally {
         vi.useRealTimers()
       }
     })
 
     it("falls back to the key instead of returning null for null translation entries", () => {
-      const instance = createI18nInstance("en")
-      instance.addResourceBundle("en", "common", { nullableProbeKey: null }, true, true)
+      const instance = createI18nInstance("en").cloneInstance({
+        resources: {
+          en: {
+            common: { nullableProbeKey: null },
+          },
+        },
+      })
 
       expect(instance.t("common:nullableProbeKey")).toBe("nullableProbeKey")
     })
@@ -127,7 +131,6 @@ describe("i18n config", () => {
         const syncClone = baseInstance.cloneInstance({ resources: undefined })
 
         expect(syncClone.isInitialized).toBe(true)
-        expect(baseInstance.options.initAsync).toBe(false)
       } finally {
         vi.useRealTimers()
       }
@@ -135,9 +138,35 @@ describe("i18n config", () => {
 
     it("treats bundled locale resources as complete rather than partially bundled", async () => {
       const instance = createI18nInstance("en")
+      const backendRead = vi.fn(
+        (
+          _language: string,
+          _namespace: string,
+          callback: (err: Error | null, data: Record<string, string>) => void
+        ) => {
+          callback(null, { hello: "From backend" })
+        }
+      )
+      const withBackend = createInstance()
+      withBackend.use({
+        type: "backend",
+        init() {},
+        read: backendRead,
+      })
+      await withBackend.init({
+        ...instance.options,
+        resources: {
+          en: {
+            common: { bundled: "Bundled value" },
+          },
+        },
+      })
 
-      expect(instance.options.partialBundledLanguages).toBe(false)
-      await expect(instance.loadNamespaces("unbundled")).resolves.toBeUndefined()
+      await withBackend.loadNamespaces("unbundled")
+
+      expect(backendRead).not.toHaveBeenCalled()
+      expect(withBackend.t("unbundled:hello")).toBe("hello")
+      expect(withBackend.t("common:bundled")).toBe("Bundled value")
     })
   })
 
