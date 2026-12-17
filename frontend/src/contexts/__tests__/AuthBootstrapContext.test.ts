@@ -428,4 +428,32 @@ describe("AuthBootstrapContext and useAuthBootstrapQueryGate", () => {
     clientA.clear()
     clientB.clear()
   })
+
+  it("cancels and invalidates when committed bootstrap is inactive even if pending is false", () => {
+    const client = createTestClient()
+    const queryKey: QueryKey = ["inactive-bootstrap"]
+    client.setQueryData(queryKey, ["stale"])
+    const inactiveCommitted: { current: CommittedAuthBootstrap } = {
+      current: { pending: false, active: false },
+    }
+
+    const { result, unmount } = renderHook(() => useAuthBootstrapQueryGate(client, queryKey), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(
+          AuthBootstrapContext.Provider,
+          { value: false },
+          createElement(
+            CommittedAuthBootstrapContext.Provider,
+            { value: inactiveCommitted },
+            children
+          )
+        ),
+    })
+
+    expect(() => result.current.cancelIfBlocked()).toThrow(CancelledError)
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
+
+    unmount()
+    client.clear()
+  })
 })

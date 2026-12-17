@@ -1,7 +1,9 @@
-import { type ReactNode } from "react"
+import { useLayoutEffect, type ReactNode } from "react"
 import { act, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beginMessengerOperation } from "@/hooks/messengerProjection"
+import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useMessenger } from "../MessengerContextCore"
 
 interface MockAuthState {
@@ -36,8 +38,15 @@ function createTestClient() {
   })
 }
 
-function ShellProbe() {
+function ShellProbe({
+  onCommit,
+}: {
+  onCommit?: (unreadCount: number) => void
+} = {}) {
   const ctx = useMessenger()
+  useLayoutEffect(() => {
+    onCommit?.(ctx.unreadCount)
+  }, [ctx.unreadCount, onCommit])
   return <output aria-label="shell-unread">{ctx.unreadCount}</output>
 }
 
@@ -62,6 +71,8 @@ async function flushIdleFetch(delayMs: number) {
 describe("MessengerShellProvider edge contracts", () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    localStorage.clear()
+    acceptBrowserSessionGeneration()
     Reflect.deleteProperty(window, "requestIdleCallback")
     Reflect.deleteProperty(window, "cancelIdleCallback")
     mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
@@ -81,36 +92,79 @@ describe("MessengerShellProvider edge contracts", () => {
     Reflect.deleteProperty(window, "cancelIdleCallback")
   })
 
-  it("schedules neither timers nor idle callbacks when signed out or during LHCI audits", () => {
+  it("does not fetch chats when signed out or during LHCI audits even after idle delay", async () => {
     const queryClient = createTestClient()
 
-    // Signed out without requestIdleCallback -> zero pending timers
     mocks.useAuth.mockReturnValue({ isAuth: false, user: null })
-    const signedOutTimerView = renderWithClient(queryClient)
-    expect(vi.getTimerCount()).toBe(0)
-    signedOutTimerView.unmount()
+    const signedOutView = renderWithClient(queryClient)
+    await flushIdleFetch(2_000)
+    expect(mocks.getChats).not.toHaveBeenCalled()
+    expect(screen.getByRole("status", { name: "shell-unread" })).toHaveTextContent("0")
+    signedOutView.unmount()
 
-    // Signed out with requestIdleCallback -> idle callback not called
-    const requestIdleCallback = vi.fn(() => 7)
-    Object.assign(window, { requestIdleCallback, cancelIdleCallback: vi.fn() })
-    const signedOutIdleView = renderWithClient(queryClient)
-    expect(requestIdleCallback).not.toHaveBeenCalled()
-    signedOutIdleView.unmount()
-
-    // Signed in during LHCI with requestIdleCallback -> idle callback not called
     vi.stubEnv("VITE_LHCI", "true")
     mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
-    const lhciIdleView = renderWithClient(queryClient)
-    expect(requestIdleCallback).not.toHaveBeenCalled()
-    lhciIdleView.unmount()
+    const lhciView = renderWithClient(queryClient)
+    await flushIdleFetch(2_000)
+    expect(mocks.getChats).not.toHaveBeenCalled()
+    expect(screen.getByRole("status", { name: "shell-unread" })).toHaveTextContent("0")
+    lhciView.unmount()
 
-    // Signed in during LHCI without requestIdleCallback -> zero pending timers
-    Reflect.deleteProperty(window, "requestIdleCallback")
-    Reflect.deleteProperty(window, "cancelIdleCallback")
-    const lhciTimerView = renderWithClient(queryClient)
-    expect(vi.getTimerCount()).toBe(0)
-    lhciTimerView.unmount()
+    queryClient.clear()
+  })
 
+  it("gates unread badge immediately on account switch, applies chat projections, and respects 30s staleTime", async () => {
+    const queryClient = createTestClient()
+    mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
+    const committedCounts: number[] = []
+
+    const view = renderWithClient(
+      queryClient,
+      <ShellProbe onCommit={(count) => committedCounts.push(count)} />
+    )
+    await flushIdleFetch(1_500)
+    expect(mocks.getChats).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("status", { name: "shell-unread" })).toHaveTextContent("4")
+
+    // Pending deleteChat projection hides chat c1 from the shell unread count.
+    act(() => {
+      beginMessengerOperation(queryClient, "user-a", "c1", { kind: "deleteChat" })
+    })
+    expect(screen.getByRole("status", { name: "shell-unread" })).toHaveTextContent("0")
+
+    // Switch directly from hydrated user-a to user-b: user-b must never inherit user-a's idle readiness.
+    committedCounts.length = 0
+    mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-b" } })
+    queryClient.setQueryData(["chats"], {
+      items: [{ id: "c-prev", participants: [], unread_count: 7 }],
+      has_more: false,
+      next_cursor: null,
+    })
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <MessengerShellProvider>
+          <ShellProbe onCommit={(count) => committedCounts.push(count)} />
+        </MessengerShellProvider>
+      </QueryClientProvider>
+    )
+    expect(committedCounts).toEqual([0])
+    expect(mocks.getChats).toHaveBeenCalledTimes(1)
+    view.unmount()
+
+    // Within 30_000ms staleTime, remounting reuses cached chats without refetching; past 30_000ms it refetches.
+    mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
+    const freshView = renderWithClient(queryClient)
+    await flushIdleFetch(1_500)
+    expect(mocks.getChats).toHaveBeenCalledTimes(1)
+    freshView.unmount()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    const staleView = renderWithClient(queryClient)
+    await flushIdleFetch(1_500)
+    expect(mocks.getChats).toHaveBeenCalledTimes(2)
+    staleView.unmount()
     queryClient.clear()
   })
 
@@ -201,9 +255,9 @@ describe("MessengerShellProvider edge contracts", () => {
     mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
 
     const unmountView = renderWithClient(queryClient)
-    expect(vi.getTimerCount()).toBe(1)
     unmountView.unmount()
-    expect(vi.getTimerCount()).toBe(0)
+    await flushIdleFetch(2_000)
+    expect(mocks.getChats).not.toHaveBeenCalled()
 
     const view = renderWithClient(queryClient)
     await act(async () => {

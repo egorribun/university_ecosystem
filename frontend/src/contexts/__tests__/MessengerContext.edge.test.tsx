@@ -915,5 +915,47 @@ describe("MessengerContext edge contracts", () => {
 
       queryClient.clear()
     })
+
+    it("removes nested per-chat query cache entries on sign-out and account switch", () => {
+      const queryClient = createNoShareClient()
+      queryClient.setQueryData(["chats"], {
+        items: [{ id: "chat-secret", participants: [], unread_count: 2 }],
+        has_more: false,
+        next_cursor: null,
+      })
+      queryClient.setQueryData(["chats", "chat-secret"], {
+        id: "chat-secret",
+        participants: [],
+        unread_count: 2,
+      })
+      queryClient.setQueryData(["chats", "chat-secret", "messages"], {
+        pages: [{ items: [{ id: "m-secret", content: "private" }] }],
+        pageParams: [undefined],
+      })
+
+      mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>
+            <div />
+          </MessengerProvider>
+        </QueryClientProvider>
+      )
+
+      // Account switch must purge both the list and nested per-chat caches.
+      mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-b" } })
+      view.rerender(
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>
+            <div />
+          </MessengerProvider>
+        </QueryClientProvider>
+      )
+
+      expect(queryClient.getQueryData(["chats"])).toBeUndefined()
+      expect(queryClient.getQueryData(["chats", "chat-secret"])).toBeUndefined()
+      expect(queryClient.getQueryData(["chats", "chat-secret", "messages"])).toBeUndefined()
+      queryClient.clear()
+    })
   })
 })
