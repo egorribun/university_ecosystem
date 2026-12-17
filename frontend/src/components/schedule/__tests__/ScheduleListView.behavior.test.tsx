@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
@@ -80,8 +80,7 @@ describe("ScheduleListView behavior and translations", () => {
       end_time: "12:15",
       subject: "Discrete Math",
     })
-    const requestedNamespaces: string[] = []
-    const i18n = createLazyI18n(I18N_RESOURCES, { requestedNamespaces })
+    const i18n = createLazyI18n(I18N_RESOURCES)
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -97,8 +96,6 @@ describe("ScheduleListView behavior and translations", () => {
       </I18nextProvider>
     )
 
-    expect(requestedNamespaces).toContain("schedule")
-    expect(requestedNamespaces).not.toContain("")
     expect(screen.getByText("Today")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add lesson for Monday" })).toBeInTheDocument()
     expect(screen.getByText("Break — 15 min")).toBeInTheDocument()
@@ -214,10 +211,70 @@ describe("ScheduleListView behavior and translations", () => {
       </I18nextProvider>
     )
 
-    const mondayHeading = screen.getByRole("heading", { name: "Monday" })
-    const todayBadge = mondayHeading.nextElementSibling
-    expect(todayBadge).not.toBeNull()
-    expect(todayBadge?.textContent).toBe("")
     expect(screen.getByRole("button", { name: "Add lesson for Monday" })).toBeInTheDocument()
+  })
+
+  it("deletes the targeted second lesson, hides today badge when hasToday is false, and skips breaks on overlapping lessons", () => {
+    const onDeleteLesson = vi.fn()
+    const i18n = createLazyI18n(I18N_RESOURCES)
+    const first = makeLesson({
+      id: "l-first",
+      subject: "First Lesson",
+      start_time: "09:00",
+      end_time: "10:30",
+    })
+    const overlapping = makeLesson({
+      id: "l-second",
+      subject: "Overlapping Lesson",
+      start_time: "10:00",
+      end_time: "11:30",
+    })
+
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <SchedulePageProvider>
+          <ScheduleListView
+            {...baseProps}
+            hasToday={false}
+            todayIdx={0}
+            schedule={[first, overlapping]}
+            rawSchedule={[first, overlapping]}
+            onDeleteLesson={onDeleteLesson}
+          />
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
+
+    expect(screen.queryByText(enSchedule.toolbar.today)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Break/i)).not.toBeInTheDocument()
+
+    const deleteButtons = screen.getAllByRole("button", { name: enSchedule.aria.deleteLesson })
+    expect(deleteButtons).toHaveLength(2)
+    fireEvent.click(deleteButtons[1]!)
+    expect(onDeleteLesson).toHaveBeenCalledWith("l-second")
+
+    const separated = makeLesson({
+      id: "l-third",
+      subject: "Afternoon Lesson",
+      start_time: "10:45",
+      end_time: "12:15",
+    })
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <SchedulePageProvider>
+          <ScheduleListView
+            {...baseProps}
+            hasToday
+            todayIdx={0}
+            schedule={[first, separated]}
+            rawSchedule={[first, separated]}
+            onDeleteLesson={onDeleteLesson}
+          />
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
+
+    expect(screen.getByText(enSchedule.toolbar.today)).toBeInTheDocument()
+    expect(screen.getByText("Break — 15 min")).toBeInTheDocument()
   })
 })

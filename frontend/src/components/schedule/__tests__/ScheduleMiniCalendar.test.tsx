@@ -2,6 +2,7 @@ import { useState } from "react"
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import enCommon from "@/i18n/locales/en/common.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
 import { ScheduleMiniCalendar } from "@/components/schedule/ScheduleMiniCalendar"
@@ -264,5 +265,33 @@ describe("ScheduleMiniCalendar", () => {
     expect(rows[0]).toHaveAttribute("aria-rowindex", "1")
     const firstEmptyCell = rows[0]?.querySelector('[role="gridcell"]')
     expect(firstEmptyCell).toHaveAttribute("aria-colindex", "1")
+  })
+
+  it("navigates to the previous month on Previous click and jumps to campus timezone today on Today click", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    // 2026-06-30T15:00:00Z is 2026-07-01 in Pacific/Kiritimati (UTC+14), still June 30 in UTC.
+    vi.setSystemTime(new Date("2026-06-30T15:00:00.000Z"))
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
+    const onMonthChange = vi.fn()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <CampusTimezoneProvider timeZone="Pacific/Kiritimati">
+          <ScheduleMiniCalendar
+            month={new Date(2026, 4, 1)}
+            nowTick={new Date("2026-06-30T15:00:00.000Z")}
+            onMonthChange={onMonthChange}
+          />
+        </CampusTimezoneProvider>
+      </I18nextProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }))
+    expect(onMonthChange).toHaveBeenLastCalledWith(new Date(2026, 3, 1))
+
+    fireEvent.click(screen.getByRole("button", { name: "Today" }))
+    const todayArg = onMonthChange.mock.calls.at(-1)?.[0] as Date
+    expect(todayArg.getFullYear()).toBe(2026)
+    expect(todayArg.getMonth()).toBe(6)
+    expect(todayArg.getDate()).toBe(1)
   })
 })

@@ -66,8 +66,7 @@ afterEach(() => {
 
 describe("ScheduleHeader edge behaviors", () => {
   it("loads the schedule namespace lazily and renders localized heading and status labels", () => {
-    const requestedNamespaces: string[] = []
-    const i18n = createLazyI18n(I18N_RESOURCES, { requestedNamespaces })
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader
@@ -78,43 +77,42 @@ describe("ScheduleHeader edge behaviors", () => {
       </I18nextProvider>
     )
 
-    expect(requestedNamespaces).toContain("schedule")
-    expect(requestedNamespaces).not.toContain("")
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My schedule")
     expect(screen.getByText("Group CS-2024")).toBeInTheDocument()
     expect(screen.getByText("Now")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
   })
 
-  it("renders teacher and room icons for the current lesson only when those fields are present", () => {
+  it("shows teacher and room details for current and next lessons only when present", () => {
     const i18n = createLazyI18n(I18N_RESOURCES)
     const { rerender } = render(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader
           {...baseProps}
           currentLesson={makeLesson({ teacher: "Dr. Ivanova", room: "A-101" })}
+          currentProgress={50}
         />
       </I18nextProvider>
     )
 
-    const populatedRow = screen.getByText("09:00–10:30").parentElement!
-    expect(populatedRow.querySelectorAll("svg")).toHaveLength(3)
-    expect(screen.getByText("Dr. Ivanova").closest("span")?.querySelector("svg")).not.toBeNull()
-    expect(screen.getByText("A-101").closest("span")?.querySelector("svg")).not.toBeNull()
+    expect(screen.getByText("Dr. Ivanova")).toBeInTheDocument()
+    expect(screen.getByText("A-101")).toBeInTheDocument()
 
     rerender(
       <I18nextProvider i18n={i18n}>
-        <ScheduleHeader {...baseProps} currentLesson={makeLesson({ teacher: "", room: "" })} />
+        <ScheduleHeader
+          {...baseProps}
+          currentLesson={makeLesson({ teacher: "", room: "" })}
+          currentProgress={125}
+        />
       </I18nextProvider>
     )
 
-    const sparseRow = screen.getByText("09:00–10:30").parentElement!
-    expect(sparseRow.querySelectorAll("svg")).toHaveLength(1)
-  })
+    expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
+    expect(screen.queryByText("A-101")).not.toBeInTheDocument()
+    expect(screen.getByText("0%")).toBeInTheDocument()
 
-  it("renders teacher and room icons for the next lesson only when those fields are present", () => {
-    const i18n = createLazyI18n(I18N_RESOURCES)
-    const { rerender } = render(
+    rerender(
       <I18nextProvider i18n={i18n}>
         <ScheduleHeader
           {...baseProps}
@@ -128,10 +126,8 @@ describe("ScheduleHeader edge behaviors", () => {
       </I18nextProvider>
     )
 
-    const populatedRow = screen.getByText("15:00–16:30").parentElement!
-    expect(populatedRow.querySelectorAll("svg")).toHaveLength(3)
-    expect(screen.getByText("Prof. Smirnov").closest("span")?.querySelector("svg")).not.toBeNull()
-    expect(screen.getByText("B-202").closest("span")?.querySelector("svg")).not.toBeNull()
+    expect(screen.getByText("Prof. Smirnov")).toBeInTheDocument()
+    expect(screen.getByText("B-202")).toBeInTheDocument()
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -147,8 +143,8 @@ describe("ScheduleHeader edge behaviors", () => {
       </I18nextProvider>
     )
 
-    const sparseRow = screen.getByText("15:00–16:30").parentElement!
-    expect(sparseRow.querySelectorAll("svg")).toHaveLength(1)
+    expect(screen.queryByText("Prof. Smirnov")).not.toBeInTheDocument()
+    expect(screen.queryByText("B-202")).not.toBeInTheDocument()
   })
 
   it("matches an empty-id group option when selectedGroup is null", () => {

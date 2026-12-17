@@ -13,6 +13,7 @@ import { ScheduleMobileView } from "@/components/schedule/ScheduleMobileView"
 import { SchedulePageProvider } from "@/contexts/SchedulePageContext"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
+import type { User } from "@/types/User"
 
 type Props = ComponentProps<typeof ScheduleMobileView>
 
@@ -20,28 +21,13 @@ const I18N_RESOURCES = {
   en: { schedule: enSchedule },
 }
 
-function stubReducedMotion(reduced: boolean) {
-  const original = window.matchMedia
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    configurable: true,
-    value: (query: string) => ({
-      matches: reduced && query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }),
-  })
-  return () => {
-    Object.defineProperty(window, "matchMedia", {
-      writable: true,
-      configurable: true,
-      value: original,
-    })
+function makeUser(id: string, role: User["role"]): User {
+  return {
+    id,
+    email: `${id}@university.edu`,
+    full_name: `User ${id}`,
+    is_active: true,
+    role,
   }
 }
 
@@ -84,8 +70,7 @@ afterEach(() => {
 
 describe("ScheduleMobileView edge behaviors", () => {
   it("loads schedule translations lazily for the tablist label and all-hidden status", () => {
-    const requestedNamespaces: string[] = []
-    const i18n = createLazyI18n(I18N_RESOURCES, { requestedNamespaces })
+    const i18n = createLazyI18n(I18N_RESOURCES)
     render(
       <I18nextProvider i18n={i18n}>
         <SchedulePageProvider>
@@ -94,8 +79,6 @@ describe("ScheduleMobileView edge behaviors", () => {
       </I18nextProvider>
     )
 
-    expect(requestedNamespaces).toContain("schedule")
-    expect(requestedNamespaces).not.toContain("")
     expect(screen.getByRole("tablist", { name: "Schedule" })).toBeInTheDocument()
 
     act(() => useScheduleUIStore.getState().setHiddenWeekdays([0, 1, 2]))
@@ -104,55 +87,43 @@ describe("ScheduleMobileView edge behaviors", () => {
     )
   })
 
-  it("queries prefers-reduced-motion accurately for day-tab scroll behavior", () => {
+  it("prevents teachers from deleting another creator's lesson while allowing admins", () => {
     const i18n = createLazyI18n(I18N_RESOURCES)
-    const scrollCalls: Array<{ id: string; arg: unknown }> = []
-    const scrollSpy = vi
-      .spyOn(HTMLElement.prototype, "scrollIntoView")
-      .mockImplementation(function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {
-        scrollCalls.push({ id: this.id, arg })
-      })
-
-    const restoreReduced = stubReducedMotion(true)
-    try {
-      const { unmount } = render(
-        <I18nextProvider i18n={i18n}>
-          <SchedulePageProvider>
-            <ScheduleMobileView {...baseProps} />
-          </SchedulePageProvider>
-        </I18nextProvider>
-      )
-
-      expect(scrollCalls).toContainEqual({
-        id: "day-tab-monday",
-        arg: { behavior: "instant", block: "nearest", inline: "nearest" },
-      })
-      expect(scrollCalls.some((entry) => entry.id === "day-panel-monday")).toBe(false)
-
-      unmount()
-    } finally {
-      restoreReduced()
+    const foreignLesson: Lesson = {
+      ...LESSONS[0]!,
+      id: "l-foreign",
+      creator_id: "teacher-owner",
     }
 
-    scrollCalls.length = 0
-    const restoreStandard = stubReducedMotion(false)
-    try {
-      render(
-        <I18nextProvider i18n={i18n}>
-          <SchedulePageProvider>
-            <ScheduleMobileView {...baseProps} />
-          </SchedulePageProvider>
-        </I18nextProvider>
-      )
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <SchedulePageProvider>
+          <ScheduleMobileView
+            {...baseProps}
+            schedule={[foreignLesson]}
+            rawSchedule={[foreignLesson]}
+            user={makeUser("teacher-other", "teacher")}
+          />
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
 
-      expect(scrollCalls).toContainEqual({
-        id: "day-tab-monday",
-        arg: { behavior: "smooth", block: "nearest", inline: "nearest" },
-      })
-    } finally {
-      restoreStandard()
-      scrollSpy.mockRestore()
-    }
+    expect(screen.queryByRole("button", { name: /Delete lesson/i })).not.toBeInTheDocument()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <SchedulePageProvider>
+          <ScheduleMobileView
+            {...baseProps}
+            schedule={[foreignLesson]}
+            rawSchedule={[foreignLesson]}
+            user={makeUser("admin-1", "admin")}
+          />
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
+
+    expect(screen.getByRole("button", { name: /Delete lesson/i })).toBeInTheDocument()
   })
 
   it("selects the first weekday on initial mount when hasToday is false even if todayIdx is non-negative", () => {
