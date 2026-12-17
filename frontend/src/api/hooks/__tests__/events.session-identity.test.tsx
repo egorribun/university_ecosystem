@@ -84,6 +84,27 @@ afterEach(() => {
 })
 
 describe("events list hooks follow the browser session identity", () => {
+  it("shows the all-events list again once this tab re-confirms the same account", async () => {
+    const { client, wrapper } = makeWrapper()
+    const { result, rerender } = renderHook(
+      () => useEventsListQuery({ language: "en", is_active: true }),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.current.events).toEqual([accountAEvent]))
+
+    act(() => publishGenerationFromAnotherTab("b"))
+    await waitFor(() => expect(result.current.events).toEqual([]))
+
+    // The new session is unconfirmed: unrelated renders must not reveal the list.
+    rerender()
+    expect(result.current.events).toEqual([])
+
+    // No rerender is requested by the test: the confirmation itself must update the hook.
+    act(() => acceptBrowserSessionGeneration())
+    await waitFor(() => expect(result.current.events).toEqual([accountAEvent]))
+    client.clear()
+  })
+
   it("hides the all-events list as soon as another tab changes the session", async () => {
     const { client, wrapper } = makeWrapper()
     const { result } = renderHook(() => useEventsListQuery({ language: "en", is_active: true }), {

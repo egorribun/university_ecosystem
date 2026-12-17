@@ -278,9 +278,13 @@ export const useEventsListQuery = (
   const owner = useAuthStore(getConfirmedUserId)
   const epoch = getSessionEpoch()
   // Another tab can replace the session marker without changing this tab's
-  // user or epoch: render again so `select` below reads the live session.
-  useSessionIdentity()
-  const isCurrentSession = useMemo(() => captureSessionEpoch(epoch), [epoch])
+  // user or epoch: render again so `select` below reads the live session, and
+  // capture the marker again so a re-confirmed session shows the list again.
+  const [, generation] = useSessionIdentity()
+  const { isCurrent: isCurrentSession } = useMemo(
+    () => ({ isCurrent: captureSessionEpoch(epoch), generation }),
+    [epoch, generation]
+  )
   const queryKey = useMemo(() => eventsListQueryKey(normalized), [normalized])
   const { enabled = true, ...rest } = pickPrivateListControls(options)
   const { blocked: bootstrapBlocked, cancelIfBlocked } = useAuthBootstrapQueryGate(
