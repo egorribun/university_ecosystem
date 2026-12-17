@@ -201,9 +201,9 @@ RUN zlib_arch="$(apk --print-arch)" \
       musl-utils=1.2.6-r3 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
-      busybox=1.37.0-r34 \
-      busybox-binsh=1.37.0-r34 \
-      ssl_client=1.37.0-r34 \
+      busybox=1.37.0-r35 \
+      busybox-binsh=1.37.0-r35 \
+      ssl_client=1.37.0-r35 \
       zlib=1.3.2-r1 /tmp/zlib.apk \
     && rm /tmp/zlib.apk /tmp/fetch-alpine-zlib-archive.mjs
 
