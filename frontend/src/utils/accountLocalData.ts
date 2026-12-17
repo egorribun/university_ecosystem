@@ -11,6 +11,7 @@
 const RECENT_SEARCHES_KEY = "ue:recent-searches"
 const BOOKMARKS_KEY = "news:bookmarks"
 const NOW_PLAYING_KEY = "spotify:now-playing:last"
+const NEWS_LIST_ACCOUNT_PREFIX = "news:list:account:"
 const EVENT_REGISTRATION_PREFIX = "event:reg:"
 const EVENT_QR_PREFIX = "event:qr:"
 
@@ -26,6 +27,17 @@ export const LEGACY_BOOKMARKS_KEY = BOOKMARKS_KEY
 
 export const nowPlayingKey = (owner: string) =>
   `${NOW_PLAYING_KEY}:account:${encodeURIComponent(owner)}`
+
+/**
+ * The offline snapshot of the news list one account last saw, one entry per
+ * language. It holds that account's `is_liked` flags, and its key carries the id.
+ * `encodeURIComponent` leaves no ":" in the owner segment, so one owner's keys
+ * can never start with another owner's prefix.
+ */
+const newsListOwnerPrefix = (owner: string) =>
+  `${NEWS_LIST_ACCOUNT_PREFIX}${encodeURIComponent(owner)}:`
+export const newsListKey = (owner: string, language: string) =>
+  `${newsListOwnerPrefix(owner)}${language}`
 
 export const eventRegistrationKey = (eventId: string, userId: number | string) =>
   `${EVENT_REGISTRATION_PREFIX}${eventId}:${userId}`
@@ -50,14 +62,19 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
   { prefix: RECENT_SEARCHES_KEY, isOwnedBy: (key, owner) => key === recentSearchesKey(owner) },
   { prefix: BOOKMARKS_KEY, isOwnedBy: (key, owner) => key === bookmarksKey(owner) },
   { prefix: NOW_PLAYING_KEY, isOwnedBy: (key, owner) => key === nowPlayingKey(owner) },
+  {
+    prefix: NEWS_LIST_ACCOUNT_PREFIX,
+    isOwnedBy: (key, owner) => key.startsWith(newsListOwnerPrefix(owner)),
+  },
   { prefix: EVENT_REGISTRATION_PREFIX, isOwnedBy: (key, owner) => key.endsWith(`:${owner}`) },
   { prefix: EVENT_QR_PREFIX, isOwnedBy: (key, owner) => key.endsWith(`:${owner}`) },
 ]
 
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
- * recent searches, bookmarks, the now-playing snapshot and event registration
- * flags with their QR tokens. Idempotent, and a blocked storage is a no-op.
+ * recent searches, bookmarks, the now-playing snapshot, the offline news list
+ * snapshots (every language) and event registration flags with their QR tokens.
+ * Idempotent, and a blocked storage is a no-op.
  */
 export function clearAccountLocalStorage(keepOwner: string | null): void {
   try {

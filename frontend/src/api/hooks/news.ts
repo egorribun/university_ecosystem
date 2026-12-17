@@ -17,7 +17,7 @@
  * ``useNewsListQuery({ language, limit: 12 })`` share the same cache.
  *
  * Cache layers (outermost first):
- *  1. ``placeholderData`` from ``StorageItem("news:list:account:<userId>:<lang>")``
+ *  1. ``placeholderData`` from ``StorageItem(newsListKey(<userId>, <lang>))``
  *     — populated by the news detail/list pages on a successful load,
  *     served on cold mount in offline mode so the user sees something
  *     before the network resolves.
@@ -45,6 +45,7 @@ import { fetchAnonymousNewsPage } from "@/api/client"
 import { fetchAnonymousNewsItem, fetchNewsItem, parseNewsList, type NewsItem } from "@/api/news"
 import { ensureValidResponse } from "@/api/validation"
 import type { PaginatedResponse } from "@/types/Pagination"
+import { newsListKey } from "@/utils/accountLocalData"
 import { StorageItem } from "@/utils/storage"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import {
@@ -181,9 +182,7 @@ const readPersistedNewsPage = (
 ): PaginatedResponse<NewsItem> | null => {
   if (typeof window === "undefined" || !owner || getCurrentConfirmedUserId() !== owner) return null
   // Never adopt the legacy shared entry: its is_liked values have no owner.
-  const persistedItems = new StorageItem<unknown>(
-    `news:list:account:${encodeURIComponent(owner)}:${language}`
-  ).get()
+  const persistedItems = new StorageItem<unknown>(newsListKey(owner, language)).get()
   if (!Array.isArray(persistedItems) || persistedItems.length === 0) return null
 
   let items: NewsItem[]
@@ -538,9 +537,7 @@ export const useNewsListQuery = (
       getCurrentConfirmedUserId() !== owner
     )
       return
-    new StorageItem<NewsItem[]>(
-      `news:list:account:${encodeURIComponent(owner)}:${normalized.language}`
-    ).set(news)
+    new StorageItem<NewsItem[]>(newsListKey(owner, normalized.language)).set(news)
   }, [
     anonymous,
     news,

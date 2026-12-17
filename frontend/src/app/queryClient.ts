@@ -282,9 +282,9 @@ const retireBrowserQueryState = (refetchLive: boolean) => {
 /**
  * Drops what the browser keeps at rest for an account that left, except what
  * belongs to the incoming owner: the account's localStorage data (recent
- * searches, bookmarks, the now-playing snapshot, event registration flags and QR
- * tokens), the persisted query snapshots, the lesson notes in idb-keyval and the
- * offline RxDB store. The idb-keyval removals are queued behind pending snapshot
+ * searches, bookmarks, the now-playing snapshot, the offline news list
+ * snapshots, event registration flags and QR tokens), the persisted query
+ * snapshots, the lesson notes in idb-keyval and the offline RxDB store. The idb-keyval removals are queued behind pending snapshot
  * writes so none can outlive them.
  */
 function wipeOfflineAccountData(incomingOwner: string | null): void {

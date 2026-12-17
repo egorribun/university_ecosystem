@@ -8,6 +8,7 @@ import {
   isStaleLessonNoteKey,
   lessonNoteId,
   lessonNoteKey,
+  newsListKey,
   nowPlayingKey,
   recentSearchesKey,
 } from "../accountLocalData"
@@ -21,6 +22,8 @@ const seed = (owner: string) => {
   localStorage.setItem(recentSearchesKey(owner), "[]")
   localStorage.setItem(bookmarksKey(owner), "{}")
   localStorage.setItem(nowPlayingKey(owner), "{}")
+  localStorage.setItem(newsListKey(owner, "en"), "[]")
+  localStorage.setItem(newsListKey(owner, "ru"), "[]")
   localStorage.setItem(eventRegistrationKey("event-1", owner), "1")
   localStorage.setItem(eventQrKey("event-1", owner), "token")
 }
@@ -34,6 +37,8 @@ describe("account local storage keys", () => {
     expect(bookmarksKey("A")).toBe("news:bookmarks:A")
     expect(bookmarksKey(null)).toBe("news:bookmarks")
     expect(nowPlayingKey("a/b")).toBe("spotify:now-playing:last:account:a%2Fb")
+    expect(newsListKey("12", "ru")).toBe("news:list:account:12:ru")
+    expect(newsListKey("a:b/c", "en")).toBe("news:list:account:a%3Ab%2Fc:en")
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
     expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
     expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
@@ -72,10 +77,94 @@ describe("clearAccountLocalStorage", () => {
         recentSearchesKey("12"),
         bookmarksKey("12"),
         nowPlayingKey("12"),
+        newsListKey("12", "en"),
+        newsListKey("12", "ru"),
         eventRegistrationKey("event-1", "12"),
         eventQrKey("event-1", "12"),
       ].sort()
     )
+  })
+
+  describe("the offline news list snapshot", () => {
+    it("removes another account's snapshots in every language and keeps the staying account's", () => {
+      localStorage.setItem(newsListKey("A", "en"), '[{"is_liked":true}]')
+      localStorage.setItem(newsListKey("A", "ru"), '[{"is_liked":true}]')
+      localStorage.setItem(newsListKey("B", "en"), '[{"is_liked":false}]')
+      localStorage.setItem(newsListKey("B", "ru"), '[{"is_liked":false}]')
+
+      clearAccountLocalStorage("B")
+
+      expect(remainingKeys()).toEqual([newsListKey("B", "en"), newsListKey("B", "ru")])
+    })
+
+    it("removes every account's snapshots on sign-out", () => {
+      localStorage.setItem(newsListKey("A", "en"), "[]")
+      localStorage.setItem(newsListKey("B", "ru"), "[]")
+
+      clearAccountLocalStorage(null)
+
+      expect(localStorage.length).toBe(0)
+    })
+
+    const lookAlikes = ["1", "12", "123", "1:2", "1%3A2"]
+    it.each(lookAlikes)(
+      "keeps only owner %s's snapshots among owners that are prefixes or spellings of each other",
+      (staying) => {
+        for (const owner of lookAlikes) {
+          localStorage.setItem(newsListKey(owner, "en"), "[]")
+          localStorage.setItem(newsListKey(owner, "ru"), "[]")
+        }
+
+        clearAccountLocalStorage(staying)
+
+        expect(remainingKeys()).toEqual(
+          [newsListKey(staying, "en"), newsListKey(staying, "ru")].sort()
+        )
+      }
+    )
+
+    it("keeps an owner apart from the owner whose encoded spelling it is", () => {
+      localStorage.setItem(newsListKey("a/b", "en"), "[]")
+      localStorage.setItem(newsListKey("a%2Fb", "en"), "[]")
+
+      clearAccountLocalStorage("a/b")
+
+      expect(remainingKeys()).toEqual([newsListKey("a/b", "en")])
+    })
+
+    it("treats a snapshot under the unresolved-owner namespace like any other account's", () => {
+      localStorage.setItem("news:list:account:null:en", "[]")
+      localStorage.setItem(newsListKey("A", "en"), "[]")
+
+      clearAccountLocalStorage("A")
+      expect(remainingKeys()).toEqual([newsListKey("A", "en")])
+
+      localStorage.setItem("news:list:account:null:en", "[]")
+      clearAccountLocalStorage(null)
+      expect(localStorage.length).toBe(0)
+    })
+
+    it("leaves the bookmarks family to its own rule and the other news keys alone", () => {
+      localStorage.setItem(newsListKey("A", "en"), "[]")
+      localStorage.setItem(newsListKey("B", "en"), "[]")
+      localStorage.setItem(bookmarksKey("A"), "{}")
+      localStorage.setItem(bookmarksKey("B"), "{}")
+      localStorage.setItem("news:list:en", "[]")
+      localStorage.setItem("news:list:ru:12", "[]")
+      localStorage.setItem("news:listing", "[]")
+
+      clearAccountLocalStorage("A")
+
+      expect(remainingKeys()).toEqual(
+        [
+          newsListKey("A", "en"),
+          bookmarksKey("A"),
+          "news:list:en",
+          "news:list:ru:12",
+          "news:listing",
+        ].sort()
+      )
+    })
   })
 
   it("is idempotent", () => {
