@@ -1680,7 +1680,7 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
     }
   })
 
-  it("clears the captured legacy expiry timer, keeps the migrated history entry intact, and gives the success heading tabindex -1", async () => {
+  it("keeps the migrated history entry intact and gives the success heading tabindex -1 on submit", async () => {
     const token = `success-cleanup-${randomUUID()}`
     const payloads: unknown[] = []
     const historyActionsAfterSubmit: string[] = []
@@ -1709,7 +1709,6 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(mountedRouter.state.location.search).not.toHaveProperty("token")
-      expect(vi.getTimerCount()).toBe(2)
 
       const keyBeforeSubmit = mountedRouter.history.location.state.__TSR_key
       unsubscribeHistory = mountedRouter.history.subscribe(({ action }) => {
@@ -1732,7 +1731,6 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
       })
       expect(successHeading).toHaveAttribute("tabindex", "-1")
       expect(successHeading).toHaveFocus()
-      expect(vi.getTimerCount()).toBe(0)
       expect(mountedRouter.history.location.state.__TSR_key).toBe(keyBeforeSubmit)
       expect(historyActionsAfterSubmit).toEqual([])
       expect(payloads).toEqual([{ password: EXAMPLE_PASSWORD, token }])

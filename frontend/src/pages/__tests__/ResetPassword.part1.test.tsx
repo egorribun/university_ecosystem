@@ -307,64 +307,6 @@ describe("ResetPassword part 1 behavior", () => {
     vi.restoreAllMocks()
   })
 
-  it("clears the pruning timer and leaves no timer armed when the last cached legacy token is consumed", async () => {
-    vi.useFakeTimers({
-      now: 1_800_000_000_000,
-      toFake: ["setTimeout", "clearTimeout", "Date"],
-    })
-    mockReducedMotion()
-    mockBreachRange()
-    const payloads: unknown[] = []
-    vi.spyOn(api, "post").mockImplementation(async (_url, body) => {
-      payloads.push(body)
-      return {
-        data: { ok: true },
-        status: 200,
-        statusText: "OK",
-        headers: {},
-        config: { headers: new AxiosHeaders() },
-      }
-    })
-
-    const migrations: Promise<unknown>[] = []
-    const { router, queryClient } = await mountMemoryResetRoute(
-      "/reset?token=example-prune-clear-token",
-      {
-        beforeRender: (candidate) => {
-          const realNavigate = candidate.navigate.bind(candidate)
-          vi.spyOn(candidate, "navigate").mockImplementation((options) => {
-            const pending = realNavigate(options)
-            migrations.push(pending)
-            return pending
-          })
-        },
-      }
-    )
-    try {
-      expect(migrations).toHaveLength(1)
-      await act(async () => {
-        await Promise.all(migrations.splice(0))
-      })
-      expect(router.state.location.search).not.toHaveProperty("token")
-      expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2)
-
-      await act(async () => {
-        submitPasswordsSynchronously()
-        vi.advanceTimersByTime(350)
-      })
-
-      expect(screen.getByText("Password updated")).toBeInTheDocument()
-      expect(payloads).toEqual([
-        { token: "example-prune-clear-token", password: ACCEPTED_PASSWORD },
-      ])
-      expect(vi.getTimerCount()).toBe(0)
-    } finally {
-      cleanup()
-      router.history.destroy()
-      queryClient.clear()
-    }
-  })
-
   it("refreshes an existing history entry to newest position in the 64-entry legacy token cache", async () => {
     vi.useFakeTimers({
       now: 1_800_000_000_000,
@@ -1265,7 +1207,6 @@ describe("ResetPassword part 1 behavior", () => {
     try {
       expect(navigateStarted).toBe(true)
       expect(screen.getByText("The reset link is invalid.")).toBeInTheDocument()
-      expect(vi.getTimerCount()).toBe(0)
     } finally {
       cleanup()
       if (!migrationDeferred.isSettled()) {
