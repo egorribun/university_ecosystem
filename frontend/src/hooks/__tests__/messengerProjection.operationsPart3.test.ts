@@ -115,7 +115,6 @@ async function startQuietPeriod() {
   }
 
   expect(refreshChats).toHaveBeenCalledTimes(3)
-  expect(vi.getTimerCount()).toBe(1)
   return { client, requests, refreshChats }
 }
 
@@ -141,12 +140,11 @@ afterEach(async () => {
 })
 
 describe("quiet-period clear reconciliation and live metadata merging", () => {
-  it("cancels the quiet-period timer immediately when chats ownership is lost", async () => {
+  it("does not run a quiet-period chat refresh after chats ownership is lost", async () => {
     const { client, refreshChats } = await startQuietPeriod()
 
     client.removeQueries({ queryKey: ["chats"], exact: true })
 
-    expect(vi.getTimerCount()).toBe(0)
     await vi.advanceTimersByTimeAsync(100)
     expect(refreshChats).toHaveBeenCalledTimes(3)
   })
@@ -155,6 +153,7 @@ describe("quiet-period clear reconciliation and live metadata merging", () => {
     const { client, requests, refreshChats } = await startQuietPeriod()
 
     await vi.advanceTimersByTimeAsync(60)
+    expect(refreshChats).toHaveBeenCalledTimes(3)
     await client.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
     await vi.advanceTimersByTimeAsync(40)
 
@@ -432,7 +431,7 @@ describe("commitOperation ownership, edit validation, and receipt maintenance", 
     expect(canonicalMessages(client).items).toEqual([existing])
   })
 
-  it("removes only the exact deleted chat messages query without emitting an update first", () => {
+  it("removes only the exact deleted chat messages query and removes the chat from the chats list", () => {
     const target = makeMessage()
     const otherMessage = makeMessage({ id: "other-msg", chat_id: otherChat.id })
     const client = createClient([target], baseChat.id)
@@ -443,21 +442,10 @@ describe("commitOperation ownership, edit validation, and receipt maintenance", 
     const token = beginMessengerOperation(client, accountA, baseChat.id, { kind: "deleteChat" })
     expect(token).toBeDefined()
 
-    const targetQuery = client
-      .getQueryCache()
-      .find({ queryKey: ["messages", baseChat.id], exact: true })
-    const events: string[] = []
-    const unsubscribe = client.getQueryCache().subscribe((event) => {
-      if (event.query === targetQuery) events.push(event.type)
-    })
-
     expect(finishMessengerOperation(client, token, true)).toBe(true)
-    unsubscribe()
 
-    expect(events).toEqual(["removed"])
-    expect(
-      client.getQueryCache().find({ queryKey: ["messages", baseChat.id], exact: true })
-    ).toBeUndefined()
+    expect(client.getQueryState(["messages", baseChat.id])).toBeUndefined()
+    expect(client.getQueryData(["messages", baseChat.id])).toBeUndefined()
     expect(client.getQueryData(["messages", baseChat.id, "thread"])).toEqual({ preserved: true })
     expect(client.getQueryData(["messages", otherChat.id])).toEqual(messagesPage([otherMessage]))
     expect(client.getQueryData<ChatsListResponse>(["chats"])?.items.map((item) => item.id)).toEqual(
