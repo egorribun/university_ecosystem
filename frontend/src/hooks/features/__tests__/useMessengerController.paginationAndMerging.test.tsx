@@ -893,6 +893,36 @@ describe("useMessengerController — chat pagination, detail fetching, read rece
     expect(result.current.hasMoreChats).toBe(false)
   })
 
+  it("refuses chat pagination when invoked under a stale browser session even if the session is accepted immediately afterward", async () => {
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: true,
+      next_cursor: "cursor-2",
+    })
+
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.chatsFetching).toBe(false)
+      expect(result.current.hasMoreChats).toBe(true)
+    })
+    mocks.chatApi.getChats.mockClear()
+
+    await act(async () => {
+      markSessionStaleFromOtherTab()
+    })
+
+    await act(async () => {
+      const pending = result.current.handleLoadMoreChats()
+      acceptBrowserSessionGeneration()
+      await pending
+    })
+
+    expect(mocks.chatApi.getChats).not.toHaveBeenCalled()
+    expect(result.current.isLoadingMoreChats).toBe(false)
+  })
+
   it("ignores unrelated query removals, detaches after success, and isolates retiring requests", async () => {
     const queryClient = createQueryClient()
     mocks.chatApi.getChats.mockResolvedValueOnce({
