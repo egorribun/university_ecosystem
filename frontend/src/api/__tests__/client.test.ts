@@ -458,6 +458,26 @@ describe("api/client — trusted CSRF response verification", () => {
     expect(attempts).toBe(1)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
+
+  it("rejects CSRF replay when the request URL carries embedded userinfo credentials", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { default: client } = await import("@/api/client")
+    let attempts = 0
+    client.defaults.adapter = async (config) => {
+      attempts += 1
+      throw markedCsrfRejection(client, config)
+    }
+
+    const { protocol, host } = window.location
+    await expect(
+      client.post(`${protocol}//user:pw@${host}/api/v1/events`, '{"a":1}', {
+        headers: { "Content-Type": "application/json" },
+      })
+    ).rejects.toMatchObject({ response: { status: 403 } })
+    expect(attempts).toBe(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe("api/client — method replay, SSR preservation, dedupe broadcasts, and recovery guards", () => {

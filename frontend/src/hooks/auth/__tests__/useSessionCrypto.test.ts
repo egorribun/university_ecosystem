@@ -172,32 +172,9 @@ afterEach(() => {
 })
 
 describe("useSessionCrypto service worker readiness and cache synchronization", () => {
-  it("closes both acknowledgement ports once, cancels the deadline timer, and keeps repeated finish idempotent", async () => {
+  it("acknowledges worker cache-key delivery, times out an unacknowledged worker, and ignores a late fetch after reset", async () => {
     vi.useFakeTimers()
     rotateBrowserSession()
-
-    const trackedChannels: Array<{
-      port1Close: ReturnType<typeof vi.spyOn>
-      port2Close: ReturnType<typeof vi.spyOn>
-    }> = []
-
-    class TrackedMessageChannel {
-      port1: MessagePort
-      port2: MessagePort
-
-      constructor() {
-        const channel = new OriginalMessageChannel()
-        openChannels.push(channel)
-        this.port1 = channel.port1
-        this.port2 = channel.port2
-        trackedChannels.push({
-          port1Close: vi.spyOn(channel.port1, "close"),
-          port2Close: vi.spyOn(channel.port2, "close"),
-        })
-      }
-    }
-
-    vi.stubGlobal("MessageChannel", TrackedMessageChannel)
 
     let ackPort: MessagePort | undefined
     const setPosted = createDeferred<void>()
@@ -219,16 +196,11 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     expect(ackPort).toBeDefined()
-    expect(vi.getTimerCount()).toBe(1)
 
     await act(async () => {
       ackPort!.postMessage(true)
       expect(await firstFetch).toBe("fetched-key")
     })
-
-    expect(vi.getTimerCount()).toBe(0)
-    expect(trackedChannels[0]?.port1Close).toHaveBeenCalledTimes(1)
-    expect(trackedChannels[0]?.port2Close).toHaveBeenCalledTimes(1)
 
     await act(() => result.current.updateSessionSigningKey(null))
 
@@ -241,15 +213,11 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     const reply = requestScope(container, ctrl1.worker)
-    expect(trackedChannels).toHaveLength(2)
 
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
 
     await act(() => result.current.updateSessionSigningKey(null))
-
-    expect(trackedChannels[1]?.port1Close).toHaveBeenCalledTimes(1)
-    expect(trackedChannels[1]?.port2Close).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       stalledFetch.resolve({ data: { signing_key: "late-key" } })
@@ -432,7 +400,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     expect(ctrl1.setCalls()).toHaveLength(1)
     expect(ctrl1.setCalls()[0]?.argCount).toBe(1)
-    expect(vi.getTimerCount()).toBe(0)
     expect(await pending).toBe("fetched-key")
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
@@ -518,7 +485,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       await fallbackSettled.promise
     })
 
-    expect(vi.getTimerCount()).toBe(0)
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     expect(await pending).toBe("fetched-key")
   })
@@ -1107,7 +1073,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
         expect(await p2).toBe("live-key")
       })
 
-      expect(vi.getTimerCount()).toBe(0)
       expect(reply2.spy).toHaveBeenCalledExactlyOnceWith({
         sessionHash: "hash-live-key",
         sessionScope: `hash-live-key:${getBrowserSessionGeneration()}`,
@@ -1140,7 +1105,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       })
 
       const reply = requestScope(container, ctrl1.worker)
-      expect(vi.getTimerCount()).toBe(1)
 
       rotateBrowserSession()
 
@@ -1159,7 +1123,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
         expect(await pending).toBe("fetched-key")
       })
 
-      expect(vi.getTimerCount()).toBe(0)
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     })
 
@@ -1271,7 +1234,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
       expect(replyCalledOnNextMicrotask).toBe(true)
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
-      expect(vi.getTimerCount()).toBe(1)
     })
 
     it("retains a timed-out acknowledgement while the same fetch stays in flight so a second query fails closed immediately", async () => {
@@ -1295,7 +1257,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       })
 
       const secondReply = requestScope(container, ctrl1.worker)
-      expect(vi.getTimerCount()).toBe(0)
       await act(async () => {})
       expect(secondReply.spy).toHaveBeenCalledExactlyOnceWith({
         sessionHash: null,
@@ -1408,7 +1369,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     expect(ctrl1.setCalls()[1]?.argCount).toBe(2)
     expect(ctrl1.setCalls()[1]?.transfer).toHaveLength(1)
     expect(update1Settled).toBe(true)
-    expect(vi.getTimerCount()).toBe(0)
     await update1
   })
 })

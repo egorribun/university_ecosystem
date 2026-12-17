@@ -19,6 +19,7 @@ import {
   buildLhciMockUser,
   currentUserQueryKey,
   encryptData,
+  persistUserToCacheAsync,
   useProfileSync,
   type CacheSignaturePayload,
   type CachedUserSnapshot,
@@ -811,5 +812,45 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
       })
       queryClient.clear()
     }
+  })
+
+  it("encrypts repeated cache snapshots with distinct 16-byte salts, 12-byte IVs, and PBKDF2-600k AES-GCM-256 parameters", async () => {
+    const deriveKeySpy = vi.spyOn(crypto.subtle, "deriveKey")
+
+    await persistUserToCacheAsync(testUser, signingKey)
+    const firstRaw = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
+    expect(firstRaw).not.toBeNull()
+    const firstEnvelope = JSON.parse(firstRaw!) as { data: string }
+    const firstParts = firstEnvelope.data.split(":")
+
+    await persistUserToCacheAsync(testUser, signingKey)
+    const secondRaw = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
+    expect(secondRaw).not.toBeNull()
+    const secondEnvelope = JSON.parse(secondRaw!) as { data: string }
+    const secondParts = secondEnvelope.data.split(":")
+
+    expect(firstParts).toHaveLength(3)
+    expect(secondParts).toHaveLength(3)
+    const [firstSalt, firstIv] = firstParts as [string, string, string]
+    const [secondSalt, secondIv] = secondParts as [string, string, string]
+
+    expect(firstSalt).toMatch(/^[0-9a-f]{32}$/)
+    expect(secondSalt).toMatch(/^[0-9a-f]{32}$/)
+    expect(firstIv).toMatch(/^[0-9a-f]{24}$/)
+    expect(secondIv).toMatch(/^[0-9a-f]{24}$/)
+    expect(firstSalt).not.toBe(secondSalt)
+    expect(firstIv).not.toBe(secondIv)
+
+    expect(deriveKeySpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "PBKDF2",
+        iterations: 600000,
+        hash: "SHA-256",
+      }),
+      expect.anything(),
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    )
   })
 })
