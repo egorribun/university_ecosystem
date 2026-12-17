@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+
 import { resolveMediaUrl, sanitizeUrl } from "../media"
 
 describe("media edge cases", () => {
@@ -14,6 +15,14 @@ describe("media edge cases", () => {
     expect(resolveMediaUrl("data:image/png;base64,<script>AAAA")).toBe("")
     expect(sanitizeUrl("data:image/png;base64,<script>AAAA")).toBeNull()
     expect(resolveMediaUrl("data:image/png;base64,!AAAA=")).toBe("")
+    expect(resolveMediaUrl("data:image/png;base64,AAAA===")).toBe("")
+    expect(sanitizeUrl("data:image/png;base64,AAAA===")).toBeNull()
+  })
+
+  it("rejects http(s) URLs with password-only credentials in resolveMediaUrl and sanitizeUrl", () => {
+    const credentialUrl = "https://:example-cred@example.com/a.png"
+    expect(resolveMediaUrl(credentialUrl)).toBe("")
+    expect(sanitizeUrl(credentialUrl)).toBeNull()
   })
 
   it("percent-encodes angle brackets and double quotes inside opaque-path URLs", () => {

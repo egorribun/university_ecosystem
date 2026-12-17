@@ -1,5 +1,6 @@
 import { isValidElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
+
 import {
   articleFragmentToReactNodes,
   articleHtmlToText,
@@ -125,5 +126,10 @@ describe("sanitizeArticleHtml edge cases", () => {
     win.__ttAppPolicy = false
     const result = sanitizeArticleHtml("<p>Say \"hi\" & 'bye'</p>")
     expect(result).toBe("Say &quot;hi&quot; &amp; &#39;bye&#39;")
+  })
+
+  it("excludes template text inside foreign SVG and MathML containers in articleHtmlToText", () => {
+    expect(articleHtmlToText("<svg><template>hidden-svg</template></svg>")).toBe("")
+    expect(articleHtmlToText("<math><template>hidden-math</template></math>")).toBe("")
   })
 })

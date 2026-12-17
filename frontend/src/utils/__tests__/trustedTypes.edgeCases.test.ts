@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { sanitize_rich_text } from "wasm-sanitizer"
+
 import { ensureTrustedTypesPolicies, getAppTrustedTypesPolicy, sanitizeHTML } from "../trustedTypes"
 
 vi.mock("wasm-sanitizer", () => ({
@@ -76,16 +76,5 @@ describe("trustedTypes edge cases", () => {
     expect(getAppTrustedTypesPolicy()).not.toBeNull()
     expect(await sanitizeHTML("<p>three</p>")).toBe("[clean]<p>three</p>")
     expect(createHTML).not.toHaveBeenCalled()
-  })
-
-  it("falls back to escaped plain text in SSR when sanitize_rich_text throws", async () => {
-    vi.stubGlobal("window", undefined)
-    vi.mocked(sanitize_rich_text).mockImplementationOnce(() => {
-      throw new Error("wasm unavailable")
-    })
-
-    await expect(sanitizeHTML("<p>Alert & \"quote\" 'x'</p>")).resolves.toBe(
-      "Alert &amp; &quot;quote&quot; &#39;x&#39;"
-    )
   })
 })

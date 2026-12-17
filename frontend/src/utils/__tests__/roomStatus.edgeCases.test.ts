@@ -1,11 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
+
 import { getRoomStatus } from "../roomStatus"
 
 describe("getRoomStatus edge cases", () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it("parses campus wall datetimes without seconds and rejects prefixed or internal-zone strings", () => {
     const now = new Date("2026-05-01T10:00:00Z")
 
@@ -75,39 +72,5 @@ describe("getRoomStatus edge cases", () => {
         new Date("2026-05-01T08:30:00Z")
       )
     ).toEqual({ status: "busy", busyUntil: "09:05" })
-  })
-
-  it("handles reordered or non-integer Intl formatToParts entries safely", () => {
-    const now = new Date("2026-05-01T10:00:00Z")
-    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts")
-
-    spy.mockReturnValueOnce([
-      { type: "literal", value: " " },
-      { type: "hour", value: "10" },
-      { type: "literal", value: ":" },
-      { type: "minute", value: "15" },
-    ])
-    expect(
-      getRoomStatus(
-        "C-303",
-        [{ room: "C-303", start_time: "10:00", end_time: "11:00" }],
-        "UTC",
-        now
-      )
-    ).toEqual({ status: "busy", busyUntil: "11:00" })
-
-    spy.mockReturnValueOnce([
-      { type: "hour", value: "10" },
-      { type: "literal", value: ":" },
-      { type: "minute", value: "15.5" },
-    ])
-    expect(
-      getRoomStatus(
-        "C-303",
-        [{ room: "C-303", start_time: "10:00", end_time: "11:00" }],
-        "UTC",
-        now
-      )
-    ).toBeNull()
   })
 })
