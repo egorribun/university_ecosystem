@@ -173,6 +173,16 @@ describe("api/client — session change cancellation", () => {
 })
 
 describe("api/client — CSRF cookie bootstrap detection", () => {
+  it("skips bootstrap fetch when csrf_token follows a preceding cookie separated by space", async () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue("session_hint=1; csrf_token=valid-proof")
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { ensureCsrfCookie } = await import("@/api/client")
+
+    await expect(ensureCsrfCookie()).resolves.toBeUndefined()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
   it("skips bootstrap fetch when csrf_token immediately follows a semicolon without whitespace", async () => {
     vi.spyOn(document, "cookie", "get").mockReturnValue("session_hint=1;csrf_token=valid-proof")
     const fetchSpy = vi.fn()
