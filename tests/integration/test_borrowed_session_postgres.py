@@ -99,7 +99,7 @@ async def owned_postgres() -> AsyncIterator[SimpleNamespace]:
             )
             await connection.execute(
                 text(
-                    "CREATE TABLE chat_participants (chat_id UUID NOT NULL, user_id UUID NOT NULL)"
+                    "CREATE TABLE chat_participants (chat_id UUID NOT NULL, user_id UUID NOT NULL, joined_at TIMESTAMPTZ NOT NULL DEFAULT now())"
                 )
             )
             await connection.execute(
