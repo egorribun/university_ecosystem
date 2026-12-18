@@ -27,4 +27,14 @@ describe("SkeletonMorph motion contract", () => {
     expect(loadedBlock).toContain("opacity: 1")
     expect(loadedBlock).not.toMatch(/\bfilter\b|blur\(/)
   })
+
+  it("keeps the faded skeleton from taking pointer events without changing its dissolve", () => {
+    const skeletonBlock = blockFor(".skeleton-morph-skeleton")
+    const fadedBlock = blockFor('.skeleton-morph-skeleton[data-loaded="true"]')
+
+    expect(fadedBlock).toContain("opacity: 0")
+    expect(fadedBlock).toMatch(/pointer-events:\s*none/)
+    expect(skeletonBlock).toMatch(/transition:\s*opacity\b/)
+    expect(skeletonBlock).not.toContain("pointer-events")
+  })
 })

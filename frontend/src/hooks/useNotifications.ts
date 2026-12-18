@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query"
 
 import { logWarning } from "@/app/logger"
+import { requestReadOfSeenEntries, useReadingChatId, useUncountedChatId } from "@/hooks/chatReading"
 import { useAuthBootstrapPending, useAuthBootstrapQueryGate } from "@/contexts/AuthBootstrapContext"
 import { resolveNotificationAppPath } from "@/notifications/contract"
 import {
@@ -40,10 +41,11 @@ type NormalizedNotificationsResponse = {
 export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
 
 // The server answers the schedule check from a per-user budget of 60 a minute. Every
-// bell on the page mounts the hook, so the check is shared per client for a minute: a
-// 429 here starts the client-wide Retry-After wait that holds back every later
-// request, the session key and the page's own data included. The check asks at mount,
-// before the account is confirmed, as it always did; the server knows the account
+// bell on the page mounts the hook, so the check is shared per client for a minute: the
+// budget is spent once, not once per bell. The check is background work (see
+// `checkSchedule`): a 429 holds back only the check itself until its own Retry-After and
+// never starts the client-wide wait that holds back every other request. The check asks
+// at mount, before the account is confirmed, as it always did; the server knows the account
 // from the cookie, so a check made before confirmation counts for the account that
 // confirms next. Only a different confirmed account asks again. The record lives
 // outside the query cache because an identity change clears every query, and the
@@ -162,6 +164,20 @@ const uniqueById = (items: NotificationItem[]) => {
     seen.add(item.id)
     return true
   })
+}
+
+const NO_ITEMS: NotificationItem[] = []
+
+// The unread chat entries (chat.message, chat.reply) that link to this chat.
+function unreadEntriesOfChat(
+  items: readonly NotificationItem[],
+  chatId: string | null
+): NotificationItem[] {
+  if (chatId === null) return NO_ITEMS
+  const url = `/messenger/${chatId}`
+  return items.filter(
+    (item) => !item.read && item.type?.startsWith("chat.") === true && item.url === url
+  )
 }
 
 // One list for the bell: the unread count and paging state come from the last loaded page,
@@ -506,9 +522,31 @@ export function useNotifications() {
     },
     [fetchNextPage]
   )
+
+  // A message this tab is already showing must not light up the bell, not even
+  // for a moment: the entries of the chat being read stay out of the list's
+  // unread state until that chat's mark-read has failed. The server's state is
+  // the truth, so a failure shows them unread again. Entries the bell has not
+  // asked about yet make the messenger mark the chat read: they are committed
+  // (the list carries them), so that mark-read finds them.
+  const loadedItems = list.data?.items ?? NO_ITEMS
+  const readingChatId = useReadingChatId()
+  const uncountedChatId = useUncountedChatId()
+  useEffect(() => {
+    if (readingChatId === null) return
+    requestReadOfSeenEntries(
+      readingChatId,
+      unreadEntriesOfChat(loadedItems, readingChatId).map((item) => item.id)
+    )
+  }, [readingChatId, loadedItems])
+  const uncounted = unreadEntriesOfChat(loadedItems, uncountedChatId)
+  const uncountedIds = new Set(uncounted.map((item) => item.id))
   return {
-    data: list.data?.items ?? [],
-    unreadCount: list.data?.unread ?? 0,
+    data:
+      uncounted.length === 0
+        ? loadedItems
+        : loadedItems.map((item) => (uncountedIds.has(item.id) ? { ...item, read: true } : item)),
+    unreadCount: Math.max(0, (list.data?.unread ?? 0) - uncounted.length),
     hasMore: list.data?.hasMore ?? false,
     nextCursor: list.data?.nextCursor ?? null,
     // List data can arrive before auth confirms who may mutate it. Keep the

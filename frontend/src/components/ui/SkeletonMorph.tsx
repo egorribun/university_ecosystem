@@ -30,11 +30,15 @@ export function SkeletonMorph({ loaded, skeleton, children, className }: Skeleto
   return (
     <div className={cn("skeleton-morph-container relative", className)}>
       {/* When loaded: skeleton exits normal flow (absolute) so content height wins.
-          overflow-hidden when absolute prevents skeleton content from inflating page scroll. */}
+          overflow-hidden when absolute prevents skeleton content from inflating page scroll.
+          The faded skeleton stays mounted for the dissolve and is then invisible but still
+          positioned over the content, so it is also inert: it takes no pointer events, focus
+          or accessibility-tree presence from the content beneath it. */}
       <div
         className={cn("skeleton-morph-skeleton", loaded && "absolute inset-0 overflow-hidden")}
         data-loaded={loaded}
         aria-hidden={loaded}
+        inert={loaded || undefined}
       >
         {skeleton}
       </div>

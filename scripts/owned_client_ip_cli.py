@@ -6,8 +6,9 @@ container from the backend image, derives the probe input from inspected records
 runs the probe through stdin, and rechecks the stack before removing the probe.
 
 Output is limited to case names, status codes, timings and gateway window
-counts. Addresses, identities, headers and bodies stay private. Deployment paths
-are not assessed.
+counts. A refused probe attempt adds only closed phase, step and detail labels,
+the probe's exit status and the attach duration. Addresses, identities, headers,
+bodies and probe stderr stay private. Deployment paths are not assessed.
 """
 
 from __future__ import annotations
@@ -25,9 +26,11 @@ from typing import Any
 
 from scripts import live_stand, owned_client_ip_runtime, owned_nats_outage
 from scripts.owned_client_ip_acceptance import (
+    PROBE_FAILURE_DETAILS,
+    ProbeFailure,
     ProbeObservations,
     SubsetVerdict,
-    decode_observations,
+    diagnose_observations,
     evaluate_observations,
 )
 from scripts.owned_nats_process import (
@@ -53,12 +56,43 @@ print(
 
 
 class ClientIpNotAccepted(RuntimeError):
-    """A closed failure naming only the phase and fixed step that did not pass."""
+    """A closed failure naming only the phase and fixed step that did not pass.
 
-    def __init__(self, phase: str, step: str | None = None) -> None:
+    A refused probe attempt may also carry a closed detail label, the probe's
+    numeric exit status and the attach duration; all three are rendered only
+    through ``_failure_line``.
+    """
+
+    def __init__(
+        self,
+        phase: str,
+        step: str | None = None,
+        *,
+        detail: str | None = None,
+        exit_code: int | None = None,
+        attach_ms: int | None = None,
+    ) -> None:
         super().__init__(phase)
         self.phase = phase
         self.step = step
+        self.detail = detail
+        self.exit_code = exit_code
+        self.attach_ms = attach_ms
+
+
+def _failure_line(error: ClientIpNotAccepted) -> str:
+    """Render closed labels and numbers only; any other detail is dropped."""
+    parts = [f"owned client-IP outcome=failed phase={error.phase}"]
+    if error.step:
+        parts.append(f"step={error.step}")
+    if error.detail in PROBE_FAILURE_DETAILS:
+        parts.append(f"detail={error.detail}")
+    if error.exit_code is not None:
+        exit_code = error.exit_code if -255 <= error.exit_code <= 255 else "other"
+        parts.append(f"exit={exit_code}")
+    if error.attach_ms is not None:
+        parts.append(f"attach_ms={max(0, error.attach_ms)}")
+    return " ".join(parts)
 
 
 class _LiveDocker:
@@ -286,15 +320,21 @@ def _run_probe(
     started = clock()
     result = docker.attach(probe_id, _program(probe_input))
     elapsed_ms = int((clock() - started) * 1000)
-    observed = decode_observations(
+    observed = diagnose_observations(
         result,
         expected_source_sha=str(owner.source_sha),
         expected_run_id=run_id,
         now_ms=elapsed_ms,
         deadline_ms=_PROBE_BUDGET_MS,
     )
-    if observed is None:
-        raise ClientIpNotAccepted("probe")
+    if isinstance(observed, ProbeFailure):
+        raise ClientIpNotAccepted(
+            "probe",
+            observed.step,
+            detail=observed.detail,
+            exit_code=observed.exit_code,
+            attach_ms=elapsed_ms,
+        )
 
     after_containers = _inspect_services(docker, owner)
     after_networks = _inspect_networks(docker, names)
@@ -389,8 +429,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         with live_stand.stand_lifecycle_lock():
             result = run_locked(_LiveDocker())
     except ClientIpNotAccepted as error:
-        step = f" step={error.step}" if error.step else ""
-        print(f"owned client-IP outcome=failed phase={error.phase}{step}", flush=True)
+        print(_failure_line(error), flush=True)
         return 1
     except live_stand.StandError:
         print("owned client-IP outcome=failed phase=stand", flush=True)

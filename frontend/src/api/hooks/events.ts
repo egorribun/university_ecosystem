@@ -277,7 +277,14 @@ export const useEventsListQuery = (
   )
   const owner = useAuthStore(getConfirmedUserId)
   const epoch = getSessionEpoch()
-  const isCurrentSession = useMemo(() => captureSessionEpoch(epoch), [epoch])
+  // Another tab can replace the session marker without changing this tab's
+  // user or epoch: render again so `select` below reads the live session, and
+  // capture the marker again so a re-confirmed session shows the list again.
+  const [, generation] = useSessionIdentity()
+  const { isCurrent: isCurrentSession } = useMemo(
+    () => ({ isCurrent: captureSessionEpoch(epoch), generation }),
+    [epoch, generation]
+  )
   const queryKey = useMemo(() => eventsListQueryKey(normalized), [normalized])
   const { enabled = true, ...rest } = pickPrivateListControls(options)
   const { blocked: bootstrapBlocked, cancelIfBlocked } = useAuthBootstrapQueryGate(
@@ -655,6 +662,8 @@ export const useMyEventsPageQuery = (params: MyEventsPageParams, options?: MyEve
   const owner = useAuthStore(getConfirmedUserId)
   const epoch = getSessionEpoch()
   const generation = getBrowserSessionGeneration()
+  // Render again when another tab changes the session marker.
+  useSessionIdentity()
   const isCurrentSession = captureSessionEpoch(epoch)
   const ownsSession = () =>
     typeof window !== "undefined" &&

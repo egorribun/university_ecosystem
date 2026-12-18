@@ -37,7 +37,13 @@ jobs:
       ENVIRONMENT: testing
       OTEL_SDK_DISABLED: "true"
       REDIS_URL: redis://localhost:6379
-      RUN_INTEGRATION_TESTS: "1"
+      # Deliberately no RUN_INTEGRATION_TESTS: like the CI unit shards, this
+      # job has no external PostgreSQL service, so the PostgreSQL integration
+      # modules stay skipped here and run in the integration job of
+      # reusable-backend-tests.yml, which owns those services. For the same
+      # reason the quarantine reservation proof, which fails closed without
+      # that opt-in, is ignored exactly as scripts/ci/backend-run-pytest.ps1
+      # does.
     services:
       redis:
         image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
@@ -69,6 +75,20 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # The Helm contract tests assert this exact CLI version and need the
+      # locked chart dependencies, as in the CI unit shards.
+      - name: Set up pinned Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.2.4
+
+      - name: Resolve Helm chart dependencies
+        shell: bash
+        run: |
+          python3 scripts/ci/helm_dependency_build.py \
+            charts/university-ecosystem \
+            redis-0.1.0.tgz nats-2.15.0.tgz
+
       - name: Pre-pull owned PostgreSQL fixtures
         shell: pwsh
         run: |
@@ -83,6 +103,7 @@ jobs:
           --ignore=tests/performance
           --ignore=tests/chaos
           --ignore=tests/test_schemathesis_api.py
+          --ignore=tests/integration/test_quarantine_reservations_postgres.py
           --shard-id="${SHARD_ID}"
           --num-shards=4
           --junitxml=pytest-report.xml

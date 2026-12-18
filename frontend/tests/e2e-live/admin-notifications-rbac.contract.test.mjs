@@ -96,6 +96,25 @@ test("live notification queue RBAC exercises the seeded admin and both non-admin
     "the actual response envelope is validated in memory without persisting its body"
   )
   requireMatch(
+    spec,
+    /import \{ reportLiveHttpStatus \} from "\.\/http-status-diagnostic"/u,
+    "the queue status uses the closed HTTP status diagnostic channel"
+  )
+  requireMatch(
+    adminScenario,
+    /status = response\.status\(\)\s*reportLiveHttpStatus\(testInfo\.project\.name, "admin-notifications-queue", status\)\s*const payload: unknown = await response\.json\(\)/u,
+    "the browser queue status is reported as soon as it is known, before the body is read"
+  )
+  assert.equal(
+    (spec.match(/\breportLiveHttpStatus\(/gu) ?? []).length,
+    1,
+    "only the admin queue read reports an HTTP status"
+  )
+  assert.ok(
+    adminScenario.indexOf("reportLiveHttpStatus(") < adminScenario.indexOf("expect(status,"),
+    "the status is reported before the first assertion can fail"
+  )
+  requireMatch(
     adminScenario,
     /No dead-lettered jobs at the moment/u,
     "the English empty state copy is explicit"

@@ -828,6 +828,18 @@ change is required. Close the exception with a docs-only change that appends a
 closing paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
 
+Closure, 2026-12-14: this exception is closed. It expired as scheduled at
+`2026-12-14T03:08:15.108030Z`, when `serde_json 1.0.157` completed the ordinary
+seven-day maturity period; the official release metadata still lists the
+version as not yanked with the checksum recorded in the lock files. The exact
+`serde_json 1.0.157` version and checksum records remain in
+`frontend/rust-crypto/Cargo.lock`, `frontend/wasm-sanitizer/Cargo.lock` and
+`native/rust_ext/Cargo.lock` as ordinary reproducibility pins; no source change
+is required. `ignore = []` in `native/rust_ext/deny.toml` and the empty
+`cargo.advisories` list in `security/audit-allowlist.yaml` are unchanged. The
+required Cargo Deny checks, the vulnerability gate and all final-source hosted
+checks remain mandatory. This entry is history, not an active permission.
+
 ## Exact Go and golang.org/x/net security exception, 2026-12-11
 
 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), also tracked as
@@ -884,6 +896,28 @@ the exact pins remain as ordinary reproducibility pins; no source change is
 required. Close the exception with a docs-only change that appends a closing
 paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
+
+Closure, 2026-12-15: this exception is closed. Every part completed the
+ordinary seven-day maturity period as scheduled: `golang.org/x/crypto` v0.60.0
+(Go module proxy time `2026-12-04T22:11:39Z`) at `2026-12-11T22:11:39Z`, the Go
+1.27.5 toolchains (release commit `2026-12-08T16:43:44Z`) at
+`2026-12-15T16:43:44Z`, and `golang.org/x/net` v0.64.0 (Go module proxy time
+`2026-12-08T21:49:24Z`) at `2026-12-15T21:49:24Z`, the last of the three. The
+`Date` header of the GitHub API read 22:24 UTC on 2026-12-15 when this was
+checked. The official release feed at go.dev still lists `go1.27.5` as stable,
+and the module proxy still serves `x/net` v0.64.0, which the `go.mod` of the
+later v0.65.0 does not retract. Go 1.26.12 is no longer pinned and needs no
+closure. The exact pins remain as ordinary reproducibility pins in every
+workflow `go-version`, `go.work`, the `golang:1.27.5-alpine3.24` and
+`golang:1.27.5-bookworm` image references, and the `golang.org/x/net` v0.64.0
+and `golang.org/x/crypto` v0.60.0 records in the Go `go.mod` and `go.sum`
+files, including Caddy's `x/net` replace; no source change is required. The
+module `go` directives stay at `1.26.11` (Caddy `1.26.10`). The rebound
+public-integrity identities keep their own approval scope and expiry
+(`2027-01-10`) in ADR-047, and this closure changes no policy record. The
+ordinary tests, `govulncheck`, the OSV stdlib gate, immutable image
+verification and all final-source hosted checks remain mandatory. This entry is
+history, not an active permission.
 
 ## Exact Alpine apk-tools replacement exception, 2026-12-11
 

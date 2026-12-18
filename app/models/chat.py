@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import cast
 
 from sqlalchemy import (
     UUID,
     Boolean,
     CheckConstraint,
-    Column,
     DateTime,
     ForeignKey,
     Index,
@@ -34,23 +34,37 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-# Association table for many-to-many relationship between Chat and User
-chat_participants = Table(
-    "chat_participants",
-    Base.metadata,
-    Column(
-        "chat_id",
+class ChatParticipant(Base):
+    """One member of a chat: the association between Chat and User.
+
+    joined_at orders the members of a group: the owner's successor is the member
+    who joined first (ties go to the lowest user id). Rows that predate the column
+    carry their chat's created_at. The Python default fills the value for ORM and
+    Core inserts, server_default covers raw SQL, and no DTO exposes it. Nothing
+    instantiates this class: Chat.participants and the repositories write the rows
+    through the Core handle below, and no relationship targets the class.
+    """
+
+    __tablename__ = "chat_participants"
+
+    chat_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("chats.id", ondelete="CASCADE"),
         primary_key=True,
-    ),
-    Column(
-        "user_id",
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
-    ),
-)
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, server_default=func.now()
+    )
+
+
+# The Core handle of the association table, used as the relationship ``secondary``
+# and by the repositories' insert, delete and select statements.
+chat_participants = cast(Table, ChatParticipant.__table__)
 
 
 class Chat(Base, UUID7PrimaryKeyMixin):
@@ -79,10 +93,10 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     # participant). created_by is the group owner; ondelete="SET NULL" so deleting
     # an owner account never cascade-deletes the group (it becomes ownerless —
     # only self-leave removes members). An owner who leaves hands the group to
-    # the remaining member with the lowest user id.
+    # the remaining member who joined first (ties: the lowest user id).
     # chat_participants stays a plain M2M Table (no per-member role): the model is
     # already N-participant capable, so G1 adds identity + a create/membership
-    # flow, not roles.
+    # flow, not roles. Its joined_at column only orders the heirs.
     chat_type: Mapped[str] = mapped_column(
         String(20), nullable=False, default="dm", server_default="dm"
     )  # 'dm' | 'group'

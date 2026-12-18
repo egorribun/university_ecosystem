@@ -369,6 +369,14 @@ for (const { clock, first, last } of [
     await page.clock.setFixedTime(new Date(clock))
     await useMockApi(page, { authenticated: true, language: "en" })
     await mockActivitySummary(page)
+    // The window follows the campus time zone, so this UTC case must not inherit the shared mock's zone.
+    await page.route("**/api/v1/campus/config", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ campus_timezone: "UTC" }),
+      })
+    )
     await openActivity(page, "en", "dark")
     await expectHeatmapWindow(page, first, last)
   })

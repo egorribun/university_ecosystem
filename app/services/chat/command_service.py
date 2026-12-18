@@ -1556,13 +1556,12 @@ class ChatMaintenanceService:
             cache_version = current_cache_key_version()
             affected = await self.repository.remove_participant(chat_id, target_user_id)
             if affected and snapshot.created_by == target_user_id:
-                # The owner left: hand the group to the member with the lowest id
-                # (the oldest account), so someone can still remove members.
-                heirs = [
-                    pid for pid in snapshot.participant_ids if pid != target_user_id
-                ]
-                if heirs:
-                    await self.repository.set_group_owner(chat_id, min(heirs))
+                # The owner left: hand the group to the member who joined first
+                # (ties go to the oldest account), so someone can still remove
+                # members. The roster is still locked from the snapshot above.
+                heir = await self.repository.select_group_heir(chat_id, target_user_id)
+                if heir is not None:
+                    await self.repository.set_group_owner(chat_id, heir)
             if affected:
                 removal_event_id = _generate_uuid7()
                 self.repository.add(

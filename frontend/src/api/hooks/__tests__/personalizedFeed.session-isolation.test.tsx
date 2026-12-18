@@ -100,7 +100,7 @@ afterEach(() => {
 })
 
 describe("personalized list cache isolation", () => {
-  it("keeps each account's liked state and offline snapshot separate", async () => {
+  it("keeps each account's liked state separate and wipes the offline snapshot of the account that left", async () => {
     const liked = newsItem(true)
     const unliked = newsItem(false)
     requests.news.mockResolvedValueOnce(page([liked])).mockResolvedValueOnce(page([unliked]))
@@ -116,6 +116,7 @@ describe("personalized list cache isolation", () => {
 
     act(() => setIdentity("account-b"))
     expect(result.current.news).toEqual([])
+    expect(window.localStorage.getItem("news:list:account:account-a:en")).toBeNull()
     await waitFor(() => expect(result.current.news).toEqual([unliked]))
     await waitFor(() =>
       expect(window.localStorage.getItem("news:list:account:account-b:en")).toBe(
@@ -125,13 +126,13 @@ describe("personalized list cache isolation", () => {
     unmount()
 
     setIdentity("account-a")
+    expect(window.localStorage.getItem("news:list:account:account-b:en")).toBeNull()
     requests.news.mockRejectedValue(new Error("offline"))
     const offline = renderHook(() => useNewsListQuery({ language: "en" }), createWrapper())
     await waitFor(() => expect(offline.result.current.isError).toBe(true))
-    expect(offline.result.current.news).toEqual([liked])
-    expect(window.localStorage.getItem("news:list:account:account-b:en")).toBe(
-      JSON.stringify([unliked])
-    )
+    expect(offline.result.current.news).toEqual([])
+    expect(window.localStorage.getItem("news:list:account:account-a:en")).toBeNull()
+    expect(window.localStorage.getItem("news:list:account:account-b:en")).toBeNull()
   })
 
   it("ignores runtime selectors that could retain another account's selected news", async () => {
@@ -552,9 +553,8 @@ describe("personalized list cache isolation", () => {
       client.getQueryCache().find({ queryKey: anonymousNewsListQueryKey({ language: "en" }) })?.meta
         ?.persist
     ).toBe(false)
-    expect(window.localStorage.getItem("news:list:account:account-a:en")).toBe(
-      JSON.stringify(privateSnapshot)
-    )
+    // Settling signed out ended account-a's data in this browser, its offline snapshot included.
+    expect(window.localStorage.getItem("news:list:account:account-a:en")).toBeNull()
     expect(window.localStorage.getItem("news:list:en")).toBe(JSON.stringify(privateSnapshot))
 
     const publicCalls = fetchMock.mock.calls.filter(([input]) => {

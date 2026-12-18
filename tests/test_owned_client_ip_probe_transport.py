@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import itertools
 import socket
 import socketserver
 import threading
@@ -17,11 +18,15 @@ from scripts import owned_client_ip_probe as probe
 
 @contextmanager
 def _reply_server(
-    reply: bytes, *, drip: bool = False
+    reply: bytes, *, hold: bool = False
 ) -> Iterator[tuple[int, list[tuple[str, bytes]], threading.Event]]:
+    """Serve one scripted reply and report when the client tears the connection down.
+
+    With ``hold`` the server sends only the first reply byte and then merely
+    observes: it never writes again, so no write can race the client's close.
+    """
     seen: list[tuple[str, bytes]] = []
     closed = threading.Event()
-    stop = threading.Event()
     failures: list[bool] = []
 
     class Handler(socketserver.BaseRequestHandler):
@@ -35,47 +40,11 @@ def _reply_server(
                         return
                     request.extend(part)
                 seen.append((self.client_address[0], bytes(request)))
-                if drip:
-                    # Observe peer EOF/reset separately from the writer: on
-                    # Windows a failed write can also be a local socket abort.
-                    def send_drip() -> None:
-                        try:
-                            for byte in reply:
-                                if stop.wait(0.02) or closed.is_set():
-                                    return
-                                self.request.sendall(bytes([byte]))
-                        except OSError as error:
-                            if error.errno not in {
-                                errno.EPIPE,
-                                errno.ECONNRESET,
-                                errno.ENOTCONN,
-                                errno.ECONNABORTED,
-                            } or not closed.wait(2):
-                                failures.append(True)
-
-                    writer = threading.Thread(target=send_drip, name="drip-writer")
-                    writer.start()
-                    try:
-                        try:
-                            received = self.request.recv(1)
-                        except OSError as error:
-                            if error.errno == errno.ECONNRESET:
-                                closed.set()
-                            else:
-                                failures.append(True)
-                        else:
-                            if received == b"":
-                                closed.set()
-                            else:
-                                failures.append(True)
-                    finally:
-                        stop.set()
-                        writer.join(timeout=5)
-                        if writer.is_alive():
-                            failures.append(True)
-                    return
-                self.request.sendall(reply)
-                self.request.shutdown(socket.SHUT_WR)
+                if hold:
+                    self.request.sendall(reply[:1])
+                else:
+                    self.request.sendall(reply)
+                    self.request.shutdown(socket.SHUT_WR)
                 if self.request.recv(1) == b"":
                     closed.set()
             except OSError as error:
@@ -97,7 +66,6 @@ def _reply_server(
     try:
         yield server.server_address[1], seen, closed
     finally:
-        stop.set()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
@@ -185,26 +153,137 @@ def test_malformed_or_unbounded_response_cannot_return_a_receipt(reply: bytes) -
         assert len(seen) == 1 and closed.wait(2)
 
 
-def test_transport_deadline_does_not_restart_for_each_header_byte() -> None:
-    reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
-    with _reply_server(reply, drip=True) as (port, seen, closed):
-        with pytest.raises(probe.ProbeError):
-            probe._request(_request(port), 0.5)
-        assert len(seen) == 1 and closed.wait(2)
+_DRIP_REPLY = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+_DEADLINE = 0.5
+# Binary fractions keep the virtual clock exact, so each run takes the same path:
+# the first interval lands a byte exactly on the deadline, the second leaves less
+# than one interval of budget when the next byte is due.
+_DRIP_CASES = pytest.mark.parametrize(
+    ("interval", "expected_error"),
+    [(1 / 32, "deadline expired"), (3 / 16, "transport failed")],
+    ids=["byte-lands-on-deadline", "wait-outlasts-budget"],
+)
 
 
-def test_rolling_timeout_negative_control(monkeypatch: pytest.MonkeyPatch) -> None:
-    reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
-    with _reply_server(reply, drip=True) as (port, seen, closed):
-        monkeypatch.setattr(probe, "_remaining", lambda _deadline: 0.5)
-        response = probe._request(_request(port), 0.5)
-        assert response.status == 200 and response.body == b"ok"
-        assert len(seen) == 1 and closed.wait(2)
+class _VirtualClock:
+    """A monotonic clock that moves only when the scripted peer makes a read wait."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+class _DrippingSocket:
+    """An in-memory socket whose peer sends one reply byte per virtual interval.
+
+    No real time passes and no thread runs: each ``recv`` moves the virtual
+    clock and, like a kernel socket, fails once the timeout the probe armed is
+    shorter than the wait for the next byte.
+    """
+
+    def __init__(self, clock: _VirtualClock, interval: float) -> None:
+        self._clock = clock
+        self._interval = interval
+        self._source: tuple[str, int] | None = None
+        self._peer: tuple[str, int] | None = None
+        self._timeout: float | None = None
+        self.consumed = 0
+        self.recv_timeouts: list[float] = []
+        self.sent: list[bytes] = []
+        self.closed = False
+
+    def settimeout(self, value: float | None) -> None:
+        self._timeout = value
+
+    def bind(self, address: tuple[str, int]) -> None:
+        self._source = (address[0], 49152)
+
+    def connect(self, address: tuple[str, int]) -> None:
+        self._peer = address
+
+    def getsockname(self) -> tuple[str, int] | None:
+        return self._source
+
+    def getpeername(self) -> tuple[str, int] | None:
+        return self._peer
+
+    def sendall(self, data: bytes) -> None:
+        self.sent.append(data)
+
+    def recv(self, _size: int) -> bytes:
+        assert self._timeout is not None, "the probe read without arming a timeout"
+        self.recv_timeouts.append(self._timeout)
+        if self.consumed == len(_DRIP_REPLY):
+            return b""
+        if self._interval > self._timeout:
+            self._clock.now += self._timeout
+            raise TimeoutError("timed out")
+        self._clock.now += self._interval
+        self.consumed += 1
+        return _DRIP_REPLY[self.consumed - 1 : self.consumed]
+
+    def close(self) -> None:
+        self.closed = True
+
+    def fileno(self) -> int:
+        return -1 if self.closed else 7
+
+
+def _drip_peer(
+    monkeypatch: pytest.MonkeyPatch, interval: float
+) -> tuple[_VirtualClock, _DrippingSocket]:
+    clock = _VirtualClock()
+    peer = _DrippingSocket(clock, interval)
+    # Replace only this module's view of time and sockets, not the process-global modules.
+    guarded = SimpleNamespace(**vars(probe.socket))
+    guarded.socket = lambda *_args: peer
+    monkeypatch.setattr(probe, "socket", guarded)
+    monkeypatch.setattr(probe, "time", SimpleNamespace(monotonic=clock.monotonic))
+    return clock, peer
+
+
+@_DRIP_CASES
+def test_transport_deadline_does_not_restart_for_each_header_byte(
+    monkeypatch: pytest.MonkeyPatch, interval: float, expected_error: str
+) -> None:
+    clock, peer = _drip_peer(monkeypatch, interval)
+    # The drip outlasts the deadline, while no single wait for a byte does.
+    assert len(_DRIP_REPLY) * interval > _DEADLINE > interval / 2
+
+    with pytest.raises(probe.ProbeError, match=rf"\A{expected_error}\Z"):
+        probe._request(_request(1), _DEADLINE)
+
+    # The one budget ends the read at the deadline, not one timeout per byte later.
+    assert clock.now == _DEADLINE
+    assert 0 < peer.consumed < len(_DRIP_REPLY)
+    # Every wait is what remains of that budget; none is a fresh timeout.
+    waits = peer.recv_timeouts
+    assert waits[0] <= _DEADLINE
+    assert all(later < earlier for earlier, later in itertools.pairwise(waits))
+    assert peer.sent == [probe._request_bytes(_request(1))] and peer.closed
+
+
+@_DRIP_CASES
+def test_rolling_timeout_negative_control(
+    monkeypatch: pytest.MonkeyPatch, interval: float, expected_error: str
+) -> None:
+    del expected_error
+    clock, peer = _drip_peer(monkeypatch, interval)
+    monkeypatch.setattr(probe, "_remaining", lambda _deadline: _DEADLINE)
+
+    response = probe._request(_request(1), _DEADLINE)
+
+    # A timeout that restarts for each byte lets the same drip finish late.
+    assert response.status == 200 and response.body == b"ok"
+    assert clock.now > _DEADLINE
+    assert peer.consumed == len(_DRIP_REPLY) and peer.closed
 
 
 def test_peer_observer_rejects_an_open_connection() -> None:
     reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
-    with _reply_server(reply, drip=True) as (port, seen, closed):
+    with _reply_server(reply, hold=True) as (port, seen, closed):
         connection = socket.create_connection(("127.0.0.1", port), timeout=5)
         try:
             connection.sendall(

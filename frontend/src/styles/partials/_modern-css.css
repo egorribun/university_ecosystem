@@ -226,6 +226,10 @@
 .css-stagger-item {
   opacity: 1;
   transform: translateY(0);
+  /* The entrance moves the row by 16px with a transform. WebKit takes that move
+     as a layout shift of the scroll anchor and scrolls the page by the same
+     amount, so after Back the restored reading position ends 16px off. */
+  overflow-anchor: none;
   transition:
     opacity var(--motion-duration-base) var(--ease-premium),
     transform var(--motion-duration-base) var(--ease-premium);
