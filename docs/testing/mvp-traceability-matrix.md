@@ -68,14 +68,17 @@ The matrix has 98 rows. Counts below are over the Matrix section.
 | **Total rows** | 98 |
 
 The owner decided that every group E row gets an automated check. The group
-E live specs and unit tests named in the rows are source-verified; none has
-run on a stand or in hosted Core yet. The live spec
+E live specs and unit tests named in the rows are source-verified; the live
+specs run in the hosted full Core, except for the approved skips. The live spec
 `frontend/tests/e2e-live/auth-logout.live.spec.ts` signs out from the account
 menu and expects the plain login page, a 401 from `/api/v1/users/me`, and the
 plain `/login` in a sibling tab; only a session that expired or was refused
-keeps `?redirect`. It is source-verified, not run. The live collection lists
-276 tests in 72 files; a full run is expected to report 268 passed and the
-eight approved skips.
+keeps `?redirect`. The live collection lists 276 tests in 72 files. The hosted
+full Core on `2c505dd4ed588263e6b39ef083d34d98c86304ed` (run 50198581243) and
+on `48c0365f0c6073c843700e55d400c5fc3395e90f` (run 50212999232) each reported
+268 passed and the eight approved skips, with no failed and no flaky case. The
+aggregate counts do not refresh the per-row "Result on SHA" cells below, which
+keep their wording until a row is recorded on its own SHA.
 
 ## Matrix
 
@@ -406,9 +409,9 @@ with SQLite-backed responses. Run the `ssr-500` production-wrapper preflight
 on the final hosted source. Run the group E live specs (`login-rate-limit`,
 `navbar-scroll-performance`, `map-zoom-long-tasks`, `profile-save-render`,
 `push-offer-prompt`, `zoom-200`, `idor-cross-user`, `xss`, `schedule-views`,
-`svg-icons-micro` and `animation-memory`) on the signed stand; none of them
-has run on a stand or in hosted Core yet. Remaining geometry and interaction
-gaps are listed in the matrix.
+`svg-icons-micro` and `animation-memory`) on the signed stand. They already
+run in the hosted full Core, but the signed-stand result is not recorded.
+Remaining geometry and interaction gaps are listed in the matrix.
 
 `map-first-load` remains an unmeasured first-load scenario, but the
 [master plan, §6.3](../superpowers/plans/MVP_MASTER_PLAN.md) defers the full

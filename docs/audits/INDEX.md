@@ -5,6 +5,8 @@
 The formal total is **512/512 (100.0%) accepted or resolved, 0 open**: **0S / 0P / 0U / 0N**.
 [Scoped AUD-154 evidence](AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 This scoped decision does not imply full scan coverage, general CI or release acceptance.
+Hosted evidence for the released v1.0.0 source is recorded separately in the
+[release evidence record](AUDIT-2026-11-06-full-reassessment.md#v100-release-evidence-record).
 
 <a id="current-reconciliation--2026-11-22"></a>
 
