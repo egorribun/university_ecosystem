@@ -77,6 +77,8 @@
   .skeleton-morph-skeleton[data-loaded="true"] {
     opacity: 0;
     background-color: transparent;
+    /* Faded out but still positioned over the content: never a pointer target. */
+    pointer-events: none;
   }
 
   .skeleton-morph-content {

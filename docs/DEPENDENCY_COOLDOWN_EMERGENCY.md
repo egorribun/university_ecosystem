@@ -828,6 +828,18 @@ change is required. Close the exception with a docs-only change that appends a
 closing paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
 
+Closure, 2026-12-14: this exception is closed. It expired as scheduled at
+`2026-12-14T03:08:15.108030Z`, when `serde_json 1.0.157` completed the ordinary
+seven-day maturity period; the official release metadata still lists the
+version as not yanked with the checksum recorded in the lock files. The exact
+`serde_json 1.0.157` version and checksum records remain in
+`frontend/rust-crypto/Cargo.lock`, `frontend/wasm-sanitizer/Cargo.lock` and
+`native/rust_ext/Cargo.lock` as ordinary reproducibility pins; no source change
+is required. `ignore = []` in `native/rust_ext/deny.toml` and the empty
+`cargo.advisories` list in `security/audit-allowlist.yaml` are unchanged. The
+required Cargo Deny checks, the vulnerability gate and all final-source hosted
+checks remain mandatory. This entry is history, not an active permission.
+
 ## Exact Go and golang.org/x/net security exception, 2026-12-11
 
 [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), also tracked as
@@ -885,6 +897,28 @@ required. Close the exception with a docs-only change that appends a closing
 paragraph to this entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
 
+Closure, 2026-12-15: this exception is closed. Every part completed the
+ordinary seven-day maturity period as scheduled: `golang.org/x/crypto` v0.60.0
+(Go module proxy time `2026-12-04T22:11:39Z`) at `2026-12-11T22:11:39Z`, the Go
+1.27.5 toolchains (release commit `2026-12-08T16:43:44Z`) at
+`2026-12-15T16:43:44Z`, and `golang.org/x/net` v0.64.0 (Go module proxy time
+`2026-12-08T21:49:24Z`) at `2026-12-15T21:49:24Z`, the last of the three. The
+`Date` header of the GitHub API read 22:24 UTC on 2026-12-15 when this was
+checked. The official release feed at go.dev still lists `go1.27.5` as stable,
+and the module proxy still serves `x/net` v0.64.0, which the `go.mod` of the
+later v0.65.0 does not retract. Go 1.26.12 is no longer pinned and needs no
+closure. The exact pins remain as ordinary reproducibility pins in every
+workflow `go-version`, `go.work`, the `golang:1.27.5-alpine3.24` and
+`golang:1.27.5-bookworm` image references, and the `golang.org/x/net` v0.64.0
+and `golang.org/x/crypto` v0.60.0 records in the Go `go.mod` and `go.sum`
+files, including Caddy's `x/net` replace; no source change is required. The
+module `go` directives stay at `1.26.11` (Caddy `1.26.10`). The rebound
+public-integrity identities keep their own approval scope and expiry
+(`2027-01-10`) in ADR-047, and this closure changes no policy record. The
+ordinary tests, `govulncheck`, the OSV stdlib gate, immutable image
+verification and all final-source hosted checks remain mandatory. This entry is
+history, not an active permission.
+
 ## Exact Alpine apk-tools replacement exception, 2026-12-11
 
 On 2026-12-11 Alpine replaced `apk-tools` `3.0.11-r0` with `3.0.12-r0` in the
@@ -911,6 +945,30 @@ as ordinary reproducibility pins; no source change is required. Close the
 exception with a docs-only change that appends a closing paragraph to this
 entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
+
+Closure, 2026-12-18: this exception is closed. It expired as scheduled at
+`2026-12-18T07:04:27Z`, when `libapk=3.0.12-r0` and `apk-tools=3.0.12-r0`
+(committed to `3.23-stable` at 07:04:27 UTC on 2026-12-11) completed the
+ordinary seven-day maturity period. The `Date` header of the GitHub API read
+12:52 UTC on 2026-12-18 when this was checked. The `v3.23/main` index still
+offers the exact revision: the Caddy job of
+[build-release-images run 50284151908](https://github.com/egorribun/university_ecosystem/actions/runs/50284151908/job/155098034778)
+(attempt 1, 11:18 to 11:23 UTC, after the window) upgraded `libapk` and
+`apk-tools` from `3.0.8-r0` to `3.0.12-r0` and succeeded, and the `v1.0.0` tag
+already carries these pins. The exact pins remain in `services/caddy/Dockerfile`
+as ordinary reproducibility pins; no source change is required. The Caddy base
+image digest, the zlib backport, the other APK pins and the global maturity rule
+are unchanged, and the BusyBox `1.37.0-r34` exception (until 2026-12-24) and the
+`go-jose` exception (until 2027-01-10) stay active. The required Caddy image
+scans and all final-source hosted checks remain mandatory. This entry is
+history, not an active permission.
+
+Superseded on 2026-12-18: later that day Alpine replaced `libapk` and `apk-tools`
+`3.0.12-r0` with `3.0.13-r0` in the `v3.23/main` index and removed `3.0.12-r0`, so
+the statement above that the index still offers the exact revision no longer
+holds, and the live pins moved to the entry "Exact Alpine apk-tools 3.0.13
+replacement exception, 2026-12-18" below. The v1.0.0 release images were built
+before the replacement, as recorded above, and are unaffected.
 
 ## Exact BusyBox ash and awk replacement exception, 2026-12-16
 
@@ -1136,3 +1194,80 @@ Closure procedure:
    `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that the
    frontend and Caddy Trivy image scans report no CVE-2025-60876, CVE-2026-124747,
    CVE-2026-38755, CVE-2026-38753 or CVE-2026-38754 finding.
+
+## Exact Alpine apk-tools 3.0.13 replacement exception, 2026-12-18
+
+On 2026-12-18 Alpine replaced `apk-tools` and `libapk` `3.0.12-r0` with
+`3.0.13-r0` in the `v3.23/main` index, in aports commit
+[cb19ed2c](https://gitlab.alpinelinux.org/alpine/aports/-/commit/cb19ed2cf9d79db70d67f0219429f6dc94506b97)
+(`main/apk-tools: upgrade to 3.0.13`, a cherry-pick of the master commit
+`d4bf93fc`, committed to `3.23-stable` at 14:01:53 UTC, `pkgrel` 0). The
+`APKINDEX` build time of both packages equals this commit time, and the `x86_64`
+index lists `3.0.13-r0` as the only revision of each. The upstream release v3.0.13
+(tag commit `28ba9a2d`, 13:29:53 UTC) adds two changes to v3.0.12. It restores the
+32-bit layout of `struct apk_name`: the name state flags that v3.0.12 added had
+grown past the 16 bits available on 32-bit architectures, which moved the `name`
+field, so programs built against the older `libapk` headers read empty package
+names on armv7 (aports issue 18640, which the commit names as fixed). It also makes
+`adbsign` load its trusted keys through `apk_ctx_get_trust()`, to repair the
+`--allow-untrusted` option (apk-tools issue 11237). None of the commits, the
+issue or the release names a CVE or a security advisory. The layout fault is
+specific to 32-bit architectures and the release workflows build the Caddy image
+for `linux/amd64` only, so the removal of the reviewed revision, not an advisory,
+forces this change, as on 2026-12-11. The `aarch64` index of `v3.23/main` had not
+been regenerated when it was read and still listed `3.0.12-r0`.
+
+The Core job of run
+[50312247956](https://github.com/egorribun/university_ecosystem/actions/runs/50312247956/job/155193228966)
+on the v1.0.1 pull request (#1837) then failed to build the Caddy image at
+`apk add` with `unable to select packages: libapk-3.0.8-r0: breaks:
+world[libapk=3.0.12-r0]` (and likewise for `apk-tools-3.0.8-r0`), so v1.0.1 could
+not be built. A simulated install of the old pins on the pinned Caddy base image,
+which ships `3.0.8-r0`, fails the same way. The v1.0.0 images were built before the
+replacement and are unaffected.
+
+Owner egorribun's standing decision of 2026-12-17 allows early adoption, without a
+further question, of exactly the version that removes a release blocker (a
+withdrawn package or a security fix) when it comes from the official source, is
+verified and is recorded as an exception. The aports commit above is in the
+official Alpine repository, and `apk` verifies the Alpine signature of the index
+and of each package at install. Under that decision this change adopts exactly
+`libapk=3.0.13-r0` and `apk-tools=3.0.13-r0` in `services/caddy/Dockerfile`, with
+matching contract expectations: `tests/test_docker_startup_contracts.py` names both
+pins, and `tests/test_runtime_zlib_security_pin.py` now requires them once and
+rejects the withdrawn `3.0.12-r0`. The Caddy base image digest, the zlib backport,
+the BusyBox `1.37.0-r34` pins, the other APK pins and the global maturity rule
+remain unchanged. The exception expires when the release completes the seven-day
+maturity period, on 2026-12-25 at 14:01:53 UTC. The pinned-source test chain in
+`tests/test_verify_secrets_baseline.py` only gains a test-only layer that restores
+the exact predecessor bytes of the Caddy Dockerfile and the Caddy contract test; no
+line was added or removed in them, and no ledger row, identity or digest changed.
+
+On 2026-12-18 the exact `apk add` step of the Caddy runtime stage was built alone
+on the pinned base image digest
+`sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f`, as for
+the BusyBox exception: the account step and the zlib backport and `apk add` step,
+without the Go builder copy. It upgraded `libapk` and `apk-tools` from `3.0.8-r0`
+to `3.0.13-r0` and BusyBox from `1.37.0-r30` to `1.37.0-r34`. `apk list -I`
+reported `libapk-3.0.13-r0`, `apk-tools-3.0.13-r0`, `busybox`, `busybox-binsh` and
+`ssl_client` at `1.37.0-r34`, and `zlib-1.3.2-r1`; `apk --version` read
+`apk-tools 3.0.13-r0` and the BusyBox banner read `2026-12-17 16:23:36 UTC`. The
+`caddy` account keeps 100:101 and `klogd` takes 102. The temporary image was
+removed afterwards. This was a local check of the install step, not a hosted
+result: no local Trivy scan was run for these revisions. The required Caddy image
+scans, the offline Caddy package check and all final-source hosted checks remain
+mandatory. No advisory suppression, `.trivyignore` entry, scanner bypass, merge or
+deployment is authorized by this exception.
+
+Closure procedure:
+
+1. Until 2026-12-25 14:01:53 UTC, keep these exact revisions. If Alpine removes
+   them from its index first, the build fails closed, as it did on 2026-12-11 and
+   2026-12-18. Record a new entry for any replacement instead of unpinning.
+2. After 2026-12-25 14:01:53 UTC the release is mature. The exact pins remain as
+   ordinary reproducibility pins, like the other runtime APK pins; no source
+   change is required.
+3. Append a closing paragraph to this entry that records the expiry, as for the
+   2026-12-11 exception, and update the early-exception tracking in
+   `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that the
+   Caddy Trivy image scan reports no finding for `apk-tools` or `libapk`.

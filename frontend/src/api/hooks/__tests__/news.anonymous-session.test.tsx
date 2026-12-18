@@ -695,6 +695,69 @@ describe("news session-epoch fences", () => {
   })
 })
 
+describe("news feed after another tab replaces the session marker", () => {
+  it.each([
+    ["without a further render", false],
+    ["with a later render", true],
+  ])(
+    "keeps the account feed hidden until the same account re-confirms its session, then shows it again (%s)",
+    async (_label, renderAfterConfirmation) => {
+      const client = makeClient()
+      const authenticatedKey = newsListQueryKey(filters)
+      client.setQueryData(authenticatedKey, infinite(accountAItem))
+      const { result, rerender } = renderHook(() => useNewsListQuery(filters), {
+        wrapper: wrapperFor(client),
+      })
+      expect(result.current.news).toEqual([accountAItem])
+
+      // The other tab signs the same account in again: a new marker, no logout broadcast here.
+      await act(async () => publishGeneration("generation-b", "hash-b"))
+      await waitFor(() =>
+        expect(result.current.queryKey).toEqual(anonymousNewsListQueryKey(filters))
+      )
+      await waitFor(() => expect(result.current.news).toEqual([publicItem]))
+      rerender()
+      expect(result.current.news).not.toContainEqual(accountAItem)
+
+      // This tab re-confirms the account and binds to the new marker.
+      await act(async () => acceptBrowserSessionGeneration())
+      if (renderAfterConfirmation) rerender()
+      await waitFor(() => expect(result.current.news).toEqual([accountAItem]))
+      expect(result.current.queryKey).toEqual(authenticatedKey)
+    }
+  )
+
+  it("does not render again for storage events that leave the session identity unchanged", async () => {
+    const client = makeClient()
+    client.setQueryData(newsListQueryKey(filters), infinite(accountAItem))
+    let renders = 0
+    const { result } = renderHook(
+      () => {
+        renders += 1
+        return useNewsListQuery(filters)
+      },
+      { wrapper: wrapperFor(client) }
+    )
+    expect(result.current.news).toEqual([accountAItem])
+    await act(async () => Promise.resolve())
+    const settled = renders
+
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "unrelated-key", newValue: "x" }))
+      // The marker is the one this tab is already bound to.
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: generationStorageKey,
+          newValue: window.localStorage.getItem(generationStorageKey),
+          storageArea: window.localStorage,
+        })
+      )
+      await Promise.resolve()
+    })
+    expect(renders).toBe(settled)
+  })
+})
+
 describe("anonymous news detail session isolation", () => {
   const id = "00000000-0000-0000-0000-000000000001"
   const accountDetail = {

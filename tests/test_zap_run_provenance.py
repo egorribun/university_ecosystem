@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
 from scripts.quality import zap_run_provenance
+
+# A file this large can never be read or copied; only its metadata may be used.
+_SPARSE_FILE_SIZE = 1 << 40
+# Probe the filesystem at a size that is cheap even if it reserves every byte.
+_SPARSE_PROBE_SIZE = 16 << 20
+_FSCTL_SET_SPARSE = 0x900C4
 
 IDENTITY = {
     "source_sha": "a" * 40,
@@ -20,6 +27,108 @@ IDENTITY = {
 
 
 TARGET = "https://stage.example.test"
+
+
+def _allocated_bytes(path: Path) -> int:
+    """Return the space the filesystem reserved for a file, not its length."""
+    if sys.platform != "win32":
+        return path.stat().st_blocks * 512
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCompressedFileSizeW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32.GetCompressedFileSizeW.restype = wintypes.DWORD
+    high = wintypes.DWORD()
+    ctypes.set_last_error(0)
+    low = kernel32.GetCompressedFileSizeW(str(path), ctypes.byref(high))
+    if low == 0xFFFFFFFF and ctypes.get_last_error():
+        raise ctypes.WinError(ctypes.get_last_error())
+    return (high.value << 32) | low
+
+
+def _extend_windows_sparse(descriptor: int, size: int) -> None:
+    """Move the end of an open NTFS file to size without writing or reserving.
+
+    The C runtime behind truncate() extends a file by writing zeros, so its cost
+    and disk use grow with the length even for a sparse-flagged file. Flag the
+    file sparse and move the end-of-file mark directly instead.
+    """
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.DeviceIoControl.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPVOID,
+    ]
+    kernel32.DeviceIoControl.restype = wintypes.BOOL
+    kernel32.SetFilePointerEx.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_longlong,
+        ctypes.POINTER(ctypes.c_longlong),
+        wintypes.DWORD,
+    ]
+    kernel32.SetFilePointerEx.restype = wintypes.BOOL
+    kernel32.SetEndOfFile.argtypes = [wintypes.HANDLE]
+    kernel32.SetEndOfFile.restype = wintypes.BOOL
+    handle = msvcrt.get_osfhandle(descriptor)
+    returned = wintypes.DWORD()
+    if not (
+        kernel32.DeviceIoControl(
+            handle,
+            _FSCTL_SET_SPARSE,
+            None,
+            0,
+            None,
+            0,
+            ctypes.byref(returned),
+            None,
+        )
+        and kernel32.SetFilePointerEx(handle, size, None, 0)
+        and kernel32.SetEndOfFile(handle)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _extend_sparse(path: Path, size: int = _SPARSE_FILE_SIZE) -> None:
+    """Grow a file to a huge apparent length without reserving that space.
+
+    POSIX filesystems leave a hole when truncate() extends a file. On Windows,
+    truncate() writes every new byte, so a 1 TiB length fills the volume; use a
+    sparse-flagged end-of-file move there. Prove with a small flushed probe that
+    reserved space does not follow the length before growing to the real size;
+    otherwise fail without the large extension.
+    """
+    import os
+
+    def grow(handle, length: int) -> None:
+        if sys.platform == "win32":
+            _extend_windows_sparse(handle.fileno(), length)
+        else:
+            handle.truncate(length)
+
+    with path.open("r+b") as handle:
+        grow(handle, _SPARSE_PROBE_SIZE)
+        handle.flush()
+        os.fsync(handle.fileno())
+        reserved = _allocated_bytes(path)
+        if reserved >= _SPARSE_PROBE_SIZE // 4:
+            pytest.fail(
+                f"filesystem reserved {reserved} bytes for a sparse probe;"
+                f" refusing to extend the file to {size} bytes"
+            )
+        grow(handle, size)
 
 
 def _start(tmp_path: Path):
@@ -487,8 +596,7 @@ def test_failed_scan_projects_engine_metadata_without_reading_content(
             b"" if kind == "empty" else b"\xffAuthorization: private_secret_sentinel\n"
         )
         if kind == "sparse":
-            with path.open("r+b") as handle:
-                handle.truncate(1 << 40)
+            _extend_sparse(path)
     original = os.open
 
     def no_engine_open(source, *args, **kwargs):

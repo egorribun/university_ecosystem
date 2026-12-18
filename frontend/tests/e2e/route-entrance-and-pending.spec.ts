@@ -143,7 +143,14 @@ test("Back from a still-loading article keeps the list reading position", async 
   await waitForHydration(page)
   const article = page.locator(`a[href="/news/${MOCK_NEWS_ID}"]`).first()
   await expect(article).toBeVisible()
-  await page.waitForFunction(() => Array.from(document.images).every((image) => image.complete))
+  await page.waitForFunction(() =>
+    Array.from(document.images)
+      .filter((image) => {
+        const rect = image.getBoundingClientRect()
+        return rect.bottom > 0 && rect.top < window.innerHeight
+      })
+      .every((image) => image.complete)
+  )
   await article.evaluate((element) => {
     const top = window.scrollY + element.getBoundingClientRect().top - 200
     window.scrollTo({ top, behavior: "instant" })

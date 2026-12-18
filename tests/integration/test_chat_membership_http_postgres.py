@@ -1,4 +1,4 @@
-"""Group and DM HTTP over an owned PostgreSQL baseline with a non-bypass request role.
+"""Group and DM HTTP over an owned PostgreSQL at the head with a non-bypass request role.
 
 Synthetic gateway identities use the real HMAC and active-session authorization
 path. Redis and ws-hub are local doubles, so this is not signed-stand evidence.
@@ -11,9 +11,10 @@ import hashlib
 import hmac
 import os
 from collections.abc import AsyncIterator, Iterator
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -22,11 +23,15 @@ import fakeredis.aioredis
 import httpx
 import pytest
 import sqlalchemy as sa
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from dishka import Provider, Scope, make_async_container, provide
 from dishka.integrations.fastapi import setup_dishka
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from alembic import command
 from app.api.chat import router as chat_router
 from app.core.config import settings
 from app.core.db.listeners import register_tenant_listeners
@@ -63,6 +68,51 @@ pytestmark = [
 ]
 
 
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+@contextmanager
+def _committed_head(server: owned.OwnedPostgres) -> Iterator[owned.BaselineDatabase]:
+    """Commit the baseline and every later revision on the owned server.
+
+    The routes write columns that revisions after the baseline add, for example
+    chat_participants.joined_at, so this proof needs the schema at the migration
+    head. The shared baseline helper stays byte-identical because other proofs
+    bind its source.
+    """
+    with owned.committed_baseline(server) as baseline:
+        asyncpg_url = baseline.url.set(
+            drivername="postgresql+asyncpg", query={}
+        ).render_as_string(hide_password=False)
+        config = Config(str(_ROOT / "alembic.ini"))
+        config.set_main_option("script_location", str(_ROOT / "alembic"))
+        config.set_main_option("sqlalchemy.url", asyncpg_url)
+        scripts = ScriptDirectory.from_config(config)
+        engine = sa.create_engine(
+            baseline.url,
+            poolclass=sa.pool.NullPool,
+            hide_parameters=True,
+            connect_args={"connect_timeout": 5},
+        )
+        try:
+            with engine.begin() as connection:
+                # The baseline was applied directly, so record it before upgrading.
+                MigrationContext.configure(connection).stamp(
+                    scripts, baseline.migration.revision
+                )
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setenv("DATABASE_URL", asyncpg_url)
+                command.upgrade(config, "head")
+            with engine.connect() as connection:
+                current = MigrationContext.configure(connection).get_current_revision()
+            assert current == scripts.get_current_head(), (
+                "Owned PostgreSQL schema is not at the migration head"
+            )
+        finally:
+            engine.dispose()
+        yield baseline
+
+
 @dataclass(frozen=True)
 class _Actor:
     user_id: UUID
@@ -86,7 +136,7 @@ def owned_chat(request: pytest.FixtureRequest) -> Iterator[_OwnedChat]:
         "Owned PostgreSQL acceptance requires --timeout-disable-debugger-detection"
     )
     server = request.getfixturevalue("owned_baseline_server")
-    with owned.committed_baseline(server) as baseline:
+    with _committed_head(server) as baseline:
         role = "membership_" + uuid4().hex
         credential = uuid4().hex + uuid4().hex
         tenant, group, dm = uuid4(), uuid4(), uuid4()

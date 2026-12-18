@@ -65,10 +65,38 @@ unchanged and fails on an inactive row or a slug owned by another tenant, so it
 never reactivates or adopts a tenant. `docker-compose.prod.yml` requires all three,
 and `docs/DEPLOY.md` describes the first-administrator step. The step is skipped
 while any of them is empty, which keeps owned stands that seed their own project
-tenant unaffected. The Helm chart does not render `MVP_TENANT_ID` yet (staging and
-production reject free-form `backend.env`, and the values schema is a pinned
-source), so Helm deployments stay outside this bootstrap until a reviewed change
-adds a chart value.
+tenant unaffected. The Helm chart does not run this bootstrap: its migration job
+stops after Alembic and partition maintenance, so a Helm deployment provisions the
+tenant row through an authorized operator process.
+
+2026-12-14 addendum (owner approved 2026-12-14): the Helm chart gains a typed
+`backend.config.mvpTenantId` that renders `MVP_TENANT_ID` for the backend and the
+outbox worker, because staging and production reject free-form `backend.env`. It
+keeps the Compose semantics: empty, the default, means unset and leaves the
+fail-closed tenant RLS in force, and any other value must be a canonical UUID,
+which the values schema enforces. The name is reserved against `backend.env` and
+`outboxWorker.env`. The chart renders no tenant row, and
+`.github/scripts/deploy-helm.sh` does not set the value yet, so a Helm release
+still reaches a working authentication state only when the operator passes it and
+the matching active row exists. The pinned chart sources were rebound one to one
+(ADR-047, 2026-12-14).
+
+2026-12-16 addendum (owner approved 2026-12-16): the release path now supplies the
+value. The deploy workflow reads the GitHub Environment variable `MVP_TENANT_ID`
+(an identifier, not a secret; for production, a variable of the `production`
+Environment) into the `env:` of the steps that call `.github/scripts/deploy-helm.sh`,
+and the script passes it to the chart as `backend.config.mvpTenantId`. A production
+deployment requires a canonical UUID: a missing or malformed value stops the
+workflow in its early contract step, and the script repeats the check before any
+Helm or cluster call, with an error that names the variable and points to
+`docs/DEPLOY.md`. Both checks accept and reject the same values, and the value is
+never interpolated into a shell line or echoed. Staging and development keep the
+present behaviour, a release without a tenant, and print a warning. The chart itself
+still accepts an empty value, so a direct `helm` install is unchanged. The
+deployment checks the format only: that the matching active row exists remains an
+operator step, because the chart creates no tenant row. The two pinned sources, the
+three Semgrep ledger companions of the workflow and policy record `476` were rebound
+one to one (ADR-047, 2026-12-16).
 
 The existing `/health/ready` probes database connectivity through the engine;
 it does not acquire an application request session and is not a claim that the

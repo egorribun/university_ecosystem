@@ -17,7 +17,7 @@
  * ``useNewsListQuery({ language, limit: 12 })`` share the same cache.
  *
  * Cache layers (outermost first):
- *  1. ``placeholderData`` from ``StorageItem("news:list:account:<userId>:<lang>")``
+ *  1. ``placeholderData`` from ``StorageItem(newsListKey(<userId>, <lang>))``
  *     — populated by the news detail/list pages on a successful load,
  *     served on cold mount in offline mode so the user sees something
  *     before the network resolves.
@@ -45,12 +45,15 @@ import { fetchAnonymousNewsPage } from "@/api/client"
 import { fetchAnonymousNewsItem, fetchNewsItem, parseNewsList, type NewsItem } from "@/api/news"
 import { ensureValidResponse } from "@/api/validation"
 import type { PaginatedResponse } from "@/types/Pagination"
+import { newsListKey } from "@/utils/accountLocalData"
 import { StorageItem } from "@/utils/storage"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import {
   captureSessionEpoch,
+  getBrowserSessionGeneration,
   getSessionEpoch,
   hasStaleBrowserSessionBinding,
+  subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
@@ -179,9 +182,7 @@ const readPersistedNewsPage = (
 ): PaginatedResponse<NewsItem> | null => {
   if (typeof window === "undefined" || !owner || getCurrentConfirmedUserId() !== owner) return null
   // Never adopt the legacy shared entry: its is_liked values have no owner.
-  const persistedItems = new StorageItem<unknown>(
-    `news:list:account:${encodeURIComponent(owner)}:${language}`
-  ).get()
+  const persistedItems = new StorageItem<unknown>(newsListKey(owner, language)).get()
   if (!Array.isArray(persistedItems) || persistedItems.length === 0) return null
 
   let items: NewsItem[]
@@ -388,7 +389,12 @@ const subscribeToSessionGeneration = (onChange: () => void) => {
     if (event.key === null || event.key === SESSION_GENERATION_STORAGE_KEY) onChange()
   }
   window.addEventListener("storage", onStorage)
-  return () => window.removeEventListener("storage", onStorage)
+  // This tab accepting the new marker (same-tab transitions) is no storage event.
+  const unsubscribeIdentity = subscribeSessionIdentity(onChange)
+  return () => {
+    window.removeEventListener("storage", onStorage)
+    unsubscribeIdentity()
+  }
 }
 
 const getStaleSessionSnapshot = () =>
@@ -397,6 +403,10 @@ const getStaleSessionSnapshot = () =>
 /** Re-render on cross-tab generation changes, then read the shared fence live. */
 const useStaleBrowserSessionBinding = (): boolean =>
   useSyncExternalStore(subscribeToSessionGeneration, getStaleSessionSnapshot, () => false)
+
+/** The marker this tab sees. Unlike useSessionIdentity, an epoch change alone does not re-render. */
+const useBrowserSessionGeneration = (): string | null =>
+  useSyncExternalStore(subscribeSessionIdentity, getBrowserSessionGeneration, () => null)
 
 const subscribeToClientHydration = () => () => undefined
 const getClientHydrationSnapshot = () => typeof window !== "undefined"
@@ -434,7 +444,14 @@ export const useNewsListQuery = (
   const normalized = normalizeNewsListFilters(filters)
   const { owner, anonymous } = useAnonymousReadMode()
   const epoch = getSessionEpoch()
-  const isCurrentSession = useMemo(() => captureSessionEpoch(epoch), [epoch])
+  // The session check binds to the marker it was captured under. Capture it
+  // again when the marker changes, so a session this tab re-confirms under a
+  // new marker shows its feed again.
+  const generation = useBrowserSessionGeneration()
+  const { isCurrent: isCurrentSession } = useMemo(
+    () => ({ isCurrent: captureSessionEpoch(epoch), generation }),
+    [epoch, generation]
+  )
   const queryKey = anonymous ? anonymousNewsListQueryKey(filters) : newsListQueryKey(filters)
   const { enabled = true, ...rest } = pickPrivateListControls(options)
 
@@ -520,9 +537,7 @@ export const useNewsListQuery = (
       getCurrentConfirmedUserId() !== owner
     )
       return
-    new StorageItem<NewsItem[]>(
-      `news:list:account:${encodeURIComponent(owner)}:${normalized.language}`
-    ).set(news)
+    new StorageItem<NewsItem[]>(newsListKey(owner, normalized.language)).set(news)
   }, [
     anonymous,
     news,

@@ -279,7 +279,24 @@ inserts the row from `MVP_TENANT_NAME` and `MVP_TENANT_SLUG` when it is missing,
 leaves an existing active row alone, and fails if the row is inactive or the slug
 belongs to another tenant (the API never creates or reactivates tenants). Pick the
 UUID once and keep it; `MVP_TENANT_SLUG` is 1-64 lowercase letters, digits or
-hyphens. Create the first administrator after the stack is up:
+hyphens. The Helm chart takes the same UUID in `backend.config.mvpTenantId`, which
+it renders as `MVP_TENANT_ID` for the backend and the outbox worker: empty means
+unset, as in Compose, and any other value must be a canonical UUID. The chart does
+not create the tenant row: it must exist and be active before the deployment, or
+nobody can register or log in.
+
+The deploy workflow reads the UUID from the `MVP_TENANT_ID` GitHub Environment
+variable and hands it to `.github/scripts/deploy-helm.sh` through `env:`, and the
+script hands it to the chart. It is an identifier, not a secret: set it as a
+variable (not a secret) of the `production` Environment, for example
+`gh variable set MVP_TENANT_ID --env production`. Production requires it: if the
+variable is missing or is not a canonical UUID, the deployment stops with an error
+that names `MVP_TENANT_ID`, before any tool is installed, any cluster access is
+configured, or any `helm` or `kubectl` command runs. In staging and development a
+missing or malformed value only prints a warning, and the release is deployed
+without a tenant. The script checks the format only; confirming that the active
+`tenants` row exists is an operator step. Create the first administrator after the
+stack is up:
 
 ```bash
 read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
@@ -460,6 +477,16 @@ reconciliation proof, and an explicit rollout applies the new values.
   validated one by one without blocking readers or writers, and an interrupted
   validation is finished by rerunning the upgrade. Downgrade drops only these
   constraints.
+- For databases already at `202612130001`, apply `202612140001` before starting the
+  updated application. It adds `chat_participants.joined_at`, backfilled with each
+  chat's creation time, so a group whose owner leaves passes to the member who
+  joined first instead of the lowest user id (ADR-036). The column is added under a
+  brief `ACCESS EXCLUSIVE` lock that fails after 10 seconds instead of waiting; the
+  backfill then runs in committed batches of 1,000 rows, so chat traffic continues.
+  Older application instances keep working during and after the upgrade because
+  new memberships get `now()` from the column default. Downgrade drops the column
+  and the heir rule reverts to the lowest user id; stop the updated application
+  first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

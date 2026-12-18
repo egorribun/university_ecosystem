@@ -281,6 +281,39 @@ export const waitForRateLimitWindow = async (signal?: AbortSignal) => {
   })
 }
 
+// The longest delay a timer accepts. A larger one wraps around and fires at
+// once, which would turn an enormous Retry-After into an immediate retry.
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
+// A background request that got a 429 holds only itself back: it waits here for
+// its own Retry-After instead of opening the client-wide window above, which
+// every other request would then wait behind. Abortable like the window wait, so
+// navigation or an unmounting caller cancels it. Each caller owns its timer: no
+// state is shared, so another request's 429 can neither lengthen nor shorten it.
+export const waitForRetryAfter = (delayMs: number, signal?: AbortSignal): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"))
+      return
+    }
+    const cleanup = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onAbort)
+    }
+    const onAbort = () => {
+      cleanup()
+      reject(new DOMException("Aborted", "AbortError"))
+    }
+    const timer = setTimeout(
+      () => {
+        cleanup()
+        resolve()
+      },
+      Math.min(delayMs, MAX_TIMER_DELAY_MS)
+    )
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+
 export const isRateLimited = () => rateLimitResetAt > Date.now()
 
 // Reset the server-side 429 rate-limit window when the

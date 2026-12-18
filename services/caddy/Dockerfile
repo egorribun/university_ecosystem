@@ -78,8 +78,8 @@ RUN zlib_arch="$(apk --print-arch)" \
     && apk add --no-cache \
       musl=1.2.5-r24 \
       musl-utils=1.2.5-r24 \
-      libapk=3.0.12-r0 \
-      apk-tools=3.0.12-r0 \
+      libapk=3.0.13-r0 \
+      apk-tools=3.0.13-r0 \
       libcrypto3=3.5.10-r0 \
       libssl3=3.5.10-r0 \
       busybox=1.37.0-r34 \

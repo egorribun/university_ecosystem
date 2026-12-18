@@ -44,6 +44,15 @@ import type { Message as UiMessage, Contact } from "@/components/messenger"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
+import {
+  chatBeingRead,
+  chatInView,
+  onChatReadRequested,
+  publishReadingChat,
+  reportMarkReadFailed,
+  reportMarkReadSucceeded,
+  useTabVisible,
+} from "@/hooks/chatReading"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import {
@@ -868,11 +877,14 @@ export const useMessengerController = () => {
 
   const markReadMutation = useMutation({
     mutationFn: (chatId: string) => chatApi.markRead(chatId),
-    onSuccess: () => {
+    onSuccess: (_result, chatId) => {
+      reportMarkReadSucceeded(chatId)
       queryClient.invalidateQueries({ queryKey: ["chats"] })
       // Reading a chat also reads its message alerts in the notifications bell.
       queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
     },
+    // The bell stops hiding the chat's entries: the server still holds them unread.
+    onError: (_error, chatId) => reportMarkReadFailed(chatId),
   })
 
   const createChatMutation = useMutation({
@@ -1157,17 +1169,17 @@ export const useMessengerController = () => {
   useEffect(() => {
     const previous = messageSnapshotRef.current
     messageSnapshotRef.current = { chatId: selectedChatId, length: messages.length }
+    const reading = chatBeingRead({ selectedChatId, unreadSourceSettled })
     if (
-      !selectedChatId ||
-      !unreadSourceSettled ||
+      reading === null ||
       previous === null ||
-      previous.chatId !== selectedChatId ||
+      previous.chatId !== reading ||
       messages.length <= previous.length
     )
       return
     const newest = messages.at(-1)
-    if (!newest || newest.sender_id === user?.id || document.visibilityState !== "visible") return
-    markAsRead(selectedChatId)
+    if (!newest || newest.sender_id === user?.id) return
+    markAsRead(reading)
   }, [messages, selectedChatId, unreadSourceSettled, markAsRead, user?.id])
 
   // Refocusing the tab with a chat open marks it read too. The
@@ -1177,13 +1189,29 @@ export const useMessengerController = () => {
   // when affected > 0), so an unconditional fire on refocus is a cheap no-op
   // when nothing is unread.
   useEffect(() => {
-    if (!selectedChatId || !unreadSourceSettled) return
+    if (chatInView({ selectedChatId, unreadSourceSettled }) === null) return
     const onVisible = () => {
-      if (document.visibilityState === "visible") markAsRead(selectedChatId)
+      const reading = chatBeingRead({ selectedChatId, unreadSourceSettled })
+      if (reading !== null) markAsRead(reading)
     }
     document.addEventListener("visibilitychange", onVisible)
     return () => document.removeEventListener("visibilitychange", onVisible)
   }, [selectedChatId, unreadSourceSettled, markAsRead])
+
+  // The bell must not light up for a message this tab is already showing, so
+  // the notifications hook is told which chat is being read: the one condition
+  // above, shared rather than copied. The server cannot know it (ws-hub keeps
+  // room membership private, and a joined background tab is not a reader), and
+  // a guess there would store a false "read". An unread entry the bell sees for
+  // that chat makes this tab mark the chat read through the normal path, which
+  // finds the entry because it is committed or the list would not carry it.
+  const tabVisible = useTabVisible()
+  const readingChatId = chatBeingRead({ selectedChatId, unreadSourceSettled }, tabVisible)
+  useEffect(() => {
+    publishReadingChat(readingChatId)
+    return () => publishReadingChat(null)
+  }, [readingChatId])
+  useEffect(() => onChatReadRequested(markAsRead), [markAsRead])
 
   // Room membership follows the logical account/room, not transport liveness.
   // sendJoin records the desired room while offline; the socket hook rejoins

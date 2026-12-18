@@ -21,7 +21,8 @@ import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { logError } from "@/app/logger"
 import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOrder"
 import { parseWsMessage, type WsClientHeartbeatPing } from "@/api/schemas/wsMessage"
-import api from "@/api/client"
+import api, { getBackgroundRetryDelay } from "@/api/client"
+import { isAxiosError } from "axios"
 import { getDatabaseLazily } from "@/db/lazy"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import {
@@ -455,6 +456,9 @@ export function useChatWebSocket({
   const typingUsersRef = useRef<Map<string, TypingUser>>(new Map())
   const queryClient = useQueryClient()
   const lastSentRef = useRef<Map<string, number>>(new Map())
+  // No typing signal goes out for any chat before this time (ms since the epoch):
+  // the server limited the last one and asked to wait. Cleared with the account.
+  const typingResumeAtRef = useRef(0)
 
   const onNewMessageRef = useRef(onNewMessage)
   const onTypingRef = useRef(onTyping)
@@ -585,6 +589,7 @@ export function useChatWebSocket({
       activeRoomRef.current = null
       lastConnectedAccountEpochRef.current = null
       lastSentRef.current.clear()
+      typingResumeAtRef.current = 0
       reconnectAttemptRef.current = 0
       replayRejectionRef.current = null
     }
@@ -1640,13 +1645,25 @@ export function useChatWebSocket({
   // rate, complements the server's 180/60 limiter). NO WS-open guard: delivery depends
   // on the RECIPIENT's socket (server-side), not the sender's — so it fires whenever
   // the user is typing. Fire-and-forget; typing is ephemeral, errors are swallowed.
+  // A 429 is not retried: the signal would arrive after its Retry-After, when the
+  // person may have stopped typing. Nothing is sent for any chat until then, and
+  // the wait is not shared with any other request, so a message sent meanwhile
+  // goes out at once.
   const sendTyping = useConstant(() => (chatId: string) => {
     const key = `typing:${chatId}`
     const now = Date.now()
+    if (now < typingResumeAtRef.current) return
     if (now - (lastSentRef.current.get(key) ?? 0) < OUTGOING_RATE_LIMITS.typing!) return
     lastSentRef.current.set(key, now)
-    void chatApi.sendTyping(chatId).catch(() => {
-      /* typing is ephemeral — swallow transient errors */
+    const accountEpoch = accountEpochRef.current
+    void chatApi.sendTyping(chatId).catch((error: unknown) => {
+      // An answer that arrives after the account ended must not stop the next one.
+      if (!isAxiosError(error) || error.response?.status !== 429) return
+      if (accountEpochRef.current !== accountEpoch) return
+      typingResumeAtRef.current = Math.max(
+        typingResumeAtRef.current,
+        Date.now() + getBackgroundRetryDelay(error.response.headers)
+      )
     })
   })
 

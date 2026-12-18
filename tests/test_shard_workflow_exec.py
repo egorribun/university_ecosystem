@@ -47,6 +47,7 @@ pytest_plugins = ("pytester",)
                 "--ignore=tests/performance",
                 "--ignore=tests/chaos",
                 "--ignore=tests/test_schemathesis_api.py",
+                "--ignore=tests/integration/test_quarantine_reservations_postgres.py",
                 "--shard-id={shard}",
                 "--num-shards=4",
                 "--junitxml=pytest-report.xml",

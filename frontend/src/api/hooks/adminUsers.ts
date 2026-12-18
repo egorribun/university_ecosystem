@@ -124,6 +124,7 @@ export const adminUsersQueryOptions = (filters: AdminUserFilters) =>
       data.pages.flatMap((page) => page.items),
     staleTime: QUERY_STALE_TIME_MS,
     gcTime: QUERY_GC_TIME_MS,
+    meta: { persist: false },
   })
 
 /** Pure factory for the `GET /groups` query — no filters, no params. */
@@ -136,6 +137,7 @@ export const adminGroupsQueryOptions = () =>
     },
     staleTime: QUERY_STALE_TIME_MS,
     gcTime: QUERY_GC_TIME_MS,
+    meta: { persist: false },
   })
 
 type UseAdminUsersOptions = Omit<

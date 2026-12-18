@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { expect, loginAs, test } from "./fixtures"
+import { reportLiveHttpStatus } from "./http-status-diagnostic"
 import { reportLiveAdminQueueState } from "./live-ui-diagnostic"
 
 const DEAD_LETTER_PATH = "/api/v1/notifications/admin/dead-letter"
@@ -58,6 +59,7 @@ test("admin can read the seeded notification queue without changing it", async (
   try {
     const response = await browserQueueResponsePromise
     status = response.status()
+    reportLiveHttpStatus(testInfo.project.name, "admin-notifications-queue", status)
     const payload: unknown = await response.json()
     const body =
       typeof payload === "object" && payload !== null && !Array.isArray(payload)

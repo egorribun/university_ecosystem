@@ -3142,8 +3142,8 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
     assert "-mod=readonly" in dockerfile
     assert re.search(r"&& apk update \\\s+&& apk add --no-cache", runtime_stage)
     for package in (
-        "libapk=3.0.12-r0",
-        "apk-tools=3.0.12-r0",
+        "libapk=3.0.13-r0",
+        "apk-tools=3.0.13-r0",
         "libcrypto3=3.5.10-r0",
         "libssl3=3.5.10-r0",
         "busybox=1.37.0-r34",

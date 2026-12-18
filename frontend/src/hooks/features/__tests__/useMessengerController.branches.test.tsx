@@ -6,6 +6,7 @@ import { createIDBPersister, persistOptions } from "@/app/queryClient"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { AxiosError } from "axios"
 import type { ChatsListResponse, MessagesListResponse } from "@/api/chat"
+import { requestReadOfSeenEntries, useReadingChatId, useUncountedChatId } from "@/hooks/chatReading"
 
 /**
  * Session-14 Lane-C branch top-up for useMessengerController.
@@ -2251,6 +2252,92 @@ describe("useMessengerController — branch top-up", () => {
         expect(result.current.firstUnreadMessageId).toBeNull()
         expect(result.current.unreadDividerPending).toBe(true)
       })
+    })
+  })
+
+  describe("the chat being read, as the notifications bell sees it", () => {
+    const setVisibility = (value: "visible" | "hidden") => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value })
+    }
+    const switchVisibility = async (value: "visible" | "hidden") => {
+      await act(async () => {
+        setVisibility(value)
+        document.dispatchEvent(new Event("visibilitychange"))
+      })
+    }
+    const renderReading = () =>
+      renderHook(
+        () => ({
+          controller: useMessengerController(),
+          reading: useReadingChatId(),
+          uncounted: useUncountedChatId(),
+        }),
+        { wrapper }
+      )
+
+    beforeEach(() => {
+      setVisibility("visible")
+    })
+    afterEach(() => {
+      setVisibility("visible")
+    })
+
+    it("names the open chat once it is settled and withdraws it while the tab is hidden", async () => {
+      seedChat()
+      const { result } = renderReading()
+      await waitFor(() => expect(result.current.reading).toBe("chat-1"))
+      expect(result.current.uncounted).toBe("chat-1")
+
+      await switchVisibility("hidden")
+      expect(result.current.reading).toBeNull()
+
+      await switchVisibility("visible")
+      await waitFor(() => expect(result.current.reading).toBe("chat-1"))
+    })
+
+    it("names no chat when none is selected and withdraws it when the messenger unmounts", async () => {
+      mocks.paramsRef.current = {}
+      const closed = renderReading()
+      await waitFor(() => expect(closed.result.current.controller.chatsLoading).toBe(false))
+      expect(closed.result.current.reading).toBeNull()
+      closed.unmount()
+
+      seedChat()
+      const open = renderReading()
+      await waitFor(() => expect(open.result.current.reading).toBe("chat-1"))
+      const observer = renderHook(() => useReadingChatId())
+      expect(observer.result.current).toBe("chat-1")
+      open.unmount()
+      expect(observer.result.current).toBeNull()
+    })
+
+    it("marks the chat read when the bell reports an unread entry for it", async () => {
+      seedChat()
+      const { result } = renderReading()
+      await waitFor(() => expect(result.current.reading).toBe("chat-1"))
+      await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+      mocks.chatApi.markRead.mockClear()
+
+      act(() => requestReadOfSeenEntries("chat-1", ["entry-1"]))
+
+      await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledTimes(1))
+      expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1")
+    })
+
+    it("lets the entries show unread again when the mark-read fails, and hides them after the next success", async () => {
+      seedChat()
+      const { result } = renderReading()
+      await waitFor(() => expect(result.current.reading).toBe("chat-1"))
+      await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+      mocks.chatApi.markRead.mockClear()
+      mocks.chatApi.markRead.mockRejectedValueOnce(new Error("offline"))
+
+      act(() => requestReadOfSeenEntries("chat-1", ["entry-1"]))
+      await waitFor(() => expect(result.current.uncounted).toBeNull())
+      expect(result.current.reading).toBe("chat-1")
+
+      act(() => requestReadOfSeenEntries("chat-1", ["entry-1", "entry-2"]))
+      await waitFor(() => expect(result.current.uncounted).toBe("chat-1"))
     })
   })
 

@@ -52,7 +52,7 @@ class Scratch:
     engine: sa.Engine
     config: Config
 
-    def upgrade(self, revision: str = "head") -> None:
+    def upgrade(self, revision: str = HEAD) -> None:
         command.upgrade(self.config, revision)
 
     def downgrade(self, revision: str) -> None:

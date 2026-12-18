@@ -8,6 +8,8 @@ and quality. Temporary execution notes and handoffs are not part of this index.
 The formal total is **512/512 (100.0%) accepted or resolved, 0 open**: **0S / 0P / 0U / 0N**.
 [Scoped live E2E evidence](audits/AUDIT-2026-11-06-full-reassessment.md#scoped-aud-154-acceptance--2026-11-29) and [current complement](audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 This scoped decision does not imply full scan coverage, general CI or release acceptance.
+Hosted evidence for the released v1.0.0 source is recorded in the
+[release evidence record](audits/AUDIT-2026-11-06-full-reassessment.md#v100-release-evidence-record).
 
 ## Current secret-scanning inventory
 
@@ -60,7 +62,8 @@ This scoped decision does not imply full scan coverage, general CI or release ac
 
 - [MVP master plan (Russian)](superpowers/plans/MVP_MASTER_PLAN.md): the single release plan, with
   stages 3–6, acceptance criteria, owner decisions and the `v1.1` backlog.
-- [v1.0.0 release notes (Russian, draft)](releases/v1.0.0.md): release SHA, evidence and image manifest are filled at freeze.
+- [v1.0.0 release notes (Russian)](releases/v1.0.0.md): the release SHA, hosted evidence and signed image digests of the published release.
+- [v1.0.1 release notes (Russian)](releases/v1.0.1.md): the patch release in progress; its release SHA and evidence are filled after its freeze.
 - [Current status (Russian)](superpowers/plans/STATUS.md): the single operational snapshot.
 - [MVP traceability matrix (ТЗ §2–13)](testing/mvp-traceability-matrix.md)
 - [ADR-047: risk-based quality policy](adr/ADR-047-risk-based-quality-policy.md)

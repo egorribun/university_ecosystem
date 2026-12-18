@@ -2053,6 +2053,17 @@ is the same Git blob `d2bc34f9900abd088bfd0d914641ecf434aa5a52`, so the recorded
 `AGPL-3.0`. The expiry stays 2027-01-10, and every other condition above is unchanged. Revision
 `ea68ca03c865c5f324e86e849ced20ed3cf9dbbb` is no longer approved.
 
+### Rebind 2026-12-16 UTC - TruffleHog v3.100.1
+
+Owner `egorribun` named TruffleHog v3.100.1 in the post-v1.0.0 dependency batch (decisions of
+2026-12-02 and 2026-12-14). This rebind moves the exception to revision
+`4ef51f69ca6347aaa76a5e64a87eac9c0c909f71` (v3.100.1), proposed by Dependabot #1798, and takes effect
+only when the owner merges that batch. The release (2026-11-23) is past the seven-day cooldown. The
+[pinned LICENSE](https://github.com/trufflesecurity/trufflehog/blob/4ef51f69ca6347aaa76a5e64a87eac9c0c909f71/LICENSE)
+is the same Git blob `d2bc34f9900abd088bfd0d914641ecf434aa5a52` and `action.yml` is byte-identical to the
+previous revision, so the recorded license stays `AGPL-3.0`. The expiry stays 2027-01-10, and every other
+condition above is unchanged. Revision `3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc` is no longer approved.
+
 ## Owner-approved Helm rendered-target Semgrep model (2026-11-05 UTC)
 
 On 2026-11-05 UTC, the owner approved the exact rendered-target model and 11-file implementation package in the owner-reviewed Helm proposal. The package identity is manifest SHA-256 dc4d0ad607fa2679567bd3c84f718e522594c9ceacc77e5cc8038a7b6366d036; its reviewed patch SHA-256 is cb608f73a994d8e3b648af6f5ecd1cf85d2ba52059c489275ae80071ae7755b0. This records approval of the target model; it does not activate the scan-target change before the required final source-bound scan and gate review.
@@ -2426,6 +2437,18 @@ same path, type and line, with only the digest following the reviewed file bytes
   the affected files, one job at a time, with the same rules and limits. It keeps
   every finding from both scans. A repeated timeout, a diagnostic or a target
   mismatch still fails. No limit or rule changed.
+- Owner decision of 2026-12-17: a file whose analysis is still missing or timed out
+  after that scan is scanned once more on its own, in its own container, with the
+  same image, rules and limits. A clean result confirms the file, a finding stays a
+  finding for the disposition gate, and any other outcome fails the gate at the
+  first such file: a repeated timeout, missing analysis, a diagnostic, a scan error,
+  or more than four files. The bound of four fits the 15 minute job: about two
+  minutes of setup and upload, at most 433 s recorded for the slowest gate step, and
+  a one-file scan that stays well under the 60 s granted to the small supplemental
+  scans leave room for four rechecks (about 240 s). The gate prints one closed
+  record, `semgrep-fixpoint-recheck needed=N rechecked=N bound=4
+  result=confirmed|failed`, with counts only. No rule, severity, disposition,
+  timeout or exclusion changed.
 - The selection now includes the Rust security rules. HTML rules stay out because
   the inline JavaScript supplement already owns those files.
 
@@ -4055,3 +4078,68 @@ and record `483` before the older layers judge their own generations. No identit
 is added and no expiry is extended: the inventory remains 524 dispositions, 242
 baseline entries, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
 scanner, hosted-check or release evidence.
+
+### Helm MVP tenant chart source projection (owner approved 2026-12-14)
+
+The owner approved on 2026-12-14 that the Helm chart carry `MVP_TENANT_ID`, as
+`backend.config.mvpTenantId` (ADR-053). Staging and production reject a free-form
+`backend.env`, so the chart gains a typed value, empty by default. The values
+schema accepts an empty string or a canonical hyphenated UUID, which is a validated
+subset of what the settings model accepts: the model treats blank as unset and
+parses any other value as a UUID, and the chart rejects whitespace-only text and
+the non-canonical spellings. The backend and outbox-worker deployments render
+`MVP_TENANT_ID` only when the value is set and reserve the name against their
+`env` passthrough.
+
+Three bound sources change: `charts/university-ecosystem/values.yaml`,
+`charts/university-ecosystem/values.schema.json` and
+`charts/university-ecosystem/templates/backend-deployment.yaml`. The owner
+approved a one-to-one rebind of their source pins. A newest `_helm_tenant`
+projection layer in `tests/test_verify_secrets_baseline.py` heads the source chain
+above the contract-consumer layer. `_HELM_TENANT_PINS` binds the exact predecessor
+and current SHA-256 of each file, and `_HELM_TENANT_INSERTIONS` names every anchor
+and the exact fragment inserted after it. The layer removes exactly those
+fragments and requires the predecessor digest before any older layer judges its
+own generation; the bound-source reader maps the schema through the same layer.
+The outbox-worker template and the new `tests/test_helm_mvp_tenant_contract.py`
+are not bound. No identity is added and no ledger row changes: the inventory
+remains 524 dispositions, 242 baseline entries, 27 Gitleaks fingerprints and 15
+Semgrep rows, and `.secrets.baseline` only moves line numbers. This record is not
+scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-16
+
+### Deploy script and workflow MVP_TENANT_ID rebind (owner approved 2026-12-16)
+
+The owner approved on 2026-12-16 that the Helm deploy path carry `MVP_TENANT_ID`
+(ADR-053). The chart already renders `backend.config.mvpTenantId`, but a release
+without a tenant succeeded silently and then nobody could register or log in.
+`.github/scripts/deploy-helm.sh` now takes the value from the `MVP_TENANT_ID`
+environment variable and passes it to the chart as one `--set-string` argument. A
+production deployment without a canonical UUID stops before any Helm or cluster
+call with an error that names the variable and points to `docs/DEPLOY.md`; other
+environments warn and keep the present behaviour. `.github/workflows/deploy.yml`
+reads the GitHub Environment variable `MVP_TENANT_ID` (an identifier, not a secret)
+into the `env:` of the four steps that call the script and of the early contract
+step, which repeats the production check before tools or credentials are touched.
+Both checks accept and reject exactly the same values, and the value is never
+interpolated into a shell line or echoed. Every edit is a pure insertion.
+
+Both files are bound. `.github/scripts/deploy-helm.sh` and
+`.github/workflows/deploy.yml` are pinned in the source chain, and the workflow is
+also a whole-file companion of three Semgrep ledger rows. The owner approved a
+one-to-one rebind: the three companion digests in `quality/semgrep-dispositions.json`
+move together from `20dcd812…` to `05ff119a…`, and policy record `476` in
+`quality/security-false-positive-dispositions.json` rebinds only its
+`identity.hashed_secret_bytes` to the SHA-1 of the new digest hex. Path, detector
+type, category, owner, review date, evidence and expiry (`2027-01-10`) are
+unchanged, as are every other ledger row and policy record. A newest `_deploy_tenant`
+layer in `tests/test_verify_secrets_baseline.py` heads the chain above the Helm
+tenant layer: `_DEPLOY_TENANT_INSERTIONS` names every anchor and the exact fragment
+inserted after it, and the layer removes exactly those fragments, reverses the three
+ledger digests and restores record `476`, requiring each predecessor digest before
+any older layer judges its own generation. No identity is added and no expiry is
+extended: the inventory remains 524 dispositions, 242 baseline entries, 27 Gitleaks
+fingerprints and 15 Semgrep rows. The frozen-release-candidate record and
+`quality/frozen-rc.json` are not touched. This record is not scanner, hosted-check
+or release evidence.
