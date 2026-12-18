@@ -57438,6 +57438,8 @@ _BUSYBOX_R35_REVERSALS = {
 
 
 def _busybox_r35_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer apk-tools 3.0.13 layer restores its exact predecessor first.
+    actual = _apk_tools_3013_source_if_current(path, actual)
     pins = _BUSYBOX_R35_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -57456,6 +57458,8 @@ def _busybox_r35_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _busybox_r35_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer apk-tools 3.0.13 layer restores its exact predecessor first.
+    actual = _apk_tools_3013_source_if_current(path, actual)
     pins = _BUSYBOX_R35_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -57467,7 +57471,10 @@ def _busybox_r35_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _busybox_r35_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer layers restore their exact predecessors first.
+    return _apk_tools_3013_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_busybox_r35_rebind_restores_exact_predecessors() -> None:
@@ -57567,3 +57574,190 @@ def test_busybox_r35_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _busybox_r35_source_predecessor(path, changed)
+
+
+# Caddy libapk/apk-tools 3.0.13-r0 early adoption (2026-12-18): Alpine published
+# apk-tools 3.0.13-r0 (aports cb19ed2c, 2026-12-18 14:01:53 UTC) and removed the
+# pinned 3.0.12-r0 from the v3.23 package index, so the Caddy image build failed at
+# apk add. The Caddy Dockerfile pins libapk and apk-tools at 3.0.13-r0 and the
+# contract test of the Caddy build names both. Both files are conditional-disposition
+# sources pinned by the cleanup layer, so their digests moved. Only the two pin lines
+# in each file changed: no line was added or removed, so every disposition line
+# reference and every identity is unchanged. This layer restores the exact
+# predecessor bytes and nothing else. It is newer than the BusyBox r35 layer and
+# runs ahead of it. Inventory and approvals are unchanged.
+# (exact predecessor digest, exact current digest)
+_APK_TOOLS_3013_PINS = {
+    "services/caddy/Dockerfile": (
+        bytes.fromhex(
+            "33 1e 66 60 f4 30 f8 1f fa 33 8f a5 9d fc 7e 07"
+            " fe c6 6b 82 77 14 de 1c 0a f4 37 00 2e bc 19 68"
+        ),
+        bytes.fromhex(
+            "9a ff 9d 4f db ac c5 07 47 7d 3b 49 d9 5c 07 bb"
+            " 1e cf 00 93 22 f3 6b 1f b4 1f 9a 4e 86 4c 28 54"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "18 b7 17 3c 89 ed a8 cb a2 0e 5c 81 dd 9f c7 33"
+            " 67 5a 3b 16 79 03 06 36 04 fd 53 e6 80 a3 45 45"
+        ),
+        bytes.fromhex(
+            "c3 a6 01 98 cf b3 75 d1 59 69 dc 04 41 db 04 96"
+            " e3 cf e9 c7 07 39 ff b0 10 19 f1 f0 0a 0d 96 a4"
+        ),
+    ),
+}
+_APK_TOOLS_3013_PIN_BLOCK = b"      libapk=3.0.XX-r0 \\\n      apk-tools=3.0.XX-r0 \\\n"
+_APK_TOOLS_3013_TEST_BLOCK = (
+    b'        "libapk=3.0.XX-r0",\n        "apk-tools=3.0.XX-r0",\n'
+)
+# Source edits per path, current text first.
+_APK_TOOLS_3013_REVERSALS = {
+    "services/caddy/Dockerfile": (
+        (
+            _APK_TOOLS_3013_PIN_BLOCK.replace(b"XX", b"13"),
+            _APK_TOOLS_3013_PIN_BLOCK.replace(b"XX", b"12"),
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            _APK_TOOLS_3013_TEST_BLOCK.replace(b"XX", b"13"),
+            _APK_TOOLS_3013_TEST_BLOCK.replace(b"XX", b"12"),
+        ),
+    ),
+}
+
+
+def _apk_tools_3013_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _APK_TOOLS_3013_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _APK_TOOLS_3013_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _apk_tools_3013_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _APK_TOOLS_3013_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _apk_tools_3013_source_predecessor(path, actual)
+    return actual
+
+
+def _apk_tools_3013_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_apk_tools_3013_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _APK_TOOLS_3013_PINS.items():
+        actual = _apk_tools_3013_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _apk_tools_3013_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _apk_tools_3013_source_predecessor(path, restored) == restored
+        assert _apk_tools_3013_source_if_current(path, actual) == restored
+        assert _apk_tools_3013_source_if_current(path, restored) == restored
+    assert _apk_tools_3013_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _apk_tools_3013_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_apk_tools_3013_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _APK_TOOLS_3013_PINS.items():
+        actual = _apk_tools_3013_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _apk_tools_3013_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        # The BusyBox r35 layer then restores the generation below its own.
+        older = _busybox_r35_source_predecessor(path, restored)
+        assert hashlib.sha256(older).digest() == _BUSYBOX_R35_PINS[path][0]
+        assert _busybox_r35_source_if_current(path, actual) == older
+        assert _busybox_r35_source_predecessor(path, actual) == older
+        assert _semver_redos_source_if_current(path, actual) == older
+        assert _semver_redos_source_predecessor(path, actual) == older
+        oldest = _busybox_r34_source_predecessor(path, older)
+        assert hashlib.sha256(oldest).digest() == _BUSYBOX_R34_PINS[path][0]
+        assert _busybox_r34_source_if_current(path, actual) == oldest
+        assert _busybox_r34_source_predecessor(path, actual) == oldest
+        assert _caddy_mount_order_source_if_current(path, actual) == oldest
+        assert _caddy_mount_order_source_predecessor(path, actual) == oldest
+        assert _contract_consumer_source_if_current(path, actual) == oldest
+        assert _baseline_ast_source_if_current(path, actual) == (
+            _baseline_ast_source_if_current(path, oldest)
+        )
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, oldest)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, oldest)
+        )
+
+
+def test_apk_tools_3013_edit_changes_only_the_pinned_revisions() -> None:
+    for path in _APK_TOOLS_3013_PINS:
+        actual = _apk_tools_3013_live_bytes(path)
+        restored = _apk_tools_3013_source_predecessor(path, actual)
+        # No line was added or removed, so every line reference stays valid.
+        assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _APK_TOOLS_3013_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+    # The live Dockerfile pins the revision the layer names, once.
+    actual = _apk_tools_3013_live_bytes("services/caddy/Dockerfile")
+    assert actual.count(_APK_TOOLS_3013_PIN_BLOCK.replace(b"XX", b"13")) == 1
+    assert b"=3.0.12-r0" not in actual
+
+
+@pytest.mark.parametrize("path", sorted(_APK_TOOLS_3013_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_apk_tools_3013_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _apk_tools_3013_live_bytes(path)
+    current_fragment = _APK_TOOLS_3013_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apk_tools_3013_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_APK_TOOLS_3013_PINS))
+def test_apk_tools_3013_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _apk_tools_3013_live_bytes(path)
+    current_fragment = _APK_TOOLS_3013_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_APK_TOOLS_3013_PINS",
+        {
+            **_APK_TOOLS_3013_PINS,
+            path: (_APK_TOOLS_3013_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apk_tools_3013_source_predecessor(path, changed)
