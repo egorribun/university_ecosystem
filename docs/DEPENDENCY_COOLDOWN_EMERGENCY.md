@@ -946,6 +946,23 @@ exception with a docs-only change that appends a closing paragraph to this
 entry and updates the early-exception tracking in
 `docs/superpowers/plans/STATUS.md`.
 
+Closure, 2026-12-18: this exception is closed. It expired as scheduled at
+`2026-12-18T07:04:27Z`, when `libapk=3.0.12-r0` and `apk-tools=3.0.12-r0`
+(committed to `3.23-stable` at 07:04:27 UTC on 2026-12-11) completed the
+ordinary seven-day maturity period. The `Date` header of the GitHub API read
+12:52 UTC on 2026-12-18 when this was checked. The `v3.23/main` index still
+offers the exact revision: the Caddy job of
+[build-release-images run 50284151908](https://github.com/egorribun/university_ecosystem/actions/runs/50284151908/job/155098034778)
+(attempt 1, 11:18 to 11:23 UTC, after the window) upgraded `libapk` and
+`apk-tools` from `3.0.8-r0` to `3.0.12-r0` and succeeded, and the `v1.0.0` tag
+already carries these pins. The exact pins remain in `services/caddy/Dockerfile`
+as ordinary reproducibility pins; no source change is required. The Caddy base
+image digest, the zlib backport, the other APK pins and the global maturity rule
+are unchanged, and the BusyBox `1.37.0-r34` exception (until 2026-12-24) and the
+`go-jose` exception (until 2027-01-10) stay active. The required Caddy image
+scans and all final-source hosted checks remain mandatory. This entry is
+history, not an active permission.
+
 ## Exact BusyBox ash and awk replacement exception, 2026-12-16
 
 CVE-2026-38754 reports an out-of-bounds read in the BusyBox `ash` shell, and

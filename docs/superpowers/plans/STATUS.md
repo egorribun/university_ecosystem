@@ -123,10 +123,10 @@ Snapshot снят под владельцем схемы: роль прилож�
   charset-normalizer 3.5.3 с прежними категорией и сроком. Пакет 96 PNG переснимается на почти финальном
   источнике (2026-11-30).
 - Досрочные исключения: BusyBox `1.37.0-r34` (Caddy) и `1.37.0-r35` (frontend runtime) до `2026-12-24 16:23 UTC` — замена `r33`/`r34`, убранных Alpine из индекса 2026-12-17 (`CVE-2025-60876`, `CVE-2026-124747`, `CVE-2026-38755`; 2026-12-16 так же заменены `r31`/`r32`);
-  исключение `go-jose` в Caddy (с GHSA-6mp9-8xrw-74r4) до 2027-01-10 (2026-12-11). Caddy `apk-tools 3.0.12-r0`: срок истёк `2026-12-18 07:04 UTC`, запись в runbook закрывается отдельным docs-коммитом.
+  исключение `go-jose` в Caddy (с GHSA-6mp9-8xrw-74r4) до 2027-01-10 (2026-12-11).
   Закрыты по истечении окна: 2026-12-08 — Caddy `OpenSSL 3.5.10-r0`/`apk-tools 3.0.11-r0`, frontend `OpenSSL 3.5.10-r0`,
   BusyBox `1.37.0-r31`/`r32`, `minimatch 11.0.10`; 2026-12-14 — `serde_json 1.0.157` в трёх Rust lockfile;
-  2026-12-15 — Go `1.27.5` (все тулчейны и сборщики), `x/net v0.64.0` и `x/crypto v0.60.0` (последний срок `21:49 UTC`). Запись 483 перепривязана к baseline (2026-12-01).
+  2026-12-15 — Go `1.27.5` (все тулчейны и сборщики), `x/net v0.64.0` и `x/crypto v0.60.0` (последний срок `21:49 UTC`); 2026-12-18 — Caddy `apk-tools 3.0.12-r0` (окно истекло `07:04 UTC`, [runbook](../../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-alpine-apk-tools-replacement-exception-2026-12-11)). Запись 483 перепривязана к baseline (2026-12-01).
 - Созревшие обновления Dependabot (`#1786` 31 пакет frontend, `#1787` 6/10 Actions, `#1788`–`#1790` Go с удержанием `go-spiffe v2.9.0`/`go-jose v4.1.7`) интегрированы 2026-12-08; из #1752 отложены
   `codeql-action` и `TruffleHog`; `cargo-deny-action 2.1.4` принят с явным `unmaintained = "all"`;
   `webtransport-go 0.14.0` принят в ws-hub после 2026-12-06 08:39 UTC. Смена роли на admin и обратно через API отклоняется:
@@ -145,5 +145,5 @@ Snapshot снят под владельцем схемы: роль прилож�
 
 1. Влить [#1837](https://github.com/egorribun/university_ecosystem/pull/1837) (v1.0.1) обычным merge после обязательных проверок.
 2. Тот же путь, что у v1.0.0: кандидат X (`main` после #1837, `quality/frozen-rc.json` `null`), freeze Y из двух файлов, frozen-RC smoke на X, Core на X и на Y, push CI на Y, образы GHCR и тег; значения в [release notes v1.0.1](../../releases/v1.0.1.md) заполняются после freeze.
-3. Закрыть исключения: Caddy `apk-tools` (срок истёк 2026-12-18 07:04 UTC), BusyBox `r34`/`r35` (после 2026-12-24 16:23 UTC), `go-jose` (до 2027-01-10); батч Dependabot (удержаны OpenTelemetry 1.48.0, `go-spiffe 2.10.0` с `go-jose 4.1.9`) и новый digest-закреплённый базовый образ Caddy в v1.0.x (решение 2026-12-05).
+3. Закрыть исключения: BusyBox `r34`/`r35` (после 2026-12-24 16:23 UTC), `go-jose` (до 2027-01-10); батч Dependabot (удержаны OpenTelemetry 1.48.0, `go-spiffe 2.10.0` с `go-jose 4.1.9`) и новый digest-закреплённый базовый образ Caddy в v1.0.x (решение 2026-12-05).
 4. Не закрыто планом: приёмка строк матрицы на подписанном стенде (см. выше) и перепроверка 63 ID платформенного аудита на финальном RC ([реестр](../../audits/INDEX.md#findings-ledger)).
