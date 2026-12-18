@@ -1,14 +1,23 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useProjectedMessengerChats } from "@/hooks/messengerProjection"
 
+import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
 import { useAuth } from "./AuthContext"
 import {
   DEFAULT_MESSENGER_CONTEXT,
-  getUnreadChatCount,
   MessengerContext,
   type MessengerContextType,
 } from "./MessengerContextCore"
+
+// The projection of pending messenger operations is only needed once the chat
+// list has been requested, so it stays out of the application shell's entry
+// graph (see MessengerUnreadProjection). This provider sits above the app's
+// error boundary, so a chunk that fails to load must only hide the optional
+// badge; the boundary around the lazy component below guarantees that.
+const MessengerUnreadProjection = lazy(async () => {
+  const module = await import("./MessengerUnreadProjection")
+  return { default: module.MessengerUnreadProjection }
+})
 
 const UNREAD_IDLE_DELAY_MS = 1_500
 const isLhciAudit = () => import.meta.env.VITE_LHCI === "true"
@@ -54,6 +63,8 @@ export function MessengerShellProvider({ children }: { children: ReactNode }) {
 
   const idleReady = !isLhciAudit() && authIdentity !== null && idleReadyFor === authIdentity
 
+  const [projectedUnreadCount, setProjectedUnreadCount] = useState(0)
+
   const { data: canonicalChats } = useQuery({
     queryKey: ["chats"],
     queryFn: async ({ signal }) =>
@@ -61,17 +72,27 @@ export function MessengerShellProvider({ children }: { children: ReactNode }) {
     enabled: idleReady,
     staleTime: 30_000,
   })
-  const data = useProjectedMessengerChats(canonicalChats, user?.id ?? null)
-
-  const unreadCount = useMemo(
-    () => (idleReady ? getUnreadChatCount(data?.items) : 0),
-    [data?.items, idleReady]
-  )
+  const unreadCount = idleReady ? projectedUnreadCount : 0
 
   const contextValue = useMemo<MessengerContextType>(() => {
     if (unreadCount === 0) return DEFAULT_MESSENGER_CONTEXT
     return { ...DEFAULT_MESSENGER_CONTEXT, unreadCount }
   }, [unreadCount])
 
-  return <MessengerContext.Provider value={contextValue}>{children}</MessengerContext.Provider>
+  return (
+    <MessengerContext.Provider value={contextValue}>
+      {idleReady && (
+        <WidgetErrorBoundary widgetName="messenger-unread-badge">
+          <Suspense fallback={null}>
+            <MessengerUnreadProjection
+              chats={canonicalChats}
+              accountId={user?.id ?? null}
+              onUnreadCount={setProjectedUnreadCount}
+            />
+          </Suspense>
+        </WidgetErrorBoundary>
+      )}
+      {children}
+    </MessengerContext.Provider>
+  )
 }

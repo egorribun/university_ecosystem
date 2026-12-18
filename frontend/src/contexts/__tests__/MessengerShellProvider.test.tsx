@@ -97,6 +97,33 @@ describe("MessengerShellProvider", () => {
     expect(screen.getByTestId("messenger-shell-state")).toHaveAttribute("data-unread", "6")
   })
 
+  it("withdraws the badge as soon as the account ends", async () => {
+    mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-1" } })
+    const view = renderShell()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500)
+    })
+    await act(async () => {
+      await vi.dynamicImportSettled()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+      await vi.runAllTimersAsync()
+    })
+    expect(screen.getByTestId("messenger-shell-state")).toHaveAttribute("data-unread", "6")
+
+    mocks.useAuth.mockReturnValue({ isAuth: false })
+    view.rerender(
+      <QueryClientProvider client={view.queryClient}>
+        <MessengerShellProvider>
+          <Probe />
+        </MessengerShellProvider>
+      </QueryClientProvider>
+    )
+    expect(screen.getByTestId("messenger-shell-state")).toHaveAttribute("data-unread", "0")
+  })
+
   it("fails closed to zero unread chats when the optional chat payload has no items", async () => {
     vi.useRealTimers()
     const requestIdleCallback = vi.fn((callback: () => void) => {
