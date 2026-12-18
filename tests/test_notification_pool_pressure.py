@@ -68,7 +68,7 @@ async def test_notification_at_pool_capacity_uses_its_borrowed_session(
         async with engine.begin() as connection:
             await connection.execute(
                 text(
-                    "CREATE TABLE chat_participants (chat_id CHAR(32), user_id CHAR(32))"
+                    "CREATE TABLE chat_participants (chat_id CHAR(32), user_id CHAR(32), joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
                 )
             )
             await connection.execute(

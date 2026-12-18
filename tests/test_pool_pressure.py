@@ -88,7 +88,7 @@ async def test_typing_at_pool_capacity_reaches_authorized_recipients(
         async with engine.begin() as connection:
             await connection.execute(
                 text(
-                    "CREATE TABLE chat_participants (chat_id CHAR(32), user_id CHAR(32))"
+                    "CREATE TABLE chat_participants (chat_id CHAR(32), user_id CHAR(32), joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
                 )
             )
             await connection.execute(
