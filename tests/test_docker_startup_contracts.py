@@ -3146,19 +3146,19 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
         "apk-tools=3.0.12-r0",
         "libcrypto3=3.5.10-r0",
         "libssl3=3.5.10-r0",
-        "busybox=1.37.0-r33",
-        "busybox-binsh=1.37.0-r33",
-        "ssl_client=1.37.0-r33",
+        "busybox=1.37.0-r34",
+        "busybox-binsh=1.37.0-r34",
+        "ssl_client=1.37.0-r34",
         "c-ares=1.34.9-r0",
         "brotli-libs=1.2.1-r0",
         "libcurl=8.23.0-r0",
         "curl=8.23.0-r0",
     ):
         assert package in runtime_stage
-    # CVE-2026-38753/38754: r30 and r31 are vulnerable or withdrawn; r32 and r34
-    # are the Alpine 3.24 revisions, which the Caddy runtime's 3.23 index lacks.
+    # CVE-2025-60876/CVE-2026-124747/CVE-2026-38755: r30 to r33 are vulnerable or
+    # withdrawn; r32 and r35 are Alpine 3.24 revisions, which the 3.23 index lacks.
     for package in ("busybox", "busybox-binsh", "ssl_client"):
-        for rejected in ("r30", "r31", "r32", "r34"):
+        for rejected in ("r30", "r31", "r32", "r33", "r35"):
             assert f"{package}=1.37.0-{rejected}" not in dockerfile
     assert "apk upgrade" not in dockerfile
     assert "build" in full_caddy
