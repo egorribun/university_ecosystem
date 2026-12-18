@@ -57077,7 +57077,10 @@ def _busybox_r34_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _busybox_r34_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer layers restore their exact predecessors first.
+    return _semver_redos_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_busybox_r34_rebind_restores_exact_predecessors() -> None:
@@ -57210,6 +57213,8 @@ _SEMVER_REDOS_REVERSALS = {
 
 
 def _semver_redos_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer BusyBox r35 layer restores its exact predecessor first.
+    actual = _busybox_r35_source_if_current(path, actual)
     pins = _SEMVER_REDOS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -57228,6 +57233,8 @@ def _semver_redos_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _semver_redos_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer BusyBox r35 layer restores its exact predecessor first.
+    actual = _busybox_r35_source_if_current(path, actual)
     pins = _SEMVER_REDOS_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -57334,3 +57341,229 @@ def test_semver_redos_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _semver_redos_source_predecessor(path, changed)
+
+
+# BusyBox 1.37.0-r34/r35 early adoption (2026-12-17): Alpine published new BusyBox
+# revisions for CVE-2025-60876, CVE-2026-124747 and CVE-2026-38755 and removed the
+# pinned 1.37.0-r33 (Caddy, Alpine 3.23) and 1.37.0-r34 (frontend runtime, Alpine
+# 3.24) from the package indexes, so both image builds failed again. The two
+# Dockerfiles pin the new revisions, 1.37.0-r34 on 3.23 and 1.37.0-r35 on 3.24,
+# and the contract test of the Caddy build names the Caddy one. All three files are
+# conditional-disposition sources pinned by the cleanup layer, so their digests
+# moved. Only the pin lines (and the Caddy comment that names the revision, and the
+# rejected-revision list in the contract test) changed: no line was added or
+# removed, so every disposition line reference and every identity is unchanged.
+# This layer restores the exact predecessor bytes and nothing else. It is newer than
+# the semver layer and runs ahead of it. Inventory and approvals are unchanged.
+# (exact predecessor digest, exact current digest)
+_BUSYBOX_R35_PINS = {
+    "frontend.Dockerfile": (
+        bytes.fromhex(
+            "28 95 d5 54 56 21 24 51 4d e8 a3 fe 5b b2 ba 9d"
+            " 67 65 cb 80 e9 5e 22 b5 3c 3f c4 bf 08 70 e0 ce"
+        ),
+        bytes.fromhex(
+            "21 ab 94 85 46 fb 05 ff 5e 6d 1b 54 fd 16 0e 39"
+            " dc dc c6 ea 6e af f9 a7 3b 04 30 4f 70 33 01 0c"
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        bytes.fromhex(
+            "d9 a5 f6 b0 46 49 e9 64 f7 c3 c6 ed fc ed 81 73"
+            " 1e 0a 81 0a 1f f1 9b 29 64 01 c6 d5 fe a5 70 50"
+        ),
+        bytes.fromhex(
+            "33 1e 66 60 f4 30 f8 1f fa 33 8f a5 9d fc 7e 07"
+            " fe c6 6b 82 77 14 de 1c 0a f4 37 00 2e bc 19 68"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "2e 3d 82 8f 67 57 e4 45 22 28 71 cf 34 ea 16 fd"
+            " df 42 d3 06 b8 5f 57 85 f8 f9 1b 77 f9 fd a3 e5"
+        ),
+        bytes.fromhex(
+            "18 b7 17 3c 89 ed a8 cb a2 0e 5c 81 dd 9f c7 33"
+            " 67 5a 3b 16 79 03 06 36 04 fd 53 e6 80 a3 45 45"
+        ),
+    ),
+}
+_BUSYBOX_R35_PIN_BLOCK = (
+    b"      busybox=1.37.0-rXX \\\n"
+    b"      busybox-binsh=1.37.0-rXX \\\n"
+    b"      ssl_client=1.37.0-rXX \\\n"
+)
+_BUSYBOX_R35_TEST_BLOCK = (
+    b'        "busybox=1.37.0-rXX",\n'
+    b'        "busybox-binsh=1.37.0-rXX",\n'
+    b'        "ssl_client=1.37.0-rXX",\n'
+)
+# Source edits per path, current text first.
+_BUSYBOX_R35_REVERSALS = {
+    "frontend.Dockerfile": (
+        (
+            _BUSYBOX_R35_PIN_BLOCK.replace(b"rXX", b"r35"),
+            _BUSYBOX_R35_PIN_BLOCK.replace(b"rXX", b"r34"),
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        (
+            _BUSYBOX_R35_PIN_BLOCK.replace(b"rXX", b"r34"),
+            _BUSYBOX_R35_PIN_BLOCK.replace(b"rXX", b"r33"),
+        ),
+        (
+            b"# 1.37.0-r34 allocates klogd on the first free GID >=101 if created first).\n",
+            b"# 1.37.0-r33 allocates klogd on the first free GID >=101 if created first).\n",
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            _BUSYBOX_R35_TEST_BLOCK.replace(b"rXX", b"r34"),
+            _BUSYBOX_R35_TEST_BLOCK.replace(b"rXX", b"r33"),
+        ),
+        (
+            b"    # CVE-2025-60876/CVE-2026-124747/CVE-2026-38755: r30 to r33 are vulnerable or\n"
+            b"    # withdrawn; r32 and r35 are Alpine 3.24 revisions, which the 3.23 index lacks.\n"
+            b'    for package in ("busybox", "busybox-binsh", "ssl_client"):\n'
+            b'        for rejected in ("r30", "r31", "r32", "r33", "r35"):\n'
+            b'            assert f"{package}=1.37.0-{rejected}" not in dockerfile\n',
+            b"    # CVE-2026-38753/38754: r30 and r31 are vulnerable or withdrawn; r32 and r34\n"
+            b"    # are the Alpine 3.24 revisions, which the Caddy runtime's 3.23 index lacks.\n"
+            b'    for package in ("busybox", "busybox-binsh", "ssl_client"):\n'
+            b'        for rejected in ("r30", "r31", "r32", "r34"):\n'
+            b'            assert f"{package}=1.37.0-{rejected}" not in dockerfile\n',
+        ),
+    ),
+}
+
+
+def _busybox_r35_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _BUSYBOX_R35_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _BUSYBOX_R35_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _busybox_r35_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _BUSYBOX_R35_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _busybox_r35_source_predecessor(path, actual)
+    return actual
+
+
+def _busybox_r35_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_busybox_r35_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _BUSYBOX_R35_PINS.items():
+        actual = _busybox_r35_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _busybox_r35_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _busybox_r35_source_predecessor(path, restored) == restored
+        assert _busybox_r35_source_if_current(path, actual) == restored
+        assert _busybox_r35_source_if_current(path, restored) == restored
+    assert _busybox_r35_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _busybox_r35_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_busybox_r35_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _BUSYBOX_R35_PINS.items():
+        actual = _busybox_r35_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _busybox_r35_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _semver_redos_source_if_current(path, actual) == restored
+        assert _semver_redos_source_predecessor(path, actual) == restored
+        # The older BusyBox layer then restores the generation below its own.
+        older = _busybox_r34_source_predecessor(path, restored)
+        assert hashlib.sha256(older).digest() == _BUSYBOX_R34_PINS[path][0]
+        assert _busybox_r34_source_if_current(path, actual) == older
+        assert _busybox_r34_source_predecessor(path, actual) == older
+        assert _caddy_mount_order_source_if_current(path, actual) == older
+        assert _caddy_mount_order_source_predecessor(path, actual) == older
+        assert _contract_consumer_source_if_current(path, actual) == older
+        assert _baseline_ast_source_if_current(path, actual) == (
+            _baseline_ast_source_if_current(path, older)
+        )
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, older)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, older)
+        )
+
+
+def test_busybox_r35_edit_changes_only_the_pinned_revisions() -> None:
+    for path in _BUSYBOX_R35_PINS:
+        actual = _busybox_r35_live_bytes(path)
+        restored = _busybox_r35_source_predecessor(path, actual)
+        # No line was added or removed, so every line reference stays valid.
+        assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _BUSYBOX_R35_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+    # The live pins are the revisions the layer names.
+    for path, revision in (
+        ("frontend.Dockerfile", b"r35"),
+        ("services/caddy/Dockerfile", b"r34"),
+    ):
+        actual = _busybox_r35_live_bytes(path)
+        assert actual.count(_BUSYBOX_R35_PIN_BLOCK.replace(b"rXX", revision)) == 1
+
+
+@pytest.mark.parametrize("path", sorted(_BUSYBOX_R35_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_busybox_r35_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _busybox_r35_live_bytes(path)
+    current_fragment = _BUSYBOX_R35_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _busybox_r35_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_BUSYBOX_R35_PINS))
+def test_busybox_r35_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _busybox_r35_live_bytes(path)
+    current_fragment = _BUSYBOX_R35_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_BUSYBOX_R35_PINS",
+        {
+            **_BUSYBOX_R35_PINS,
+            path: (_BUSYBOX_R35_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _busybox_r35_source_predecessor(path, changed)
