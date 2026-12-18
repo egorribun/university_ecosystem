@@ -17815,6 +17815,40 @@
       },
       "owner": "egorribun",
       "reviewed_on": "2026-11-16"
+    },
+    {
+      "approval_status": "approved",
+      "category": "public_integrity_digest",
+      "evidence": "Public Git commit object name of the frozen v1.0.0 release candidate in quality/frozen-rc.json source_sha (lowercase 40-hex SHA-1 of a public commit on main); resolved by scripts/quality/resolve_frozen_rc_manifest.py and checked out by the live-acceptance frozen-RC full smoke. Owner egorribun approved raising the disposition cap from 524 to exactly 525 for this one identity on 2026-12-03 (ADR-047). Not credential material. Literal omitted.",
+      "expires_on": "2027-01-10",
+      "identity": {
+        "hashed_secret_bytes": [
+          255,
+          186,
+          75,
+          75,
+          64,
+          149,
+          222,
+          158,
+          189,
+          100,
+          58,
+          185,
+          152,
+          2,
+          33,
+          173,
+          174,
+          148,
+          167,
+          117
+        ],
+        "path": "quality/frozen-rc.json",
+        "type": "Hex High Entropy String"
+      },
+      "owner": "egorribun",
+      "reviewed_on": "2026-12-18"
     }
   ],
   "schema_version": 1
