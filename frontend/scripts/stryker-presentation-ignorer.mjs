@@ -68,7 +68,7 @@ const MOTION_EXPORTS = new Set(["m", "motion"])
 // of any other motion prop. The reduced value of `reducedMotionChoice`
 // (argument 1) is a call-site value and stays mutated.
 const REDUCED_MOTION_MODULE = "@/utils/reducedMotion"
-const REDUCED_MOTION_HELPERS = new Map([
+export const REDUCED_MOTION_HELPERS = new Map([
   ["reducedMotionInitial", 1],
   ["reducedMotionExit", 1],
   ["reducedMotionTransition", 1],

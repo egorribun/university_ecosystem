@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 
 import { Instrumenter } from "@stryker-mutator/instrumenter"
@@ -9,6 +10,7 @@ import {
   PRESENTATION_IGNORE_KINDS,
   PRESENTATION_IGNORE_REASON,
   PRESENTATION_IGNORER,
+  REDUCED_MOTION_HELPERS,
   STYLE_OBJECT_IGNORE_REASON,
   canonicalInstrumenterConfig,
   isGovernedIgnoredMutant,
@@ -623,6 +625,25 @@ test("keeps everything else around a helper call mutated", async () => {
   )
   assert.deepEqual(ignoredWith(argumentPositions, "motion-prop"), [])
   assert.ok(activeTexts(argumentPositions).includes("{ opacity: 0 }"))
+})
+
+test("lists exactly the exports of the shared module, each with its full-motion argument last", () => {
+  const source = readFileSync(new URL("../src/utils/reducedMotion.ts", import.meta.url), "utf8")
+  const exported = new Map(
+    [...source.matchAll(/^export function (\w+)(?:<[^>]*>)?\(([^)]*)\)/gmu)].map(
+      ([, name, parameters]) => [
+        name,
+        parameters.split(",").filter((p) => p.trim() !== "").length - 1,
+      ]
+    )
+  )
+  assert.ok(exported.size > 0, "the helper module declares exported functions")
+  assert.deepEqual([...REDUCED_MOTION_HELPERS].sort(), [...exported].sort())
+  assert.equal(
+    (source.match(/^export /gmu) ?? []).length,
+    exported.size,
+    "every export of the module is a helper"
+  )
 })
 
 test("trusts the helper only when it is the exported value of the shared module", async () => {
