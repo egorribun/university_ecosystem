@@ -46,6 +46,10 @@
     },
     "loading": "Loading notification settings…",
     "notSupported": "Push notifications are not supported in this browser.",
+    "connect": {
+      "connecting": "Connecting notifications… This usually takes a few seconds.",
+      "retrying": "Connecting is taking longer than usual, trying again…"
+    },
     "blocked": {
       "description": "Notifications are blocked in the browser. Open the site settings and allow notifications for \"GUU Ecosystem\"."
     },

@@ -12,6 +12,11 @@ import {
   getOwnedPushSubscription,
   setPersistedTopics,
 } from "@/push/subscribe"
+import {
+  PUSH_SUBSCRIBE_TIMEOUT_MS,
+  PushSubscribeTimeoutError,
+  type PushConnectStatus,
+} from "@/push/pushConnect"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { PushTopicsResponse } from "@/types/notifications"
@@ -119,6 +124,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission)
   const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
+  const [pushConnectStatus, setPushConnectStatus] = useState<PushConnectStatus>("idle")
   const [pushInitializing, setPushInitializing] = useState(true)
   const [safariIOS] = useState(isSafariIOS)
   const queryClient = useQueryClient()
@@ -209,6 +215,9 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         })
         return
       }
+      // Registering with the browser's push service can take tens of seconds:
+      // say so while it runs, and bound it (one automatic retry, then fail).
+      setPushConnectStatus("connecting")
       const registration = await resolveServiceWorkerRegistration()
       if (!registration) {
         setOptimisticEnabled(null) // Revert optimistic update
@@ -220,6 +229,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const subscription = await ensurePushSubscription({
         registration,
         requestPermission: false,
+        connect: {
+          timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS,
+          onRetry: () => setPushConnectStatus("retrying"),
+        },
       })
       const permission = Notification.permission
       setNotificationPermission(permission)
@@ -264,10 +277,17 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     } catch (error) {
       setOptimisticEnabled(null) // Revert on error
       logError("Failed to enable notifications", error)
-      notify({ text: t("notifications:messages.enableFailed"), severity: "error" })
+      notify({
+        text:
+          error instanceof PushSubscribeTimeoutError
+            ? t("notifications:messages.connectTimeout")
+            : t("notifications:messages.enableFailed"),
+        severity: "error",
+      })
     } finally {
       // If successful, setOptimisticEnabled(null) allows falling back to real subscription state
       setOptimisticEnabled(null)
+      setPushConnectStatus("idle")
       setPushBusy(false)
       setPushInitializing(false)
     }
@@ -497,6 +517,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     pushSubscription,
     notificationsEnabled,
     pushBusy: pushBusy || topicWriteCount > 0,
+    pushConnectStatus,
     pushInitializing,
     permissionText,
     selectedTopicsDescription,

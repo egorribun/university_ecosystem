@@ -138,6 +138,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: (...namespaces: unknown[]) => mockUseTranslation(...namespaces),
 }))
 
+import { PUSH_SUBSCRIBE_TIMEOUT_MS, PushSubscribeTimeoutError } from "@/push/pushConnect"
 import { NOTIFICATION_TOPIC_KEYS, usePushPreferences } from "../usePushPreferences"
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -580,6 +581,7 @@ describe("usePushPreferences", () => {
     expect(mockEnsurePushSubscription).toHaveBeenCalledWith({
       registration,
       requestPermission: false,
+      connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()
     expect(mockSetPushConsent).toHaveBeenCalledWith(true)
@@ -603,6 +605,159 @@ describe("usePushPreferences", () => {
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({ text: "notifications:messages.enableFailed", severity: "error" })
     )
+  })
+
+  describe("connecting state while the browser registers with its push service", () => {
+    const connectOptionsOf = () =>
+      (mockEnsurePushSubscription.mock.calls[0]?.[0] as { connect: { onRetry: () => void } })
+        .connect
+
+    it("is connecting from the granted permission until the subscription is bound", async () => {
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
+      let bind!: (subscription: unknown) => void
+      mockEnsurePushSubscription.mockReturnValue(new Promise((resolve) => (bind = resolve)))
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+      expect(result.current.pushConnectStatus).toBe("idle")
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(result.current.pushConnectStatus).toBe("connecting"))
+      // The switch stays on and busy; the status is what tells the user why.
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(result.current.pushBusy).toBe(true)
+
+      act(() => connectOptionsOf().onRetry())
+      expect(result.current.pushConnectStatus).toBe("retrying")
+      expect(result.current.pushBusy).toBe(true)
+
+      await act(async () => {
+        bind({ endpoint: "https://x" })
+        await enabling
+      })
+      expect(result.current.pushConnectStatus).toBe("idle")
+      expect(result.current.pushBusy).toBe(false)
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(onNotify).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: "notifications:messages.enabled", severity: "success" })
+      )
+    })
+
+    it("is not connecting while the browser's permission prompt is open", async () => {
+      installNotification("default")
+      let answer!: (permission: NotificationPermission) => void
+      ;(Notification.requestPermission as ReturnType<typeof vi.fn>).mockReturnValue(
+        new Promise((resolve) => (answer = resolve))
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
+      mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
+      const { result } = renderHook(() => usePushPreferences(), { wrapper })
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      expect(result.current.pushConnectStatus).toBe("idle")
+      expect(result.current.pushBusy).toBe(true)
+
+      // The prompt's answer also lands on the real Notification global.
+      ;(Notification as any).permission = "granted"
+      await act(async () => {
+        answer("granted")
+        await enabling
+      })
+      expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
+      expect(result.current.pushConnectStatus).toBe("idle")
+    })
+
+    it("reports a timed out registration as a clear error and returns the switch to off", async () => {
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
+      mockEnsurePushSubscription.mockRejectedValue(new PushSubscribeTimeoutError())
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(onNotify).toHaveBeenCalledExactlyOnceWith({
+        text: "notifications:messages.connectTimeout",
+        severity: "error",
+      })
+      expect(mockLogError).toHaveBeenCalledWith(
+        "Failed to enable notifications",
+        expect.any(PushSubscribeTimeoutError)
+      )
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushSubscription).toBeNull()
+      expect(result.current.pushBusy).toBe(false)
+      expect(result.current.pushConnectStatus).toBe("idle")
+      expect(mockSetPushConsent).not.toHaveBeenCalled()
+    })
+
+    it("lets the user try again after a failed attempt", async () => {
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
+      mockEnsurePushSubscription
+        .mockRejectedValueOnce(new PushSubscribeTimeoutError())
+        .mockResolvedValueOnce({ endpoint: "https://x" } as any)
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+      expect(result.current.notificationsEnabled).toBe(false)
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(onNotify).toHaveBeenLastCalledWith(
+        expect.objectContaining({ text: "notifications:messages.enabled", severity: "success" })
+      )
+    })
+
+    it("reports an error from the permission prompt without ever connecting", async () => {
+      installNotification("default")
+      ;(Notification.requestPermission as ReturnType<typeof vi.fn>).mockRejectedValue(
+        new Error("prompt blocked")
+      )
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(mockResolveServiceWorkerRegistration).not.toHaveBeenCalled()
+      expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+      expect(onNotify).toHaveBeenCalledExactlyOnceWith({
+        text: "notifications:messages.enableFailed",
+        severity: "error",
+      })
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushBusy).toBe(false)
+      expect(result.current.pushConnectStatus).toBe("idle")
+    })
+
+    it("returns to idle when the service worker cannot be registered", async () => {
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValue(null)
+      const { result } = renderHook(() => usePushPreferences(), { wrapper })
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushConnectStatus).toBe("idle")
+    })
   })
 
   it("sends topics toggled while disabled as an explicit update after binding", async () => {
