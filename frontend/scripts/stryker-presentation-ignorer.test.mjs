@@ -48,7 +48,7 @@ async function instrument(content, fileName = "src/sample.tsx") {
 const ignoredTexts = (mutants) => mutants.filter((m) => m.ignored).map((m) => m.text)
 const activeTexts = (mutants) => mutants.filter((m) => !m.ignored).map((m) => m.text)
 
-test("ignores class lists in className attributes and class helpers", async () => {
+test("ignores constant class lists in className attributes and class helpers", async () => {
   const mutants = await instrument(`
 import { cn } from "@/utils/cn"
 export const A = ({ active }: { active: boolean }) => (
@@ -58,9 +58,13 @@ export const A = ({ active }: { active: boolean }) => (
 )
 `)
   // Stryker never mutates a bare JSX string attribute such as className="flex".
-  assert.deepEqual(ignoredTexts(mutants).sort(), ['"base"', '"off"', '"on"', '"p-4"', '"ring"'])
+  assert.deepEqual(ignoredTexts(mutants).sort(), ['"base"', '"p-4"'])
   assert.ok(mutants.filter((m) => m.ignored).every((m) => m.reason === PRESENTATION_IGNORE_REASON))
-  // The styling decision itself stays under mutation.
+  // The styling decision and the classes it chooses between stay under mutation.
+  const active = activeTexts(mutants)
+  for (const text of ['"on"', '"off"', '"ring"']) {
+    assert.ok(active.includes(text), `${text} depends on a condition and must stay mutated`)
+  }
   assert.deepEqual(
     mutants.filter((m) => !m.ignored && m.text === 'active && "ring"').map((m) => m.mutator),
     ["ConditionalExpression", "ConditionalExpression", "LogicalOperator"]
@@ -94,6 +98,87 @@ export const kind = { sm: "text-sm" }
   )
 })
 
+test("ignores the class lists of a cva call but keeps its selectors mutated", async () => {
+  const mutants = await instrument(
+    `
+import { cva } from "class-variance-authority"
+export const button = cva(["base", "rounded"], {
+  variants: { tone: { solid: "bg-brand", soft: "bg-brand/10" }, wide: { true: "w-full", false: "" } },
+  compoundVariants: [{ tone: "solid", wide: true, class: "shadow-md", className: "ring-1" }],
+  defaultVariants: { tone: "solid", wide: false },
+})
+`,
+    "src/sample.ts"
+  )
+  assert.deepEqual(
+    ignoredTexts(mutants).sort(),
+    [
+      '"base"',
+      '""',
+      '"bg-brand"',
+      '"bg-brand/10"',
+      '"ring-1"',
+      '"rounded"',
+      '"shadow-md"',
+      '"w-full"',
+    ].sort()
+  )
+  const active = activeTexts(mutants)
+  // A selector chooses which class list applies, so its value carries state.
+  assert.equal(active.filter((text) => text === '"solid"').length, 2, "compound and default tone")
+  assert.ok(active.includes("true") && active.includes("false"), "the boolean selectors")
+})
+
+test("ignores a constant class list at every class owner and keeps a conditional one mutated", async () => {
+  // One row per owner of the class-literal kind: where the constant list sits.
+  const owners = {
+    "className attribute": (value) => `export const A = () => <div className={${value}} />\n`,
+    "*ClassName attribute": (value) =>
+      `export const A = () => <Card panelClassName={${value}} />\n`,
+    cn: (value) => `export const A = () => cn(${value})\n`,
+    clsx: (value) => `export const A = () => clsx(${value})\n`,
+    cva: (value) => `export const A = () => cva(${value})\n`,
+    twMerge: (value) => `export const A = () => twMerge(${value})\n`,
+    twJoin: (value) => `export const A = () => twJoin(${value})\n`,
+    "*Classes binding": (value) => `export const rowClasses = ${value}\n`,
+    "*ClassName binding": (value) => `export const rowClassName = ${value}\n`,
+    "*ClassNames binding": (value) => `export const rowClassNames = ${value}\n`,
+    "classes binding": (value) => `export const classes = ${value}\n`,
+    "style literal": (value) =>
+      `export const A = () => <div style={{ width: ${value}, height: measure(box) }} />\n`,
+  }
+  for (const [owner, source] of Object.entries(owners)) {
+    const constant = await instrument(source('"flex gap-2"'), "src/sample.tsx")
+    assert.deepEqual(ignoredWith(constant, "class-literal"), ['"flex gap-2"'], `${owner}: constant`)
+    const array = await instrument(source('["flex", `gap-2`]'), "src/sample.tsx")
+    // An array in a style object is an inert value of its own kind; its leaves are ignored with it.
+    for (const leaf of ['"flex"', "`gap-2`"]) {
+      assert.ok(ignoredTexts(array).includes(leaf), `${owner}: array leaf ${leaf}`)
+    }
+    for (const [shape, value] of [
+      ["ternary branch", 'open ? "block" : "none"'],
+      ["logical and", 'open && "ring"'],
+      ["logical or", 'tone || "plain"'],
+      ["nullish", 'tone ?? "plain"'],
+      ["nested", 'cn("base", open ? "a" : "b")'],
+    ]) {
+      const conditional = await instrument(source(value), "src/sample.tsx")
+      const leaked = ignoredTexts(conditional).filter((leaf) => leaf !== '"base"')
+      assert.deepEqual(leaked, [], `${owner}: ${shape} depends on state`)
+    }
+  }
+  // Names that only look like a class owner own nothing.
+  for (const source of [
+    `export const label = "flex"\n`,
+    `export const classify = "flex"\n`,
+    `export const A = () => <div classNames="flex" data-class={"flex"} title={"flex"} />\n`,
+    `export const A = () => notCn("flex")\n`,
+    `export const A = () => helpers.cn("flex")\n`,
+  ]) {
+    assert.deepEqual(ignoredTexts(await instrument(source)), [], source)
+  }
+})
+
 test("ignores literal inline style values but keeps state-driven styles mutated", async () => {
   const mutants = await instrument(`
 export const A = ({ reduced, height }: { reduced: boolean; height?: number }) => (
@@ -103,9 +188,11 @@ export const A = ({ reduced, height }: { reduced: boolean; height?: number }) =>
   />
 )
 `)
-  assert.deepEqual(ignoredTexts(mutants).sort(), ['"0.45em"', '"none"', '"opacity 200ms"'])
+  assert.deepEqual(ignoredTexts(mutants), ['"0.45em"'])
   const active = activeTexts(mutants)
-  assert.ok(active.includes('"Hint"'), "non-presentation attributes stay mutated")
+  for (const text of ['"none"', '"opacity 200ms"', '"Hint"']) {
+    assert.ok(active.includes(text), `${text} must stay mutated`)
+  }
   assert.ok(
     active.some((text) => text.startsWith("{ fontSize")),
     "the style object stays mutated"
@@ -353,34 +440,35 @@ test("keeps conditions that choose between two perceivable values mutated", asyn
   assert.deepEqual(ignoredTexts(mutants), [])
 })
 
-test("ignores the branches of a reduced-motion switch on a motion prop only", async () => {
+test("keeps a reduced-motion switch and its branches mutated, in motion props and style objects", async () => {
+  // Reduced motion is accessibility behaviour (ADR-040 amendment 2026-12-19): both
+  // values a reduced-motion switch chooses between need a killing test, so nothing
+  // in the switch is ignored (Stryker mutates the values, not the ternary test).
+  // The shared helper owns the choice.
   const mutants = await instrument(
     `${reducedHeader}export const view = (
   <m.div
     initial={reduced ? false : { opacity: 0, y: -8 }}
     transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 300 }}
     whileHover={reduced ? undefined : { scale: 1.02 }}
+    exit={{ opacity: reduced ? 0 : 1, transition: { delay: reduced ? 0 : 0.1 } }}
     animate={visible ? { opacity: 1 } : { opacity: 0 }}
     data-motion={reduced ? "off" : "on"}
     style={{ filter: reduced ? { blur: false } : { blur: true } }}
   />
 )\n`
   )
-  assert.deepEqual(
-    ignoredWith(mutants, "motion-prop"),
-    [
-      "-8",
-      "false",
-      '"spring"',
-      "{ duration: 0 }",
-      "{ opacity: 0, y: -8 }",
-      "{ scale: 1.02 }",
-      '{ type: "spring", stiffness: 300 }',
-    ].sort()
-  )
+  assert.deepEqual(ignoredTexts(mutants), [])
   const active = activeTexts(mutants)
   for (const text of [
     REDUCED_QUERY_MUTANT,
+    "false",
+    "-8",
+    "{ opacity: 0, y: -8 }",
+    "{ duration: 0 }",
+    '"spring"',
+    '{ type: "spring", stiffness: 300 }',
+    "{ scale: 1.02 }",
     "{ opacity: 1 }",
     "{ opacity: 0 }",
     '"off"',
@@ -392,38 +480,184 @@ test("ignores the branches of a reduced-motion switch on a motion prop only", as
   }
 })
 
-test("treats a reduced-motion switch as proven only for the exact hook and query", async () => {
+test("does not ignore a reduced-motion switch whatever binds its flag", async () => {
   const variants = [
-    // the query is not the reduced-motion query
+    // the repository hook with the exact query, a relative path to it, framer's own hook
+    `import useMediaQuery from "@/hooks/useMediaQuery"\nconst reduced = useMediaQuery("(prefers-reduced-motion: reduce)")`,
+    `import useMediaQuery from "../useMediaQuery"\nconst reduced = useMediaQuery("(prefers-reduced-motion: reduce)")`,
+    `import { useReducedMotion } from "framer-motion"\nconst reduced = useReducedMotion()`,
+    // anything else
     `import useMediaQuery from "@/hooks/useMediaQuery"\nconst reduced = useMediaQuery("(min-width: 640px)")`,
-    // a different hook, a dynamic query, a hook from another module
-    `import useMediaQuery from "./other"\nconst reduced = useMediaQuery("(prefers-reduced-motion: reduce)")`,
-    `import useMediaQuery from "@/hooks/useMediaQuery"\nconst reduced = useMediaQuery(query)`,
     `import { useReducedMotion } from "react"\nconst reduced = useReducedMotion()`,
-    `import { useReducedMotion } from "framer-motion"\nconst reduced = useReducedMotion(true)`,
-    // not a const binding, not a plain identifier test, a parameter
     `import useMediaQuery from "@/hooks/useMediaQuery"\nlet reduced = useMediaQuery("(prefers-reduced-motion: reduce)")`,
     `const reduced = Boolean(window.matchMedia)`,
   ]
   for (const header of variants) {
     const mutants = await instrument(
-      `${motionHeader}${header}\nexport const view = <m.div initial={reduced ? false : { opacity: 0 }} />\n`
+      `${motionHeader}${header}\nexport const view = <m.div initial={reduced ? false : { opacity: 0 }} exit={!reduced ? { opacity: 0 } : false} />\n`
+    )
+    assert.deepEqual(ignoredTexts(mutants), [], header)
+    const active = activeTexts(mutants)
+    assert.ok(active.includes("false") && active.includes("{ opacity: 0 }"), header)
+  }
+})
+
+test("keeps a module constant read through a reduced-motion switch mutated", async () => {
+  const mutants = await instrument(
+    `${reducedHeader}const SPRING = { type: "spring" }\nexport const view = <m.div transition={reduced ? { duration: 0 } : SPRING} />\n`
+  )
+  assert.deepEqual(ignoredTexts(mutants), [])
+  assert.ok(activeTexts(mutants).includes('{ type: "spring" }'))
+})
+
+// ---------------------------------------------------------------------------
+// ADR-040 amendment (2026-12-19): the shared reduced-motion helpers own the
+// choice between a reduced and a full setting; only the full-motion argument is
+// presentation, so only it is a setting position.
+// ---------------------------------------------------------------------------
+
+const helperImport = (names) => `${motionHeader}import { ${names} } from "@/utils/reducedMotion"\n`
+
+test("ignores the full-motion argument of each shared reduced-motion helper in a motion prop", async () => {
+  const cases = [
+    ["reducedMotionInitial", "initial", "{ opacity: 0, y: -8 }"],
+    ["reducedMotionExit", "exit", "{ opacity: 0, y: -8 }"],
+    ["reducedMotionTransition", "transition", '{ type: "spring", delay: i * 0.1 }'],
+    ["omitWhenReducedMotion", "whileHover", "{ scale: 1.1, x: -2 }"],
+    ["omitWhenReducedMotion", "whileTap", "{ scale: 0.9 }"],
+    ["omitWhenReducedMotion", "exit", "{ opacity: 0 }"],
+    ["omitWhenReducedMotion", "initial", "{ pathLength: 0 }"],
+  ]
+  for (const [helper, prop, full] of cases) {
+    const mutants = await instrument(
+      `${helperImport(helper)}export const view = <m.div ${prop}={${helper}(reduced, ${full})} />\n`
+    )
+    assert.deepEqual(activeTexts(mutants), [], `${helper} in ${prop}`)
+    assert.ok(ignoredTexts(mutants).includes(full), `${helper} in ${prop}`)
+    assert.ok(mutants.filter((m) => m.ignored).every((m) => m.reason === reasonOf("motion-prop")))
+  }
+})
+
+test("ignores only the full-motion argument of reducedMotionChoice", async () => {
+  const mutants = await instrument(
+    `${helperImport("reducedMotionChoice")}export const view = (
+  <m.div
+    whileHover={reducedMotionChoice(reduced, { y: 0 }, { y: -1, scale: 1.002 })}
+    exit={reducedMotionChoice(reduced, { opacity: 0, transition: { duration: 0 } }, { scale: 0.5 })}
+    transition={{ delay: reducedMotionChoice(reduced, false, i * 0.08) }}
+  />
+)\n`
+  )
+  assert.deepEqual(
+    ignoredWith(mutants, "motion-prop"),
+    ["{ y: -1, scale: 1.002 }", "{ scale: 0.5 }", "i * 0.08", "-1"].sort()
+  )
+  // The reduced value is a call-site value that no helper test can reach.
+  const active = activeTexts(mutants)
+  for (const text of [
+    "{ y: 0 }",
+    "{ opacity: 0, transition: { duration: 0 } }",
+    "{ duration: 0 }",
+    "false",
+  ]) {
+    assert.ok(active.includes(text), `${text} must stay mutated`)
+  }
+})
+
+test("follows the helper through its import binding, nesting and constants", async () => {
+  const renamed = await instrument(
+    `${motionHeader}import { reducedMotionExit as fadeOut } from "@/utils/reducedMotion"\nexport const view = <m.div exit={fadeOut(reduced, { opacity: 0, y: 4 })} />\n`
+  )
+  assert.deepEqual(activeTexts(renamed), [])
+  const nested = await instrument(
+    `${helperImport("reducedMotionInitial, omitWhenReducedMotion")}export const view = <m.div initial={reducedMotionInitial(reduced, omitWhenReducedMotion(other, { opacity: 0 }))} />\n`
+  )
+  assert.deepEqual(activeTexts(nested), [])
+  const withConstant = await instrument(
+    `${helperImport("reducedMotionTransition")}const SPRING = { type: "spring", stiffness: 300 }
+export const view = <m.div transition={reducedMotionTransition(reduced, SPRING)} />\n`
+  )
+  assert.deepEqual(activeTexts(withConstant), [])
+  assert.deepEqual(
+    ignoredWith(withConstant, "motion-constant"),
+    ['"spring"', '{ type: "spring", stiffness: 300 }'].sort()
+  )
+  const spread = await instrument(
+    `${helperImport("reducedMotionTransition")}const FADE = { hidden: { opacity: 0 }, visible: { opacity: 1 } }
+export const view = <m.div initial={reducedMotionInitial(reduced, FADE.hidden)} animate={FADE.visible} />\n`
+  )
+  assert.equal(
+    ignoredWith(spread, "motion-constant").length > 0,
+    false,
+    "the helper is not imported"
+  )
+})
+
+test("keeps everything else around a helper call mutated", async () => {
+  const mutants = await instrument(
+    `${helperImport("reducedMotionInitial, reducedMotionTransition")}export const view = (
+  <m.div
+    initial={reducedMotionInitial(reduced, { opacity: 0 })}
+    transition={visible ? reducedMotionTransition(reduced, { duration: 1 }) : { duration: 2 }}
+    custom={reducedMotionInitial(reduced, { opacity: 3 })}
+    style={{ transform: reducedMotionInitial(reduced, { a: 1 }) }}
+    data-state={reducedMotionInitial(reduced, "closed")}
+  />
+)\n`
+  )
+  assert.deepEqual(ignoredWith(mutants, "motion-prop"), ["{ opacity: 0 }"])
+  const active = activeTexts(mutants)
+  for (const text of [
+    "{ duration: 1 }",
+    "{ duration: 2 }",
+    "{ opacity: 3 }",
+    "{ a: 1 }",
+    '"closed"',
+  ]) {
+    assert.ok(active.includes(text), `${text} must stay mutated`)
+  }
+  // Only the full-motion argument counts: the flag, a first argument that is not inert
+  // and a call with a missing argument give nothing to ignore.
+  const argumentPositions = await instrument(
+    `${helperImport("reducedMotionInitial")}export const view = <m.div initial={reducedMotionInitial({ opacity: 0 }, undefined)} />\n`
+  )
+  assert.deepEqual(ignoredWith(argumentPositions, "motion-prop"), [])
+  assert.ok(activeTexts(argumentPositions).includes("{ opacity: 0 }"))
+})
+
+test("trusts the helper only when it is the exported value of the shared module", async () => {
+  const refused = [
+    // another module, a relative path, a longer path, a type-only import, a namespace import and a default import
+    `import { reducedMotionInitial } from "@/utils/motion"`,
+    `import { reducedMotionInitial } from "./reducedMotion"`,
+    `import { reducedMotionInitial } from "@/utils/reducedMotion/extra"`,
+    `import type { reducedMotionInitial } from "@/utils/reducedMotion"`,
+    `import { type reducedMotionInitial } from "@/utils/reducedMotion"`,
+    `import * as reducedMotionInitial from "@/utils/reducedMotion"`,
+    `import reducedMotionInitial from "@/utils/reducedMotion"`,
+    // a different export under the helper's name and a local function
+    `import { reducedMotionBogus as reducedMotionInitial } from "@/utils/reducedMotion"`,
+    `const reducedMotionInitial = (flag: boolean, value: unknown) => value`,
+  ]
+  for (const header of refused) {
+    const mutants = await instrument(
+      `${motionHeader}${header}\nexport const view = <m.div initial={reducedMotionInitial(reduced, { opacity: 0 })} />\n`
     )
     assert.deepEqual(ignoredWith(mutants, "motion-prop"), [], header)
     assert.ok(activeTexts(mutants).includes("{ opacity: 0 }"), header)
   }
-  const negated = await instrument(
-    `${reducedHeader}export const view = <m.div initial={!reduced ? { opacity: 0 } : false} />\n`
+  const shadowed = await instrument(
+    `${helperImport("reducedMotionInitial")}export const view = ((reducedMotionInitial) => <m.div initial={reducedMotionInitial(reduced, { opacity: 0 })} />)(other)\n`
   )
-  assert.deepEqual(ignoredWith(negated, "motion-prop"), [])
-  const viaFramer = await instrument(
-    `${motionHeader}import { useReducedMotion } from "framer-motion"\nconst reduced = useReducedMotion()\nexport const view = <m.div initial={reduced ? false : { opacity: 0 }} />\n`
+  assert.deepEqual(ignoredWith(shadowed, "motion-prop"), [])
+  const member = await instrument(
+    `${motionHeader}import * as rm from "@/utils/reducedMotion"\nexport const view = <m.div initial={rm.reducedMotionInitial(reduced, { opacity: 0 })} />\n`
   )
-  assert.deepEqual(ignoredWith(viaFramer, "motion-prop"), ["false", "{ opacity: 0 }"])
-  const viaRelative = await instrument(
-    `${motionHeader}import useMediaQuery from "../useMediaQuery"\nconst reduced = useMediaQuery("(prefers-reduced-motion: reduce)")\nexport const view = <m.div initial={reduced ? false : { opacity: 0 }} />\n`
+  assert.deepEqual(ignoredWith(member, "motion-prop"), [])
+  const notMotion = await instrument(
+    `${helperImport("reducedMotionInitial")}export const view = <Card initial={reducedMotionInitial(reduced, { opacity: 0 })} />\n`
   )
-  assert.deepEqual(ignoredWith(viaRelative, "motion-prop"), ["false", "{ opacity: 0 }"])
+  assert.deepEqual(ignoredWith(notMotion, "motion-prop"), [])
 })
 
 test("keeps calls, callbacks and variant functions with logic in motion props mutated", async () => {
@@ -483,10 +717,6 @@ const SPRING = { type: "spring", stiffness: 300 }\n`,
     `${motionHeader}const SPRING = { type: "spring" }\nexport const view = <m.div transition={SPRING} />\n`
   )
   assert.deepEqual(ignoredWith(constants, "motion-constant"), ['"spring"', '{ type: "spring" }'])
-  const reduced = await instrument(
-    `${reducedHeader}const SPRING = { type: "spring" }\nexport const view = <m.div transition={reduced ? { duration: 0 } : SPRING} />\n`
-  )
-  assert.deepEqual(ignoredWith(reduced, "motion-constant"), ['"spring"', '{ type: "spring" }'])
 })
 
 test("keeps module constants mutated unless every use is a motion prop", async () => {
@@ -558,19 +788,65 @@ export const A = () => (
 })
 
 test("ignores a whole pure style object and keeps a mixed one partly mutated", async () => {
-  const pure = await instrument(`export const A = () => <div style={{ display: "contents" }} />\n`)
-  assert.deepEqual(ignoredWith(pure, "style-object"), ['"contents"', '{ display: "contents" }'])
+  const pure = await instrument(
+    `export const A = () => <div style={{ width: "2px", fontSize: 12 }} />\n`
+  )
+  assert.deepEqual(ignoredWith(pure, "style-object"), ['"2px"', '{ width: "2px", fontSize: 12 }'])
+  assert.deepEqual(ignoredWith(pure, "class-literal"), [])
+  // Beside a value that is not inert, the literal leaf is a class literal on its own.
+  const beside = await instrument(
+    `export const A = () => <div style={{ width: "2px", height: measure(box) }} />\n`
+  )
+  assert.deepEqual(ignoredWith(beside, "class-literal"), ['"2px"'])
   const mixed = await instrument(`
 export const A = () => (
-  <div style={{ width: \`\${pct}%\`, display: open ? "block" : "none", height: measure(box) }} />
+  <div style={{ width: \`\${pct}%\`, color: open ? "red" : "blue", height: measure(box) }} />
 )
 `)
   assert.deepEqual(ignoredWith(mixed, "style-object"), ["`${pct}%`"])
-  // Existing ADR-040 rule: literal leaves stay ignored through a branch.
-  assert.deepEqual(ignoredWith(mixed, "class-literal"), ['"block"', '"none"'])
+  // A literal behind a condition depends on state: it is no longer a class literal.
+  assert.deepEqual(ignoredWith(mixed, "class-literal"), [])
+  const active = activeTexts(mixed)
+  assert.ok(active.includes('"red"') && active.includes('"blue"'))
   assert.ok(
-    activeTexts(mixed).some((text) => text.startsWith("{ width")),
+    active.some((text) => text.startsWith("{ width")),
     "object stays mutated"
+  )
+})
+
+test("keeps the values of display, visibility and pointer-events mutated, constant or not", async () => {
+  const mutants = await instrument(`
+export const A = ({ open }: { open: boolean }) => (
+  <div
+    style={{
+      display: "contents",
+      visibility: "hidden",
+      pointerEvents: "none",
+      "pointer-events": "auto",
+      contentVisibility: "auto",
+      "content-visibility": "hidden",
+      width: "1px",
+    }}
+  />
+)
+export const B = ({ open }: { open: boolean }) => (
+  <div style={{ display: open ? "block" : "none", color: "red" }} />
+)
+`)
+  assert.deepEqual(ignoredTexts(mutants).sort(), ['"1px"', '"red"'])
+  const active = activeTexts(mutants)
+  for (const text of ['"contents"', '"hidden"', '"none"', '"auto"', '"block"', '"none"']) {
+    assert.ok(active.includes(text), `${text} carries state and must stay mutated`)
+  }
+  // The object that holds such a property is not an inert whole either.
+  assert.equal(ignoredWith(mutants, "style-object").length, 0)
+  const motion = await instrument(
+    `${motionHeader}export const view = <m.div animate={{ opacity: 1, display: "none", y: 4 }} />\n`
+  )
+  assert.deepEqual(ignoredWith(motion, "motion-prop"), [])
+  assert.deepEqual(
+    activeTexts(motion).sort(),
+    ['"none"', '{ opacity: 1, display: "none", y: 4 }'].sort()
   )
 })
 
@@ -696,6 +972,9 @@ test("covers exactly the closed list of inert value nodes", async () => {
     "void 0",
     "await a",
     "{ [k]: 1 }",
+    '{ display: "none" }',
+    "{ visibility: hidden }",
+    '{ "pointer-events": "none" }',
     "{ f() {} }",
     "{ get g() { return 1 } }",
     "[a ? 1 : 2]",

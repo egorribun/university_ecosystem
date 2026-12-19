@@ -1,12 +1,14 @@
 // Governed Stryker ignore policy (ADR-040).
 //
-// Only presentation values are ignored: the Tailwind class lists, the literal
-// inline style values and the framer-motion animation settings that decide how
-// an element looks or moves, never whether it behaves. Conditions, operators
-// that choose between two values, calls, callbacks, event handlers and every
-// value outside the closed list of positions below stay mutated, so a styling
-// *decision* (an active tab, a reduced-motion switch, an error state) still
-// needs a killing test.
+// Only presentation values are ignored: the constant Tailwind class lists, the
+// constant inline style values and the framer-motion animation settings that
+// decide how an element looks or moves, never whether it behaves. Conditions,
+// operators that choose between two values (and the values they choose
+// between), calls, callbacks, event handlers, selectors and every value outside
+// the closed list of positions below stay mutated, so a styling *decision* (an
+// active tab, a reduced-motion switch, an error state) still needs a killing
+// test. A reduced-motion switch is accessibility behaviour: it lives in the
+// shared helper `@/utils/reducedMotion`, which stays under mutation.
 //
 // Stryker applies an ignore reason to a node and to everything below it. The
 // policy therefore ignores a node only when its position is proven AND its
@@ -59,11 +61,32 @@ const MOTION_MODULES = new Set([
 ])
 const MOTION_NAMESPACE_MODULES = new Set(["framer-motion/m", "motion/react-m"])
 const MOTION_EXPORTS = new Set(["m", "motion"])
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)"
-// The repository hook: `import useMediaQuery from "@/hooks/useMediaQuery"` or a relative path to it.
-const isMediaQueryHookSource = (source) =>
-  source === "@/hooks/useMediaQuery" ||
-  ((source.startsWith("./") || source.startsWith("../")) && source.endsWith("/useMediaQuery"))
+// The shared reduced-motion helpers (`frontend/src/utils/reducedMotion.ts`). Each
+// maps the user's motion preference to a motion setting: the reduced value is
+// fixed inside the helper, which stays under mutation, and the argument at the
+// listed index is the full-motion setting, which is presentation like the value
+// of any other motion prop. The reduced value of `reducedMotionChoice`
+// (argument 1) is a call-site value and stays mutated.
+const REDUCED_MOTION_MODULE = "@/utils/reducedMotion"
+const REDUCED_MOTION_HELPERS = new Map([
+  ["reducedMotionInitial", 1],
+  ["reducedMotionExit", 1],
+  ["reducedMotionTransition", 1],
+  ["omitWhenReducedMotion", 1],
+  ["reducedMotionChoice", 2],
+])
+
+// A property with one of these names selects what the user perceives or can
+// operate (shown or hidden, reachable or not), so its value is never a
+// decorative value, whatever the kind.
+const STATE_STYLE_KEYS = new Set([
+  "display",
+  "visibility",
+  "pointerEvents",
+  "pointer-events",
+  "contentVisibility",
+  "content-visibility",
+])
 
 const TS_WRAPPERS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression"])
 const SIGN_OPERATORS = new Set(["-", "+"])
@@ -82,12 +105,25 @@ const isInertKey = (property) =>
     property.key.type === "StringLiteral" ||
     property.key.type === "NumericLiteral")
 
+const propertyName = (property) =>
+  property.computed
+    ? undefined
+    : property.key.type === "Identifier"
+      ? property.key.name
+      : property.key.type === "StringLiteral"
+        ? property.key.value
+        : undefined
+
+const isStateProperty = (property) => STATE_STYLE_KEYS.has(propertyName(property))
+
 /**
  * Is `node` made only of inert value nodes: literals, identifiers, template
  * literals, signs, arithmetic, plain member reads, and arrays and objects of
  * those, with TypeScript wrappers? Anything that can carry a decision or run
  * code is not inert: conditions, logical operators, negation, comparisons,
  * calls, optional chains, computed reads, functions, assignments and updates.
+ * An object with a display, visibility or pointer-events property is not inert
+ * either: that property decides what the user perceives.
  */
 export function isInertValue(node) {
   switch (node.type) {
@@ -119,6 +155,7 @@ export function isInertValue(node) {
           ? isInertValue(property)
           : property.type === "ObjectProperty" &&
             isInertKey(property) &&
+            !isStateProperty(property) &&
             isInertValue(property.value)
       )
     default:
@@ -127,10 +164,38 @@ export function isInertValue(node) {
 }
 
 /**
- * Positions that carry a motion setting or a style value without choosing
- * between two of them: a condition or a logical operand is never one.
+ * Is the call at `callPath` one of the shared reduced-motion helpers, bound by a
+ * value import from `@/utils/reducedMotion`? Returns the index of the argument
+ * that carries the full-motion setting, or undefined.
  */
-function isSettingPosition(parent, child) {
+function reducedMotionSettingIndex(callPath) {
+  const call = callPath.node
+  if (call.type !== "CallExpression" || call.callee.type !== "Identifier") return undefined
+  const binding = callPath.scope.getBinding(call.callee.name)
+  const specifier = binding?.path.node
+  const declaration = binding?.path.parentPath?.node
+  if (binding?.kind !== "module" || declaration?.type !== "ImportDeclaration") return undefined
+  if (declaration.importKind === "type" || declaration.source.value !== REDUCED_MOTION_MODULE) {
+    return undefined
+  }
+  if (
+    specifier.type !== "ImportSpecifier" ||
+    specifier.importKind === "type" ||
+    specifier.imported.type !== "Identifier"
+  ) {
+    return undefined
+  }
+  return REDUCED_MOTION_HELPERS.get(specifier.imported.name)
+}
+
+/**
+ * Positions that carry a motion setting or a style value without choosing
+ * between two of them: a condition or a logical operand is never one, nor is
+ * the value of a display, visibility or pointer-events property. The full-motion
+ * argument of a shared reduced-motion helper is one: the helper owns the choice.
+ */
+function isSettingPosition(parentPath, child) {
+  const parent = parentPath.node
   switch (parent.type) {
     case "ArrayExpression":
     case "TemplateLiteral":
@@ -138,18 +203,20 @@ function isSettingPosition(parent, child) {
     case "ObjectExpression":
       return true
     case "ObjectProperty":
-      return parent.value === child
+      return parent.value === child && !isStateProperty(parent)
+    case "CallExpression":
+      return parent.arguments.indexOf(child) === reducedMotionSettingIndex(parentPath)
     default:
       return TS_WRAPPERS.has(parent.type) && parent.expression === child
   }
 }
 
-/** Is `child` a value position (not a test, key or callee) of `parent`? */
+/**
+ * Is `child` a constant value position of `parent`? A conditional (test or
+ * branch) and a logical operand are not: what they yield depends on state.
+ */
 function isValuePosition(parent, child) {
   switch (parent.type) {
-    case "ConditionalExpression":
-      return parent.consequent === child || parent.alternate === child
-    case "LogicalExpression":
     case "ArrayExpression":
     case "TemplateLiteral":
     case "JSXExpressionContainer":
@@ -162,17 +229,34 @@ function isValuePosition(parent, child) {
   }
 }
 
-/** Walk from a literal leaf to the class or style construct that owns it. */
+/**
+ * Does the string at `child`, reached from a class helper call through the
+ * property names `keys` (innermost first), carry classes? Every argument of
+ * `cn`, `clsx`, `twMerge` and `twJoin` does, and the base of `cva`. In the
+ * configuration of `cva` only the class lists under `variants` and the `class`
+ * of a compound variant do: `defaultVariants` and the selectors of a compound
+ * variant choose which list applies.
+ */
+function carriesClasses(call, child, keys) {
+  if (call.callee.name !== "cva" || call.arguments.indexOf(child) === 0) return true
+  const outermost = keys[keys.length - 1]
+  if (outermost === "variants") return true
+  return outermost === "compoundVariants" && (keys[0] === "class" || keys[0] === "className")
+}
+
+/** Walk from a constant literal leaf to the class or style construct that owns it. */
 function presentationContext(path) {
   let child = path.node
   let parentPath = path.parentPath
   let insideStyleObject = false
+  let underStateProperty = false
+  const keys = []
   while (parentPath) {
     const parent = parentPath.node
     const name = attributeName(parent)
     if (name !== undefined) {
       if (CLASS_ATTRIBUTE.test(name)) return "class-attribute"
-      if (name === "style" && insideStyleObject) return "style-attribute"
+      if (name === "style" && insideStyleObject && !underStateProperty) return "style-attribute"
       return undefined
     }
     if (
@@ -181,7 +265,7 @@ function presentationContext(path) {
       CLASS_HELPERS.has(parent.callee.name) &&
       parent.arguments.includes(child)
     ) {
-      return "class-helper"
+      return carriesClasses(parent, child, keys) ? "class-helper" : undefined
     }
     if (
       parent.type === "VariableDeclarator" &&
@@ -192,6 +276,10 @@ function presentationContext(path) {
       return "class-binding"
     }
     if (!isValuePosition(parent, child)) return undefined
+    if (parent.type === "ObjectProperty") {
+      keys.push(propertyName(parent))
+      if (isStateProperty(parent)) underStateProperty = true
+    }
     if (parent.type === "ObjectExpression") insideStyleObject = true
     child = parent
     parentPath = parentPath.parentPath
@@ -226,63 +314,12 @@ const isMotionPropAttribute = (attributePath) =>
   MOTION_PROPS.has(attributeName(attributePath.node)) && isMotionElement(attributePath.parentPath)
 
 /**
- * Is this declarator `const x = useReducedMotion()` (framer-motion) or
- * `const x = useMediaQuery("(prefers-reduced-motion: reduce)")` (the repository
- * hook)? Such a flag is the user's motion preference, not state the interface
- * shows, so choosing between two motion settings with it is itself an
- * animation setting.
- */
-function isReducedMotionFlagDeclarator(declaratorPath) {
-  const { id, init: call } = declaratorPath.node
-  if (id.type !== "Identifier" || declaratorPath.parent.kind !== "const") return false
-  if (call?.type !== "CallExpression" || call.callee.type !== "Identifier") return false
-  const hook = declaratorPath.scope.getBinding(call.callee.name)
-  const specifier = hook?.path.node
-  const declaration = hook?.path.parentPath?.node
-  if (hook?.kind !== "module" || declaration?.type !== "ImportDeclaration") return false
-  if (declaration.importKind === "type" || specifier.importKind === "type") return false
-  if (specifier.type === "ImportSpecifier") {
-    return (
-      specifier.imported.type === "Identifier" &&
-      specifier.imported.name === "useReducedMotion" &&
-      MOTION_MODULES.has(declaration.source.value) &&
-      call.arguments.length === 0
-    )
-  }
-  return (
-    specifier.type === "ImportDefaultSpecifier" &&
-    isMediaQueryHookSource(declaration.source.value) &&
-    call.arguments.length === 1 &&
-    call.arguments[0].type === "StringLiteral" &&
-    call.arguments[0].value === REDUCED_MOTION_QUERY
-  )
-}
-
-function findReducedMotionFlags(programPath) {
-  const flags = new Set()
-  programPath.traverse({
-    VariableDeclarator(declaratorPath) {
-      if (isReducedMotionFlagDeclarator(declaratorPath)) flags.add(declaratorPath.node)
-    },
-  })
-  return flags
-}
-
-/** A branch of `flag ? a : b` where `flag` is a proven reduced-motion preference. */
-function isReducedMotionBranch(parentPath, child, flags) {
-  const { node } = parentPath
-  if (node.type !== "ConditionalExpression" || node.test.type !== "Identifier") return false
-  if (node.consequent !== child && node.alternate !== child) return false
-  const binding = parentPath.scope.getBinding(node.test.name)
-  return binding?.kind === "const" && flags.has(binding.path.node)
-}
-
-/**
  * Does a reference to a module constant sit only where a motion setting
  * belongs: a motion prop of a framer-motion element, or the initializer of
- * another accepted motion constant, through branches, members and spreads?
+ * another accepted motion constant, through the full-motion argument of a shared
+ * reduced-motion helper, members and spreads?
  */
-function isMotionOnlyReference(referencePath, accepted, flags) {
+function isMotionOnlyReference(referencePath, accepted) {
   let child = referencePath.node
   let parentPath = referencePath.parentPath
   while (parentPath) {
@@ -290,8 +327,7 @@ function isMotionOnlyReference(referencePath, accepted, flags) {
     if (parent.type === "JSXAttribute") return isMotionPropAttribute(parentPath)
     if (parent.type === "VariableDeclarator" && parent.init === child) return accepted.has(parent)
     const passesThrough =
-      isSettingPosition(parent, child) ||
-      isReducedMotionBranch(parentPath, child, flags) ||
+      isSettingPosition(parentPath, child) ||
       (parent.type === "MemberExpression" && parent.object === child && !parent.computed) ||
       parent.type === "SpreadElement"
     if (!passesThrough) return false
@@ -306,7 +342,7 @@ function isMotionOnlyReference(referencePath, accepted, flags) {
  * every reference is a motion setting position. The least fixed point rejects
  * cycles of constants that no motion prop reads.
  */
-function findMotionConstants(programPath, flags) {
+function findMotionConstants(programPath) {
   const candidates = []
   for (const statement of programPath.get("body")) {
     if (!statement.isVariableDeclaration() || statement.node.kind !== "const") continue
@@ -331,7 +367,7 @@ function findMotionConstants(programPath, flags) {
     for (const { node, references } of candidates) {
       if (
         !accepted.has(node) &&
-        references.every((reference) => isMotionOnlyReference(reference, accepted, flags))
+        references.every((reference) => isMotionOnlyReference(reference, accepted))
       ) {
         accepted.add(node)
         changed = true
@@ -344,17 +380,16 @@ function findMotionConstants(programPath, flags) {
 // Stryker places mutants into the syntax tree while it walks, so everything the
 // policy needs to know about a file is resolved once, when the walk enters the
 // Program and the tree is still unmutated.
-const analysisByProgram = new WeakMap()
+const constantsByProgram = new WeakMap()
 
-function analysisOf(path) {
+function motionConstantsOf(path) {
   const program = path.scope.getProgramParent()
-  let analysis = analysisByProgram.get(program.block)
-  if (!analysis) {
-    const flags = findReducedMotionFlags(program.path)
-    analysis = { flags, constants: findMotionConstants(program.path, flags) }
-    analysisByProgram.set(program.block, analysis)
+  let constants = constantsByProgram.get(program.block)
+  if (!constants) {
+    constants = findMotionConstants(program.path)
+    constantsByProgram.set(program.block, constants)
   }
-  return analysis
+  return constants
 }
 
 /** Walk from a node to the motion prop, motion constant or style object that owns it. */
@@ -362,23 +397,21 @@ function settingContext(path) {
   let child = path.node
   let parentPath = path.parentPath
   let insideObject = child.type === "ObjectExpression"
-  let viaReducedMotion = false
+  let viaHelper = false
   while (parentPath) {
     const parent = parentPath.node
     if (parent.type === "JSXAttribute") {
-      // A reduced-motion switch is an animation setting, never a style value.
+      // A reduced-motion helper chooses an animation setting, never a style value.
       if (attributeName(parent) === "style") {
-        return insideObject && !viaReducedMotion ? "style-object" : undefined
+        return insideObject && !viaHelper ? "style-object" : undefined
       }
       return isMotionPropAttribute(parentPath) ? "motion-prop" : undefined
     }
     if (parent.type === "VariableDeclarator" && parent.init === child) {
-      return analysisOf(path).constants.has(parent) ? "motion-constant" : undefined
+      return motionConstantsOf(path).has(parent) ? "motion-constant" : undefined
     }
-    if (!isSettingPosition(parent, child)) {
-      if (!isReducedMotionBranch(parentPath, child, analysisOf(path).flags)) return undefined
-      viaReducedMotion = true
-    }
+    if (!isSettingPosition(parentPath, child)) return undefined
+    if (parent.type === "CallExpression") viaHelper = true
     if (parent.type === "ObjectExpression") insideObject = true
     child = parent
     parentPath = parentPath.parentPath
@@ -390,7 +423,7 @@ export const presentationIgnorer = Object.freeze({
   shouldIgnore(path) {
     const { node } = path
     if (node.type === "Program") {
-      analysisOf(path)
+      motionConstantsOf(path)
       return undefined
     }
     if (isLiteralLeaf(node) && presentationContext(path) !== undefined) {
