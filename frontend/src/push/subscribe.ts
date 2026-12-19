@@ -9,6 +9,7 @@ import { getConfirmedUserId, waitForConfirmedUserId } from "@/stores/authIdentit
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { StorageItem, pushConsentStorage } from "@/utils/storage"
+import { PushSubscribeTimeoutError, type PushConnectOptions } from "./pushConnect"
 import { installPushSubscriptionChangeListener } from "./subscriptionChange"
 
 const SUBSCRIPTION_EXPIRY_THRESHOLD_MS = 3 * 24 * 60 * 60 * 1000 // 3 days
@@ -417,6 +418,8 @@ type EnsurePushSubscriptionOptions = {
   /** A worker notice must re-read the browser and must not restore consent. */
   subscriptionChange?: boolean
   isCurrentSession?: () => boolean
+  /** Bound the browser's registration and retry it once; unbounded when omitted. */
+  connect?: PushConnectOptions
 }
 
 type EnsureTask = {
@@ -429,6 +432,75 @@ type EnsureTask = {
 // may share one run; explicit topic updates, subscription changes and other
 // accounts always wait for the previous run and then perform their own read.
 let ensureTail: EnsureTask | null = null
+
+type ApplicationServerKey = ReturnType<typeof urlBase64ToUint8Array>
+
+// A browser registration request cannot be cancelled, so one that outlived its
+// timeout stays outstanding, and a browser may refuse a second request while
+// one is still pending. A retry therefore joins the outstanding request
+// instead of issuing another one.
+const outstandingBrowserRequests = new WeakMap<
+  ServiceWorkerRegistration,
+  Promise<PushSubscription>
+>()
+
+function requestBrowserSubscription(
+  reg: ServiceWorkerRegistration,
+  applicationServerKey: ApplicationServerKey
+): Promise<PushSubscription> {
+  const outstanding = outstandingBrowserRequests.get(reg)
+  if (outstanding) return outstanding
+  const request = reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
+  outstandingBrowserRequests.set(reg, request)
+  const settled = () => {
+    outstandingBrowserRequests.delete(reg)
+  }
+  request.then(settled, settled)
+  return request
+}
+
+function withinTimeout(request: Promise<PushSubscription>, timeoutMs: number) {
+  return new Promise<PushSubscription>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new PushSubscribeTimeoutError()), timeoutMs)
+    request.then(
+      (subscription) => {
+        clearTimeout(timer)
+        resolve(subscription)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
+/**
+ * Registers with the browser's push service. With `connect`, each of two
+ * attempts waits at most `connect.timeoutMs`; the second runs after the first
+ * timed out and rejects with PushSubscribeTimeoutError if it times out too.
+ */
+async function subscribeInBrowser(
+  reg: ServiceWorkerRegistration,
+  applicationServerKey: ApplicationServerKey,
+  connect?: PushConnectOptions
+): Promise<PushSubscription> {
+  if (!connect) return requestBrowserSubscription(reg, applicationServerKey)
+  try {
+    return await withinTimeout(
+      requestBrowserSubscription(reg, applicationServerKey),
+      connect.timeoutMs
+    )
+  } catch (error) {
+    if (!(error instanceof PushSubscribeTimeoutError)) throw error
+  }
+  logWarning("Push registration timed out, retrying once")
+  connect.onRetry?.()
+  // The request that outlived the first attempt may have finished by now.
+  const finished = await reg.pushManager.getSubscription()
+  if (finished) return finished
+  return withinTimeout(requestBrowserSubscription(reg, applicationServerKey), connect.timeoutMs)
+}
 
 export async function ensurePushSubscription(
   options?: EnsurePushSubscriptionOptions
@@ -534,10 +606,7 @@ async function runEnsurePushSubscription(
 
   if (!sub) {
     if (!stillAuthorized()) return null
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: desiredKey,
-    })
+    sub = await subscribeInBrowser(reg, desiredKey, options?.connect)
   }
 
   if (!stillAuthorized()) return null

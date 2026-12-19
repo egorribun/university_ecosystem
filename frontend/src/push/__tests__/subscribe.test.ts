@@ -1497,6 +1497,201 @@ describe("subscribe", () => {
     })
   })
 
+  describe("bounded browser registration (connect)", () => {
+    const ATTEMPT_MS = 20_000
+    const WARNING = "Push registration timed out"
+    let timeoutErrorType: typeof import("../pushConnect").PushSubscribeTimeoutError
+
+    const registrationWith = (subscribe: ReturnType<typeof vi.fn>, existing: unknown = null) => ({
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue(existing),
+        subscribe,
+      },
+    })
+
+    const makeSubscription = () => ({
+      endpoint: "https://push.example.com/connect",
+      options: { applicationServerKey: mod.urlBase64ToUint8Array("validkey123").buffer },
+      toJSON: () => ({
+        endpoint: "https://push.example.com/connect",
+        keys: { p256dh: "pk", auth: "ak" },
+      }),
+    })
+
+    const connectEnsure = (registration: unknown, onRetry?: () => void) =>
+      mod.ensurePushSubscription({
+        registration,
+        requestPermission: false,
+        connect: { timeoutMs: ATTEMPT_MS, onRetry },
+      })
+
+    beforeEach(async () => {
+      timeoutErrorType = (await import("../pushConnect")).PushSubscribeTimeoutError
+      vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "validkey123")
+      vi.stubGlobal("Notification", { permission: "granted" })
+    })
+
+    it("subscribes within the bound without a retry and leaves no timer behind", async () => {
+      const subscription = makeSubscription()
+      const registration = registrationWith(vi.fn().mockResolvedValue(subscription))
+      const onRetry = vi.fn()
+
+      await expect(connectEnsure(registration, onRetry)).resolves.toBe(subscription)
+
+      expect(registration.pushManager.subscribe).toHaveBeenCalledOnce()
+      expect(onRetry).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(saveSubscription).toHaveBeenCalledOnce()
+    })
+
+    it("rethrows a browser failure at once, without a retry", async () => {
+      const failure = new DOMException("Registration failed", "AbortError")
+      const registration = registrationWith(vi.fn().mockRejectedValue(failure))
+      const onRetry = vi.fn()
+
+      await expect(connectEnsure(registration, onRetry)).rejects.toBe(failure)
+
+      expect(registration.pushManager.subscribe).toHaveBeenCalledOnce()
+      expect(onRetry).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(saveSubscription).not.toHaveBeenCalled()
+    })
+
+    it("retries once after a timeout and takes a subscription that finished meanwhile", async () => {
+      const subscription = makeSubscription()
+      const registration = registrationWith(vi.fn().mockReturnValue(new Promise(() => {})))
+      registration.pushManager.getSubscription
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(subscription)
+
+      await withExpectedConsole("warn", WARNING, async () => {
+        const connecting = connectEnsure(registration)
+        await vi.advanceTimersByTimeAsync(ATTEMPT_MS)
+        await expect(connecting).resolves.toBe(subscription)
+      })
+
+      expect(registration.pushManager.subscribe).toHaveBeenCalledOnce()
+      expect(saveSubscription).toHaveBeenCalledOnce()
+    })
+
+    it("announces the retry and joins the request that outlived the first attempt", async () => {
+      const subscription = makeSubscription()
+      let finish!: (value: unknown) => void
+      const registration = registrationWith(
+        vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve)))
+      )
+      const onRetry = vi.fn()
+
+      await withExpectedConsole("warn", WARNING, async () => {
+        const connecting = connectEnsure(registration, onRetry)
+        await vi.advanceTimersByTimeAsync(ATTEMPT_MS - 1)
+        expect(onRetry).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(onRetry).toHaveBeenCalledOnce()
+
+        // A 35 s registration ends in success during the retry window.
+        await vi.advanceTimersByTimeAsync(15_000)
+        finish(subscription)
+        await expect(connecting).resolves.toBe(subscription)
+      })
+
+      expect(registration.pushManager.subscribe).toHaveBeenCalledOnce()
+      expect(onRetry).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it("issues a fresh request when the outstanding one failed before the retry", async () => {
+      const subscription = makeSubscription()
+      let abortFirst!: (error: unknown) => void
+      const first = new Promise<never>((_resolve, reject) => (abortFirst = reject))
+      const subscribe = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(subscription)
+      const registration = registrationWith(subscribe)
+      registration.pushManager.getSubscription
+        .mockResolvedValueOnce(null)
+        .mockImplementationOnce(async () => {
+          abortFirst(new DOMException("Registration failed", "AbortError"))
+          await Promise.resolve()
+          return null
+        })
+
+      await withExpectedConsole("warn", WARNING, async () => {
+        const connecting = connectEnsure(registration)
+        await vi.advanceTimersByTimeAsync(ATTEMPT_MS)
+        await expect(connecting).resolves.toBe(subscription)
+      })
+
+      expect(subscribe).toHaveBeenCalledTimes(2)
+    })
+
+    it("fails with a timeout error after the retry also times out, then lets the user try again", async () => {
+      const subscription = makeSubscription()
+      let finish!: (value: unknown) => void
+      const subscribe = vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve)))
+      const registration = registrationWith(subscribe)
+      const onRetry = vi.fn()
+
+      await withExpectedConsole("warn", WARNING, async () => {
+        const connecting = connectEnsure(registration, onRetry)
+        const failure = expect(connecting).rejects.toBeInstanceOf(timeoutErrorType)
+        await vi.advanceTimersByTimeAsync(ATTEMPT_MS)
+        expect(onRetry).toHaveBeenCalledOnce()
+        await vi.advanceTimersByTimeAsync(ATTEMPT_MS)
+        await failure
+      })
+
+      expect(subscribe).toHaveBeenCalledOnce()
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+
+      // The abandoned request finished late; the next opt-in finds its result.
+      finish(subscription)
+      await vi.advanceTimersByTimeAsync(0)
+      registration.pushManager.getSubscription.mockResolvedValue(subscription)
+      await expect(connectEnsure(registration)).resolves.toBe(subscription)
+      expect(subscribe).toHaveBeenCalledOnce()
+      expect(saveSubscription).toHaveBeenCalledOnce()
+    })
+
+    it("lets the user start a fresh request after the abandoned one failed late", async () => {
+      const subscription = makeSubscription()
+      let abort!: (error: unknown) => void
+      const abandoned = new Promise<never>((_resolve, reject) => (abort = reject))
+      const subscribe = vi.fn().mockReturnValueOnce(abandoned).mockResolvedValueOnce(subscription)
+      const registration = registrationWith(subscribe)
+
+      await withExpectedConsole("warn", WARNING, async () => {
+        const connecting = connectEnsure(registration)
+        const failure = expect(connecting).rejects.toBeInstanceOf(timeoutErrorType)
+        await vi.advanceTimersByTimeAsync(2 * ATTEMPT_MS)
+        await failure
+      })
+
+      // A late rejection of the abandoned request is not an unhandled error.
+      abort(new DOMException("Registration failed", "AbortError"))
+      await vi.advanceTimersByTimeAsync(0)
+
+      await expect(connectEnsure(registration)).resolves.toBe(subscription)
+      expect(subscribe).toHaveBeenCalledTimes(2)
+    })
+
+    it("does not bound the registration unless asked to", async () => {
+      const subscription = makeSubscription()
+      let finish!: (value: unknown) => void
+      const registration = registrationWith(
+        vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve)))
+      )
+      let settled = false
+      const waiting = mod
+        .ensurePushSubscription({ registration, requestPermission: false })
+        .finally(() => (settled = true))
+
+      await vi.advanceTimersByTimeAsync(10 * ATTEMPT_MS)
+      expect(settled).toBe(false)
+      finish(subscription)
+      await expect(waiting).resolves.toBe(subscription)
+    })
+  })
+
   describe("unsubscribePush", () => {
     const seedPushLocals = () => {
       mod.setPushConsent(true)

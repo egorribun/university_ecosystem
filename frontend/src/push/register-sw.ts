@@ -41,6 +41,33 @@ const requestQueueProcessing = (
   }
 }
 
+/**
+ * Settles when a worker is active. A first install that fails (for example when
+ * precaching cannot fetch an asset) leaves `container.ready` pending forever,
+ * which would keep this registration task unsettled and block every later
+ * attempt; it rejects instead so the task is dropped and can be registered again.
+ * A browser that blocks service workers (Playwright's `serviceWorkers: "block"`)
+ * resolves `register()` to nothing; that case keeps waiting for readiness
+ * instead of failing on the missing registration.
+ */
+function waitForActiveWorker(
+  registration: ServiceWorkerRegistration | undefined,
+  serviceWorkerContainer: ServiceWorkerContainer
+): Promise<unknown> {
+  const installing = registration?.installing
+  if (!registration || !installing) return serviceWorkerContainer.ready
+  const installFailed = new Promise<never>((_resolve, reject) => {
+    installing.addEventListener("statechange", () => {
+      if (installing.state !== "redundant") return
+      // A newer worker for the same registration supersedes this one; only a
+      // registration left without any worker is a failed install.
+      if (registration.installing || registration.waiting || registration.active) return
+      reject(new Error("Service worker installation failed"))
+    })
+  })
+  return Promise.race([serviceWorkerContainer.ready, installFailed])
+}
+
 export function registerServiceWorker(path = "/sw.js"): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator)) {
     dispatchServiceWorkerBootstrap("unsupported")
@@ -80,7 +107,7 @@ async function registerServiceWorkerOnce(
       updateViaCache: "none",
     })
 
-    await serviceWorkerContainer.ready
+    await waitForActiveWorker(registration, serviceWorkerContainer)
 
     type UpdateConsent = {
       accepted: boolean
