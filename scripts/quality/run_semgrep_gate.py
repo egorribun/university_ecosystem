@@ -46,15 +46,21 @@ SCAN_TIMEOUT_SECONDS = 900
 RULE_TIMEOUT_SECONDS = 10
 FIXPOINT_CONFIRMATION_TIMEOUT_SECONDS = 300
 FIXPOINT_CONFIRMATION_MAX_TARGETS = 64
-# Files that still lack a complete analysis after the confirmation scan are
-# scanned once more, one file per container, under the same limits. The bound
-# comes from the 15 minute Semgrep job: setup and upload take about two minutes,
-# the slowest recorded gate step took 433 s, and a one-file scan stays well under
-# the 60 s that the small Dockerfile and inline JavaScript scans are given, so
-# four rechecks (about 240 s) fit into the remaining slack. More files than that
-# point to a runner that is too slow to trust, and the gate fails as before.
+# Files that still lack a complete analysis after the confirmation scan, and
+# files that hit RULE_TIMEOUT_SECONDS for a rule in the primary scan, are scanned
+# once more, one file per container, under the same limits. The bound comes from
+# the 15 minute Semgrep job: setup and upload take about two minutes, the slowest
+# recorded gate step took 433 s, and a one-file scan stays well under the 60 s
+# that the small Dockerfile and inline JavaScript scans are given, so four
+# rechecks (about 240 s) fit into the remaining slack, however the files are
+# split between the two kinds of timeout. More files than that point to a runner
+# that is too slow to trust, and the gate fails as before. The record and report
+# names keep their original fixpoint prefix.
 FIXPOINT_RECHECK_MAX_TARGETS = 4
 FIXPOINT_RECHECK_PREFIX = "semgrep-fixpoint-recheck"
+# Semgrep's type for a rule that exceeded the per-rule limit on one file. The
+# fixpoint and interfile timeouts are other types and keep their own handling.
+RULE_TIMEOUT_ERROR_TYPE = "Timeout"
 _FIXPOINT_REPORT_NAMES = tuple(
     f"{prefix}{suffix}.{extension}"
     for prefix, suffix in (
@@ -2071,6 +2077,67 @@ def _merge_semgrep_reports(
     return merged
 
 
+def _scanned_report_targets(report: dict[str, Any]) -> set[str]:
+    """Return the normalized files that a report says it scanned."""
+    paths = report.get("paths")
+    scanned = paths.get("scanned") if isinstance(paths, dict) else None
+    if not isinstance(scanned, list):
+        raise SemgrepGateError("Semgrep report has malformed scanned target evidence")
+    return {_normalize_report_path(path) for path in scanned}
+
+
+def _is_rule_timeout(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("type") == RULE_TIMEOUT_ERROR_TYPE
+
+
+def _split_rule_timeouts(
+    errors: Any, targets: set[str], *, outside: str
+) -> tuple[list[dict[str, Any]], list[Any]]:
+    """Separate per-rule timeouts from the other diagnostics of a report.
+
+    A per-rule timeout is Semgrep's own limit (``RULE_TIMEOUT_SECONDS``) on one
+    rule and one file. It leaves only that file's analysis incomplete, so it can
+    be rechecked alone. One that names no rule, or no file of ``targets``, cannot
+    be rechecked and stays fatal, as does every other diagnostic.
+    """
+    if not isinstance(errors, list):
+        return [], []
+    timeouts: list[dict[str, Any]] = []
+    others: list[Any] = []
+    for entry in errors:
+        if not _is_rule_timeout(entry):
+            others.append(entry)
+            continue
+        rule_id = entry.get("rule_id")
+        if not isinstance(rule_id, str) or not rule_id:
+            raise SemgrepGateError("Semgrep rule timeout names no rule")
+        path = entry.get("path")
+        if not isinstance(path, str):
+            raise SemgrepGateError("Semgrep rule timeout names no target")
+        if _normalize_report_path(path) not in targets:
+            raise SemgrepGateError(outside)
+        timeouts.append(entry)
+    return timeouts, others
+
+
+def _rule_timeout_entries(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the per-rule timeouts that the primary scan reported."""
+    errors = report.get("errors")
+    if not isinstance(errors, list) or not any(map(_is_rule_timeout, errors)):
+        return []
+    timeouts, _ = _split_rule_timeouts(
+        errors,
+        _scanned_report_targets(report),
+        outside="Semgrep rule timeout names an unscanned target",
+    )
+    return timeouts
+
+
+def _timeout_entry_targets(entries: Sequence[dict[str, Any]]) -> tuple[str, ...]:
+    """Return the sorted files that per-rule timeout entries name."""
+    return tuple(sorted({_normalize_report_path(entry["path"]) for entry in entries}))
+
+
 def _fixpoint_timeout_targets(report: dict[str, Any]) -> tuple[str, ...]:
     """Return the sorted files whose taint analysis hit a fixpoint timeout.
 
@@ -2080,11 +2147,7 @@ def _fixpoint_timeout_targets(report: dict[str, Any]) -> tuple[str, ...]:
     timeouts = timing.get("fixpoint_timeouts") if isinstance(timing, dict) else None
     if not isinstance(timeouts, list) or not timeouts:
         return ()
-    paths = report.get("paths")
-    scanned = paths.get("scanned") if isinstance(paths, dict) else None
-    if not isinstance(scanned, list):
-        raise SemgrepGateError("Semgrep report has malformed scanned target evidence")
-    normalized_scanned = {_normalize_report_path(path) for path in scanned}
+    normalized_scanned = _scanned_report_targets(report)
     targets: set[str] = set()
     for entry in timeouts:
         location = entry.get("location") if isinstance(entry, dict) else None
@@ -2155,21 +2218,29 @@ def _validate_fixpoint_confirmation_report(
 ) -> tuple[str, ...]:
     """Validate the confirmation scan except for timeouts, which get a recheck.
 
-    Every other irregularity (diagnostics, skipped rules or targets, a target
-    mismatch, a finding outside the targets) stays fatal.
+    Fixpoint and per-rule timeouts leave only their files incomplete. Every other
+    irregularity (diagnostics, skipped rules or targets, a target mismatch, a
+    finding outside the targets) stays fatal.
     """
-    incomplete = _fixpoint_incomplete_targets(report, targets)
-    timing = report.get("time")
-    timing_without_timeouts = {
-        **(timing if isinstance(timing, dict) else {}),
-        "fixpoint_timeouts": [],
-    }
-    _validate_mts_supplement_report(
-        {**report, "time": timing_without_timeouts},
-        targets,
-        label="fixpoint confirmation",
+    incomplete = set(_fixpoint_incomplete_targets(report, targets))
+    rule_timeouts, other_errors = _split_rule_timeouts(
+        report.get("errors"),
+        set(targets),
+        outside="fixpoint confirmation rule timeout names a file outside its target set",
     )
-    return incomplete
+    incomplete.update(_timeout_entry_targets(rule_timeouts))
+    timing = report.get("time")
+    checked = {
+        **report,
+        "time": {
+            **(timing if isinstance(timing, dict) else {}),
+            "fixpoint_timeouts": [],
+        },
+    }
+    if rule_timeouts:
+        checked["errors"] = other_errors
+    _validate_mts_supplement_report(checked, targets, label="fixpoint confirmation")
+    return tuple(sorted(incomplete))
 
 
 def _print_fixpoint_recheck_record(needed: int, rechecked: int, result: str) -> None:
@@ -2183,18 +2254,30 @@ def _print_fixpoint_recheck_record(needed: int, rechecked: int, result: str) -> 
 
 def _merge_fixpoint_confirmation(
     report: dict[str, Any],
-    confirmation: dict[str, Any],
+    confirmation: dict[str, Any] | None,
     targets: Sequence[str],
     rechecks: Sequence[tuple[str, dict[str, Any]]] = (),
+    rule_timeouts: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Keep every finding of all scans and clear only the confirmed timeouts."""
+    """Keep every finding of all scans and clear only the confirmed timeouts.
+
+    ``targets`` are the files of the confirmation scan, if there was one, and
+    ``rule_timeouts`` are the entries of ``report["errors"]`` that the rescans
+    confirmed. Other diagnostics stay in the report, and the fixpoint evidence is
+    cleared only when a confirmation scan covered it.
+    """
     results = report.get("results")
+    errors = report.get("errors")
     timing = report.get("time")
     evidence = report.get("supplemental_scan_evidence", [])
-    sources = [confirmation, *(recheck for _, recheck in rechecks)]
+    sources = [
+        *([confirmation] if confirmation is not None else []),
+        *(recheck for _, recheck in rechecks),
+    ]
     source_results = [source.get("results") for source in sources]
     if (
         not isinstance(results, list)
+        or not isinstance(errors, list)
         or not all(isinstance(item, list) for item in source_results)
         or not isinstance(timing, dict)
         or not isinstance(evidence, list)
@@ -2212,12 +2295,19 @@ def _merge_fixpoint_confirmation(
         merged_results.extend(fresh)
         seen.update(_semgrep_result_identity(result) for result in fresh)
     merged["results"] = merged_results
-    merged["time"] = {**timing, "fixpoint_timeouts": []}
+    merged["errors"] = [entry for entry in errors if entry not in rule_timeouts]
+    confirmed_fixpoint_timeouts: Any = []
+    confirmation_time = None
+    if confirmation is not None:
+        confirmed_fixpoint_timeouts = timing.get("fixpoint_timeouts")
+        confirmation_time = confirmation.get("time")
+        merged["time"] = {**timing, "fixpoint_timeouts": []}
     record: dict[str, Any] = {
-        "mode": "fixpoint-timeout-confirmation",
+        "mode": "timeout-confirmation",
         "targets": list(targets),
-        "confirmed_fixpoint_timeouts": timing.get("fixpoint_timeouts"),
-        "time": confirmation.get("time"),
+        "confirmed_fixpoint_timeouts": confirmed_fixpoint_timeouts,
+        "confirmed_rule_timeouts": list(rule_timeouts),
+        "time": confirmation_time,
     }
     if rechecks:
         record["rechecked_targets"] = [target for target, _ in rechecks]
@@ -4712,8 +4802,9 @@ def _recheck_incomplete_fixpoint_targets(
     """Scan each file that lacks a complete analysis once more, alone.
 
     A clean file is confirmed and a finding is kept as a finding. A repeated
-    timeout, missing analysis, an error, or more files than the bound fails the
-    gate at the first such file. The one-line record never names a file.
+    timeout of either kind, missing analysis, an error, or more files than the
+    bound fails the gate at the first such file. The one-line record never names
+    a file.
     """
     needed = len(incomplete)
     rechecked = 0
@@ -4721,7 +4812,7 @@ def _recheck_incomplete_fixpoint_targets(
     try:
         if needed > FIXPOINT_RECHECK_MAX_TARGETS:
             raise SemgrepGateError(
-                "Semgrep fixpoint files without complete analysis exceed the "
+                "Semgrep files without complete analysis exceed the "
                 "per-file recheck bound"
             )
         for index, target in enumerate(incomplete, start=1):
@@ -4732,6 +4823,11 @@ def _recheck_incomplete_fixpoint_targets(
                 prefix=f"{FIXPOINT_RECHECK_PREFIX}-{index:02d}",
                 what="fixpoint recheck",
             )
+            errors = report.get("errors")
+            if isinstance(errors, list) and any(map(_is_rule_timeout, errors)):
+                raise SemgrepGateError(
+                    "fixpoint recheck supplemental scan repeated a rule timeout"
+                )
             _validate_mts_supplement_report(report, (target,), label="fixpoint recheck")
             rechecks.append((target, report, sarif))
     except SemgrepGateError:
@@ -4744,39 +4840,55 @@ def _recheck_incomplete_fixpoint_targets(
 def _run_fixpoint_confirmation(
     context: _SupplementContext, *, primary_reports_preserved: bool
 ) -> bool:
-    """Re-analyse files whose taint analysis timed out on a loaded runner.
+    """Re-analyse files whose analysis timed out on a loaded runner.
 
-    Semgrep's fixpoint limit is wall-clock time, so a timeout can follow from CPU
-    contention rather than from the code. It leaves only that file's analysis
-    incomplete, so those files alone are scanned again, one job at a time, under
-    the same rules and limits. A file that is still without a complete analysis
-    after that is scanned once more on its own, within a small bound. The result
-    counts only if every such scan completes with no timeout. Otherwise the gate
-    still fails.
+    Two kinds of timeout leave only one file's analysis incomplete and can follow
+    from CPU contention rather than from the code: Semgrep's fixpoint limit, which
+    is wall-clock time, and its per-rule limit (``RULE_TIMEOUT_SECONDS``) on one
+    rule and file. Files with a fixpoint timeout are scanned again together, one
+    job at a time, under the same rules and limits. A file that is still without
+    a complete analysis after that, and every file with a per-rule timeout, is
+    scanned once more on its own, within a small shared bound. The result counts
+    only if every such scan completes with no timeout. Findings of every scan
+    count as findings, and otherwise the gate still fails.
     """
     report = _read_semgrep_report(context.results_path)
-    targets = _fixpoint_timeout_targets(report)
-    if not targets:
+    fixpoint_targets = _fixpoint_timeout_targets(report)
+    rule_timeouts = _rule_timeout_entries(report)
+    if not fixpoint_targets and not rule_timeouts:
         return primary_reports_preserved
     if not primary_reports_preserved:
         _preserve_primary_scan_reports(context.scan_output_directory)
-    confirmation, confirmation_sarif = _run_fixpoint_scan(
-        context,
-        targets,
-        prefix="semgrep-fixpoint-confirmation",
-        what="fixpoint confirmation",
+    confirmation: dict[str, Any] | None = None
+    sarif_reports: list[dict[str, Any]] = []
+    incomplete: tuple[str, ...] = ()
+    if fixpoint_targets:
+        confirmation, confirmation_sarif = _run_fixpoint_scan(
+            context,
+            fixpoint_targets,
+            prefix="semgrep-fixpoint-confirmation",
+            what="fixpoint confirmation",
+        )
+        sarif_reports.append(confirmation_sarif)
+        incomplete = _validate_fixpoint_confirmation_report(
+            confirmation, fixpoint_targets
+        )
+    # The confirmation scan already covers the files it was given.
+    rule_only = set(_timeout_entry_targets(rule_timeouts)) - set(fixpoint_targets)
+    rechecks = _recheck_incomplete_fixpoint_targets(
+        context, tuple(sorted({*incomplete, *rule_only}))
     )
-    incomplete = _validate_fixpoint_confirmation_report(confirmation, targets)
-    rechecks = _recheck_incomplete_fixpoint_targets(context, incomplete)
+    sarif_reports.extend(sarif for _, _, sarif in rechecks)
     primary_sarif = _read_semgrep_report(context.sarif_path)
     merged_report = _merge_fixpoint_confirmation(
         report,
         confirmation,
-        targets,
+        fixpoint_targets,
         [(target, recheck) for target, recheck, _ in rechecks],
+        rule_timeouts,
     )
     merged_sarif = primary_sarif
-    for source_sarif in (confirmation_sarif, *(sarif for _, _, sarif in rechecks)):
+    for source_sarif in sarif_reports:
         merged_sarif = _merge_sarif_reports(
             merged_sarif, _new_sarif_results_only(merged_sarif, source_sarif)
         )

@@ -63,7 +63,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 - [MVP master plan (Russian)](superpowers/plans/MVP_MASTER_PLAN.md): the single release plan, with
   stages 3–6, acceptance criteria, owner decisions and the `v1.1` backlog.
 - [v1.0.0 release notes (Russian)](releases/v1.0.0.md): the release SHA, hosted evidence and signed image digests of the published release.
-- [v1.0.1 release notes (Russian)](releases/v1.0.1.md): the patch release in progress; its release SHA and evidence are filled after its freeze.
+- [v1.0.1 release notes (Russian)](releases/v1.0.1.md): the release SHA, hosted evidence and image digests of the published patch release.
 - [Current status (Russian)](superpowers/plans/STATUS.md): the single operational snapshot.
 - [MVP traceability matrix (ТЗ §2–13)](testing/mvp-traceability-matrix.md)
 - [ADR-047: risk-based quality policy](adr/ADR-047-risk-based-quality-policy.md)
