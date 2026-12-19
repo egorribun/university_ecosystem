@@ -175,7 +175,7 @@ two of them only for a plan of at least 96 shards (see below):
   reserve 42 shards instead of 52, which leaves room for the twelve cost-aware
   lanes and eleven static hotspot lanes of their own;
 - the module-level sources of shard 45 are weighted and listed as static
-  hotspots, which routes them into those lanes.
+  hotspot files, which routes them into those lanes.
 
 The initial test run deadline (`dryRunTimeoutMinutes`) is 60 minutes instead
 of 30. The shard deadline (255 minutes) and the 100% threshold, the inventory
@@ -187,10 +187,10 @@ nightly workflow, the manual workflow, the recorder's expected shard count and
 Semgrep disposition row) is a separate change. Until it lands the lanes still
 request 64 shards from this planner.
 
-That is why the 1,280-mutant lane and the five extra static hotspots apply only
+That is why the 1,280-mutant lane and the five extra static hotspot files apply only
 when the requested shard count is at least 96 (`firstAttemptTuningFor` in
 `run-stryker.mjs`). At 64 shards the 31 dedicated ranges leave 33 shards, the
-regular reserve clamps to 32 and one expensive lane remains; the five hotspots
+regular reserve clamps to 32 and one expensive lane remains; the five hotspot files
 would be routed into that lane, which is the lane that held 5,628 mutants. A
 plan for fewer than 96 shards, or without an explicit shard count, keeps the
 1,024-mutant lane and the hotspot list it had before v1.1 and is identical to the
