@@ -64,12 +64,15 @@ EXPECTED_MODULES = {
 }
 
 # Dependency Review license identifications observed for the reviewed rows.
-# OTLP_CADDY_LICENSE is the upstream composite reported for the caddy graph.
+# OTEL_LICENSE is the composite GitHub reports for every reviewed OpenTelemetry
+# module row (service and caddy graphs); it replaced the unresolved LICENSE_REF
+# marker once GitHub resolved the upstream LICENSE, which is byte-identical.
 # PLIST_LICENSE is the exact GitHub composite for howett.net/plist v1.0.1.
 # Its upstream LICENSE file
 # combines BSD-2-Clause-Views (FreeBSD-style text) with the Go-license
 # BSD-3-Clause clause. See ADR-047 note 2026-11-03 (owner-approved).
-OTLP_CADDY_LICENSE = "Apache-2.0 AND BSD-3-Clause"
+OTEL_LICENSE = "Apache-2.0 AND BSD-3-Clause"
+OTLP_CADDY_LICENSE = OTEL_LICENSE
 PLIST_LICENSE = "BSD-2-Clause-Views AND BSD-3-Clause"
 
 
@@ -92,31 +95,31 @@ EXPECTED_ROWS = {
         "services/file-processor/go.mod",
         "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
         "0.73.0",
-        LICENSE_REF,
+        OTEL_LICENSE,
     ),
     _identity(
         "services/file-processor/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
         "1.48.0",
-        LICENSE_REF,
+        OTEL_LICENSE,
     ),
     _identity(
         "services/gateway/go.mod",
         "go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin",
         "0.73.0",
-        LICENSE_REF,
+        OTEL_LICENSE,
     ),
     _identity(
         "services/gateway/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
         "1.48.0",
-        LICENSE_REF,
+        OTEL_LICENSE,
     ),
     _identity(
         "services/ws-hub/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
         "1.48.0",
-        LICENSE_REF,
+        OTEL_LICENSE,
     ),
     _identity(
         "services/file-processor/go.mod",
