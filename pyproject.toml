@@ -683,6 +683,8 @@ also_copy = [
     "Makefile",
     "docs",
     "containers/quality",
+    # test_alpine_apk_mirror_workflow reads the mirror image Dockerfile.
+    "containers/alpine-apk-mirror",
     "k8s/kyverno",
     # Singleton alert-rule directory; copying it creates its destination.
     "k8s/monitoring",
