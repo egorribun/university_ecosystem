@@ -1,0 +1,188 @@
+name: Alpine APK Mirror
+
+# Publishes verified copies of the exact Alpine package pins (ADR-059) to GHCR.
+# Alpine withdraws replaced revisions from its live index, so a Dockerfile that
+# pins an exact version stops building the day Alpine ships the next revision.
+# This workflow downloads every pinned package only from the official Alpine
+# mirror, checks it against the sha256 pinned in quality/alpine-apk-mirror.json,
+# verifies Alpine's package signature with `apk verify` inside the digest-pinned
+# base image that installs it, and only then publishes the files as a data-only
+# image that is signed and attested. The images that consume it re-verify the
+# Alpine signature at install, so the registry copy is a cache, not a trust
+# anchor.
+#
+# It never runs on a schedule: the published digest is pinned in the
+# Dockerfiles, so it only has to be refreshed when the manifest changes.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Publishing creates a new immutable run tag; never cancel a push half-way.
+concurrency:
+  group: alpine-apk-mirror
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish verified Alpine APK mirror
+    # Publishing credentials are reserved for protected main.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # Required to publish the image to GHCR
+      id-token: write # Required for keyless cosign and OIDC attestation
+      attestations: write # Required for build provenance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify trusted main source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch origin refs/heads/main:refs/remotes/origin/main --depth=1
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Validate the manifest and resolve the image
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/quality/alpine_apk_mirror.py validate \
+            --manifest quality/alpine-apk-mirror.json
+          image="$(python -I scripts/quality/alpine_apk_mirror.py image \
+            --manifest quality/alpine-apk-mirror.json)"
+          test "$image" = "ghcr.io/${GITHUB_REPOSITORY,,}/alpine-apk-mirror"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify the pinned packages
+        env:
+          MIRROR_DIR: ${{ runner.temp }}/alpine-apk-mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I scripts/quality/alpine_apk_mirror.py fetch \
+            --manifest quality/alpine-apk-mirror.json \
+            --output "$MIRROR_DIR"
+          test -s "$MIRROR_DIR/provenance.json"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GHCR after the packages were verified
+        # No registry credential exists until every package passed its checks.
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the data-only image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ runner.temp }}/alpine-apk-mirror
+          file: containers/alpine-apk-mirror/Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: ${{ steps.resolve.outputs.image }}:run-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: false
+          sbom: false
+
+      - name: Attest build provenance for the published digest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.resolve.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign image (Keyless)
+        env:
+          IMAGE_REF: ${{ steps.resolve.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "$IMAGE_REF"
+
+      - name: Verify the signature and the attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_REF: ${{ steps.resolve.outputs.image }}@${{ steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cosign verify \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/alpine-apk-mirror.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$IMAGE_REF" > cosign-verification.json
+          gh attestation verify "oci://$IMAGE_REF" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/alpine-apk-mirror.yml" \
+            --format json > attestation-verification.json
+          test -s cosign-verification.json
+          test -s attestation-verification.json
+
+      - name: Write the verified reference
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.resolve.outputs.image }}
+          MIRROR_DIR: ${{ runner.temp }}/alpine-apk-mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p artifacts/alpine-apk-mirror
+          cp "$MIRROR_DIR/provenance.json" artifacts/alpine-apk-mirror/provenance.json
+          python -I - <<'PY'
+          import hashlib, json, os, pathlib
+
+          mirror = pathlib.Path(os.environ["MIRROR_DIR"])
+          evidence = {
+              "schema_version": 1,
+              "reference": f"{os.environ['IMAGE']}@{os.environ['DIGEST']}",
+              "digest": os.environ["DIGEST"],
+              "manifest_sha256": "sha256:"
+              + hashlib.sha256((mirror / "manifest.json").read_bytes()).hexdigest(),
+              "source_commit": os.environ["GITHUB_SHA"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "signature_verified": True,
+              "attestation_verified": True,
+          }
+          out = pathlib.Path("artifacts/alpine-apk-mirror/reference.json")
+          out.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
+          PY
+          {
+            echo "### Verified Alpine APK mirror"
+            echo
+            echo "Pin this exact reference in the consuming Dockerfiles:"
+            echo
+            echo "\`${IMAGE}@${DIGEST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the verified reference and provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpine-apk-mirror-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: artifacts/alpine-apk-mirror/
+          if-no-files-found: error
