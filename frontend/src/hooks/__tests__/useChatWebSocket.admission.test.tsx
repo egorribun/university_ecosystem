@@ -15,8 +15,8 @@ import {
 import { clearReplayCheckpoints, writeReplayCheckpoint } from "../chatReplayCheckpoints"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 
-const ROOM = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-const OTHER_ROOM = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+const ROOM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const OTHER_ROOM = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 class Socket {
   static OPEN = 1
   static CLOSED = 3

@@ -427,7 +427,7 @@ def test_frontend_wasm_build_pins_the_artifact_toolchain() -> None:
     setup = _step(producer, "Setup Rust toolchain")
 
     assert setup["uses"] == (
-        "dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8"
+        "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31"
     )
     assert setup["with"] == {
         "toolchain": "1.99.0",

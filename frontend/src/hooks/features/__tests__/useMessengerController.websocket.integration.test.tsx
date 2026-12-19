@@ -803,7 +803,7 @@ for (const transition of ["room", "account"] as const) {
 }
 
 it("keeps HTTP message sending available while a legacy hub has not acknowledged a room", async () => {
-  const room = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+  const room = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
   const previousRoom = chat.id
   chat.id = room
   initialMessage.chat_id = room
@@ -837,7 +837,7 @@ it("keeps HTTP message sending available while a legacy hub has not acknowledged
   }
 })
 
-const ROOM = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+const ROOM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
 // ws-hub rooms are UUIDs; the join carries an admission nonce only for those.
 async function withUuidRoom(run: () => Promise<void>) {

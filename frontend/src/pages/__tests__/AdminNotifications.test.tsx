@@ -383,7 +383,7 @@ describe("AdminNotifications page", () => {
 
   it("loads, toggles and saves user topics", async () => {
     const topicsResponse = {
-      user_id: "11111111-1111-1111-1111-111111111111",
+      user_id: "11111111-1111-4111-8111-111111111111",
       email: "student@example.com",
       allowed_topics: ["news", "events"],
       topics: ["news"],
@@ -428,7 +428,7 @@ describe("AdminNotifications page", () => {
     server.use(
       http.get("*/push/admin/topics/:userId", () =>
         HttpResponse.json({
-          user_id: "33333333-3333-3333-3333-333333333333",
+          user_id: "33333333-3333-4333-8333-333333333333",
           email: "empty@example.com",
           allowed_topics: [],
           topics: [],
@@ -452,7 +452,7 @@ describe("AdminNotifications page", () => {
     server.use(
       http.get("*/push/admin/topics/:userId", () =>
         HttpResponse.json({
-          user_id: "44444444-4444-4444-4444-444444444444",
+          user_id: "44444444-4444-4444-8444-444444444444",
           email: "unknown-topic@example.com",
           allowed_topics: ["experimental"],
           topics: [],
@@ -473,7 +473,7 @@ describe("AdminNotifications page", () => {
 
   it("surfaces topics load and save errors", async () => {
     const topicsResponse = {
-      user_id: "22222222-2222-2222-2222-222222222222",
+      user_id: "22222222-2222-4222-8222-222222222222",
       email: "broken@example.com",
       allowed_topics: ["news"],
       topics: [],

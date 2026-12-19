@@ -21,6 +21,12 @@ describe("cn utility", () => {
     expect(cn("text-text-secondary", "text-text-primary")).toBe("text-text-primary")
   })
 
+  it("drops a line height that precedes a text size", () => {
+    // Components therefore state the line height after the size.
+    expect(cn("leading-snug", "text-sm")).toBe("text-sm")
+    expect(cn("text-sm", "leading-snug")).toBe("text-sm leading-snug")
+  })
+
   it("should handle objects and arrays", () => {
     expect(cn({ "bg-surface": true, "text-inverse-text": false }, ["p-4", "m-2"])).toBe(
       "bg-surface p-4 m-2"
