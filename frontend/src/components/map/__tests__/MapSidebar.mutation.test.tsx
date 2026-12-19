@@ -496,6 +496,20 @@ describe("MapSidebar mutation contracts", () => {
     expect(getRoomButton("ГУК-101")).not.toHaveClass("map-accent-tint-light")
   })
 
+  it("greys the room name only while its row is not the selected one", () => {
+    const { rerender } = render(<MapSidebar {...baseProps} selectedRoom={null} />)
+    const idleName = getRoomButton("ГУК-101").querySelector(".truncate")
+
+    expect(idleName).toHaveTextContent("Большая аудитория")
+    expect(idleName).toHaveClass("text-[var(--text-tertiary)]")
+    expect(idleName).not.toHaveClass("text-text-secondary")
+
+    rerender(<MapSidebar {...baseProps} selectedRoom="ГУК-101" />)
+    const selectedName = getRoomButton("ГУК-101").querySelector(".truncate")
+    expect(selectedName).toHaveClass("text-text-secondary")
+    expect(selectedName).not.toHaveClass("text-[var(--text-tertiary)]")
+  })
+
   it("keeps the room list absent when a selected building has no floor", () => {
     render(<MapSidebar {...baseProps} floor={undefined} />)
 

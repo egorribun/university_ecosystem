@@ -5,6 +5,7 @@ import { cn } from "@/utils/cn"
 import { m } from "framer-motion"
 import { useMessenger } from "@/contexts/MessengerContextCore"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
 /** Counts above this show as "99+", like the unread badges in the chat list. */
 const MAX_SHOWN_UNREAD = 99
@@ -44,9 +45,9 @@ export default function MessengerButton() {
       />
       {unreadCount > 0 && (
         <m.span
-          initial={prefersReducedMotion ? false : { scale: 0 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { scale: 0 })}
           animate={{ scale: 1 }}
-          transition={prefersReducedMotion ? { duration: 0 } : undefined}
+          transition={reducedMotionTransition(prefersReducedMotion, undefined)}
           className="absolute -top-0.5 -right-0.5 flex items-center justify-center"
         >
           <span className="relative inline-flex rounded-full h-4 min-w-4 bg-(--brand-main) border-2 border-(--bg-surface) dark:border-(--bg-page) text-label-xs font-semibold text-inverse-text items-center justify-center px-0.5">

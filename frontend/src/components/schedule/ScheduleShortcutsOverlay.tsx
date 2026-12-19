@@ -5,6 +5,11 @@ import { AnimatePresence, m } from "framer-motion"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface ScheduleShortcutsOverlayProps {
   open: boolean
@@ -40,10 +45,10 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
           <m.div
             key="schedule-shortcuts"
             className="fixed inset-0 z-modal flex items-center justify-center p-4 print:hidden"
-            initial={prefersReduced ? false : { opacity: 0 }}
+            initial={reducedMotionInitial(prefersReduced, { opacity: 0 })}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={prefersReduced ? { duration: 0 } : { duration: 0.2 }}
+            transition={reducedMotionTransition(prefersReduced, { duration: 0.2 })}
           >
             {/* Scrim */}
             <div
@@ -60,12 +65,14 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
               aria-labelledby="sched-shortcuts-title"
               aria-describedby="sched-shortcuts-description"
               className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
-              initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
+              initial={reducedMotionInitial(prefersReduced, { scale: 0.95, y: 8 })}
               animate={{ scale: 1, y: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
-              transition={
-                prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
-              }
+              exit={reducedMotionExit(prefersReduced, { scale: 0.95, y: 8 })}
+              transition={reducedMotionTransition(prefersReduced, {
+                type: "spring",
+                stiffness: 400,
+                damping: 30,
+              })}
             >
               <p id="sched-shortcuts-description" className="sr-only">
                 {t("schedule:shortcuts.title")}

@@ -174,6 +174,26 @@ describe("ScheduleListView", () => {
     )
   })
 
+  it("tints the day title with the brand colour for today and keeps the others neutral", () => {
+    renderView()
+
+    const mondayTitle = screen.getByRole("heading", { name: "Monday", level: 2 })
+    const tuesdayTitle = screen.getByRole("heading", { name: "Tuesday", level: 2 })
+    expect(mondayTitle).toHaveClass("text-brand")
+    expect(mondayTitle).not.toHaveClass("text-text-primary")
+    expect(tuesdayTitle).toHaveClass("text-text-primary")
+    expect(tuesdayTitle).not.toHaveClass("text-brand")
+  })
+
+  it("keeps every day title neutral when no day is today", () => {
+    renderView({ ...baseProps, hasToday: false })
+
+    for (const title of screen.getAllByRole("heading", { level: 2 })) {
+      expect(title).toHaveClass("text-text-primary")
+      expect(title).not.toHaveClass("text-brand")
+    }
+  })
+
   it("does not render a break connector when adjacent lessons touch", () => {
     const touching: Lesson[] = [
       { ...LESSONS[0]!, id: "touch-1", weekday: "monday", start_time: "09:00", end_time: "10:00" },

@@ -85,4 +85,39 @@ describe("NavbarPill mutation contracts", () => {
     expect(container.firstElementChild).toHaveClass("duration-0", "bg-surface")
     expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
   })
+
+  it("insets the compact phone pill and tightens its horizontal padding", () => {
+    const { container } = render(
+      <NavbarPill isCompact isPhone prefersReducedMotion={false}>
+        {child}
+      </NavbarPill>
+    )
+    const outer = container.firstElementChild as HTMLElement
+
+    expect(outer).toHaveClass("w-[calc(100%-1rem)]", "px-2", "bg-surface")
+    expect(outer).not.toHaveClass("w-full", "px-(--navbar-pill-px)")
+  })
+
+  it("keeps the expanded phone bar full width with the fluid page gutter", () => {
+    const { container } = render(
+      <NavbarPill isCompact={false} isPhone prefersReducedMotion={false}>
+        {child}
+      </NavbarPill>
+    )
+    const outer = container.firstElementChild as HTMLElement
+
+    expect(outer).toHaveClass("w-full", "px-fluid-x")
+    expect(outer).not.toHaveClass("w-[calc(100%-1rem)]", "px-2")
+  })
+
+  it("adds no extra classes to the expanded content wrapper", () => {
+    const { container } = render(
+      <NavbarPill isCompact={false} prefersReducedMotion={false}>
+        {child}
+      </NavbarPill>
+    )
+    const content = (container.firstElementChild as HTMLElement).firstElementChild as HTMLElement
+
+    expect(content.className).toBe("relative z-[1] flex w-full items-center")
+  })
 })

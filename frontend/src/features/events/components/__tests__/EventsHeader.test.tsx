@@ -363,6 +363,38 @@ describe("EventsHeader", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
+  it("mutes the filter button and hides its dot while no filter is applied", () => {
+    render(<EventsHeader {...defaultProps} />)
+    const filterButton = screen.getByRole("button", { name: /Open filters/i })
+    expect(filterButton).toHaveClass("text-(--text-secondary)", "hover:text-text-primary")
+    expect(filterButton).not.toHaveClass("text-brand")
+    expect(filterButton.querySelector('[aria-hidden="true"].bg-brand')).toBeNull()
+
+    cleanup()
+    render(<EventsHeader {...defaultProps} dateRange="today" />)
+    const activeButton = screen.getByRole("button", { name: /Open filters/i })
+    expect(activeButton).toHaveClass("text-brand")
+    expect(activeButton).not.toHaveClass("text-(--text-secondary)", "hover:text-text-primary")
+  })
+
+  it("emphasises only the selected status tab", () => {
+    const { rerender } = render(<EventsHeader {...defaultProps} tab="active" />)
+    const [current, archive, mine] = screen.getAllByRole("tab")
+
+    expect(current).toHaveClass("text-text-primary")
+    expect(current).not.toHaveClass("text-(--text-secondary)", "hover:text-text-primary")
+    for (const idle of [archive, mine]) {
+      expect(idle).toHaveClass("text-(--text-secondary)", "hover:text-text-primary")
+      expect(idle).not.toHaveClass("text-text-primary")
+    }
+
+    rerender(<EventsHeader {...defaultProps} tab="archive" />)
+    expect(archive).toHaveClass("text-text-primary")
+    expect(archive).not.toHaveClass("text-(--text-secondary)")
+    expect(current).toHaveClass("text-(--text-secondary)", "hover:text-text-primary")
+    expect(current).not.toHaveClass("text-text-primary")
+  })
+
   it("keeps the category row in the page flow with the sort toggle outside the chip scroller", () => {
     const { container } = render(<EventsHeader {...defaultProps} />)
     const row = container.querySelector(".events-category-bar")

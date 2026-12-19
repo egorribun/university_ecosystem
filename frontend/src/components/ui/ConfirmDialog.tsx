@@ -4,6 +4,11 @@ import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { AnimatePresence, m } from "framer-motion"
+import {
+  omitWhenReducedMotion,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 const subscribeToNothing = () => () => {}
 const getClientSnapshot = () => true
@@ -49,10 +54,10 @@ export function ConfirmDialog({
         {open && (
           <m.div
             key="confirm-dialog"
-            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
             animate={{ opacity: 1 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            exit={omitWhenReducedMotion(prefersReducedMotion, { opacity: 0 })}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
           >
@@ -69,10 +74,14 @@ export function ConfirmDialog({
               aria-modal="true"
               aria-labelledby={titleId}
               aria-describedby={messageId}
-              initial={prefersReducedMotion ? false : { scale: 0.9, opacity: 0, y: 20 }}
+              initial={reducedMotionInitial(prefersReducedMotion, {
+                scale: 0.9,
+                opacity: 0,
+                y: 20,
+              })}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? undefined : { scale: 0.9, opacity: 0, y: 20 }}
-              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              exit={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9, opacity: 0, y: 20 })}
+              transition={reducedMotionTransition(prefersReducedMotion, undefined)}
               className="w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
             >
               <div className="flex flex-col gap-4 p-6 sm:p-8">

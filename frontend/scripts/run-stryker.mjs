@@ -608,6 +608,18 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/contexts/AuthContext.tsx", 176], // 35 mutants / 176 tests
   ["src/contexts/LanguageContext.tsx", 325], // 70 mutants / 325 tests
   ["src/db/index.ts", 650], // 38 mutants / 650 tests
+  // Nightly run 49791420658 (source 750b0f7be) shard 45/64 held 237 module-level
+  // mutants in the sources below (the same plan reproduces them offline) and was
+  // stopped by its 255-minute deadline: 98% of its time went to static mutants,
+  // each of which reloads the test environment.  The sources are weighted and
+  // listed as static hotspots below so that the planner isolates them in
+  // bounded static lanes instead of packing them behind their alphabetical
+  // neighbours.
+  ["src/data/campusBuildingsStructureResidential.ts", 16], // 104 static mutants
+  ["src/db/purge.ts", 16], // 47 mutants, 7 static
+  ["src/db/schemas/messages.ts", 16], // 46 static mutants
+  ["src/db/schemas/notes.ts", 16], // 22 static mutants
+  ["src/db/schemas/schedule.ts", 16], // 41 static mutants
   ["src/hooks/auth/legacyTokenCleanup.ts", 226], // 12 mutants / 226 tests
   ["src/hooks/auth/ssrAuthHint.ts", 166], // 32 mutants / 166 tests
   ["src/hooks/useFocusTrap.ts", 226], // 31 mutants / 226 tests
@@ -674,7 +686,7 @@ const firstAttemptSourceCostWeights = new Map([
 // The previous first-attempt plan reserved only eight cost-aware shards.  The
 // immutable CI evidence for run 34003977528 shows that two of those shards
 // still hit the 120-minute job timeout (one carried 709 mutants and one never
-// produced a report).  Twelve keeps the public 64-shard denominator and
+// produced a report).  Twelve keeps the public shard denominator and
 // max-parallel contract unchanged while spreading the measured static-heavy
 // API ranges across enough isolated runners to stay below the observed cap.
 const firstAttemptCostAwareShardCount = 12
@@ -705,7 +717,7 @@ const firstAttemptDedicatedFiles = [
   // mutation with unrelated API and UI graphs and hit the 15-minute initial
   // perTest deadline.  The 158-mutant enclosing range is not safely
   // splittable; isolate the complete source range without changing the
-  // canonical 64-shard denominator.
+  // canonical shard denominator.
   "src/components/stories/StoryViewer.tsx",
 ]
 
@@ -730,6 +742,12 @@ const firstAttemptStaticHotspotFiles = new Set([
   "src/hooks/useMediaQuery.ts",
   "src/contexts/LanguageContext.tsx",
   "src/db/index.ts",
+  // Shard 45/64 of nightly run 49791420658; see the weights above.
+  "src/data/campusBuildingsStructureResidential.ts",
+  "src/db/purge.ts",
+  "src/db/schemas/messages.ts",
+  "src/db/schemas/notes.ts",
+  "src/db/schemas/schedule.ts",
   "src/components/stories/StoryViewer.tsx",
   "src/components/ui/ActionMenu.tsx",
   "src/components/ui/Badge.tsx",
@@ -787,9 +805,19 @@ const firstAttemptRegularUnitsPerShard = 256
 // exact preflight universe offline at 1,024 removes every lane above 2,000
 // mutants and lowers the maximum lane from 2,367 to 1,418 while preserving
 // all 42,889 mutants, all 725 ranges and the dedicated lane contracts.  This
-// is placement-only: the 64-shard denominator and the complete source
+// is placement-only: the shard denominator and the complete source
 // inventory are unchanged.
-const firstAttemptRegularMutantsPerShard = 1_024
+//
+// v1.1 moved the nightly to 96 logical shards.  At 1,024 the regular lanes
+// alone reserve 52 of the 65 shards left after the 31 dedicated ranges, which
+// leaves one shard for every cost-aware and static hotspot range (shard 27/64
+// of nightly run 49791420658 carried 5,628 mutants and needed about nine hours;
+// the same reserve at 96 would still put 1,988 mutants in one static lane).
+// At 1,280 the regular lanes reserve 42 shards, the cost-aware lanes keep
+// their twelve and the static hotspot sources get eleven of their own.  Replanning the exact
+// preflight of that run offline gives a largest regular lane of 1,694 mutants,
+// against 1,699 for the 64-shard plan, spread over 42 lanes instead of 36.
+const firstAttemptRegularMutantsPerShard = 1_280
 
 function isFirstAttemptTailDomainPattern(pattern) {
   const source = mutationPatternSource(pattern)
@@ -1037,7 +1065,7 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
 
   // Leave at least one shard for non-dedicated work whenever it exists. The
   // fallback is relevant only to tiny local inventories that request fewer
-  // shards than isolated ranges; production's 64-shard universe has ample
+  // shards than isolated ranges; production's 96-shard universe has ample
   // capacity and gets one range per dedicated shard.
   const dedicatedShardCount = Math.min(
     dedicatedUnits.length,
@@ -4514,8 +4542,11 @@ export async function loadExternalShardResults({
     candidatesByShard.set(candidate.id, byAttempt)
   }
   if (candidatesByShard.size !== shardPlan.length) {
+    const missingShards = shardPlan
+      .filter((shard) => !candidatesByShard.has(shard.id))
+      .map((shard) => shard.id)
     throw new Error(
-      `External Stryker evidence contains ${candidatesByShard.size}/${shardPlan.length} shards`
+      `External Stryker evidence contains ${candidatesByShard.size}/${shardPlan.length} shards; missing ${missingShards.join(", ")}`
     )
   }
   return shardPlan.map((shard) => {

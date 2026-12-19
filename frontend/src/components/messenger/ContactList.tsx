@@ -16,6 +16,11 @@ import SmartImage from "@/components/media/SmartImage"
 import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { GroupAvatar } from "./GroupAvatar"
 import { Contact } from "./types"
+import {
+  omitWhenReducedMotion,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface ContactListProps {
   contacts: Contact[]
@@ -231,8 +236,8 @@ export const ContactList = memo(function ContactList({
           {onRetry && (
             <m.button
               type="button"
-              whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+              whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+              whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
               onClick={onRetry}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
@@ -285,8 +290,8 @@ export const ContactList = memo(function ContactList({
             ? onClearSearch && (
                 <m.button
                   type="button"
-                  whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                  whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+                  whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
                   onClick={onClearSearch}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-subtle bg-surface px-5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
@@ -297,8 +302,8 @@ export const ContactList = memo(function ContactList({
             : onStartNewChat && (
                 <m.button
                   type="button"
-                  whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                  whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+                  whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
                   onClick={onStartNewChat}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
@@ -432,9 +437,9 @@ export const ContactList = memo(function ContactList({
                     </p>
                     {contact.unread > 0 && (
                       <m.span
-                        initial={prefersReducedMotion ? false : { scale: 0 }}
+                        initial={reducedMotionInitial(prefersReducedMotion, { scale: 0 })}
                         animate={{ scale: 1 }}
-                        transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                        transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                         className="min-w-5 h-5 px-1 rounded-full bg-brand text-label-xs font-semibold text-inverse-text flex items-center justify-center"
                         aria-label={t("messenger:aria.unread", { count: contact.unread })}
                       >

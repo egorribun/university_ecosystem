@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 
 import MessengerFeature from "@/features/messenger/MessengerFeature"
+import { expectInlineStyle, expectInlineStyleAbsent } from "@/tests/helpers/expectInlineStyle"
 
 /**
  * MessengerFeature orchestrator unit tests (the last of the 3
@@ -327,6 +328,22 @@ describe("MessengerFeature", () => {
       expect(strip.style.opacity).toBe("1")
       expect(strip).toHaveTextContent("messenger:connectionStatus.lost")
     })
+  })
+
+  it("reserves room for the bottom navigation on mobile only", () => {
+    mockMediaQuery.mockImplementation(viewportOf(390))
+    const { container, unmount } = render(<MessengerFeature />)
+    expectInlineStyle(container.firstElementChild, {
+      paddingBottom: "calc(var(--bn-h, 4rem) + env(safe-area-inset-bottom, 0px) + var(--space-2))",
+    })
+    unmount()
+
+    mockMediaQuery.mockImplementation(viewportOf(1280))
+    const desktop = render(<MessengerFeature />)
+    expectInlineStyleAbsent(desktop.container.firstElementChild, {
+      paddingBottom: "calc(var(--bn-h, 4rem) + env(safe-area-inset-bottom, 0px) + var(--space-2))",
+    })
+    expect((desktop.container.firstElementChild as HTMLElement).style.paddingBottom).toBe("0px")
   })
 
   it("mobile + no chat selected → sidebar only (chat area hidden)", () => {

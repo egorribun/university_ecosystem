@@ -174,6 +174,48 @@ describe("SessionsSection closure paths", () => {
     expect(onRevokeAllSessions).toHaveBeenCalledOnce()
   })
 
+  it("styles each session's device title and details by whether it is current or revoked", () => {
+    const sessions = [
+      session({ id: "current", is_current: true, user_agent: "Current device" }),
+      session({
+        id: "revoked",
+        user_agent: "Revoked device",
+        revoked_at: "2026-02-01T00:00:00Z",
+      }),
+      session({ id: "active", user_agent: "Active device" }),
+    ]
+    render(<SessionsSection {...baseProps} sessions={sessions} sortedSessions={sessions} />)
+
+    const title = (name: string) => screen.getByRole("heading", { level: 3, name })
+    const details = (name: string) => title(name).nextElementSibling!
+    const strongText = "text-text-primary/[calc(var(--opacity-strong)*100%)]"
+
+    // Only the current session's device is set in semibold.
+    expect(title("Current device")).toHaveClass("font-semibold")
+    expect(title("Current device")).not.toHaveClass("font-medium")
+    for (const name of ["Revoked device", "Active device"]) {
+      expect(title(name)).toHaveClass("font-medium")
+      expect(title(name)).not.toHaveClass("font-semibold")
+    }
+
+    // A revoked session's device name is dimmed to the strong tone; the others stay secondary.
+    expect(title("Revoked device")).toHaveClass(strongText)
+    expect(title("Revoked device")).not.toHaveClass("text-(--text-secondary)")
+    for (const name of ["Current device", "Active device"]) {
+      expect(title(name)).toHaveClass("text-(--text-secondary)")
+      expect(title(name)).not.toHaveClass(strongText)
+    }
+
+    // A revoked session's details are italic in the revoked tone, the others in the meta tone.
+    expect(details("Revoked device")).toHaveClass("italic", "text-session-revoked")
+    expect(details("Revoked device")).not.toHaveClass("text-session-meta")
+    for (const name of ["Current device", "Active device"]) {
+      expect(details(name)).toHaveClass("text-session-meta")
+      expect(details(name)).not.toHaveClass("italic")
+      expect(details(name)).not.toHaveClass("text-session-revoked")
+    }
+  })
+
   it("disables both revoke actions during identity hydration", () => {
     const active = session({ id: "active" })
     const onRevokeSession = vi.fn(async () => undefined)

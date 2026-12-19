@@ -110,7 +110,7 @@ test("Stryker mutation scope is derived from the complete frontend coverage deno
   }
   assert.equal(
     strykerConfig.dryRunTimeoutMinutes,
-    30,
+    60,
     "Stryker's initial test run deadline must be explicit and long enough for the full suite"
   )
 })

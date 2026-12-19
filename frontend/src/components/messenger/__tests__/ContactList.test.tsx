@@ -498,6 +498,37 @@ describe("ContactList — keyboard navigation", () => {
     expect(document.getElementById("messenger-contact-conversation-999")).not.toBeInTheDocument()
   })
 
+  it("positions virtualized rows absolutely and leaves the bottom spacing to their wrapper", () => {
+    const contacts = Array.from({ length: 51 }, (_, index) => ({
+      ...mockContacts[0]!,
+      id: `conversation-${index}`,
+    }))
+
+    render(<ContactList contacts={contacts} selectedId={null} onSelect={() => {}} />, { wrapper })
+
+    const [firstItem, secondItem] = screen.getAllByRole("listitem")
+    expect(firstItem).toHaveClass("absolute", "top-0", "left-0", "w-full", "pb-1")
+    expect(firstItem?.style.transform).toBe("translateY(0px)")
+    expect(secondItem?.style.transform).toBe("translateY(80px)")
+    const row = document.getElementById("messenger-contact-conversation-0")!
+    expect(row).not.toHaveClass("mb-1")
+  })
+
+  it("stacks plain rows in the normal flow with a bottom margin", () => {
+    render(<ContactList contacts={mockContacts} selectedId={null} onSelect={() => {}} />, {
+      wrapper,
+    })
+
+    for (const item of screen.getAllByRole("listitem")) {
+      expect(item).not.toHaveAttribute("class")
+      expect(item).not.toHaveAttribute("style")
+    }
+    for (const contact of mockContacts) {
+      const row = document.getElementById(`messenger-contact-${contact.id}`)!
+      expect(row).toHaveClass("mb-1")
+    }
+  })
+
   it("scrolls to and restores focus on a virtualized End target", () => {
     const contacts = Array.from({ length: 1000 }, (_, index) => ({
       ...mockContacts[0]!,

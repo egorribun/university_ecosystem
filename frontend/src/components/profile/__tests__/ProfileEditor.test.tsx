@@ -157,6 +157,23 @@ describe("ProfileEditor", () => {
     )
   })
 
+  it("lets only the wide fields span both columns of the form grid", () => {
+    render(<ProfileEditor {...makeProps({ user: student })} />)
+    const fieldOf = (name: string) => screen.getByRole("textbox", { name }).parentElement
+
+    for (const name of ["profile:form.name", "profile:form.about", "profile:form.program"]) {
+      expect(fieldOf(name)).toHaveClass("sm:col-span-2")
+    }
+    for (const name of [
+      "profile:form.email",
+      "profile:form.telegram",
+      "profile:form.recordBookNumber",
+      "profile:form.course",
+    ]) {
+      expect(fieldOf(name)).not.toHaveClass("sm:col-span-2")
+    }
+  })
+
   it("shows the saving label and disables save while saving", () => {
     render(<ProfileEditor {...makeProps({ saving: true })} />)
     const save = screen.getByText("profile:form.saving")
