@@ -309,6 +309,12 @@ def test_zlib_digests_match_the_runtime_dockerfiles() -> None:
         assert recorded == dict(pin.digests)
 
 
+def _named_in(source: str, name: str, version: str) -> bool:
+    """Tell whether a contract test names a pin as an index pin or as a file."""
+    spellings = (f'"{name}={version}', f'"{name}-{version}"', f"/{name}-{version}.apk")
+    return any(spelling in source for spelling in spellings)
+
+
 def test_startup_contract_tests_pin_the_same_caddy_packages() -> None:
     startup = STARTUP_CONTRACTS.read_text(encoding="utf-8")
     zlib_contracts = ZLIB_CONTRACTS.read_text(encoding="utf-8")
@@ -319,10 +325,10 @@ def test_startup_contract_tests_pin_the_same_caddy_packages() -> None:
         for name, version in _versions(set_name).items():
             if name in covered_elsewhere or name in covered_by_branch_table:
                 continue
-            assert f'"{name}={version}' in startup, f"{set_name} {name}"
+            assert _named_in(startup, name, version), f"{set_name} {name}"
     for name in ("libapk", "apk-tools"):
         version = _versions("caddy-runtime")[name]
-        assert f'"{name}={version}"' in startup
+        assert _named_in(startup, name, version)
         assert f"={version}" in zlib_contracts
 
 
