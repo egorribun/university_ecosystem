@@ -31,7 +31,7 @@ def test_nightly_shard_keeps_complete_canonical_evidence_separate() -> None:
         if step.get("name") == "Cache successful nightly frontend mutation shard"
     )
     assert job["if"] == "${{ github.ref == 'refs/heads/main' }}"
-    assert job["strategy"]["matrix"]["shard-index"] == list(range(64))
+    assert job["strategy"]["matrix"]["shard-index"] == list(range(96))
     assert fresh.get("id") in (None, "run_fresh_stryker")
     assert (
         fresh["if"]

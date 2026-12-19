@@ -43,7 +43,7 @@ jobs:
       matrix:
         include:
           - tool: stryker
-            expected_shards: "64"
+            expected_shards: "96"
             shard_pattern: nightly-frontend-mutation-shard-{run}-*
           - tool: mutmut
             expected_shards: "128"
