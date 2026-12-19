@@ -158,6 +158,20 @@ class DependencyLicenseGuardTests(unittest.TestCase):
                 ):
                     verify_dependency_changes([action_row(row)])
 
+    def test_otel_rows_require_the_resolved_composite_license(self):
+        otel_rows = [row for row in EXPECTED_ROWS if "opentelemetry.io" in row[3]]
+        self.assertEqual(len(otel_rows), 6)
+        for row in otel_rows:
+            with self.subTest(manifest=row[1], name=row[3]):
+                self.assertEqual(row[6], "Apache-2.0 AND BSD-3-Clause")
+                self.assertEqual(verify_dependency_changes([action_row(row)], {row}), 1)
+                stale = (*row[:6], LICENSE_REF)
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "unexpected package/version/manifest/license/PURL identity",
+                ):
+                    verify_dependency_changes([action_row(stale)])
+
     def test_all_exact_rows_pass(self):
         rows = [action_row(row) for row in EXPECTED_ROWS]
         self.assertEqual(

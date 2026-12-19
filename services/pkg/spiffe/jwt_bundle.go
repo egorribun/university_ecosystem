@@ -17,9 +17,10 @@ const MaxRSAModulusBits = 4096
 // ParseJWTBundle parses an RFC 7517 JWKS JWT bundle like jwtbundle.Parse, but
 // first rejects any RSA key whose modulus exceeds MaxRSAModulusBits.
 //
-// go-spiffe 2.10 ignores keys that go-jose reports as unsupported, which
-// includes an oversized RSA modulus. Without this check such a key silently
-// disappears from the bundle instead of failing the parse.
+// It is the mandatory entry point for parsing SPIFFE JWT bundles in this
+// repository. go-spiffe 2.10 ignores keys that go-jose reports as unsupported,
+// which includes an oversized RSA modulus, so calling jwtbundle.Parse directly
+// silently drops such a key from the bundle instead of failing the parse.
 func ParseJWTBundle(trustDomain spiffeid.TrustDomain, jwks []byte) (*jwtbundle.Bundle, error) {
 	var set struct {
 		Keys []json.RawMessage `json:"keys"`
