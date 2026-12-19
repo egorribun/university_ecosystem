@@ -19,9 +19,11 @@ UNRESPONSIVE = "port-forward unresponsive; killing"
 RESTARTED = "port-forward exited; restarting"
 
 # MODE selects how the stand-in forwarder behaves:
-#   wedged_first  the first kubectl never exits and never answers; later ones answer
-#   intermittent  one probe in two times out; the forwarder always stays alive
-#   refused       every kubectl exits at once and every probe is refused
+#   wedged_first    the first kubectl never exits and never answers; later ones answer
+#   intermittent    one probe in two times out; the forwarder always stays alive
+#   double_timeout  probes time out twice, then answer once (28, 28, 0, 28, 28, 0 ...);
+#                   the forwarder never exits by itself
+#   refused         every kubectl exits at once and every probe is refused
 # Probes use the real exit codes of curl: 28 is a timeout, 7 a refused connection.
 PROGRAM = """set -euo pipefail
 STATE='@STATE@'
@@ -47,6 +49,9 @@ curl() {
       return 0 ;;
     intermittent)
       (( $(wc -l <"$STATE/probes") % 2 )) && return 28
+      return 0 ;;
+    double_timeout)
+      (( $(wc -l <"$STATE/probes") % 3 )) && return 28
       return 0 ;;
     refused) return 7 ;;
   esac
@@ -142,6 +147,16 @@ def test_a_single_timed_out_probe_does_not_replace_a_forwarder(
     started, log = _run(tmp_path, "intermittent", "probes", 40)
     assert started == 1
     assert log == ""
+
+
+def test_exactly_two_consecutive_timed_out_probes_replace_a_forwarder(
+    tmp_path: Path,
+) -> None:
+    # Two timeouts then an answer is the longest run the stand-in forwarder
+    # produces, so a watchdog that waits for three in a row never fires here.
+    started, log = _run(tmp_path, "double_timeout", "calls", 2)
+    assert UNRESPONSIVE in log
+    assert started >= 2
 
 
 def test_refused_connections_never_count_as_a_wedged_forwarder(
