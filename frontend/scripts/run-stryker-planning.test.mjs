@@ -791,10 +791,10 @@ test("fine-grains large first-attempt universes to distribute expensive source r
     }),
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const assignments = plan.flatMap(({ files }) => files)
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     12_000
@@ -833,9 +833,9 @@ test("isolates measured API test-graph hotspots in dedicated first-attempt shard
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     10_718
@@ -935,13 +935,13 @@ test("keeps the client enclosing graph separate from UI hotspot ranges", async (
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1008,15 +1008,15 @@ test("isolates the recurrent unmeasured API/core timeout graph in dedicated firs
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
-  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
   const assignments = plan.flatMap(({ files }) => files)
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1142,13 +1142,13 @@ test("isolates every source from the observed UI and auth timeout shards", async
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1229,12 +1229,12 @@ test("keeps static reload hotspots within bounded first-attempt assignments", as
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1243,7 +1243,7 @@ test("keeps static reload hotspots within bounded first-attempt assignments", as
   // The bounded first-attempt lane may have fewer logical shards than source
   // ranges in a hotspot. In that case ranges from the same source can share a
   // shard, but must stay within the planner's conservative per-range budget.
-  const staticUnitBudget = Math.max(1, Math.ceil(Math.ceil(expectedMutants / 64) / 16))
+  const staticUnitBudget = Math.max(1, Math.ceil(Math.ceil(expectedMutants / 96) / 16))
 
   for (const [file] of staticHotspots) {
     const assignedShards = plan.filter((shard) =>
@@ -1323,14 +1323,14 @@ test("rebalances the observed shard-33 timeout graph without changing coverage d
     ...timeoutGraph.map(([file, count]) => [file, { mutants: makeMutants(file, count) }]),
     ...regularFiles,
   ])
-  const plan = planMutationShards(preflight, 750, 64)
-  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.deepEqual(plan, reversePlan)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
@@ -1397,8 +1397,8 @@ test("does not mix independent static hotspot sources when the first-attempt lan
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
-  assert.equal(plan.length, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  assert.equal(plan.length, 96)
   assert.ok(
     plan.every(({ files }) => files.length > 0),
     "first-attempt shards must not be empty"
@@ -1425,7 +1425,7 @@ test("does not mix independent static hotspot sources when the first-attempt lan
   assert.ok(staticShardIndexes.length >= staticHotspots.length)
 })
 
-test("isolates the unsplittable Select AST hotspot without changing the 64-way denominator", async () => {
+test("isolates the unsplittable Select AST hotspot without changing the 96-way denominator", async () => {
   const { mutationPatternCoversMutant, planMutationShards } = await import(runnerUrl)
   const makeMutants = (file, count) =>
     Array.from({ length: count }, (_, index) => ({
@@ -1474,14 +1474,14 @@ test("isolates the unsplittable Select AST hotspot without changing the 64-way d
     ],
     ...regularFiles,
   ])
-  const plan = planMutationShards(preflight, 750, 64)
-  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.deepEqual(plan, reversePlan)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
@@ -1503,7 +1503,7 @@ test("isolates the unsplittable Select AST hotspot without changing the 64-way d
   )
 })
 
-test("isolates the unsplittable StoryViewer AST hotspot without changing the 64-way denominator", async () => {
+test("isolates the unsplittable StoryViewer AST hotspot without changing the 96-way denominator", async () => {
   const { mutationPatternCoversMutant, planMutationShards } = await import(runnerUrl)
   const makeMutants = (file, count, startLine = 0) =>
     Array.from({ length: count }, (_, index) => ({
@@ -1538,13 +1538,13 @@ test("isolates the unsplittable StoryViewer AST hotspot without changing the 64-
     }),
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1633,8 +1633,8 @@ test("isolates proven non-API test-graph hotspots without dropping regular work"
     }),
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
-  assert.equal(plan.length, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     12_500
@@ -1790,7 +1790,7 @@ test("bounds the lexical utility tail across a dedicated first-attempt lane", as
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
@@ -1801,7 +1801,7 @@ test("bounds the lexical utility tail across a dedicated first-attempt lane", as
     shard.files.some(isTailPattern) ? [shardIndex] : []
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1860,4 +1860,288 @@ test("preserves non-tail work when a small plan has one regular shard", async ()
     10_000
   )
   assert.deepEqual([...new Set(assignedSources)].sort(), expectedPatterns.sort())
+})
+
+test("plans 96 nightly shards without collapsing the static reload hotspots", async () => {
+  const { planMutationShards } = await import(runnerUrl)
+  const makeMutants = (file, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      fileName: file,
+      mutatorName: "BooleanLiteral",
+      replacement: index % 2 === 0 ? "true" : "false",
+      location: {
+        start: { line: index * 3, column: 0 },
+        end: { line: index * 3, column: 4 },
+      },
+    }))
+  // Nightly run 49791420658 shard 45/64: module-level mutants of these sources
+  // took 98% of the shard's time and the 255-minute deadline stopped it.
+  const staticSources = [
+    ["src/data/campusBuildingsStructureResidential.ts", 104],
+    ["src/db/purge.ts", 47],
+    ["src/db/schemas/messages.ts", 46],
+    ["src/db/schemas/notes.ts", 22],
+    ["src/db/schemas/schedule.ts", 41],
+  ]
+  // Alphabetical neighbours that were packed into the same regular lane.
+  const regularNeighbours = [
+    ["src/data/campusPOI.ts", 6],
+    ["src/db/RxDBContext.tsx", 30],
+    ["src/db/lazy.ts", 12],
+  ]
+  const regularFiles = Array.from({ length: 70 }, (_, index) => [
+    `src/regular/file-${String(index).padStart(2, "0")}.ts`,
+    800,
+  ])
+  const dedicated = [["src/api/backendOrigin.ts", 20]]
+  const preflight = new Map(
+    [...dedicated, ...staticSources, ...regularNeighbours, ...regularFiles].map(([file, count]) => [
+      file,
+      { mutants: makeMutants(file, count) },
+    ])
+  )
+  const expectedMutants = [...preflight.values()].reduce(
+    (total, entry) => total + entry.mutants.length,
+    0
+  )
+
+  const plan = planMutationShards(preflight, 750, 96)
+  assert.equal(plan.length, 96)
+  assert.equal(
+    plan.reduce((total, shard) => total + shard.mutantCount, 0),
+    expectedMutants
+  )
+  assert.ok(plan.every((shard) => shard.files.length > 0 && shard.mutantCount > 0))
+
+  const sourceOf = (pattern) => pattern.split(":", 1)[0]
+  const shardsOf = (file) =>
+    plan.flatMap((shard, index) => (shard.files.some((p) => sourceOf(p) === file) ? [index] : []))
+  const staticFiles = staticSources.map(([file]) => file)
+  const staticShardIndexes = new Set(staticFiles.flatMap(shardsOf))
+  for (const index of staticShardIndexes) {
+    const foreign = plan[index].files
+      .map(sourceOf)
+      .filter((file) => !staticFiles.includes(file) && !file.startsWith("src/api/"))
+    assert.deepEqual(foreign, [], `static lane ${index} must not carry regular sources`)
+  }
+  // The five sources are spread over several lanes instead of one.
+  assert.ok(staticShardIndexes.size >= 3, "static hotspots need more than two lanes")
+  for (const [file] of regularNeighbours) {
+    assert.ok(
+      shardsOf(file).every((index) => !staticShardIndexes.has(index)),
+      `${file} must not share a lane with a static hotspot`
+    )
+  }
+  // No lane may exceed the regular lane budget by more than one unsplittable file.
+  const regularLaneBudget = 1_280 + 800
+  assert.ok(Math.max(...plan.map((shard) => shard.mutantCount)) <= regularLaneBudget)
+  // The regular work keeps at least as many lanes as the 1,280-mutant reserve asks for.
+  const regularLanes = plan.filter((shard) =>
+    shard.files.every((pattern) => sourceOf(pattern).startsWith("src/regular/"))
+  )
+  assert.ok(regularLanes.length >= Math.ceil(56_000 / 1_280) - 1)
+})
+
+// The v1.1 tuning (1,280-mutant regular lanes and five extra static hotspots) is sized
+// for 96 logical shards. A plan for fewer shards must stay what it was before v1.1:
+// at 64 shards the 31 dedicated ranges leave one expensive lane, and the extra hotspots
+// would be routed into it (shard 27/64 of nightly run 49791420658 held 5,628 mutants).
+//
+// The inventory is synthetic but shaped like the nightly one: 56,843 mutants in 479
+// sources, the dedicated and cost-weighted API/UI sources, the static hotspots of the
+// pre-v1.1 list, the five module-level sources of old shard 45 and 450 regular sources of
+// 20 to 230 mutants from a fixed sequence.
+const v11StaticSources = [
+  "src/data/campusBuildingsStructureResidential.ts",
+  "src/db/purge.ts",
+  "src/db/schemas/messages.ts",
+  "src/db/schemas/notes.ts",
+  "src/db/schemas/schedule.ts",
+]
+
+function nightlyLikeInventory() {
+  const makeMutants = (file, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      fileName: file,
+      mutatorName: "BooleanLiteral",
+      replacement: index % 2 === 0 ? "true" : "false",
+      location: {
+        start: { line: index * 3, column: 0 },
+        end: { line: index * 3, column: 4 },
+      },
+    }))
+  const sources = [
+    ["src/api/backendOrigin.ts", 24],
+    ["src/api/client.ts", 160],
+    ["src/hooks/auth/useProfileSync.ts", 120],
+    ["src/hooks/auth/useSessionCrypto.ts", 90],
+    ["src/components/ui/Select.tsx", 260],
+    ["src/components/stories/StoryViewer.tsx", 158],
+    ["src/api/interceptors/etagCache.ts", 239],
+    ["src/api/hooks/events.ts", 301],
+    ["src/api/hooks/news.ts", 170],
+    ["src/api/hooks/users.ts", 8],
+    ["src/api/chat.ts", 90],
+    ["src/api/notifications.ts", 110],
+    ["src/api/weather.ts", 174],
+    ["src/app/hydration.ts", 40],
+    ["src/hooks/useMediaQuery.ts", 57],
+    ["src/contexts/LanguageContext.tsx", 70],
+    ["src/db/index.ts", 38],
+    ["src/components/ui/Badge.tsx", 150],
+    ["src/components/ui/Button.tsx", 60],
+    ["src/components/ui/TextField.tsx", 45],
+    ["src/components/ui/Switch.tsx", 40],
+    [v11StaticSources[0], 104],
+    [v11StaticSources[1], 47],
+    [v11StaticSources[2], 46],
+    [v11StaticSources[3], 22],
+    [v11StaticSources[4], 41],
+    ["src/data/campusPOI.ts", 6],
+    ["src/db/RxDBContext.tsx", 30],
+    ["src/db/lazy.ts", 12],
+  ]
+  let seed = 20_241_217
+  for (let index = 0; index < 450; index += 1) {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+    const folder = ["components", "features", "pages", "utils", "hooks"][index % 5]
+    sources.push([`src/${folder}/module-${String(index).padStart(3, "0")}.ts`, 20 + (seed % 211)])
+  }
+  return new Map(sources.map(([file, count]) => [file, { mutants: makeMutants(file, count) }]))
+}
+
+// The mutants and the number of source ranges of every shard: the plan of main before the
+// v1.1 tuning (commit 4c1f354b8: 1,024-mutant regular lanes, no extra hotspots) for
+// nightlyLikeInventory(), taken from that planner. Without a requested shard count the
+// planner derives 76 shards from the 750-mutant target.
+const planShape = (plan) => ({
+  loads: plan.map((shard) => shard.mutantCount),
+  ranges: plan.map((shard) => shard.files.length),
+})
+
+const PRE_V11_PLAN_SHAPES = {
+  derived: {
+    loads: [
+      24, 160, 120, 90, 260, 158, 239, 301, 174, 170, 8, 38, 70, 90, 57, 110, 150, 40, 60, 45, 40,
+      2567, 2504, 2554, 2648, 863, 973, 881, 819, 889, 847, 794, 899, 864, 967, 953, 847, 821, 900,
+      893, 901, 788, 881, 880, 880, 847, 890, 755, 881, 838, 865, 872, 850, 785, 849, 934, 876, 884,
+      942, 910, 903, 914, 932, 917, 739, 825, 889, 804, 849, 842, 747, 913, 882, 841, 840, 811,
+    ],
+    ranges: [
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 19, 26, 25, 20, 10, 6, 8, 5, 6,
+      9, 6, 5, 6, 8, 6, 7, 5, 13, 10, 6, 7, 6, 7, 9, 6, 9, 6, 8, 6, 7, 7, 7, 6, 5, 6, 7, 7, 5, 9, 7,
+      7, 8, 10, 7, 10, 8, 7, 5, 8, 6, 8, 9, 6, 7, 9,
+    ],
+  },
+  64: {
+    loads: [
+      24, 56, 56, 48, 56, 56, 8, 56, 34, 28, 28, 28, 28, 28, 28, 28, 28, 28, 8, 28, 28, 28, 28, 28,
+      18, 1592, 2567, 2560, 2554, 2592, 1310, 1317, 1309, 1313, 1271, 1299, 1288, 1294, 1317, 1302,
+      1318, 1277, 1278, 1324, 1321, 1290, 1302, 1303, 1282, 1313, 1312, 1279, 1303, 1273, 1288,
+      1308, 1300, 1298, 1315, 1306, 1270, 1274, 1316, 1296,
+    ],
+    ranges: [
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 51, 57, 58, 57, 56,
+      30, 29, 27, 29, 28, 27, 29, 29, 27, 31, 27, 27, 27, 30, 28, 29, 29, 28, 29, 28, 27, 27, 28,
+      27, 28, 28, 28, 33, 29, 27, 27, 29, 28, 29,
+    ],
+  },
+  95: {
+    loads: [
+      24, 38, 38, 38, 38, 8, 38, 38, 38, 6, 38, 38, 14, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
+      19, 19, 13, 19, 19, 19, 19, 19, 19, 19, 19, 6, 319, 548, 365, 161, 199, 2567, 2580, 2554,
+      2572, 901, 864, 882, 881, 894, 888, 870, 899, 879, 876, 886, 876, 897, 900, 893, 901, 864,
+      881, 881, 879, 874, 901, 893, 869, 883, 901, 868, 872, 889, 898, 876, 866, 891, 863, 865, 896,
+      892, 893, 888, 871, 880, 901, 899, 880, 870, 867, 898, 880, 872, 878,
+    ],
+    ranges: [
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 13, 20, 15, 9, 10, 76, 79, 81, 77, 29, 26, 26, 25, 28, 30, 26, 27, 26, 26, 25,
+      26, 26, 32, 29, 27, 25, 27, 29, 26, 26, 27, 28, 28, 26, 25, 27, 29, 25, 26, 27, 25, 25, 26,
+      25, 27, 25, 26, 29, 27, 27, 28, 25, 27, 28, 26, 29, 26, 26, 29,
+    ],
+  },
+}
+// The plan of the same inventory for 96 shards with the v1.1 tuning.
+const V11_PLAN_SHAPE_96 = {
+  loads: [
+    24, 38, 38, 38, 38, 8, 38, 38, 38, 6, 38, 38, 14, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
+    19, 19, 13, 19, 19, 19, 19, 19, 19, 19, 19, 6, 38, 38, 38, 38, 38, 38, 11, 111, 136, 122, 132,
+    152, 210, 187, 177, 198, 188, 2567, 2580, 2554, 2572, 1115, 1143, 1118, 1125, 1120, 1142, 1142,
+    1128, 1123, 1113, 1119, 1123, 1128, 1119, 1141, 1113, 1119, 1123, 1130, 1142, 1133, 1121, 1120,
+    1138, 1134, 1139, 1130, 1134, 1103, 1131, 1139, 1127, 1106, 1105, 1118, 1126, 1113, 1130, 1133,
+  ],
+  ranges: [
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 4, 4, 4, 4, 13, 11, 11, 13, 10, 76, 79, 81, 77, 36, 33, 33,
+    35, 37, 33, 34, 34, 32, 33, 36, 35, 34, 34, 37, 32, 34, 35, 35, 33, 34, 36, 32, 34, 33, 32, 34,
+    34, 31, 35, 35, 35, 34, 32, 36, 33, 36, 34, 36,
+  ],
+}
+
+test("plans fewer than 96 shards exactly as before the v1.1 tuning", async () => {
+  const { planMutationShards } = await import(runnerUrl)
+  const inventory = nightlyLikeInventory()
+  assert.equal(
+    [...inventory.values()].reduce((total, entry) => total + entry.mutants.length, 0),
+    56_843
+  )
+  for (const shardCount of [64, 95]) {
+    const plan = planMutationShards(inventory, 750, shardCount)
+    assert.equal(plan.length, shardCount)
+    assert.deepEqual(
+      planShape(plan),
+      PRE_V11_PLAN_SHAPES[shardCount],
+      `the ${shardCount}-shard plan differs from the plan before the v1.1 tuning`
+    )
+    const sourceOf = (pattern) => pattern.split(":", 1)[0]
+    // The five sources of old shard 45 are ordinary sources here: unweighted and packed
+    // with regular work, not routed into a static lane.
+    const lanes = plan.filter((shard) =>
+      shard.files.some((pattern) => v11StaticSources.includes(sourceOf(pattern)))
+    )
+    assert.ok(
+      lanes.every((shard) => shard.files.some((pattern) => sourceOf(pattern).includes("/module-"))),
+      "a lane of the five sources also carries regular sources"
+    )
+  }
+})
+
+test("keeps the explicit-count gate: no shard count, or one below 96, uses the pre-v1.1 tuning", async () => {
+  const { planMutationShards } = await import(runnerUrl)
+  const withoutCount = planMutationShards(nightlyLikeInventory(), 750)
+  assert.equal(withoutCount.length, 76)
+  assert.deepEqual(planShape(withoutCount), PRE_V11_PLAN_SHAPES.derived)
+  // Bounded static ranges appear only with the tuning: one more shard changes the plan,
+  // and 96 shards split the static hotspot into more ranges than 95 do.
+  const purgeRanges = (plan) =>
+    plan.flatMap((shard) => shard.files).filter((pattern) => pattern.startsWith("src/db/purge.ts"))
+  const at95 = planMutationShards(nightlyLikeInventory(), 750, 95)
+  const at96 = planMutationShards(nightlyLikeInventory(), 750, 96)
+  assert.ok(purgeRanges(at96).length > purgeRanges(at95).length)
+})
+
+test("plans 96 shards with the v1.1 tuning for the same inventory", async () => {
+  const { planMutationShards } = await import(runnerUrl)
+  const inventory = nightlyLikeInventory()
+  const plan = planMutationShards(inventory, 750, 96)
+  assert.equal(plan.length, 96)
+  assert.deepEqual(planShape(plan), V11_PLAN_SHAPE_96)
+  assert.equal(
+    plan.reduce((total, shard) => total + shard.mutantCount, 0),
+    56_843
+  )
+  const sourceOf = (pattern) => pattern.split(":", 1)[0]
+  // The five sources get lanes of their own, away from every regular source.
+  const staticLanes = plan.filter((shard) =>
+    shard.files.some((pattern) => v11StaticSources.includes(sourceOf(pattern)))
+  )
+  assert.ok(staticLanes.length >= 3, "the static hotspots are spread over several lanes")
+  for (const shard of staticLanes) {
+    assert.deepEqual(
+      shard.files.map(sourceOf).filter((source) => source.includes("/module-")),
+      [],
+      `${shard.id} mixes a static hotspot with regular sources`
+    )
+  }
 })

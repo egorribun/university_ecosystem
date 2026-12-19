@@ -154,3 +154,54 @@ imbalance are resolved.
 - `quality/ci-check-catalog.json` — expected timeout and duration
 - Run 35517610350 — the preflight artifact and 63 shard reports this ADR
   measures
+
+## Amendment 2026-12-17: 96 logical shards for the nightly and manual lanes
+
+Nightly run 49791420658 (source `750b0f7be`; the planner reproduces its
+assignments offline from that source) lost shard 27/64 and shard 45/64 to the
+255-minute deadline. Shard 27 carried 5,628 mutants, every cost-aware and
+static hotspot range at once; shard 45 carried 237 module-level mutants (Stryker
+reported 239 static ones in the `src/db/schemas` and `src/data` tables) that
+spent 98% of its time reloading the test environment. The cause was the lane reserve, not a missing weight: the
+regular lanes asked for `ceil(53,108 / 1,024)` shards, which left one shard of
+the 37 remaining after the dedicated ranges for all the expensive ranges.
+
+The v1.1 change keeps the planner's structure and moves three numbers, the last
+two of them only for a plan of at least 96 shards (see below):
+
+- the logical shard count is 96 (`STRYKER_SHARD_COUNT`, the matrix and the
+  catalog names), with 96 matrix jobs well below GitHub's 256-job matrix limit;
+- a regular lane targets 1,280 mutants instead of 1,024, so the regular lanes
+  reserve 42 shards instead of 52, which leaves room for the twelve cost-aware
+  lanes and eleven static hotspot lanes of their own;
+- the module-level sources of shard 45 are weighted and listed as static
+  hotspot files, which routes them into those lanes.
+
+The initial test run deadline (`dryRunTimeoutMinutes`) is 60 minutes instead
+of 30. The shard deadline (255 minutes) and the 100% threshold, the inventory
+check and the aggregate are unchanged.
+
+The workflow, catalog and contract-test wiring of the 96-shard count (the pinned
+nightly workflow, the manual workflow, the recorder's expected shard count and
+`tests/test_quality_workflow_contract.py`, which is companion evidence of a
+Semgrep disposition row) is a separate change. Until it lands the lanes still
+request 64 shards from this planner.
+
+That is why the 1,280-mutant lane and the five extra static hotspot files apply only
+when the requested shard count is at least 96 (`firstAttemptTuningFor` in
+`run-stryker.mjs`). At 64 shards the 31 dedicated ranges leave 33 shards, the
+regular reserve clamps to 32 and one expensive lane remains; the five hotspot files
+would be routed into that lane, which is the lane that held 5,628 mutants. A
+plan for fewer than 96 shards, or without an explicit shard count, keeps the
+1,024-mutant lane and the hotspot list it had before v1.1 and is identical to the
+plan of that planner. `run-stryker-planning.test.mjs` pins it with the digests
+of the plans that planner produced for a nightly-sized inventory at 64 and 95
+shards and without a count, and pins the 96-shard plan separately.
+
+On 2026-12-19 the owner also raised the nightly's `max-parallel` from 8 to 16,
+which runs the 96 shards in six waves of sixteen instead of twelve waves of
+eight; the manual lane keeps 20. The planner's own tests now plan 96 shards
+(`run-stryker-planning.test.mjs`). The wiring above, with `max-parallel: 16`
+and the rebinding of the workflow digests it moves in the reusable-workflow
+baseline fixture, is prepared as a patch for the owner and is not applied by
+this change.

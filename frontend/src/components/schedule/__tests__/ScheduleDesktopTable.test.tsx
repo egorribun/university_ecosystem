@@ -202,6 +202,65 @@ describe("ScheduleDesktopTable", () => {
     })
   })
 
+  it("lays the grid out with CSS Grid and keeps every row transparent to it", async () => {
+    await renderTable(baseProps())
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expectInlineStyle(grid, { display: "grid" })
+    // Header row and data rows must not create their own boxes, or the grid
+    // columns would collapse into a single cell per row.
+    const rows = within(grid).getAllByRole("row")
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      expectInlineStyle(row, { display: "contents" })
+    }
+  })
+
+  it("keeps the empty-state row transparent to the grid layout", async () => {
+    await renderTable(baseProps({ schedule: [], rawSchedule: [] }))
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    const rows = within(grid).getAllByRole("row")
+    // Header row + the empty-state row that spans every column.
+    expect(rows).toHaveLength(2)
+    expect(rows[1]).toHaveAttribute("aria-rowindex", "2")
+    expect(within(rows[1]!).getByRole("gridcell")).toBeInTheDocument()
+    for (const row of rows) {
+      expectInlineStyle(row, { display: "contents" })
+    }
+  })
+
+  it("highlights only today's column label in the header", async () => {
+    await renderTable(baseProps({ todayIdx: 2 }))
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    const headers = within(grid).getAllByRole("columnheader")
+    // headers[0] is the row-number column; Wed is the third weekday.
+    expect(within(headers[3]!).getByText("Wed")).toHaveClass("tracking-tight", "text-brand")
+    expect(within(headers[1]!).getByText("Mon")).toHaveClass("tracking-tight")
+    expect(within(headers[1]!).getByText("Mon")).not.toHaveClass("text-brand")
+    expect(within(headers[2]!).getByText("Tue")).not.toHaveClass("text-brand")
+  })
+
+  it("marks the lesson cells of today's column but not the other columns", async () => {
+    await renderTable(baseProps({ todayIdx: 0 }))
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    // Monday holds lessons in both rows; Wednesday holds one in row 0.
+    expect(grid.querySelector("#sched-cell-0-0")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-1-0")).toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-0-2")).not.toHaveClass("sched-today-col")
+  })
+
+  it("does not mark any cell as today when there is no today column", async () => {
+    await renderTable(baseProps({ hasToday: false, todayIdx: 0 }))
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid.querySelector("#sched-cell-0-0")).not.toHaveClass("sched-today-col")
+    expect(grid.querySelector("#sched-cell-0-1")).not.toHaveClass("sched-today-col")
+    expect(grid.querySelector(".sched-today-col")).toBeNull()
+  })
+
   it("snaps day columns to the edge of the sticky row-number column, not under it", async () => {
     await renderTable(baseProps())
 

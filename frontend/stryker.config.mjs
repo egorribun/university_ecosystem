@@ -161,6 +161,13 @@ export default {
   // now allows 180 minutes and the mutation phase itself finishes well
   // inside it, so widen the discovery deadline rather than re-concentrating
   // mutants into a few multi-hour runners.
-  dryRunTimeoutMinutes: 30,
+  //
+  // v1.1: nightly run 49791420658 (64 shards) lost shards 27 and 62 to this
+  // deadline once their discovery pass outgrew thirty minutes (shard 27 held
+  // 81 sources, shard 62 twelve with heavy store graphs).  The 96-shard plan
+  // gives each shard fewer sources, but the initial run is bounded by the test
+  // graph of its heaviest source, so the deadline is doubled to sixty minutes;
+  // the 255-minute shard deadline still bounds the whole job.
+  dryRunTimeoutMinutes: 60,
   timeoutFactor: 2,
 }

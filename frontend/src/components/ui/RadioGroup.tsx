@@ -4,6 +4,7 @@ import * as React from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
 interface RadioGroupProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "onChange"> {
   value?: string
@@ -87,12 +88,14 @@ const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
           <AnimatePresence>
             {isSelected && (
               <m.span
-                initial={prefersReduced ? false : { scale: 0 }}
+                initial={reducedMotionInitial(prefersReduced, { scale: 0 })}
                 animate={{ scale: 1 }}
                 exit={{ scale: prefersReduced ? 1 : 0 }}
-                transition={
-                  prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }
-                }
+                transition={reducedMotionTransition(prefersReduced, {
+                  type: "spring",
+                  stiffness: 500,
+                  damping: 30,
+                })}
                 className="h-2.5 w-2.5 rounded-full bg-brand"
               />
             )}

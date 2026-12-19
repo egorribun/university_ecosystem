@@ -26,6 +26,11 @@ import { resolveMediaUrl, sanitizeUrl } from "@/utils/media"
 import { useDebounced } from "@/hooks/useDebounced"
 import { Message } from "./types"
 import { ReactionPill } from "./ReactionPill"
+import {
+  omitWhenReducedMotion,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface ChatWindowProps {
   messages: Message[]
@@ -475,13 +480,12 @@ export const ChatWindow = memo(function ChatWindow({
         className="messenger-chat-area flex flex-1 flex-col items-center justify-center px-6 py-10 text-center"
       >
         <m.div
-          initial={prefersReducedMotion ? false : { scale: 0.92, opacity: 0, y: 8 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 8 })}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const }
-          }
+          transition={reducedMotionTransition(prefersReducedMotion, {
+            duration: 0.45,
+            ease: [0.22, 1, 0.36, 1] as const,
+          })}
           className="flex w-full max-w-[24rem] flex-col items-center"
         >
           <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
@@ -496,8 +500,8 @@ export const ChatWindow = memo(function ChatWindow({
           {onRetry && (
             <m.button
               type="button"
-              whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+              whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+              whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
               onClick={onRetry}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
@@ -574,13 +578,12 @@ export const ChatWindow = memo(function ChatWindow({
         className="messenger-chat-area flex flex-1 flex-col items-center justify-center px-6 py-10"
       >
         <m.div
-          initial={prefersReducedMotion ? false : { scale: 0.92, opacity: 0, y: 8 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 8 })}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const }
-          }
+          transition={reducedMotionTransition(prefersReducedMotion, {
+            duration: 0.45,
+            ease: [0.22, 1, 0.36, 1] as const,
+          })}
           className="flex w-full max-w-[24rem] flex-col items-center text-center"
         >
           <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
@@ -612,13 +615,12 @@ export const ChatWindow = memo(function ChatWindow({
         className="messenger-chat-area flex flex-1 flex-col items-center justify-center px-6 py-10 text-center"
       >
         <m.div
-          initial={prefersReducedMotion ? false : { scale: 0.92, opacity: 0, y: 8 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 8 })}
           animate={{ scale: 1, opacity: 1, y: 0 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : { duration: 0.45, ease: [0.22, 1, 0.36, 1] as const }
-          }
+          transition={reducedMotionTransition(prefersReducedMotion, {
+            duration: 0.45,
+            ease: [0.22, 1, 0.36, 1] as const,
+          })}
           className="flex w-full max-w-[24rem] flex-col items-center"
         >
           <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
@@ -633,8 +635,8 @@ export const ChatWindow = memo(function ChatWindow({
           {onClearSearch && (
             <m.button
               type="button"
-              whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+              whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+              whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
               onClick={onClearSearch}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-subtle bg-surface px-5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
@@ -1297,15 +1299,14 @@ export const ChatWindow = memo(function ChatWindow({
             })
           }
           aria-label={t("messenger:aria.jumpToLatest")}
-          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85, y: 8 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, scale: 0.85, y: 8 })}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const }
-          }
-          whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
-          whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+          transition={reducedMotionTransition(prefersReducedMotion, {
+            duration: 0.2,
+            ease: [0.22, 1, 0.36, 1] as const,
+          })}
+          whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.05 })}
+          whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.95 })}
           className="absolute bottom-4 right-4 z-surface inline-flex size-11 items-center justify-center rounded-full border border-border-subtle bg-surface text-text-primary shadow-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
         >
           <ArrowDown className="size-5" strokeWidth={2.5} aria-hidden="true" />

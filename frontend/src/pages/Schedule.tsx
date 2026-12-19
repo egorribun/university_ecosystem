@@ -49,6 +49,11 @@ import {
   generateGoogleCalendarUrl,
   selectGoogleCalendarLesson,
 } from "@/utils/scheduleCalendarExport"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const { t } = useTranslation(["schedule", "common"])
@@ -421,14 +426,13 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                   {scheduleUnavailable ? null : (
                     <m.div
                       key={isMobile ? "mobile" : "desktop"}
-                      initial={prefersReduced ? false : { opacity: 0, scale: 0.98 }}
+                      initial={reducedMotionInitial(prefersReduced, { opacity: 0, scale: 0.98 })}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
-                      transition={
-                        prefersReduced
-                          ? { duration: 0 }
-                          : { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
-                      }
+                      exit={reducedMotionExit(prefersReduced, { opacity: 0, scale: 0.98 })}
+                      transition={reducedMotionTransition(prefersReduced, {
+                        duration: 0.2,
+                        ease: [0.25, 0.1, 0.25, 1],
+                      })}
                     >
                       {isMobile ? (
                         <ScheduleMobileView

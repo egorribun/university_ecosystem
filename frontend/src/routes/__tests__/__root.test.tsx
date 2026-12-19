@@ -165,7 +165,10 @@ describe("__root.tsx components", () => {
     const rootSource = readFileSync(resolve(process.cwd(), "src/routes/__root.tsx"), "utf8")
     const entrySource = readFileSync(resolve(process.cwd(), "src/main.tsx"), "utf8")
 
-    expect(rootSource).toMatch(/^import "@fontsource-variable\/onest"$/mu)
+    // Stryker rewrites a mutated file in its sandbox before the dry run, and the instrumenter
+    // prints every statement with a semicolon. The optional semicolon keeps this source check
+    // valid in the mutation shard that owns this file as well as in a plain test run.
+    expect(rootSource).toMatch(/^import "@fontsource-variable\/onest";?$/mu)
     // The client entry no longer loads its own font faces; Onest is the only UI font.
     expect(entrySource).not.toMatch(/@fontsource/u)
   })

@@ -149,4 +149,33 @@ describe("ScheduleSettingsPanel closure paths", () => {
       screen.queryByRole("button", { name: "schedule:toolbar.goToToday" })
     ).not.toBeInTheDocument()
   })
+
+  it("styles a hidden weekday toggle muted and a visible one as a filled surface", () => {
+    // Tuesday (index 1) is the only hidden weekday in the mocked store.
+    render(
+      <ScheduleSettingsPanel
+        open
+        onClose={vi.fn()}
+        weekdayLabels={["Monday", "Tuesday", "Wednesday"]}
+        currentParity="even"
+        setCurrentParity={vi.fn()}
+      />
+    )
+
+    const hidden = screen.getByRole("button", { name: "Tuesday" })
+    expect(hidden).toHaveAttribute("aria-pressed", "false")
+    expect(hidden).toHaveClass("bg-transparent", "text-text-tertiary")
+    for (const filledClass of ["bg-surface", "text-text-primary", "hover:bg-surface-hover"]) {
+      expect(hidden).not.toHaveClass(filledClass)
+    }
+
+    for (const name of ["Monday", "Wednesday"]) {
+      const visible = screen.getByRole("button", { name })
+      expect(visible).toHaveAttribute("aria-pressed", "true")
+      expect(visible).toHaveClass("bg-surface", "text-text-primary", "hover:bg-surface-hover")
+      for (const mutedClass of ["bg-transparent", "text-text-tertiary"]) {
+        expect(visible).not.toHaveClass(mutedClass)
+      }
+    }
+  })
 })

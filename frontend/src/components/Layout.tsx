@@ -9,6 +9,11 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
 import { fadeVariants } from "@/utils/animations"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 type LayoutProps = {
   children: ReactNode
@@ -80,10 +85,10 @@ const Layout = ({ children, className }: LayoutProps) => {
             data-testid="offline-banner"
             role="status"
             aria-live="polite"
-            initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { height: 0, opacity: 0 })}
             animate={{ height: "auto", opacity: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            exit={reducedMotionExit(prefersReducedMotion, { height: 0, opacity: 0 })}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="sticky top-0 z-sticky flex w-full items-center justify-center gap-2 bg-warning-bg py-1 text-badge font-semibold text-warning-text"
           >
             <WifiOff className="size-(--size-icon-sm)" aria-hidden="true" />

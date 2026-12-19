@@ -306,6 +306,19 @@ describe("NewsCardView — interactions and optional overlays", () => {
     expect(newsStyles).not.toMatch(/quick-view|css-stagger-item:has/u)
   })
 
+  it("shows the pointer cursor and hover border only while hovering is enabled", () => {
+    const props = createProps()
+    const { rerender } = render(<NewsCardView {...props} />)
+    const article = screen.getByTestId("news-card")
+    expect(article).toHaveClass("cursor-pointer", "hover:border-border-strong")
+    expect(article).not.toHaveClass("cursor-default")
+
+    rerender(<NewsCardView {...props} hoveringDisabled />)
+    expect(article).toHaveClass("cursor-default")
+    expect(article).not.toHaveClass("cursor-pointer")
+    expect(article).not.toHaveClass("hover:border-border-strong")
+  })
+
   it("lays the card out as a column so the content footer reaches the bottom of a stretched card", () => {
     render(<NewsCardView {...createProps()} />)
     const article = screen.getByTestId("news-card")

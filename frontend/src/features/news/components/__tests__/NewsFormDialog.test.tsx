@@ -259,6 +259,59 @@ describe("NewsFormDialog", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("outlines each invalid text field and the photo button in the error tone, and only while invalid", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const fields = {
+      title: document.querySelector<HTMLInputElement>("#news-title")!,
+      content: document.querySelector<HTMLTextAreaElement>("#news-content")!,
+      titleEn: document.querySelector<HTMLInputElement>("#news-title-en")!,
+      contentEn: document.querySelector<HTMLTextAreaElement>("#news-content-en")!,
+    }
+    const photoButton = screen.getByRole("button", { name: /Upload photo/i })
+
+    for (const field of Object.values(fields)) {
+      expect(field).not.toHaveClass("border-error-text/50")
+    }
+    expect(photoButton).not.toHaveClass("border-error-text/50")
+    expect(photoButton).not.toHaveClass("text-error-text")
+
+    // The required fields are outlined once the empty form is submitted.
+    fireEvent.submit(document.querySelector("form")!)
+    expect(await screen.findByText("Title is required")).toBeInTheDocument()
+    expect(fields.title).toHaveClass("border-error-text/50")
+    expect(fields.content).toHaveClass("border-error-text/50")
+    expect(fields.titleEn).not.toHaveClass("border-error-text/50")
+    expect(fields.contentEn).not.toHaveClass("border-error-text/50")
+
+    // The optional English fields are outlined only when they exceed their limits.
+    fireEvent.change(fields.titleEn, { target: { value: "x".repeat(513) } })
+    fireEvent.change(fields.contentEn, { target: { value: "x".repeat(50_001) } })
+    expect(
+      await screen.findByText("Title (EN) must be less than 512 characters")
+    ).toBeInTheDocument()
+    expect(fields.titleEn).toHaveClass("border-error-text/50")
+    expect(fields.contentEn).toHaveClass("border-error-text/50")
+
+    // A rejected photo outlines the upload button and turns its label to the error tone.
+    const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(imageInput, new File(["gif"], "cover.gif", { type: "image/gif" }))
+    expect(
+      await screen.findByText(/Only \.jpg, \.jpeg, \.png and \.webp formats are supported/i)
+    ).toBeInTheDocument()
+    expect(photoButton).toHaveClass("border-error-text/50", "text-error-text")
+
+    // Fixing the text fields removes their outline again.
+    fireEvent.change(fields.titleEn, { target: { value: "Short" } })
+    fireEvent.change(fields.contentEn, { target: { value: "Short" } })
+    fireEvent.change(fields.title, { target: { value: "A title" } })
+    fireEvent.change(fields.content, { target: { value: "Some content" } })
+    await waitFor(() => expect(fields.title).not.toHaveClass("border-error-text/50"))
+    expect(fields.content).not.toHaveClass("border-error-text/50")
+    expect(fields.titleEn).not.toHaveClass("border-error-text/50")
+    expect(fields.contentEn).not.toHaveClass("border-error-text/50")
+  })
+
   it("handles message-shaped and network submission errors without closing", async () => {
     const user = userEvent.setup()
     server.use(

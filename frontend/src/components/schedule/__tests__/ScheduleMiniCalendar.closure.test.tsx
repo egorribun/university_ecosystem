@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import * as axeCore from "axe-core"
 
+import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
+
 import compiledCss from "@/styles/tailwind.css?inline"
 import scheduleCss from "@/styles/tokens/schedule.css?inline"
 
@@ -216,6 +218,19 @@ describe("ScheduleMiniCalendar", () => {
       "S",
       "S",
     ])
+  })
+
+  it("keeps every week row transparent to the day grid layout", () => {
+    render(<ScheduleMiniCalendar month={new Date(2026, 10, 1)} />)
+
+    const grid = screen.getByRole("grid", { name: "November 2026" })
+    const rows = within(grid).getAllByRole("row")
+    expect(rows).toHaveLength(6)
+    // A row that is a real box would stack each week as one grid cell instead of
+    // letting its seven days sit in the seven calendar columns.
+    for (const row of rows) {
+      expectInlineStyle(row, { display: "contents" })
+    }
   })
 
   it("uses one date tab stop and moves real focus through the controlled month", async () => {

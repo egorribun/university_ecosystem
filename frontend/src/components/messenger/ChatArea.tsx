@@ -22,6 +22,12 @@ import {
 import { memo, Dispatch, SetStateAction, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router"
+import {
+  omitWhenReducedMotion,
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 /** Search focus is only scheduled while the search control is mounted. */
 export function shouldFocusSearchInput(
@@ -282,11 +288,10 @@ export const ChatArea = memo(function ChatArea({
       initial={isMobile && !prefersReducedMotion ? { x: 300, opacity: 0 } : undefined}
       animate={{ x: 0, opacity: 1 }}
       exit={isMobile && !prefersReducedMotion ? { x: 300, opacity: 0 } : undefined}
-      transition={
-        prefersReducedMotion
-          ? { duration: 0 }
-          : { duration: motionTokens.durationMedium, ease: [0.22, 1, 0.36, 1] }
-      }
+      transition={reducedMotionTransition(prefersReducedMotion, {
+        duration: motionTokens.durationMedium,
+        ease: [0.22, 1, 0.36, 1],
+      })}
       className="relative z-base flex h-full flex-1 flex-col overflow-hidden bg-page"
     >
       {selectedChatId && activeChat ? (
@@ -295,10 +300,10 @@ export const ChatArea = memo(function ChatArea({
             {!showSearchInChat ? (
               <m.div
                 key="header-normal"
-                initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
+                initial={reducedMotionInitial(prefersReducedMotion, { y: -20, opacity: 0 })}
                 animate={{ y: 0, opacity: 1 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
-                transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                exit={reducedMotionExit(prefersReducedMotion, { y: -20, opacity: 0 })}
+                transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                 className="z-deep flex h-(--navbar-h-base) shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 {/* min-w-0 down to the title lets a long chat name truncate on
@@ -307,7 +312,7 @@ export const ChatArea = memo(function ChatArea({
                   {isMobile && (
                     <m.button
                       type="button"
-                      whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+                      whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9 })}
                       onClick={handleBackToChats}
                       aria-label={t("messenger:backToChats")}
                       className="-ml-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -317,8 +322,8 @@ export const ChatArea = memo(function ChatArea({
                   )}
                   <m.button
                     type="button"
-                    whileHover={prefersReducedMotion ? undefined : { scale: 1.02 }}
-                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.02 })}
+                    whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.98 })}
                     className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border-none bg-transparent text-left outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     onClick={() => {
                       if (activeChatDisplay?.isGroup) {
@@ -370,10 +375,13 @@ export const ChatArea = memo(function ChatArea({
                           {otherPresence?.active ? (
                             <m.p
                               key="online"
-                              initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
+                              initial={reducedMotionInitial(prefersReducedMotion, {
+                                opacity: 0,
+                                y: 5,
+                              })}
                               animate={{ opacity: 1, y: 0 }}
-                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
-                              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                              exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, y: -5 })}
+                              transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                               className="text-xs font-medium text-success-text"
                             >
                               {t("messenger:online")}
@@ -381,10 +389,13 @@ export const ChatArea = memo(function ChatArea({
                           ) : (
                             <m.p
                               key="offline"
-                              initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
+                              initial={reducedMotionInitial(prefersReducedMotion, {
+                                opacity: 0,
+                                y: 5,
+                              })}
                               animate={{ opacity: 1, y: 0 }}
-                              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
-                              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                              exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, y: -5 })}
+                              transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                               className="text-xs font-medium text-text-secondary"
                             >
                               {t("messenger:offline")}
@@ -401,8 +412,8 @@ export const ChatArea = memo(function ChatArea({
                     type="button"
                     id="chat-search-toggle"
                     aria-label={t("messenger:searchMessages")}
-                    whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
-                    whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+                    whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.05 })}
+                    whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.95 })}
                     onClick={() => setShowSearchInChat(true)}
                     className="min-h-[44px] min-w-[44px] rounded-lg p-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
@@ -416,8 +427,8 @@ export const ChatArea = memo(function ChatArea({
                       aria-label={t("messenger:chatActions")}
                       aria-expanded={showChatMenu}
                       aria-controls={showChatMenu ? "chat-actions-menu" : undefined}
-                      whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
-                      whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+                      whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.05 })}
+                      whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.95 })}
                       onClick={() => setShowChatMenu(!showChatMenu)}
                       className={cn(
                         "min-h-[44px] min-w-[44px] rounded-lg p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
@@ -430,16 +441,19 @@ export const ChatArea = memo(function ChatArea({
                       {showChatMenu && (
                         <m.div
                           id="chat-actions-menu"
-                          initial={
-                            prefersReducedMotion ? false : { opacity: 0, scale: 0.9, y: 10, x: 5 }
-                          }
+                          initial={reducedMotionInitial(prefersReducedMotion, {
+                            opacity: 0,
+                            scale: 0.9,
+                            y: 10,
+                            x: 5,
+                          })}
                           animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
-                          exit={
-                            prefersReducedMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0, scale: 0.9, y: 10 }
-                          }
-                          transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                          exit={reducedMotionExit(prefersReducedMotion, {
+                            opacity: 0,
+                            scale: 0.9,
+                            y: 10,
+                          })}
+                          transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                           className="z-navbar absolute right-0 top-full mt-2 min-w-sidebar overflow-hidden rounded-lg border border-border-subtle bg-surface py-1 shadow-xs"
                         >
                           {chatMenuItems.map((item) => (
@@ -463,15 +477,15 @@ export const ChatArea = memo(function ChatArea({
             ) : (
               <m.div
                 key="header-search"
-                initial={prefersReducedMotion ? false : { y: -20, opacity: 0 }}
+                initial={reducedMotionInitial(prefersReducedMotion, { y: -20, opacity: 0 })}
                 animate={{ y: 0, opacity: 1 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { y: -20, opacity: 0 }}
-                transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                exit={reducedMotionExit(prefersReducedMotion, { y: -20, opacity: 0 })}
+                transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                 className="sticky top-0 z-deep flex h-(--navbar-h-base) shrink-0 items-center border-b border-border-subtle bg-surface px-(--spacing-4)"
               >
                 <m.button
                   type="button"
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+                  whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9 })}
                   onClick={() => {
                     setShowSearchInChat(false)
                     setSearchQuery("")
@@ -551,13 +565,12 @@ export const ChatArea = memo(function ChatArea({
           aria-label={t("messenger:selectChat")}
         >
           <m.div
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, y: 8 })}
             animate={{ opacity: 1, y: 0 }}
-            transition={
-              prefersReducedMotion
-                ? { duration: 0 }
-                : { duration: 0.6, ease: [0.22, 1, 0.36, 1] as const }
-            }
+            transition={reducedMotionTransition(prefersReducedMotion, {
+              duration: 0.6,
+              ease: [0.22, 1, 0.36, 1] as const,
+            })}
             className="mb-6 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand"
           >
             <MessageSquare className="size-8" strokeWidth={1.5} aria-hidden="true" />

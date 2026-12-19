@@ -77,6 +77,60 @@ describe("DesktopNav", () => {
     expect(scrollToTop).not.toHaveBeenCalled()
   })
 
+  it("shows icon and label together in the expanded bar, collapsing to the icon only in the 1350-1439px band", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <DesktopNav
+          menuLinks={navItems}
+          isActive={() => false}
+          isSameTarget={() => false}
+          scrollToTop={vi.fn()}
+          markScrollFromBottom={vi.fn()}
+          prefersReducedMotion
+          isCompact={false}
+        />
+      ),
+      authProvider: false,
+    })
+    const label = screen.getByText("News")
+    const icon = label.previousElementSibling
+
+    // Outside the band the label is the visible content and the icon is hidden.
+    expect(label).toHaveClass("whitespace-nowrap", "relative", "opacity-100")
+    expect(label).not.toHaveClass("absolute", "opacity-0", "pointer-events-none")
+    // Inside the band the label stays in the accessible name but is visually hidden,
+    // and the icon takes its place as an interactive, visible glyph.
+    expect(label).toHaveClass("min-[1350px]:max-[1439px]:sr-only")
+    expect(icon).toHaveClass(
+      "min-[1350px]:max-[1439px]:relative",
+      "min-[1350px]:max-[1439px]:opacity-100",
+      "min-[1350px]:max-[1439px]:pointer-events-auto"
+    )
+  })
+
+  it("shows only the icon in the compact bar and hides the label without removing it", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <DesktopNav
+          menuLinks={navItems}
+          isActive={() => false}
+          isSameTarget={() => false}
+          scrollToTop={vi.fn()}
+          markScrollFromBottom={vi.fn()}
+          prefersReducedMotion
+          isCompact
+        />
+      ),
+      authProvider: false,
+    })
+    const icon = screen.getByText("News").previousElementSibling
+
+    expect(icon).toHaveClass("flex", "items-center", "justify-center", "relative", "opacity-100")
+    expect(icon).not.toHaveClass("absolute", "opacity-0", "pointer-events-none")
+    expect(icon?.className).not.toContain("min-[1350px]")
+    expect(screen.getByText("News").className).not.toContain("min-[1350px]")
+  })
+
   it("scrolls to top instead of navigating when the link targets the current page", async () => {
     const scrollToTop = vi.fn()
     const { router } = await renderWithRouter({
@@ -255,6 +309,27 @@ describe("NavbarLogo", () => {
     // One light plate in both themes (no dark slate fill behind the navy mark).
     expect(logoSurface).toHaveClass("rounded-full", "bg-(--brand-mark-plate)")
     expect(logoSurface?.className).not.toMatch(/dark:bg-/u)
+  })
+
+  it("renders the roomy desktop spacing variant when expanded on a wide screen", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <NavbarLogo
+          t={t}
+          isMobile={false}
+          isCompact={false}
+          isPhone={false}
+          prefersReducedMotion={false}
+          onLogoClick={vi.fn()}
+          markScrollFromBottom={vi.fn()}
+        />
+      ),
+      authProvider: false,
+    })
+
+    const link = document.getElementById("navbar-logo-link")
+    expect(link).toHaveClass("gap-3", "px-3", "py-1.5", "duration-500")
+    expect(link).not.toHaveClass("gap-fluid-gap", "gap-0", "px-1", "py-1")
   })
 
   it("renders the tablet-mobile spacing variant", async () => {

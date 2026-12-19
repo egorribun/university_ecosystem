@@ -1,0 +1,203 @@
+name: Mutation Score Record
+
+# ADR-047 decision 3 (stage Q2). Reads the evidence of finished runs of the
+# Nightly Full Quality Gate, records their mutation scores, fails a fall of more
+# than one percentage point against the last passing complete run and publishes the
+# trend. It never edits, triggers or waits for the nightly workflow.
+#
+# Each run records at most one nightly run per tool: the oldest finished run
+# without a record. A nightly that is still running is left for a later run, and
+# an incomplete nightly is recorded as incomplete (the job then fails and the
+# dashboard row says why). Overlapping schedules are serialised by the
+# concurrency group, and the exact-name artifact check makes the second one a
+# no-op.
+#
+# Switched off until the owner sets the repository variable
+# MUTATION_SCORE_RECORD_ENABLED to "true"; merging this file starts nothing.
+on:
+  schedule:
+    - cron: "20 5,13,21 * * *"
+  # Manual reruns must use repository_dispatch; unlike workflow_dispatch this
+  # event always resolves the workflow from the repository default branch.
+  repository_dispatch:
+    types: [run-mutation-score-record]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    name: Record ${{ matrix.tool }} mutation score
+    if: ${{ github.repository == 'egorribun/university_ecosystem' && github.ref == 'refs/heads/main' && vars.MUTATION_SCORE_RECORD_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: mutation-score-record-${{ matrix.tool }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - tool: stryker
+            expected_shards: "64"
+            shard_pattern: nightly-frontend-mutation-shard-{run}-*
+          - tool: mutmut
+            expected_shards: "128"
+            shard_pattern: nightly-mutmut-shard-{run}-{attempt}-*
+    env:
+      TOOL: ${{ matrix.tool }}
+      EXPECTED_SHARDS: ${{ matrix.expected_shards }}
+      SHARD_PATTERN: ${{ matrix.shard_pattern }}
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Choose the finished nightly run without a record
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/quality/select_nightly_mutation_run_cli.py \
+            --repository "$GITHUB_REPOSITORY" \
+            --nightly-workflow-path ".github/workflows/nightly-full-gate.yml" \
+            --recorder-workflow-path ".github/workflows/mutation-score-record.yml" \
+            --nightly-event schedule \
+            --nightly-event repository_dispatch \
+            --nightly-event workflow_dispatch \
+            --branch main \
+            --artifact-prefix "mutation-score-record-${TOOL}-" \
+            --window-days 7 \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Name the shard artifacts of that run
+        id: shards
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        env:
+          NIGHTLY_RUN_ID: ${{ steps.pick.outputs.nightly_run_id }}
+          NIGHTLY_RUN_ATTEMPT: ${{ steps.pick.outputs.nightly_run_attempt }}
+        run: |
+          set -euo pipefail
+          pattern="${SHARD_PATTERN//\{run\}/$NIGHTLY_RUN_ID}"
+          pattern="${pattern//\{attempt\}/$NIGHTLY_RUN_ATTEMPT}"
+          echo "pattern=$pattern" >> "$GITHUB_OUTPUT"
+          mkdir -p mutation-evidence
+
+      - name: Download the shard evidence of that nightly run
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ steps.shards.outputs.pattern }}
+          path: mutation-evidence
+          merge-multiple: false
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.pick.outputs.nightly_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build the mutation score record
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        env:
+          NIGHTLY_RUN_ID: ${{ steps.pick.outputs.nightly_run_id }}
+          NIGHTLY_RUN_ATTEMPT: ${{ steps.pick.outputs.nightly_run_attempt }}
+          NIGHTLY_HEAD_SHA: ${{ steps.pick.outputs.nightly_head_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/quality/mutation_regression.py build \
+            --tool "$TOOL" \
+            --input-root mutation-evidence \
+            --expected-shards "$EXPECTED_SHARDS" \
+            --workflow-run-id "$NIGHTLY_RUN_ID" \
+            --run-attempt "$NIGHTLY_RUN_ATTEMPT" \
+            --source-sha "$NIGHTLY_HEAD_SHA" \
+            --output mutation-record/mutation-score-record.json
+
+      # Publish the record before judging it: an incomplete or regressed run is
+      # still a record, and the "already recorded" check keys on this artifact.
+      - name: Upload the mutation score record
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-score-record-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}
+          path: mutation-record/mutation-score-record.json
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 90
+
+      - name: Select the last passing complete record
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY_RUN_ID: ${{ steps.pick.outputs.nightly_run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/quality/select_mutation_baseline_cli.py \
+            --repository "$GITHUB_REPOSITORY" \
+            --current-run-id "$GITHUB_RUN_ID" \
+            --nightly-run-id "$NIGHTLY_RUN_ID" \
+            --workflow-path ".github/workflows/mutation-score-record.yml" \
+            --event schedule \
+            --event repository_dispatch \
+            --branch main \
+            --tool "$TOOL" \
+            --artifact-prefix "mutation-score-record-${TOOL}-" \
+            --output mutation-baseline/mutation-score-record.json
+
+      - name: Collect the earlier records for the trend
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY_RUN_ID: ${{ steps.pick.outputs.nightly_run_id }}
+          NIGHTLY_RUN_ATTEMPT: ${{ steps.pick.outputs.nightly_run_attempt }}
+        run: |
+          set -euo pipefail
+          python3 scripts/quality/select_mutation_baseline_cli.py \
+            --repository "$GITHUB_REPOSITORY" \
+            --current-run-id "$GITHUB_RUN_ID" \
+            --nightly-run-id "$NIGHTLY_RUN_ID" \
+            --workflow-path ".github/workflows/mutation-score-record.yml" \
+            --event schedule \
+            --event repository_dispatch \
+            --branch main \
+            --tool "$TOOL" \
+            --artifact-prefix "mutation-score-record-${TOOL}-" \
+            --history-dir mutation-history \
+            --history-limit 30
+          cp mutation-record/mutation-score-record.json \
+            "mutation-history/${NIGHTLY_RUN_ID}-${NIGHTLY_RUN_ATTEMPT}.json"
+
+      - name: Fail on a mutation score regression or an incomplete run
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mutation-baseline
+          python3 scripts/quality/mutation_regression.py compare \
+            --current mutation-record/mutation-score-record.json \
+            --baseline-dir mutation-baseline \
+            --verdict-output mutation-record/verdict.json \
+            --summary-output mutation-record/summary.md \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the mutation score trend
+        if: ${{ !cancelled() && steps.pick.outputs.has_run == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/quality/generate_dashboard.py \
+            --history-dir mutation-history-absent \
+            --mutation-history-dir mutation-history \
+            --contract quality/quality-contract.json \
+            --output mutation-dashboard/dashboard.md \
+            --limit 30
+          cat mutation-dashboard/dashboard.md >> "$GITHUB_STEP_SUMMARY"

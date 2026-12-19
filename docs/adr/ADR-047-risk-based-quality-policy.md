@@ -76,8 +76,10 @@ the gate competes directly with product work.
    on mutation jobs. Full mutmut and Stryker runs continue in
    `nightly-full-gate.yml` and `manual-mutation-evidence.yml`. After Q2 lands,
    their scores are published to the quality dashboard and checked for regression: a drop of more
-   than one percentage point against the previous complete run fails the nightly
-   job and opens follow-up work, but does not block a release. The working
+   than one percentage point against the last passing complete run fails the nightly
+   job and opens follow-up work, but does not block a release. A night that fails
+   this check never becomes the baseline: the next night is compared with the last
+   night that passed. The working
    target is 80 % for domain logic and 100 % for Tier 0 files.
 4. **Equivalent mutants are recorded, not chased.** A mutant proven equivalent
    may be listed in `quality/mutation-exclusions.json` with owner, reason,
@@ -111,7 +113,7 @@ is done only when the touched contract tests and the pull-request lane pass.
 | Stage | Change | Files |
 | --- | --- | --- |
 | Q1 | Remove the entire mutation execution graph from PR/main-push CI, including Stryker shards; remove mutation needs, results, event assertions and blocking summaries from `ci-success` and the release rationale; retain full nightly/manual evidence and update the check catalog | `.github/workflows/ci.yml`, `quality/ci-check-catalog.json`, `quality/release-required-checks.json`, `tests/test_quality_workflow_contract.py`, `tests/test_workflow_fail_closed_contracts.py`, `tests/test_ci_check_catalog.py`, `tests/test_frontend_ci_performance_contracts.py` |
-| Q2 | Nightly mutation regression check against the previous complete run; publish scores to the dashboard | `scripts/check_mutation_score.py`, `frontend/stryker.config.mjs`, `scripts/quality/generate_dashboard.py`, `.github/workflows/nightly-full-gate.yml` |
+| Q2 | Nightly mutation regression check against the last passing complete run; publish scores to the dashboard | `scripts/check_mutation_score.py`, `frontend/stryker.config.mjs`, `scripts/quality/generate_dashboard.py`, `.github/workflows/nightly-full-gate.yml` |
 | Q3 | Coverage ratchet and 90 % non-Tier 0 patch coverage | `quality/quality-contract.json`, `quality/coverage-manifest.schema.json`, `scripts/quality/validate_quality_contract.py`, `codecov.yml`, `tests/test_quality_contract.py`, `tests/test_quality_configuration.py` |
 | Q4 | Move Schemathesis, DAST, chaos, cross-browser E2E and kind to scheduled/manual lanes; preserve Chromium PR smoke; implement the PR time budget and scanner de-duplication | `.github/workflows/ci.yml`, affected scheduled/manual workflows, `.github/workflows/trufflehog.yml`, `.github/workflows/sonar.yml`, `quality/ci-check-catalog.json`, `quality/release-required-checks.json`, related contract tests |
 

@@ -10,6 +10,11 @@ import { TextField } from "@/components/ui/TextField"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { GroupAvatar } from "./GroupAvatar"
 import type { Contact } from "./types"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface ForwardModalProps {
   /** Open when a message is selected for forwarding (forwardSourceMessageId !== null). */
@@ -105,10 +110,10 @@ export function ForwardModal({
     <AnimatePresence>
       {open && (
         <m.div
-          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={prefersReducedMotion ? { duration: 0 } : undefined}
+          transition={reducedMotionTransition(prefersReducedMotion, undefined)}
           className="fixed inset-0 flex items-center justify-center z-modal p-4"
           role="presentation"
         >
@@ -123,10 +128,10 @@ export function ForwardModal({
             aria-modal="true"
             aria-labelledby={titleId}
             aria-describedby={`${titleId}-desc`}
-            initial={prefersReducedMotion ? false : { scale: 0.95, opacity: 0, y: 20 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { scale: 0.95, opacity: 0, y: 20 })}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            exit={reducedMotionExit(prefersReducedMotion, { scale: 0.95, opacity: 0, y: 20 })}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             // `relative` paints the panel above the absolutely positioned
             // backdrop, so pointer hits reach the destinations (see NewChatModal).
             className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"

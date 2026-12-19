@@ -433,6 +433,75 @@ describe("Dashboard closure behavior", () => {
     expect(slotClasses()).toContain("min-h-[120px]")
   })
 
+  it("keeps the margin under the below-hero stories slot whether or not it reserves height", () => {
+    state.storiesInHero = false
+    const slotClasses = () => [...screen.getByTestId("dashboard-stories").parentElement!.classList]
+
+    state.storiesData = []
+    state.storiesLoading = true
+    const loading = render(<Dashboard />)
+    expect(slotClasses()).toEqual(["mb-2", "min-h-[120px]"])
+    loading.unmount()
+
+    state.storiesLoading = false
+    const empty = render(<Dashboard />)
+    expect(slotClasses()).toEqual(["mb-2"])
+    empty.unmount()
+
+    state.storiesData = [realStory]
+    render(<Dashboard />)
+    expect(slotClasses()).toEqual(["mb-2", "min-h-[120px]"])
+  })
+
+  it.each([
+    [
+      "schedule",
+      ".vt-dash-schedule",
+      () => {
+        state.scheduleQuery = { isLoading: true }
+      },
+    ],
+    [
+      "news",
+      ".vt-dash-news",
+      () => {
+        state.newsQuery = { isPending: true, isLoading: true }
+      },
+    ],
+    [
+      "events",
+      ".vt-dash-events",
+      () => {
+        state.eventsQuery = { isPending: true, isLoading: true }
+      },
+    ],
+  ])(
+    "reserves the %s card height only while that widget loads",
+    (_name, selector, startLoading) => {
+      window.sessionStorage.setItem("dash-cascade-done", "1")
+      const cardSelectors = [".vt-dash-schedule", ".vt-dash-news", ".vt-dash-events"]
+      const classesOf = (cardSelector: string) => [
+        ...document.querySelector(cardSelector)!.classList,
+      ]
+
+      const loaded = render(<Dashboard />)
+      for (const cardSelector of cardSelectors) {
+        expect(classesOf(cardSelector)).toEqual([cardSelector.slice(1)])
+      }
+      loaded.unmount()
+
+      startLoading()
+      render(<Dashboard />)
+      for (const cardSelector of cardSelectors) {
+        expect(classesOf(cardSelector)).toEqual(
+          cardSelector === selector
+            ? [cardSelector.slice(1), "min-h-[400px]"]
+            : [cardSelector.slice(1)]
+        )
+      }
+    }
+  )
+
   it("disables motion for narrow reduced-motion users and tolerates missing sessionStorage", () => {
     state.narrow = true
     state.reduced = true

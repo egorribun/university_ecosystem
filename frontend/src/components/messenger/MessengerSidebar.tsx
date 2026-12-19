@@ -8,6 +8,7 @@ import { MessageSquare, Search, SquarePen } from "lucide-react"
 import { Dispatch, SetStateAction, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "@tanstack/react-router"
+import { reducedMotionTransition } from "@/utils/reducedMotion"
 
 interface MessengerSidebarProps {
   isMobile: boolean
@@ -104,9 +105,10 @@ export function MessengerSidebar({
       initial={sidebarInitial}
       animate={{ x: 0, opacity: 1 }}
       exit={sidebarExit}
-      transition={
-        prefersReducedMotion ? { duration: 0 } : { duration: 0.4, ease: [0.22, 1, 0.36, 1] }
-      }
+      transition={reducedMotionTransition(prefersReducedMotion, {
+        duration: 0.4,
+        ease: [0.22, 1, 0.36, 1],
+      })}
       className="relative z-deep flex h-full w-full flex-col border-r border-border-subtle bg-surface md:w-(--layout-max-sidebar) lg:w-(--layout-max-sidebar)"
     >
       {/* Header + search share the flat sidebar surface; a 1px subtle border

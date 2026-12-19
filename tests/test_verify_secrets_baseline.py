@@ -57631,6 +57631,8 @@ _APK_TOOLS_3013_REVERSALS = {
 
 
 def _apk_tools_3013_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Stryker timeout layer restores its exact predecessor first.
+    actual = _stryker_timeout_source_if_current(path, actual)
     pins = _APK_TOOLS_3013_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -57649,6 +57651,8 @@ def _apk_tools_3013_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _apk_tools_3013_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Stryker timeout layer restores its exact predecessor first.
+    actual = _stryker_timeout_source_if_current(path, actual)
     pins = _APK_TOOLS_3013_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -57660,7 +57664,10 @@ def _apk_tools_3013_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _apk_tools_3013_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer layers restore their exact predecessors first.
+    return _stryker_timeout_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_apk_tools_3013_rebind_restores_exact_predecessors() -> None:
@@ -57761,3 +57768,177 @@ def test_apk_tools_3013_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _apk_tools_3013_source_predecessor(path, changed)
+
+
+# Stryker dry-run deadline (2026-12-19): the 96-shard frontend mutation planner
+# raised the explicit initial test run deadline of the Stryker configuration from
+# 30 to 60 minutes, and the frontend quality contract test asserts the new value.
+# That test file is a conditional-disposition source pinned by the cleanup layer, so
+# its digest moved. Only the one value line changed: no line was added or removed,
+# so the disposition line reference and every identity is unchanged. This layer
+# restores the exact predecessor bytes and nothing else. It is newer than the
+# apk-tools 3.0.13 layer and runs ahead of it. Inventory and approvals are unchanged.
+# (exact predecessor digest, exact current digest)
+_STRYKER_TIMEOUT_PINS = {
+    "frontend/scripts/frontend-quality-contract.test.mjs": (
+        bytes.fromhex(
+            "ad a7 8e 93 93 93 b2 40 bf e2 30 50 85 6d 91 2e"
+            " 90 53 37 01 4d af 2e ac ea 87 bd fd 54 2b 17 72"
+        ),
+        bytes.fromhex(
+            "63 8e 22 78 5a a7 a4 b8 1b 0e e0 69 bf e7 a2 60"
+            " f5 75 71 26 d4 ff aa 74 80 e2 2c 18 2e 3e 2b b4"
+        ),
+    ),
+}
+_STRYKER_TIMEOUT_BLOCK = (
+    b"    XX,\n"
+    b"    \"Stryker's initial test run deadline must be explicit and long enough for the"
+    b' full suite"\n'
+)
+# Source edits per path, current text first.
+_STRYKER_TIMEOUT_REVERSALS = {
+    "frontend/scripts/frontend-quality-contract.test.mjs": (
+        (
+            _STRYKER_TIMEOUT_BLOCK.replace(b"XX", b"60"),
+            _STRYKER_TIMEOUT_BLOCK.replace(b"XX", b"30"),
+        ),
+    ),
+}
+
+
+def _stryker_timeout_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _STRYKER_TIMEOUT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _STRYKER_TIMEOUT_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _stryker_timeout_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _STRYKER_TIMEOUT_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _stryker_timeout_source_predecessor(path, actual)
+    return actual
+
+
+def _stryker_timeout_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_stryker_timeout_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _STRYKER_TIMEOUT_PINS.items():
+        actual = _stryker_timeout_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _stryker_timeout_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _stryker_timeout_source_predecessor(path, restored) == restored
+        assert _stryker_timeout_source_if_current(path, actual) == restored
+        assert _stryker_timeout_source_if_current(path, restored) == restored
+    assert (
+        _stryker_timeout_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    )
+    assert _stryker_timeout_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_stryker_timeout_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _STRYKER_TIMEOUT_PINS.items():
+        actual = _stryker_timeout_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _stryker_timeout_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        # The apk-tools 3.0.13 layer pins none of these paths and passes them on.
+        assert path not in _APK_TOOLS_3013_PINS
+        assert _apk_tools_3013_source_if_current(path, actual) == restored
+        assert _apk_tools_3013_source_predecessor(path, actual) == restored
+        assert _busybox_r35_source_if_current(path, actual) == restored
+        assert _busybox_r35_source_predecessor(path, actual) == restored
+        assert _semver_redos_source_if_current(path, actual) == restored
+        assert _semver_redos_source_predecessor(path, actual) == restored
+        assert _busybox_r34_source_if_current(path, actual) == restored
+        assert _busybox_r34_source_predecessor(path, actual) == restored
+        assert _caddy_mount_order_source_if_current(path, actual) == restored
+        assert _caddy_mount_order_source_predecessor(path, actual) == restored
+        assert _contract_consumer_source_if_current(path, actual) == restored
+        assert _baseline_ast_source_if_current(path, actual) == (
+            _baseline_ast_source_if_current(path, restored)
+        )
+        assert _email_change_mail_source_if_current(path, actual) == (
+            _email_change_mail_source_if_current(path, restored)
+        )
+        # The cleanup layer then reaches its own recorded predecessor.
+        older = _cleanup1212_source_if_current(path, actual)
+        assert older == _cleanup1212_source_if_current(path, restored)
+        assert hashlib.sha256(older).digest() == _CLEANUP1212_PINS[path][0]
+
+
+def test_stryker_timeout_edit_changes_only_the_deadline_value() -> None:
+    for path in _STRYKER_TIMEOUT_PINS:
+        actual = _stryker_timeout_live_bytes(path)
+        restored = _stryker_timeout_source_predecessor(path, actual)
+        # No line was added or removed, so every line reference stays valid.
+        assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _STRYKER_TIMEOUT_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+    # The live contract test names the 60-minute deadline, once, and not the old one.
+    actual = _stryker_timeout_live_bytes(
+        "frontend/scripts/frontend-quality-contract.test.mjs"
+    )
+    assert actual.count(_STRYKER_TIMEOUT_BLOCK.replace(b"XX", b"60")) == 1
+    assert _STRYKER_TIMEOUT_BLOCK.replace(b"XX", b"30") not in actual
+
+
+@pytest.mark.parametrize("path", sorted(_STRYKER_TIMEOUT_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_stryker_timeout_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _stryker_timeout_live_bytes(path)
+    current_fragment = _STRYKER_TIMEOUT_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stryker_timeout_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_STRYKER_TIMEOUT_PINS))
+def test_stryker_timeout_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _stryker_timeout_live_bytes(path)
+    current_fragment = _STRYKER_TIMEOUT_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_STRYKER_TIMEOUT_PINS",
+        {
+            **_STRYKER_TIMEOUT_PINS,
+            path: (_STRYKER_TIMEOUT_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stryker_timeout_source_predecessor(path, changed)

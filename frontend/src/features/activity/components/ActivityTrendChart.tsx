@@ -5,6 +5,7 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
 import { useChartWidth } from "./useChartWidth"
+import { omitWhenReducedMotion } from "@/utils/reducedMotion"
 
 type TrendPoint = { date: string; value: number }
 type TextAnchor = "start" | "middle" | "end"
@@ -152,7 +153,7 @@ export function ActivityTrendChart({
           strokeWidth={2.5}
           strokeLinecap="round"
           strokeLinejoin="round"
-          initial={reduce ? undefined : { pathLength: 0 }}
+          initial={omitWhenReducedMotion(reduce, { pathLength: 0 })}
           animate={{ pathLength: 1 }}
           transition={{ duration: reduce ? 0 : motionTokens.durationLazy, ease: "easeOut" }}
         />

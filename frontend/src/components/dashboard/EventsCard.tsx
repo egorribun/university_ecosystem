@@ -21,6 +21,11 @@ import { toDate } from "@/utils/date"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { formatCampusDate, getCampusDateKey, shiftCampusDateKey } from "@/utils/campusTimezone"
 import { DateBullet } from "./DateBullet"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface EventsCardProps {
   className?: string
@@ -238,12 +243,13 @@ const EventsCardContent = memo(function EventsCardContent({
                   <m.li
                     key={eventKey}
                     data-event-key={eventKey}
-                    initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                    initial={reducedMotionInitial(prefersReduced, { opacity: 0, y: 8 })}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                    transition={
-                      prefersReduced ? { duration: 0 } : { duration: 0.2, delay: idx * 0.04 }
-                    }
+                    exit={reducedMotionExit(prefersReduced, { opacity: 0, y: -4 })}
+                    transition={reducedMotionTransition(prefersReduced, {
+                      duration: 0.2,
+                      delay: idx * 0.04,
+                    })}
                     className="dash-list-item px-0 py-0"
                   >
                     <button

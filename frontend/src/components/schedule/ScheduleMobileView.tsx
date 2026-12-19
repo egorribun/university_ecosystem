@@ -18,6 +18,7 @@ import {
 } from "@/stores/scheduleUIStore"
 import { useSwipe } from "@/hooks/useSwipe"
 import { cn } from "@/utils/cn"
+import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
 /**
  * ScheduleMobileView — Swipeable day carousel for mobile viewports.
@@ -254,13 +255,14 @@ export function ScheduleMobileView({
           )}
           <m.div
             key={`${weekOffset}-${weekdayBackend[activeDayIdx]!}`}
-            initial={prefersReduced ? false : { x: swipeDir * slideX }}
+            initial={reducedMotionInitial(prefersReduced, { x: swipeDir * slideX })}
             animate={{ x: 0 }}
-            transition={
-              prefersReduced
-                ? { duration: 0 }
-                : { type: "spring", stiffness: 260, damping: 26, mass: 0.9 }
-            }
+            transition={reducedMotionTransition(prefersReduced, {
+              type: "spring",
+              stiffness: 260,
+              damping: 26,
+              mass: 0.9,
+            })}
           >
             {(() => {
               const activeDay = weekdayBackend[activeDayIdx]!

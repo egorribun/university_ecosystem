@@ -313,6 +313,35 @@ describe("MapFeature — orchestration handlers", () => {
     expect(container.querySelector(".flex.flex-row")).not.toBeNull()
   })
 
+  it("stacks the map viewport in a column until a building opens the side-by-side layout", async () => {
+    const { container } = renderFeature()
+    await whenMapMounted()
+    const layout = () => container.querySelector(".map-viewport")!.parentElement!
+
+    expect(layout()).toHaveClass("flex", "gap-4", "flex-col")
+    expect(layout()).not.toHaveClass("flex-row")
+
+    act(() => getSelectBuilding()("ГУК"))
+    expect(layout()).toHaveClass("flex", "gap-4", "flex-row")
+    expect(layout()).not.toHaveClass("flex-col")
+
+    const onDeselect = mapProps.current!.onDeselectBuilding as () => void
+    act(() => onDeselect())
+    expect(layout()).toHaveClass("flex-col")
+    expect(layout()).not.toHaveClass("flex-row")
+  })
+
+  it("keeps the column layout on a narrow viewport with a building selected", async () => {
+    mq.narrow = true
+    const { container } = renderFeature()
+    await whenMapMounted()
+    act(() => getSelectBuilding()("ГУК"))
+
+    const layout = container.querySelector(".map-viewport")!.parentElement!
+    expect(layout).toHaveClass("flex", "gap-4", "flex-col")
+    expect(layout).not.toHaveClass("flex-row")
+  })
+
   it("keeps flex-col layout on narrow viewport even with a building selected", async () => {
     mq.narrow = true
     const { container } = renderFeature()

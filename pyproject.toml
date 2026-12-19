@@ -683,6 +683,8 @@ also_copy = [
     "Makefile",
     "docs",
     "containers/quality",
+    # test_alpine_apk_mirror_workflow reads the mirror image Dockerfile.
+    "containers/alpine-apk-mirror",
     "k8s/kyverno",
     # Singleton alert-rule directory; copying it creates its destination.
     "k8s/monitoring",
@@ -762,6 +764,19 @@ also_copy = [
     "frontend/tests/e2e/schedule-view.spec.ts",
     "frontend/tests/e2e/visual-regression.spec.ts",
     "frontend/tests/e2e/events-history-scroll-restoration.spec.ts",
+    # Source-reading contracts scan every authored frontend source and e2e file
+    # (POST-form markers, the axe-core asset users, SSR entrypoint reads, CSP
+    # and audit-filter fixtures). Both trees are authored files only; neither
+    # holds dependencies or build output.
+    "frontend/src",
+    "frontend/tests",
+    "frontend/index.html",
+    "frontend/AGENTS.md",
+    # The semgrep gate and the deployment guides read the public shell assets
+    # (offline page, manifest source); the directory holds authored assets only.
+    "frontend/public",
+    # Dependency and bundle contracts read the frontend registry configuration.
+    "frontend/.npmrc",
     "frontend/package.json",
     # Peer-dependency and tool-invocation contracts read these exact inputs.
     "frontend/package-lock.json",
@@ -769,6 +784,51 @@ also_copy = [
     "frontend/stryker.config.mjs",
     "frontend/vitest.config.ts",
     "sonar-project.properties",
+    # Repository-root contracts. Each file below is read by a contract test that
+    # failed the mutmut stats pass when it was missing from the isolated tree
+    # (nightly run 49317539948); keep this list exact and small.
+    "README.md",
+    "README.ru.md",
+    ".gitleaksignore",
+    ".semgrepignore",
+    ".squawk.toml",
+    ".trivyignore",
+    "zizmor.yml",
+    "frontend.Dockerfile",
+    "go.mod",
+    "go.sum",
+    "go.work",
+    # The chaos, outbox and logging manifests are read whole by the chaos,
+    # KEDA, HPA and secret-contract tests; their directories are small and hold
+    # manifests only. tools/oasdiff holds the lockfile contract inputs only.
+    ".zap",
+    "k8s/chaos",
+    "k8s/outbox-worker",
+    "k8s/logging",
+    "tools/oasdiff",
+    # Generated Go module metadata is read by the dependency-pin contracts. The
+    # directory creates its own parents and holds generated sources only.
+    "gen/go",
+    # Native extension audit and version contracts. The parent provider is the
+    # native/rust_ext/src directory above; .cargo is a one-file directory.
+    "native/rust_ext/Cargo.lock",
+    "native/rust_ext/deny.toml",
+    "native/rust_ext/pyproject.toml",
+    "native/rust_ext/.cargo",
+    "native/rust_ext/benches",
+    "native/rust_ext/fuzz/Cargo.lock",
+    "frontend/rust-crypto/Cargo.lock",
+    "frontend/wasm-sanitizer/Cargo.lock",
+    # The secrets-baseline ledger contracts hash the sources of the two Rust/WASM
+    # crates and their committed bindings. These directories hold authored
+    # sources and the committed wasm-pack output only, never build trees.
+    "frontend/WASM_SOURCE_PROVENANCE.json",
+    "frontend/rust-crypto/Cargo.toml",
+    "frontend/rust-crypto/src",
+    "frontend/rust-crypto/pkg",
+    "frontend/wasm-sanitizer/Cargo.toml",
+    "frontend/wasm-sanitizer/src",
+    "frontend/wasm-sanitizer/pkg",
 ]
 #
 # UPDATE (mutmut-green fix): the async cross-loop exclusions (test_spotify_fallback /

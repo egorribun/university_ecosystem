@@ -15,6 +15,11 @@ import { AnimatePresence, m } from "framer-motion"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface MapShortcutsOverlayProps {
   open: boolean
@@ -87,12 +92,14 @@ export function MapShortcutsOverlay({ open, onClose }: MapShortcutsOverlayProps)
               aria-labelledby={titleId}
               aria-describedby={descId}
               className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
-              initial={prefersReduced ? false : { scale: 0.95, y: 8 }}
+              initial={reducedMotionInitial(prefersReduced, { scale: 0.95, y: 8 })}
               animate={{ scale: 1, y: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { scale: 0.95, y: 8 }}
-              transition={
-                prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }
-              }
+              exit={reducedMotionExit(prefersReduced, { scale: 0.95, y: 8 })}
+              transition={reducedMotionTransition(prefersReduced, {
+                type: "spring",
+                stiffness: 400,
+                damping: 30,
+              })}
             >
               {/* Header */}
               <div className="mb-5 flex items-center justify-between">

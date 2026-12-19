@@ -1246,6 +1246,59 @@ test("loads a complete external shard set only when source, plan, and report has
   )
 })
 
+test("names every missing shard when the external evidence set is incomplete", async (t) => {
+  const { loadExternalShardResults } = await import(runnerUrl)
+  const root = await mkdtemp(path.join(os.tmpdir(), "stryker-external-missing-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const shardRoot = path.join(root, "artifact", "shard-000")
+  await mkdir(shardRoot, { recursive: true })
+  const reportText = `${JSON.stringify({ schemaVersion: "1.0", config: {}, files: {} })}\n`
+  await writeFile(path.join(shardRoot, "mutation.json"), reportText)
+  const shardPlan = [
+    { id: "shard-000", files: ["src/a.ts"], mutantCount: 3 },
+    { id: "shard-001", files: ["src/b.ts"], mutantCount: 4 },
+    { id: "shard-002", files: ["src/c.ts"], mutantCount: 5 },
+  ]
+  const evidence = {
+    schemaVersion: "1.0",
+    runId: "producer-a",
+    shardId: "shard-000",
+    shardIndex: 0,
+    shardCount: 3,
+    revision: "a".repeat(40),
+    sourceHeadSha: "b".repeat(40),
+    baseSha: "c".repeat(40),
+    baseRef: "main",
+    evidenceDigest: "b".repeat(64),
+    preflightDigest: "c".repeat(64),
+    workflowRunId: "42",
+    workflowRunAttempt: "1",
+    files: ["src/a.ts"],
+    mutantCount: 3,
+    reportSha256: createHash("sha256").update(reportText).digest("hex"),
+  }
+  await writeFile(path.join(shardRoot, "SHARD_EVIDENCE.json"), JSON.stringify(evidence))
+
+  await assert.rejects(
+    () =>
+      loadExternalShardResults({
+        aggregateRoot: root,
+        shardPlan,
+        before: {
+          revision: evidence.revision,
+          sourceHeadSha: evidence.sourceHeadSha,
+          baseSha: evidence.baseSha,
+          baseRef: evidence.baseRef,
+          evidenceDigest: evidence.evidenceDigest,
+        },
+        preflightDigest: evidence.preflightDigest,
+        workflowRunId: evidence.workflowRunId,
+        workflowRunAttempt: evidence.workflowRunAttempt,
+      }),
+    /contains 1\/3 shards; missing shard-001, shard-002$/u
+  )
+})
+
 test("reuses the newest valid shard producer attempt from the same workflow run", async (t) => {
   const { loadExternalShardResults } = await import(runnerUrl)
   const root = await mkdtemp(path.join(os.tmpdir(), "stryker-attempt-"))
