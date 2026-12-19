@@ -322,6 +322,26 @@ describe("TextField", () => {
     expect(container.querySelector(".right-4")).not.toBeInTheDocument()
   })
 
+  it.each([
+    ["no icon", {}, "resize-none"],
+    ["only a leading icon", { leadingIcon: <i /> }, "resize-none pl-11"],
+    ["only a trailing icon", { trailingIcon: <i /> }, "resize-none pr-11"],
+  ])("pads a multiline field with %s only for the icons it has", (_case, icons, expected) => {
+    render(
+      <>
+        <TextField aria-label="field" value="" onChange={() => {}} multiline {...icons} />
+        <Textarea aria-label="reference" className={expected} />
+      </>
+    )
+
+    const field = screen.getByRole("textbox", { name: "field" })
+    const reference = screen.getByRole("textbox", { name: "reference" })
+    expect(field.className).toBe(reference.className)
+    expect(field).toHaveClass("resize-none")
+    expect(field.classList.contains("pl-11")).toBe("leadingIcon" in icons)
+    expect(field.classList.contains("pr-11")).toBe("trailingIcon" in icons)
+  })
+
   it("wires multiline helper text and an optional blur handler", () => {
     const onBlur = vi.fn()
     render(

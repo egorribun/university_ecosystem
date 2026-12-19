@@ -81,6 +81,18 @@ describe("StoryList branches", () => {
     expect((inactiveBtn as HTMLElement).style.boxShadow).toBe("")
   })
 
+  it("offsets the active-story outline from the circle and leaves the others unframed", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} activeStoryId="c1" />)
+
+    const activeBtn = screen.getByLabelText("Story: Cover Story")
+    expect(activeBtn.style.outline).toContain("2px solid")
+    expect(activeBtn.style.outlineOffset).toBe("3px")
+
+    const inactiveBtn = screen.getByLabelText("Story: Second Cover")
+    expect(inactiveBtn.style.outline).toBe("")
+    expect(inactiveBtn.style.outlineOffset).toBe("")
+  })
+
   it("renders the initials-span fallback when cover_url is null", () => {
     render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
     // Second story has no cover_url → initials span renders first 2 chars (line 285)

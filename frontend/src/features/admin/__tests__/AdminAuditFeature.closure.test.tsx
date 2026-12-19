@@ -229,6 +229,38 @@ describe("AdminAuditFeature closure", () => {
     expect(document.getElementById("audit-row-toggle-1")).toHaveAttribute("aria-expanded", "false")
   })
 
+  it("tints a row by its state: hover wash when valid, wash when open, error fill when the signature is invalid", async () => {
+    const logs = [makeLog({ id: "40" }), makeLog({ id: "41", is_valid: false })]
+    auditQuery.result = { data: { items: logs, total: logs.length }, isPending: false }
+
+    const user = userEvent.setup()
+    renderFeature()
+    const toggle = (id: string) => document.getElementById(`audit-row-toggle-${id}`)!
+    const row = (id: string) => toggle(id).closest("tr")!
+
+    // A closed row with a verified signature only washes on hover.
+    expect(row("40")).toHaveClass("hover:bg-surface-hover")
+    expect(row("40")).not.toHaveClass("bg-surface-hover")
+    expect(row("40")).not.toHaveClass("bg-error-bg")
+    // An invalid signature stays marked with the error fill and no hover wash.
+    expect(row("41")).toHaveClass("bg-error-bg")
+    expect(row("41")).not.toHaveClass("hover:bg-surface-hover")
+    expect(row("41")).not.toHaveClass("bg-surface-hover")
+
+    // Opening a verified row keeps the wash on it.
+    await user.click(toggle("40"))
+    expect(row("40")).toHaveClass("bg-surface-hover", "hover:bg-surface-hover")
+    expect(row("40")).not.toHaveClass("bg-error-bg")
+    // Opening an invalid row does not hide the invalid mark.
+    await user.click(toggle("41"))
+    expect(row("41")).toHaveClass("bg-error-bg")
+    expect(row("41")).not.toHaveClass("bg-surface-hover")
+
+    await user.click(toggle("40"))
+    expect(row("40")).not.toHaveClass("bg-surface-hover")
+    expect(row("40")).toHaveClass("hover:bg-surface-hover")
+  })
+
   it("shows the trust limits for canonical and both legacy signature schemes", async () => {
     const logs = [
       makeLog({ id: "10" }),

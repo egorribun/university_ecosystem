@@ -277,6 +277,28 @@ describe("ActivityFeature closure", () => {
     ).toBe("none")
   })
 
+  it("slides the period indicator with an eased transition unless motion is reduced", () => {
+    state.indicator = { left: 4, top: 2, width: 60, height: 40 }
+    const { rerender } = render(<ActivityFeature />)
+    const indicator = () =>
+      document.querySelector<HTMLElement>('[role="radiogroup"] > span[aria-hidden="true"]')
+
+    const easing = "280ms cubic-bezier(0.34, 1.3, 0.64, 1)"
+    expect(indicator()?.style.transition).toBe(
+      `transform ${easing}, width ${easing}, height ${easing}`
+    )
+
+    state.reducedMotion = true
+    rerender(<ActivityFeature />)
+    expect(indicator()?.style.transition).toBe("none")
+
+    state.reducedMotion = false
+    rerender(<ActivityFeature />)
+    expect(indicator()?.style.transition).toBe(
+      `transform ${easing}, width ${easing}, height ${easing}`
+    )
+  })
+
   it("covers every responsive ring size and the empty comparative branch", () => {
     const { rerender } = render(<ActivityFeature />)
 

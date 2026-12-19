@@ -322,6 +322,40 @@ describe("NewsCardContent closure", () => {
   })
 })
 
+describe("NewsCardContent action tones", () => {
+  it("tints the like action with the error tone only while the article is liked", () => {
+    const { rerender } = render(<NewsCardContent {...baseProps} />)
+    const idle = screen.getByRole("button", { name: "common:aria.like 4" })
+    expect(idle).toHaveClass(
+      "text-(--text-secondary)",
+      "hover:text-error-text/[calc(var(--opacity-hover)*100%)]"
+    )
+    expect(idle).not.toHaveClass("text-error-text")
+
+    rerender(<NewsCardContent {...baseProps} isLiked />)
+    const liked = screen.getByRole("button", { name: "common:aria.unlike 4" })
+    expect(liked).toHaveClass("text-error-text")
+    expect(liked).not.toHaveClass("text-(--text-secondary)")
+    expect(liked).not.toHaveClass("hover:text-error-text/[calc(var(--opacity-hover)*100%)]")
+  })
+
+  it("tints the bookmark action with the brand tone only while the article is bookmarked", () => {
+    const { rerender } = render(<NewsCardContent {...baseProps} onToggleBookmark={vi.fn()} />)
+    const idle = screen.getByRole("button", { name: "common:aria.addBookmark" })
+    expect(idle).toHaveClass(
+      "text-(--text-secondary)",
+      "hover:text-brand/[calc(var(--opacity-hover)*100%)]"
+    )
+    expect(idle).not.toHaveClass("text-brand")
+
+    rerender(<NewsCardContent {...baseProps} isBookmarked onToggleBookmark={vi.fn()} />)
+    const saved = screen.getByRole("button", { name: "common:aria.removeBookmark" })
+    expect(saved).toHaveClass("text-brand")
+    expect(saved).not.toHaveClass("text-(--text-secondary)")
+    expect(saved).not.toHaveClass("hover:text-brand/[calc(var(--opacity-hover)*100%)]")
+  })
+})
+
 describe("NewsCardContent visible count in accessible name", () => {
   it.each([0, 1, 12])("preserves count %i for both like actions", (likesCount) => {
     const { rerender } = render(<NewsCardContent {...baseProps} likesCount={likesCount} />)

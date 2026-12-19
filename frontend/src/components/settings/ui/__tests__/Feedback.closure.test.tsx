@@ -192,6 +192,27 @@ describe("Feedback primitives", () => {
     expect(skeletons[2]).toHaveStyle({ opacity: "0.5" })
   })
 
+  it("rounds a skeleton by its variant: a circle, a rounded rectangle, or square corners", () => {
+    const { container } = render(
+      <>
+        <Skeleton variant="circular" />
+        <Skeleton variant="rounded" />
+        <Skeleton variant="text" />
+      </>
+    )
+
+    const [circular, rounded, text] = Array.from(container.querySelectorAll(".animate-pulse"))
+    expect(circular).toHaveClass("rounded-full")
+    expect(circular).not.toHaveClass("rounded-xl")
+    expect(circular).not.toHaveClass("rounded-none")
+    expect(rounded).toHaveClass("rounded-xl")
+    expect(rounded).not.toHaveClass("rounded-full")
+    expect(rounded).not.toHaveClass("rounded-none")
+    expect(text).toHaveClass("rounded-none")
+    expect(text).not.toHaveClass("rounded-full")
+    expect(text).not.toHaveClass("rounded-xl")
+  })
+
   it.each([
     ["omitted", {}],
     ["explicitly undefined", { variant: undefined }],

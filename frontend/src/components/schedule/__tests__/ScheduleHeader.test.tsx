@@ -301,4 +301,24 @@ describe("ScheduleHeader", () => {
     render(<ScheduleHeader {...baseProps} onOpenSettings={undefined} />)
     expect(screen.queryByRole("button", { name: "schedule:toolbar.settings" })).toBeNull()
   })
+
+  it("caps the status card width on desktop only", () => {
+    const { container, rerender } = render(
+      <ScheduleHeader {...baseProps} currentLesson={lesson({ subject: "Active Lecture" })} />
+    )
+    const desktopCard = container.querySelector(".no-print")
+    expect(desktopCard).not.toBeNull()
+    expect(desktopCard).toHaveClass("no-print", "max-w-4xl")
+    expect(desktopCard).toContainElement(screen.getByText("Active Lecture"))
+
+    mediaMock.mockReturnValue(true)
+    rerender(
+      <ScheduleHeader {...baseProps} currentLesson={lesson({ subject: "Active Lecture" })} />
+    )
+    const mobileCard = container.querySelector(".no-print")
+    expect(mobileCard).not.toBeNull()
+    expect(mobileCard).toHaveClass("no-print")
+    expect(mobileCard).not.toHaveClass("max-w-4xl")
+    expect(mobileCard).toContainElement(screen.getByText("Active Lecture"))
+  })
 })

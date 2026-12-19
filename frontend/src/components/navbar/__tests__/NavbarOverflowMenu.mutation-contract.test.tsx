@@ -154,6 +154,30 @@ describe("NavbarOverflowMenu mutation contract", () => {
     view.unmount()
   })
 
+  it("drops the colour transition duration and shows the muted idle style under reduced motion", async () => {
+    const { view } = await renderMenu({ prefersReducedMotion: true })
+    const trigger = screen.getByRole("button", { name: "navigation:aria.overflowMenu" })
+
+    expect(trigger).toHaveClass("duration-0")
+    expect(trigger).not.toHaveClass("duration-200")
+    expect(trigger).toHaveClass(
+      "text-(--text-secondary)",
+      "hover:text-(--text-primary)",
+      "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)]"
+    )
+    expect(trigger).not.toHaveClass("nav-active", "text-(--nav-active-color)")
+    view.unmount()
+  })
+
+  it("highlights the trigger instead of the idle style when a hidden link is the current page", async () => {
+    const { view } = await renderMenu({ isActive: (to: string) => to === "/events" })
+    const trigger = screen.getByRole("button", { name: "navigation:aria.overflowMenu" })
+
+    expect(trigger).toHaveClass("duration-200", "nav-active", "text-(--nav-active-color)")
+    expect(trigger).not.toHaveClass("duration-0", "text-(--text-secondary)")
+    view.unmount()
+  })
+
   it("wraps recognized keyboard navigation and ignores keys without a next item", async () => {
     const { view } = await renderMenu({ items: [items[0]!] })
     const trigger = screen.getByRole("button", { name: "navigation:aria.overflowMenu" })

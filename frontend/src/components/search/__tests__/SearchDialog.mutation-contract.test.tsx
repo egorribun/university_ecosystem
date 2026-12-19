@@ -267,6 +267,46 @@ describe("SearchDialog mutation contracts", () => {
     expect(navigateMock).toHaveBeenCalledWith({ href: "/news/result" })
   })
 
+  it("styles the active row, the idle row and each result type's icon badge distinctly", async () => {
+    queryState.data = {
+      results: {
+        news: [makeResult({ id: "n1", type: "news", title: "Campus news", score: 0.9 })],
+        events: [
+          makeResult({
+            id: "e1",
+            type: "events",
+            title: "Open day",
+            score: 0.5,
+            url: "/events/e1",
+          }),
+        ],
+      },
+    }
+    const user = userEvent.setup()
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {})
+    render(<SearchDialog />)
+    openDialog()
+    const input = screen.getByRole("textbox")
+    await user.type(input, "ab")
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+
+    const [active, idle] = [...document.querySelectorAll<HTMLButtonElement>("[data-search-item]")]
+    expect(active).toHaveTextContent("Campus news")
+    expect(idle).toHaveTextContent("Open day")
+
+    expect(active).toHaveClass("bg-brand/[calc(var(--opacity-subtle)*100%)]", "text-brand")
+    expect(active).not.toHaveClass("text-text-primary", "hover:bg-(--bg-surface-hover)")
+    expect(idle).toHaveClass("text-text-primary", "hover:bg-(--bg-surface-hover)")
+    expect(idle).not.toHaveClass("bg-brand/[calc(var(--opacity-subtle)*100%)]", "text-brand")
+
+    const newsBadge = active?.firstElementChild
+    const eventBadge = idle?.firstElementChild
+    expect(newsBadge).toHaveClass("bg-brand/[calc(var(--opacity-subtle)*100%)]", "text-brand")
+    expect(newsBadge).not.toHaveClass("bg-success-bg", "text-success-text")
+    expect(eventBadge).toHaveClass("bg-success-bg", "text-success-text")
+    expect(eventBadge).not.toHaveClass("bg-brand/[calc(var(--opacity-subtle)*100%)]", "text-brand")
+  })
+
   it("exposes the stable dialog, field, clear affordance, result, and footer semantics", async () => {
     const user = userEvent.setup()
     render(<SearchDialog />)

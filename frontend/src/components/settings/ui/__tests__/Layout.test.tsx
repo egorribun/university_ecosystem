@@ -89,6 +89,92 @@ describe("settings layout primitives", () => {
     expect(separators[1]).toHaveClass("self-stretch")
   })
 
+  it("sizes a subtitle at text-sm by default and for body2, and at text-xs only for a caption", () => {
+    render(
+      <>
+        <SectionSubtitle data-testid="implicit">Implicit body</SectionSubtitle>
+        <SectionSubtitle variant="body2" data-testid="body2">
+          Body two
+        </SectionSubtitle>
+        <SectionSubtitle variant="caption" data-testid="small-print">
+          Small print
+        </SectionSubtitle>
+      </>
+    )
+
+    for (const id of ["implicit", "body2"]) {
+      expect(screen.getByTestId(id)).toHaveClass("text-sm")
+      expect(screen.getByTestId(id)).not.toHaveClass("text-xs")
+    }
+    expect(screen.getByTestId("small-print")).toHaveClass("text-xs")
+    expect(screen.getByTestId("small-print")).not.toHaveClass("text-sm")
+  })
+
+  it("keeps the flex-item stretch off a divider unless it is a flex item", () => {
+    render(
+      <>
+        <Divider />
+        <Divider flexItem />
+      </>
+    )
+
+    const [plain, flexItem] = screen.getAllByRole("separator")
+    const plainClasses = [...plain!.classList].sort()
+    expect(plainClasses).not.toContain("self-stretch")
+    // The flex item differs from the plain divider by the stretch alone.
+    expect([...flexItem!.classList].sort()).toEqual([...plainClasses, "self-stretch"].sort())
+  })
+
+  it("washes the accordion header on hover and dims its chevron only while expansion is blocked", () => {
+    render(
+      <>
+        <AccordionSection title="Open section">
+          <span>Open body</span>
+        </AccordionSection>
+        <AccordionSection title="Locked section" disableExpansion>
+          <span>Locked body</span>
+        </AccordionSection>
+        <AccordionSection title="Locked but open" disableExpansion defaultExpanded>
+          <span>Opened body</span>
+        </AccordionSection>
+      </>
+    )
+    const header = (name: string) =>
+      screen.getByRole("button", { name }).closest("h3")!.parentElement!
+    const chevron = (name: string) => screen.getByRole("button", { name }).querySelector("svg")!
+
+    for (const name of ["Open section", "Locked but open"]) {
+      expect(header(name)).toHaveClass("hover:bg-surface-hover")
+      expect(chevron(name)).not.toHaveClass("opacity-50")
+    }
+    expect(header("Locked section")).not.toHaveClass("hover:bg-surface-hover")
+    expect(chevron("Locked section")).toHaveClass("opacity-50")
+  })
+
+  it("shows the selected tab at full strength and the inactive tabs muted with a hover lift", () => {
+    render(
+      <Tabs value={1} onChange={vi.fn()} panelId="tones">
+        <Tab label="General" />
+        <Tab label="Security" />
+        <Tab label="Sessions" />
+      </Tabs>
+    )
+
+    const [general, security, sessions] = screen.getAllByRole("tab")
+    expect(security).toHaveClass("text-text-primary")
+    expect(security).not.toHaveClass("text-text-secondary")
+    expect(security).not.toHaveClass("hover:text-text-primary")
+    expect(security).not.toHaveClass("hover:bg-surface-hover")
+    for (const inactive of [general, sessions]) {
+      expect(inactive).toHaveClass(
+        "text-text-secondary",
+        "hover:text-text-primary",
+        "hover:bg-surface-hover"
+      )
+      expect(inactive).not.toHaveClass("text-text-primary")
+    }
+  })
+
   it("expands and collapses accordion sections with optional subtitles", async () => {
     const user = userEvent.setup()
     render(

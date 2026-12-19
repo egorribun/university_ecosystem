@@ -287,6 +287,22 @@ describe("StoriesAdmin", () => {
     expect(screen.getByText(story.title)).toBeInTheDocument()
   })
 
+  it("spins the refresh icon only while the story list is loading", async () => {
+    const pending = deferred<{ data: (typeof story)[] }>()
+    mocks.getStories.mockReturnValueOnce(pending.promise)
+
+    render(<StoriesAdmin />)
+    const refreshIcon = () =>
+      screen
+        .getByRole("button", { name: "common:buttons.refresh" })
+        .querySelector<SVGElement>("svg.h-4.w-4")
+    expect(refreshIcon()).toHaveClass("animate-spin")
+
+    await act(async () => pending.resolve({ data: [story] }))
+    expect(screen.getByText(story.title)).toBeInTheDocument()
+    expect(refreshIcon()).not.toHaveClass("animate-spin")
+  })
+
   it("keeps the newest result when a translation change starts another load", async () => {
     const older = deferred<{ data: (typeof story)[] }>()
     const newer = deferred<{ data: (typeof story)[] }>()

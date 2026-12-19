@@ -426,4 +426,17 @@ describe("DayColumn closure paths", () => {
     })
     expect(pseudoRules.size).toBe(2)
   })
+
+  it("tints only today's day title with the brand colour", () => {
+    const { rerender } = render(<DayColumn {...baseProps} isToday />)
+    const todayTitle = screen.getByRole("heading", { level: 2, name: "Monday" })
+    expect(todayTitle).toHaveClass("text-brand")
+    // The brand tint replaces the neutral title colour instead of stacking on it.
+    expect(todayTitle).not.toHaveClass("text-text-primary")
+
+    rerender(<DayColumn {...baseProps} isToday={false} />)
+    const otherTitle = screen.getByRole("heading", { level: 2, name: "Monday" })
+    expect(otherTitle).toHaveClass("text-text-primary")
+    expect(otherTitle).not.toHaveClass("text-brand")
+  })
 })
