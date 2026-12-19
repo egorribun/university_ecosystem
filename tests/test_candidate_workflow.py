@@ -229,9 +229,10 @@ def test_live_proof_keeps_forwarding_through_the_fault_and_recovery() -> None:
     assert 'port-forward --address 127.0.0.1 "service/${TARGET_SERVICE}"' in body
     assert 'wait "$child" || true' in body
     assert (
-        'trap \'[[ -n "$child" ]] && kill "$child" >/dev/null 2>&1; exit 0\' TERM'
-        in body
+        'trap \'[[ -n "$child" ]] && kill "$child" >/dev/null 2>&1; '
+        '[[ -n "$watcher" ]] && kill "$watcher" >/dev/null 2>&1; exit 0\' TERM' in body
     )
+    assert 'watch_port_forward "$child" &' in body
     launch = 'supervise_port_forward >"${DIAG_DIR}/port-forward.log" 2>&1 &\n'
     assert script.count(launch) == 1
     assert script.index(launch) < script.index("--require-fault-impact")

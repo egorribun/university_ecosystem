@@ -402,16 +402,52 @@ PORT="$(run_bounded python3 -c 'import socket; s=socket.socket(); s.bind(("127.0
 # kubectl ends a port-forward after the first refused in-pod connection, which
 # the injected fault causes by design. Keep forwarding the same local port so
 # requests fail while the target is down and succeed again after recovery. The
-# TERM trap stops the current kubectl when cleanup stops this supervisor.
+# TERM trap stops the current kubectl and its watchdog when cleanup stops this
+# supervisor.
+#
+# A forwarder can also stay alive without serving: kubectl keeps accepting local
+# connections while its stream to the pod never answers, so it never exits and
+# the loop below never restarts it. Every nightly that missed recovery shows that
+# signature: fault-phase requests hung to their timeout instead of being refused,
+# the pod Ready afterwards, the supervisor alive. A healthy forwarder refuses or
+# answers within milliseconds, so two probes in a row that only time out identify
+# a wedged one, which the watchdog replaces.
+forwarder_is_silent() {
+  local status=0
+  curl --noproxy '*' --silent --output /dev/null --max-time 2 \
+    "http://127.0.0.1:${PORT}/health" || status=$?
+  [[ "$status" == 28 ]]
+}
+watch_port_forward() {
+  local target="$1" silent=0
+  while kill -0 "$target" >/dev/null 2>&1; do
+    sleep 1
+    if forwarder_is_silent; then
+      silent=$((silent + 1))
+    else
+      silent=0
+    fi
+    if [[ "$silent" -ge 2 ]]; then
+      echo "port-forward unresponsive; killing"
+      kill -KILL "$target" >/dev/null 2>&1 || true
+      return 0
+    fi
+  done
+}
 supervise_port_forward() {
-  local child=""
-  trap '[[ -n "$child" ]] && kill "$child" >/dev/null 2>&1; exit 0' TERM
+  local child="" watcher=""
+  trap '[[ -n "$child" ]] && kill "$child" >/dev/null 2>&1; [[ -n "$watcher" ]] && kill "$watcher" >/dev/null 2>&1; exit 0' TERM
   while true; do
     kubectl --context "$CONTEXT" --namespace "$TARGET_NAMESPACE" \
       port-forward --address 127.0.0.1 "service/${TARGET_SERVICE}" "${PORT}:80" &
     child=$!
+    watch_port_forward "$child" &
+    watcher=$!
     wait "$child" || true
     child=""
+    kill "$watcher" >/dev/null 2>&1 || true
+    wait "$watcher" >/dev/null 2>&1 || true
+    watcher=""
     echo "port-forward exited; restarting"
     sleep 0.5
   done

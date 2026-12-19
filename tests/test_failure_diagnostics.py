@@ -152,7 +152,8 @@ def test_private_regular_log_tail_is_bounded_and_categorized(tmp_path: Path) -> 
     log = tmp_path / "port-forward.log"
     log.write_bytes(
         b"private prefix" * 6000
-        + b"\nport-forward exited; restarting\nconnection refused "
+        + b"\nport-forward unresponsive; killing\nport-forward exited; restarting"
+        + b"\nconnection refused "
         + PRIVATE.encode()
         + b"\nlost connection to pod\nForwarding from 127.0.0.1:1 -> 80\n"
     )
@@ -163,6 +164,7 @@ def test_private_regular_log_tail_is_bounded_and_categorized(tmp_path: Path) -> 
         "log": "read",
         "tail_truncated": True,
         "restarts_in_tail": 1,
+        "unresponsive_in_tail": 1,
         "connection_refused_in_tail": True,
         "lost_connection_in_tail": True,
         "forwarding_in_tail": True,
@@ -202,6 +204,7 @@ def test_refuses_nonprivate_or_special_log_paths(tmp_path: Path, kind: str) -> N
         "log": "unavailable",
         "tail_truncated": None,
         "restarts_in_tail": None,
+        "unresponsive_in_tail": None,
         "connection_refused_in_tail": None,
         "lost_connection_in_tail": None,
         "forwarding_in_tail": None,
@@ -332,6 +335,7 @@ def test_small_log_and_nonprivate_directory(tmp_path: Path) -> None:
     result = diagnostics.transport_snapshot(tmp_path, "not_running")
     assert result["tail_truncated"] is False
     assert result["restarts_in_tail"] == 0
+    assert result["unresponsive_in_tail"] == 0
     assert result["connection_refused_in_tail"] is False
     tmp_path.chmod(0o755)
     assert (

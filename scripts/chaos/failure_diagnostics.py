@@ -162,6 +162,7 @@ def transport_snapshot(directory: Path, supervisor: str) -> dict:
         "log": "unavailable",
         "tail_truncated": None,
         "restarts_in_tail": None,
+        "unresponsive_in_tail": None,
         "connection_refused_in_tail": None,
         "lost_connection_in_tail": None,
         "forwarding_in_tail": None,
@@ -171,10 +172,12 @@ def transport_snapshot(directory: Path, supervisor: str) -> dict:
     except (OSError, ValueError, RuntimeError):
         return result
     lower = data.lower()
+    lines = data.splitlines()
     result.update(
         log="read",
         tail_truncated=truncated,
-        restarts_in_tail=data.splitlines().count(b"port-forward exited; restarting"),
+        restarts_in_tail=lines.count(b"port-forward exited; restarting"),
+        unresponsive_in_tail=lines.count(b"port-forward unresponsive; killing"),
         connection_refused_in_tail=b"connection refused" in lower,
         lost_connection_in_tail=b"lost connection to pod" in lower,
         forwarding_in_tail=b"forwarding from" in lower,
