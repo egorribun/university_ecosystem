@@ -31,6 +31,7 @@ import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
+import { reducedMotionInitial } from "@/utils/reducedMotion"
 
 const FORGOT_URL = "/password/forgot"
 const RESEND_COOLDOWN_SEC = 30
@@ -137,7 +138,7 @@ export default function ForgotPassword() {
     <AuthLayout screen="forgot-password" labelledBy="forgot-heading">
       <m.div
         data-auth-entrance=""
-        initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+        initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, y: 20 })}
         animate={{ opacity: 1, y: 0 }}
       >
         <AuthHeader
@@ -153,7 +154,7 @@ export default function ForgotPassword() {
             <m.div
               key="success"
               data-auth-view="success"
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
+              initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, scale: 0.95 })}
               animate={{ opacity: 1, scale: 1 }}
               className="flex flex-col gap-6"
             >
@@ -202,7 +203,7 @@ export default function ForgotPassword() {
             <m.div
               key="form"
               data-auth-view="form"
-              initial={prefersReducedMotion ? false : { opacity: 0 }}
+              initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
               animate={{ opacity: 1 }}
             >
               <form
@@ -234,7 +235,7 @@ export default function ForgotPassword() {
                   {emailSuggestion && (
                     <m.div
                       data-testid="email-suggestion-motion"
-                      initial={prefersReducedMotion ? false : { opacity: 0, x: -10 }}
+                      initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, x: -10 })}
                       animate={{ opacity: 1, x: 0 }}
                     >
                       <button

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react"
 import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { cn } from "@/utils/cn"
+import { reducedMotionTransition } from "@/utils/reducedMotion"
 
 // Framer snapshots MotionConfig per element on mount. Key motion elements by
 // the preference so they also respond when the OS setting changes later.
@@ -167,7 +168,7 @@ export function AccordionSection({
               key={String(prefersReducedMotion)}
               initial={{ rotate: expanded ? 180 : 0 }}
               animate={{ rotate: expanded ? 180 : 0 }}
-              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              transition={reducedMotionTransition(prefersReducedMotion, undefined)}
               className={cn(
                 "absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 text-text-secondary",
                 unavailable && "opacity-50"

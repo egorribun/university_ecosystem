@@ -16,6 +16,7 @@ import { AnimatePresence, m } from "framer-motion"
 import { WifiOff } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
 /**
  * How long the socket must stay down before the connection banner appears.
@@ -89,14 +90,13 @@ function ConnectionStatusBanner({ isConnected }: { isConnected: boolean }) {
         {showBanner && (
           <m.div
             key="ws-disconnect-banner"
-            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={
-              prefersReducedMotion
-                ? { duration: 0 }
-                : { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const }
-            }
+            transition={reducedMotionTransition(prefersReducedMotion, {
+              duration: 0.2,
+              ease: [0.22, 1, 0.36, 1] as const,
+            })}
             className="flex items-center justify-center gap-3 border-b border-border-subtle bg-surface px-4 py-2 text-warning-text"
           >
             <WifiOff className="size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />

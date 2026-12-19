@@ -4,6 +4,11 @@ import { ChevronDown } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface SelectOption {
   value: string
@@ -280,12 +285,17 @@ const Select = ({
             id={listboxId}
             aria-label={ariaLabel}
             tabIndex={-1}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: -10, scale: 0.98 }}
+            initial={reducedMotionInitial(prefersReducedMotion, {
+              opacity: 0,
+              y: -10,
+              scale: 0.98,
+            })}
             animate={{ opacity: 1, y: 4, scale: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.98 }}
-            transition={
-              prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }
-            }
+            exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, y: -10, scale: 0.98 })}
+            transition={reducedMotionTransition(prefersReducedMotion, {
+              duration: 0.2,
+              ease: [0.16, 1, 0.3, 1],
+            })}
             className={cn(
               "absolute z-dropdown mt-1 w-full overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-md",
               "p-1.5"

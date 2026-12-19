@@ -13,6 +13,11 @@ import { Sparkles, ChevronDown } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface ContentSummaryProps {
   /** AI-generated summary text */
@@ -82,12 +87,13 @@ export function ContentSummary({
       <AnimatePresence>
         {expanded && (
           <m.div
-            initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { height: 0, opacity: 0 })}
             animate={{ height: "auto", opacity: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={
-              prefersReducedMotion ? { duration: 0 } : { duration: 0.3, ease: [0.16, 1, 0.3, 1] }
-            }
+            exit={reducedMotionExit(prefersReducedMotion, { height: 0, opacity: 0 })}
+            transition={reducedMotionTransition(prefersReducedMotion, {
+              duration: 0.3,
+              ease: [0.16, 1, 0.3, 1],
+            })}
             className="overflow-hidden"
           >
             {children}

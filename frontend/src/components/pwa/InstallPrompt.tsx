@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/Card"
 import { useAuthUser } from "@/stores/useAuthStore"
 import { useAnnouncer } from "@/components/ui/LiveRegionProvider"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[]
@@ -372,10 +373,10 @@ export default function InstallPrompt() {
           <m.div
             key="install-prompt-root"
             variants={ANIMATION_VARIANTS}
-            initial={prefersReducedMotion ? false : "initial"}
+            initial={reducedMotionInitial(prefersReducedMotion, "initial")}
             animate="animate"
             exit="exit"
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] right-4 left-4 sm:bottom-6 sm:left-auto sm:right-6 z-toast w-auto max-w-[24rem] pointer-events-none"
             style={
               visualViewportPanel
@@ -507,10 +508,10 @@ export default function InstallPrompt() {
       <AnimatePresence>
         {feedback && (
           <m.div
-            initial={prefersReducedMotion ? false : FEEDBACK_VARIANTS.initial}
+            initial={reducedMotionInitial(prefersReducedMotion, FEEDBACK_VARIANTS.initial)}
             animate={FEEDBACK_VARIANTS.animate}
             exit={FEEDBACK_VARIANTS.exit}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="fixed inset-x-0 top-24 z-toast mx-auto w-full max-w-[24rem] px-6"
           >
             <div
@@ -545,10 +546,10 @@ export default function InstallPrompt() {
       <AnimatePresence>
         {updateToastOpen && (
           <m.div
-            initial={prefersReducedMotion ? false : UPDATE_TOAST_VARIANTS.initial}
+            initial={reducedMotionInitial(prefersReducedMotion, UPDATE_TOAST_VARIANTS.initial)}
             animate={UPDATE_TOAST_VARIANTS.animate}
             exit={UPDATE_TOAST_VARIANTS.exit}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="fixed inset-x-0 bottom-24 z-toast mx-auto w-full max-w-[28rem] px-6"
           >
             <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">

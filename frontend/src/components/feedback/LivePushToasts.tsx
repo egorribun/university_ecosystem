@@ -13,6 +13,11 @@ import {
   subscribeToPushIdentity,
   subscribeToPushMessages,
 } from "@/push/pushMessageBus"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 const SERVER_AUTH_IDENTITY = Object.freeze({ userId: null, revision: 0 })
 const getServerAuthIdentity = () => SERVER_AUTH_IDENTITY
@@ -575,10 +580,13 @@ export default function LivePushToasts() {
             // filter/backdrop blur can crash WebKit while the action button is
             // becoming interactive, and spring settling is unnecessarily
             // nondeterministic for a transient notification.
-            initial={prefersReducedMotion ? false : { opacity: 0, y: -20 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, y: -20 })}
             animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
-            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
+            exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, y: -10 })}
+            transition={reducedMotionTransition(prefersReducedMotion, {
+              duration: 0.2,
+              ease: "easeOut",
+            })}
             // An error interrupts; anything else waits for a pause.
             role={severity === "error" ? "alert" : "status"}
             aria-live={severity === "error" ? "assertive" : "polite"}

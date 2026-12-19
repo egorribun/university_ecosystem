@@ -5,6 +5,11 @@ import { m, AnimatePresence } from "framer-motion"
 import { Check, Minus } from "lucide-react"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  reducedMotionChoice,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface CheckboxProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "checked"> {
   checked?: boolean | "indeterminate"
@@ -60,18 +65,18 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           <AnimatePresence mode="wait">
             {isChecked && (
               <m.div
-                initial={prefersReducedMotion ? false : { scale: 0.5, opacity: 0 }}
+                initial={reducedMotionInitial(prefersReducedMotion, { scale: 0.5, opacity: 0 })}
                 animate={{ scale: 1, opacity: 1 }}
-                exit={
-                  prefersReducedMotion
-                    ? { opacity: 0, transition: { duration: 0 } }
-                    : { scale: 0.5, opacity: 0 }
-                }
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0 }
-                    : { type: "spring", stiffness: 500, damping: 30 }
-                }
+                exit={reducedMotionChoice(
+                  prefersReducedMotion,
+                  { opacity: 0, transition: { duration: 0 } },
+                  { scale: 0.5, opacity: 0 }
+                )}
+                transition={reducedMotionTransition(prefersReducedMotion, {
+                  type: "spring",
+                  stiffness: 500,
+                  damping: 30,
+                })}
                 className="text-inverse-text"
               >
                 {isIndeterminate ? (

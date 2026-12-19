@@ -12,6 +12,12 @@ import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { sanitizeUrl } from "@/utils/media"
 import { sanitizeHttpUrl } from "@/utils/sanitize"
+import {
+  omitWhenReducedMotion,
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 const hasControlChar = (value: string): boolean => {
   for (let i = 0; i < value.length; i += 1) {
@@ -69,10 +75,10 @@ export function ProfileModal({ user, loading = false, error = null, onClose }: P
         {isOpen && (
           <m.div
             key="profile-modal"
-            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
             onClick={onClose}
@@ -83,10 +89,14 @@ export function ProfileModal({ user, loading = false, error = null, onClose }: P
               aria-modal="true"
               aria-labelledby={titleId}
               aria-describedby={`${titleId}-desc`}
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
+              initial={reducedMotionInitial(prefersReducedMotion, {
+                opacity: 0,
+                scale: 0.92,
+                y: 20,
+              })}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
-              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              exit={reducedMotionExit(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 20 })}
+              transition={reducedMotionTransition(prefersReducedMotion, undefined)}
               className="z-modal w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
               onClick={(event) => event.stopPropagation()}
             >
@@ -108,8 +118,8 @@ export function ProfileModal({ user, loading = false, error = null, onClose }: P
                   `hover:bg-(--bg-surface-hover)/[calc(var(--opacity-medium)*100%)]`. */}
                 <m.button
                   type="button"
-                  whileHover={prefersReducedMotion ? undefined : { scale: 1.08 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                  whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.08 })}
+                  whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.92 })}
                   onClick={onClose}
                   aria-label={t("common:buttons.close")}
                   className="min-h-[44px] min-w-[44px] shrink-0 rounded-md p-2 flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"

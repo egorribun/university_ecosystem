@@ -22,6 +22,11 @@ import { Select } from "@/components/ui/Select"
 import { AuditLog } from "@/types/Admin"
 import { AdminTableScroll } from "./components/AdminTableScroll"
 import { AUDIT_ACTIONS, AUDIT_RESOURCE_TYPES } from "./auditFilterOptions"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 type SignatureState =
   | "canonicalVerified"
@@ -207,10 +212,10 @@ const Row = memo(function Row({ log, locale }: { log: AuditLog; locale: string }
           <tr>
             <td colSpan={6} className="p-0 border-none">
               <m.div
-                initial={reducedMotion ? false : { height: 0, opacity: 0 }}
+                initial={reducedMotionInitial(reducedMotion, { height: 0, opacity: 0 })}
                 animate={{ height: "auto", opacity: 1 }}
-                exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                transition={reducedMotion ? { duration: 0 } : { duration: 0.2 }}
+                exit={reducedMotionExit(reducedMotion, { height: 0, opacity: 0 })}
+                transition={reducedMotionTransition(reducedMotion, { duration: 0.2 })}
                 className="overflow-hidden"
               >
                 <div className="mx-4 mb-4 mt-1 rounded-lg border border-border-subtle bg-surface p-5">
@@ -370,9 +375,9 @@ export function AdminAuditFeature() {
     <div className="w-full pb-12">
       <div className="mx-auto max-w-(--layout-max-wide) px-fluid-x py-(--fluid-py)">
         <m.div
-          initial={reducedMotion ? false : { opacity: 0, y: -20 }}
+          initial={reducedMotionInitial(reducedMotion, { opacity: 0, y: -20 })}
           animate={{ opacity: 1, y: 0 }}
-          transition={reducedMotion ? { duration: 0 } : undefined}
+          transition={reducedMotionTransition(reducedMotion, undefined)}
           className="mb-6"
         >
           <h1 className="text-2xl font-semibold tracking-tight text-text-primary">

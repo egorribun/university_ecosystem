@@ -37,6 +37,11 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface SearchResult {
   id: string
@@ -215,10 +220,10 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     <AnimatePresence>
       {open && (
         <m.div
-          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={prefersReducedMotion ? { duration: 0 } : undefined}
+          transition={reducedMotionTransition(prefersReducedMotion, undefined)}
           // px-fluid-x is the page gutter: on a phone the panel keeps the page's side
           // margins instead of running edge to edge.
           className="fixed inset-0 z-modal flex items-start justify-center px-fluid-x pt-[15vh] bg-drawer-overlay"
@@ -227,14 +232,18 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
         >
           <m.div
             ref={dialogRef}
-            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95, y: -20 }}
+            initial={reducedMotionInitial(prefersReducedMotion, {
+              opacity: 0,
+              scale: 0.95,
+              y: -20,
+            })}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -20 }}
-            transition={
-              prefersReducedMotion
-                ? { duration: 0 }
-                : { type: "spring" as const, stiffness: 400, damping: 30 }
-            }
+            exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, scale: 0.95, y: -20 })}
+            transition={reducedMotionTransition(prefersReducedMotion, {
+              type: "spring" as const,
+              stiffness: 400,
+              damping: 30,
+            })}
             className="w-full max-w-[36rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-xs"
             onClick={(e) => e.stopPropagation()}
             role="dialog"

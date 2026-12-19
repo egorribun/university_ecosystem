@@ -13,6 +13,11 @@ import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { GroupAvatar } from "./GroupAvatar"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface GroupInfoPanelProps {
   open: boolean
@@ -149,10 +154,10 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
         {open && chat && (
           <m.div
             key="group-info-panel"
-            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
             role="presentation"
             onClick={onClose}
@@ -163,10 +168,14 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               aria-modal="true"
               aria-labelledby={titleId}
               aria-describedby={`${titleId}-desc`}
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92, y: 20 }}
+              initial={reducedMotionInitial(prefersReducedMotion, {
+                opacity: 0,
+                scale: 0.92,
+                y: 20,
+              })}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.92, opacity: 0, y: 20 }}
-              transition={prefersReducedMotion ? { duration: 0 } : undefined}
+              exit={reducedMotionExit(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 20 })}
+              transition={reducedMotionTransition(prefersReducedMotion, undefined)}
               className="z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
               onClick={(event) => event.stopPropagation()}
             >

@@ -14,6 +14,12 @@ import { useAppShell } from "@/contexts/AppShellContext"
 // Debounce search to prevent API spam.
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import {
+  omitWhenReducedMotion,
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface NewChatModalProps {
   open: boolean
@@ -234,10 +240,10 @@ export function NewChatModal({
     <AnimatePresence>
       {open && (
         <m.div
-          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={prefersReducedMotion ? { duration: 0 } : undefined}
+          transition={reducedMotionTransition(prefersReducedMotion, undefined)}
           className="fixed inset-0 flex items-center justify-center z-modal p-4"
           role="presentation"
         >
@@ -252,10 +258,10 @@ export function NewChatModal({
             aria-modal="true"
             aria-labelledby={titleId}
             aria-describedby={descriptionId}
-            initial={prefersReducedMotion ? false : { scale: 0.95, opacity: 0, y: 20 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { scale: 0.95, opacity: 0, y: 20 })}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { scale: 0.95, opacity: 0, y: 20 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            exit={reducedMotionExit(prefersReducedMotion, { scale: 0.95, opacity: 0, y: 20 })}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             // `relative` paints the panel above the absolutely positioned
             // backdrop. Without it the settled panel (transform: none) is an
             // unpositioned flex item, so every pointer hit lands on the
@@ -453,8 +459,8 @@ export function NewChatModal({
                     </p>
                     <m.button
                       type="button"
-                      whileHover={prefersReducedMotion ? undefined : { scale: 1.04 }}
-                      whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                      whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+                      whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
                       onClick={() => {
                         void refetchUsers()
                       }}
@@ -512,12 +518,11 @@ export function NewChatModal({
                         aria-selected={isGroupMode ? isSelected : false}
                         disabled={isGroupMode && isCreatingGroup}
                         onKeyDown={handleUserOptionKeyDown}
-                        whileHover={
-                          prefersReducedMotion
-                            ? undefined
-                            : { x: 4, backgroundColor: "var(--bg-surface-hover)" }
-                        }
-                        whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                        whileHover={omitWhenReducedMotion(prefersReducedMotion, {
+                          x: 4,
+                          backgroundColor: "var(--bg-surface-hover)",
+                        })}
+                        whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.98 })}
                         onClick={() =>
                           isGroupMode ? toggleUserSelection(user) : onSelect(String(user.id))
                         }

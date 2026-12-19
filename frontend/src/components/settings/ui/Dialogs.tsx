@@ -4,6 +4,11 @@ import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import {
+  omitWhenReducedMotion,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 const subscribeToNothing = () => () => {}
 const getClientSnapshot = () => true
@@ -75,19 +80,19 @@ export function Dialog({
   return ReactDOM.createPortal(
     <div role="presentation" className="fixed inset-0 z-modal flex items-center justify-center p-4">
       <m.div
-        initial={prefersReducedMotion ? false : { opacity: 0 }}
+        initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0 })}
         animate={{ opacity: 1 }}
-        exit={prefersReducedMotion ? undefined : { opacity: 0 }}
-        transition={prefersReducedMotion ? { duration: 0 } : undefined}
+        exit={omitWhenReducedMotion(prefersReducedMotion, { opacity: 0 })}
+        transition={reducedMotionTransition(prefersReducedMotion, undefined)}
         className="fixed inset-0 bg-drawer-overlay"
         onClick={onClose}
       />
       <m.div
         ref={dialogRef}
-        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95, y: 10 }}
+        initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, scale: 0.95, y: 10 })}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.95, y: 10 }}
-        transition={prefersReducedMotion ? { duration: 0 } : undefined}
+        exit={omitWhenReducedMotion(prefersReducedMotion, { opacity: 0, scale: 0.95, y: 10 })}
+        transition={reducedMotionTransition(prefersReducedMotion, undefined)}
         role="dialog"
         aria-modal="true"
         aria-labelledby={ariaLabelledBy}

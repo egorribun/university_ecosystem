@@ -14,6 +14,11 @@ import { useTranslation } from "react-i18next"
 import { X, FileText, Image as ImageIcon, File, Paperclip, Send } from "lucide-react"
 import { cn } from "@/utils/cn"
 import SmartImage from "@/components/media/SmartImage"
+import {
+  reducedMotionExit,
+  reducedMotionInitial,
+  reducedMotionTransition,
+} from "@/utils/reducedMotion"
 
 interface MessageInputProps {
   // A returned promise settles with the send outcome: false keeps the draft and
@@ -348,10 +353,10 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       <AnimatePresence>
         {attachmentNotice !== null && (
           <m.div
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            initial={reducedMotionInitial(prefersReducedMotion, { opacity: 0, y: 8 })}
             animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
-            transition={prefersReducedMotion ? { duration: 0 } : undefined}
+            exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, y: 8 })}
+            transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             className="absolute -top-10 left-3 right-3 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-error-text shadow-xs"
             role="alert"
           >
@@ -455,10 +460,14 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
           <AnimatePresence>
             {showAttachMenu && (
               <m.div
-                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95, y: 10 }}
+                initial={reducedMotionInitial(prefersReducedMotion, {
+                  opacity: 0,
+                  scale: 0.95,
+                  y: 10,
+                })}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 10 }}
-                transition={prefersReducedMotion ? { duration: 0 } : undefined}
+                exit={reducedMotionExit(prefersReducedMotion, { opacity: 0, scale: 0.95, y: 10 })}
+                transition={reducedMotionTransition(prefersReducedMotion, undefined)}
                 className="absolute bottom-full left-0 mb-2 py-1 min-w-(--min-w-column) overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-xs"
               >
                 {ATTACH_MENU_ITEMS.map((item) => (

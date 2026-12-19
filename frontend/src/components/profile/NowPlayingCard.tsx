@@ -6,6 +6,7 @@ import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { sanitizeHttpUrl } from "@/utils/sanitize"
 import type { NowPlaying } from "@/types/spotify"
+import { reducedMotionChoice } from "@/utils/reducedMotion"
 
 const isTest = typeof import.meta !== "undefined" && import.meta.env.MODE === "test"
 
@@ -221,7 +222,7 @@ export const NowPlayingCard = memo(function NowPlayingCard({ data }: { data: Now
         style={{ gridTemplateColumns: "auto 1fr" }}
         initial={getNowPlayingInitial(isTest, prefersReduce, prefersReduce)}
         animate={{ y: 0, opacity: 1, scale: 1 }}
-        whileHover={prefersReduce ? {} : { y: -1, scale: 1.002 }}
+        whileHover={reducedMotionChoice(prefersReduce, {}, { y: -1, scale: 1.002 })}
         transition={getNowPlayingTransition(isTest)}
       >
         <div className="relative w-14 h-14 rounded-md overflow-hidden border border-border-subtle">

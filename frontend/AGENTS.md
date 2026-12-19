@@ -208,15 +208,28 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
 
 - All Framer Motion animations must respect the user's OS-level motion
   preference. Read it through the project's jsdom-safe `useMediaQuery` hook
-  (framer-motion's own `useReducedMotion` is not used):
+  (framer-motion's own `useReducedMotion` is not used) and hand the flag to the
+  shared helpers in `@/utils/reducedMotion` instead of writing the condition
+  inline. The reduced value is fixed in the helper and covered by its tests; the
+  full-motion setting is the only value a component supplies:
   ```typescript
   import useMediaQuery from "@/hooks/useMediaQuery"
+  import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const transition = prefersReduced
-    ? { duration: 0 }
-    : { type: "spring", stiffness: 300, damping: 25 }
+
+  <m.div
+    initial={reducedMotionInitial(prefersReduced, { opacity: 0, y: 8 })}
+    transition={reducedMotionTransition(prefersReduced, { type: "spring", stiffness: 300 })}
+  />
   ```
+  `reducedMotionInitial` (`false`), `reducedMotionExit` (fade only),
+  `reducedMotionTransition` (`{ duration: 0 }`) and `omitWhenReducedMotion`
+  (`undefined`, for `whileHover`, `whileTap` and the like) cover the standard
+  shapes; `reducedMotionChoice` takes an explicit reduced value when none fits.
+  A reduced-motion switch is accessibility behaviour, so ADR-040 keeps it under
+  mutation: the Stryker ignorer treats only the full-motion argument of these
+  helpers as presentation.
 
 ---
 
@@ -243,5 +256,5 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
 | Reading `ref.current` during render              | Violates React Compiler contract                                      | Extract primitives or store in `useState`         |
 | Monolithic import of `jspdf` / `MapLibre`        | Blows past 500 KiB (500 KB binary) bundle budget                      | Use dynamic `import()` or `React.lazy()`          |
 | Interactive controls < 44x44px                   | Violates the project's 44px minimum target size                       | Set minimum dimension `min-w-[44px] min-h-[44px]` |
-| Unguarded Framer Motion animations               | Induces motion sickness for vestibular disorder users                 | Gate animation props on `prefers-reduced-motion`  |
+| Unguarded Framer Motion animations               | Induces motion sickness for vestibular disorder users                 | Gate animation props with `@/utils/reducedMotion` |
 | Blob URLs created during render                  | Memory leaks and unpredictable garbage collection                     | Allocate in effects/handlers; revoke on unmount   |

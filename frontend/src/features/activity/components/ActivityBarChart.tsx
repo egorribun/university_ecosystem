@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
 import { Card } from "@/components/ui/Card"
 import { useChartWidth } from "./useChartWidth"
+import { reducedMotionChoice } from "@/utils/reducedMotion"
 
 type BarData = { label: string; value: number; max?: number }
 
@@ -130,11 +131,11 @@ export function ActivityBarChart({
               height={BAR_HEIGHT}
               rx={6}
               fill={colorVar}
-              initial={reduce ? { width: bar.width } : { width: 0 }}
+              initial={reducedMotionChoice(reduce, { width: bar.width }, { width: 0 })}
               animate={{ width: bar.width }}
               transition={{
                 duration: reduce ? 0 : motionTokens.durationLazy,
-                delay: reduce ? 0 : i * 0.08,
+                delay: reducedMotionChoice(reduce, 0, i * 0.08),
                 ease: "easeOut",
               }}
             />

@@ -4,6 +4,7 @@ import * as React from "react"
 import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMotion"
 
 interface SwitchProps extends React.InputHTMLAttributes<HTMLInputElement> {
   checked: boolean
@@ -62,19 +63,21 @@ function SwitchImpl(
               ? "var(--bg-surface-hover)"
               : "var(--bg-surface)",
         }}
-        transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
+        transition={reducedMotionTransition(prefersReducedMotion, { duration: 0.2 })}
       />
 
       {/* Thumb */}
       <m.span
-        initial={prefersReducedMotion ? false : { x: checked ? 28 : 0, scale: 1 }}
+        initial={reducedMotionInitial(prefersReducedMotion, { x: checked ? 28 : 0, scale: 1 })}
         animate={{
           x: checked ? 28 : 0,
           scale: hover && !prefersReducedMotion ? 1.1 : 1,
         }}
-        transition={
-          prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }
-        }
+        transition={reducedMotionTransition(prefersReducedMotion, {
+          type: "spring",
+          stiffness: 500,
+          damping: 30,
+        })}
         className={cn(
           "relative z-deep ml-0.5 block h-5.5 w-5.5 rounded-full bg-surface shadow-surface",
           "border border-(--border-control)"

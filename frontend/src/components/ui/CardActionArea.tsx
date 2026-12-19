@@ -4,6 +4,7 @@ import { cn } from "@/utils/cn"
 import { EASING } from "@/utils/motion"
 import { motion as motionTokens } from "@/theme/tokens"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { omitWhenReducedMotion } from "@/utils/reducedMotion"
 
 export type CardActionAreaProps<T extends ElementType = "button"> = {
   as?: T
@@ -29,15 +30,11 @@ export const CardActionArea = forwardRef<HTMLButtonElement, CardActionAreaProps>
           disabled && "pointer-events-none opacity-60",
           className
         )}
-        whileHover={
-          prefersReducedMotion
-            ? undefined
-            : {
-                y: -4,
-                transition: { duration: motionTokens.durationFast, ease: EASING.premium },
-              }
-        }
-        whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+        whileHover={omitWhenReducedMotion(prefersReducedMotion, {
+          y: -4,
+          transition: { duration: motionTokens.durationFast, ease: EASING.premium },
+        })}
+        whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.98 })}
         disabled={disabled}
         {...props}
       >
