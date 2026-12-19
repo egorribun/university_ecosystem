@@ -4057,7 +4057,7 @@ def test_frontend_mutation_evidence_is_complete_on_nightly_and_manual_lanes() ->
         (
             nightly,
             "frontend-mutation",
-            8,
+            16,
             "frontend-mutation-tests-full",
             "Aggregate and verify nightly frontend mutation evidence",
             "frontend-mutation-roundtrip",
@@ -4077,7 +4077,7 @@ def test_frontend_mutation_evidence_is_complete_on_nightly_and_manual_lanes() ->
         ) or "schedule" in _workflow_triggers(workflow)
         shards_id = f"{prefix}-shards"
         shards = jobs[shards_id]
-        assert shards["strategy"]["matrix"]["shard-index"] == list(range(64))
+        assert shards["strategy"]["matrix"]["shard-index"] == list(range(96))
         assert shards["strategy"]["max-parallel"] == max_parallel
         aggregate = jobs[aggregate_id]
         assert shards_id in aggregate["needs"]

@@ -204,9 +204,9 @@ def test_mutation_budget_preserves_complete_logical_inventories() -> None:
     )
 
     stryker = nightly_jobs["frontend-mutation-shards"]
-    assert stryker["strategy"]["max-parallel"] == 8
+    assert stryker["strategy"]["max-parallel"] == 16
     assert stryker["strategy"]["fail-fast"] is False
-    assert stryker["strategy"]["matrix"]["shard-index"] == list(range(64))
+    assert stryker["strategy"]["matrix"]["shard-index"] == list(range(96))
     assert "--num-shards 128" in "\n".join(
         str(step.get("run", ""))
         for step in reusable_jobs["mutation-tests-full-plan"]["steps"]
@@ -267,7 +267,7 @@ def test_high_fanout_lanes_are_bounded_without_reducing_matrix_cardinality() -> 
     }
     for job_name, cap in {
         **reusable_caps,
-        "frontend-mutation-shards": 8,
+        "frontend-mutation-shards": 16,
         "backend-full": 2,
         "backend-integration": 2,
         "go-integration": 2,
@@ -287,10 +287,10 @@ def test_high_fanout_lanes_are_bounded_without_reducing_matrix_cardinality() -> 
     ]
     assert stats_matrix["stats_shard"] == list(range(8))
     assert execution_matrix["shard"] == list(range(1, 129))
-    assert nightly_jobs["frontend-mutation-shards"]["strategy"]["max-parallel"] == 8
+    assert nightly_jobs["frontend-mutation-shards"]["strategy"]["max-parallel"] == 16
     assert nightly_jobs["frontend-mutation-shards"]["strategy"]["matrix"][
         "shard-index"
-    ] == list(range(64))
+    ] == list(range(96))
     assert len(nightly_jobs["browser-matrix"]["strategy"]["matrix"]["include"]) == 7
     assert nightly_jobs["schemathesis-api-tests-shard"]["strategy"]["matrix"][
         "shard"
@@ -365,10 +365,10 @@ def test_stryker_preflight_and_all_shards_remain_nightly_evidence() -> None:
     jobs = _workflow(NIGHTLY)["jobs"]
     preflight = jobs["frontend-mutation-preflight"]
     assert preflight["if"] == "${{ github.ref == 'refs/heads/main' }}"
-    assert preflight["env"]["STRYKER_SHARD_COUNT"] == "64"
+    assert preflight["env"]["STRYKER_SHARD_COUNT"] == "96"
     shards = jobs["frontend-mutation-shards"]
     assert shards["needs"] == "frontend-mutation-preflight"
-    assert shards["strategy"]["matrix"]["shard-index"] == list(range(64))
+    assert shards["strategy"]["matrix"]["shard-index"] == list(range(96))
     aggregate = jobs["frontend-mutation-tests-full"]
     assert set(aggregate["needs"]) == {
         "frontend-mutation-preflight",

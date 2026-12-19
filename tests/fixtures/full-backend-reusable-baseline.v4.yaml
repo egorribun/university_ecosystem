@@ -5,15 +5,15 @@ origin_source_files:
   manual: 63a8c260372e99e4fb674d4f502610066fccc96bb4a04ea0913c2af04d3bb834 # v3 raw workflow bytes at origin_commit
   reusable_full_backend_mutation: dda3b12833f6f0a1e2cd9766c8e04f56bb6cc7a04f4192af56c2c8732b65d053 # v3 raw workflow bytes at origin_commit
 source_files:
-  nightly: 51c16589d69bdc6a019c6ed627b9b3687c00e5523c8a7aac755d15d10abaa2de # raw workflow digest; includes credential-persistence and MinIO env updates
-  manual: 600fb0e798f3fabc5c07e3f9cdc897ff2b8726acec479ba2fd2eefb164c2f199 # reviewed raw workflow content digest; no current-commit claim
+  nightly: b5000660bdbac9b7eae174ee72dafc2ea83b3f60be19943c103f9556ba913155 # raw workflow digest; includes credential-persistence and MinIO env updates
+  manual: 4e8ea6c3435c042ae4c0bebb8f68ae5778c99ae31e44ba2ce1539566ccba23fe # reviewed raw workflow content digest; no current-commit claim
   reusable_full_backend_mutation: c124aba96e87e497da6a5a1e2a601ae46dfbea809c9442ededbd3e7fba9b92f1 # reviewed raw workflow content digest; no current-commit claim
 nightly_trigger_sha256: fdc20c3df799579edad1d3c520a3678d50fbc3359d50c2bffe8a2db8f4708a19 # parsed workflow trigger map excluding workflow_dispatch
 manual_trigger_sha256: 4d6782fb2ff21d58c80606ed26167383f075b97d0783a61489fb7e90e5b5b125 # parsed workflow trigger map
 nightly_preserved_jobs:
-  frontend-mutation-preflight: 44a5487d5e57ce9bef908ea55c7ae7ba1abe73c0fa38ab7122a3f0defb045fcf # normalized after removing the asserted typecheck-only delta; updated artifact action pin
-  frontend-mutation-shards: ba6664cc14334cb8c8026552a26a3a36daf02ffaede1c0b7c20e0168c4cd6630 # updated immutable artifact action pins
-  frontend-mutation-tests-full: 07881be393376d181ce2092e6ad21d408561e1322e8026b990f9e3ad5b07c129 # updated immutable artifact action pins
+  frontend-mutation-preflight: fa19fb2b9af99264df0581021c458afb3e894a43513ec00c470f462a29926efc # normalized after removing the asserted typecheck-only delta; updated artifact action pin
+  frontend-mutation-shards: 61762ba930df170b87fa086605adfc857083bdaa5cd9ec616cdc0b2534055329 # updated immutable artifact action pins
+  frontend-mutation-tests-full: 8e744c187021d2f1cbbe36e3929b7e61292d7172b69c382b3defeabb563da522 # updated immutable artifact action pins
   frontend-mutation-roundtrip: 0f785158900ce5078865f497833cd302a2afdc8adab00484c54f9f4a4c0bcf7a # updated immutable artifact action pin
   backend-full: d209f3a544cafc57f417b265008216f87f3477af9c35269dd98773bb9ae5a673 #  -- public Git or workflow content digest
   backend-integration: f85f81fe703fb7fbb7a2601d97fe361a1694c6840be49b494c5f599ae5c1b1c1 #  -- public Git or workflow content digest
@@ -25,9 +25,9 @@ nightly_preserved_jobs:
   kyverno-test: 75f05745d1775459fc927626d8fd7dff21f5154ecd254ce3a50e7cbe60b6ae38 # refreshed for checkout persist-credentials=false
   miri: c785bc7b838e22671534d957ef1e192535cdccf9deee092b802061717ec0c31b # refreshed for checkout credential hardening after toolchain normalization
 manual_preserved_jobs:
-  manual-frontend-mutation-preflight: bdcf337a18180011297d50c75fabd42a0fa290c73f6e33b1ea3744a7ef895d3f # normalized after removing the asserted typecheck-only delta; updated artifact action pin
-  manual-frontend-mutation-shards: 083381d77df892b169de7c4d8d9bc220f30306420cf011ed7279d91c92c16e59 # updated immutable artifact action pins
-  manual-frontend-mutation-aggregate: 7224ca95c6ff5f721372ec4692e9b8edfe67890afafdda5ad1ee36744afcc7fe # updated immutable artifact action pins
+  manual-frontend-mutation-preflight: 3de5898ac583cb3be2652bae0fb78440bf95cbab209fe4785673dcf9aa3e26e3 # normalized after removing the asserted typecheck-only delta; updated artifact action pin
+  manual-frontend-mutation-shards: 04df15b01e75e998e1bc9e0b2dbfbbc9455eb5e7c807892abe46218cd4667a67 # updated immutable artifact action pins
+  manual-frontend-mutation-aggregate: 144c904f676ebac41c0918c6194c8180046625a197603b007447d743a469d33c # updated immutable artifact action pins
   manual-frontend-mutation-roundtrip: afc772448309f8fac52125e55b26bee6ebc8aabb59ae06c11809f7277f27fb2d # updated immutable artifact action pin
 full_mutation_steps:
   mutation-tests-full-generation-base:

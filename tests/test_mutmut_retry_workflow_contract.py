@@ -64,7 +64,7 @@ def test_manual_and_nightly_mutation_lanes_preserve_full_logical_inventories() -
     )
 
     manual_frontend = manual_jobs["manual-frontend-mutation-shards"]
-    assert manual_frontend["strategy"]["matrix"]["shard-index"] == list(range(64))
+    assert manual_frontend["strategy"]["matrix"]["shard-index"] == list(range(96))
     assert manual_frontend["needs"] == "manual-frontend-mutation-preflight"
     assert manual_jobs["manual-frontend-mutation-aggregate"]["needs"] == [
         "manual-frontend-mutation-preflight",
@@ -98,7 +98,7 @@ def test_manual_and_nightly_mutation_lanes_preserve_full_logical_inventories() -
 
     nightly_frontend = nightly_jobs["frontend-mutation-shards"]
     assert nightly_frontend["if"] == "${{ github.ref == 'refs/heads/main' }}"
-    assert nightly_frontend["strategy"]["matrix"]["shard-index"] == list(range(64))
+    assert nightly_frontend["strategy"]["matrix"]["shard-index"] == list(range(96))
     assert nightly_jobs["frontend-mutation-tests-full"]["needs"] == [
         "frontend-mutation-preflight",
         "frontend-mutation-shards",
