@@ -183,7 +183,7 @@ FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c
 # The moving index can drop older fixes. Fetch the mature signed APK by
 # architecture and checksum; APK still verifies Alpine's signature and exact version.
 COPY frontend/scripts/fetch-alpine-zlib-archive.mjs /tmp/fetch-alpine-zlib-archive.mjs
-RUN zlib_arch="$(apk --print-arch)" \
+RUN --mount=type=bind,from=ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893,source=/apk/frontend-runtime,target=/tmp/alpine-apk zlib_arch="$(apk --print-arch)" \
     && case "$zlib_arch" in \
       x86_64) zlib_sha256="63aeea03c15a2f9018f81805cfc8aa926bdf5cd68921f22149c2fbb5d0ee9f47" ;; \
       aarch64) zlib_sha256="1f77a542ac6634761b9fe38d8bdca19b154071dcfa25432e73f2bc8a0740a33f" ;; \
@@ -196,14 +196,14 @@ RUN zlib_arch="$(apk --print-arch)" \
       sleep 2 || exit 1; \
     done \
     && printf '%s  %s\n' "$zlib_sha256" /tmp/zlib.apk | sha256sum -c - \
-    && apk add --no-cache \
-      musl=1.2.6-r3 \
-      musl-utils=1.2.6-r3 \
-      libcrypto3=3.5.10-r0 \
-      libssl3=3.5.10-r0 \
-      busybox=1.37.0-r35 \
-      busybox-binsh=1.37.0-r35 \
-      ssl_client=1.37.0-r35 \
+    && apk add --no-cache --no-network \
+      "/tmp/alpine-apk/${zlib_arch}/musl-1.2.6-r3.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/musl-utils-1.2.6-r3.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/libcrypto3-3.5.10-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/libssl3-3.5.10-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/busybox-1.37.0-r35.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/busybox-binsh-1.37.0-r35.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/ssl_client-1.37.0-r35.apk" \
       zlib=1.3.2-r1 /tmp/zlib.apk \
     && rm /tmp/zlib.apk /tmp/fetch-alpine-zlib-archive.mjs
 

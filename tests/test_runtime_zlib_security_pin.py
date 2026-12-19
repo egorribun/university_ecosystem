@@ -11,6 +11,40 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILES = (ROOT / "services/caddy/Dockerfile", ROOT / "frontend.Dockerfile")
 ZLIB_PIN = "zlib=1.3.2-r1"
 ARCHIVE_BRANCHES = {"services/caddy/Dockerfile": "3.23", "frontend.Dockerfile": "3.24"}
+# ADR-059: the exact apk files come from the verified mirror image, mounted by
+# digest, and are installed offline. The digest is whatever the Dockerfile pins.
+MIRROR_IMAGE = "ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror"
+MIRROR_SETS = {"3.23": "caddy-runtime", "3.24": "frontend-runtime"}
+_MIRROR_MOUNT = re.compile(
+    r"RUN --mount=type=bind,from="
+    + re.escape(MIRROR_IMAGE)
+    + r"@sha256:[0-9a-f]{64},source=/apk/(?P<set>[a-z-]+),target=/tmp/alpine-apk "
+)
+_MIRROR_FILE = re.compile(
+    r"(?P<directory>/tmp/alpine-apk)/\$\{zlib_arch\}/(?P<name>[a-z0-9][a-z0-9+_.-]*?)"
+    r"-(?P<version>[0-9][a-zA-Z0-9+_.~]*-r[0-9]+)\.apk"
+)
+
+
+def mirror_file_token(package: str, version: str) -> str:
+    """Return the Dockerfile spelling of one mirrored package file."""
+    return f'"/tmp/alpine-apk/${{zlib_arch}}/{package}-{version}.apk"'
+
+
+def mirror_pins(tokens: list[str]) -> list[str]:
+    """Turn mirrored file tokens into ``name=version`` pins or raise."""
+    pins: list[str] = []
+    for token in tokens:
+        match = _MIRROR_FILE.fullmatch(token)
+        assert match is not None, "install only files of the verified mirror"
+        pins.append(f"{match.group('name')}={match.group('version')}")
+    return pins
+
+
+def _strip_mirror_mounts(text: str) -> str:
+    return _MIRROR_MOUNT.sub("RUN ", text)
+
+
 # CVE-2025-60876/CVE-2026-124747/CVE-2026-38755: Alpine fixed BusyBox in a different
 # revision per branch.
 BUSYBOX_PACKAGES = ("busybox", "busybox-binsh", "ssl_client")
@@ -96,7 +130,7 @@ def _archive_prefix(branch: str) -> str:
 
 def _runtime_runs(source: str) -> list[str]:
     runtime = re.split(r"(?im)^FROM[ \t]+", source)[-1]
-    runtime = re.sub(r"[ \t]*\\\r?\n[ \t]*", " ", runtime)
+    runtime = _strip_mirror_mounts(re.sub(r"[ \t]*\\\r?\n[ \t]*", " ", runtime))
     return [line for line in runtime.splitlines() if line.startswith("RUN ")]
 
 
@@ -130,6 +164,12 @@ def _assert_runtime_zlib_pin(source: str, archive_branch: str | None = None) -> 
     assert len(stages) > 1, "missing Docker runtime stage"
     runtime = re.sub(r"[ \t]*\\\r?\n[ \t]*", " ", stages[-1])
     if archive_branch is not None:
+        mounts = list(_MIRROR_MOUNT.finditer(runtime))
+        assert len(mounts) == 1, "mount the verified mirror exactly once"
+        assert mounts[0].group("set") == MIRROR_SETS[archive_branch], (
+            "mount the mirror set of this Alpine branch"
+        )
+        runtime = _strip_mirror_mounts(runtime)
         # The shell prelude is intentionally exact. Do not generalize this into
         # a permissive shell parser or bless a different download/checksum flow.
         prefix = _archive_prefix(archive_branch)
@@ -177,19 +217,31 @@ def _assert_runtime_zlib_pin(source: str, archive_branch: str | None = None) -> 
             if token == "&&":
                 if "apk" in command:
                     if command == ["apk", "update"]:
+                        assert archive_branch is None, "install offline: no apk update"
                         assert not installs, "APK updates must precede installation"
                     else:
-                        assert command[:3] == ["apk", "add", "--no-cache"], (
-                            "use only apk add --no-cache with the exact zlib backport"
-                        )
-                        packages = command[3:]
-                        if archive_branch is not None:
+                        if archive_branch is None:
+                            assert command[:3] == ["apk", "add", "--no-cache"], (
+                                "use only apk add --no-cache with the exact zlib backport"
+                            )
+                            packages = command[3:]
+                        else:
+                            assert command[:4] == [
+                                "apk",
+                                "add",
+                                "--no-cache",
+                                "--no-network",
+                            ], "install offline from the verified mirror only"
+                            packages = command[4:]
                             assert (
                                 " ".join(packages[-2:]) == "zlib=1.3.2-r1 /tmp/zlib.apk"
                             ), (
                                 "install the verified local archive, not only the moving index"
                             )
-                            packages = packages[:-1]
+                            packages = [
+                                *mirror_pins(packages[:-2]),
+                                packages[-2],
+                            ]
                         assert packages and all(
                             re.fullmatch(
                                 r"[a-z0-9][a-z0-9+_.-]*=[0-9][a-zA-Z0-9+_.-]*", package
@@ -237,12 +289,12 @@ def test_caddy_runtime_rejects_changed_apk_tools_pins(
     package: str, replacement: str | None
 ) -> None:
     source = (ROOT / "services/caddy/Dockerfile").read_text(encoding="utf-8")
-    pin = f"{package}=3.0.13-r0"
+    pin = mirror_file_token(package, "3.0.13-r0")
     assert source.count(pin) == 1
     if replacement is None:
         altered_pin = ""
     elif replacement:
-        altered_pin = f"{package}={replacement}"
+        altered_pin = mirror_file_token(package, replacement)
     else:
         altered_pin = package
     with pytest.raises(AssertionError):
@@ -262,13 +314,13 @@ def test_runtime_rejects_changed_busybox_pins(
 ) -> None:
     source = dockerfile.read_text(encoding="utf-8")
     branch = ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
-    pin = f"{package}={BUSYBOX_VERSIONS[branch]}"
+    pin = mirror_file_token(package, BUSYBOX_VERSIONS[branch])
     other_branch = {"3.23": "3.24", "3.24": "3.23"}[branch]
     substitutions = {
         "missing": "",
         "unversioned": package,
-        "vulnerable": f"{package}={VULNERABLE_BUSYBOX_VERSIONS[branch]}",
-        "wrong-branch": f"{package}={BUSYBOX_VERSIONS[other_branch]}",
+        "vulnerable": mirror_file_token(package, VULNERABLE_BUSYBOX_VERSIONS[branch]),
+        "wrong-branch": mirror_file_token(package, BUSYBOX_VERSIONS[other_branch]),
         "mutable": f"{package}>={BUSYBOX_VERSIONS[branch]}",
         "duplicate": f"{pin} {pin}",
     }
@@ -288,7 +340,10 @@ def test_runtime_rejects_busybox_pins_outside_the_install(
 ) -> None:
     source = dockerfile.read_text(encoding="utf-8")
     branch = ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
-    pins = [f"{package}={BUSYBOX_VERSIONS[branch]}" for package in BUSYBOX_PACKAGES]
+    pins = [
+        mirror_file_token(package, BUSYBOX_VERSIONS[branch])
+        for package in BUSYBOX_PACKAGES
+    ]
     for pin in pins:
         assert source.count(pin) == 1
         source = source.replace(pin, "")
@@ -409,6 +464,88 @@ def test_runtime_archive_contract_rejects_unsafe_changes(
             source.replace(old, new),
             ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()],
         )
+
+
+def _mount_source(dockerfile: Path) -> tuple[str, str]:
+    source = dockerfile.read_text(encoding="utf-8")
+    return source, ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
+
+
+@pytest.mark.parametrize(
+    "dockerfile", DOCKERFILES, ids=lambda path: path.relative_to(ROOT).as_posix()
+)
+def test_runtime_mounts_the_digest_pinned_mirror_of_its_own_set(
+    dockerfile: Path,
+) -> None:
+    source, branch = _mount_source(dockerfile)
+    runtime = re.split(r"(?im)^FROM[ \t]+", source)[-1]
+    mounts = list(_MIRROR_MOUNT.finditer(runtime))
+
+    assert [mount.group("set") for mount in mounts] == [MIRROR_SETS[branch]]
+    assert " --no-network " in runtime
+    assert "apk update" not in runtime
+
+
+@pytest.mark.parametrize(
+    "dockerfile", DOCKERFILES, ids=lambda path: path.relative_to(ROOT).as_posix()
+)
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "online-install",
+        "foreign-registry",
+        "mutable-tag",
+        "digest-removed",
+        "other-set",
+        "other-target",
+        "writable-mount",
+        "name-pin-instead-of-file",
+        "hard-coded-architecture",
+        "index-refresh",
+    ],
+)
+def test_runtime_mirror_contract_rejects_unsafe_changes(
+    dockerfile: Path, mutation: str
+) -> None:
+    source, branch = _mount_source(dockerfile)
+    musl = mirror_file_token("musl", "1.2.5-r24" if branch == "3.23" else "1.2.6-r3")
+    other_set = MIRROR_SETS["3.24" if branch == "3.23" else "3.23"]
+    mutations = {
+        "online-install": lambda text: text.replace(" --no-network", "", 1),
+        "foreign-registry": lambda text: text.replace(
+            MIRROR_IMAGE, "docker.io/example/alpine-apk-mirror", 1
+        ),
+        "mutable-tag": lambda text: re.sub(
+            r"@sha256:[0-9a-f]{64},source", ":latest,source", text, count=1
+        ),
+        "digest-removed": lambda text: re.sub(
+            r"@sha256:[0-9a-f]{64},source", ",source", text, count=1
+        ),
+        "other-set": lambda text: text.replace(MIRROR_SETS[branch], other_set, 1),
+        "other-target": lambda text: text.replace(
+            "target=/tmp/alpine-apk ", "target=/tmp/other ", 1
+        ),
+        "writable-mount": lambda text: text.replace(
+            "target=/tmp/alpine-apk ", "target=/tmp/alpine-apk,rw ", 1
+        ),
+        "name-pin-instead-of-file": lambda text: text.replace(
+            musl, "musl=" + ("1.2.5-r24" if branch == "3.23" else "1.2.6-r3"), 1
+        ),
+        "hard-coded-architecture": lambda text: text.replace(
+            "${zlib_arch}/musl-", "x86_64/musl-", 1
+        ),
+        "index-refresh": lambda text: text.replace(
+            "&& apk add --no-cache", "&& apk update && apk add --no-cache", 1
+        ),
+    }
+    # Mutate the final runtime stage only: a Dockerfile can mount the mirror in
+    # earlier stages too.
+    start = max(match.start() for match in re.finditer(r"(?im)^FROM[ \t]+", source))
+    altered = source[:start] + mutations[mutation](source[start:])
+
+    assert altered != source
+    with pytest.raises(AssertionError):
+        _assert_runtime_zlib_pin(altered, branch)
 
 
 @pytest.mark.parametrize(
