@@ -791,10 +791,10 @@ test("fine-grains large first-attempt universes to distribute expensive source r
     }),
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const assignments = plan.flatMap(({ files }) => files)
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     12_000
@@ -833,9 +833,9 @@ test("isolates measured API test-graph hotspots in dedicated first-attempt shard
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     10_718
@@ -935,13 +935,13 @@ test("keeps the client enclosing graph separate from UI hotspot ranges", async (
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1008,15 +1008,15 @@ test("isolates the recurrent unmeasured API/core timeout graph in dedicated firs
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
-  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
   const assignments = plan.flatMap(({ files }) => files)
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1142,13 +1142,13 @@ test("isolates every source from the observed UI and auth timeout shards", async
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1229,12 +1229,12 @@ test("keeps static reload hotspots within bounded first-attempt assignments", as
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1243,7 +1243,7 @@ test("keeps static reload hotspots within bounded first-attempt assignments", as
   // The bounded first-attempt lane may have fewer logical shards than source
   // ranges in a hotspot. In that case ranges from the same source can share a
   // shard, but must stay within the planner's conservative per-range budget.
-  const staticUnitBudget = Math.max(1, Math.ceil(Math.ceil(expectedMutants / 64) / 16))
+  const staticUnitBudget = Math.max(1, Math.ceil(Math.ceil(expectedMutants / 96) / 16))
 
   for (const [file] of staticHotspots) {
     const assignedShards = plan.filter((shard) =>
@@ -1323,14 +1323,14 @@ test("rebalances the observed shard-33 timeout graph without changing coverage d
     ...timeoutGraph.map(([file, count]) => [file, { mutants: makeMutants(file, count) }]),
     ...regularFiles,
   ])
-  const plan = planMutationShards(preflight, 750, 64)
-  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.deepEqual(plan, reversePlan)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
@@ -1397,8 +1397,8 @@ test("does not mix independent static hotspot sources when the first-attempt lan
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
-  assert.equal(plan.length, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  assert.equal(plan.length, 96)
   assert.ok(
     plan.every(({ files }) => files.length > 0),
     "first-attempt shards must not be empty"
@@ -1425,7 +1425,7 @@ test("does not mix independent static hotspot sources when the first-attempt lan
   assert.ok(staticShardIndexes.length >= staticHotspots.length)
 })
 
-test("isolates the unsplittable Select AST hotspot without changing the 64-way denominator", async () => {
+test("isolates the unsplittable Select AST hotspot without changing the 96-way denominator", async () => {
   const { mutationPatternCoversMutant, planMutationShards } = await import(runnerUrl)
   const makeMutants = (file, count) =>
     Array.from({ length: count }, (_, index) => ({
@@ -1474,14 +1474,14 @@ test("isolates the unsplittable Select AST hotspot without changing the 64-way d
     ],
     ...regularFiles,
   ])
-  const plan = planMutationShards(preflight, 750, 64)
-  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  const reversePlan = planMutationShards(new Map([...preflight].reverse()), 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.deepEqual(plan, reversePlan)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
@@ -1503,7 +1503,7 @@ test("isolates the unsplittable Select AST hotspot without changing the 64-way d
   )
 })
 
-test("isolates the unsplittable StoryViewer AST hotspot without changing the 64-way denominator", async () => {
+test("isolates the unsplittable StoryViewer AST hotspot without changing the 96-way denominator", async () => {
   const { mutationPatternCoversMutant, planMutationShards } = await import(runnerUrl)
   const makeMutants = (file, count, startLine = 0) =>
     Array.from({ length: count }, (_, index) => ({
@@ -1538,13 +1538,13 @@ test("isolates the unsplittable StoryViewer AST hotspot without changing the 64-
     }),
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants
@@ -1633,8 +1633,8 @@ test("isolates proven non-API test-graph hotspots without dropping regular work"
     }),
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
-  assert.equal(plan.length, 64)
+  const plan = planMutationShards(preflight, 750, 96)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     12_500
@@ -1790,7 +1790,7 @@ test("bounds the lexical utility tail across a dedicated first-attempt lane", as
     ...regularFiles,
   ])
 
-  const plan = planMutationShards(preflight, 750, 64)
+  const plan = planMutationShards(preflight, 750, 96)
   const expectedMutants = [...preflight.values()].reduce(
     (total, entry) => total + entry.mutants.length,
     0
@@ -1801,7 +1801,7 @@ test("bounds the lexical utility tail across a dedicated first-attempt lane", as
     shard.files.some(isTailPattern) ? [shardIndex] : []
   )
 
-  assert.equal(plan.length, 64)
+  assert.equal(plan.length, 96)
   assert.equal(
     plan.reduce((total, shard) => total + shard.mutantCount, 0),
     expectedMutants

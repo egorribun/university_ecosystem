@@ -185,3 +185,11 @@ nightly workflow, the manual workflow, the recorder's expected shard count and
 `tests/test_quality_workflow_contract.py`, which is companion evidence of a
 Semgrep disposition row) is a separate change. Until it lands the lanes still
 request 64 shards from this planner, which still produces a valid plan.
+
+On 2026-12-19 the owner also raised the nightly's `max-parallel` from 8 to 16,
+which runs the 96 shards in six waves of sixteen instead of twelve waves of
+eight; the manual lane keeps 20. The planner's own tests now plan 96 shards
+(`run-stryker-planning.test.mjs`). The wiring above, with `max-parallel: 16`
+and the rebinding of the workflow digests it moves in the reusable-workflow
+baseline fixture, is prepared as a patch for the owner and is not applied by
+this change.

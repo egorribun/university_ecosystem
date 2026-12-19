@@ -686,7 +686,7 @@ const firstAttemptSourceCostWeights = new Map([
 // The previous first-attempt plan reserved only eight cost-aware shards.  The
 // immutable CI evidence for run 34003977528 shows that two of those shards
 // still hit the 120-minute job timeout (one carried 709 mutants and one never
-// produced a report).  Twelve keeps the public 64-shard denominator and
+// produced a report).  Twelve keeps the public shard denominator and
 // max-parallel contract unchanged while spreading the measured static-heavy
 // API ranges across enough isolated runners to stay below the observed cap.
 const firstAttemptCostAwareShardCount = 12
@@ -717,7 +717,7 @@ const firstAttemptDedicatedFiles = [
   // mutation with unrelated API and UI graphs and hit the 15-minute initial
   // perTest deadline.  The 158-mutant enclosing range is not safely
   // splittable; isolate the complete source range without changing the
-  // canonical 64-shard denominator.
+  // canonical shard denominator.
   "src/components/stories/StoryViewer.tsx",
 ]
 
@@ -805,7 +805,7 @@ const firstAttemptRegularUnitsPerShard = 256
 // exact preflight universe offline at 1,024 removes every lane above 2,000
 // mutants and lowers the maximum lane from 2,367 to 1,418 while preserving
 // all 42,889 mutants, all 725 ranges and the dedicated lane contracts.  This
-// is placement-only: the 64-shard denominator and the complete source
+// is placement-only: the shard denominator and the complete source
 // inventory are unchanged.
 //
 // v1.1 moved the nightly to 96 logical shards.  At 1,024 the regular lanes
@@ -1065,7 +1065,7 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
 
   // Leave at least one shard for non-dedicated work whenever it exists. The
   // fallback is relevant only to tiny local inventories that request fewer
-  // shards than isolated ranges; production's 64-shard universe has ample
+  // shards than isolated ranges; production's 96-shard universe has ample
   // capacity and gets one range per dedicated shard.
   const dedicatedShardCount = Math.min(
     dedicatedUnits.length,
