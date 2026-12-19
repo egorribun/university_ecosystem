@@ -2449,6 +2449,22 @@ same path, type and line, with only the digest following the reviewed file bytes
   record, `semgrep-fixpoint-recheck needed=N rechecked=N bound=4
   result=confirmed|failed`, with counts only. No rule, severity, disposition,
   timeout or exclusion changed.
+- Owner decision of 2026-12-19: the same rule covers Semgrep's per-rule timeout.
+  The 10 s `--timeout` per rule and file is reported as a `Timeout` diagnostic and,
+  like the fixpoint limit, can follow from CPU contention; it was seen on
+  `scripts/live_stand.py` under load. A file that such a diagnostic names in the
+  primary scan or in the fixpoint confirmation scan is scanned once more on its
+  own, in its own container, with the same image, rules and limits, including the
+  same 10 s. A clean result confirms
+  the file and clears only its `Timeout` diagnostics, a finding stays a finding for
+  the disposition gate, and any other outcome fails the gate at the first such
+  file: a repeated timeout of either kind, missing analysis, another diagnostic, or
+  a scan error. These files share the bound of four with the fixpoint rechecks,
+  and a file that the fixpoint confirmation scan completes cleanly is not scanned
+  again. A `Timeout` that names no rule or no scanned file, and every other
+  diagnostic, still fail the gate. The record line keeps its name and counts both
+  kinds. No limit was raised, and no file, rule, severity, disposition or exclusion
+  changed or was skipped.
 - The selection now includes the Rust security rules. HTML rules stay out because
   the inline JavaScript supplement already owns those files.
 

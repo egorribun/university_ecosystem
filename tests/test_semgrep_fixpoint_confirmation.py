@@ -1,17 +1,21 @@
-"""A wall-clock Semgrep fixpoint timeout is confirmed by a complete re-analysis."""
+"""A Semgrep fixpoint or per-rule timeout is confirmed by a complete re-analysis."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
+from scripts.quality import semgrep_dispositions_gate as dispositions
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 RUNNER_PATH = REPOSITORY_ROOT / "scripts" / "quality" / "run_semgrep_gate.py"
@@ -42,15 +46,26 @@ def _finding(line: int, path: str = SLOW) -> dict[str, Any]:
     }
 
 
+def _rule_timeout(path: str = SLOW, rule: str = "out.rule") -> dict[str, Any]:
+    return {
+        "code": 2,
+        "level": "warn",
+        "type": "Timeout",
+        "rule_id": rule,
+        "path": path,
+    }
+
+
 def _report(
     *,
     scanned: tuple[str, ...] = (SLOW, OTHER),
     timeouts: list[Any] | None = None,
     results: list[Any] | None = None,
+    errors: list[Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "results": results or [],
-        "errors": [],
+        "errors": errors or [],
         "skipped_rules": [],
         "paths": {"scanned": list(scanned), "skipped": []},
         "time": {"fixpoint_timeouts": timeouts or []},
@@ -171,7 +186,7 @@ def test_confirmation_rescans_only_timed_out_files_and_keeps_all_findings(
     assert [item["start"]["line"] for item in merged["results"]] == [1, 9]
     assert merged["time"]["fixpoint_timeouts"] == []
     evidence = merged["supplemental_scan_evidence"][-1]
-    assert evidence["mode"] == "fixpoint-timeout-confirmation"
+    assert evidence["mode"] == "timeout-confirmation"
     assert evidence["targets"] == [SLOW]
     assert evidence["confirmed_fixpoint_timeouts"] == timeouts
     assert merged["paths"]["scanned"] == [SLOW, OTHER]
@@ -322,7 +337,7 @@ def test_file_still_timed_out_is_rechecked_alone_and_confirmed(
     assert merged["time"]["fixpoint_timeouts"] == []
     assert [item["start"]["line"] for item in merged["results"]] == [1]
     evidence = merged["supplemental_scan_evidence"][-1]
-    assert evidence["mode"] == "fixpoint-timeout-confirmation"
+    assert evidence["mode"] == "timeout-confirmation"
     assert evidence["targets"] == [OTHER, SLOW]
     assert evidence["rechecked_targets"] == [SLOW]
     assert evidence["recheck_time"] == [{"fixpoint_timeouts": []}]
@@ -892,3 +907,644 @@ def test_rules_git_commands_cannot_touch_the_repository_exported_to_hooks(
 
     assert decoy_config.read_bytes() == before
     assert gate.RULES_URL in (rules / ".git" / "config").read_text(encoding="utf-8")
+
+
+# Per-rule timeouts -----------------------------------------------------------------
+#
+# Semgrep's own `--timeout` limit (10 s per rule and file) is reported as a
+# `Timeout` diagnostic. Like a fixpoint timeout it can follow from CPU contention,
+# so its file is rechecked alone under the same limits, and every other outcome
+# keeps failing the gate.
+
+
+def _repository(tmp_path: Path, files: tuple[str, ...]) -> Path:
+    repository = tmp_path / "repository"
+    for name in files:
+        target = repository / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        lines = (f"value_{number} = {number}" for number in range(1, 21))
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    shutil.copyfile(REPOSITORY_ROOT / ".semgrepignore", repository / ".semgrepignore")
+    return repository
+
+
+def _gate_problems(
+    context: SimpleNamespace, tmp_path: Path, files: tuple[str, ...] = (SLOW, OTHER)
+) -> list[str]:
+    """Return why the dispositions gate rejects the report, empty if it passes."""
+    ledger = tmp_path / "dispositions.json"
+    ledger.write_text(json.dumps({"dispositions": []}), encoding="utf-8")
+    try:
+        return dispositions.evaluate(
+            context.results_path,
+            ledger,
+            _repository(tmp_path, files),
+            date(2026, 12, 19),
+            check_id_prefix="out.",
+        )
+    except dispositions.GateError as exc:
+        return [str(exc)]
+
+
+def test_rule_timeout_alone_is_not_accepted_without_the_recheck(
+    context: SimpleNamespace, tmp_path: Path
+) -> None:
+    _write_primary(context, _report(errors=[_rule_timeout()]))
+
+    assert _gate_problems(context, tmp_path) == [
+        "Semgrep reported 1 diagnostic(s); results are not authoritative"
+    ]
+
+
+def test_rule_timeout_then_clean_recheck_passes_the_gate(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    entry = _rule_timeout()
+    _write_primary(context, _report(errors=[entry], results=[]))
+    calls = _install_scripted_scans(
+        monkeypatch, {_recheck_prefix(1): (_report(scanned=(SLOW,)), _sarif())}
+    )
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert [call["report_prefix"] for call in calls] == [_recheck_prefix(1)]
+    recheck = calls[0]
+    assert recheck["target_paths"] == (SLOW,)
+    assert recheck["jobs"] == 1
+    assert recheck["explicit_file_targets"] is True
+    assert recheck["image"] == IMAGE
+    assert recheck["scan_root"] == context.overlay_root
+    assert recheck["timeout_seconds"] == gate.FIXPOINT_CONFIRMATION_TIMEOUT_SECONDS
+    assert gate.RULE_TIMEOUT_SECONDS == 10
+    merged = _merged(context)
+    assert merged["errors"] == []
+    assert merged["time"] == {"fixpoint_timeouts": []}
+    evidence = merged["supplemental_scan_evidence"][-1]
+    assert evidence["mode"] == "timeout-confirmation"
+    assert evidence["targets"] == []
+    assert evidence["confirmed_fixpoint_timeouts"] == []
+    assert evidence["confirmed_rule_timeouts"] == [entry]
+    assert evidence["time"] is None
+    assert evidence["rechecked_targets"] == [SLOW]
+    assert (context.scan_output_directory / "semgrep-primary.json").is_file()
+    assert capsys.readouterr().out == (
+        f"semgrep-fixpoint-recheck needed=1 rechecked=1 "
+        f"bound={gate.FIXPOINT_RECHECK_MAX_TARGETS} result=confirmed\n"
+    )
+    assert _gate_problems(context, tmp_path) == []
+
+
+def test_rule_timeout_then_repeated_timeout_fails_the_gate(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    primary = _report(errors=[_rule_timeout()])
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(
+        monkeypatch,
+        {
+            _recheck_prefix(1): (
+                _report(scanned=(SLOW,), errors=[_rule_timeout()]),
+                _sarif(),
+            )
+        },
+    )
+
+    with pytest.raises(gate.SemgrepGateError, match="repeated a rule timeout"):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert len(calls) == 1
+    assert _merged(context) == primary
+    assert capsys.readouterr().out == (
+        f"semgrep-fixpoint-recheck needed=1 rechecked=1 "
+        f"bound={gate.FIXPOINT_RECHECK_MAX_TARGETS} result=failed\n"
+    )
+    assert _gate_problems(context, tmp_path) == [
+        "Semgrep reported 1 diagnostic(s); results are not authoritative"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("recheck", "message"),
+    [
+        (
+            _report(scanned=(SLOW,), timeouts=[_timeout()]),
+            "fixpoint recheck supplemental scan has missing or timed-out analysis",
+        ),
+        (
+            _report(scanned=(SLOW,), errors=[{"type": "Out of memory", "path": SLOW}]),
+            "fixpoint recheck supplemental scan reported diagnostics",
+        ),
+        (
+            _report(scanned=(OTHER,)),
+            "fixpoint recheck supplemental scan did not scan the exact target set",
+        ),
+    ],
+)
+def test_rule_timeout_recheck_with_any_other_incompleteness_fails_the_gate(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    recheck: dict[str, Any],
+    message: str,
+) -> None:
+    primary = _report(errors=[_rule_timeout()])
+    _write_primary(context, primary)
+    _install_scripted_scans(monkeypatch, {_recheck_prefix(1): (recheck, _sarif())})
+
+    with pytest.raises(gate.SemgrepGateError, match=message):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert _merged(context) == primary
+
+
+def test_rule_timeout_then_finding_on_recheck_fails_the_gate(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _write_primary(context, _report(errors=[_rule_timeout()]))
+    _install_scripted_scans(
+        monkeypatch,
+        {
+            _recheck_prefix(1): (
+                _report(scanned=(SLOW,), results=[_finding(9)]),
+                _sarif(9),
+            )
+        },
+    )
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    merged = _merged(context)
+    assert merged["errors"] == []
+    assert [item["start"]["line"] for item in merged["results"]] == [9]
+    sarif = json.loads(context.sarif_path.read_text(encoding="utf-8"))
+    regions = [
+        item["locations"][0]["physicalLocation"]["region"]["startLine"]
+        for item in sarif["runs"][0]["results"]
+    ]
+    assert regions == [1, 9]
+    problems = _gate_problems(context, tmp_path)
+    assert len(problems) == 1
+    assert problems[0].startswith("unreviewed Semgrep finding: rule scripts/slow.py")
+
+
+def test_rule_timeout_recheck_runs_for_each_file_in_sorted_order(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    files = _paths(3)
+    entries = [_rule_timeout(path) for path in reversed(files)]
+    entries.append(_rule_timeout(files[0], rule="out.other"))
+    _write_primary(context, _report(scanned=files, errors=entries))
+    scripted = {
+        _recheck_prefix(index): (_report(scanned=(path,)), _sarif())
+        for index, path in enumerate(files, start=1)
+    }
+    calls = _install_scripted_scans(monkeypatch, scripted)
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert [call["target_paths"] for call in calls] == [(path,) for path in files]
+    merged = _merged(context)
+    assert merged["errors"] == []
+    evidence = merged["supplemental_scan_evidence"][-1]
+    assert evidence["rechecked_targets"] == list(files)
+    assert evidence["confirmed_rule_timeouts"] == entries
+    assert _gate_problems(context, tmp_path, files) == []
+
+
+def test_rule_timeouts_beyond_the_recheck_bound_fail_without_any_scan(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    count = gate.FIXPOINT_RECHECK_MAX_TARGETS + 1
+    files = _paths(count)
+    primary = _report(scanned=files, errors=[_rule_timeout(path) for path in files])
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(monkeypatch, {})
+
+    with pytest.raises(
+        gate.SemgrepGateError, match="exceed the per-file recheck bound"
+    ):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert calls == []
+    assert _merged(context) == primary
+    assert capsys.readouterr().out == (
+        f"semgrep-fixpoint-recheck needed={count} rechecked=0 "
+        f"bound={gate.FIXPOINT_RECHECK_MAX_TARGETS} result=failed\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({**_rule_timeout(), "rule_id": None}, "Semgrep rule timeout names no rule"),
+        ({**_rule_timeout(), "rule_id": ""}, "Semgrep rule timeout names no rule"),
+        (
+            {key: value for key, value in _rule_timeout().items() if key != "path"},
+            "Semgrep rule timeout names no target",
+        ),
+        (
+            _rule_timeout("scripts/never_scanned.py"),
+            "Semgrep rule timeout names an unscanned target",
+        ),
+    ],
+)
+def test_unattributable_rule_timeout_is_not_rechecked(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: dict[str, Any],
+    message: str,
+) -> None:
+    primary = _report(errors=[entry])
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(monkeypatch, {})
+
+    with pytest.raises(gate.SemgrepGateError, match=message):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert calls == []
+    assert _merged(context) == primary
+    assert capsys.readouterr().out == ""
+    assert not (context.scan_output_directory / "semgrep-primary.json").exists()
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        "Fixpoint timeout",
+        "FixpointTimeout",
+        "Timeout during interfile analysis",
+        "Out of memory",
+        "Stack overflow",
+        "Syntax error",
+        ["PatternParseError", ["pattern"]],
+    ],
+)
+def test_other_diagnostics_are_not_treated_as_rule_timeouts(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    error_type: Any,
+) -> None:
+    entry = {**_rule_timeout(), "type": error_type}
+    primary = _report(errors=[entry])
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(monkeypatch, {})
+
+    assert not gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert calls == []
+    assert _merged(context) == primary
+    assert _gate_problems(context, tmp_path) == [
+        "Semgrep reported 1 diagnostic(s); results are not authoritative"
+    ]
+
+
+def test_diagnostics_beside_a_rule_timeout_stay_in_the_report(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    other = {"code": 2, "level": "warn", "type": "Out of memory", "path": OTHER}
+    _write_primary(context, _report(errors=[other, _rule_timeout()]))
+    _install_scripted_scans(
+        monkeypatch, {_recheck_prefix(1): (_report(scanned=(SLOW,)), _sarif())}
+    )
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert _merged(context)["errors"] == [other]
+    assert _gate_problems(context, tmp_path) == [
+        "Semgrep reported 1 diagnostic(s); results are not authoritative"
+    ]
+
+
+def test_rule_timeout_recheck_never_invents_fixpoint_evidence(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    primary = {**_report(errors=[_rule_timeout()]), "time": {}}
+    _write_primary(context, primary)
+    _install_scripted_scans(
+        monkeypatch, {_recheck_prefix(1): (_report(scanned=(SLOW,)), _sarif())}
+    )
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    merged = _merged(context)
+    assert merged["errors"] == []
+    assert merged["time"] == {}
+    assert _gate_problems(context, tmp_path) == [
+        "Semgrep JSON must contain a fixpoint timeout list"
+    ]
+
+
+def test_malformed_timing_cannot_be_merged_after_a_rule_timeout(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    primary = {**_report(errors=[_rule_timeout()]), "time": []}
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(
+        monkeypatch, {_recheck_prefix(1): (_report(scanned=(SLOW,)), _sarif())}
+    )
+
+    with pytest.raises(gate.SemgrepGateError, match="inputs are malformed"):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert len(calls) == 1
+    assert _merged(context) == primary
+
+
+def test_non_list_errors_are_left_to_the_dispositions_gate(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    primary = {**_report(), "errors": "none"}
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(monkeypatch, {})
+
+    assert not gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert calls == []
+    assert _merged(context) == primary
+    assert _gate_problems(context, tmp_path) == [
+        "Semgrep JSON must contain list results and errors"
+    ]
+
+
+def test_mixed_fixpoint_and_rule_timeouts_are_confirmed_together(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    first, second, third, fourth = _paths(4)
+    files = (first, second, third, fourth)
+    # `first` has both timeouts and `second` only a fixpoint timeout: the
+    # confirmation scan covers them. `third` has only a rule timeout and `fourth`
+    # is clean. `second` times out again in the confirmation scan.
+    rule_entries = [_rule_timeout(first), _rule_timeout(third)]
+    fixpoint_entries = [_timeout(first), _timeout(second)]
+    _write_primary(
+        context,
+        _report(
+            scanned=files,
+            timeouts=fixpoint_entries,
+            errors=rule_entries,
+            results=[_finding(1, first)],
+        ),
+    )
+    calls = _install_scripted_scans(
+        monkeypatch,
+        {
+            CONFIRMATION: (
+                _report(scanned=(first, second), timeouts=[_timeout(second)]),
+                _sarif(),
+            ),
+            _recheck_prefix(1): (_report(scanned=(second,)), _sarif()),
+            _recheck_prefix(2): (
+                _report(scanned=(third,), results=[_finding(4, third)]),
+                _sarif(),
+            ),
+        },
+    )
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert [call["report_prefix"] for call in calls] == [
+        CONFIRMATION,
+        _recheck_prefix(1),
+        _recheck_prefix(2),
+    ]
+    assert [call["target_paths"] for call in calls] == [
+        (first, second),
+        (second,),
+        (third,),
+    ]
+    merged = _merged(context)
+    assert merged["errors"] == []
+    assert merged["time"]["fixpoint_timeouts"] == []
+    assert [item["path"] for item in merged["results"]] == [first, third]
+    evidence = merged["supplemental_scan_evidence"][-1]
+    assert evidence["mode"] == "timeout-confirmation"
+    assert evidence["targets"] == [first, second]
+    assert evidence["confirmed_fixpoint_timeouts"] == fixpoint_entries
+    assert evidence["confirmed_rule_timeouts"] == rule_entries
+    assert evidence["rechecked_targets"] == [second, third]
+    assert capsys.readouterr().out == (
+        f"semgrep-fixpoint-recheck needed=2 rechecked=2 "
+        f"bound={gate.FIXPOINT_RECHECK_MAX_TARGETS} result=confirmed\n"
+    )
+    # Only the two findings, one per scan kind, stop the gate; no diagnostic is left.
+    problems = _gate_problems(context, tmp_path, files)
+    assert len(problems) == 2
+    assert all(item.startswith("unreviewed Semgrep finding") for item in problems)
+
+
+def test_mixed_timeouts_with_a_repeated_rule_timeout_fail_the_gate(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    first, second = _paths(2)
+    files = (first, second)
+    primary = _report(
+        scanned=files,
+        timeouts=[_timeout(first)],
+        errors=[_rule_timeout(second)],
+    )
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(
+        monkeypatch,
+        {
+            CONFIRMATION: (_report(scanned=(first,)), _sarif()),
+            _recheck_prefix(1): (
+                _report(scanned=(second,), errors=[_rule_timeout(second)]),
+                _sarif(),
+            ),
+        },
+    )
+
+    with pytest.raises(gate.SemgrepGateError, match="repeated a rule timeout"):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert [call["report_prefix"] for call in calls] == [
+        CONFIRMATION,
+        _recheck_prefix(1),
+    ]
+    assert _merged(context) == primary
+    assert capsys.readouterr().out.endswith(
+        f"needed=1 rechecked=1 bound={gate.FIXPOINT_RECHECK_MAX_TARGETS} "
+        "result=failed\n"
+    )
+    assert _gate_problems(context, tmp_path, files)
+
+
+def test_mixed_timeouts_share_one_recheck_bound(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    files = _paths(gate.FIXPOINT_RECHECK_MAX_TARGETS + 1)
+    fixpoint_files, rule_files = files[:-2], files[-2:]
+    primary = _report(
+        scanned=files,
+        timeouts=[_timeout(path) for path in fixpoint_files],
+        errors=[_rule_timeout(path) for path in rule_files],
+    )
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(
+        monkeypatch,
+        {
+            CONFIRMATION: (
+                _report(
+                    scanned=fixpoint_files,
+                    timeouts=[_timeout(path) for path in fixpoint_files],
+                ),
+                _sarif(),
+            )
+        },
+    )
+
+    with pytest.raises(
+        gate.SemgrepGateError, match="exceed the per-file recheck bound"
+    ):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert [call["report_prefix"] for call in calls] == [CONFIRMATION]
+    assert _merged(context) == primary
+    assert capsys.readouterr().out == (
+        f"semgrep-fixpoint-recheck needed={len(files)} rechecked=0 "
+        f"bound={gate.FIXPOINT_RECHECK_MAX_TARGETS} result=failed\n"
+    )
+
+
+def test_rule_timeout_in_the_confirmation_scan_is_rechecked_alone(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _write_primary(context, _report(timeouts=[_timeout(SLOW), _timeout(OTHER)]))
+    calls = _install_scripted_scans(
+        monkeypatch,
+        {
+            CONFIRMATION: (
+                _report(errors=[_rule_timeout(OTHER)]),
+                _sarif(),
+            ),
+            _recheck_prefix(1): (_report(scanned=(OTHER,)), _sarif()),
+        },
+    )
+
+    assert gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert [call["target_paths"] for call in calls] == [(OTHER, SLOW), (OTHER,)]
+    merged = _merged(context)
+    assert merged["errors"] == []
+    assert merged["time"]["fixpoint_timeouts"] == []
+    evidence = merged["supplemental_scan_evidence"][-1]
+    assert evidence["confirmed_rule_timeouts"] == []
+    assert evidence["rechecked_targets"] == [OTHER]
+    assert _gate_problems(context, tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (
+            _rule_timeout("scripts/never_scanned.py"),
+            "names a file outside its target set",
+        ),
+        (
+            {**_rule_timeout(), "rule_id": None},
+            "Semgrep rule timeout names no rule",
+        ),
+    ],
+)
+def test_unattributable_rule_timeout_in_the_confirmation_scan_is_not_rechecked(
+    context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    entry: dict[str, Any],
+    message: str,
+) -> None:
+    primary = _report(timeouts=[_timeout()])
+    _write_primary(context, primary)
+    calls = _install_scripted_scans(
+        monkeypatch,
+        {CONFIRMATION: (_report(scanned=(SLOW,), errors=[entry]), _sarif())},
+    )
+
+    with pytest.raises(gate.SemgrepGateError, match=message):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert len(calls) == 1
+    assert _merged(context) == primary
+
+
+def test_other_diagnostics_beside_a_confirmation_rule_timeout_stay_fatal(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_primary(context, _report(timeouts=[_timeout()]))
+    confirmation = _report(
+        scanned=(SLOW,),
+        errors=[_rule_timeout(), {"type": "Out of memory", "path": SLOW}],
+    )
+    calls = _install_scripted_scans(
+        monkeypatch, {CONFIRMATION: (confirmation, _sarif())}
+    )
+
+    with pytest.raises(
+        gate.SemgrepGateError,
+        match="fixpoint confirmation supplemental scan reported diagnostics",
+    ):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert len(calls) == 1
+
+
+def test_run_gate_runs_the_rule_timeout_recheck_in_the_same_stage() -> None:
+    source = RUNNER_PATH.read_text(encoding="utf-8")
+    body = source[source.index("def run_gate(") :]
+    assert body.count("_run_fixpoint_confirmation(") == 1
+    assert "_run_rule_timeout" not in source
+
+
+@pytest.mark.parametrize(
+    "primary",
+    [
+        _report(timeouts=[_timeout()]),
+        _report(errors=[_rule_timeout()]),
+    ],
+)
+def test_timeouts_without_scanned_target_evidence_cannot_be_confirmed(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, primary: dict[str, Any]
+) -> None:
+    malformed = {**primary, "paths": {"scanned": "everything", "skipped": []}}
+    _write_primary(context, malformed)
+    calls = _install_scripted_scans(monkeypatch, {})
+
+    with pytest.raises(gate.SemgrepGateError, match="malformed scanned target"):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert calls == []
+    assert _merged(context) == malformed
+
+
+def test_non_list_errors_in_the_confirmation_scan_stay_fatal(
+    context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_primary(context, _report(timeouts=[_timeout()]))
+    confirmation = {**_report(scanned=(SLOW,)), "errors": "none"}
+    calls = _install_scripted_scans(
+        monkeypatch, {CONFIRMATION: (confirmation, _sarif())}
+    )
+
+    with pytest.raises(
+        gate.SemgrepGateError,
+        match="fixpoint confirmation supplemental scan reported diagnostics",
+    ):
+        gate._run_fixpoint_confirmation(context, primary_reports_preserved=False)
+
+    assert len(calls) == 1
