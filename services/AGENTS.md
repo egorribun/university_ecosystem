@@ -14,6 +14,7 @@ This document defines the architectural invariants, concurrency models, error ha
 - **Telemetry**: All Go services must register the OpenTelemetry composite propagator combining `TraceContext` and `Baggage`.
 - **Coverage Baseline**: 100% statement coverage required per `quality/quality-contract.json`.
 - **Shared Packages**: `services/pkg/spicedb` is a post-MVP placeholder (memory-only helper not imported by MVP Go services; live SpiceDB authorization executes in Python `app/auth/rbac.py` and `ws-hub` checks room participation via `/api/v1/chat/check-participant`).
+- **SPIFFE JWT bundles**: parse them only with `spiffe.ParseJWTBundle` from `services/pkg/spiffe`. `jwtbundle.Parse` (go-spiffe 2.10 with go-jose 4.1.9) silently drops an RSA key above 4096 bits instead of failing.
 
 ### 1.1. Linux-equivalent tooling from a Windows host
 

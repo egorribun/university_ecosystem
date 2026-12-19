@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { parseWsMessage } from "./wsMessage"
 
-const room = "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"
+const room = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
 const nonce = "a1".repeat(16)
 
 describe("room admission control", () => {

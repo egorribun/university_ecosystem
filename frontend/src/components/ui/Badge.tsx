@@ -4,9 +4,11 @@ import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react"
 
 // A badge keeps its label on one line: a wrapped label broke the pill into a
 // two-line blob. A caller with free-length text (a teacher's name) opts back
-// in with whitespace-normal.
+// in with whitespace-normal. The line height is re-stated after the call-site
+// classes in the component: tailwind-merge drops a leading-* that precedes a
+// text size, and a call site may pass one (text-sm).
 const badgeVariants = cva(
-  "inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium tracking-tight transition-colors duration-fast ease-out leading-none",
+  "inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium tracking-tight transition-colors duration-fast ease-out",
   {
     variants: {
       variant: {
@@ -114,6 +116,13 @@ type BadgeOwnProps<T extends ElementType> = VariantProps<typeof badgeVariants> &
 export type BadgeProps<T extends ElementType = "span"> = BadgeOwnProps<T> &
   Omit<ComponentPropsWithoutRef<T>, keyof BadgeOwnProps<T>>
 
+// Only an unprefixed leading-* replaces the default: a variant such as
+// md:leading-tight leaves the default in force below its breakpoint.
+const hasLeadingClass = (className: string | undefined) =>
+  className
+    ?.split(/\s+/)
+    .some((token) => token.startsWith("leading-") || token.startsWith("!leading-")) ?? false
+
 export const Badge = <T extends ElementType = "span">({
   as,
   variant,
@@ -136,7 +145,8 @@ export const Badge = <T extends ElementType = "span">({
       className={cn(
         badgeVariants({ variant, tone, shape, size }),
         isInteractive && "min-h-11 min-w-11",
-        className
+        className,
+        !hasLeadingClass(className) && "leading-none"
       )}
       {...rest}
     >

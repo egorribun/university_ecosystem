@@ -94,7 +94,7 @@ const makeEvent = (id: string) =>
   }) as never
 
 const makeNews = (overrides: Record<string, unknown> = {}) => ({
-  id: "00000000-0000-0000-0000-000000000001",
+  id: "00000000-0000-4000-8000-000000000001",
   title: "News",
   content: "Content",
   created_at: "2026-01-15T10:00:00.000Z",

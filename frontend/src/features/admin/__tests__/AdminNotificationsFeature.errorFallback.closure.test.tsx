@@ -241,7 +241,7 @@ describe("AdminNotificationsFeature defensive error handling", () => {
     translationOverrides.topicLabel = true
     server.use(
       http.get("*/push/admin/topics/:userId", ({ params }) => {
-        const isUnknownTopic = params.userId === "55555555-5555-5555-5555-555555555555"
+        const isUnknownTopic = params.userId === "55555555-5555-4555-8555-555555555555"
         return HttpResponse.json({
           user_id: params.userId,
           email: isUnknownTopic ? "unknown-topic@example.com" : "experimental@example.com",
@@ -272,21 +272,21 @@ describe("AdminNotificationsFeature defensive error handling", () => {
 
     // The user-topics ID field is the first textbox; the release form follows it.
     const userIdInput = screen.getAllByRole("textbox")[0]!
-    await userEvent.type(userIdInput, "44444444-4444-4444-4444-444444444444")
+    await userEvent.type(userIdInput, "44444444-4444-4444-8444-444444444444")
     await userEvent.click(screen.getByRole("button", { name: /Load topics/i }))
     await settleTopicRequest(1)
     expect(screen.getByText("Experimental topic")).toBeInTheDocument()
 
     await userEvent.clear(userIdInput)
-    await userEvent.type(userIdInput, "55555555-5555-5555-5555-555555555555")
+    await userEvent.type(userIdInput, "55555555-5555-4555-8555-555555555555")
     await userEvent.click(screen.getByRole("button", { name: /Load topics/i }))
     await settleTopicRequest(2)
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Topics loaded for unknown-topic@example.com (ID 55555555-5555-5555-5555-555555555555)."
+      "Topics loaded for unknown-topic@example.com (ID 55555555-5555-4555-8555-555555555555)."
     )
     expect(screen.getByText("raw-topic")).toBeInTheDocument()
     expect(vi.mocked(fetchAdminUserTopics)).toHaveBeenLastCalledWith(
-      "55555555-5555-5555-5555-555555555555"
+      "55555555-5555-4555-8555-555555555555"
     )
     queryClient.clear()
   })

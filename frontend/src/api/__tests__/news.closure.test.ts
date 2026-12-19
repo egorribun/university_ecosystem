@@ -31,7 +31,7 @@ import {
 } from "@/api/news"
 
 const news = {
-  id: "00000000-0000-0000-0000-000000000001",
+  id: "00000000-0000-4000-8000-000000000001",
   title: "News",
   content: "Content",
   created_at: "2026-01-15T10:00:00.000Z",
@@ -89,14 +89,14 @@ describe("api/news closure", () => {
   it("parses non-304 item responses and skips parsing for 304 responses", async () => {
     const signal = new AbortController().signal
     getNews.mockResolvedValueOnce({ status: 200, data: { ...news } })
-    const item = await fetchNewsItem("00000000-0000-0000-0000-000000000001", {
+    const item = await fetchNewsItem("00000000-0000-4000-8000-000000000001", {
       ifNoneMatch: "etag-2",
       signal,
     })
     expect(item.data).toEqual(news)
     expect(getNews).toHaveBeenCalledWith(
       expect.objectContaining({
-        path: { id: "00000000-0000-0000-0000-000000000001" },
+        path: { id: "00000000-0000-4000-8000-000000000001" },
         headers: { "if-none-match": "etag-2" },
         signal,
         throwOnError: true,
@@ -110,7 +110,7 @@ describe("api/news closure", () => {
     expect(itemRequest.validateStatus(500)).toBe(false)
 
     getNews.mockResolvedValueOnce({ status: 200, data: { ...news } })
-    await fetchNewsItem("00000000-0000-0000-0000-000000000001", { language: "ru" })
+    await fetchNewsItem("00000000-0000-4000-8000-000000000001", { language: "ru" })
     expect(getNews).toHaveBeenLastCalledWith(
       expect.objectContaining({ headers: { "accept-language": "ru" } })
     )

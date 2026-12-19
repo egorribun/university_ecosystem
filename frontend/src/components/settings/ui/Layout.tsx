@@ -75,7 +75,7 @@ export function SectionSubtitle({
   const sizeClasses =
     variant === "body2" ? "text-sm" : variant === "caption" ? "text-xs" : "text-sm"
   return (
-    <p className={cn("text-text-secondary leading-relaxed", sizeClasses, className)} {...props}>
+    <p className={cn("text-text-secondary", sizeClasses, "leading-relaxed", className)} {...props}>
       {children}
     </p>
   )

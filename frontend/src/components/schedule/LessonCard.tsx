@@ -160,8 +160,10 @@ export const LessonCard = memo(function LessonCard({
         lang={subjectLang(lesson.subject)}
         title={lesson.subject ?? undefined}
         className={cn(
-          "sched-card-title min-w-0 font-semibold text-text-primary leading-snug tracking-tight",
-          compact ? "text-xs line-clamp-1" : "text-sm line-clamp-2"
+          "sched-card-title min-w-0 font-semibold text-text-primary tracking-tight",
+          compact ? "text-xs line-clamp-1" : "text-sm line-clamp-2",
+          // After the size: tailwind-merge drops a leading-* that precedes it.
+          "leading-snug"
         )}
       >
         {lesson.subject}

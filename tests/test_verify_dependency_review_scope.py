@@ -130,16 +130,19 @@ class DependencyLicenseGuardTests(unittest.TestCase):
         self.assertEqual(len(identities), 4)
         for row in identities:
             with self.subTest(manifest=row[1]):
-                self.assertEqual(row[4], "1.20.2")
+                reviewed = EXPECTED_MODULES[row[1]]["github.com/klauspost/compress"]
+                self.assertEqual(row[4], reviewed.removeprefix("v"))
                 self.assertEqual(
-                    row[5], "pkg:golang/github.com/klauspost/compress@1.20.2"
+                    row[5],
+                    f"pkg:golang/github.com/klauspost/compress@{row[4]}",
                 )
                 self.assertEqual(row[6], "BSD-3-Clause AND Apache-2.0 AND MIT")
                 self.assertEqual(verify_dependency_changes([action_row(row)], {row}), 1)
 
     def test_compress_license_scope_rejects_old_and_unreviewed_patch_versions(self):
-        for manifest in EXPECTED_MODULES:
-            for version in ("1.20.1", "1.20.3"):
+        for manifest, modules in EXPECTED_MODULES.items():
+            reviewed = modules["github.com/klauspost/compress"].removeprefix("v")
+            for version in {"1.20.1", "1.20.2", "1.20.3", "1.20.4"} - {reviewed}:
                 row = _identity(
                     manifest,
                     "github.com/klauspost/compress",
@@ -154,6 +157,20 @@ class DependencyLicenseGuardTests(unittest.TestCase):
                     ),
                 ):
                     verify_dependency_changes([action_row(row)])
+
+    def test_otel_rows_require_the_resolved_composite_license(self):
+        otel_rows = [row for row in EXPECTED_ROWS if "opentelemetry.io" in row[3]]
+        self.assertEqual(len(otel_rows), 6)
+        for row in otel_rows:
+            with self.subTest(manifest=row[1], name=row[3]):
+                self.assertEqual(row[6], "Apache-2.0 AND BSD-3-Clause")
+                self.assertEqual(verify_dependency_changes([action_row(row)], {row}), 1)
+                stale = (*row[:6], LICENSE_REF)
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "unexpected package/version/manifest/license/PURL identity",
+                ):
+                    verify_dependency_changes([action_row(stale)])
 
     def test_all_exact_rows_pass(self):
         rows = [action_row(row) for row in EXPECTED_ROWS]

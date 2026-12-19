@@ -142,9 +142,9 @@ allow-dependencies-licenses:
   - "pkg:golang/github.com/quic-go/webtransport-go"
   # The v1.20.2 security update preserves the reviewed composite license and exact upstream LICENSE blob from v1.20.1: BSD-3-Clause generally, with file-scoped Apache-2.0 and MIT notices.
   # Each underlying SPDX ID is already present in allow-licenses. Source: https://github.com/klauspost/compress/blob/v1.20.2/LICENSE (GitHub blob 87d55747778c572bda5a21a2e9ad4578b088e832).
-  # The pinned action ignores PURL versions; workflow guards enforce only the exact v1.20.2 rows.
+  # The pinned action ignores PURL versions; workflow guards enforce only the exact reviewed rows: v1.20.2 in file-processor, ws-hub and caddy, and v1.20.3 in gateway (same LICENSE blob).
   - "pkg:golang/github.com/klauspost/compress"
-  # These dual-license metadata markers are bounded to exact reviewed module rows by the workflow guard.
+  # These dual-license (Apache-2.0 AND BSD-3-Clause) entries are bounded to exact reviewed module rows by the workflow guard.
   - "pkg:golang/go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
   - "pkg:golang/go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
   - "pkg:golang/go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
