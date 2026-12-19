@@ -731,8 +731,8 @@ def test_mutation_matrix_publishes_bounded_capacity_telemetry() -> None:
     )
     assert manual_jobs["manual-mutation-tests"]["strategy"]["max-parallel"] == 20
     nightly_stryker = nightly_jobs["frontend-mutation-shards"]
-    assert nightly_stryker["strategy"]["matrix"]["shard-index"] == list(range(64))
-    assert nightly_stryker["strategy"]["max-parallel"] == 8
+    assert nightly_stryker["strategy"]["matrix"]["shard-index"] == list(range(96))
+    assert nightly_stryker["strategy"]["max-parallel"] == 16
 
 
 def test_incremental_mutmut_planner_uses_validator_budget_contract() -> None:
@@ -912,8 +912,8 @@ def test_stryker_preflight_candidates_are_retry_safe_and_fail_closed() -> None:
     )
     assert upload["with"]["retention-days"] == 30
     assert shards["needs"] == "frontend-mutation-preflight"
-    assert shards["strategy"]["matrix"]["shard-index"] == list(range(64))
-    assert shards["strategy"]["max-parallel"] == 8
+    assert shards["strategy"]["matrix"]["shard-index"] == list(range(96))
+    assert shards["strategy"]["max-parallel"] == 16
     assert aggregate["needs"] == [
         "frontend-mutation-preflight",
         "frontend-mutation-shards",

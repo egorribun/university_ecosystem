@@ -2706,7 +2706,7 @@
         },
         "manual-frontend-mutation-shards": {
           "profile": "manual",
-          "check_name_template": "Manual Mutation Evidence (frontend shard ${{ matrix.shard-index }}/64)",
+          "check_name_template": "Manual Mutation Evidence (frontend shard ${{ matrix.shard-index }}/96)",
           "expected_timeout_minutes": 270,
           "expected_duration_seconds": 16200,
           "guard": "workflow trigger",
@@ -2988,7 +2988,7 @@
         },
         "frontend-mutation-shards": {
           "profile": "nightly",
-          "check_name_template": "Nightly frontend mutation shard ${{ matrix.shard-index }}/64",
+          "check_name_template": "Nightly frontend mutation shard ${{ matrix.shard-index }}/96",
           "expected_timeout_minutes": 270,
           "expected_duration_seconds": 16200,
           "guard": "${{ github.ref == 'refs/heads/main' }}",
@@ -3016,7 +3016,7 @@
             "review_required": false
           },
           "matrix_governance": {
-            "max_parallel": 8
+            "max_parallel": 16
           }
         },
         "frontend-mutation-tests-full": {

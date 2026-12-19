@@ -66,8 +66,8 @@ def test_full_stryker_inventory_is_nightly_not_a_blocking_ci_dependency() -> Non
     assert shards["if"] == "${{ github.ref == 'refs/heads/main' }}"
     assert shards["needs"] == "frontend-mutation-preflight"
     assert shards["strategy"]["fail-fast"] is False
-    assert shards["strategy"]["matrix"]["shard-index"] == list(range(64))
-    assert shards["strategy"]["max-parallel"] == 8
+    assert shards["strategy"]["matrix"]["shard-index"] == list(range(96))
+    assert shards["strategy"]["max-parallel"] == 16
 
     selector = _step(shards, "Select immutable same-run Stryker preflight candidate")
     selector_run = selector["run"]
@@ -128,14 +128,14 @@ def test_nightly_stryker_aggregate_checks_all_shards_and_round_trips_bound_evide
     assert reverify["run"] == "npm run test:mutation:verify"
 
 
-def test_manual_stryker_keeps_its_independent_64_shard_evidence_chain() -> None:
+def test_manual_stryker_keeps_its_independent_96_shard_evidence_chain() -> None:
     manual = _workflow(MANUAL)
     assert set(_triggers(manual)) == {"workflow_dispatch"}
     jobs = manual["jobs"]
     shards = jobs["manual-frontend-mutation-shards"]
     assert shards["needs"] == "manual-frontend-mutation-preflight"
     assert shards["strategy"]["fail-fast"] is False
-    assert shards["strategy"]["matrix"]["shard-index"] == list(range(64))
+    assert shards["strategy"]["matrix"]["shard-index"] == list(range(96))
 
     aggregate = jobs["manual-frontend-mutation-aggregate"]
     assert aggregate["needs"] == [

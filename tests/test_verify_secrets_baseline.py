@@ -1064,8 +1064,10 @@ def _nov13_verify_dispositions(
         # live paths and digest literals of the cleanup rebind.
         policy_or_document = {
             **policy_or_document,
-            "records": _cleanup1212_current_view(
-                _min_length_copy_current_view(_nov13_trivy_current_view(records))
+            "records": _nightly96_current_view(
+                _cleanup1212_current_view(
+                    _min_length_copy_current_view(_nov13_trivy_current_view(records))
+                )
             ),
         }
     # A policy generation restored by the PDF font layer is judged with the
@@ -8983,7 +8985,7 @@ def _reviewed_disposition(
 def _disposition_document(*records: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema_version": 1,
-        "records": _cleanup1212_current_view(list(records)),
+        "records": _nightly96_current_view(_cleanup1212_current_view(list(records))),
     }
 
 
@@ -9752,8 +9754,15 @@ def test_v4_independent_contract_fingerprints_match_exact_identities(
         today=verifier.date(2026, 10, 15),
     )
 
+    # The verifier pins the rebound digest; the finding is judged at the generation
+    # older layers pinned.
     assert dispositions == {
-        verifier.FindingIdentity(path, finding_type, bytes(digest_bytes).hex(), 1)
+        verifier.FindingIdentity(
+            path,
+            finding_type,
+            _nightly96_historical_digest(path, bytes(digest_bytes).hex()),
+            1,
+        )
     }
 
 
@@ -16297,6 +16306,13 @@ def test_nov1_v4_binding_refuses_scope_and_approval_mutations(
 ) -> None:
     record = _nov1_v4_binding_record(index)
     identity = record["identity"]
+    # The live verifier binds the rebound digest of the nightly and shards fields.
+    identity["hashed_secret_bytes"] = list(
+        _NIGHTLY96_FORWARD.get(
+            tuple(identity["hashed_secret_bytes"]),
+            tuple(identity["hashed_secret_bytes"]),
+        )
+    )
     if mutation == "path-v3":
         identity["path"] = "tests/fixtures/full-backend-reusable-baseline.v3.yaml"
     elif mutation == "path-other":
@@ -16398,7 +16414,8 @@ def test_nov1_v4_binding_digest_matches_exact_public_fixture_field(
     actual = hashlib.sha1(
         matched.group(1).encode("utf-8"), usedforsecurity=False
     ).digest()
-    assert actual == bytes(digest)
+    # The live fixture carries the rebound digest of the nightly and shards fields.
+    assert actual == bytes(_NIGHTLY96_FORWARD.get(tuple(digest), tuple(digest)))
 
 
 @pytest.mark.parametrize("index", range(3))
@@ -16452,10 +16469,18 @@ def test_nov1_v4_guard_reserves_exact_fixture_categories_and_only_new_digests() 
     assert len(expected) == 45
     assert list(expected.values()).count("public_integrity_digest") == 13
     assert list(expected.values()).count("independent_contract_fingerprint") == 32
-    assert verifier._V4_FIXTURE_CATEGORY_BY_IDENTITY == expected
-    assert verifier._NOV1_V4_BINDING_DIGESTS == frozenset(
-        case[3] for case in _NOV1_V4_BINDING_CASES
-    )
+    assert {
+        (path, finding_type, _NIGHTLY96_BACKWARD.get(digest, digest)): category
+        for (
+            path,
+            finding_type,
+            digest,
+        ), category in verifier._V4_FIXTURE_CATEGORY_BY_IDENTITY.items()
+    } == expected
+    assert frozenset(
+        _NIGHTLY96_BACKWARD.get(digest, digest)
+        for digest in verifier._NOV1_V4_BINDING_DIGESTS
+    ) == frozenset(case[3] for case in _NOV1_V4_BINDING_CASES)
     prior_fingerprints = {
         (
             record["identity"]["path"],
@@ -16468,7 +16493,9 @@ def test_nov1_v4_guard_reserves_exact_fixture_categories_and_only_new_digests() 
     }
     assert len(prior_fingerprints) == 31
     assert (
-        verifier._V4_PRIOR_INDEPENDENT_CONTRACT_FINGERPRINT_IDENTITIES
+        _nightly96_historical_identities(
+            verifier._V4_PRIOR_INDEPENDENT_CONTRACT_FINGERPRINT_IDENTITIES
+        )
         == prior_fingerprints
     )
 
@@ -43593,7 +43620,9 @@ def test_pdf_font_scope_judges_each_generation_with_its_own_pair() -> None:
     # The live verifier itself never admits the predecessor path.
     today = verifier.date(2026, 12, 3)
     with pytest.raises(verifier.BaselineArtifactError, match="category does not allow"):
-        verifier.validate_false_positive_dispositions(restored, today=today)
+        verifier.validate_false_positive_dispositions(
+            _nightly96_current_document(restored), today=today
+        )
     assert len(_nov13_verify_dispositions(restored, today=today)) == 524
     with _pdf_font_scope_for(restored["records"]):
         assert verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES == historical
@@ -43604,7 +43633,7 @@ def test_pdf_font_scope_judges_each_generation_with_its_own_pair() -> None:
             verifier.BaselineArtifactError, match="category does not allow"
         ):
             verifier.validate_false_positive_dispositions(
-                renamed,
+                _nightly96_current_document(renamed),
                 today=today,
             )
     assert verifier._FALSE_POSITIVE_NON_HEX_CATEGORY_PATH_TYPES is live_scope
@@ -54435,7 +54464,7 @@ def _cleanup1212_historical_findings(findings: Any) -> Any:
         verifier.FindingIdentity(
             _cleanup1212_previous_path(finding.path),
             finding.finding_type,
-            finding.hashed_secret,
+            _nightly96_historical_digest(finding.path, finding.hashed_secret),
             finding.line_number,
         )
         for finding in findings
@@ -56753,7 +56782,9 @@ def _caddy_mount_order_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _caddy_mount_order_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
-    # In place, like the baseline-extractor layer it runs ahead of.
+    # In place, like the baseline-extractor layer it runs ahead of. The newer
+    # nightly 96-shard layer restores its records first.
+    _nightly96_restore_rows(restored)
     records = restored["records"]
     if len(records) <= _CADDY_MOUNT_ORDER_ROW:
         return restored
@@ -56786,7 +56817,8 @@ def _caddy_mount_order_live_bytes(path: str) -> bytes:
     if path == _CADDY_MOUNT_ORDER_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer nightly 96-shard layer restores its predecessor first.
+    return _nightly96_source_if_current(path, live)
 
 
 def _caddy_mount_order_live_policy() -> dict[str, Any]:
@@ -58179,6 +58211,8 @@ _ALPINE_MIRROR_REVERSALS = {
 
 
 def _alpine_mirror_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer nightly 96-shard layer restores its exact predecessor first.
+    actual = _nightly96_source_if_current(path, actual)
     pins = _ALPINE_MIRROR_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -58197,6 +58231,8 @@ def _alpine_mirror_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _alpine_mirror_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer nightly 96-shard layer restores its exact predecessor first.
+    actual = _nightly96_source_if_current(path, actual)
     pins = _ALPINE_MIRROR_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -58208,7 +58244,8 @@ def _alpine_mirror_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _alpine_mirror_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer nightly 96-shard layer restores its predecessor first.
+    return _nightly96_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_alpine_mirror_rebind_restores_exact_predecessors() -> None:
@@ -58309,3 +58346,593 @@ def test_alpine_mirror_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _alpine_mirror_source_predecessor(path, changed)
+
+
+# Nightly frontend mutation with 96 logical shards (2026-12-19, owner approved):
+# the nightly and manual-evidence workflows and the mutation score recorder move
+# from 64 to 96 shards, and the nightly runs 16 at a time. The reusable-workflow
+# baseline fixture pins the raw digests of the two workflows and of their
+# preserved frontend jobs, so eight of its digest literals moved, and the
+# workflow contract (a Semgrep row-13 companion) names the new shard count and
+# parallelism, so its companion digest moved. All nine identities are rebound
+# one-to-one in place: the fixture, the verifier's v4 identity tables, the
+# companion digest in the ledger and policy records 157, 159, 170, 171, 172, 295,
+# 343, 345 and 505 carry the new digests, and every other field is kept. This
+# layer is newer than the Alpine mirror layer and runs ahead of it: it restores
+# the exact predecessor bytes of the companion, the ledger and the policy, and it
+# maps the eight fixture identities back and forth for the older layers and the
+# verifier. No identity is added: 524/242/27/15.
+_NIGHTLY96_WORKFLOW_CONTRACT = "tests/test_quality_workflow_contract.py"
+_NIGHTLY96_LEDGER = "quality/semgrep-dispositions.json"
+_NIGHTLY96_POLICY = "quality/security-false-positive-dispositions.json"
+_NIGHTLY96_FIXTURE = "tests/fixtures/full-backend-reusable-baseline.v4.yaml"
+# (exact predecessor digest, exact current digest)
+_NIGHTLY96_PINS = {
+    _NIGHTLY96_WORKFLOW_CONTRACT: (
+        bytes.fromhex(
+            "c4 81 33 ca da 2d ba e6 a4 f2 56 a0 88 9e 67 c5"
+            " d4 00 4c 5e 85 bb bf 9e 80 f1 f5 01 a7 f4 ad 2a"
+        ),
+        bytes.fromhex(
+            "f8 38 5c de 17 6d 79 07 0f d9 21 93 f9 e2 4e 95"
+            " ec 8c 3e 26 09 3f fe ad 99 49 22 d0 b2 94 05 fb"
+        ),
+    ),
+    _NIGHTLY96_LEDGER: (
+        bytes.fromhex(
+            "c8 e0 2f 35 e3 9e 84 48 23 57 cf b1 ee bf 8f f6"
+            " 5c 4e e2 c3 77 25 47 fc 7a c5 a5 90 a1 80 60 ec"
+        ),
+        bytes.fromhex(
+            "1c 93 20 c2 bd 03 19 a8 2a 0c 75 fa 99 05 e6 e5"
+            " f7 6f cc 57 f4 f5 53 40 19 25 1e 96 21 67 8c cc"
+        ),
+    ),
+    _NIGHTLY96_POLICY: (
+        bytes.fromhex(
+            "fd 64 55 5c a0 5e 1b bd 0b e7 be 3c 81 9a be 22"
+            " 90 51 e8 cd af 34 15 f8 76 d9 37 fe 62 97 3b 46"
+        ),
+        bytes.fromhex(
+            "0a ad e2 a1 f4 3d 8b 4f ed 01 e4 c6 16 91 4b 4e"
+            " be 89 bd 39 63 4a 41 b0 e3 9a d0 0e 14 1e 08 04"
+        ),
+    ),
+}
+# policy record -> (exact predecessor, exact current) SHA-256 literal it binds
+_NIGHTLY96_RECORDS = {
+    157: (
+        bytes.fromhex(
+            "44 a5 48 7d 5e 57 ce 9b ef 90 8e a5 5c 7a e7 ba"
+            " 1a be 73 c0 fa 38 ab 71 22 a3 f0 de fb 04 5f cf"
+        ),
+        bytes.fromhex(
+            "fa 19 fb 2b 9a f9 92 64 df 05 81 02 1c 45 8a fb"
+            " 3e 89 4a 43 51 3e c0 0c 47 0f 46 2a 29 92 6e fc"
+        ),
+    ),
+    159: (
+        bytes.fromhex(
+            "07 88 1b e3 93 37 6d 18 1c e2 09 2e 6a d2 1d 40"
+            " 85 61 e1 32 2e 80 26 b9 90 f9 e3 ad 5b 07 c1 29"
+        ),
+        bytes.fromhex(
+            "8e 74 4c 18 70 21 d2 f1 cb be 36 e3 92 9b 7e 61"
+            " 29 2d 71 72 b6 9c 38 2b 3d ef ea bb 56 3d a5 22"
+        ),
+    ),
+    170: (
+        bytes.fromhex(
+            "bd cf 33 7a 18 18 00 11 29 7d 50 c7 5f ab d4 2a"
+            " 0f a2 90 c7 3f 6e 33 b1 ea 37 44 a7 ef 89 5d 3f"
+        ),
+        bytes.fromhex(
+            "3d e5 89 8a c5 83 cb 3b e2 65 2b ae 0f b7 84 40"
+            " bf 95 cb ab 20 9f e4 78 56 73 dc f9 aa 3e 26 e3"
+        ),
+    ),
+    171: (
+        bytes.fromhex(
+            "08 33 81 d7 7d f8 92 b1 69 de 7c 4d 8d 9b c2 20"
+            " f3 03 06 42 0c f0 11 ed 72 79 d9 1c 92 c1 6e 59"
+        ),
+        bytes.fromhex(
+            "04 df 15 b0 1e 75 e9 98 e1 bc 9e 0b 2d bf bb c9"
+            " 45 5e b5 e7 c8 07 89 2a be 46 21 8c d4 66 7a 67"
+        ),
+    ),
+    172: (
+        bytes.fromhex(
+            "72 24 ca 95 c6 ff 5f 72 13 72 ec 46 92 e9 b8 ed"
+            " fe 67 89 0a fa fd da 5a d1 ee 36 74 4a fc c7 fe"
+        ),
+        bytes.fromhex(
+            "14 4c 90 4f 67 6e ba c4 1c 09 18 c6 19 4c 81 80"
+            " 04 66 25 a1 97 60 3b 00 74 47 d7 43 a4 69 d3 3c"
+        ),
+    ),
+    295: (
+        bytes.fromhex(
+            "60 0f b0 e7 98 f3 fa bc 5c 07 e3 f9 cd c8 97 ff"
+            " 2b 87 26 ac ec 47 9b a2 fd 2e ef b1 64 c2 f1 99"
+        ),
+        bytes.fromhex(
+            "4e 8e a6 c3 43 5c 04 2a e4 c0 be bb 8f 68 ae 57"
+            " 78 c9 9a e3 1e 44 ba 2c e1 53 95 66 cc ba 23 fe"
+        ),
+    ),
+    343: (
+        bytes.fromhex(
+            "51 c1 65 89 d6 9b dc 6a 01 9c 6e d6 27 b9 b3 68"
+            " 7c 00 e5 52 3c 8a 7a ac 75 5d 15 d1 0a ba a2 de"
+        ),
+        bytes.fromhex(
+            "b5 00 06 60 bd ba c9 b7 ea e1 74 ee 72 da fc 2e"
+            " a8 3b 3f 60 be 19 94 3c 10 3f 95 56 ba 91 31 55"
+        ),
+    ),
+    345: (
+        bytes.fromhex(
+            "ba 66 64 cc 14 33 4c b8 c8 02 65 52 a2 6a 3a 36"
+            " da f0 2f fa ed e1 c0 b7 c2 0e 01 68 c4 cd 66 30"
+        ),
+        bytes.fromhex(
+            "61 76 2b a9 30 df 17 0b 87 fa 08 66 05 ad fc 85"
+            " 70 83 bd aa 5c d9 ec 61 6c dc 0b 25 34 05 53 29"
+        ),
+    ),
+    505: (
+        bytes.fromhex(
+            "c4 81 33 ca da 2d ba e6 a4 f2 56 a0 88 9e 67 c5"
+            " d4 00 4c 5e 85 bb bf 9e 80 f1 f5 01 a7 f4 ad 2a"
+        ),
+        bytes.fromhex(
+            "f8 38 5c de 17 6d 79 07 0f d9 21 93 f9 e2 4e 95"
+            " ec 8c 3e 26 09 3f fe ad 99 49 22 d0 b2 94 05 fb"
+        ),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_NIGHTLY96_ROWS = {
+    157: (
+        bytes.fromhex(
+            "86 0a e3 ac fa 52 47 ba 77 7b 38 7b 90 62 8a d7"
+            " 1a 9b 7a 3f 2d 6c 3c b8 04 34 64 4d 44 87 79 5b"
+        ),
+        bytes.fromhex(
+            "fb 82 5e 9b 95 05 df 31 be ca 18 5e 07 2b 5f ba"
+            " 03 bd 48 76 e9 ae 22 3f 8f 89 76 53 63 a3 89 8a"
+        ),
+    ),
+    159: (
+        bytes.fromhex(
+            "a4 cf 02 2d 26 c8 7d 26 ab 8c 54 a6 28 2e 06 9a"
+            " ad a2 41 90 54 ca 1f 28 db 48 d6 6e c2 d7 6a 6b"
+        ),
+        bytes.fromhex(
+            "74 38 df fa 57 ca 5a d2 e9 98 6e 12 7b 20 a4 b9"
+            " 8c 9b 0c fd 6e bc 6e 0b 9e 90 36 07 0e fb 38 bd"
+        ),
+    ),
+    170: (
+        bytes.fromhex(
+            "88 5e 2b 24 21 b3 98 87 10 37 41 82 70 f4 17 1e"
+            " 4c 37 45 a5 36 0b d8 cc 1c 35 8b 6f 6e 43 55 6c"
+        ),
+        bytes.fromhex(
+            "cb b7 c5 66 91 65 92 26 f9 90 ec 48 bf 39 24 15"
+            " 59 36 af f6 56 a2 cd f4 f1 64 3a 4f ff b3 b2 0b"
+        ),
+    ),
+    171: (
+        bytes.fromhex(
+            "af 61 c3 12 72 35 61 c6 59 91 52 6a db 39 fd ba"
+            " f7 6f 6a 4f 82 14 4e ef f3 b5 e8 5a 21 fa fd 0e"
+        ),
+        bytes.fromhex(
+            "ee eb 26 24 0a 7c cd 7b ae 5c 00 c5 0c fd d1 c6"
+            " bb ac fa 76 38 4a de 7a cb 9a 5d c9 f3 32 df 4e"
+        ),
+    ),
+    172: (
+        bytes.fromhex(
+            "be 96 62 2f 7f 7d fe 81 1d 00 d1 fc 24 12 27 63"
+            " cd 24 50 e9 cd 48 8d dc 5f 35 ba 74 66 c8 61 57"
+        ),
+        bytes.fromhex(
+            "d1 46 9d 56 4e f6 63 cc fe c7 9a 6c cc 2c c2 04"
+            " fd 11 98 8e f1 d0 7c 33 df 56 36 e5 e4 dd 14 06"
+        ),
+    ),
+    295: (
+        bytes.fromhex(
+            "d1 2a ba a1 e6 df 24 62 f6 2f ab aa 16 f9 b4 52"
+            " 87 a3 a9 88 3c d5 38 e6 18 f4 5c b3 d9 c5 6c 31"
+        ),
+        bytes.fromhex(
+            "e8 cb 88 c9 70 c4 55 17 c0 3c 9d 86 5b e8 32 79"
+            " e0 d5 c0 21 f4 d1 3e f2 71 27 c5 19 ca 8e 74 6d"
+        ),
+    ),
+    343: (
+        bytes.fromhex(
+            "28 b3 15 28 75 92 a0 f5 3a d8 9f 18 38 06 86 4c"
+            " e5 ac 91 7f 34 89 b3 f8 92 c0 ae b4 2b ed f7 47"
+        ),
+        bytes.fromhex(
+            "0c dd 85 c9 2e ee 2e 56 b5 c9 ce 7f 06 a4 d5 19"
+            " 35 71 7c f4 f6 d3 8d 35 d0 8a 3b be dc fb 5a 05"
+        ),
+    ),
+    345: (
+        bytes.fromhex(
+            "9a 0e 97 5e bd 5e ad be 6a b5 af 0a aa bb 41 c0"
+            " 9b 8a ad 0d 29 cc cf 67 4f e5 44 62 fc c2 f2 8b"
+        ),
+        bytes.fromhex(
+            "89 4c e6 5b b1 65 ae a9 79 a7 02 d6 84 48 ef 8d"
+            " b0 ee a5 17 f2 cb 29 3b bb c4 5d fe da 26 45 2d"
+        ),
+    ),
+    505: (
+        bytes.fromhex(
+            "61 4a 10 75 2d a1 9d a1 c3 7a fc 0a 7d 82 92 7f"
+            " 52 8b 5f 15 9d 39 ff 18 6c dd 03 8d 5a 23 3a d9"
+        ),
+        bytes.fromhex(
+            "84 a3 37 96 16 c8 aa 3f 9c a0 90 81 42 a3 d6 09"
+            " 08 ab b3 16 9b 38 8b 9d ec 4c 59 9a 65 3f d0 55"
+        ),
+    ),
+}
+# Source edits of the companion, current text first.
+_NIGHTLY96_REVERSALS = (
+    (
+        b'            "frontend-mutation",\n'
+        b"            16,\n"
+        b'            "frontend-mutation-tests-full",\n',
+        b'            "frontend-mutation",\n'
+        b"            8,\n"
+        b'            "frontend-mutation-tests-full",\n',
+    ),
+    (
+        b'["shard-index"] == list(range(96))',
+        b'["shard-index"] == list(range(64))',
+    ),
+)
+# Fixture identities (predecessor -> current) the verifier tables and the older
+# layers judge: every rebound record except the ledger companion digest.
+_NIGHTLY96_FORWARD = {
+    tuple(_nov15_identity(previous.hex())): tuple(_nov15_identity(current.hex()))
+    for record, (previous, current) in _NIGHTLY96_RECORDS.items()
+    if record != 505
+}
+_NIGHTLY96_BACKWARD = {
+    current: previous for previous, current in _NIGHTLY96_FORWARD.items()
+}
+
+
+def _nightly96_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NIGHTLY96_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _NIGHTLY96_POLICY:
+        restored = _email_change_mail_policy_text(
+            _nightly96_restore_rows(json.loads(actual))
+        )
+    else:
+        if path == _NIGHTLY96_LEDGER:
+            old_source, new_source = _NIGHTLY96_PINS[_NIGHTLY96_WORKFLOW_CONTRACT]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        else:
+            reversals = _NIGHTLY96_REVERSALS
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nightly96_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _NIGHTLY96_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _nightly96_source_predecessor(path, actual)
+    return actual
+
+
+def _nightly96_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the Caddy mount-order layer it runs ahead of.
+    records = restored["records"]
+    live = [
+        record
+        for record, (_previous, current) in _NIGHTLY96_RECORDS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(current.hex())
+    ]
+    if not live:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert sorted(live) == sorted(_NIGHTLY96_RECORDS), (
+        "nightly96 partial identity rebind"
+    )
+    assert len(records) == 524, "nightly96 disposition count changed"
+    for record, (before, after) in _NIGHTLY96_ROWS.items():
+        row = records[record]
+        assert _mvp_rebind_row_digest(row) == after, (
+            "nightly96 disposition approval metadata changed"
+        )
+        previous, _current = _NIGHTLY96_RECORDS[record]
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        # Only the identity digest moved.
+        assert _mvp_rebind_row_digest(row) == before, (
+            "nightly96 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _nightly96_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _nightly96_restore_rows(copy.deepcopy(policy))
+
+
+def _nightly96_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project predecessor fixture identities to the live verifier tables.
+
+    The live verifier pins the rebound fixture digests only; a slice without a
+    predecessor fixture identity is returned unchanged.
+    """
+
+    projected = copy.deepcopy(records)
+    for row in projected:
+        identity = row.get("identity") if isinstance(row, dict) else None
+        if not isinstance(identity, dict) or identity.get("path") != _NIGHTLY96_FIXTURE:
+            continue
+        digest = identity.get("hashed_secret_bytes")
+        if isinstance(digest, list) and tuple(digest) in _NIGHTLY96_FORWARD:
+            identity["hashed_secret_bytes"] = list(_NIGHTLY96_FORWARD[tuple(digest)])
+    return projected
+
+
+def _nightly96_current_document(document: dict[str, Any]) -> dict[str, Any]:
+    return {**document, "records": _nightly96_current_view(document["records"])}
+
+
+def _nightly96_historical_identities(identities: Any) -> set[tuple[Any, ...]]:
+    """Map live verifier (path, type, digest) identities to the older generation."""
+
+    return {
+        (
+            path,
+            finding_type,
+            _NIGHTLY96_BACKWARD.get(digest, digest)
+            if path == _NIGHTLY96_FIXTURE
+            else digest,
+        )
+        for path, finding_type, digest in identities
+    }
+
+
+def _nightly96_historical_digest(path: str, hashed_secret: str) -> str:
+    """Map a live fixture finding digest back to the generation older layers judge."""
+
+    if path != _NIGHTLY96_FIXTURE:
+        return hashed_secret
+    previous = _NIGHTLY96_BACKWARD.get(
+        tuple(bytes.fromhex(hashed_secret))
+        if re.fullmatch(r"[0-9a-f]{40}", hashed_secret)
+        else ()
+    )
+    return bytes(previous).hex() if previous is not None else hashed_secret
+
+
+def _nightly96_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _NIGHTLY96_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def _nightly96_live_policy() -> dict[str, Any]:
+    return json.loads(_nightly96_live_bytes(_NIGHTLY96_POLICY))
+
+
+def test_nightly96_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _NIGHTLY96_PINS.items():
+        actual = _nightly96_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _nightly96_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _nightly96_source_predecessor(path, restored) == restored
+        assert _nightly96_source_if_current(path, actual) == restored
+        assert _nightly96_source_if_current(path, restored) == restored
+    assert _nightly96_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _nightly96_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_nightly96_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _NIGHTLY96_PINS.items():
+        actual = _nightly96_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _nightly96_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _alpine_mirror_source_if_current(path, actual) == restored
+        assert _alpine_mirror_source_predecessor(path, actual) == restored
+        assert _stryker_timeout_source_if_current(path, actual) == restored
+        assert _caddy_mount_order_source_if_current(path, actual) == (
+            _caddy_mount_order_source_if_current(path, restored)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_nightly96_companion_edit_changes_only_the_shard_pins() -> None:
+    path = _NIGHTLY96_WORKFLOW_CONTRACT
+    actual = _nightly96_live_bytes(path)
+    restored = _nightly96_source_predecessor(path, actual)
+    # No line was added or removed, so every line reference stays valid.
+    assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+    rebuilt = actual
+    for current_fragment, predecessor_fragment in _NIGHTLY96_REVERSALS:
+        assert actual.count(current_fragment) == 1
+        assert restored.count(predecessor_fragment) == 1
+        rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+    assert rebuilt == restored
+
+
+def test_nightly96_ledger_edit_changes_only_the_companion_digest() -> None:
+    actual = _nightly96_live_bytes(_NIGHTLY96_LEDGER)
+    restored = _nightly96_source_predecessor(_NIGHTLY96_LEDGER, actual)
+    previous, current = _NIGHTLY96_PINS[_NIGHTLY96_WORKFLOW_CONTRACT]
+    assert actual.count(current.hex().encode("ascii")) == 1
+    assert restored.count(previous.hex().encode("ascii")) == 1
+    assert len(actual) == len(restored)
+    assert actual.replace(current.hex().encode("ascii"), b"", 1) == restored.replace(
+        previous.hex().encode("ascii"), b"", 1
+    )
+    ledger = json.loads(actual)
+    assert [
+        item["sha256"]
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _NIGHTLY96_WORKFLOW_CONTRACT
+    ] == [current.hex()]
+    # The digest the ledger binds is the digest of the live workflow contract.
+    source = (_CLEANUP1212_ROOT / _NIGHTLY96_WORKFLOW_CONTRACT).read_bytes()
+    assert hashlib.sha256(source).digest() == current
+
+
+def test_nightly96_policy_rebind_changes_only_nine_identities() -> None:
+    policy = _nightly96_live_policy()
+    assert len(policy["records"]) == 524
+    restored = _nightly96_policy_predecessor(policy)
+    assert [
+        index
+        for index, (current, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if current != previous
+    ] == sorted(_NIGHTLY96_RECORDS)
+    for record, (previous_literal, current_literal) in _NIGHTLY96_RECORDS.items():
+        live, before = policy["records"][record], restored["records"][record]
+        assert live["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            current_literal.hex()
+        )
+        assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            previous_literal.hex()
+        )
+        # Path, type, category, reason, owner, dates and expiry are unchanged.
+        live = copy.deepcopy(live)
+        live["identity"]["hashed_secret_bytes"] = before["identity"][
+            "hashed_secret_bytes"
+        ]
+        assert live == before
+    identities = {
+        (
+            record["identity"]["path"],
+            record["identity"]["type"],
+            tuple(record["identity"]["hashed_secret_bytes"]),
+        )
+        for record in policy["records"]
+    }
+    assert len(identities) == 524
+
+
+def test_nightly96_fixture_carries_the_rebound_digests() -> None:
+    text = (_CLEANUP1212_ROOT / _NIGHTLY96_FIXTURE).read_text(encoding="utf-8")
+    for record, (previous, current) in _NIGHTLY96_RECORDS.items():
+        if record == 505:
+            continue
+        assert text.count(current.hex()) == 1
+        assert previous.hex() not in text
+    assert _NIGHTLY96_RECORDS[505] == _NIGHTLY96_PINS[_NIGHTLY96_WORKFLOW_CONTRACT]
+
+
+def test_nightly96_forward_and_backward_views_round_trip() -> None:
+    policy = _nightly96_live_policy()
+    restored = _nightly96_policy_predecessor(policy)
+    # The verifier judges the live generation of every fixture identity.
+    assert _nightly96_current_view(restored["records"]) == [
+        _nightly96_current_view([row])[0] for row in restored["records"]
+    ]
+    assert [
+        row["identity"]["hashed_secret_bytes"]
+        for row in _nightly96_current_view(restored["records"])
+        if row["identity"]["path"] == _NIGHTLY96_FIXTURE
+    ] == [
+        row["identity"]["hashed_secret_bytes"]
+        for row in policy["records"]
+        if row["identity"]["path"] == _NIGHTLY96_FIXTURE
+    ]
+    assert _nightly96_current_view(policy["records"]) == policy["records"]
+    for previous, current in _NIGHTLY96_FORWARD.items():
+        assert (
+            _nightly96_historical_digest(_NIGHTLY96_FIXTURE, bytes(current).hex())
+            == bytes(previous).hex()
+        )
+        assert (
+            _nightly96_historical_digest("elsewhere", bytes(current).hex())
+            == bytes(current).hex()
+        )
+
+
+@pytest.mark.parametrize("path", sorted(_NIGHTLY96_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_nightly96_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _nightly96_live_bytes(path)
+    if path == _NIGHTLY96_LEDGER:
+        current_fragment = (
+            _NIGHTLY96_PINS[_NIGHTLY96_WORKFLOW_CONTRACT][1].hex().encode()
+        )
+    elif path == _NIGHTLY96_POLICY:
+        current_fragment = b'"approval_status": "approved"'
+    else:
+        current_fragment = _NIGHTLY96_REVERSALS[0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightly96_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", [_NIGHTLY96_WORKFLOW_CONTRACT, _NIGHTLY96_LEDGER])
+def test_nightly96_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _nightly96_live_bytes(path)
+    if path == _NIGHTLY96_LEDGER:
+        current_fragment = (
+            _NIGHTLY96_PINS[_NIGHTLY96_WORKFLOW_CONTRACT][1].hex().encode("ascii")
+        )
+    else:
+        current_fragment = _NIGHTLY96_REVERSALS[0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_NIGHTLY96_PINS",
+        {
+            **_NIGHTLY96_PINS,
+            path: (_NIGHTLY96_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightly96_source_predecessor(path, changed)
