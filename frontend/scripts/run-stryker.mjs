@@ -608,18 +608,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/contexts/AuthContext.tsx", 176], // 35 mutants / 176 tests
   ["src/contexts/LanguageContext.tsx", 325], // 70 mutants / 325 tests
   ["src/db/index.ts", 650], // 38 mutants / 650 tests
-  // Nightly run 49791420658 (source 750b0f7be) shard 45/64 held 237 module-level
-  // mutants in the sources below (the same plan reproduces them offline) and was
-  // stopped by its 255-minute deadline: 98% of its time went to static mutants,
-  // each of which reloads the test environment.  The sources are weighted and
-  // listed as static hotspots below so that the planner isolates them in
-  // bounded static lanes instead of packing them behind their alphabetical
-  // neighbours.
-  ["src/data/campusBuildingsStructureResidential.ts", 16], // 104 static mutants
-  ["src/db/purge.ts", 16], // 47 mutants, 7 static
-  ["src/db/schemas/messages.ts", 16], // 46 static mutants
-  ["src/db/schemas/notes.ts", 16], // 22 static mutants
-  ["src/db/schemas/schedule.ts", 16], // 41 static mutants
   ["src/hooks/auth/legacyTokenCleanup.ts", 226], // 12 mutants / 226 tests
   ["src/hooks/auth/ssrAuthHint.ts", 166], // 32 mutants / 166 tests
   ["src/hooks/useFocusTrap.ts", 226], // 31 mutants / 226 tests
@@ -683,6 +671,21 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/hooks/auth/useProfileSync.ts", 600],
   ["src/hooks/auth/useSessionCrypto.ts", 260],
 ])
+// Nightly run 49791420658 (source 750b0f7be) shard 45/64 held 237 module-level
+// mutants in the sources below (the same plan reproduces them offline) and was
+// stopped by its 255-minute deadline: 98% of its time went to static mutants,
+// each of which reloads the test environment.  The sources are weighted here
+// and listed as static hotspots below so that a plan with room for them
+// isolates them in bounded static lanes instead of packing them behind their
+// alphabetical neighbours.  They are part of the v1.1 tuning only (see
+// firstAttemptTuningFor): a 64-shard plan has no such room.
+const firstAttemptV11SourceCostWeights = new Map([
+  ["src/data/campusBuildingsStructureResidential.ts", 16], // 104 static mutants
+  ["src/db/purge.ts", 16], // 47 mutants, 7 static
+  ["src/db/schemas/messages.ts", 16], // 46 static mutants
+  ["src/db/schemas/notes.ts", 16], // 22 static mutants
+  ["src/db/schemas/schedule.ts", 16], // 41 static mutants
+])
 // The previous first-attempt plan reserved only eight cost-aware shards.  The
 // immutable CI evidence for run 34003977528 shows that two of those shards
 // still hit the 120-minute job timeout (one carried 709 mutants and one never
@@ -742,12 +745,6 @@ const firstAttemptStaticHotspotFiles = new Set([
   "src/hooks/useMediaQuery.ts",
   "src/contexts/LanguageContext.tsx",
   "src/db/index.ts",
-  // Shard 45/64 of nightly run 49791420658; see the weights above.
-  "src/data/campusBuildingsStructureResidential.ts",
-  "src/db/purge.ts",
-  "src/db/schemas/messages.ts",
-  "src/db/schemas/notes.ts",
-  "src/db/schemas/schedule.ts",
   "src/components/stories/StoryViewer.tsx",
   "src/components/ui/ActionMenu.tsx",
   "src/components/ui/Badge.tsx",
@@ -766,9 +763,17 @@ const firstAttemptStaticHotspotFiles = new Set([
   "src/components/ui/Textarea.tsx",
   "src/components/ui/table.tsx",
 ])
+// Shard 45/64 of nightly run 49791420658; see firstAttemptV11SourceCostWeights.
+const firstAttemptV11StaticHotspotFiles = [
+  "src/data/campusBuildingsStructureResidential.ts",
+  "src/db/purge.ts",
+  "src/db/schemas/messages.ts",
+  "src/db/schemas/notes.ts",
+  "src/db/schemas/schedule.ts",
+]
 
-function firstAttemptUnitBudget(file, budget) {
-  return firstAttemptStaticHotspotFiles.has(file) ? Math.max(1, Math.floor(budget / 2)) : budget
+function firstAttemptUnitBudget(file, budget, tuning) {
+  return tuning.staticHotspotFiles.has(file) ? Math.max(1, Math.floor(budget / 2)) : budget
 }
 
 function mutationPatternStartsWithSource(pattern, sourcePath) {
@@ -818,17 +823,48 @@ const firstAttemptRegularUnitsPerShard = 256
 // preflight of that run offline gives a largest regular lane of 1,694 mutants,
 // against 1,699 for the 64-shard plan, spread over 42 lanes instead of 36.
 const firstAttemptRegularMutantsPerShard = 1_280
+const firstAttemptBaseRegularMutantsPerShard = 1_024
+
+// The v1.1 tuning (1,280-mutant regular lanes and the five extra static
+// hotspots above) is sized for 96 logical shards: it leaves twelve cost-aware
+// and eleven static hotspot lanes beside 42 regular lanes.  At 64 shards the 31
+// dedicated ranges leave 33 shards, the regular reserve clamps to 32 and one
+// expensive lane remains, so the extra hotspots would be routed into that
+// already overloaded lane (shard 27/64 of run 49791420658 held 5,628 mutants).
+// A plan for fewer than 96 shards, or without an explicit shard count, therefore
+// keeps the tuning it had before v1.1 exactly.
+const firstAttemptV11MinimumShardCount = 96
+const firstAttemptBaseTuning = Object.freeze({
+  costWeights: firstAttemptSourceCostWeights,
+  staticHotspotFiles: firstAttemptStaticHotspotFiles,
+  regularMutantsPerShard: firstAttemptBaseRegularMutantsPerShard,
+})
+const firstAttemptV11Tuning = Object.freeze({
+  costWeights: new Map([...firstAttemptSourceCostWeights, ...firstAttemptV11SourceCostWeights]),
+  staticHotspotFiles: new Set([
+    ...firstAttemptStaticHotspotFiles,
+    ...firstAttemptV11StaticHotspotFiles,
+  ]),
+  regularMutantsPerShard: firstAttemptRegularMutantsPerShard,
+})
+
+function firstAttemptTuningFor(requestedShardCount) {
+  return requestedShardCount !== undefined &&
+    requestedShardCount >= firstAttemptV11MinimumShardCount
+    ? firstAttemptV11Tuning
+    : firstAttemptBaseTuning
+}
 
 function isFirstAttemptTailDomainPattern(pattern) {
   const source = mutationPatternSource(pattern)
   return firstAttemptTailDomainPrefixes.some((prefix) => source.startsWith(prefix))
 }
 
-function firstAttemptSourceCostWeight(file) {
-  return firstAttemptSourceCostWeights.get(file) ?? 1
+function firstAttemptSourceCostWeight(file, tuning) {
+  return tuning.costWeights.get(file) ?? 1
 }
 
-function assignWeightedMutationUnits(weightedUnits, shards) {
+function assignWeightedMutationUnits(weightedUnits, shards, tuning) {
   const orderedUnits = [...weightedUnits].sort(
     (left, right) =>
       right.estimatedCost - left.estimatedCost ||
@@ -840,14 +876,14 @@ function assignWeightedMutationUnits(weightedUnits, shards) {
 
   const candidateShardsFor = (entry) => {
     const source = mutationPatternSource(entry.pattern)
-    if (!firstAttemptStaticHotspotFiles.has(source)) return shards
+    if (!tuning.staticHotspotFiles.has(source)) return shards
     const sourceFreeShards = shards.filter(
       (shard) => !shard.files.some((pattern) => mutationPatternSource(pattern) === source)
     )
     const staticHotspotFreeShards = sourceFreeShards.filter(
       (shard) =>
         !shard.files.some((pattern) =>
-          firstAttemptStaticHotspotFiles.has(mutationPatternSource(pattern))
+          tuning.staticHotspotFiles.has(mutationPatternSource(pattern))
         )
     )
     const sourceOwnedShards = shards.filter((shard) =>
@@ -877,7 +913,7 @@ function assignWeightedMutationUnits(weightedUnits, shards) {
   // whenever there are at least as many units as shards.
   for (const target of shards.slice(0, Math.min(shards.length, orderedUnits.length))) {
     const entry = orderedUnits[cursor]
-    const selected = firstAttemptStaticHotspotFiles.has(mutationPatternSource(entry.pattern))
+    const selected = tuning.staticHotspotFiles.has(mutationPatternSource(entry.pattern))
       ? chooseLightest(entry)
       : target
     selected.files.push(entry.pattern)
@@ -1022,7 +1058,7 @@ function assignStaticHotspotUnitsBySource(units, shards, unitBudget) {
   }
 }
 
-function assignFirstAttemptMutationUnits(weightedUnits, shards) {
+function assignFirstAttemptMutationUnits(weightedUnits, shards, tuning) {
   const expensiveUnits = weightedUnits.filter((entry) => entry.costWeight > 1)
   if (expensiveUnits.length === 0) {
     assignFirstAttemptRegularUnits(weightedUnits, shards)
@@ -1034,7 +1070,7 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
     // A single requested shard has no isolation boundary.  Put both classes
     // on that shard rather than dropping the regular units while reserving a
     // nonexistent companion shard.
-    assignWeightedMutationUnits(weightedUnits, shards)
+    assignWeightedMutationUnits(weightedUnits, shards, tuning)
     return
   }
   // Keep each dedicated range on a separate shard. This is intentionally
@@ -1072,14 +1108,15 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
     Math.max(0, shards.length - (remainingExpensiveUnits.length + regularUnits.length > 0 ? 1 : 0))
   )
   for (let index = 0; index < dedicatedShardCount; index += 1) {
-    assignWeightedMutationUnits([dedicatedUnits[index]], [shards[index]])
+    assignWeightedMutationUnits([dedicatedUnits[index]], [shards[index]], tuning)
   }
   const spilledDedicatedUnits = dedicatedUnits.slice(dedicatedShardCount)
   const remainingShards = shards.slice(dedicatedShardCount)
   if (remainingShards.length === 0) {
     assignWeightedMutationUnits(
       [...remainingExpensiveUnits, ...regularUnits, ...spilledDedicatedUnits],
-      [shards[shards.length - 1]]
+      [shards[shards.length - 1]],
+      tuning
     )
     return
   }
@@ -1089,7 +1126,8 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
     // any spilled dedicated ranges here rather than dropping them.
     assignWeightedMutationUnits(
       [...remainingExpensiveUnits, ...regularUnits, ...spilledDedicatedUnits],
-      remainingShards
+      remainingShards,
+      tuning
     )
     return
   }
@@ -1102,10 +1140,10 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
   // them.
   const minimumExpensiveShards = Math.max(1, remainingShards.length - regularUnits.length)
   const staticHotspotUnits = remainingExpensiveUnits.filter((entry) =>
-    firstAttemptStaticHotspotFiles.has(mutationPatternSource(entry.pattern))
+    tuning.staticHotspotFiles.has(mutationPatternSource(entry.pattern))
   )
   const nonStaticExpensiveUnits = remainingExpensiveUnits.filter(
-    (entry) => !firstAttemptStaticHotspotFiles.has(mutationPatternSource(entry.pattern))
+    (entry) => !tuning.staticHotspotFiles.has(mutationPatternSource(entry.pattern))
   )
   const regularShardReserve =
     regularUnits.length > 0
@@ -1128,7 +1166,7 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
                 // mutant runners and recreate the observed timeout pressure.
                 Math.ceil(
                   regularUnits.reduce((total, entry) => total + entry.mutantCount, 0) /
-                    Math.max(1_024, firstAttemptRegularMutantsPerShard)
+                    tuning.regularMutantsPerShard
                 )
               )
             : 1
@@ -1190,7 +1228,8 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards) {
         : regularShards.slice(0, 1)
   assignWeightedMutationUnits(
     [...nonStaticExpensiveUnits, ...spilledDedicatedUnits],
-    nonStaticTargets
+    nonStaticTargets,
+    tuning
   )
   assignFirstAttemptRegularUnits(regularUnits, regularShards)
 }
@@ -1275,13 +1314,14 @@ export function planMutationShards(
     requestedShardCount !== undefined && totalMutants >= largeMutationUniverseThreshold
       ? Math.max(1, Math.ceil(requestedUnitBudget / firstAttemptUnitSplitFactor))
       : requestedUnitBudget
+  const tuning = firstAttemptTuningFor(requestedShardCount)
   const weightedUnits = sourceEntries.flatMap(({ file, mutantCount, estimatedCost }) => {
     const mutants = preflightByFile.get(file)?.mutants ?? []
-    const costWeight = firstAttempt ? firstAttemptSourceCostWeight(file) : 1
+    const costWeight = firstAttempt ? firstAttemptSourceCostWeight(file, tuning) : 1
     const units = splitMutationUnits({
       file,
       mutants,
-      budget: firstAttempt ? firstAttemptUnitBudget(file, unitBudget) : unitBudget,
+      budget: firstAttempt ? firstAttemptUnitBudget(file, unitBudget, tuning) : unitBudget,
       estimatedCost: estimatedCost ?? mutantCount * costWeight,
     })
     return units.map((unit) => ({ ...unit, costWeight }))
@@ -1299,7 +1339,7 @@ export function planMutationShards(
     // every regular logical shard into a union of unrelated feature test
     // graphs.  Checked-in API graph weights are isolated first so the most
     // expensive related-test regions cannot monopolize a count-balanced shard.
-    assignFirstAttemptMutationUnits(weightedUnits, shards)
+    assignFirstAttemptMutationUnits(weightedUnits, shards, tuning)
     return canonicalizeShardAssignments(shards)
   }
   weightedUnits.sort(

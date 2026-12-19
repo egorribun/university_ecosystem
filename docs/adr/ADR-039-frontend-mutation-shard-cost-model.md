@@ -166,7 +166,8 @@ spent 98% of its time reloading the test environment. The cause was the lane res
 regular lanes asked for `ceil(53,108 / 1,024)` shards, which left one shard of
 the 37 remaining after the dedicated ranges for all the expensive ranges.
 
-The v1.1 change keeps the planner's structure and moves three numbers:
+The v1.1 change keeps the planner's structure and moves three numbers, the last
+two of them only for a plan of at least 96 shards (see below):
 
 - the logical shard count is 96 (`STRYKER_SHARD_COUNT`, the matrix and the
   catalog names), with 96 matrix jobs well below GitHub's 256-job matrix limit;
@@ -184,7 +185,18 @@ The workflow, catalog and contract-test wiring of the 96-shard count (the pinned
 nightly workflow, the manual workflow, the recorder's expected shard count and
 `tests/test_quality_workflow_contract.py`, which is companion evidence of a
 Semgrep disposition row) is a separate change. Until it lands the lanes still
-request 64 shards from this planner, which still produces a valid plan.
+request 64 shards from this planner.
+
+That is why the 1,280-mutant lane and the five extra static hotspots apply only
+when the requested shard count is at least 96 (`firstAttemptTuningFor` in
+`run-stryker.mjs`). At 64 shards the 31 dedicated ranges leave 33 shards, the
+regular reserve clamps to 32 and one expensive lane remains; the five hotspots
+would be routed into that lane, which is the lane that held 5,628 mutants. A
+plan for fewer than 96 shards, or without an explicit shard count, keeps the
+1,024-mutant lane and the hotspot list it had before v1.1 and is identical to the
+plan of that planner. `run-stryker-planning.test.mjs` pins it with the digests
+of the plans that planner produced for a nightly-sized inventory at 64 and 95
+shards and without a count, and pins the 96-shard plan separately.
 
 On 2026-12-19 the owner also raised the nightly's `max-parallel` from 8 to 16,
 which runs the 96 shards in six waves of sixteen instead of twelve waves of
