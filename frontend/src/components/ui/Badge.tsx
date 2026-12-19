@@ -116,8 +116,12 @@ type BadgeOwnProps<T extends ElementType> = VariantProps<typeof badgeVariants> &
 export type BadgeProps<T extends ElementType = "span"> = BadgeOwnProps<T> &
   Omit<ComponentPropsWithoutRef<T>, keyof BadgeOwnProps<T>>
 
+// Only an unprefixed leading-* replaces the default: a variant such as
+// md:leading-tight leaves the default in force below its breakpoint.
 const hasLeadingClass = (className: string | undefined) =>
-  className?.split(/\s+/).some((token) => token.split(":").at(-1)?.startsWith("leading-")) ?? false
+  className
+    ?.split(/\s+/)
+    .some((token) => token.startsWith("leading-") || token.startsWith("!leading-")) ?? false
 
 export const Badge = <T extends ElementType = "span">({
   as,

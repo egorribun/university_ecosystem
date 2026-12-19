@@ -35,13 +35,16 @@ describe("Badge line height", () => {
     const { container } = render(
       <>
         <Badge className="text-base leading-snug">plain</Badge>
+        <Badge className="!leading-tight">important</Badge>
         <Badge className="md:leading-tight">responsive</Badge>
       </>
     )
-    const [plain, responsive] = Array.from(container.children)
+    const [plain, important, responsive] = Array.from(container.children)
     expect(plain).toHaveClass("leading-snug")
     expect(plain).not.toHaveClass("leading-none")
-    expect(responsive).toHaveClass("md:leading-tight")
-    expect(responsive).not.toHaveClass("leading-none")
+    expect(important).toHaveClass("!leading-tight")
+    expect(important).not.toHaveClass("leading-none")
+    // A variant-prefixed line height leaves the default in force below it.
+    expect(responsive).toHaveClass("md:leading-tight", "leading-none")
   })
 })
