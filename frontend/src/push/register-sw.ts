@@ -46,13 +46,16 @@ const requestQueueProcessing = (
  * precaching cannot fetch an asset) leaves `container.ready` pending forever,
  * which would keep this registration task unsettled and block every later
  * attempt; it rejects instead so the task is dropped and can be registered again.
+ * A browser that blocks service workers (Playwright's `serviceWorkers: "block"`)
+ * resolves `register()` to nothing; that case keeps waiting for readiness
+ * instead of failing on the missing registration.
  */
 function waitForActiveWorker(
-  registration: ServiceWorkerRegistration,
+  registration: ServiceWorkerRegistration | undefined,
   serviceWorkerContainer: ServiceWorkerContainer
 ): Promise<unknown> {
-  const installing = registration.installing
-  if (!installing) return serviceWorkerContainer.ready
+  const installing = registration?.installing
+  if (!registration || !installing) return serviceWorkerContainer.ready
   const installFailed = new Promise<never>((_resolve, reject) => {
     installing.addEventListener("statechange", () => {
       if (installing.state !== "redundant") return

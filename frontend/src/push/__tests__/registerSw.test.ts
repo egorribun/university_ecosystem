@@ -980,6 +980,22 @@ describe("registerServiceWorker", () => {
       expect(statuses).toEqual(["failed", "ready"])
     })
 
+    it("keeps waiting for readiness without an error when a blocking browser registers nothing", async () => {
+      // Playwright's `serviceWorkers: "block"` resolves register() to undefined.
+      const register = vi.fn().mockResolvedValue(undefined)
+      stubContainer(register)
+      let settled = false
+      const markSettled = () => {
+        settled = true
+      }
+      void registerServiceWorker("/blocked.js").then(markSettled, markSettled)
+
+      await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(settled).toBe(false)
+    })
+
     it("ignores the worker's intermediate states until it is active", async () => {
       const installing = installingRegistration()
       const register = vi.fn().mockResolvedValue(installing.registration)
