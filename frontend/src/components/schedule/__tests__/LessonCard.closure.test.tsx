@@ -314,7 +314,7 @@ describe("LessonCard", () => {
       )
       const title = screen.getByText(subject)
       expect(title.tagName).toBe("H3")
-      expect(title).toHaveClass("sched-card-title", "min-w-0", clampClass)
+      expect(title).toHaveClass("sched-card-title", "min-w-0", "leading-snug", clampClass)
 
       // JSDOM has no line breaker; pin the CSS that the browser applies. The
       // clamp clips overflow and draws the ellipsis on its last line...

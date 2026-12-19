@@ -759,7 +759,7 @@ describe("news feed after another tab replaces the session marker", () => {
 })
 
 describe("anonymous news detail session isolation", () => {
-  const id = "00000000-0000-0000-0000-000000000001"
+  const id = "00000000-0000-4000-8000-000000000001"
   const accountDetail = {
     id,
     title: "Account A article",
