@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { usePushPreferences } from "@/hooks/usePushPreferences"
 import { NotificationsSection } from "@/pages/settings/sections/NotificationsSection"
 import { getConfirmedUserId } from "@/stores/authIdentity"
+import { PUSH_SUBSCRIBE_TIMEOUT_MS } from "@/push/pushConnect"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { server } from "@/tests/mocks/server"
@@ -234,6 +235,7 @@ describe("usePushPreferences notifications flow", () => {
     expect(ensurePushSubscriptionMock).toHaveBeenCalledWith({
       registration,
       requestPermission: false,
+      connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })
     expect(updatePushTopicsMock).not.toHaveBeenCalled()
 

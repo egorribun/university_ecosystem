@@ -906,6 +906,116 @@ describe("registerServiceWorker", () => {
     expect(window.location.reload).not.toHaveBeenCalled()
   })
 
+  describe("a first install that fails", () => {
+    const INSTALL_FAILURE = "Service worker registration failed"
+
+    /** A registration whose worker is still installing; tests drive its state. */
+    const installingRegistration = () => {
+      let stateChange: (() => void) | undefined
+      const worker = {
+        state: "installing",
+        addEventListener: vi.fn((event: string, listener: () => void) => {
+          if (event === "statechange") stateChange = listener
+        }),
+      }
+      const registration: Record<string, unknown> = {
+        installing: worker,
+        waiting: null,
+        active: null,
+        addEventListener: vi.fn(),
+      }
+      return {
+        worker,
+        registration,
+        change: (state: string) => {
+          worker.state = state
+          // A failed or replaced worker leaves the registration's slot first.
+          if (state === "redundant" && registration.installing === worker) {
+            registration.installing = null
+          }
+          stateChange?.()
+        },
+        listening: () => vi.waitFor(() => expect(stateChange).toBeDefined()),
+      }
+    }
+
+    const stubContainer = (register: ReturnType<typeof vi.fn>) => {
+      let activate!: (registration: unknown) => void
+      const container = {
+        controller: null,
+        ready: new Promise((resolve) => (activate = resolve)),
+        register,
+        addEventListener: vi.fn(),
+      }
+      vi.stubGlobal("navigator", { serviceWorker: container, onLine: true })
+      return { container, activate }
+    }
+
+    it("settles as failed instead of waiting for readiness, so the next call registers again", async () => {
+      const failing = installingRegistration()
+      const recovered: any = { installing: null, active: {}, addEventListener: vi.fn() }
+      const register = vi.fn().mockResolvedValueOnce(failing.registration)
+      const { activate } = stubContainer(register)
+      const statuses: string[] = []
+      const recordStatus = (event: Event) => {
+        statuses.push((event as CustomEvent<ServiceWorkerBootstrapEventDetail>).detail.status)
+      }
+      window.addEventListener(SERVICE_WORKER_BOOTSTRAP_EVENT, recordStatus)
+
+      await withExpectedConsole("error", INSTALL_FAILURE, async () => {
+        const first = registerServiceWorker("/install-fails.js")
+        await failing.listening()
+        failing.change("redundant")
+        await expect(first).resolves.toBeNull()
+      })
+      expect(statuses).toEqual(["failed"])
+
+      register.mockImplementationOnce(async () => {
+        activate(recovered)
+        return recovered
+      })
+      await expect(registerServiceWorker("/install-fails.js")).resolves.toBe(recovered)
+      window.removeEventListener(SERVICE_WORKER_BOOTSTRAP_EVENT, recordStatus)
+      expect(register).toHaveBeenCalledTimes(2)
+      expect(statuses).toEqual(["failed", "ready"])
+    })
+
+    it("ignores the worker's intermediate states until it is active", async () => {
+      const installing = installingRegistration()
+      const register = vi.fn().mockResolvedValue(installing.registration)
+      const { activate } = stubContainer(register)
+
+      const registering = registerServiceWorker("/intermediate.js")
+      await installing.listening()
+      installing.change("installed")
+      installing.change("activating")
+      activate(installing.registration)
+
+      await expect(registering).resolves.toBe(installing.registration)
+    })
+
+    it.each([
+      ["installing", { state: "installing" }],
+      ["waiting", { state: "installed" }],
+      ["active", { state: "activated", postMessage: vi.fn() }],
+    ])(
+      "keeps waiting when a newer %s worker replaced the redundant one",
+      async (slot, replacement) => {
+        const installing = installingRegistration()
+        const register = vi.fn().mockResolvedValue(installing.registration)
+        const { activate } = stubContainer(register)
+
+        const registering = registerServiceWorker(`/superseded-${slot}.js`)
+        await installing.listening()
+        installing.registration[slot] = replacement
+        installing.change("redundant")
+        activate(installing.registration)
+
+        await expect(registering).resolves.toBe(installing.registration)
+      }
+    )
+  })
+
   it("returns null and logs when register throws an error", async () => {
     const mockServiceWorkerContainer = {
       register: vi.fn().mockRejectedValue(new Error("Network Error")),
