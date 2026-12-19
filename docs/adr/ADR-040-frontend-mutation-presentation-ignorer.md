@@ -179,7 +179,7 @@ was unchanged by this amendment, which only added kinds; the 2026-12-19
 amendment narrows it.
 
 The facts the policy reads (reduced-motion flags, motion constants and their
-readers) are resolved once per file while the syntax tree is still unmutated,
+readers) are resolved once per file while the syntax tree is still not mutated,
 because Stryker places mutants into the tree while it walks.
 
 ### Consequences
@@ -206,14 +206,14 @@ constants read through them), and the original string-leaf rule still ignored
 435 class and style strings that sit behind a conditional branch or a logical
 operand, such as `display: open ? "block" : "none"` or `active && "ring"`.
 Both groups carry behaviour: reduced motion is accessibility behaviour
-(WCAG 2.3.3), and a string that a condition selects is state the user can
+(Web Content Accessibility Guidelines 2.3.3), and a string that a condition selects is state the user can
 perceive. On 2026-12-19 the owner decided that reduced motion stays mutated and
 tested, and that the string-leaf rule keeps strings that depend on a condition
 or state mutated and ignores only purely decorative constant strings.
 
 ### Decision
 
-**1. Reduced motion.** The ignorer no longer recognises a reduced-motion flag
+**1. Reduced motion.** The ignorer no longer recognizes a reduced-motion flag
 (`useReducedMotion()`, or `useMediaQuery("(prefers-reduced-motion: reduce)")`)
 and no longer ignores the branches of a conditional on one. Such a conditional
 is an ordinary conditional: every value in it is mutated, in a motion prop, a
