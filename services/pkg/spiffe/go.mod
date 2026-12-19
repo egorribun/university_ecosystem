@@ -6,7 +6,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.7
 	github.com/spiffe/go-spiffe/v2 v2.9.0
 	github.com/stretchr/testify v1.12.1
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (

@@ -130,16 +130,19 @@ class DependencyLicenseGuardTests(unittest.TestCase):
         self.assertEqual(len(identities), 4)
         for row in identities:
             with self.subTest(manifest=row[1]):
-                self.assertEqual(row[4], "1.20.2")
+                reviewed = EXPECTED_MODULES[row[1]]["github.com/klauspost/compress"]
+                self.assertEqual(row[4], reviewed.removeprefix("v"))
                 self.assertEqual(
-                    row[5], "pkg:golang/github.com/klauspost/compress@1.20.2"
+                    row[5],
+                    f"pkg:golang/github.com/klauspost/compress@{row[4]}",
                 )
                 self.assertEqual(row[6], "BSD-3-Clause AND Apache-2.0 AND MIT")
                 self.assertEqual(verify_dependency_changes([action_row(row)], {row}), 1)
 
     def test_compress_license_scope_rejects_old_and_unreviewed_patch_versions(self):
-        for manifest in EXPECTED_MODULES:
-            for version in ("1.20.1", "1.20.3"):
+        for manifest, modules in EXPECTED_MODULES.items():
+            reviewed = modules["github.com/klauspost/compress"].removeprefix("v")
+            for version in {"1.20.1", "1.20.2", "1.20.3", "1.20.4"} - {reviewed}:
                 row = _identity(
                     manifest,
                     "github.com/klauspost/compress",

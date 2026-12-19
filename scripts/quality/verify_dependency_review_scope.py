@@ -40,22 +40,22 @@ DEPENDENCY_COMPARE_MAX_RETRY_AFTER_SECONDS = 2.0
 
 EXPECTED_MODULES = {
     "services/file-processor/go.mod": {
-        "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc": "v0.72.0",
-        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.47.0",
+        "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc": "v0.73.0",
+        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.48.0",
         "github.com/klauspost/compress": "v1.20.2",
     },
     "services/gateway/go.mod": {
-        "go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin": "v0.72.0",
-        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.47.0",
-        "github.com/klauspost/compress": "v1.20.2",
+        "go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin": "v0.73.0",
+        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.48.0",
+        "github.com/klauspost/compress": "v1.20.3",
     },
     "services/ws-hub/go.mod": {
-        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.47.0",
+        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.48.0",
         "github.com/klauspost/compress": "v1.20.2",
     },
     # Locked edge-proxy graph. v1.46.0 is the otlptracegrpc version
     # selected by upstream caddy v2.11.7 itself, so it is the intended pin here
-    # and is not the v1.47.0 used by the three service modules above.
+    # and is not the v1.48.0 used by the three service modules above.
     "services/caddy/go.mod": {
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.46.0",
         "github.com/klauspost/compress": "v1.20.2",
@@ -91,31 +91,31 @@ EXPECTED_ROWS = {
     _identity(
         "services/file-processor/go.mod",
         "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
-        "0.72.0",
+        "0.73.0",
         LICENSE_REF,
     ),
     _identity(
         "services/file-processor/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-        "1.47.0",
+        "1.48.0",
         LICENSE_REF,
     ),
     _identity(
         "services/gateway/go.mod",
         "go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin",
-        "0.72.0",
+        "0.73.0",
         LICENSE_REF,
     ),
     _identity(
         "services/gateway/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-        "1.47.0",
+        "1.48.0",
         LICENSE_REF,
     ),
     _identity(
         "services/ws-hub/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-        "1.47.0",
+        "1.48.0",
         LICENSE_REF,
     ),
     _identity(
@@ -127,7 +127,7 @@ EXPECTED_ROWS = {
     _identity(
         "services/gateway/go.mod",
         "github.com/klauspost/compress",
-        "1.20.2",
+        "1.20.3",
         KLAUSPOST_LICENSE,
     ),
     _identity(
