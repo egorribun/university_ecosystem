@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797665298054,
+  "lastUpdate": 1797670517331,
   "repoUrl": "https://github.com/egorribun/university_ecosystem",
   "entries": {
     "Go Services Performance Benchmarks": [
@@ -23274,6 +23274,150 @@ window.BENCHMARK_DATA = {
             "value": 13825,
             "unit": "ns/op",
             "extra": "81850 times\n4 procs"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "egorribun2005@gmail.com",
+            "name": "Egor",
+            "username": "egorribun"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "22f595e06117c062a2fb339a2b86587c2f033c4c",
+          "message": "Merge pull request #1845 from egorribun/egorribun\n\nfix(chaos): replace a wedged port-forward in the chaos recovery proof",
+          "timestamp": "2026-12-19T11:27:51+03:00",
+          "tree_id": "4b6accc997c383e42da20e760ab4c417a6dfe454",
+          "url": "https://github.com/egorribun/university_ecosystem/commit/22f595e06117c062a2fb339a2b86587c2f033c4c"
+        },
+        "date": 1797670515137,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkJWKSValidation (github.com/university-ecosystem/gateway/middleware)",
+            "value": 56364,
+            "unit": "ns/op",
+            "extra": "20878 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkRateLimitFallback (github.com/university-ecosystem/gateway/middleware)",
+            "value": 88.74,
+            "unit": "ns/op",
+            "extra": "13551022 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkExtractAlgFromHeader (github.com/university-ecosystem/gateway/middleware)",
+            "value": 457.1,
+            "unit": "ns/op",
+            "extra": "2632206 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkValidateIAT (github.com/university-ecosystem/gateway/middleware)",
+            "value": 57.08,
+            "unit": "ns/op",
+            "extra": "22354748 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkCheckL1Cache_Hit (github.com/university-ecosystem/gateway/middleware)",
+            "value": 122.4,
+            "unit": "ns/op",
+            "extra": "9777752 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkCheckL1Cache_Miss (github.com/university-ecosystem/gateway/middleware)",
+            "value": 55.08,
+            "unit": "ns/op",
+            "extra": "22037712 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkJWKToRSAPublicKey (github.com/university-ecosystem/gateway/middleware)",
+            "value": 456.8,
+            "unit": "ns/op",
+            "extra": "2591875 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkShouldRefreshProbabilistic (github.com/university-ecosystem/gateway/middleware)",
+            "value": 63.25,
+            "unit": "ns/op",
+            "extra": "19000671 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkKeyFunc_HS256 (github.com/university-ecosystem/gateway/middleware)",
+            "value": 64.56,
+            "unit": "ns/op",
+            "extra": "18185930 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMessageMarshal (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 668.5,
+            "unit": "ns/op",
+            "extra": "1974518 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkMessageUnmarshal (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 636.6,
+            "unit": "ns/op",
+            "extra": "1713134 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkClientLookup (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 18.31,
+            "unit": "ns/op",
+            "extra": "65658175 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkCollectRecipients_Room (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 560.6,
+            "unit": "ns/op",
+            "extra": "2130175 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkCollectRecipients_DirectMessage (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 32.28,
+            "unit": "ns/op",
+            "extra": "35490802 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkCollectRecipients_Broadcast (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 971,
+            "unit": "ns/op",
+            "extra": "1175235 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkSafeSend (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 52.1,
+            "unit": "ns/op",
+            "extra": "23373979 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkHandleRegister (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 86.84,
+            "unit": "ns/op",
+            "extra": "13761808 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkNATSPublishSimulated (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 58.94,
+            "unit": "ns/op",
+            "extra": "20477553 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkJWTVerify (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 627.4,
+            "unit": "ns/op",
+            "extra": "1899895 times\n4 procs"
+          },
+          {
+            "name": "BenchmarkBroadcastTo1000Clients (github.com/university-ecosystem/ws-hub/pkg/hub)",
+            "value": 10651,
+            "unit": "ns/op",
+            "extra": "100872 times\n4 procs"
           }
         ]
       }
