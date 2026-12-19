@@ -1271,3 +1271,22 @@ Closure procedure:
    2026-12-11 exception, and update the early-exception tracking in
    `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that the
    Caddy Trivy image scan reports no finding for `apk-tools` or `libapk`.
+
+## Alpine package withdrawal: verified mirror, 2026-12-19
+
+Alpine removes a package revision from its index when it ships the next one, and
+that stopped the release builds on 2026-12-01, 2026-12-11, 2026-12-16,
+2026-12-17 and 2026-12-18 (entries above). Owner egorribun decided on 2026-12-19
+to keep verified copies of the exact `apk` pins in GHCR
+([ADR-059](adr/ADR-059-alpine-apk-mirror.md),
+[runbook](runbooks/alpine-apk-mirror.md)). This changes how a pinned revision is
+obtained, not which revision may be pinned.
+
+The exception rules of this document are unchanged. A pin of an immature revision
+still needs its owner-approved entry, and every Alpine pin must also be listed in
+`quality/alpine-apk-mirror.json`, so that its file can be published before a
+Dockerfile asks for it. The signature check stays: the files are verified against
+Alpine's signing keys when they are published and again at install, and
+`--allow-untrusted` is never used. No advisory suppression, scanner bypass,
+merge or deployment is authorized by this entry. The Dockerfiles switch to the
+published image in a later change, after the first publication.

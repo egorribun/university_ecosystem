@@ -426,6 +426,41 @@
       }
     },
     {
+      "path": ".github/workflows/alpine-apk-mirror.yml",
+      "name": "Alpine APK Mirror",
+      "owner": "@egorribun",
+      "events": [
+        {
+          "event": "workflow_dispatch",
+          "guard": "{}"
+        }
+      ],
+      "jobs": {
+        "publish": {
+          "profile": "manual",
+          "check_name_template": "Publish verified Alpine APK mirror",
+          "expected_timeout_minutes": 30,
+          "expected_duration_seconds": 1800,
+          "guard": "${{ github.ref == 'refs/heads/main' }}",
+          "needs": [],
+          "artifacts": [
+            {
+              "name_pattern": "alpine-apk-mirror-${{ github.run_id }}-attempt-${{ github.run_attempt }}",
+              "path_pattern": "artifacts/alpine-apk-mirror/",
+              "required": false,
+              "provenance": "run_id_attempt"
+            }
+          ],
+          "retry_policy": {
+            "mode": "none",
+            "first_failure_preserved": true,
+            "classifier": "not_applicable",
+            "review_required": false
+          }
+        }
+      }
+    },
+    {
       "path": ".github/workflows/auto-merge-patches.yml",
       "name": "Auto-merge dependabot patches",
       "owner": "@egorribun",
