@@ -45,7 +45,7 @@ func TestGoJoseRSAJWKModulusBoundary(t *testing.T) {
 				t.Fatal("invalid bounded public JWKS fixture")
 			}
 
-			bundle, err := jwtbundle.Parse(td, jwks)
+			bundle, err := ParseJWTBundle(td, jwks)
 			if test.reject {
 				if err == nil || bundle != nil {
 					t.Fatal("accepted public RSA JWK beyond the 4096-bit modulus limit")
@@ -296,4 +296,156 @@ func goJoseCompatibilityGeneralJWS(t *testing.T, compact string, count int) stri
 		t.Fatal("invalid bounded general JWS compatibility fixture")
 	}
 	return string(body)
+}
+
+// The dependency skips an oversized RSA JWK without an error; ParseJWTBundle
+// exists because of that, so a future dependency change shows up here first.
+func TestGoSpiffeSkipsOversizedRSAJWKWithoutError(t *testing.T) {
+	td, err := spiffeid.TrustDomainFromString("example.org")
+	if err != nil {
+		t.Fatal("invalid fixed test trust domain")
+	}
+	jwks := oversizedRSAJWKS(t, 4097)
+	bundle, err := jwtbundle.Parse(td, jwks)
+	if err != nil || bundle == nil {
+		t.Fatal("dependency no longer skips an oversized RSA JWK silently")
+	}
+	if len(bundle.JWTAuthorities()) != 0 {
+		t.Fatal("dependency accepted an oversized RSA JWK as an authority")
+	}
+}
+
+func TestParseJWTBundleBoundsRSAModulus(t *testing.T) {
+	td, err := spiffeid.TrustDomainFromString("example.org")
+	if err != nil {
+		t.Fatal("invalid fixed test trust domain")
+	}
+	// 4105 bits need 514 bytes, so the standard encoding carries padding.
+	paddedModulus := base64.URLEncoding.EncodeToString(oversizedModulus(MaxRSAModulusBits + 9))
+	if !strings.HasSuffix(paddedModulus, "=") {
+		t.Fatal("padded modulus fixture lost its padding")
+	}
+
+	for _, test := range []struct {
+		name string
+		jwks []byte
+		want string
+	}{
+		{
+			name: "oversized",
+			jwks: oversizedRSAJWKS(t, MaxRSAModulusBits+1),
+			want: "modulus too large (4097 bits, maximum 4096)",
+		},
+		{
+			name: "oversized-after-ordinary-key",
+			jwks: appendOversizedKey(t, oversizedRSAJWKS(t, MaxRSAModulusBits+1)),
+			want: "invalid RSA key 1 in JWT bundle: modulus too large",
+		},
+		{
+			name: "oversized-padded-base64",
+			jwks: rsaJWKS(t, paddedModulus),
+			want: "modulus too large (4105 bits, maximum 4096)",
+		},
+		{name: "not-json", jwks: []byte("{"), want: "unable to parse JWKS"},
+	} {
+		t.Run("rejects-"+test.name, func(t *testing.T) {
+			bundle, err := ParseJWTBundle(td, test.jwks)
+			if err == nil || bundle != nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("%s was not rejected with %q", test.name, test.want)
+			}
+		})
+	}
+
+	zeroPadded := rsaJWKS(t, base64.RawURLEncoding.EncodeToString(
+		append([]byte{0}, oversizedModulus(MaxRSAModulusBits)...)))
+	for _, test := range []struct {
+		name        string
+		jwks        []byte
+		authorities int
+	}{
+		{name: "zero-padded-modulus-at-limit", jwks: zeroPadded, authorities: 1},
+	} {
+		t.Run("accepts-"+test.name, func(t *testing.T) {
+			bundle, err := ParseJWTBundle(td, test.jwks)
+			if err != nil || bundle == nil || len(bundle.JWTAuthorities()) != test.authorities {
+				t.Fatalf("%s changed bundle parsing", test.name)
+			}
+		})
+	}
+
+	// Malformed or non-RSA keys are not oversized; jwtbundle.Parse reports them.
+	nonRSA := strings.Replace(string(oversizedRSAJWKS(t, MaxRSAModulusBits+1)), `"RSA"`, `"EC"`, 1)
+	for name, jwks := range map[string][]byte{
+		"non-rsa-key":      []byte(nonRSA),
+		"non-object-key":   []byte(`{"keys":[1]}`),
+		"invalid-encoding": []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"***","e":"AQAB"}]}`),
+		"empty-modulus":    []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"","e":"AQAB"}]}`),
+		"missing-exponent": []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"AQAB"}]}`),
+	} {
+		t.Run("delegates-"+name, func(t *testing.T) {
+			if _, err := ParseJWTBundle(td, jwks); err != nil &&
+				strings.Contains(err.Error(), "modulus too large") {
+				t.Fatalf("%s was treated as an oversized modulus", name)
+			}
+		})
+	}
+}
+
+func TestModulusBits(t *testing.T) {
+	for _, test := range []struct {
+		modulus []byte
+		want    int
+	}{
+		{nil, 0},
+		{[]byte{0, 0}, 0},
+		{[]byte{1}, 1},
+		{[]byte{0x80}, 8},
+		{[]byte{0, 0x01, 0xff}, 9},
+	} {
+		if got := modulusBits(test.modulus); got != test.want {
+			t.Fatalf("modulusBits(%x) = %d, want %d", test.modulus, got, test.want)
+		}
+	}
+}
+
+func oversizedModulus(bitLen int) []byte {
+	modulus := make([]byte, (bitLen+7)/8)
+	modulus[0] = byte(1 << uint((bitLen-1)%8))
+	modulus[len(modulus)-1] |= 1
+	return modulus
+}
+
+func oversizedRSAJWKS(t *testing.T, bitLen int) []byte {
+	t.Helper()
+	return rsaJWKS(t, base64.RawURLEncoding.EncodeToString(oversizedModulus(bitLen)))
+}
+
+func rsaJWKS(t *testing.T, modulus string) []byte {
+	t.Helper()
+	jwks, err := json.Marshal(map[string]any{"keys": []map[string]string{{
+		"kid": "bounded", "kty": "RSA", "e": "AQAB", "n": modulus,
+	}}})
+	if err != nil {
+		t.Fatal("invalid JWKS fixture")
+	}
+	return jwks
+}
+
+func appendOversizedKey(t *testing.T, oversized []byte) []byte {
+	t.Helper()
+	var set struct {
+		Keys []map[string]string `json:"keys"`
+	}
+	if err := json.Unmarshal(oversized, &set); err != nil {
+		t.Fatal("invalid oversized JWKS fixture")
+	}
+	valid := map[string]string{
+		"kid": "ordinary", "kty": "RSA", "e": "AQAB",
+		"n": base64.RawURLEncoding.EncodeToString(oversizedModulus(2048)),
+	}
+	jwks, err := json.Marshal(map[string]any{"keys": []map[string]string{valid, set.Keys[0]}})
+	if err != nil {
+		t.Fatal("invalid mixed JWKS fixture")
+	}
+	return jwks
 }
