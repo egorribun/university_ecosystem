@@ -57808,6 +57808,8 @@ _STRYKER_TIMEOUT_REVERSALS = {
 
 
 def _stryker_timeout_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Alpine mirror layer restores its exact predecessor first.
+    actual = _alpine_mirror_source_if_current(path, actual)
     pins = _STRYKER_TIMEOUT_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -57826,6 +57828,8 @@ def _stryker_timeout_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _stryker_timeout_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Alpine mirror layer restores its exact predecessor first.
+    actual = _alpine_mirror_source_if_current(path, actual)
     pins = _STRYKER_TIMEOUT_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -57837,7 +57841,10 @@ def _stryker_timeout_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _stryker_timeout_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer Alpine mirror layer restores its exact predecessor first.
+    return _alpine_mirror_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_stryker_timeout_rebind_restores_exact_predecessors() -> None:
@@ -57942,3 +57949,363 @@ def test_stryker_timeout_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _stryker_timeout_source_predecessor(path, changed)
+
+
+# Alpine APK mirror switch (ADR-059): the Caddy builder and runtime stages and the
+# frontend runtime stage mount the verified mirror image by digest and install the
+# exact pinned files from it, offline, and the contract tests name those spellings.
+# The three files are conditional-disposition sources pinned by the cleanup layer,
+# so their digests moved. Every zlib identity stays on its own line with its bytes
+# unchanged, so every disposition and identity is unchanged. This layer restores the
+# exact predecessor bytes and nothing else. It is newer than the Stryker timeout
+# layer and runs ahead of it. Inventory and approvals are unchanged.
+# (exact predecessor digest, exact current digest)
+_ALPINE_MIRROR_PINS = {
+    "frontend.Dockerfile": (
+        bytes.fromhex(
+            "21 ab 94 85 46 fb 05 ff 5e 6d 1b 54 fd 16 0e 39"
+            " dc dc c6 ea 6e af f9 a7 3b 04 30 4f 70 33 01 0c"
+        ),
+        bytes.fromhex(
+            "7f ff 69 6b 11 a7 19 b9 9b 96 1b d5 94 8e fb 3a"
+            " 8d 19 4c 6f 50 9d 69 c5 ca 34 ec 6f a0 64 4a 44"
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        bytes.fromhex(
+            "9a ff 9d 4f db ac c5 07 47 7d 3b 49 d9 5c 07 bb"
+            " 1e cf 00 93 22 f3 6b 1f b4 1f 9a 4e 86 4c 28 54"
+        ),
+        bytes.fromhex(
+            "01 92 67 c4 b9 19 d8 25 0b 8e 2a 61 8a 96 35 30"
+            " 68 ef a7 7d 8a f2 46 68 29 f9 d0 98 a1 3a 7a e6"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "c3 a6 01 98 cf b3 75 d1 59 69 dc 04 41 db 04 96"
+            " e3 cf e9 c7 07 39 ff b0 10 19 f1 f0 0a 0d 96 a4"
+        ),
+        bytes.fromhex(
+            "f6 0a 5b 66 54 2a 5f b5 9d bb 67 57 6d 25 46 a7"
+            " e0 63 42 2f 80 5f 31 9f 40 fb 09 fe 35 3c 52 03"
+        ),
+    ),
+}
+# Source edits per path, current text first.
+_ALPINE_MIRROR_REVERSALS = {
+    "frontend.Dockerfile": (
+        (
+            (
+                b"COPY frontend/scripts/fetch-alpine-zlib-archive.mjs /tmp/fetch-alpine-zlib-archive.mjs\n"
+                b'RUN --mount=type=bind,from=ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893,source=/apk/frontend-runtime,target=/tmp/alpine-apk zlib_arch="$(apk --print-arch)" \\\n'
+                b'    && case "$zlib_arch" in \\\n'
+            ),
+            (
+                b"COPY frontend/scripts/fetch-alpine-zlib-archive.mjs /tmp/fetch-alpine-zlib-archive.mjs\n"
+                b'RUN zlib_arch="$(apk --print-arch)" \\\n'
+                b'    && case "$zlib_arch" in \\\n'
+            ),
+        ),
+        (
+            (
+                b"    && printf '%s  %s\\n' \"$zlib_sha256\" /tmp/zlib.apk | sha256sum -c - \\\n"
+                b"    && apk add --no-cache --no-network \\\n"
+                b'      "/tmp/alpine-apk/${zlib_arch}/musl-1.2.6-r3.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/musl-utils-1.2.6-r3.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/libcrypto3-3.5.10-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/libssl3-3.5.10-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/busybox-1.37.0-r35.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/busybox-binsh-1.37.0-r35.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/ssl_client-1.37.0-r35.apk" \\\n'
+                b"      zlib=1.3.2-r1 /tmp/zlib.apk \\\n"
+            ),
+            (
+                b"    && printf '%s  %s\\n' \"$zlib_sha256\" /tmp/zlib.apk | sha256sum -c - \\\n"
+                b"    && apk add --no-cache \\\n"
+                b"      musl=1.2.6-r3 \\\n"
+                b"      musl-utils=1.2.6-r3 \\\n"
+                b"      libcrypto3=3.5.10-r0 \\\n"
+                b"      libssl3=3.5.10-r0 \\\n"
+                b"      busybox=1.37.0-r35 \\\n"
+                b"      busybox-binsh=1.37.0-r35 \\\n"
+                b"      ssl_client=1.37.0-r35 \\\n"
+                b"      zlib=1.3.2-r1 /tmp/zlib.apk \\\n"
+            ),
+        ),
+    ),
+    "services/caddy/Dockerfile": (
+        (
+            (
+                b"# not serve; the locked graph itself is fetched through the module proxy.\n"
+                b"RUN --mount=type=bind,from=ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893,source=/apk/caddy-builder,target=/tmp/alpine-apk apk add --no-cache \\\n"
+                b'      "/tmp/alpine-apk/$(apk --print-arch)/ca-certificates-20261020-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/$(apk --print-arch)/git-2.54.1-r0.apk"\n'
+                b"\n"
+            ),
+            (
+                b"# not serve; the locked graph itself is fetched through the module proxy.\n"
+                b"RUN apk add --no-cache \\\n"
+                b"      ca-certificates=20261020-r0 \\\n"
+                b"      git=2.54.1-r0\n"
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b"# byte range from Alpine 3.23.8 ISO by checksum and Alpine APK signature.\n"
+                b'RUN --mount=type=bind,from=ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893,source=/apk/caddy-runtime,target=/tmp/alpine-apk zlib_arch="$(apk --print-arch)" \\\n'
+                b'    && case "$zlib_arch" in \\\n'
+            ),
+            (
+                b"# byte range from Alpine 3.23.8 ISO by checksum and Alpine APK signature.\n"
+                b'RUN zlib_arch="$(apk --print-arch)" \\\n'
+                b'    && case "$zlib_arch" in \\\n'
+            ),
+        ),
+        (
+            (
+                b"    && printf '%s  %s\\n' \"$zlib_sha256\" /tmp/zlib.apk | sha256sum -c - \\\n"
+                b"    && apk add --no-cache --no-network \\\n"
+                b'      "/tmp/alpine-apk/${zlib_arch}/musl-1.2.5-r24.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/musl-utils-1.2.5-r24.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/libapk-3.0.13-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/apk-tools-3.0.13-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/libcrypto3-3.5.10-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/libssl3-3.5.10-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/busybox-1.37.0-r34.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/busybox-binsh-1.37.0-r34.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/ssl_client-1.37.0-r34.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/c-ares-1.34.9-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/brotli-libs-1.2.1-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/libcurl-8.23.0-r0.apk" \\\n'
+                b'      "/tmp/alpine-apk/${zlib_arch}/curl-8.23.0-r0.apk" \\\n'
+                b"      zlib=1.3.2-r1 /tmp/zlib.apk \\\n"
+            ),
+            (
+                b"    && printf '%s  %s\\n' \"$zlib_sha256\" /tmp/zlib.apk | sha256sum -c - \\\n"
+                b"    && apk update \\\n"
+                b"    && apk add --no-cache \\\n"
+                b"      musl=1.2.5-r24 \\\n"
+                b"      musl-utils=1.2.5-r24 \\\n"
+                b"      libapk=3.0.13-r0 \\\n"
+                b"      apk-tools=3.0.13-r0 \\\n"
+                b"      libcrypto3=3.5.10-r0 \\\n"
+                b"      libssl3=3.5.10-r0 \\\n"
+                b"      busybox=1.37.0-r34 \\\n"
+                b"      busybox-binsh=1.37.0-r34 \\\n"
+                b"      ssl_client=1.37.0-r34 \\\n"
+                b"      c-ares=1.34.9-r0 \\\n"
+                b"      brotli-libs=1.2.1-r0 \\\n"
+                b"      libcurl=8.23.0-r0 \\\n"
+                b"      curl=8.23.0-r0 \\\n"
+                b"      zlib=1.3.2-r1 /tmp/zlib.apk \\\n"
+            ),
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            (
+                b'    builder_stage = dockerfile.split("FROM caddy:", maxsplit=1)[0]\n'
+                b"    # The pinned files come from the verified mirror (ADR-059).\n"
+                b'    assert "/ca-certificates-20261020-r0.apk" in builder_stage\n'
+                b'    assert "ca-certificates-20260909-r0" not in builder_stage\n'
+                b'    assert "/git-2.54.1-r0.apk" in builder_stage\n'
+                b'    assert "github.com/mholt/caddy-ratelimit v0.1.0" in go_mod\n'
+            ),
+            (
+                b'    builder_stage = dockerfile.split("FROM caddy:", maxsplit=1)[0]\n'
+                b'    assert "ca-certificates=20261020-r0" in builder_stage\n'
+                b'    assert "ca-certificates=20260909-r0" not in builder_stage\n'
+                b'    assert "git=2.54.1-r0" in builder_stage\n'
+                b'    assert "github.com/mholt/caddy-ratelimit v0.1.0" in go_mod\n'
+            ),
+        ),
+        (
+            (
+                b'    assert "-mod=readonly" in dockerfile\n'
+                b'    assert re.search(r"&& apk add --no-cache --no-network \\\\\\s+", runtime_stage)\n'
+                b'    assert "apk update" not in runtime_stage\n'
+                b"    for package in (\n"
+                b'        "libapk-3.0.13-r0",\n'
+                b'        "apk-tools-3.0.13-r0",\n'
+                b'        "libcrypto3-3.5.10-r0",\n'
+                b'        "libssl3-3.5.10-r0",\n'
+                b'        "busybox-1.37.0-r34",\n'
+                b'        "busybox-binsh-1.37.0-r34",\n'
+                b'        "ssl_client-1.37.0-r34",\n'
+                b'        "c-ares-1.34.9-r0",\n'
+                b'        "brotli-libs-1.2.1-r0",\n'
+                b'        "libcurl-8.23.0-r0",\n'
+                b'        "curl-8.23.0-r0",\n'
+                b"    ):\n"
+                b'        assert f"/{package}.apk" in runtime_stage\n'
+                b"    # CVE-2025-60876/CVE-2026-124747/CVE-2026-38755: r30 to r33 are vulnerable or\n"
+            ),
+            (
+                b'    assert "-mod=readonly" in dockerfile\n'
+                b'    assert re.search(r"&& apk update \\\\\\s+&& apk add --no-cache", runtime_stage)\n'
+                b"    for package in (\n"
+                b'        "libapk=3.0.13-r0",\n'
+                b'        "apk-tools=3.0.13-r0",\n'
+                b'        "libcrypto3=3.5.10-r0",\n'
+                b'        "libssl3=3.5.10-r0",\n'
+                b'        "busybox=1.37.0-r34",\n'
+                b'        "busybox-binsh=1.37.0-r34",\n'
+                b'        "ssl_client=1.37.0-r34",\n'
+                b'        "c-ares=1.34.9-r0",\n'
+                b'        "brotli-libs=1.2.1-r0",\n'
+                b'        "libcurl=8.23.0-r0",\n'
+                b'        "curl=8.23.0-r0",\n'
+                b"    ):\n"
+                b"        assert package in runtime_stage\n"
+                b"    # CVE-2025-60876/CVE-2026-124747/CVE-2026-38755: r30 to r33 are vulnerable or\n"
+            ),
+        ),
+        (
+            (
+                b'        for rejected in ("r30", "r31", "r32", "r33", "r35"):\n'
+                b'            assert f"{package}-1.37.0-{rejected}" not in dockerfile\n'
+                b'    assert "apk upgrade" not in dockerfile\n'
+            ),
+            (
+                b'        for rejected in ("r30", "r31", "r32", "r33", "r35"):\n'
+                b'            assert f"{package}=1.37.0-{rejected}" not in dockerfile\n'
+                b'    assert "apk upgrade" not in dockerfile\n'
+            ),
+        ),
+    ),
+}
+
+
+def _alpine_mirror_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _ALPINE_MIRROR_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _ALPINE_MIRROR_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _alpine_mirror_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _ALPINE_MIRROR_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _alpine_mirror_source_predecessor(path, actual)
+    return actual
+
+
+def _alpine_mirror_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_alpine_mirror_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _ALPINE_MIRROR_PINS.items():
+        actual = _alpine_mirror_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _alpine_mirror_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _alpine_mirror_source_predecessor(path, restored) == restored
+        assert _alpine_mirror_source_if_current(path, actual) == restored
+        assert _alpine_mirror_source_if_current(path, restored) == restored
+    assert _alpine_mirror_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _alpine_mirror_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_alpine_mirror_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _ALPINE_MIRROR_PINS.items():
+        actual = _alpine_mirror_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _alpine_mirror_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _stryker_timeout_source_if_current(path, actual) == restored
+        assert _apk_tools_3013_source_if_current(path, actual) == (
+            _apk_tools_3013_source_if_current(path, restored)
+        )
+        assert _busybox_r35_source_if_current(path, actual) == (
+            _busybox_r35_source_if_current(path, restored)
+        )
+        assert _busybox_r34_source_if_current(path, actual) == (
+            _busybox_r34_source_if_current(path, restored)
+        )
+        assert _cleanup1212_source_if_current(path, actual) == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_alpine_mirror_edit_keeps_every_identity_on_its_line() -> None:
+    for path in _ALPINE_MIRROR_PINS:
+        actual = _alpine_mirror_live_bytes(path)
+        restored = _alpine_mirror_source_predecessor(path, actual)
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _ALPINE_MIRROR_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+        if path.endswith("Dockerfile"):
+            now = actual.split(b"\n")
+            before = restored.split(b"\n")
+            identities = [i for i, line in enumerate(before) if b"zlib_sha256=" in line]
+            assert identities
+            # The zlib identities keep their line numbers and their exact bytes.
+            assert [i for i, line in enumerate(now) if b"zlib_sha256=" in line] == (
+                identities
+            )
+            assert [now[i] for i in identities] == [before[i] for i in identities]
+    # The live Dockerfiles mount the mirror once per consuming stage and no longer
+    # name an exact pin as an index request.
+    for path in ("frontend.Dockerfile", "services/caddy/Dockerfile"):
+        actual = _alpine_mirror_live_bytes(path)
+        assert b"--mount=type=bind,from=ghcr.io/" in actual
+        assert b"--allow-" + b"untrusted" not in actual
+
+
+@pytest.mark.parametrize("path", sorted(_ALPINE_MIRROR_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_alpine_mirror_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _alpine_mirror_live_bytes(path)
+    current_fragment = _ALPINE_MIRROR_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _alpine_mirror_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_ALPINE_MIRROR_PINS))
+def test_alpine_mirror_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _alpine_mirror_live_bytes(path)
+    current_fragment = _ALPINE_MIRROR_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_ALPINE_MIRROR_PINS",
+        {
+            **_ALPINE_MIRROR_PINS,
+            path: (_ALPINE_MIRROR_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _alpine_mirror_source_predecessor(path, changed)

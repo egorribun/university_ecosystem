@@ -20,9 +20,9 @@ ARG CADDY_VERSION
 
 # git serves the go command's direct VCS fallback for any module the proxy does
 # not serve; the locked graph itself is fetched through the module proxy.
-RUN apk add --no-cache \
-      ca-certificates=20261020-r0 \
-      git=2.54.1-r0
+RUN --mount=type=bind,from=ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893,source=/apk/caddy-builder,target=/tmp/alpine-apk apk add --no-cache \
+      "/tmp/alpine-apk/$(apk --print-arch)/ca-certificates-20261020-r0.apk" \
+      "/tmp/alpine-apk/$(apk --print-arch)/git-2.54.1-r0.apk"
 
 WORKDIR /src
 COPY go.mod go.sum main.go ./
@@ -45,7 +45,7 @@ COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 
 # Upgrade only versioned security packages and verify the mature zlib backport
 # byte range from Alpine 3.23.8 ISO by checksum and Alpine APK signature.
-RUN zlib_arch="$(apk --print-arch)" \
+RUN --mount=type=bind,from=ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893,source=/apk/caddy-runtime,target=/tmp/alpine-apk zlib_arch="$(apk --print-arch)" \
     && case "$zlib_arch" in \
       x86_64) zlib_sha256="ee62e1864c235901e2aa4d1868c7ae8f7cc5d0740a98c48a2525332eb4bfda73" ;; \
       aarch64) zlib_sha256="82d52fa82a46c73aae8b9f95d7f31a196137f3ce4a000980cdbbfc05c245e7bf" ;; \
@@ -74,21 +74,20 @@ RUN zlib_arch="$(apk --print-arch)" \
       sleep 2 || exit 1; \
     done \
     && printf '%s  %s\n' "$zlib_sha256" /tmp/zlib.apk | sha256sum -c - \
-    && apk update \
-    && apk add --no-cache \
-      musl=1.2.5-r24 \
-      musl-utils=1.2.5-r24 \
-      libapk=3.0.13-r0 \
-      apk-tools=3.0.13-r0 \
-      libcrypto3=3.5.10-r0 \
-      libssl3=3.5.10-r0 \
-      busybox=1.37.0-r34 \
-      busybox-binsh=1.37.0-r34 \
-      ssl_client=1.37.0-r34 \
-      c-ares=1.34.9-r0 \
-      brotli-libs=1.2.1-r0 \
-      libcurl=8.23.0-r0 \
-      curl=8.23.0-r0 \
+    && apk add --no-cache --no-network \
+      "/tmp/alpine-apk/${zlib_arch}/musl-1.2.5-r24.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/musl-utils-1.2.5-r24.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/libapk-3.0.13-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/apk-tools-3.0.13-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/libcrypto3-3.5.10-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/libssl3-3.5.10-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/busybox-1.37.0-r34.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/busybox-binsh-1.37.0-r34.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/ssl_client-1.37.0-r34.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/c-ares-1.34.9-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/brotli-libs-1.2.1-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/libcurl-8.23.0-r0.apk" \
+      "/tmp/alpine-apk/${zlib_arch}/curl-8.23.0-r0.apk" \
       zlib=1.3.2-r1 /tmp/zlib.apk \
     && rm /tmp/zlib.apk \
     && chown -R 100:101 /data /config /etc/caddy

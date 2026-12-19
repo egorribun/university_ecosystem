@@ -3112,9 +3112,10 @@ def test_caddy_plugin_dependency_is_version_pinned() -> None:
     assert "xcaddy" not in dockerfile
     assert "go install" not in dockerfile
     builder_stage = dockerfile.split("FROM caddy:", maxsplit=1)[0]
-    assert "ca-certificates=20261020-r0" in builder_stage
-    assert "ca-certificates=20260909-r0" not in builder_stage
-    assert "git=2.54.1-r0" in builder_stage
+    # The pinned files come from the verified mirror (ADR-059).
+    assert "/ca-certificates-20261020-r0.apk" in builder_stage
+    assert "ca-certificates-20260909-r0" not in builder_stage
+    assert "/git-2.54.1-r0.apk" in builder_stage
     assert "github.com/mholt/caddy-ratelimit v0.1.0" in go_mod
     assert "github.com/caddyserver/caddy/v2 v2.11.7" in go_mod
     for caddyfile in ("services/caddy/Caddyfile", "infrastructure/Caddyfile"):
@@ -3140,26 +3141,27 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
     assert "google.golang.org/grpc => google.golang.org/grpc v1.83.2" in go_mod
     assert "go build" in dockerfile
     assert "-mod=readonly" in dockerfile
-    assert re.search(r"&& apk update \\\s+&& apk add --no-cache", runtime_stage)
+    assert re.search(r"&& apk add --no-cache --no-network \\\s+", runtime_stage)
+    assert "apk update" not in runtime_stage
     for package in (
-        "libapk=3.0.13-r0",
-        "apk-tools=3.0.13-r0",
-        "libcrypto3=3.5.10-r0",
-        "libssl3=3.5.10-r0",
-        "busybox=1.37.0-r34",
-        "busybox-binsh=1.37.0-r34",
-        "ssl_client=1.37.0-r34",
-        "c-ares=1.34.9-r0",
-        "brotli-libs=1.2.1-r0",
-        "libcurl=8.23.0-r0",
-        "curl=8.23.0-r0",
+        "libapk-3.0.13-r0",
+        "apk-tools-3.0.13-r0",
+        "libcrypto3-3.5.10-r0",
+        "libssl3-3.5.10-r0",
+        "busybox-1.37.0-r34",
+        "busybox-binsh-1.37.0-r34",
+        "ssl_client-1.37.0-r34",
+        "c-ares-1.34.9-r0",
+        "brotli-libs-1.2.1-r0",
+        "libcurl-8.23.0-r0",
+        "curl-8.23.0-r0",
     ):
-        assert package in runtime_stage
+        assert f"/{package}.apk" in runtime_stage
     # CVE-2025-60876/CVE-2026-124747/CVE-2026-38755: r30 to r33 are vulnerable or
     # withdrawn; r32 and r35 are Alpine 3.24 revisions, which the 3.23 index lacks.
     for package in ("busybox", "busybox-binsh", "ssl_client"):
         for rejected in ("r30", "r31", "r32", "r33", "r35"):
-            assert f"{package}=1.37.0-{rejected}" not in dockerfile
+            assert f"{package}-1.37.0-{rejected}" not in dockerfile
     assert "apk upgrade" not in dockerfile
     assert "build" in full_caddy
     assert full_caddy["build"]["context"] == "./services/caddy"

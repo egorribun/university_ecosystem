@@ -9,6 +9,8 @@ from tests.test_runtime_zlib_security_pin import (
     ARCHIVE_BRANCHES,
     _assert_runtime_zlib_pin,
     _runtime_runs,
+    mirror_file_token,
+    mirror_pins,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,9 +23,10 @@ def _assert_runtime_musl_pins(source: str, branch: str) -> None:
     # fake installs, unsafe APK options, later downgrades and alternate roots.
     _assert_runtime_zlib_pin(source, branch)
     install = next(run for run in _runtime_runs(source) if "&& apk add " in run)
-    packages = shlex.split(
-        install.split("&& apk add --no-cache ", 1)[1].split(" && ", 1)[0]
+    tokens = shlex.split(
+        install.split("&& apk add --no-cache --no-network ", 1)[1].split(" && ", 1)[0]
     )
+    packages = mirror_pins(tokens[:-2])
     for package in ("musl", "musl-utils"):
         assert [pin for pin in packages if pin.split("=", 1)[0] == package] == [
             f"{package}={MUSL_VERSIONS[branch]}"
@@ -53,13 +56,16 @@ def test_musl_contract_rejects_missing_or_wrong_version(
 ) -> None:
     source = dockerfile.read_text(encoding="utf-8")
     branch = ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
-    pin = f"{package}={MUSL_VERSIONS[branch]}"
+    pin = mirror_file_token(package, MUSL_VERSIONS[branch])
     substitutions = {
         "missing": "",
         "unversioned": package,
-        "vulnerable": f"{package}=" + {"3.24": "1.2.6-r2", "3.23": "1.2.5-r23"}[branch],
-        "wrong-branch": f"{package}="
-        + MUSL_VERSIONS[{"3.24": "3.23", "3.23": "3.24"}[branch]],
+        "vulnerable": mirror_file_token(
+            package, {"3.24": "1.2.6-r2", "3.23": "1.2.5-r23"}[branch]
+        ),
+        "wrong-branch": mirror_file_token(
+            package, MUSL_VERSIONS[{"3.24": "3.23", "3.23": "3.24"}[branch]]
+        ),
         "mutable": f"{package}>={MUSL_VERSIONS[branch]}",
         "duplicate": f"{pin} {pin}",
     }
@@ -79,7 +85,10 @@ def test_musl_contract_rejects_pins_outside_install(
 ) -> None:
     source = dockerfile.read_text(encoding="utf-8")
     branch = ARCHIVE_BRANCHES[dockerfile.relative_to(ROOT).as_posix()]
-    pins = [f"{package}={MUSL_VERSIONS[branch]}" for package in ("musl", "musl-utils")]
+    pins = [
+        mirror_file_token(package, MUSL_VERSIONS[branch])
+        for package in ("musl", "musl-utils")
+    ]
     for pin in pins:
         source = source.replace(pin, "")
     fake = {
