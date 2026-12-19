@@ -666,7 +666,10 @@ def test_readiness_failure_propagates_and_removes_owned_container(
 
 def test_edge_image_ships_the_readiness_probe() -> None:
     dockerfile = proof.ROOT / "services" / "caddy" / "Dockerfile"
-    assert "curl=8.23.0-r0" in dockerfile.read_text(encoding="utf-8")
+    # The edge image installs curl from the verified Alpine mirror (ADR-059).
+    assert '"/tmp/alpine-apk/${zlib_arch}/curl-8.23.0-r0.apk"' in dockerfile.read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize("identity", ["", "owned-edge", "a" * 63, "g" * 64])
