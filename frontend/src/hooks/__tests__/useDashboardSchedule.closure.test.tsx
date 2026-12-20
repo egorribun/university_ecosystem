@@ -20,6 +20,7 @@ import {
 import type { User } from "@/types/User"
 import type { UserState } from "@/types/Auth"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { etagCache } from "@/api/interceptors/etagCache"
 
 const studentRole = "student" as User["role"]
 const adminRole = "admin" as User["role"]
@@ -138,5 +139,74 @@ describe("useDashboardSchedule closure", () => {
     })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.data).toEqual([lesson])
+  })
+})
+
+describe("useDashboardSchedule edge contracts", () => {
+  // Verify 304 ETag retention/eviction, abort priority, and default anonymous language.
+  beforeEach(() => {
+    mockGet.mockReset()
+  })
+
+  it("keeps the etag when 304 reuses cached schedule data and deletes it when uncached", async () => {
+    const client = createClient()
+    const options = createScheduleQueryOptions(client, studentRole, 42)
+    client.setQueryData(options.queryKey, [lesson])
+    etagCache.set("schedule:group:42", '"schedule-etag-v1"')
+
+    mockGet.mockResolvedValueOnce({ status: 304, data: [] })
+    await expect(options.queryFn(queryContext())).resolves.toEqual([lesson])
+    expect(etagCache.get("schedule:group:42")).toBe('"schedule-etag-v1"')
+
+    client.removeQueries({ queryKey: options.queryKey })
+    mockGet.mockResolvedValueOnce({ status: 304, data: [] })
+    await expect(options.queryFn(queryContext())).rejects.toThrow("304 Not Modified")
+    expect(etagCache.get("schedule:group:42")).toBeUndefined()
+  })
+
+  it("rethrows aborted requests even when cached schedule data is present", async () => {
+    const client = createClient()
+    const options = createScheduleQueryOptions(client, studentRole, "group-aborted")
+    client.setQueryData(options.queryKey, [lesson])
+
+    const aborted = new Error("aborted with cache")
+    const controller = new AbortController()
+    controller.abort()
+    mockGet.mockRejectedValueOnce(aborted)
+
+    await expect(options.queryFn(queryContext(controller.signal))).rejects.toBe(aborted)
+  })
+
+  it("defaults anonymous schedule requests to Russian Accept-Language when language is omitted", async () => {
+    const groupUuid = "00000000-0000-0000-0000-000000000001"
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify([lesson]), { status: 200 })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    vi.resetModules()
+    vi.doMock("@/api/client", async () => {
+      const actual = await vi.importActual<typeof import("@/api/client")>("@/api/client")
+      return {
+        default: { get: mockGet },
+        fetchAnonymousGroupSchedule: actual.fetchAnonymousGroupSchedule,
+      }
+    })
+
+    try {
+      const { createScheduleQueryOptions: createFreshOptions } =
+        await import("@/hooks/useDashboardSchedule")
+      const options = createFreshOptions(createClient(), studentRole, groupUuid, true)
+
+      await expect(options.queryFn(queryContext())).resolves.toEqual([lesson])
+      expect(fetchMock).toHaveBeenCalledOnce()
+      const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers)
+      expect(headers.get("Accept-Language")).toBe("ru")
+    } finally {
+      vi.unstubAllGlobals()
+      vi.doMock("@/api/client", () => ({
+        default: { get: mockGet },
+      }))
+      vi.resetModules()
+    }
   })
 })

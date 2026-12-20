@@ -201,4 +201,130 @@ describe("useScheduleURLSync", () => {
 
     expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
   })
+
+  it("treats an omitted w parameter as current week without writing back when the store catches up", () => {
+    type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
+    const buildState = (offset: number): StoreState => ({
+      weekOffset: offset,
+      viewMode: "week",
+      hiddenWeekdays: [],
+      showPastLessons: true,
+      compactMode: false,
+      setWeekOffset: mockSetWeekOffset,
+      nextWeek: vi.fn(),
+      previousWeek: vi.fn(),
+      goToCurrentWeek: vi.fn(),
+      setViewMode: vi.fn(),
+      toggleWeekday: vi.fn(),
+      setHiddenWeekdays: vi.fn(),
+      togglePastLessons: vi.fn(),
+      toggleCompactMode: vi.fn(),
+      resetPreferences: vi.fn(),
+    })
+
+    let currentWeekOffset = 1
+    vi.mocked(useURLState).mockReturnValue({
+      params: {},
+      setParam: mockSetParam,
+      setParams: vi.fn(),
+    })
+    vi.mocked(useScheduleUIStore).mockImplementation((selector) =>
+      selector(buildState(currentWeekOffset))
+    )
+
+    const { rerender } = renderHook(() => useScheduleURLSync())
+    expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
+    expect(mockSetParam).not.toHaveBeenCalled()
+
+    currentWeekOffset = 0
+    act(() => {
+      rerender()
+    })
+
+    expect(mockSetParam).not.toHaveBeenCalled()
+  })
+
+  it("does not write to the store when a URL change parses to the existing weekOffset", () => {
+    type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
+    const buildState = (offset: number): StoreState => ({
+      weekOffset: offset,
+      viewMode: "week",
+      hiddenWeekdays: [],
+      showPastLessons: true,
+      compactMode: false,
+      setWeekOffset: mockSetWeekOffset,
+      nextWeek: vi.fn(),
+      previousWeek: vi.fn(),
+      goToCurrentWeek: vi.fn(),
+      setViewMode: vi.fn(),
+      toggleWeekday: vi.fn(),
+      setHiddenWeekdays: vi.fn(),
+      togglePastLessons: vi.fn(),
+      toggleCompactMode: vi.fn(),
+      resetPreferences: vi.fn(),
+    })
+
+    vi.mocked(useURLState).mockReturnValue({
+      params: {},
+      setParam: mockSetParam,
+      setParams: vi.fn(),
+    })
+    vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(0)))
+
+    const { rerender } = renderHook(() => useScheduleURLSync())
+    expect(mockSetWeekOffset).not.toHaveBeenCalled()
+
+    vi.mocked(useURLState).mockReturnValue({
+      params: { w: "0" },
+      setParam: mockSetParam,
+      setParams: vi.fn(),
+    })
+    act(() => {
+      rerender()
+    })
+
+    expect(mockSetWeekOffset).not.toHaveBeenCalled()
+  })
+
+  it("does not rewrite the URL when weekOffset catches up to the already-matching URL week", () => {
+    type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
+    const buildState = (offset: number): StoreState => ({
+      weekOffset: offset,
+      viewMode: "week",
+      hiddenWeekdays: [],
+      showPastLessons: true,
+      compactMode: false,
+      setWeekOffset: mockSetWeekOffset,
+      nextWeek: vi.fn(),
+      previousWeek: vi.fn(),
+      goToCurrentWeek: vi.fn(),
+      setViewMode: vi.fn(),
+      toggleWeekday: vi.fn(),
+      setHiddenWeekdays: vi.fn(),
+      togglePastLessons: vi.fn(),
+      toggleCompactMode: vi.fn(),
+      resetPreferences: vi.fn(),
+    })
+
+    let currentWeekOffset = 0
+    vi.mocked(useURLState).mockReturnValue({
+      params: { w: "2" },
+      setParam: mockSetParam,
+      setParams: vi.fn(),
+    })
+    vi.mocked(useScheduleUIStore).mockImplementation((selector) =>
+      selector(buildState(currentWeekOffset))
+    )
+
+    const { rerender } = renderHook(() => useScheduleURLSync())
+    expect(mockSetWeekOffset).toHaveBeenCalledWith(2)
+    expect(mockSetParam).not.toHaveBeenCalled()
+
+    currentWeekOffset = 2
+    act(() => {
+      rerender()
+    })
+
+    expect(mockSetParam).not.toHaveBeenCalled()
+  })
 })

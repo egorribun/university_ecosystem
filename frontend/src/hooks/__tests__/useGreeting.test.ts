@@ -1,3 +1,5 @@
+import { createElement, Suspense, type ReactNode } from "react"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18nTestHelper"
 import { renderHook } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
@@ -137,4 +139,79 @@ describe("useGreeting campus clock", () => {
       expect(result.current.emoji).toBe(emoji)
     }
   )
+})
+
+describe("useGreeting boundaries and translation integration", () => {
+  it("treats hours above 23 as night", () => {
+    // Out-of-range evening hours resolve to night greeting.
+    expect(getGreetingKey(24)).toBe("night")
+    expect(getGreetingKey(25)).toBe("night")
+  })
+
+  it("returns null for the 31st of non-December months and non-1st days in September", () => {
+    expect(getSpecialGreeting(new Date(2025, 0, 31))).toBeNull()
+    expect(getSpecialGreeting(new Date(2025, 8, 2))).toBeNull()
+  })
+
+  it("updates the contextual emoji when time-of-day, weekday, or special date changes", () => {
+    const { result, rerender } = renderHook(
+      ({ time }: { time: Date }) => useGreeting(time, "UTC"),
+      { initialProps: { time: new Date("2025-06-17T09:00:00.000Z") } }
+    )
+    expect(result.current.emoji).toBe("☀️")
+
+    rerender({ time: new Date("2025-06-17T20:00:00.000Z") })
+    expect(result.current.emoji).toBe("🌆")
+
+    rerender({ time: new Date("2025-06-16T09:00:00.000Z") })
+    expect(result.current.emoji).toBe("😴")
+
+    rerender({ time: new Date("2025-01-01T09:00:00.000Z") })
+    expect(result.current.emoji).toBe("🎄")
+  })
+
+  it("loads the dashboard namespace and falls back to time-of-day when a special translation is absent", async () => {
+    vi.resetModules()
+    vi.doUnmock("react-i18next")
+    try {
+      const { I18nextProvider } = await import("react-i18next")
+      const { useGreeting: useRealGreeting } = await import("../useGreeting")
+
+      const instance = await createLazyI18n({
+        dashboard: {
+          greeting: {
+            morning: "Good morning",
+            afternoon: "Good afternoon",
+            evening: "Good evening",
+            night: "Good night",
+          },
+        },
+      })
+
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(
+          Suspense,
+          { fallback: null },
+          createElement(I18nextProvider, { i18n: instance }, children)
+        )
+
+      const regular = renderHook(
+        () => useRealGreeting(new Date("2025-06-17T09:00:00.000Z"), "UTC"),
+        { wrapper }
+      )
+      expect(regular.result.current.greeting).toBe("Good morning")
+
+      const specialFallback = renderHook(
+        () => useRealGreeting(new Date("2025-01-01T09:00:00.000Z"), "UTC"),
+        { wrapper }
+      )
+      expect(specialFallback.result.current.specialKey).toBe("newYear")
+      expect(specialFallback.result.current.greeting).toBe("Good morning")
+    } finally {
+      vi.doMock("react-i18next", () => ({
+        useTranslation: () => ({ t: (key: string) => key }),
+      }))
+      vi.resetModules()
+    }
+  })
 })

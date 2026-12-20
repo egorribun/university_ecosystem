@@ -335,4 +335,20 @@ describe("schedule keyboard interaction", () => {
     expect(result.current.activeCell).toBeNull()
     expect(onClear).toHaveBeenCalledTimes(1)
   })
+
+  it("queries only prefers-reduced-motion to pick instant versus smooth scrolling", () => {
+    const reduced = Object.assign(new EventTarget(), { matches: true })
+    const fallback = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(prefers-reduced-motion: reduce)" ? reduced : fallback
+    )
+    const target = cell(0, 1)
+    const scrollIntoView = vi.spyOn(target, "scrollIntoView")
+    renderHook(() => useScheduleKeyboardNav(options()))
+
+    press("ArrowRight")
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ behavior: "instant" }))
+  })
 })

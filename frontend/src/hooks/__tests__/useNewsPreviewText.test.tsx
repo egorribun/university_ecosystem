@@ -49,3 +49,48 @@ describe("useNewsPreviewText", () => {
     await waitFor(() => expect(result.current).toBe("Вторая"))
   })
 })
+
+describe("useNewsPreviewText — cache eviction order", () => {
+  it("refreshes recency of a re-sanitized preview before evicting the oldest entry", async () => {
+    const oldest = "**lru-oldest-entry**"
+    const initial = renderHook(() => useNewsPreviewText(oldest))
+    try {
+      await waitFor(() => expect(initial.result.current).toBe("lru-oldest-entry"))
+    } finally {
+      initial.unmount()
+    }
+
+    const fillers = Array.from({ length: 99 }, (_, index) =>
+      renderHook(() => useNewsPreviewText(`**lru-filler-${index}**`))
+    )
+    try {
+      await waitFor(() =>
+        expect(fillers.every((hook, index) => hook.result.current === `lru-filler-${index}`)).toBe(
+          true
+        )
+      )
+    } finally {
+      for (const hook of fillers) hook.unmount()
+    }
+
+    const refresh = renderHook(({ source }) => useNewsPreviewText(source), {
+      initialProps: { source: "**lru-filler-98**" },
+    })
+    try {
+      refresh.rerender({ source: oldest })
+      await waitFor(() => expect(refresh.result.current).toBe("lru-oldest-entry"))
+
+      refresh.rerender({ source: "**lru-evictor-entry**" })
+      await waitFor(() => expect(refresh.result.current).toBe("lru-evictor-entry"))
+    } finally {
+      refresh.unmount()
+    }
+
+    const reopened = renderHook(() => useNewsPreviewText(oldest))
+    try {
+      expect(reopened.result.current).toBe("lru-oldest-entry")
+    } finally {
+      reopened.unmount()
+    }
+  })
+})

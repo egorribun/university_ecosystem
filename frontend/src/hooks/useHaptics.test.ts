@@ -61,6 +61,17 @@ describe("useHaptics — graceful degradation", () => {
     // Must NOT throw — even when navigator.vibrate is undefined.
     expect(() => result.current.trigger("error")).not.toThrow()
   })
+
+  it("is a no-op when navigator itself is undefined", () => {
+    // Graceful no-op in non-browser environments where navigator is unavailable.
+    const { result } = renderHook(() => useHaptics())
+    vi.stubGlobal("navigator", undefined)
+    try {
+      expect(() => result.current.trigger("light")).not.toThrow()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("useHaptics — function identity", () => {

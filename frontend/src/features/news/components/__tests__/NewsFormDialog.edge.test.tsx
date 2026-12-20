@@ -1,0 +1,397 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
+import { I18nextProvider } from "react-i18next"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { resetEtagCache } from "@/api/client"
+import { etagCache, responseCache } from "@/api/interceptors/etagCache"
+import type { NewsItem } from "@/api/news"
+import enCommon from "@/i18n/locales/en/common.json"
+import enNews from "@/i18n/locales/en/news.json"
+import { createLazyI18n, type NamespaceMap } from "@/tests/__tests__/lazyI18n.helper"
+
+const apiMocks = vi.hoisted(() => ({
+  createNews: vi.fn(),
+  uploadNewsImage: vi.fn(),
+}))
+
+vi.mock("framer-motion", async () =>
+  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+)
+
+vi.mock("@/api/news", () => ({
+  createNews: apiMocks.createNews,
+  uploadNewsImage: apiMocks.uploadNewsImage,
+}))
+
+import { NewsFormDialog } from "../NewsFormDialog"
+
+function makeAxiosResponseError(data: unknown, status = 400): AxiosError {
+  const config: InternalAxiosRequestConfig = {
+    headers: new AxiosHeaders(),
+  }
+  return new AxiosError("Request failed", "ERR_BAD_RESPONSE", config, undefined, {
+    data,
+    status,
+    statusText: "Bad Request",
+    headers: {},
+    config,
+  })
+}
+
+function makeCreatedNewsResponse(): { data: NewsItem } {
+  return {
+    data: {
+      id: "123e4567-e89b-12d3-a456-426614174000",
+      title: "Published title",
+      content: "Published content",
+      created_at: "2026-01-15T10:00:00.000Z",
+      image_url_optimized: null,
+      likes_count: 0,
+      comments_count: 0,
+      is_liked: false,
+    },
+  }
+}
+
+const activeClients: QueryClient[] = []
+
+function renderDialog(
+  overrides: Partial<Parameters<typeof NewsFormDialog>[0]> = {},
+  i18nOptions?: {
+    bundles?: NamespaceMap
+    returnNull?: boolean
+  }
+) {
+  const queryClient = new QueryClient()
+  activeClients.push(queryClient)
+  const i18n = createLazyI18n(i18nOptions?.bundles ?? { news: enNews, common: enCommon }, {
+    returnNull: i18nOptions?.returnNull ?? false,
+  })
+  const props: Parameters<typeof NewsFormDialog>[0] = {
+    open: true,
+    onClose: vi.fn(),
+    onSuccess: vi.fn(),
+    ...overrides,
+  }
+
+  const wrap = (nextProps: Parameters<typeof NewsFormDialog>[0]) => (
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>
+        <NewsFormDialog {...nextProps} />
+      </I18nextProvider>
+    </QueryClientProvider>
+  )
+
+  const view = render(wrap(props))
+
+  return {
+    ...view,
+    props,
+    queryClient,
+    rerenderWithProps: (nextOverrides: Partial<Parameters<typeof NewsFormDialog>[0]>) => {
+      view.rerender(wrap({ ...props, ...nextOverrides }))
+    },
+  }
+}
+
+describe("NewsFormDialog edge behaviors", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetEtagCache()
+  })
+
+  afterEach(() => {
+    cleanup()
+    for (const client of activeClients.splice(0)) {
+      client.clear()
+    }
+    resetEtagCache()
+    vi.restoreAllMocks()
+  })
+
+  it("lazily loads news and common namespaces, exposes dialog description, and marks only required fields", () => {
+    renderDialog()
+
+    const dialog = screen.getByRole("dialog", { name: enNews.dialogs.create.title })
+    expect(dialog).toHaveAccessibleDescription(enNews.dialogs.create.title)
+    expect(screen.getByText(enNews.form.image)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: enCommon.buttons.cancel })).toBeEnabled()
+    expect(screen.getByRole("button", { name: enCommon.buttons.uploadPhoto })).toBeEnabled()
+    expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeDisabled()
+
+    const titleLabel = document.querySelector<HTMLLabelElement>('label[for="news-title"]')
+    const contentLabel = document.querySelector<HTMLLabelElement>('label[for="news-content"]')
+    const titleEnLabel = document.querySelector<HTMLLabelElement>('label[for="news-title-en"]')
+    const contentEnLabel = document.querySelector<HTMLLabelElement>('label[for="news-content-en"]')
+
+    expect(titleLabel?.textContent).toBe(`${enNews.form.title}*`)
+    expect(contentLabel?.textContent).toBe(`${enNews.form.content}*`)
+    expect(titleEnLabel?.textContent).toBe(enNews.form.title_en)
+    expect(contentEnLabel?.textContent).toBe(enNews.form.content_en)
+  })
+
+  it("falls back to empty label strings when translations return null", () => {
+    renderDialog(
+      {},
+      {
+        bundles: {
+          news: {
+            form: {
+              title: null,
+              content: null,
+              title_en: null,
+              content_en: null,
+            },
+          },
+          common: {},
+        },
+        returnNull: true,
+      }
+    )
+
+    expect(document.querySelector('label[for="news-title"]')?.textContent).toBe("*")
+    expect(document.querySelector('label[for="news-content"]')?.textContent).toBe("*")
+    expect(document.querySelector('label[for="news-title-en"]')?.textContent).toBe("")
+    expect(document.querySelector('label[for="news-content-en"]')?.textContent).toBe("")
+  })
+
+  it("links every field validation alert through accessible descriptions", async () => {
+    const user = userEvent.setup()
+    renderDialog()
+
+    const form = document.querySelector("form")
+    expect(form).not.toBeNull()
+    fireEvent.submit(form!)
+
+    const titleError = await screen.findByText(enNews.form.validation.titleRequired)
+    expect(titleError).toHaveAttribute("role", "alert")
+
+    const titleInput = screen.getByLabelText(/^Title(?! \()/i)
+    const contentInput = screen.getByLabelText(/^News text(?! \()/i)
+    expect(titleInput).toHaveAccessibleDescription(enNews.form.validation.titleRequired)
+    expect(contentInput).toHaveAccessibleDescription(enNews.form.validation.contentRequired)
+
+    const titleEnInput = screen.getByLabelText(enNews.form.title_en)
+    const contentEnInput = screen.getByLabelText(enNews.form.content_en)
+    fireEvent.change(titleEnInput, { target: { value: "x".repeat(513) } })
+    fireEvent.change(contentEnInput, { target: { value: "x".repeat(50_001) } })
+
+    expect(await screen.findByText(enNews.form.validation.titleEnMaxLength)).toBeInTheDocument()
+    expect(titleEnInput).toHaveAccessibleDescription(enNews.form.validation.titleEnMaxLength)
+    expect(contentEnInput).toHaveAccessibleDescription(enNews.form.validation.contentEnMaxLength)
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    await user.upload(fileInput!, new File(["gif"], "cover.gif", { type: "image/gif" }))
+
+    expect(await screen.findByText(enNews.form.validation.imageFormats)).toBeInTheDocument()
+    const uploadButton = screen.getByRole("button", { name: enCommon.buttons.changePhoto })
+    expect(uploadButton).toHaveAccessibleDescription(enNews.form.validation.imageFormats)
+    expect(fileInput!).toHaveAccessibleDescription(enNews.form.validation.imageFormats)
+  })
+
+  it("preserves cover preview on cancelled file pick, revokes blob URLs on replace/reopen/unmount, and resets draft state on reopen", async () => {
+    const user = userEvent.setup()
+    let urlCounter = 0
+    const createObjectURLSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation(() => `blob:cover-${++urlCounter}`)
+    const revokeObjectURLSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    apiMocks.createNews.mockRejectedValueOnce(new Error("Temporary save error"))
+
+    const { rerenderWithProps, unmount } = renderDialog()
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+
+    await user.upload(fileInput!, new File(["first"], "first.png", { type: "image/png" }))
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+      "src",
+      "blob:cover-1"
+    )
+    expect(screen.getByRole("button", { name: enCommon.buttons.changePhoto })).toBeInTheDocument()
+    expect(revokeObjectURLSpy).not.toHaveBeenCalled()
+
+    // Cancelling the native file picker yields an empty FileList and must preserve the existing image.
+    fireEvent.change(fileInput!, { target: { files: [] } })
+    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+      "src",
+      "blob:cover-1"
+    )
+    expect(screen.getByRole("button", { name: enCommon.buttons.changePhoto })).toBeInTheDocument()
+    expect(revokeObjectURLSpy).not.toHaveBeenCalled()
+
+    // Selecting a replacement cover revokes the previous object URL.
+    await user.upload(fileInput!, new File(["second"], "second.png", { type: "image/png" }))
+    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+      "src",
+      "blob:cover-2"
+    )
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-1")
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Unsaved draft")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Unsaved content")
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("Temporary save error")
+
+    // Closing keeps the reset deferred until the dialog reopens or unmounts.
+    rerenderWithProps({ open: false })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(revokeObjectURLSpy).not.toHaveBeenCalledWith("blob:cover-2")
+
+    // Reopening resets fields, clears previous submit errors, clears preview, and revokes the stale URL.
+    rerenderWithProps({ open: true })
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-2")
+    expect(screen.getByLabelText(/^Title(?! \()/i)).toHaveValue("")
+    expect(screen.getByLabelText(/^News text(?! \()/i)).toHaveValue("")
+    expect(screen.queryByRole("img", { name: enNews.alt.newCover })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: enCommon.buttons.uploadPhoto })).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeDisabled()
+    })
+
+    // Submitting right after reopen validates empty strings against required rules.
+    const reopenedForm = document.querySelector("form")
+    expect(reopenedForm).not.toBeNull()
+    fireEvent.submit(reopenedForm!)
+    expect(await screen.findByText(enNews.form.validation.titleRequired)).toBeInTheDocument()
+    expect(screen.getByText(enNews.form.validation.contentRequired)).toBeInTheDocument()
+
+    // Unmounting revokes the active preview URL.
+    const reopenedFileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(reopenedFileInput).not.toBeNull()
+    await user.upload(reopenedFileInput!, new File(["third"], "third.png", { type: "image/png" }))
+    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+      "src",
+      "blob:cover-3"
+    )
+    unmount()
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-3")
+  })
+
+  it("clears previous submit error and disables submit with publishing status while in flight, then clears ETag caches on success", async () => {
+    const user = userEvent.setup()
+    etagCache.set("/api/v1/news", '"v1"')
+    responseCache.set("/api/v1/news", { data: [], hmac: "example-value", ts: Date.now() })
+
+    let resolveSecondAttempt: ((value: { data: NewsItem }) => void) | undefined
+    apiMocks.createNews.mockRejectedValueOnce(new Error("Initial failure")).mockImplementationOnce(
+      () =>
+        new Promise<{ data: NewsItem }>((resolve) => {
+          resolveSecondAttempt = resolve
+        })
+    )
+
+    const { props } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Campus announcement")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Details of the announcement.")
+
+    const publishButton = screen.getByRole("button", { name: enNews.actions.publish })
+    await waitFor(() => expect(publishButton).toBeEnabled())
+    await user.click(publishButton)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Initial failure")
+
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+
+    const publishingButton = await screen.findByRole("button", {
+      name: enCommon.statuses.publishing,
+    })
+    expect(publishingButton).toBeDisabled()
+    expect(screen.getByRole("button", { name: enCommon.buttons.cancel })).toBeDisabled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    resolveSecondAttempt?.(makeCreatedNewsResponse())
+
+    await waitFor(() => {
+      expect(props.onSuccess).toHaveBeenCalledTimes(1)
+      expect(props.onClose).toHaveBeenCalledTimes(1)
+    })
+    expect(apiMocks.createNews).toHaveBeenLastCalledWith({
+      title: "Campus announcement",
+      content: "Details of the announcement.",
+      image_url: undefined,
+      title_en: undefined,
+      content_en: undefined,
+    })
+    expect(etagCache.get("/api/v1/news")).toBeUndefined()
+    expect(responseCache.get("/api/v1/news")).toBeUndefined()
+  })
+
+  it("aborts publishing and displays an error alert when cover image upload fails", async () => {
+    const user = userEvent.setup()
+    const createObjectURLSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:upload-error")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    apiMocks.uploadNewsImage.mockRejectedValueOnce(new Error("Cover upload failed"))
+
+    const { props } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "News with cover")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Story body")
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    await user.upload(fileInput!, new File(["png"], "cover.png", { type: "image/png" }))
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cover upload failed")
+    expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+    expect(apiMocks.createNews).not.toHaveBeenCalled()
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      name: "whitespace-only Axios string response",
+      rejection: () => makeAxiosResponseError("   "),
+      expectedAlert: enNews.notifications.savedError,
+    },
+    {
+      name: "null Axios response body",
+      rejection: () => makeAxiosResponseError(null, 500),
+      expectedAlert: enNews.notifications.savedError,
+    },
+    {
+      name: "callable non-object Axios response body carrying a detail field",
+      rejection: () =>
+        makeAxiosResponseError(Object.assign(() => undefined, { detail: "Callable detail" })),
+      expectedAlert: enNews.notifications.savedError,
+    },
+    {
+      name: "blank Axios detail string falling back to message",
+      rejection: () =>
+        makeAxiosResponseError({ detail: "   ", message: "Message after blank detail" }),
+      expectedAlert: "Message after blank detail",
+    },
+    {
+      name: "Error with whitespace-only message",
+      rejection: () => new Error("   "),
+      expectedAlert: enNews.notifications.savedError,
+    },
+    {
+      name: "Error instance with undefined message property",
+      rejection: () => {
+        const error = new Error("initial")
+        Object.defineProperty(error, "message", { value: undefined, configurable: true })
+        return error
+      },
+      expectedAlert: enNews.notifications.savedError,
+    },
+  ])("resolves $name safely", async ({ rejection, expectedAlert }) => {
+    const user = userEvent.setup()
+    apiMocks.createNews.mockRejectedValueOnce(rejection())
+    const { props } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Error probe")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Body text")
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(expectedAlert)
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+})

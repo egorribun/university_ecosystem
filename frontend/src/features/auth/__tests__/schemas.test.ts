@@ -155,3 +155,37 @@ describe("the server's password policy", () => {
     ])
   })
 })
+
+describe("reserved domains and role invite requirements", () => {
+  it.each([
+    "person@arpa",
+    "person@invalid",
+    "person@local",
+    "person@localhost",
+    "person@onion",
+    "person@test",
+    "person@LOCALHOST",
+  ])("rejects the bare special-use domain of %s", (email) => {
+    expect(hasReservedEmailDomain(email)).toBe(true)
+  })
+
+  it("checks only the domain after the @ sign", () => {
+    expect(hasReservedEmailDomain("user.test@example.com")).toBe(false)
+    expect(hasReservedEmailDomain("a@test")).toBe(true)
+  })
+
+  it("requires an invite code for teacher and admin registrations, not students", () => {
+    expect(messages(registration({ role: "admin" }))).toEqual([
+      ["invite_code", "auth:validation.inviteCodeRequired"],
+    ])
+    expect(messages(registration({ role: "admin", invite_code: "" }))).toEqual([
+      ["invite_code", "auth:validation.inviteCodeRequired"],
+    ])
+    expect(messages(registration({ role: "admin", invite_code: "faculty-code" }))).toEqual([])
+    expect(messages(registration({ role: "teacher" }))).toEqual([
+      ["invite_code", "auth:validation.inviteCodeRequired"],
+    ])
+    expect(messages(registration({ role: "teacher", invite_code: "faculty-code" }))).toEqual([])
+    expect(messages(registration({ role: "student" }))).toEqual([])
+  })
+})

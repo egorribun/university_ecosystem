@@ -12,6 +12,10 @@ import {
   prefetchDashboardEvents,
   projectDashboardEventsSnapshot,
 } from "../useDashboardEvents"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { etagCache } from "@/api/interceptors/etagCache"
+import { useDashboardEvents } from "../useDashboardEvents"
 
 const event = (
   id: string,
@@ -243,5 +247,136 @@ describe("useDashboardEvents closure", () => {
     expect(options.placeholderData(undefined)).toBeUndefined()
     expect(options.staleTime).toBe(120_000)
     expect(options.gcTime).toBe(1_800_000)
+  })
+})
+
+function DashboardEventsProbe() {
+  const { data, isFetching, refetch } = useDashboardEvents()
+  return (
+    <div>
+      <output aria-label="events-ids">{data?.map((item) => item.id).join(",") ?? ""}</output>
+      <output aria-label="events-fetching">{String(isFetching)}</output>
+      <button type="button" onClick={() => void refetch()}>
+        Refetch events
+      </button>
+    </div>
+  )
+}
+
+describe("useDashboardEvents edge contracts", () => {
+  // Verify strict key projection, 30-item cap, ETag eviction, abort priority, and QueryClient rebinding.
+  it("omits undefined optional fields instead of materializing undefined own keys", async () => {
+    const client = new QueryClient()
+    const options = createDashboardEventsQueryOptions(client)
+    mockGet.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        items: [
+          {
+            id: "minimal",
+            title: "Minimal",
+            starts_at: "2026-01-15T10:00:00.000Z",
+            ends_at: undefined,
+            location: undefined,
+          },
+        ],
+      },
+    })
+
+    const fetched = await options.queryFn(context(client))
+    expect(fetched).toStrictEqual({
+      items: [{ id: "minimal", title: "Minimal", starts_at: "2026-01-15T10:00:00.000Z" }],
+    })
+    expect("ends_at" in fetched.items[0]!).toBe(false)
+    expect("location" in fetched.items[0]!).toBe(false)
+
+    const projected = projectDashboardEventsSnapshot({
+      items: [
+        {
+          id: "legacy",
+          title: "Legacy",
+          starts_at: "2026-03-01",
+          ends_at: undefined,
+          location: undefined,
+        },
+      ],
+    })
+    expect(projected).toStrictEqual({
+      items: [{ id: "legacy", title: "Legacy", starts_at: "2026-03-01" }],
+    })
+    expect("ends_at" in projected!.items[0]!).toBe(false)
+    expect("location" in projected!.items[0]!).toBe(false)
+  })
+
+  it("caps sorted dashboard events to the earliest 30 entries", async () => {
+    const client = new QueryClient()
+    const options = createDashboardEventsQueryOptions(client)
+    const unsorted = Array.from({ length: 35 }, (_, index) => {
+      const rank = 35 - index
+      const suffix = String(rank).padStart(2, "0")
+      return event(`ev-${suffix}`, `2026-01-${suffix}T10:00:00.000Z`)
+    })
+    mockGet.mockResolvedValueOnce({ status: 200, data: { items: unsorted } })
+
+    const out = await options.queryFn(context(client))
+    expect(out.items).toHaveLength(30)
+    expect(out.items[0]?.id).toBe("ev-01")
+    expect(out.items[29]?.id).toBe("ev-30")
+  })
+
+  it("evicts the stored etag entry when 304 arrives without cached events", async () => {
+    const client = new QueryClient()
+    const options = createDashboardEventsQueryOptions(client)
+    etagCache.set("dashboard:events", '"stale-dashboard-etag"')
+    mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
+
+    await expect(options.queryFn(context(client))).rejects.toThrow("304 Not Modified")
+    expect(etagCache.get("dashboard:events")).toBeUndefined()
+  })
+
+  it("rethrows aborted requests even when a cached snapshot exists", async () => {
+    const client = new QueryClient()
+    const options = createDashboardEventsQueryOptions(client)
+    client.setQueryData(dashboardEventsQueryKey, { items: [event("cached", "2026-01-01")] })
+
+    const aborted = new Error("aborted with cache")
+    const controller = new AbortController()
+    controller.abort()
+    mockGet.mockRejectedValueOnce(aborted)
+
+    await expect(options.queryFn(context(client, controller.signal))).rejects.toBe(aborted)
+  })
+
+  it("rebinds query options when QueryClientProvider switches to a new QueryClient", async () => {
+    mockGet.mockClear()
+    const clientA = new QueryClient()
+    const clientB = new QueryClient()
+    clientA.setQueryData(dashboardEventsQueryKey, {
+      items: [dashboardEvent("event-a", "2026-01-01T00:00:00.000Z")],
+    })
+    clientB.setQueryData(
+      dashboardEventsQueryKey,
+      { items: [dashboardEvent("event-b", "2026-02-01T00:00:00.000Z")] },
+      { updatedAt: 0 }
+    )
+    mockGet.mockResolvedValue({ status: 304, data: undefined })
+
+    const { rerender } = render(
+      <QueryClientProvider client={clientA}>
+        <DashboardEventsProbe />
+      </QueryClientProvider>
+    )
+    expect(screen.getByLabelText("events-ids")).toHaveTextContent("event-a")
+
+    rerender(
+      <QueryClientProvider client={clientB}>
+        <DashboardEventsProbe />
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Refetch events" }))
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByLabelText("events-ids")).toHaveTextContent("event-b"))
   })
 })

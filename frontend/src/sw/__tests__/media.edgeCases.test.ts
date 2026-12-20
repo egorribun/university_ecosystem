@@ -1,0 +1,290 @@
+// Behavioral edge-case tests for sw/media.ts.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+type RouteMatchContext = { url: URL; request: Request }
+type RouteMatcher = (context: RouteMatchContext) => boolean
+
+const registeredRoutes = vi.hoisted(() => [] as RouteMatcher[])
+
+vi.mock("workbox-routing", () => ({
+  registerRoute: (match: RouteMatcher) => {
+    registeredRoutes.push(match)
+  },
+}))
+
+vi.mock("workbox-cacheable-response", () => ({
+  CacheableResponsePlugin: class {},
+}))
+
+vi.mock("workbox-expiration", () => ({
+  ExpirationPlugin: class {},
+}))
+
+vi.mock("workbox-strategies", () => ({
+  CacheFirst: class {},
+  StaleWhileRevalidate: class {},
+}))
+
+class TestMessageChannel {
+  readonly port1: {
+    onmessage: ((event: { data: unknown }) => void) | null
+    close: () => void
+  } = {
+    onmessage: null,
+    close: () => undefined,
+  }
+
+  readonly port2 = {
+    postMessage: (data: unknown) => {
+      queueMicrotask(() => {
+        this.port1.onmessage?.({ data })
+      })
+    },
+    close: () => undefined,
+  }
+}
+
+function createMemoryCaches() {
+  const stores = new Map<string, Map<string, Response>>()
+  const open = vi.fn(async (name: string) => {
+    let store = stores.get(name)
+    if (!store) {
+      store = new Map()
+      stores.set(name, store)
+    }
+    return {
+      match: async (request: Request) => store.get(request.url)?.clone() ?? undefined,
+      put: async (request: Request, response: Response) => {
+        store.set(request.url, response.clone())
+      },
+      delete: async (request: Request) => store.delete(request.url),
+    }
+  })
+
+  return {
+    stores,
+    open,
+    keys: vi.fn(async () => [...stores.keys()]),
+    delete: vi.fn(async (name: string) => stores.delete(name)),
+    has: vi.fn(async (name: string) => stores.has(name)),
+  }
+}
+
+function makeFetchEvent(clientId: string): Event {
+  return Object.assign(new Event("fetch"), { clientId })
+}
+
+describe("service-worker media caching edge cases", () => {
+  let api: typeof import("../api")
+  let media: typeof import("../media")
+  let cachesMock: ReturnType<typeof createMemoryCaches>
+  let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
+
+  beforeEach(async () => {
+    registeredRoutes.length = 0
+    vi.resetModules()
+    cachesMock = createMemoryCaches()
+    fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    vi.stubGlobal("caches", cachesMock)
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => null),
+      },
+    })
+    api = await import("../api")
+    media = await import("../media")
+  })
+
+  afterEach(async () => {
+    await api.clearSessionCaches()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it("waits for an open identity window and stores privately after re-confirmation succeeds", async () => {
+    vi.useFakeTimers()
+    await api.suspendSessionCaches()
+
+    let clientReply: Record<string, unknown> = {}
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage(clientReply)
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("private-after-window", {
+        status: 200,
+        headers: { "Cache-Control": "private, max-age=60" },
+      })
+    )
+
+    const url = "https://app.test/media/after-window.png"
+    const pending = media.handleMediaRequest(url, makeFetchEvent("client-a"))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    clientReply = { sessionHash: "hash-a", sessionScope: "hash-a:scope-2" }
+    api.setSessionHash("hash-a", "hash-a:scope-2")
+
+    const response = await pending
+    expect(response.status).toBe(200)
+    await expect(response.text()).resolves.toBe("private-after-window")
+    expect(postMessage).toHaveBeenCalledTimes(2)
+
+    const stored = cachesMock.stores.get("media-private:hash-a:scope-2")?.get(url)
+    expect(stored).toBeDefined()
+    await expect(stored!.text()).resolves.toBe("private-after-window")
+  })
+
+  it("does not re-query session identity when initial confirmation fails and no window is open", async () => {
+    let calls = 0
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        calls += 1
+        ports[0]?.postMessage(
+          calls === 1 ? {} : { sessionHash: "hash-a", sessionScope: "hash-a:scope-1" }
+        )
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("unconfirmed-private", {
+        status: 200,
+        headers: { "Cache-Control": "private, max-age=60" },
+      })
+    )
+
+    const response = await media.handleMediaRequest(
+      "https://app.test/media/no-window.png",
+      makeFetchEvent("client-a")
+    )
+
+    expect(response.status).toBe(200)
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(cachesMock.stores.has("media-private:hash-a:scope-1")).toBe(false)
+  })
+
+  it("does not re-query session identity when the first confirmation already succeeded", async () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
+
+    let calls = 0
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        calls += 1
+        ports[0]?.postMessage(
+          calls === 1 ? { sessionHash: "hash-a", sessionScope: "hash-a:scope-1" } : {}
+        )
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("confirmed-private", {
+        status: 200,
+        headers: { "Cache-Control": "private, max-age=60" },
+      })
+    )
+
+    const url = "https://app.test/media/already-confirmed.png"
+    const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))
+
+    expect(response.status).toBe(200)
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    const stored = cachesMock.stores.get("media-private:hash-a:scope-1")?.get(url)
+    expect(stored).toBeDefined()
+    await expect(stored!.text()).resolves.toBe("confirmed-private")
+  })
+
+  it("never opens or serves a null-scoped private cache when no confirmed private scope exists", async () => {
+    const url = "https://app.test/media/unauth.png"
+    const poisonedStore = new Map<string, Response>([
+      [url, new Response("poisoned-null-scope", { status: 200 })],
+    ])
+    cachesMock.stores.set("media-private:null", poisonedStore)
+    fetchMock.mockResolvedValueOnce(new Response("network-fresh", { status: 200 }))
+
+    const response = await media.handleMediaRequest(url, makeFetchEvent("uncontrolled"))
+
+    await expect(response.text()).resolves.toBe("network-fresh")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(cachesMock.open).not.toHaveBeenCalledWith("media-private:null")
+  })
+
+  it("never stores a response marked both public and private in the public media cache", async () => {
+    api.setSessionHash("hash-a", "hash-a:scope-1")
+
+    const postMessage = vi.fn(
+      (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+        ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+      }
+    )
+    vi.stubGlobal("self", {
+      caches: cachesMock,
+      location: new URL("https://app.test/"),
+      clients: {
+        get: vi.fn(async () => ({ type: "window", postMessage })),
+      },
+    })
+    fetchMock.mockResolvedValueOnce(
+      new Response("mixed-visibility", {
+        status: 200,
+        headers: { "Cache-Control": "public, private, max-age=60" },
+      })
+    )
+
+    const url = "https://app.test/media/mixed-directives.png"
+    const response = await media.handleMediaRequest(url, makeFetchEvent("client-a"))
+
+    expect(response.status).toBe(200)
+    expect(cachesMock.stores.get("media-public:v2")?.get(url)).toBeUndefined()
+    const storedPrivate = cachesMock.stores.get("media-private:hash-a:scope-1")?.get(url)
+    expect(storedPrivate).toBeDefined()
+    await expect(storedPrivate!.text()).resolves.toBe("mixed-visibility")
+  })
+
+  it("excludes uppercase sensitive paths and non-image destinations from the image-cache route", () => {
+    media.initMediaCaching()
+
+    const imageMatcher = registeredRoutes[2]
+    expect(imageMatcher).toBeDefined()
+
+    const uppercaseApiImage = new Request("https://app.test/API/v1/secret.png")
+    Object.defineProperty(uppercaseApiImage, "destination", { value: "image" })
+    expect(imageMatcher!({ url: new URL(uppercaseApiImage.url), request: uppercaseApiImage })).toBe(
+      false
+    )
+
+    const scriptRequest = new Request("https://app.test/assets/logo.png")
+    Object.defineProperty(scriptRequest, "destination", { value: "script" })
+    expect(imageMatcher!({ url: new URL(scriptRequest.url), request: scriptRequest })).toBe(false)
+
+    const normalImage = new Request("https://app.test/assets/logo.png")
+    Object.defineProperty(normalImage, "destination", { value: "image" })
+    expect(imageMatcher!({ url: new URL(normalImage.url), request: normalImage })).toBe(true)
+  })
+})

@@ -235,4 +235,60 @@ describe("useScheduleClock", () => {
       visibility.restore()
     }
   })
+
+  it("uses browser time on client mount even when hidden or within the same minute as the SSR instant", () => {
+    const staleSsrTime = Date.parse("2026-07-15T08:00:00.000Z")
+    const clientTime = Date.parse("2026-07-15T09:30:40.000Z")
+    globalThis.__ssrNowGetter__ = () => staleSsrTime
+    vi.setSystemTime(clientTime)
+    const visibility = mockVisibilityState("hidden")
+    const hiddenMount = renderHook(() => useScheduleClock(false))
+    try {
+      expect(hiddenMount.result.current.getTime()).toBe(clientTime)
+    } finally {
+      hiddenMount.unmount()
+    }
+
+    const sameMinuteSsrTime = Date.parse("2026-07-15T09:30:05.000Z")
+    globalThis.__ssrNowGetter__ = () => sameMinuteSsrTime
+    visibility.set("visible")
+    const visibleMount = renderHook(() => useScheduleClock(false))
+    try {
+      expect(visibleMount.result.current.getTime()).toBe(clientTime)
+    } finally {
+      visibleMount.unmount()
+      visibility.restore()
+    }
+  })
+
+  it("ignores visibilitychange events while the document is in a non-visible prerender state", () => {
+    const initial = new Date("2026-07-15T09:30:00.000Z")
+    const after = new Date("2026-07-15T09:31:00.000Z")
+    vi.setSystemTime(initial)
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    let rawState: string = "hidden"
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => rawState,
+    })
+    const rendered = renderHook(() => useScheduleClock())
+    try {
+      expect(rendered.result.current.getTime()).toBe(initial.getTime())
+      vi.setSystemTime(after)
+      rawState = "prerender"
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(rendered.result.current.getTime()).toBe(initial.getTime())
+
+      rawState = "visible"
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(rendered.result.current.getTime()).toBe(after.getTime())
+    } finally {
+      rendered.unmount()
+      if (original) {
+        Object.defineProperty(document, "visibilityState", original)
+      } else {
+        Reflect.deleteProperty(document, "visibilityState")
+      }
+    }
+  })
 })

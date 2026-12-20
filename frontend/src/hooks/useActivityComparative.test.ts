@@ -113,3 +113,53 @@ describe("useActivityComparative — previous window from the server trend", () 
     expect(run(null, makeGrades(4.5, 0), null).grades.delta).toBe(0)
   })
 })
+
+describe("useActivityComparative — reactive updates on rerender", () => {
+  it("recomputes comparative metrics when inputs change across rerenders", () => {
+    const { result, rerender } = renderHook(
+      ({
+        attendance,
+        grades,
+        participation,
+      }: {
+        attendance: AttendanceStats | null
+        grades: GradeStats | null
+        participation: ParticipationStats | null
+      }) => useActivityComparative(attendance, grades, participation),
+      {
+        initialProps: {
+          attendance: null as AttendanceStats | null,
+          grades: null as GradeStats | null,
+          participation: null as ParticipationStats | null,
+        },
+      }
+    )
+
+    expect(result.current.hasData).toBe(false)
+    expect(result.current.attendance).toEqual({ current: 0, previous: 0, delta: 0 })
+
+    // Changing inputs on rerender must recompute all comparative metrics cleanly.
+    rerender({
+      attendance: makeAttendance(80, 20, 10),
+      grades: makeGrades(4, -1, 2),
+      participation: makeParticipation(6, 2),
+    })
+
+    expect(result.current.hasData).toBe(true)
+    expect(result.current.attendance).toEqual({
+      current: 80,
+      previous: 60,
+      delta: (20 / 60) * 100,
+    })
+    expect(result.current.grades).toEqual({
+      current: 4,
+      previous: 5,
+      delta: -20,
+    })
+    expect(result.current.participation).toEqual({
+      current: 6,
+      previous: 4,
+      delta: 50,
+    })
+  })
+})
