@@ -45,7 +45,10 @@ class FakeApi:
         if queued:
             return seed.HttpResult(queued.pop(0))
         if path == "/api/v1/auth/csrf-cookie":
-            return seed.HttpResult(200, b"{}", {"csrf_token": "csrf-1"})
+            # The real route sets the token and its anonymous nonce cookie.
+            return seed.HttpResult(
+                200, b"{}", {"csrf_token": "csrf-1", "_csrf_anon_nonce": "a" * 32}
+            )
         if path == "/api/v1/auth/register":
             user_id = str(uuid.uuid4())
             self.users[payload["email"]] = user_id
@@ -111,9 +114,20 @@ def test_each_user_follows_the_browser_login_sequence() -> None:
     ]
     register = api.calls[1]
     assert register["headers"]["X-CSRF-Token"] == "csrf-1"
-    assert register["cookies"] == {"csrf_token": "csrf-1"}
+    assert register["cookies"] == {
+        "csrf_token": "csrf-1",
+        "_csrf_anon_nonce": "a" * 32,
+    }
     assert register["body"]["email"] == "wsload-unit1-00000@example.com"
     assert register["body"]["email"].endswith("@example.com")
+
+
+def test_every_call_sends_the_fixed_client_user_agent() -> None:
+    api = FakeApi()
+    _seeder(api).seed(rooms=1, members_per_room=3)
+    assert {call["headers"]["User-Agent"] for call in api.calls} == {
+        seed.CLIENT_USER_AGENT
+    }
 
 
 def test_users_and_tokens_are_unique_and_passwords_never_stored() -> None:

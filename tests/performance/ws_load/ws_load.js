@@ -100,10 +100,17 @@ export function setup() {
   if (!__ENV.API_BASE_URL || !__ENV.WS_URL) {
     fail("API_BASE_URL and WS_URL must point at the isolated test stack");
   }
-  if (!/^ue-wsload-[a-z0-9_-]{1,32}$/.test(__ENV.WS_LOAD_COMPOSE_PROJECT || "")) {
-    fail("WS_LOAD_COMPOSE_PROJECT must name a disposable ue-wsload-<label> Compose project");
+  if (
+    !/^ue-wsload-[a-z0-9_-]{1,32}$/.test(__ENV.WS_LOAD_COMPOSE_PROJECT || "")
+  ) {
+    fail(
+      "WS_LOAD_COMPOSE_PROJECT must name a disposable ue-wsload-<label> Compose project",
+    );
   }
-  if (__ENV.WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION !== "I_UNDERSTAND_SYNTHETIC_DATA") {
+  if (
+    __ENV.WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION !==
+    "I_UNDERSTAND_SYNTHETIC_DATA"
+  ) {
     fail("explicit disposable-target confirmation is required");
   }
   const ips = (__ENV.WS_LOAD_SOURCE_IPS || "")
@@ -111,26 +118,41 @@ export function setup() {
     .map((value) => value.trim())
     .filter(Boolean);
   if (config.source_ips > 1 && new Set(ips).size < config.source_ips) {
-    fail(`WS_LOAD_SOURCE_IPS must list at least ${config.source_ips} distinct addresses`);
+    fail(
+      `WS_LOAD_SOURCE_IPS must list at least ${config.source_ips} distinct addresses`,
+    );
   }
   const members = config.topology.members_per_room;
-  if (rooms.length !== config.topology.rooms) fail("fixture room count does not match the profile");
+  if (rooms.length !== config.topology.rooms)
+    fail("fixture room count does not match the profile");
   const users = new Set();
   const tokens = new Set();
   for (const room of rooms) {
-    if (!room || typeof room.chat_id !== "string" || room.members.length !== members) {
+    if (
+      !room ||
+      typeof room.chat_id !== "string" ||
+      room.members.length !== members
+    ) {
       fail("fixture room shape does not match the profile");
     }
     for (const member of room.members) {
-      if (typeof member.user_id !== "string" || typeof member.access_token !== "string") {
+      if (
+        typeof member.user_id !== "string" ||
+        typeof member.access_token !== "string"
+      ) {
         fail("fixture members need a user id and an access token");
       }
       users.add(member.user_id);
       tokens.add(member.access_token);
     }
   }
-  if (users.size !== config.topology.connections || tokens.size !== users.size) {
-    fail("fixture users and tokens must be unique and match the connection count");
+  if (
+    users.size !== config.topology.connections ||
+    tokens.size !== users.size
+  ) {
+    fail(
+      "fixture users and tokens must be unique and match the connection count",
+    );
   }
   return { runId };
 }
@@ -139,9 +161,20 @@ function apiUrl(path) {
   return `${__ENV.API_BASE_URL.replace(/\/$/, "")}${path}`;
 }
 
+// The backend binds a session to the User-Agent of its login and revokes it on a
+// change outside development and testing; scripts/loadtest/seed.py logs in with
+// this same value.
+const CLIENT_USER_AGENT = "ue-wsload/1";
+
 function bearer(ctx, extra) {
   return {
-    headers: Object.assign({ Authorization: `Bearer ${ctx.member.access_token}` }, extra || {}),
+    headers: Object.assign(
+      {
+        Authorization: `Bearer ${ctx.member.access_token}`,
+        "User-Agent": CLIENT_USER_AGENT,
+      },
+      extra || {},
+    ),
     jar: ctx.jar,
   };
 }
@@ -155,7 +188,8 @@ function requestTicket(ctx) {
     trends.ticket_ms.add(response.timings.duration);
     if (response.status === 201) {
       const ticket = response.json("ticket");
-      if (typeof ticket === "string" && ticket.length > 0) return { ticket, status: 201 };
+      if (typeof ticket === "string" && ticket.length > 0)
+        return { ticket, status: 201 };
     }
     return { ticket: null, status: response.status };
   } catch {
@@ -212,7 +246,9 @@ function senderTick(ctx, now) {
   const endAt = ctx.t0 + config.timeline_ms.send_end_ms;
   const interval = config.traffic.message_interval_ms;
   if (ctx.nextSendAt === null) {
-    ctx.nextSendAt = startAt + core.senderPhaseMs(ctx.slot.room, config.topology.rooms, interval);
+    ctx.nextSendAt =
+      startAt +
+      core.senderPhaseMs(ctx.slot.room, config.topology.rooms, interval);
   }
   if (now < ctx.nextSendAt || now >= endAt) return;
   if (sendMessage(ctx, ctx.seq, now)) ctx.seq += 1;
@@ -349,25 +385,31 @@ function connectOnce(ctx) {
   const endAt = ctx.t0 + config.timeline_ms.end_ms;
   let response = null;
   try {
-    response = ws.connect(url, { tags: { name: "ws-load-upgrade" } }, (socket) => {
-      socket.on("open", () => {
-        socket.send(core.joinFrame(ctx.room.chat_id, ctx.nonce, ctx.lastResume));
-        ctx.nextHeartbeatAt = Date.now() + config.heartbeat_interval_ms;
-        socket.setInterval(() => {
-          const now = Date.now();
-          if (now >= endAt) {
-            ctx.endingByUs = true;
-            socket.close();
-            return;
-          }
-          senderTick(ctx, now);
-          revokeTick(ctx, socket, now);
-          heartbeatTick(ctx, socket, now);
-        }, TICK_MS);
-      });
-      socket.on("message", (frame) => onFrame(ctx, String(frame)));
-      socket.on("close", () => onClose(ctx));
-    });
+    response = ws.connect(
+      url,
+      { tags: { name: "ws-load-upgrade" } },
+      (socket) => {
+        socket.on("open", () => {
+          socket.send(
+            core.joinFrame(ctx.room.chat_id, ctx.nonce, ctx.lastResume),
+          );
+          ctx.nextHeartbeatAt = Date.now() + config.heartbeat_interval_ms;
+          socket.setInterval(() => {
+            const now = Date.now();
+            if (now >= endAt) {
+              ctx.endingByUs = true;
+              socket.close();
+              return;
+            }
+            senderTick(ctx, now);
+            revokeTick(ctx, socket, now);
+            heartbeatTick(ctx, socket, now);
+          }, TICK_MS);
+        });
+        socket.on("message", (frame) => onFrame(ctx, String(frame)));
+        socket.on("close", () => onClose(ctx));
+      },
+    );
   } catch {
     response = null;
   }
@@ -391,7 +433,8 @@ function runReconnecting(ctx) {
   while (Date.now() < endAt && !ctx.endingByUs) {
     connectOnce(ctx);
     if (ctx.endingByUs || Date.now() >= endAt) break;
-    if (ctx.outageStartedAt === null) ctx.outageStartedAt = ctx.closedAt || Date.now();
+    if (ctx.outageStartedAt === null)
+      ctx.outageStartedAt = ctx.closedAt || Date.now();
     if (ctx.reconnectAttempt >= behaviour.reconnect_max_attempts) {
       counters.reconnect_gave_up.add(1);
       return;
@@ -462,11 +505,17 @@ export default function (data) {
     counters.sequence_gaps.add(ctx.ledger.gaps);
   if (ctx.slot.cohort === "revoked" && ctx.revokedClosed) {
     // The revoked token must no longer obtain a ticket.
-    if (requestTicket(ctx).status === 201) counters.revoked_reconnect_accepted.add(1);
+    if (requestTicket(ctx).status === 201)
+      counters.revoked_reconnect_accepted.add(1);
   }
 }
 
-const SUMMARY_BUILTINS = ["http_req_duration", "http_req_failed", "iterations", "vus_max"];
+const SUMMARY_BUILTINS = [
+  "http_req_duration",
+  "http_req_failed",
+  "iterations",
+  "vus_max",
+];
 
 export function handleSummary(data) {
   const metrics = {};

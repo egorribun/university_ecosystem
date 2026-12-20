@@ -333,3 +333,10 @@ def test_plan_writes_the_resolved_file(tmp_path: Path) -> None:
 def test_list_shows_every_pair(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["list"]) == 0
     assert len(json.loads(capsys.readouterr().out)) == len(_all_pairs())
+
+
+def test_the_smallest_message_holds_the_longest_marker() -> None:
+    core = (SLOT_CASES.parent / "core.js").read_text(encoding="utf-8")
+    assert "`${MARKER_PREFIX}|${runId}|${room}|${seq}|${sentAtMs}|`" in core
+    longest = f"UEWSLOAD|{'r' * 32}|{'9' * 5}|{'9' * 9}|{'9' * 13}|"
+    assert len(longest) <= profiles.MIN_MESSAGE_BYTES

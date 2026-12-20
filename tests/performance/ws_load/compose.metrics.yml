@@ -12,12 +12,9 @@
 # defaults (256 send slots, 120 upgrades per minute per IP); the slow-consumer
 # scenario sets WS_LOAD_SEND_BUFFER_SIZE=16, and a run records every override.
 #
-# The backend is published on the host loopback too, because the load script
-# talks to it directly and bypasses the gateway rate limiter, as the nightly
-# load-and-chaos job does. Older Compose releases drop a ports override on a
-# service that only declares expose; if `docker compose -p <project> port
-# backend 8000` prints nothing, publish it with the socat sidecar named in
-# docs/testing/performance-lab-protocol.md instead.
+# The backend is also published on a lab port of the host loopback (the base
+# file already maps 127.0.0.1:8000), because the load script talks to it
+# directly and so bypasses the gateway rate limiter.
 services:
   backend:
     ports:

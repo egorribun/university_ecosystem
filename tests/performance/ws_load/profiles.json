@@ -13,7 +13,7 @@
     "refs": {
       "ws_upgrade_rate_per_minute_per_ip": "services/ws-hub/pkg/config/config.go DefaultWSUpgradeRatePerMinute",
       "chat_write_rate_per_minute_per_user": "CONFIGURATION.md RATE_LIMIT_CHAT_WRITE",
-      "group_members_max": "app/schemas/chat.py GroupChatCreate (3..100 members)",
+      "group_members_max": "app/core/config/storage.py chat_group_max_members, enforced in app/services/chat/creation_service.py (3..100 members including the creator)",
       "send_buffer_size": "services/ws-hub/pkg/config/config.go SendBufferSize",
       "message_bytes_max": "app/core/chat_constants.py CHAT_MAX_MESSAGE_LENGTH",
       "ticket_ttl_seconds": "services/ws-hub/pkg/config/config.go TicketTTLSeconds",
@@ -24,7 +24,7 @@
     "reconnect_base_delay_ms": 1000,
     "reconnect_max_delay_ms": 30000,
     "reconnect_max_attempts": 10,
-    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff)"
+    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff); the script resets the attempt counter when a socket is admitted, the frontend after RECONNECT_STABLE_RESET_MS of stable connection, which does not matter for one hub restart"
   },
   "timeline": {
     "admit_grace_s": 10,
@@ -54,9 +54,17 @@
       { "id": "ws_load_revoke_close_ms", "stat": "p(95)", "kind": "latency" },
       { "id": "probe.rss_peak_bytes", "stat": null, "kind": "memory" },
       { "id": "probe.rss_steady_growth_ratio", "stat": null, "kind": "memory" },
-      { "id": "probe.goroutines_per_connection", "stat": null, "kind": "goroutines" },
+      {
+        "id": "probe.goroutines_per_connection",
+        "stat": null,
+        "kind": "goroutines"
+      },
       { "id": "derived.lost_deliveries", "stat": null, "kind": "count" },
-      { "id": "ws_load_duplicate_deliveries", "stat": "count", "kind": "count" },
+      {
+        "id": "ws_load_duplicate_deliveries",
+        "stat": "count",
+        "kind": "count"
+      },
       { "id": "ws_load_send_failures", "stat": "count", "kind": "count" },
       { "id": "ws_load_unexpected_closes", "stat": "count", "kind": "count" },
       { "id": "ws_load_connect_errors", "stat": "count", "kind": "count" },
@@ -111,7 +119,7 @@
       "purpose": "Every client requests a ticket, upgrades and joins its room within a short window. Measures admission success, ticket and upgrade errors, connect latency, and that the admitted sockets then receive a few probe messages.",
       "kind": "storm",
       "stack_requirements": [
-        "ws-hub upgrade budget per source IP is unchanged (120 per minute); the profile declares the source IPs it needs"
+        "ws-hub upgrade budget per source IP is unchanged (120 per minute); the profile declares the source IPs it needs, and the hub must see them as distinct peers, otherwise raise WS_LOAD_UPGRADE_RATE_PER_MINUTE before the stack starts and pass it with --stack"
       ],
       "profiles": {
         "smoke": {
@@ -197,7 +205,8 @@
       "purpose": "A constant message rate flows through rooms for the full window. Measures end-to-end delivery latency (REST send to socket frame), lost and duplicated deliveries, memory and goroutines. The full profile is the v1.1 plan profile: 1000 connections, 500 pairs, 100 messages per second, 30 minutes, p95 at most 500 ms.",
       "kind": "steady",
       "stack_requirements": [
-        "RATE_LIMIT_CHAT_WRITE stays at its default of 60 per minute; the profile keeps each sender below 80 percent of it"
+        "RATE_LIMIT_CHAT_WRITE stays at its default of 60 per minute; the profile keeps each sender below 80 percent of it",
+        "ACCESS_TOKEN_EXPIRE_MINUTES (60 by default) outlasts seeding plus the whole run, or sockets close at the session expiry; raise it, and ws-hub WS_REVOCATION_REPLAY_WINDOW_SECONDS with it, for the full profile and pass both with --stack"
       ],
       "profiles": {
         "smoke": {
@@ -331,7 +340,7 @@
       "purpose": "A cohort of receivers stops reading for several seconds per frame while the rest of the room keeps receiving. Measures that healthy receivers keep their latency and lose nothing, that slow receivers are evicted, and that hub memory stays bounded.",
       "kind": "slow",
       "stack_requirements": [
-        "start ws-hub with WS_SEND_BUFFER_SIZE=16 so that eviction happens within the run; record the value in the run metadata"
+        "export WS_LOAD_SEND_BUFFER_SIZE=16 before the stack starts (the overlay maps it to the hub WS_SEND_BUFFER_SIZE) so that eviction happens within the run, and pass it with --stack to record it in the run metadata"
       ],
       "profiles": {
         "smoke": {
@@ -472,9 +481,7 @@
         "probe.rss_peak_bytes",
         "probe.goroutines_after_stop_delta"
       ],
-      "exclude_common": [
-        "ws_load_duplicate_deliveries"
-      ],
+      "exclude_common": ["ws_load_duplicate_deliveries"],
       "rules": [
         {
           "metric": "ws_load_reconnect_gave_up",
@@ -522,7 +529,7 @@
       "purpose": "While rooms are active, a cohort of members signs out. Measures the time from sign-out to the closed socket, frames that still reach a revoked socket, whether the revoked token can obtain a new ticket, and that the other members are unaffected.",
       "kind": "revocation",
       "stack_requirements": [
-        "RATE_LIMIT_SENSITIVE is raised on the disposable stack, as docker-compose.ci-loadtest.yml does"
+        "the default, sensitive, login, registration and WebSocket rate limits are raised on the disposable stack, as docker-compose.ci-loadtest.yml does"
       ],
       "profiles": {
         "smoke": {

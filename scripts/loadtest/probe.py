@@ -66,13 +66,14 @@ def parse_prometheus_text(text: str) -> dict[str, float]:
 def make_fetcher(url: str, timeout_s: float = DEFAULT_TIMEOUT_S) -> Callable[[], str]:
     """Return a function that reads the metrics text over plain HTTP."""
     parts = urlsplit(url)
-    if parts.scheme != "http" or not parts.hostname:
+    host = parts.hostname
+    if parts.scheme != "http" or not host:
         raise ProbeError("the metrics URL must be http://host:port/path")
     path = (parts.path or "/metrics") + (f"?{parts.query}" if parts.query else "")
 
     def fetch() -> str:
         connection = http.client.HTTPConnection(
-            parts.hostname, parts.port or 80, timeout=timeout_s
+            host, parts.port or 80, timeout=timeout_s
         )
         try:
             connection.request("GET", path)

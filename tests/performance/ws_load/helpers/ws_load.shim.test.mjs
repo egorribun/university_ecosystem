@@ -33,7 +33,6 @@ class FakeSocket {
   setInterval(fn) {
     this.intervals.push(fn);
   }
-  setTimeout() {}
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -62,7 +61,13 @@ class FakeSocket {
 
 function makeEnvironment({ config, vu, scripts, postHandler }) {
   const clock = { now: T0 };
-  const events = { counters: {}, trends: {}, posts: [], sockets: [], sleeps: [] };
+  const events = {
+    counters: {},
+    trends: {},
+    posts: [],
+    sockets: [],
+    sleeps: [],
+  };
   const metric = (store) =>
     class {
       constructor(name) {
@@ -89,7 +94,10 @@ function makeEnvironment({ config, vu, scripts, postHandler }) {
         events.sleeps.push(seconds);
       },
     },
-    "k6/metrics": { Counter: metric(events.counters), Trend: metric(events.trends) },
+    "k6/metrics": {
+      Counter: metric(events.counters),
+      Trend: metric(events.trends),
+    },
     "k6/data": {
       SharedArray: function SharedArray(_, factory) {
         return factory();
@@ -182,7 +190,11 @@ const chatFrame = (room, seq, sentAt, extra = "") =>
     type: "new_message",
     seq,
     resume_token: `rt-${seq}`,
-    payload: { message: { content: core.buildContent(RUN, room, seq, sentAt, 128) + extra } },
+    payload: {
+      message: {
+        content: core.buildContent(RUN, room, seq, sentAt, 128) + extra,
+      },
+    },
   });
 
 test("a healthy receiver counts unique deliveries, duplicates, gaps and post-warm-up latency", async () => {
@@ -216,7 +228,11 @@ test("a healthy receiver counts unique deliveries, duplicates, gaps and post-war
     [200, 100],
     "the warm-up message has no latency sample",
   );
-  assert.equal(counters.ws_load_unexpected_closes.length, 1, "a close the client did not ask for");
+  assert.equal(
+    counters.ws_load_unexpected_closes.length,
+    1,
+    "a close the client did not ask for",
+  );
 });
 
 test("a sender posts form-encoded messages and repeats the same sequence after a failure", async () => {
@@ -242,7 +258,9 @@ test("a sender posts form-encoded messages and repeats the same sequence after a
   });
   const script = await loadScript(env);
   script.default(script.setup());
-  const sends = env.events.posts.filter((post) => post.url.includes("/messages"));
+  const sends = env.events.posts.filter((post) =>
+    post.url.includes("/messages"),
+  );
   assert.ok(sends.length >= 3, `sent ${sends.length}`);
   assert.equal(typeof sends[0].body.content, "string");
   assert.equal(sends[0].params.headers.Authorization, "Bearer tok-0-0");
@@ -255,10 +273,19 @@ test("a sender posts form-encoded messages and repeats the same sequence after a
     sends[2].params.headers["Idempotency-Key"],
   );
   assert.equal(env.events.counters.ws_load_send_failures.length, 1);
-  assert.equal(env.events.counters.ws_load_messages_sent.length, sends.length - 1);
+  assert.equal(
+    env.events.counters.ws_load_messages_sent.length,
+    sends.length - 1,
+  );
   assert.ok(
     env.events.posts.every((post) => post.params.jar),
     "every request carries the private cookie jar",
+  );
+  assert.ok(
+    env.events.posts.every(
+      (post) => post.params.headers["User-Agent"] === "ue-wsload/1",
+    ),
+    "every request carries the User-Agent the seeder logged in with",
   );
 });
 
@@ -329,7 +356,8 @@ test("a revoked member signs out, the close time is recorded and its token gets 
         revoked = true;
         return { status: 200, timings: { duration: 4 } };
       }
-      if (url.endsWith("/ws/ticket") && revoked) return { status: 401, timings: { duration: 4 } };
+      if (url.endsWith("/ws/ticket") && revoked)
+        return { status: 401, timings: { duration: 4 } };
       return null;
     },
     scripts: [
@@ -396,7 +424,10 @@ test("clients reconnect with a resume token after the hub restarts and record th
   const script = await loadScript(env);
   script.default(script.setup());
   const [first, second] = env.events.sockets;
-  assert.equal(first.sent.find((f) => f.type === "join").resume_token, undefined);
+  assert.equal(
+    first.sent.find((f) => f.type === "join").resume_token,
+    undefined,
+  );
   assert.equal(second.sent.find((f) => f.type === "join").resume_token, "rt-0");
   const { counters, trends } = env.events;
   assert.equal(counters.ws_load_reconnect_attempts.length, 1);
@@ -417,7 +448,10 @@ test("clients reconnect with a resume token after the hub restarts and record th
 });
 
 test("a client gives up after the configured number of failed reconnects", async () => {
-  const config = baseConfig({ kind: "restart", scenario: "reconnect_after_restart" });
+  const config = baseConfig({
+    kind: "restart",
+    scenario: "reconnect_after_restart",
+  });
   const env = makeEnvironment({
     config,
     vu: 2,
@@ -443,7 +477,9 @@ test("a ticket failure is a connect error and no socket is opened", async () => 
     config: baseConfig(),
     vu: 2,
     postHandler: (url) =>
-      url.endsWith("/ws/ticket") ? { status: 429, timings: { duration: 2 } } : null,
+      url.endsWith("/ws/ticket")
+        ? { status: 429, timings: { duration: 2 } }
+        : null,
     scripts: [() => assert.fail("no upgrade without a ticket")],
   });
   const script = await loadScript(env);
@@ -454,7 +490,11 @@ test("a ticket failure is a connect error and no socket is opened", async () => 
 });
 
 test("setup accepts a disposable project and refuses anything else", async () => {
-  const env = makeEnvironment({ config: baseConfig(), vu: 1, scripts: [() => null] });
+  const env = makeEnvironment({
+    config: baseConfig(),
+    vu: 1,
+    scripts: [() => null],
+  });
   const script = await loadScript(env);
   assert.deepEqual(script.setup(), { runId: RUN });
   globalThis.__ENV.WS_LOAD_COMPOSE_PROJECT = "production";
@@ -465,7 +505,11 @@ test("setup accepts a disposable project and refuses anything else", async () =>
 });
 
 test("the summary keeps only load metrics and never the fixture", async () => {
-  const env = makeEnvironment({ config: baseConfig(), vu: 1, scripts: [() => null] });
+  const env = makeEnvironment({
+    config: baseConfig(),
+    vu: 1,
+    scripts: [() => null],
+  });
   globalThis.__ENV.WS_LOAD_SUMMARY = "summary-path";
   const script = await loadScript(env);
   const output = script.handleSummary({

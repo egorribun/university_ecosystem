@@ -6,12 +6,19 @@
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === "k6" || specifier.startsWith("k6/")) {
     const query = (context.parentURL || "").split("?")[1];
-    return { url: `k6-shim:${specifier}${query ? `?${query}` : ""}`, shortCircuit: true };
+    return {
+      url: `k6-shim:${specifier}${query ? `?${query}` : ""}`,
+      shortCircuit: true,
+    };
   }
   return nextResolve(specifier, context);
 }
 
-const NAMED = { k6: ["sleep"], "k6/metrics": ["Counter", "Trend"], "k6/data": ["SharedArray"] };
+const NAMED = {
+  k6: ["sleep"],
+  "k6/metrics": ["Counter", "Trend"],
+  "k6/data": ["SharedArray"],
+};
 
 export async function load(url, context, nextLoad) {
   if (!url.startsWith("k6-shim:")) return nextLoad(url, context);

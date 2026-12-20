@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from scripts.loadtest import profiles
+from scripts.loadtest import profiles, seed
 from tests.ws_load_support import resolved_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +124,12 @@ def test_clients_speak_the_documented_wire_protocol_only() -> None:
 def test_requests_carry_a_private_cookie_jar_so_bearer_calls_skip_csrf() -> None:
     assert "new http.CookieJar()" in SCRIPT
     assert re.search(r"jar:\s*ctx\.jar", SCRIPT)
+
+
+def test_seeder_and_script_send_the_same_user_agent() -> None:
+    # A session is bound to its login User-Agent; a different one revokes it.
+    assert f'const CLIENT_USER_AGENT = "{seed.CLIENT_USER_AGENT}";' in SCRIPT
+    assert '"User-Agent": CLIENT_USER_AGENT' in SCRIPT
 
 
 def test_runner_stops_what_it_starts_and_removes_the_fixture() -> None:

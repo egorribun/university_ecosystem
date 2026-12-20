@@ -71,8 +71,6 @@ cd "$REPO_ROOT"
 teardown_project() {
   # Scoped to this run's project; `down` needs no compose files or variables.
   docker compose -p "$PROJECT" down --volumes --remove-orphans
-  # The optional backend port sidecar is named after the project.
-  docker rm --force "$PROJECT-api-port" > /dev/null 2>&1 || true
 }
 
 if [ "$TEARDOWN_ONLY" -eq 1 ]; then
@@ -250,4 +248,4 @@ REPORT_RC=0
   --commit "$COMMIT" --tree-clean "$TREE_CLEAN" --sequence "$SEQUENCE" \
   --k6-version "$K6_VERSION" ${STACK_ARGS[@]+"${STACK_ARGS[@]}"} || REPORT_RC=$?
 printf 'results: %s\n' "$RUN_DIR"
-exit "$REPORT_RC"
+[ "$REPORT_RC" -eq 0 ] || exit "$REPORT_RC"

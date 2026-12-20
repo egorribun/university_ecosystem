@@ -4,7 +4,9 @@ import test from "node:test";
 
 import * as core from "./core.js";
 
-const golden = JSON.parse(readFileSync(new URL("./slot_cases.json", import.meta.url), "utf8"));
+const golden = JSON.parse(
+  readFileSync(new URL("./slot_cases.json", import.meta.url), "utf8"),
+);
 const RUN = "run-1";
 
 test("assignSlot matches the golden table", () => {
@@ -13,7 +15,11 @@ test("assignSlot matches the golden table", () => {
     if (item.room === null) {
       assert.equal(slot, null, `vu ${item.vu}`);
     } else {
-      assert.deepEqual(slot, { room: item.room, member: item.member, cohort: item.cohort });
+      assert.deepEqual(slot, {
+        room: item.room,
+        member: item.member,
+        cohort: item.cohort,
+      });
     }
   }
 });
@@ -76,8 +82,14 @@ test("join frame mirrors the frontend and validates the nonce", () => {
     room: "room-a",
     payload: { admission_nonce: nonce },
   });
-  assert.equal(JSON.parse(core.joinFrame("room-a", nonce, "tok")).resume_token, "tok");
-  assert.throws(() => core.joinFrame("room-a", "SHORT", null), /32 lowercase hex/);
+  assert.equal(
+    JSON.parse(core.joinFrame("room-a", nonce, "tok")).resume_token,
+    "tok",
+  );
+  assert.throws(
+    () => core.joinFrame("room-a", "SHORT", null),
+    /32 lowercase hex/,
+  );
   assert.throws(() => core.heartbeatFrame("nothex"), /32 lowercase hex/);
 });
 
@@ -93,7 +105,10 @@ test("admission and heartbeat frames are matched exactly", () => {
 });
 
 test("resume token is read from a chat frame", () => {
-  assert.equal(core.extractResumeToken('{"seq":3,"resume_token":"abc-_9"}'), "abc-_9");
+  assert.equal(
+    core.extractResumeToken('{"seq":3,"resume_token":"abc-_9"}'),
+    "abc-_9",
+  );
   assert.equal(core.extractResumeToken('{"seq":3}'), null);
 });
 

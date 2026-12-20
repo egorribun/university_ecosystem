@@ -13,15 +13,15 @@ owner. It is not policy until the owner accepts it.
 
 ## 1. Targets and where they come from
 
-| Target | Value | Source |
-| --- | --- | --- |
-| WS load profile | 1000 connections, 500 pairs, 100 messages per second, 30 minutes | plan section 12 |
-| Delivery latency | p95 at most 500 ms | plan section 12 |
-| Lost deliveries, duplicated deliveries | none | duplicates: `ws_hub_mvp_load_test.js`; lost: proposal (the script tolerates 175000 of 180000) |
-| Connect latency | p95 at most 2000 ms | `ws_hub_10k_test.js`, as an existing figure |
-| Navbar CLS, map long tasks, lab INP, Lighthouse | below 0.1, below 50 ms, at most 200 ms at CPU 4x and Slow 4G, at least 0.95 | plan section 6.3 |
-| LHCI lab gate | score at least 0.95; LCP at most 2500 ms, TBT at most 200 ms, CLS at most 0.05 (medians of 3 runs) | `.lighthouserc.js`, `frontend/scripts/run-lhci.mjs` |
-| Field Web Vitals | LCP 2500 ms, INP 200 ms, CLS 0.1 at p75 | `quality/cwv-field-policy.json`; outside the MVP and outside this protocol |
+| Target                                          | Value                                                                                                                                                                                 | Source                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| WS load profile                                 | 1000 connections, 500 pairs, 100 messages per second, 30 minutes                                                                                                                      | plan section 12                                                                               |
+| Delivery latency                                | p95 at most 500 ms                                                                                                                                                                    | plan section 12                                                                               |
+| Lost deliveries, duplicated deliveries          | none                                                                                                                                                                                  | duplicates: `ws_hub_mvp_load_test.js`; lost: proposal (the script tolerates 175000 of 180000) |
+| Connect latency                                 | p95 at most 2000 ms                                                                                                                                                                   | `ws_hub_10k_test.js`, as an existing figure                                                   |
+| Navbar CLS, map long tasks, lab INP, Lighthouse | below 0.1, below 50 ms, at most 200 ms at CPU 4x and Slow 4G, at least 0.95                                                                                                           | plan section 6.3                                                                              |
+| LHCI lab gate                                   | performance, accessibility and best-practices scores at least 0.95 (SEO at least 0.9 on public routes); LCP at most 2500 ms, TBT at most 200 ms, CLS at most 0.05 (medians of 3 runs) | `.lighthouserc.js`, `frontend/scripts/run-lhci.mjs`                                           |
+| Field Web Vitals                                | LCP 2500 ms, INP 200 ms, CLS 0.1 at p75                                                                                                                                               | `quality/cwv-field-policy.json`; outside the MVP and outside this protocol                    |
 
 Every other threshold in `tests/performance/ws_load/profiles.json` is a proposal. Each rule there
 carries a `source` of `plan`, `existing` or `proposal`, and the report prints it beside the verdict.
@@ -53,6 +53,10 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   `WS_SEND_BUFFER_SIZE` 256 per client, 60 KiB frame and 64 KiB read limits, 30 s ping with a
   60 s read deadline, a 10 s write deadline, slow clients evicted with close code 1013, revoked
   sessions closed with 4401, and a 60 sends per minute per user chat write limit on the backend.
+  The shipped Compose files cap ws-hub at 0.30 CPU and 256 MB; the full profiles can saturate
+  that, so read their memory and goroutine figures as figures inside the cap.
+  `ws_hub_sessions_revoked_total` counts only evictions that arrive as NATS control events, so a
+  sign-out through the backend does not move it and no rule depends on it.
 - Browser lab: `frontend/scripts/run-lhci.mjs` (`npm run lhci`, mobile emulation, devtools
   throttling, 3 runs per URL), `frontend/scripts/lhci-windows-fallback.mjs` (`npm run lhci:windows`,
   diagnostics only), the `lhci-linux.yml` workflow, `navbar-layout-stability.live.spec.ts`,
@@ -74,17 +78,23 @@ shows every scenario and size, and `plan` resolves one of them. The k6 script
 `tests/performance/ws_load/ws_load.js` reads the resolved plan, so the traffic, the thresholds and
 the report rules cannot differ.
 
-| Scenario | What happens | Smoke | Full |
-| --- | --- | --- | --- |
-| `connect_storm` | every client requests a ticket, upgrades and joins within a short window, then receives a few probe messages | 20 clients, 76 s (run time including both probe windows) | 1000 clients in 10 s, 10 source IPs |
-| `steady_fanout` | constant message rate through rooms | 4 rooms of 5, 175 s | 500 pairs, 100 messages per second, 30 minutes (plan); `wide`: 20 rooms of 50 |
-| `slow_consumers` | some receivers stop reading for 5 s per frame, 16 KiB messages | 1 slow of 4 per room, 240 s | 2 of 19 per room, 50 rooms |
-| `reconnect_after_restart` | the hub container is restarted mid-run; clients reconnect with the frontend full-jitter backoff and resume from their last checkpoint | restart 50 s into sending, 255 s | 1000 clients, 20 source IPs |
-| `revocation_under_load` | one member per room signs out mid-run | 4 revoked of 20, 180 s | 100 revoked of 1000 |
+| Scenario                  | What happens                                                                                                                          | Smoke                                                    | Full                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `connect_storm`           | every client requests a ticket, upgrades and joins within a short window, then receives a few probe messages                          | 20 clients, 76 s (run time including both probe windows) | 1000 clients in 10 s, 10 source IPs                                           |
+| `steady_fanout`           | constant message rate through rooms                                                                                                   | 4 rooms of 5, 175 s                                      | 500 pairs, 100 messages per second, 30 minutes (plan); `wide`: 20 rooms of 50 |
+| `slow_consumers`          | some receivers stop reading for 5 s per frame, 16 KiB messages                                                                        | 1 slow of 4 per room, 240 s                              | 2 of 19 per room, 50 rooms                                                    |
+| `reconnect_after_restart` | the hub container is restarted mid-run; clients reconnect with the frontend full-jitter backoff and resume from their last checkpoint | restart 50 s into sending, 255 s                         | 1000 clients, 20 source IPs                                                   |
+| `revocation_under_load`   | one member per room signs out mid-run                                                                                                 | 4 revoked of 20, 180 s                                   | 100 revoked of 1000                                                           |
 
 Smoke sizes keep one source IP below the hub upgrade budget, so they run on a developer machine.
 Full sizes declare the source IPs they need (`--local-ips`), and the resolver refuses a profile that
 exceeds a documented limit (upgrade budget, chat write limit, group size of 100, message size).
+The hub keys its upgrade bucket on the peer address it sees. Through a Docker-published port every
+client can arrive from the bridge gateway address, so `--local-ips` helps only if the hub sees the
+distinct addresses. Before a full profile, run k6 where the hub sees them (for example inside the
+project's network), or raise the budget on the disposable stack with `WS_LOAD_UPGRADE_RATE_PER_MINUTE`
+and record it with `--stack`. Otherwise all clients share one 120 per minute bucket and the run
+measures the limiter, not the hub.
 
 Measurements, per scenario (the report lists each):
 
@@ -103,6 +113,10 @@ Measurements, per scenario (the report lists each):
 - Revocation: time from sign-out to the closed socket (it includes the sign-out request), sockets
   still open after 10 s, frames after 2 s, and whether the revoked token still obtains a ticket.
 
+Reconnect delays are the frontend's full-jitter backoff (1 s base, 30 s cap, 10 attempts). The
+script resets its attempt counter when a socket is admitted; the frontend resets it after the
+connection has stayed up for 30 s. The difference does not matter for one hub restart.
+
 Users are synthetic and created by the run (`wsload-<run id>-NNNNN@example.com`, random passwords
 that are never stored) through the public registration, login and chat routes. Messages carry a
 marker and run-scoped idempotency keys.
@@ -112,21 +126,28 @@ marker and run-scoped idempotency keys.
 1. One machine for both commits, nothing else heavy running, plugged in, with the same Docker
    memory limit for every run. The report records platform and CPU count, and the comparison
    refuses runs from different hosts.
-2. A clean detached worktree at the commit under test (the `ue-integrate` pattern), tracked files
-   clean. The report records the commit and whether the tree was clean.
+2. A clean detached worktree at the commit under test (`git worktree add --detach <path> <sha>`),
+   tracked files clean. The report records the commit and whether the tree was clean.
 3. A disposable Compose project named `ue-wsload-<label>`: the layered files of the nightly
    `load-and-chaos` job (base, infra, go, `docker-compose.ci-loadtest.yml`) plus
    `tests/performance/ws_load/compose.metrics.yml`, which publishes the hub metrics listener and
    the backend on loopback and keeps every hub default. Prepare `.env` and `.secrets` exactly as
    the steps "Prepare full chaos compose environment" and "Start the chaos dependency closure" of
-   `.github/workflows/nightly-full-gate.yml` do, with random throwaway secrets. Never use a shared
-   or persistent stand.
+   `.github/workflows/nightly-full-gate.yml` do, with random throwaway secrets. That layering raises
+   the default, sensitive, login, registration and WebSocket rate limits that seeding and the
+   ticket calls would otherwise hit. Never use a shared or persistent stand.
 4. Hub settings that a scenario changes (`WS_LOAD_SEND_BUFFER_SIZE=16` for slow consumers) are
-   passed to the run with `--stack KEY=VALUE`, so the report and the comparison see them. Secrets
-   cannot be passed.
-5. The two commits use two projects (`ue-wsload-base`, `ue-wsload-cand`) built from their own
+   exported before `docker compose up`, because the overlay maps them to the hub, and passed to the
+   run with `--stack KEY=VALUE`, so the report and the comparison see them. Secrets cannot be
+   passed.
+5. Access tokens last `ACCESS_TOKEN_EXPIRE_MINUTES` (60 in the settings, 30 in `.env.example`), and
+   ws-hub closes a socket at its session expiry. Seeding is sequential, so seeding plus the run must
+   fit in that lifetime. For the full `steady_fanout` raise it in `.env` before the stack starts,
+   with ws-hub `WS_REVOCATION_REPLAY_WINDOW_SECONDS` at least that many seconds
+   ([CONFIGURATION.md](../../CONFIGURATION.md)), and pass both with `--stack`.
+6. The two commits use two projects (`ue-wsload-base`, `ue-wsload-cand`) built from their own
    worktrees and are started one at a time, because the published ports are fixed.
-6. For the browser lane the Linux runner is authoritative: Windows headless Chrome reports no first
+7. For the browser lane the Linux runner is authoritative: Windows headless Chrome reports no first
    contentful paint, so `npm run lhci:windows` is a diagnostic only. Record Lighthouse, Chrome and
    Node versions and the emulation settings with every run.
 
@@ -174,11 +195,10 @@ after the stop, or a revoked socket that stays open. Any of these fails the run 
 `run_scenario.sh` ends k6 and the sampler by process id on success, error, Ctrl+C and termination,
 bounds k6 by the plan's time limit, and deletes the private directory that holds the fixture with
 the access tokens. The Compose project stays up unless `--teardown` is given or
-`--teardown-only --project NAME` is run; both remove only that project and its volumes (and the
-`<project>-api-port` sidecar if you started one). The hub restart touches only the `ws-hub`
-container of the named project. After a run check that `docker ps -a --filter
-label=com.docker.compose.project=<project>` lists only what you expect, that no `k6` process
-remains, and that the report's `connections_after_stop` is 0.
+`--teardown-only --project NAME` is run; both remove only that project and its volumes. The hub
+restart touches only the `ws-hub` container of the named project. After a run check that
+`docker ps -a --filter label=com.docker.compose.project=<project>` lists only what you expect, that
+no `k6` process remains, and that the report's `connections_after_stop` is 0.
 
 ## 8. What is recorded and where
 
@@ -238,6 +258,5 @@ bash scripts/loadtest/run_scenario.sh --project ue-wsload-base --teardown-only
 bash scripts/loadtest/run_scenario.sh --project ue-wsload-cand --teardown-only
 ```
 
-If `docker compose port backend 8000` prints nothing for the project, publish the backend with the
-nightly sidecar (`alpine/socat` with the digest pinned in that job), name it
-`<project>-api-port`, attach it to the project's `internal` network and point `API_BASE_URL` at it.
+The base Compose file already publishes the backend on `127.0.0.1:8000`; the overlay adds the lab
+port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply.

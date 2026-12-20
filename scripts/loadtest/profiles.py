@@ -24,8 +24,10 @@ PROFILES_PATH = (
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 SOURCE_LABELS = frozenset({"plan", "existing", "proposal"})
 OPERATORS = frozenset({"<=", "<", ">=", ">", "=="})
-# Shortest content that still carries the marker built by helpers/core.js.
-MIN_MESSAGE_BYTES = 64
+# Shortest content that still carries the marker built by helpers/core.js, whose
+# longest form is 72 bytes: UEWSLOAD| + a 32-character run id + a room of up to 5
+# digits + a sequence of up to 9 digits + a 13-digit time + 5 separators.
+MIN_MESSAGE_BYTES = 96
 SCHEMA_VERSION = 1
 
 _COMMON_FIELDS = (
@@ -83,7 +85,7 @@ def load_profiles(path: Path = PROFILES_PATH) -> dict[str, Any]:
     except (OSError, json.JSONDecodeError) as exc:
         raise ProfileError(f"cannot read profiles: {exc}") from exc
     validate_profiles(data)
-    return data
+    return dict(data)
 
 
 def _positive_int(owner: str, name: str, value: Any, *, minimum: int = 1) -> int:
@@ -175,7 +177,7 @@ def _admitted_upgrades(
 ) -> float:
     per_minute = limits["ws_upgrade_rate_per_minute_per_ip"]
     # The limiter is a token bucket: burst equals the per-minute rate.
-    return (
+    return float(
         source_ips
         * (per_minute + per_minute * window_s / 60.0)
         * limits["budget_headroom"]
@@ -371,7 +373,7 @@ def resolve(
 
 def total_duration_s(resolved: Mapping[str, Any]) -> int:
     """Nominal seconds one run occupies: first probe sample to last."""
-    return (
+    return int(
         resolved["probe"]["pre_start_s"]
         + math.ceil(resolved["timeline_ms"]["end_ms"] / 1000)
         + resolved["probe"]["post_stop_s"]

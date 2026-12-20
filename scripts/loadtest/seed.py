@@ -26,6 +26,10 @@ DEFAULT_TIMEOUT_S = 30.0
 RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
 MAX_ATTEMPTS = 3
 FIXTURE_SCHEMA_VERSION = 1
+# The backend binds a session to the User-Agent of its login and revokes it on a
+# change outside development and testing, so seeding and ws_load.js must send the
+# same value (tests/test_ws_load_contract.py pins both).
+CLIENT_USER_AGENT = "ue-wsload/1"
 
 
 class SeedError(RuntimeError):
@@ -98,7 +102,11 @@ def _json_body(payload: Mapping[str, Any]) -> bytes:
 
 
 def _json_headers(extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": CLIENT_USER_AGENT,
+    }
     headers.update(extra or {})
     return headers
 
