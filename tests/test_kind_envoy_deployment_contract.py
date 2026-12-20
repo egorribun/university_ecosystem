@@ -12,8 +12,11 @@ from __future__ import annotations
 import functools
 import json
 import re
+import shlex
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -76,37 +79,111 @@ def _python_constant(path: Path, name: str) -> str:
     return match.group(1)
 
 
+def _script_function(name: str) -> str:
+    """The body of a top-level function in ue-kind.sh."""
+    match = re.search(
+        rf"^{name}\(\) \{{\n(.*?)^\}}\n", _read(SCRIPT), re.MULTILINE | re.DOTALL
+    )
+    assert match is not None, f"{name} is not defined in {SCRIPT.name}"
+    return match.group(1)
+
+
+def _logical_lines(body: str) -> list[str]:
+    """Shell lines with backslash continuations joined."""
+    lines: list[str] = []
+    pending = ""
+    for line in body.splitlines():
+        if line.endswith("\\"):
+            pending += line[:-1].strip() + " "
+            continue
+        lines.append(pending + line.strip())
+        pending = ""
+    return lines
+
+
+def _expand_shell_variables(text: str) -> str:
+    """Resolve ${NAME} references the way the pinned script would see them."""
+
+    def value(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name == "SCRIPT_DIR":
+            return str(KIND)
+        if name == "tenant_id":
+            return TENANT
+        if name == "IMAGE_REPOSITORY_PREFIX":
+            return _shell_constant(SCRIPT, name)
+        # One synthetic digest stands for every first-party image.
+        if re.fullmatch(r"UE_KIND_[A-Z_]+_DIGEST", name):
+            return DIGEST
+        pins = _pins()
+        assert name in pins, f"${{{name}}} is neither a pin nor a known script value"
+        return pins[name]
+
+    return re.sub(r"\$\{(\w+)\}", value, text)
+
+
 def _app_chart_args() -> list[str]:
-    """The arguments ue-kind.sh builds, with one synthetic digest for every image."""
-    args = ["--values", str(KIND / "values-kind.yaml")]
-    args += ["--set-string", "applicationSecrets.existingSecret=university-application"]
+    """The arguments app_chart_args prints in ue-kind.sh, read from the script itself."""
+    statement = next(
+        line
+        for line in _logical_lines(_script_function("app_chart_args"))
+        if line.startswith("printf '%s\\n'")
+    )
+    words = shlex.split(statement)
+    assert words[:2] == ["printf", "%s\\n"]
+    args = [_expand_shell_variables(word) for word in words[2:]]
+    assert args[0] == "--values"
     # _render names the release "gateway-contract"; the edge manifests address the
     # Services of release "ue". The override makes the workload names equal.
-    args += ["--set-string", "fullnameOverride=ue-university-ecosystem"]
-    for key in (
-        "backend.image",
-        "outboxWorker.image",
-        "frontend.image",
-        "gateway.image",
-        "wsHub.image",
-        "fileProcessor.image",
-        "redis.image",
-        "redis.metrics.image",
-        "nats.image",
-        "nats.container.image",
-    ):
-        args += ["--set-string", f"{key}.digest={DIGEST}"]
-    args += [
-        "--set-string",
-        "redis.metrics.passwordFileInitImage.repository=ghcr.io/egorribun/university_ecosystem/backend",
-        "--set-string",
-        "redis.metrics.passwordFileInitImage.tag=",
-        "--set-string",
-        f"redis.metrics.passwordFileInitImage.digest={DIGEST}",
-        "--set-string",
-        f"backend.config.mvpTenantId={TENANT}",
+    return [*args, "--set-string", "fullnameOverride=ue-university-ecosystem"]
+
+
+@dataclass(frozen=True)
+class _GeneratedFile:
+    """One `printf FORMAT ARGS > "${dir}/PATH"` of generate_secret_files."""
+
+    format: str
+    arguments: list[str]
+
+
+def _generated_files() -> dict[str, _GeneratedFile]:
+    """The files the script writes with printf, keyed by their path under the temp dir.
+
+    An argument is recorded by what it reads: the path of another generated file
+    ($(< "${dir}/PATH")) or the name of a shell variable ($name).
+    """
+    files: dict[str, _GeneratedFile] = {}
+    for line in _logical_lines(_script_function("generate_secret_files")):
+        match = re.fullmatch(r"printf '([^']*)'(.*?) > \"\$\{dir\}/([^\"]+)\"", line)
+        if match is None:
+            continue
+        template, arguments, path = match.groups()
+        sources = re.findall(r'"\$\(< "\$\{dir\}/([^"]+)"\)"|"\$(\w+)"', arguments)
+        files[path] = _GeneratedFile(template, [file or name for file, name in sources])
+    return files
+
+
+def _render_generated(generated: _GeneratedFile) -> str:
+    """printf's output, each argument replaced by a marker naming what it reads."""
+    values = tuple(f"<{name}>" for name in generated.arguments)
+    return generated.format.replace("\\n", "\n") % values
+
+
+def _mount_path(pod: dict[str, Any], container: dict[str, Any], secret: str) -> str:
+    """Where `container` mounts the projected volume that carries Secret `secret`."""
+    volumes = [
+        volume["name"]
+        for volume in pod["volumes"]
+        if any(
+            source.get("secret", {}).get("name") == secret
+            for source in volume.get("projected", {}).get("sources", [])
+        )
     ]
-    return args
+    assert len(volumes) == 1, secret
+    mounts = [m for m in container["volumeMounts"] if m["name"] == volumes[0]]
+    assert len(mounts) == 1, secret
+    assert mounts[0]["readOnly"] is True, secret
+    return mounts[0]["mountPath"]
 
 
 @functools.lru_cache(maxsize=1)
@@ -404,6 +481,137 @@ def test_script_sets_the_tenant_id_through_the_chart_value() -> None:
         assert env.get("MVP_TENANT_ID") == TENANT, component
         seen.add(component)
     assert seen == names
+
+
+# --- what the script installs and applies -------------------------------------
+
+# Every other API group must be a CRD that ue-kind.sh installs before it applies an
+# object of that group: the group maps to the function and the chart setting that
+# bring the CRD in.
+CORE_API_GROUPS = {
+    "",
+    "apps",
+    "batch",
+    "networking.k8s.io",
+    "policy",
+    "rbac.authorization.k8s.io",
+}
+INSTALLED_CRD_GROUPS = {
+    "gateway.networking.k8s.io": (
+        "install_envoy_gateway",
+        "crds.gatewayAPI.enabled=true",
+    ),
+    "gateway.envoyproxy.io": (
+        "install_envoy_gateway",
+        "crds.envoyGateway.enabled=true",
+    ),
+    "cert-manager.io": ("install_cert_manager", "crds.enabled=true"),
+}
+
+
+def _document_id(doc: dict[str, Any]) -> tuple[str, str, str]:
+    return doc["apiVersion"], doc["kind"], doc["metadata"]["name"]
+
+
+def _flagd_documents() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The base documents of k8s/flagd and what deploy/kind/flagd leaves of them.
+
+    Kustomize is not needed for this: the overlay only lists one base directory and
+    deletes objects by name, which is all this reads.
+    """
+    overlay = yaml.safe_load(_read(KIND / "flagd" / "kustomization.yaml"))
+    base_documents: list[dict[str, Any]] = []
+    for resource in overlay["resources"]:
+        base = (KIND / "flagd" / resource).resolve()
+        for name in yaml.safe_load(_read(base / "kustomization.yaml"))["resources"]:
+            base_documents.extend(_load_all(base / name))
+    deleted = set()
+    for patch in overlay["patches"]:
+        body = yaml.safe_load(patch["patch"])
+        assert body["$patch"] == "delete"
+        deleted.add(_document_id(body))
+        target = patch["target"]
+        assert (target["kind"], target["name"]) == (
+            body["kind"],
+            body["metadata"]["name"],
+        )
+    kept = [doc for doc in base_documents if _document_id(doc) not in deleted]
+    return base_documents, kept
+
+
+def test_flagd_overlay_drops_exactly_the_object_whose_crd_is_not_installed() -> None:
+    script = _read(SCRIPT)
+    assert 'kc apply -k "${SCRIPT_DIR}/flagd"' in script
+    assert "k8s/flagd" not in script.replace("(k8s/flagd)", "")
+    base, kept = _flagd_documents()
+    removed = [doc for doc in base if doc not in kept]
+    assert [(doc["kind"], doc["metadata"]["name"]) for doc in removed] == [
+        ("ServiceMonitor", "flagd")
+    ]
+    assert {doc["kind"] for doc in kept} == {"Deployment", "Service", "NetworkPolicy"}
+
+
+def test_every_applied_kind_is_core_or_a_crd_the_script_installs() -> None:
+    sources = {
+        "deploy/kind/deps": _kind_manifests("deps"),
+        "deploy/kind/edge": _kind_manifests("edge"),
+        "deploy/kind/flagd": _flagd_documents()[1],
+        "the application chart": list(_rendered()),
+    }
+    groups_used: set[str] = set()
+    for source, documents in sources.items():
+        assert documents, source
+        for doc in documents:
+            group = doc["apiVersion"].rpartition("/")[0]
+            if group in CORE_API_GROUPS:
+                continue
+            groups_used.add(group)
+            assert group in INSTALLED_CRD_GROUPS, (
+                f"{source}: {doc['kind']} ({doc['apiVersion']}) needs a CRD "
+                "that ue-kind.sh does not install"
+            )
+    assert groups_used == set(INSTALLED_CRD_GROUPS)
+    for group, (function, setting) in INSTALLED_CRD_GROUPS.items():
+        assert setting in _script_function(function), group
+    up = _script_function("cmd_up")
+    for install in ("install_envoy_gateway", "install_cert_manager"):
+        for apply in ("apply_edge_platform", "apply_dependencies", "install_releases"):
+            assert up.index(install) < up.index(apply), (install, apply)
+
+
+def test_helm_installs_are_skipped_only_for_a_deployed_release() -> None:
+    for function, release in (
+        ("install_envoy_gateway", "eg"),
+        ("install_cert_manager", "cert-manager"),
+    ):
+        body = _script_function(function)
+        # A namespace survives a timed-out install; only the release status counts.
+        assert "get namespace" not in body, function
+        assert f"release_deployed {release} " in body, function
+        assert f"hm upgrade --install {release} " in body, function
+        assert f"hm install {release} " not in body, function
+    status = _script_function("release_deployed")
+    assert "--deployed" in status
+    assert "kubectl get" not in status
+    eg = _script_function("install_envoy_gateway")
+    # The controller starts only after every CRD it reads is Established.
+    assert eg.index("condition=Established") < eg.index("hm upgrade --install eg ")
+    assert "-o name" in eg
+
+
+def test_script_has_no_pipeline_that_can_fail_through_sigpipe() -> None:
+    code = "\n".join(
+        line for line in _read(SCRIPT).splitlines() if not line.lstrip().startswith("#")
+    )
+    # Under `set -o pipefail` a reader that exits early (grep -q) makes the
+    # producer fail with SIGPIPE, so a match can be reported as a failure.
+    assert re.search(r"\|\s*grep\s+-\w*q", code) is None
+    assert "get clusters 2>/dev/null)" in _script_function("cluster_exists")
+    verify = _script_function("cmd_verify")
+    assert 'access_log="$(kc' in verify
+    assert "ue-kind-probe-ticket" in verify
+    # An empty or unreadable log must fail instead of passing without evidence.
+    assert re.search(r'if \[\[ "\$access_log" != \*\'"GET /ws/chat \'\*', verify)
 
 
 # --- the values overlay --------------------------------------------------------
@@ -913,30 +1121,89 @@ def test_dependency_pods_are_probed_isolated_and_read_database_passwords_from_fi
         ]
     }
     assert "POSTGRES_PASSWORD" not in postgres_env
-    assert postgres_env["POSTGRES_PASSWORD_FILE"]["value"].startswith("/run/secrets/")
+    postgres_pod = by_name["postgres"]["spec"]["template"]["spec"]
+    credentials_mount = _mount_path(
+        postgres_pod, postgres_pod["containers"][0], "ue-postgres-credentials"
+    )
+    password_file = postgres_env["POSTGRES_PASSWORD_FILE"]["value"]
+    assert password_file == f"{credentials_mount}/postgres-password"
+    assert "postgres/postgres-password" in _generated_files()
+    # A first start runs initdb: liveness waits for a startup probe that tolerates
+    # five minutes, and Temporal gets the memory the existing kind proofs give it.
+    postgres_container = postgres_pod["containers"][0]
+    startup = postgres_container["startupProbe"]
+    assert startup["periodSeconds"] * startup["failureThreshold"] >= 300
+    assert "initialDelaySeconds" not in postgres_container["livenessProbe"]
+    temporal = by_name["temporal"]["spec"]["template"]["spec"]["containers"][0]
+    assert temporal["resources"]["limits"]["memory"] == "1Gi"
     bootstrap = by_name["postgres-bootstrap"]["spec"]["template"]["spec"]
     for item in bootstrap["containers"][0]["env"]:
         if "PASSWORD" in item["name"]:
             assert item["name"].endswith("_FILE"), item["name"]
+    files = _generated_files()
     # SeaweedFS reads the S3 identity from a file, SpiceDB reads ./spicedb.env and
     # a libpq passfile; the script writes exactly those files.
-    seaweed = by_name["minio"]["spec"]["template"]["spec"]["containers"][0]
-    assert "-s3.config=/run/secrets/ue/s3.json" in seaweed["args"]
-    assert '"${dir}/object/s3.json"' in script
+    seaweed = by_name["minio"]["spec"]["template"]["spec"]
+    container = seaweed["containers"][0]
+    object_mount = _mount_path(seaweed, container, "ue-object-store")
+    assert f"-s3.config={object_mount}/s3.json" in container["args"]
+    assert {path for path in files if path.startswith("object/")} == {"object/s3.json"}
+    s3 = json.loads(_render_generated(files["object/s3.json"]))
+    assert s3 == {
+        "identities": [
+            {
+                "name": "ue-kind",
+                "credentials": [
+                    {
+                        "accessKey": "<application/minio-access-key>",
+                        "secretKey": "<application/minio-secret-key>",
+                    }
+                ],
+                "actions": ["Admin", "Read", "Write"],
+            }
+        ]
+    }
     spicedb = by_name["spicedb"]["spec"]["template"]["spec"]
     server = spicedb["containers"][0]
-    assert server["workingDir"] == "/etc/spicedb"
-    assert '"${dir}/spicedb/spicedb.env"' in script
-    assert "SPICEDB_GRPC_PRESHARED_KEY=%s" in script
+    config_mount = _mount_path(spicedb, server, "ue-spicedb-config")
+    assert server["workingDir"] == config_mount
+    assert {path for path in files if path.startswith("spicedb/")} == {
+        "spicedb/spicedb.env",
+        "spicedb/pgpass",
+    }
+    dotenv = _render_generated(files["spicedb/spicedb.env"])
+    assert dotenv.endswith("\n")
+    assert dict(line.split("=", 1) for line in dotenv.splitlines()) == {
+        "SPICEDB_GRPC_PRESHARED_KEY": "<application/spicedb-preshared-key>"
+    }
     for container in [*spicedb["initContainers"], server]:
         names = {item["name"] for item in container["env"]}
         assert "PGPASSWORD" not in names
         assert "SPICEDB_GRPC_PRESHARED_KEY" not in names
-        assert {"PGPASSFILE": "/etc/spicedb/pgpass"}.items() <= {
-            item["name"]: item["value"] for item in container["env"]
-        }.items()
-    assert '"${dir}/spicedb/pgpass"' in script
-    assert "postgres:5432:spicedb:ue_spicedb:%s" in script
+        assert {item["name"]: item["value"] for item in container["env"]}[
+            "PGPASSFILE"
+        ] == f"{config_mount}/pgpass"
+        assert _mount_path(spicedb, container, "ue-spicedb-config") == config_mount
+    # pgpass has libpq's five fields; they name the Service, database and role the
+    # datastore URI of the same pod uses, and the password is the one the bootstrap
+    # Job gives that role.
+    host, port, database, role, password = (
+        _render_generated(files["spicedb/pgpass"]).rstrip("\n").split(":")
+    )
+    uri = urlsplit(next(arg for arg in server["args"] if arg.startswith("postgres://")))
+    assert (uri.hostname, str(uri.port), uri.path.lstrip("/"), uri.username) == (
+        host,
+        port,
+        database,
+        role,
+    )
+    postgres_service = next(
+        doc
+        for doc in deps
+        if doc["kind"] == "Service" and doc["metadata"]["name"] == host
+    )
+    assert str(postgres_service["spec"]["ports"][0]["port"]) == port
+    assert files["postgres/ue-spicedb-password"].arguments == [password.strip("<>")]
 
 
 def test_gateway_certificate_comes_from_the_issuer_in_the_edge_files() -> None:

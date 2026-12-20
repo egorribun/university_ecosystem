@@ -32,6 +32,7 @@ and a broad trusted-proxy range for `X-Forwarded-For`.
 | `deploy/kind/values-kind.yaml` | Helm overlay for `charts/university-ecosystem` (no secret) |
 | `deploy/kind/edge/` | Envoy settings, GatewayClass, CA, Gateway, routes, policies, extra NetworkPolicies |
 | `deploy/kind/deps/` | Namespace, PostgreSQL, SeaweedFS, SpiceDB, Temporal development server |
+| `deploy/kind/flagd/` | Kustomize overlay of `k8s/flagd/` without the ServiceMonitor |
 | `tests/test_kind_envoy_deployment_contract.py` | Static contract, no cluster needed |
 
 No file under `charts/` changed, and the rendered manifests of the existing values

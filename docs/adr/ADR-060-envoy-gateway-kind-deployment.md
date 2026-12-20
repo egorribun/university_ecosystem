@@ -69,7 +69,7 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Temporal | None | See "Temporal" below. |
 | imgproxy | None | No application code reads the imgproxy settings. |
 | ClamAV, Elasticsearch | None | Both are off when unset in development; staging requires them. |
-| flagd | `k8s/flagd/` (outside the chart) | Usable as is. |
+| flagd | `k8s/flagd/` (outside the chart) | Applied through `deploy/kind/flagd/`, which drops the ServiceMonitor: its CRD (Prometheus Operator) is not installed here. |
 | Observability | `PrometheusRule` only | No collector, Prometheus, Tempo or Loki. |
 | Secrets | `existingSecret` references | The chart creates none when they are set; no ExternalSecrets or Kyverno in kind. |
 | HPA, KEDA | Optional | Need metrics-server and KEDA, neither installed. Off in this profile. |
@@ -196,7 +196,8 @@ redaction, and it keeps WebSocket tickets and reset tokens out of the log.
 The chart deploys no PostgreSQL, object store, SpiceDB or Temporal, so
 `deploy/kind/deps/` adds them from the images and digests already pinned for Compose:
 PostgreSQL with the repository's own role bootstrap, SeaweedFS, SpiceDB with an init
-container for its migration, and flagd from `k8s/flagd/`. No new image is introduced.
+container for its migration, and flagd from `k8s/flagd/` through a kustomize overlay
+without its ServiceMonitor. No new image is introduced.
 
 Temporal is the open piece. Compose runs the server on PostgreSQL with a JWT
 authorizer whose keys it fetches over TLS from Caddy's `caddy:8443` listener, and
@@ -257,7 +258,7 @@ digests. New or changed:
 | Envoy Gateway charts `gateway-helm` and `gateway-crds-helm` | `v1.9.2` | `sha256:be034275b55deeddd6b7bc1f4da6eeb02b8efc418a4a29e2b1977851b24b1e63` and `sha256:940b88fe361cb22fb651e3075f649e9be885f35b1c8a990658c1a2acc2d2a678` | 2026-09-28 | Apache-2.0 | Existing version, digests added. |
 | cert-manager chart | `v1.21.2` | `sha256:634dce9c13b56677a2c05e2ab76c312d0be2664022d5dd05815da67e1fd5f610` | 2026-09-11 | Apache-2.0 | Existing version, digest added. |
 | Envoy Gateway patch release | `v1.9.4` charts | `sha256:34ea35e4e79924115ed18f454caaa26d0d416cd5536de53f10a2b1f419776e44` and `sha256:69329f783759ce6d773d9564132c72e3f0256ab794c70578a6859d5ea8ab1864` | 2026-11-17 | Apache-2.0 | Proposed bump. The notes of v1.9.3 and v1.9.4 fix CVE-2026-35189 and advisories in the OAuth2 and API-key filters and update the proxy to v1.39.6. Past the seven-day cooldown. |
-| Envoy Gateway patch release | `v1.9.5` charts | `sha256:be9fb615d9d7f242d451f0909cca54cb5a672f620ff0e0a31b0ce936c022a7a6` and `sha256:4f04c38c4c84fee351cd26246f83824e6cefdaf89e7752790dbd7b3c7c415ba5` | 2026-12-10 | Apache-2.0 | Candidate. Fixes SSRF, authorization bypass and certificate-verification issues. Its seven-day cooldown ends on 2026-12-17. |
+| Envoy Gateway patch release | `v1.9.5` charts | `sha256:be9fb615d9d7f242d451f0909cca54cb5a672f620ff0e0a31b0ce936c022a7a6` and `sha256:4f04c38c4c84fee351cd26246f83824e6cefdaf89e7752790dbd7b3c7c415ba5` | 2026-12-10 | Apache-2.0 | Candidate. Fixes SSRF, authorization bypass and certificate-verification issues. Its seven-day cooldown ended on 2026-12-17. Not adopted here: the bump changes the pinned files listed below, which the owner changes. |
 
 The digests were read from the registries' manifest endpoints on 2026-12-16 (HEAD
 requests; nothing was pulled). `deploy/kind/pins.env` holds the ones in use. Adopting a bump changes `scripts/kind_gateway_api.py`,
@@ -270,7 +271,7 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
    connections per client, 50m bodies)? Proposal: define the v1.1 edge contract as
    Caddy parity plus section 3, and lift `gatewayApi.enabled is blocked` against it.
 2. Adopt the Envoy proxy image pin and a patch bump of Envoy Gateway (v1.9.4 now,
-   v1.9.5 after 2026-12-17)?
+   v1.9.5, whose cooldown has ended)?
 3. Is a Temporal development server acceptable for the first kind slice, or must the
    JWKS-authenticated server with the namespace-init sidecar come first?
 4. Trust the kind pod CIDR for `X-Forwarded-For`, or add a Calico IPPool for the

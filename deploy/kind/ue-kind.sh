@@ -157,7 +157,13 @@ cmd_render() {
 
 owner_value() { sed -n "s/^$1=//p" "$OWNER_FILE" | head -n 1; }
 
-cluster_exists() { kind get clusters 2>/dev/null | grep -Fxq "$CLUSTER_NAME"; }
+# The list is captured first: under pipefail, `grep -q` closing the pipe early would
+# turn a match into a failure through SIGPIPE.
+cluster_exists() {
+  local clusters
+  clusters="$(kind get clusters 2>/dev/null)" || return 1
+  grep -Fxq -- "$CLUSTER_NAME" <<<"$clusters"
+}
 
 node_container_id() {
   docker inspect --format '{{.Id}}' "${CLUSTER_NAME}-control-plane" 2>/dev/null
@@ -357,31 +363,49 @@ pull_chart() {
   [[ "$out" == *"Digest: ${expected}"* ]] || die "digest of ${ref}:${version} differs from pins.env"
 }
 
+# A namespace outlives a timed-out `helm install`, so only a release that Helm
+# reports as deployed lets an install step be skipped. Anything else (failed,
+# pending) is installed again with `upgrade --install`.
+release_deployed() {
+  local release="$1" namespace="$2" deployed
+  deployed="$(hm list --namespace "$namespace" --deployed --short --filter "^${release}\$" 2>/dev/null)" || return 1
+  [[ "$deployed" == "$release" ]]
+}
+
 install_envoy_gateway() {
-  if kc get namespace envoy-gateway-system >/dev/null 2>&1; then return 0; fi
+  if release_deployed eg envoy-gateway-system; then return 0; fi
   local dir="${STATE_DIR}/charts"
   mkdir -p "$dir"
   pull_chart "$ENVOY_GATEWAY_CRDS_CHART" "$ENVOY_GATEWAY_CRDS_CHART_DIGEST" "$ENVOY_GATEWAY_VERSION" "$dir"
   pull_chart "$ENVOY_GATEWAY_CHART" "$ENVOY_GATEWAY_CHART_DIGEST" "$ENVOY_GATEWAY_VERSION" "$dir"
   # Standard channel Gateway API CRDs plus the Envoy Gateway CRDs, then a
   # controller that does not own CRDs (same split as k8s/README.md).
-  helm template eg-crds "${dir}/gateway-crds-helm-${ENVOY_GATEWAY_VERSION}.tgz" \
+  local applied
+  applied="$(helm template eg-crds "${dir}/gateway-crds-helm-${ENVOY_GATEWAY_VERSION}.tgz" \
     --set crds.gatewayAPI.enabled=true --set crds.gatewayAPI.channel=standard \
-    --set crds.envoyGateway.enabled=true | kc apply --server-side -f -
-  hm install eg "${dir}/gateway-helm-${ENVOY_GATEWAY_VERSION}.tgz" \
+    --set crds.envoyGateway.enabled=true | kc apply --server-side -o name -f -)"
+  # The controller reads these types when it starts, so each must be Established
+  # first (scripts/kind_gateway_api.py waits the same way).
+  local -a crds=()
+  mapfile -t crds < <(sed -n 's#^customresourcedefinition\.apiextensions\.k8s\.io/#crd/#p' <<<"$applied")
+  [[ "${#crds[@]}" -gt 0 ]] || die "applying the Envoy Gateway CRDs produced no CustomResourceDefinition"
+  kc wait --for=condition=Established --timeout=120s "${crds[@]}"
+  hm upgrade --install eg "${dir}/gateway-helm-${ENVOY_GATEWAY_VERSION}.tgz" \
     --namespace envoy-gateway-system --create-namespace --set crds.enabled=false \
     --wait --timeout 300s
 }
 
 install_cert_manager() {
-  if kc get namespace cert-manager >/dev/null 2>&1; then return 0; fi
+  if release_deployed cert-manager cert-manager; then return 0; fi
   local dir="${STATE_DIR}/charts"
   mkdir -p "$dir"
   pull_chart "$CERT_MANAGER_CHART" "$CERT_MANAGER_CHART_DIGEST" "$CERT_MANAGER_VERSION" "$dir"
-  hm install cert-manager "${dir}/cert-manager-${CERT_MANAGER_VERSION}.tgz" \
+  hm upgrade --install cert-manager "${dir}/cert-manager-${CERT_MANAGER_VERSION}.tgz" \
     --namespace cert-manager --create-namespace \
     --set crds.enabled=true --set config.gatewayAPI.enabled=true \
     --set clusterResourceNamespace=cert-manager --wait --timeout 300s
+  kc wait --for=condition=Established --timeout=120s \
+    crd/certificates.cert-manager.io crd/clusterissuers.cert-manager.io
 }
 
 # A server-side dry run first, so a field the pinned CRDs do not know stops the run.
@@ -407,9 +431,10 @@ apply_dependencies() {
   apply_checked "${SCRIPT_DIR}/deps/20-seaweedfs.yaml"
   apply_checked "${SCRIPT_DIR}/deps/30-spicedb.yaml"
   apply_checked "${SCRIPT_DIR}/deps/40-temporal-dev.yaml"
-  # Feature flags: the repository's own manifests, digest-pinned and with their
-  # own NetworkPolicy (k8s/flagd).
-  kc apply -k "${ROOT_DIR}/k8s/flagd"
+  # Feature flags: the repository's own manifests (k8s/flagd), digest-pinned and
+  # with their own NetworkPolicy. The overlay drops the ServiceMonitor, whose CRD
+  # (Prometheus Operator) this profile does not install.
+  kc apply -k "${SCRIPT_DIR}/flagd"
   kc -n "$NAMESPACE" rollout status statefulset/minio --timeout=300s
   kc -n "$NAMESPACE" rollout status deployment/spicedb --timeout=300s
   kc -n "$NAMESPACE" rollout status deployment/temporal --timeout=300s
@@ -552,12 +577,19 @@ cmd_verify() {
   expect_header x-content-type-options nosniff
   expect_header x-frame-options DENY
   expect_header referrer-policy no-referrer
-  # The probe ticket must not reach the Envoy access log.
-  if kc -n envoy-gateway-system logs -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' --all-containers --tail=500 2>/dev/null | grep -q 'ue-kind-probe-ticket'; then
+  # The WebSocket probe above must appear in the Envoy access log by path, and its
+  # ticket must not. The log is captured first so that an empty or failed read is
+  # a FAIL rather than a vacuous pass.
+  local access_log
+  access_log="$(kc -n envoy-gateway-system logs -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' --all-containers --tail=500 2>/dev/null)" || access_log=""
+  if [[ "$access_log" != *'"GET /ws/chat '* ]]; then
+    printf 'FAIL access log has no line for the WebSocket probe\n'
+    FAILURES=$((FAILURES + 1))
+  elif [[ "$access_log" == *'ue-kind-probe-ticket'* ]]; then
     printf 'FAIL access log contains a query value\n'
     FAILURES=$((FAILURES + 1))
   else
-    printf 'PASS access log omits the query string\n'
+    printf 'PASS access log records the probe path and omits the query string\n'
   fi
   [[ "$FAILURES" -eq 0 ]] || die "${FAILURES} check(s) failed"
 }

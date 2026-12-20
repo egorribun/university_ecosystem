@@ -34,7 +34,7 @@ backend:
   image:
     repository: ghcr.io/egorribun/university_ecosystem/backend
   env:
-    # The in-cluster SpiceDB speaks plaintext gRPC (deps/spicedb.yaml). Without
+    # The in-cluster SpiceDB speaks plaintext gRPC (deps/30-spicedb.yaml). Without
     # this the client insists on TLS (app/core/spicedb.py) and every permission
     # check fails.
     SPICEDB_INSECURE: "true"
@@ -90,7 +90,7 @@ fileProcessor:
   config:
     minioEndpoint: minio:9000
     minioSecure: false
-    # deps/temporal-dev.yaml runs the Temporal development server, which is
+    # deps/40-temporal-dev.yaml runs the Temporal development server, which is
     # plaintext and does not authorize callers. values.yaml marks this default
     # as "Local Temporal dev server is plaintext".
     temporalHost: temporal:7233

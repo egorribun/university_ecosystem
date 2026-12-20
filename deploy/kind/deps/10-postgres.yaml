@@ -82,10 +82,18 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 5
             failureThreshold: 12
+          # A first start runs initdb and the entrypoint's temporary server; the
+          # liveness probe only begins once this one has succeeded, so a slow
+          # first start is not killed.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "university"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
           livenessProbe:
             exec:
               command: ["pg_isready", "-U", "postgres", "-d", "university"]
-            initialDelaySeconds: 30
             periodSeconds: 15
             timeoutSeconds: 5
           resources:

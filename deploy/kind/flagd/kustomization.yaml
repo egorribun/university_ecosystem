@@ -1,0 +1,22 @@
+# flagd for the kind profile: the repository's own manifests (k8s/flagd) without
+# the ServiceMonitor. Its CRD belongs to the Prometheus Operator, which this
+# profile does not install, so `kubectl apply -k` would fail on it and stop `up`.
+# Applied by ue-kind.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../../k8s/flagd
+
+patches:
+  - target:
+      group: monitoring.coreos.com
+      version: v1
+      kind: ServiceMonitor
+      name: flagd
+    patch: |-
+      $patch: delete
+      apiVersion: monitoring.coreos.com/v1
+      kind: ServiceMonitor
+      metadata:
+        name: flagd
