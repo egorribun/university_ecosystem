@@ -205,3 +205,51 @@ eight; the manual lane keeps 20. The planner's own tests now plan 96 shards
 and the rebinding of the workflow digests it moves in the reusable-workflow
 baseline fixture, is prepared as a patch for the owner and is not applied by
 this change.
+
+## Amendment 2026-12-20: static lanes are filled by reloads
+
+Nightly run 50587831615 was the first with 96 frontend shards (sixteen at a time).
+Lane 48/96 reached the 255-minute shard deadline at 190 of its 192 mutants and wrote
+no report. It held the 41 static mutants of `db/schemas/schedule.ts` and the ranges
+of `db/index.ts`, which reload the whole suite, beside `hydration.ts`, `SEO.tsx` and
+`Snackbar.tsx`. The planner filled the static lanes by mutant count, so a lane with 52
+static mutants, 45 of them reloading the whole suite, looked the same as one with 52
+cheap ones. Lane 87/96 held the 41 static mutants of `i18n/config.ts` among about 1,100
+ordinary mutants and was still running after three hours.
+
+A static mutant cannot be tied to a test: Stryker reloads the test environment and
+runs every test that vitest relates to the mutated source until one fails. The 91
+lanes of that run that had finished fit a model of about ten minutes per lane, 0.08
+minute per ordinary mutant, 3.7 minutes per static mutant of a source whose related
+graph is the whole suite, 1.1 to 1.3 minutes for a graph of 1,000 to 10,999 tests and
+next to nothing below that (R squared 0.86, against 0.65 for a plain count of static
+mutants). A whole-suite reload took between 2.4 and 5.3 minutes in the three lanes that
+isolated them, so the budget assumes about five.
+
+The v1.1 tuning (96 shards or more; fewer shards keep the planner they had) now
+carries a table of the static mutants and related tests of each source that matters.
+A source counts one reload per static mutant when its graph is the whole suite, 0.3
+for a graph of 1,000 tests or more, and none below that. When the static lanes are
+fewer than the static hotspot sources, which is the nightly case, the units are placed
+largest first into the lane with the fewest reloads; a small term for the mutants keeps
+lanes of similar reloads from drifting apart in size. `i18n/config.ts`, `stores/sessionEpoch.ts`, `app/queryClient.ts` and
+`utils/accountLocalData.ts` join the static hotspot sources. The table is a snapshot
+of main 0f5aa45e5: the static flags come from a Stryker dry run of 192 sources (those
+that the reports of nightly run 49376869753 did not cover or that had changed since) and
+from those reports for the rest. A source that is not listed counts no reload, and a stale entry costs
+balance only; every mutant stays in exactly one range.
+
+Replaying the preflight universe of main 0f5aa45e5 (62,619 mutants) at 96 shards, the
+lanes with the most whole-suite static mutants went from 46, 45, 42 and 30 (lanes 44,
+48, 87 and 50) to 46, 41, 33 and 22 (lanes 44, 45, 46 and 48), and the slowest lane
+by the fitted model from 287 to 197 minutes; no lane is above 200 minutes, where four
+were. The shard count, `max-parallel`, the shard deadline and every threshold are
+unchanged. The 46 mutants of `db/schemas/messages.ts` and the 41 of
+`db/schemas/schedule.ts` are each enclosed by one mutant and cannot be split, so each
+keeps a lane to itself; lane 45 plans 41 reloads, about 225 minutes if each takes
+4.7 minutes, a margin of 30 minutes. If a mutant there keeps timing out, the planner
+has no further lever and the shard deadline is the owner's decision.
+`run-stryker-planning.test.mjs` pins the budget with `estimateStaticReloads`: no lane
+plans more than 40 reloads unless one enclosed range of one source is larger, the
+`schedule.ts` and `db/index.ts` ranges share no lane, and no measured source sits in a
+regular lane.
