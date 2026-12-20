@@ -18,6 +18,7 @@ import {
   discardOfflineSession,
   enqueueOfflineMutation,
 } from "@/api/offlineMutationQueue"
+import { deferred } from "@/tests/helpers/testHarness"
 
 describe("offlineMutationQueue ordering, sync fallbacks, and discard timeout boundaries", () => {
   beforeEach(() => {
@@ -38,13 +39,8 @@ describe("offlineMutationQueue ordering, sync fallbacks, and discard timeout bou
   })
 
   it("awaits persistence before touching service worker and propagates persistence failures", async () => {
-    let resolveStore!: () => void
-    offline.storePendingMutation.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveStore = resolve
-        })
-    )
+    const storeWrite = deferred<void>()
+    offline.storePendingMutation.mockImplementation(() => storeWrite.promise)
 
     const register = vi.fn().mockResolvedValue(undefined)
     const postMessage = vi.fn()
@@ -70,7 +66,7 @@ describe("offlineMutationQueue ordering, sync fallbacks, and discard timeout bou
     expect(register).not.toHaveBeenCalled()
     expect(postMessage).not.toHaveBeenCalled()
 
-    resolveStore()
+    storeWrite.resolve()
     await pending
 
     expect(offline.storePendingMutation).toHaveBeenCalledWith({
@@ -166,31 +162,21 @@ describe("offlineMutationQueue ordering, sync fallbacks, and discard timeout bou
     vi.useFakeTimers()
 
     // Resolves at 2999ms (before 3000ms timeout) -> true.
-    let resolveFast!: (count: number) => void
-    offline.discardSessionRecords.mockImplementationOnce(
-      () =>
-        new Promise<number>((resolve) => {
-          resolveFast = resolve
-        })
-    )
+    const fastDiscard = deferred<number>()
+    offline.discardSessionRecords.mockImplementationOnce(() => fastDiscard.promise)
     let fastOutcome: boolean | undefined
     const fastPromise = discardOfflineSession("nonce-fast").then((value) => {
       fastOutcome = value
     })
     await vi.advanceTimersByTimeAsync(2_999)
     expect(fastOutcome).toBeUndefined()
-    resolveFast(1)
+    fastDiscard.resolve(1)
     await fastPromise
     expect(fastOutcome).toBe(true)
 
     // Still pending at 2999ms, resolves false at +1ms (3000ms), late rejection absorbed safely.
-    let rejectLate!: (error: Error) => void
-    offline.discardSessionRecords.mockImplementationOnce(
-      () =>
-        new Promise<number>((_resolve, reject) => {
-          rejectLate = reject
-        })
-    )
+    const lateDiscard = deferred<Error>()
+    offline.discardSessionRecords.mockImplementationOnce(() => lateDiscard.promise)
     let timedOutcome: boolean | undefined
     const timedPromise = discardOfflineSession("nonce-slow").then((value) => {
       timedOutcome = value
@@ -201,7 +187,7 @@ describe("offlineMutationQueue ordering, sync fallbacks, and discard timeout bou
     await timedPromise
     expect(timedOutcome).toBe(false)
 
-    rejectLate(new Error("late db error"))
+    lateDiscard.reject(new Error("late db error"))
     await Promise.resolve()
   })
 })

@@ -18,14 +18,7 @@ vi.mock("@/utils/wasmSanitizer", () => ({
 }))
 
 import SafeHtml from "@/components/ui/SafeHtml"
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
-}
+import { deferred } from "@/tests/helpers/testHarness"
 
 describe("SafeHtml WASM lifecycle behavior", () => {
   beforeEach(() => {
@@ -69,8 +62,8 @@ describe("SafeHtml WASM lifecycle behavior", () => {
   })
 
   it("prevents a stale initialization from upgrading a newer html prop while still mounted", async () => {
-    const init1 = createDeferred<boolean>()
-    const init2 = createDeferred<boolean>()
+    const init1 = deferred<boolean>()
+    const init2 = deferred<boolean>()
     wasmMocks.ensureWasmSanitizerInitialized
       .mockReturnValueOnce(init1.promise)
       .mockReturnValueOnce(init2.promise)

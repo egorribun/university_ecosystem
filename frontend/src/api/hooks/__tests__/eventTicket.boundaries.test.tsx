@@ -23,6 +23,7 @@ vi.mock("@/api/generated/sdk.gen", () => ({
 }))
 
 import { type EventTicket, useEventTicketQuery } from "@/api/hooks/eventTicket"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const EVENT_ID = "4b1f6a52-0000-4000-8000-000000000002"
 
@@ -167,13 +168,8 @@ describe("useEventTicketQuery boundary contracts", () => {
   })
 
   it("rejects with a Session changed AbortError when the session invalidates mid-flight", async () => {
-    let resolveTicket!: (response: { data: EventTicket }) => void
-    mocks.getTicket.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveTicket = resolve
-        })
-    )
+    const ticketResponse = deferred<{ data: EventTicket }>()
+    mocks.getTicket.mockImplementationOnce(() => ticketResponse.promise)
     const { wrapper } = trackHarness()
 
     const { result } = renderHook(() => useEventTicketQuery(EVENT_ID, { enabled: false }), {
@@ -187,7 +183,7 @@ describe("useEventTicketQuery boundary contracts", () => {
     expect(mocks.getTicket).toHaveBeenCalledOnce()
 
     invalidateSessionEpoch()
-    resolveTicket({ data: makeTicket() })
+    ticketResponse.resolve({ data: makeTicket() })
 
     await act(async () => {
       await expect(pendingRefetch).rejects.toMatchObject({

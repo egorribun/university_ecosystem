@@ -3,6 +3,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MessageInput, screenAttachments } from "@/components/messenger/MessageInput"
 import { createI18nInstance } from "@/i18n/config"
+import { deferred } from "@/tests/helpers/testHarness"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -41,11 +42,8 @@ describe("MessageInput attachment screening, lifecycle, and keyboard behavior", 
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pending-preview")
     const revokeSpy = vi.spyOn(URL, "revokeObjectURL")
 
-    let resolveSend!: (sent: boolean) => void
-    const sendPromise = new Promise<boolean>((resolve) => {
-      resolveSend = resolve
-    })
-    const onSend = vi.fn(() => sendPromise)
+    const send = deferred<boolean>()
+    const onSend = vi.fn(() => send.promise)
 
     const { container, unmount } = renderInput(onSend)
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -63,8 +61,8 @@ describe("MessageInput attachment screening, lifecycle, and keyboard behavior", 
     expect(revokeSpy).toHaveBeenCalledWith("blob:pending-preview")
 
     await act(async () => {
-      resolveSend(true)
-      await sendPromise
+      send.resolve(true)
+      await send.promise
     })
 
     expect(revokeSpy).toHaveBeenCalledTimes(1)

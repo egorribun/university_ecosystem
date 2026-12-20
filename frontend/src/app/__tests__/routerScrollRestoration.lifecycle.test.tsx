@@ -9,16 +9,7 @@ import {
 } from "@tanstack/react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { preserveScrollAcrossPendingNavigations } from "@/app/routerScrollRestoration"
-
-type Deferred = { promise: Promise<void>; resolve: () => void }
-
-const deferred = (): Deferred => {
-  let resolve!: () => void
-  const promise = new Promise<void>((settle) => {
-    resolve = settle
-  })
-  return { promise, resolve }
-}
+import { deferred } from "@/tests/helpers/testHarness"
 
 const setWindowOffset = (top: number) => {
   Object.defineProperty(window, "scrollX", { configurable: true, value: 0 })
@@ -31,7 +22,7 @@ const scrollWindowTo = (top: number) => {
 }
 
 const createNavigationRouter = () => {
-  const detailData = deferred()
+  const detailData = deferred<void>()
   const root = createRootRoute({ component: () => <Outlet /> })
   const list = createRoute({
     getParentRoute: () => root,

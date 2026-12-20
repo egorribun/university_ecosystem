@@ -27,6 +27,7 @@ vi.mock("framer-motion", async () =>
 
 import { logError } from "@/app/logger"
 import { ExportDropdown } from "@/components/schedule/ExportDropdown"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const CALENDAR_URL =
   "https://calendar.google.com/calendar/r/eventedit?action=TEMPLATE" +
@@ -96,13 +97,8 @@ describe("ExportDropdown interactions", () => {
 
   it("restores focus to the export trigger when a pending export finishes after the disabled item drops focus", async () => {
     const user = userEvent.setup()
-    let resolveExport!: (result: ExportResult) => void
-    exportMocks.pdf.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveExport = resolve
-        })
-    )
+    const exportResult = deferred<ExportResult>()
+    exportMocks.pdf.mockImplementationOnce(() => exportResult.promise)
 
     render(<ExportDropdown gridRef={createDistinctGridRef("grid")} />)
     await user.click(getTrigger())
@@ -117,20 +113,15 @@ describe("ExportDropdown interactions", () => {
     expect(document.activeElement).toBe(document.body)
     expect(screen.getByRole("menu")).toBeInTheDocument()
 
-    resolveExport({ success: true })
+    exportResult.resolve({ success: true })
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
     expect(getTrigger()).toHaveFocus()
   })
 
   it("does not steal focus when the user focuses another control after the disabled item drops focus during export", async () => {
     const user = userEvent.setup()
-    let resolveExport!: (result: ExportResult) => void
-    exportMocks.pdf.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveExport = resolve
-        })
-    )
+    const exportResult = deferred<ExportResult>()
+    exportMocks.pdf.mockImplementationOnce(() => exportResult.promise)
 
     render(
       <>
@@ -152,20 +143,15 @@ describe("ExportDropdown interactions", () => {
     expect(screen.getByRole("menu")).toBeInTheDocument()
     expect(nextControl).toHaveFocus()
 
-    resolveExport({ success: true })
+    exportResult.resolve({ success: true })
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
     expect(nextControl).toHaveFocus()
   })
 
   it("re-enables the exported format when the menu is reopened after completion", async () => {
     const user = userEvent.setup()
-    let resolveExport!: (result: ExportResult) => void
-    exportMocks.pdf.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveExport = resolve
-        })
-    )
+    const exportResult = deferred<ExportResult>()
+    exportMocks.pdf.mockImplementationOnce(() => exportResult.promise)
 
     render(<ExportDropdown gridRef={createDistinctGridRef("grid")} />)
     await user.click(getTrigger())
@@ -175,7 +161,7 @@ describe("ExportDropdown interactions", () => {
     expect(pdfItem).toBeDisabled()
     await waitFor(() => expect(exportMocks.pdf).toHaveBeenCalledTimes(1))
 
-    resolveExport({ success: true })
+    exportResult.resolve({ success: true })
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
 
     await user.click(getTrigger())
@@ -241,13 +227,8 @@ describe("ExportDropdown interactions", () => {
 
   it("closes the menu immediately when focus moves to an external control during a pending export", async () => {
     const user = userEvent.setup()
-    let resolveExport!: (result: ExportResult) => void
-    exportMocks.pdf.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveExport = resolve
-        })
-    )
+    const exportResult = deferred<ExportResult>()
+    exportMocks.pdf.mockImplementationOnce(() => exportResult.promise)
 
     render(
       <>
@@ -266,7 +247,7 @@ describe("ExportDropdown interactions", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
 
     await act(async () => {
-      resolveExport({ success: true })
+      exportResult.resolve({ success: true })
     })
   })
 

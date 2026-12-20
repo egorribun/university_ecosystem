@@ -77,6 +77,7 @@ vi.mock("@/app/logger", () => ({
 }))
 
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const INITIAL_DATA: NewsEditData = {
   title: "Campus Library Hours",
@@ -188,13 +189,10 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
   it("clears a prior submission error immediately when a retry submission starts", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    let resolveRetry!: (value: { data: Record<string, never> }) => void
-    apiMocks.patch.mockRejectedValueOnce(new Error("first failure")).mockImplementationOnce(
-      () =>
-        new Promise<{ data: Record<string, never> }>((resolve) => {
-          resolveRetry = resolve
-        })
-    )
+    const retryResponse = deferred<{ data: Record<string, never> }>()
+    apiMocks.patch
+      .mockRejectedValueOnce(new Error("first failure"))
+      .mockImplementationOnce(() => retryResponse.promise)
 
     render(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
 
@@ -207,7 +205,7 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     await act(async () => {
-      resolveRetry({ data: {} })
+      retryResponse.resolve({ data: {} })
     })
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
@@ -215,13 +213,8 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
   it("disables all editable fields during an in-flight save and restores focus containment after Escape", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    let resolvePatch!: (value: { data: Record<string, never> }) => void
-    apiMocks.patch.mockImplementationOnce(
-      () =>
-        new Promise<{ data: Record<string, never> }>((resolve) => {
-          resolvePatch = resolve
-        })
-    )
+    const patchResponse = deferred<{ data: Record<string, never> }>()
+    apiMocks.patch.mockImplementationOnce(() => patchResponse.promise)
 
     render(<ControlledEditDialog onClose={onClose} />)
 
@@ -244,7 +237,7 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toHaveFocus())
 
     await act(async () => {
-      resolvePatch({ data: {} })
+      patchResponse.resolve({ data: {} })
     })
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

@@ -1,34 +1,19 @@
 import { createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { configureRouterViewTransitions } from "@/app/routerViewTransitions"
-
-type Deferred = {
-  promise: Promise<void>
-  resolve: () => void
-  reject: (error: unknown) => void
-}
-
-function deferred(): Deferred {
-  let resolve!: () => void
-  let reject!: (error: unknown) => void
-  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
-}
+import { deferred } from "@/tests/helpers/testHarness"
 
 type NativeUpdate = (() => Promise<void>) | { update: () => Promise<void>; types: string[] }
 
 function installNativeViewTransitions() {
   const records: Array<{
-    ready: Deferred
+    ready: ReturnType<typeof deferred<void>>
     getObservedReady: () => Promise<unknown>
   }> = []
 
   const start = vi.fn((options: NativeUpdate) => {
-    const ready = deferred()
-    const updateDone = deferred()
+    const ready = deferred<void>()
+    const updateDone = deferred<void>()
     const update = typeof options === "function" ? options : options.update
     let observed: Promise<unknown> | undefined
     const originalCatch = ready.promise.catch.bind(ready.promise)

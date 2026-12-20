@@ -33,6 +33,7 @@ vi.mock("react-i18next", () => ({
 import { NewsComments } from "@/components/news/NewsComments"
 import type { NewsComment } from "@/hooks/useNewsInteraction"
 import type { User } from "@/types/User"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const SAMPLE_COMMENTS: NewsComment[] = [
   {
@@ -186,13 +187,8 @@ describe("NewsComments interactions and error recovery", () => {
 
   it("re-enables inline edit controls after an asynchronous save rejects", async () => {
     const user = userEvent.setup()
-    let rejectUpdate!: (error: Error) => void
-    const updateComment = vi.fn(
-      () =>
-        new Promise<void>((_resolve, reject) => {
-          rejectUpdate = reject
-        })
-    )
+    const updateResult = deferred<void>()
+    const updateComment = vi.fn(() => updateResult.promise)
 
     render(<NewsComments {...baseProps} updateComment={updateComment} />)
 
@@ -208,7 +204,7 @@ describe("NewsComments interactions and error recovery", () => {
     expect(cancelButton).toBeDisabled()
 
     await act(async () => {
-      rejectUpdate(new Error("network failure"))
+      updateResult.reject(new Error("network failure"))
     })
 
     expect(screen.getByRole("alert")).toHaveTextContent("Action failed")

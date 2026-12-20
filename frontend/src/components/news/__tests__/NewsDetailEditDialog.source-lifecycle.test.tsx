@@ -41,6 +41,7 @@ vi.mock("@/api/news", () => ({
 }))
 
 import { NewsDetailEditDialog } from "@/components/news/NewsDetailEditDialog"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type EditDialogProps = ComponentProps<typeof NewsDetailEditDialog>
 
@@ -66,14 +67,6 @@ function captureDialogSnapshot(): DialogCommitSnapshot {
     hasTitleInput: Boolean(screen.queryByRole("textbox", { name: /^Title\*$/ })),
     saveDisabled: saveButton ? saveButton.hasAttribute("disabled") : false,
   }
-}
-
-function createDeferredFetch() {
-  let resolve!: (value: FetchNewsResult) => void
-  const promise = new Promise<FetchNewsResult>((res) => {
-    resolve = res
-  })
-  return { promise, resolve }
 }
 
 const initialData = {
@@ -155,7 +148,7 @@ describe("NewsDetailEditDialog source lifecycle", () => {
   })
 
   it("holds the English editor in a loading state on first paint before the Russian source request settles", () => {
-    const pending = createDeferredFetch()
+    const pending = deferred<FetchNewsResult>()
     apiMocks.fetchNewsItem.mockReturnValueOnce(pending.promise)
     const snapshots: DialogCommitSnapshot[] = []
 
@@ -181,8 +174,8 @@ describe("NewsDetailEditDialog source lifecycle", () => {
     const initial1 = { ...initialData, title: "Localized v1" }
     const initial2 = { ...initialData, title: "Localized v2" }
     const source1 = makeSourceRecord({ title: "Loaded Russian source" })
-    const fetch2 = createDeferredFetch()
-    const fetch3 = createDeferredFetch()
+    const fetch2 = deferred<FetchNewsResult>()
+    const fetch3 = deferred<FetchNewsResult>()
 
     apiMocks.fetchNewsItem
       .mockResolvedValueOnce({ status: 200, data: source1 })
@@ -247,7 +240,7 @@ describe("NewsDetailEditDialog source lifecycle", () => {
   })
 
   it("keeps the loading gate active across an in-flight switch from English to Russian until source sync finishes", () => {
-    const fetch1 = createDeferredFetch()
+    const fetch1 = deferred<FetchNewsResult>()
     apiMocks.fetchNewsItem.mockReturnValueOnce(fetch1.promise)
 
     const russianInitial = { ...initialData, title: "Russian draft title" }
@@ -285,8 +278,8 @@ describe("NewsDetailEditDialog source lifecycle", () => {
   })
 
   it("ignores an aborted English source completion while a newer item source load is still pending", async () => {
-    const fetch1 = createDeferredFetch()
-    const fetch2 = createDeferredFetch()
+    const fetch1 = deferred<FetchNewsResult>()
+    const fetch2 = deferred<FetchNewsResult>()
     apiMocks.fetchNewsItem.mockReturnValueOnce(fetch1.promise).mockReturnValueOnce(fetch2.promise)
 
     const russianInitial = { ...initialData, title: "Second item Russian title" }
@@ -341,7 +334,7 @@ describe("NewsDetailEditDialog source lifecycle", () => {
   })
 
   it("ignores a late aborted English source response after switching to the Russian editor", async () => {
-    const fetch1 = createDeferredFetch()
+    const fetch1 = deferred<FetchNewsResult>()
     apiMocks.fetchNewsItem.mockReturnValueOnce(fetch1.promise)
 
     const russianInitial = { ...initialData, title: "Russian source title" }

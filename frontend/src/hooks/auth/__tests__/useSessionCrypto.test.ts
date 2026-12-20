@@ -11,15 +11,10 @@ import {
   subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 const OriginalMessageChannel = globalThis.MessageChannel
-
-type Deferred<T> = {
-  promise: Promise<T>
-  resolve: (value: T) => void
-  reject: (reason?: unknown) => void
-}
 
 type KeyResponse = {
   data: {
@@ -35,16 +30,6 @@ type PostedMessageCall = {
 
 type ReadyRegistration = {
   active: MessagePort | null
-}
-
-const createDeferred = <T>(): Deferred<T> => {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -177,7 +162,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     rotateBrowserSession()
 
     let ackPort: MessagePort | undefined
-    const setPosted = createDeferred<void>()
+    const setPosted = deferred<void>()
     ctrl1 = createWorkerStub((message, transfer) => {
       if (getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY && transfer?.[0]) {
         ackPort = transfer[0]
@@ -204,7 +189,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(() => result.current.updateSessionSigningKey(null))
 
-    const stalledFetch = createDeferred<KeyResponse>()
+    const stalledFetch = deferred<KeyResponse>()
     vi.mocked(api.get).mockReturnValueOnce(stalledFetch.promise)
 
     let secondFetch!: Promise<string | null>
@@ -227,8 +212,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
   it("answers a waiting worker fail-closed if navigator.serviceWorker disappears before SET delivery", async () => {
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
@@ -254,15 +239,15 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
   it("answers a waiting worker fail-closed when container.ready resolves without an active worker", async () => {
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
     })
 
-    const readyDeferred = createDeferred<ReadyRegistration>()
-    const readyAccessed = createDeferred<void>()
+    const readyDeferred = deferred<ReadyRegistration>()
+    const readyAccessed = deferred<void>()
     const readyContainer = new WorkerContainer(ctrl1.worker)
     Object.defineProperty(readyContainer, "ready", {
       configurable: true,
@@ -300,8 +285,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
   it("answers fail-closed and omits the transfer port when ready.active differs from the controller", async () => {
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
@@ -310,8 +295,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     const otherWorker = createWorkerStub((_message, transfer) => {
       transfer?.[0]?.postMessage(true)
     })
-    const readyDeferred = createDeferred<ReadyRegistration>()
-    const readyAccessed = createDeferred<void>()
+    const readyDeferred = deferred<ReadyRegistration>()
+    const readyAccessed = deferred<void>()
     const readyContainer = new WorkerContainer(ctrl1.worker)
     Object.defineProperty(readyContainer, "ready", {
       configurable: true,
@@ -352,21 +337,21 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
   it("omits the transfer port and settles immediately when ready.active matches but container.controller is null", async () => {
     vi.useFakeTimers()
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
     })
 
-    const setPosted = createDeferred<void>()
+    const setPosted = deferred<void>()
     ctrl1 = createWorkerStub((message) => {
       if (getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY) {
         setPosted.resolve()
       }
     })
-    const readyDeferred = createDeferred<ReadyRegistration>()
-    const readyAccessed = createDeferred<void>()
+    const readyDeferred = deferred<ReadyRegistration>()
+    const readyAccessed = deferred<void>()
     const readyContainer = new WorkerContainer(ctrl1.worker)
     Object.defineProperty(readyContainer, "ready", {
       configurable: true,
@@ -407,15 +392,15 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
   it("answers a waiting worker fail-closed in production mode when container.ready rejects", async () => {
     vi.stubEnv("DEV", false)
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
     })
 
-    const readyDeferred = createDeferred<ReadyRegistration>()
-    const readyAccessed = createDeferred<void>()
+    const readyDeferred = deferred<ReadyRegistration>()
+    const readyAccessed = deferred<void>()
     const readyContainer = new WorkerContainer(ctrl1.worker)
     Object.defineProperty(readyContainer, "ready", {
       configurable: true,
@@ -454,8 +439,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
   it("settles fail-closed immediately without timers when serviceWorker has neither controller nor ready promise", async () => {
     vi.useFakeTimers()
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
@@ -469,7 +454,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     const reply = requestScope(container, ctrl1.worker)
-    const fallbackSettled = createDeferred<void>()
+    const fallbackSettled = deferred<void>()
     installServiceWorker({
       controller: null,
       get ready() {
@@ -490,8 +475,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
   })
 
   it("does not notify session identity subscribers when a hash derivation is superseded by browser session rotation", async () => {
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
@@ -526,15 +511,15 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
   it("replaces an old controller acknowledgement with a fresh port on ctrl2 and fails ctrl1 even if controller switches back", async () => {
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
     })
 
     let ack2Port: MessagePort | undefined
-    const ctrl2SetPosted = createDeferred<void>()
+    const ctrl2SetPosted = deferred<void>()
     const ctrl2 = createWorkerStub((message, transfer) => {
       if (getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY) {
         ack2Port = transfer?.[0]
@@ -572,8 +557,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
   it("clears the prior acknowledgement when replacement channel creation throws so the fetched key is still returned", async () => {
     rotateBrowserSession()
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
@@ -624,10 +609,10 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     vi.useFakeTimers()
     rotateBrowserSession()
 
-    const initialHash = createDeferred<string>()
-    const initialStarted = createDeferred<void>()
-    const syncHash = createDeferred<string>()
-    const syncStarted = createDeferred<void>()
+    const initialHash = deferred<string>()
+    const initialStarted = deferred<void>()
+    const syncHash = deferred<string>()
+    const syncStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2)
       .mockImplementationOnce(() => {
         initialStarted.resolve()
@@ -638,7 +623,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
         return syncHash.promise
       })
 
-    const directSetHandled = createDeferred<void>()
+    const directSetHandled = deferred<void>()
     let observeDirectSet = false
     ctrl1 = createWorkerStub((message) => {
       if (observeDirectSet && getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY) {
@@ -700,7 +685,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     "immediately answers a waiting worker fail-closed on %s before a stalled key fetch resolves",
     async (trigger) => {
       rotateBrowserSession()
-      const stalledFetch = createDeferred<KeyResponse>()
+      const stalledFetch = deferred<KeyResponse>()
       vi.mocked(api.get).mockReturnValueOnce(stalledFetch.promise)
 
       const { result, unmount } = renderHook(() => useSessionCrypto())
@@ -749,8 +734,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
   })
 
   it("monotonically advances cache revisions on tab-only sign-out so a later controllerchange cannot revive a deferred hash", async () => {
-    const hashDeferred = createDeferred<string>()
-    const hashStarted = createDeferred<void>()
+    const hashDeferred = deferred<string>()
+    const hashStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
       hashStarted.resolve()
       return hashDeferred.promise
@@ -787,8 +772,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     container = new WorkerContainer(ctrl1.worker)
     installServiceWorker(container)
 
-    const firstFetchDeferred = createDeferred<KeyResponse>()
-    const secondFetchDeferred = createDeferred<KeyResponse>()
+    const firstFetchDeferred = deferred<KeyResponse>()
+    const secondFetchDeferred = deferred<KeyResponse>()
     vi.mocked(api.get)
       .mockReturnValueOnce(firstFetchDeferred.promise)
       .mockReturnValueOnce(secondFetchDeferred.promise)
@@ -845,7 +830,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     it("returns null for a worker-acknowledged fetch when storage writes are denied before scope establishment", async () => {
       rotateBrowserSession()
-      const fetchDeferred = createDeferred<KeyResponse>()
+      const fetchDeferred = deferred<KeyResponse>()
       vi.mocked(api.get).mockReturnValueOnce(fetchDeferred.promise)
 
       const { result } = renderHook(() => useSessionCrypto())
@@ -869,8 +854,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     it("returns null for an unacknowledged fetch overtaken by browser session rotation during hashing", async () => {
       container.controller = null
-      const hashDeferred = createDeferred<string>()
-      const hashStarted = createDeferred<void>()
+      const hashDeferred = deferred<string>()
+      const hashStarted = deferred<void>()
       vi.mocked(cryptoWorker.pbkdf2).mockImplementationOnce(() => {
         hashStarted.resolve()
         return hashDeferred.promise
@@ -899,7 +884,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     const onCryptoFailed = vi.fn()
     window.addEventListener("auth:session-crypto-failed", onCryptoFailed)
     try {
-      const obsoleteFetch = createDeferred<KeyResponse>()
+      const obsoleteFetch = deferred<KeyResponse>()
       vi.mocked(api.get)
         .mockReturnValueOnce(obsoleteFetch.promise)
         .mockRejectedValue(new Error("service unavailable"))
@@ -937,7 +922,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
   it("answers a worker readiness query fail-closed when a failed-rotation latch occurs during pending SET acknowledgement", async () => {
     rotateBrowserSession()
     let ackPort: MessagePort | undefined
-    const setPosted = createDeferred<void>()
+    const setPosted = deferred<void>()
     ctrl1 = createWorkerStub((message, transfer) => {
       if (getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY && transfer?.[0]) {
         ackPort = transfer[0]
@@ -974,10 +959,10 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
   it("answers fail-closed when readiness channel creation throws after a controllerchange sync already populated the hash", async () => {
     rotateBrowserSession()
-    const initialHash = createDeferred<string>()
-    const initialStarted = createDeferred<void>()
-    const syncHash = createDeferred<string>()
-    const syncStarted = createDeferred<void>()
+    const initialHash = deferred<string>()
+    const initialStarted = deferred<void>()
+    const syncHash = deferred<string>()
+    const syncStarted = deferred<void>()
     vi.mocked(cryptoWorker.pbkdf2)
       .mockImplementationOnce(() => {
         initialStarted.resolve()
@@ -1037,8 +1022,8 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       container = new WorkerContainer(ctrl1.worker)
       installServiceWorker(container)
 
-      const firstFetch = createDeferred<KeyResponse>()
-      const secondFetch = createDeferred<KeyResponse>()
+      const firstFetch = deferred<KeyResponse>()
+      const secondFetch = deferred<KeyResponse>()
       vi.mocked(api.get)
         .mockReturnValueOnce(firstFetch.promise)
         .mockReturnValueOnce(secondFetch.promise)
@@ -1083,10 +1068,10 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       vi.useFakeTimers()
       rotateBrowserSession()
 
-      const initialHash = createDeferred<string>()
-      const initialStarted = createDeferred<void>()
-      const syncHash = createDeferred<string>()
-      const syncStarted = createDeferred<void>()
+      const initialHash = deferred<string>()
+      const initialStarted = deferred<void>()
+      const syncHash = deferred<string>()
+      const syncStarted = deferred<void>()
       vi.mocked(cryptoWorker.pbkdf2)
         .mockImplementationOnce(() => {
           initialStarted.resolve()
@@ -1129,10 +1114,10 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     it("answers fail-closed when a temporary cross-tab generation mismatch occurs during pending settlement", async () => {
       rotateBrowserSession()
 
-      const initialHash = createDeferred<string>()
-      const initialStarted = createDeferred<void>()
-      const syncHash = createDeferred<string>()
-      const syncStarted = createDeferred<void>()
+      const initialHash = deferred<string>()
+      const initialStarted = deferred<void>()
+      const syncHash = deferred<string>()
+      const syncStarted = deferred<void>()
       vi.mocked(cryptoWorker.pbkdf2)
         .mockImplementationOnce(() => {
           initialStarted.resolve()
@@ -1193,7 +1178,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       vi.stubEnv("DEV", false)
       rotateBrowserSession()
 
-      const thirdFetch = createDeferred<KeyResponse>()
+      const thirdFetch = deferred<KeyResponse>()
       vi.mocked(api.get)
         .mockRejectedValueOnce(new Error("failure-1"))
         .mockRejectedValueOnce(new Error("failure-2"))
@@ -1240,7 +1225,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       vi.useFakeTimers()
       rotateBrowserSession()
 
-      const stalledFetch = createDeferred<KeyResponse>()
+      const stalledFetch = deferred<KeyResponse>()
       vi.mocked(api.get).mockReturnValueOnce(stalledFetch.promise)
 
       const { result } = renderHook(() => useSessionCrypto())
@@ -1273,7 +1258,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     it("answers fail-closed when the hook unmounts inside pending settlement after SET acknowledgement", async () => {
       rotateBrowserSession()
       let ackPort: MessagePort | undefined
-      const setPosted = createDeferred<void>()
+      const setPosted = deferred<void>()
       ctrl1 = createWorkerStub((message, transfer) => {
         if (getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY && transfer?.[0]) {
           ackPort = transfer[0]
@@ -1283,7 +1268,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       container = new WorkerContainer(ctrl1.worker)
       installServiceWorker(container)
 
-      const fetchDeferred = createDeferred<KeyResponse>()
+      const fetchDeferred = deferred<KeyResponse>()
       vi.mocked(api.get).mockReturnValueOnce(fetchDeferred.promise)
 
       const { result, unmount } = renderHook(() => useSessionCrypto())
@@ -1318,7 +1303,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     vi.useFakeTimers()
 
     let setCount = 0
-    const firstSetPosted = createDeferred<void>()
+    const firstSetPosted = deferred<void>()
     ctrl1 = createWorkerStub((message, transfer) => {
       if (getMessageType(message) === MESSAGES.SET_API_SESSION_CACHE_KEY) {
         setCount += 1
@@ -1332,7 +1317,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     container = new WorkerContainer(ctrl1.worker)
     installServiceWorker(container)
 
-    const firstFetch = createDeferred<KeyResponse>()
+    const firstFetch = deferred<KeyResponse>()
     vi.mocked(api.get)
       .mockReturnValueOnce(firstFetch.promise)
       .mockResolvedValueOnce({ data: { signing_key: "key-2" } })

@@ -11,22 +11,7 @@ import {
   hasInvalidEventDates,
 } from "@/components/events/EventCreateDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
-
-type Deferred = {
-  promise: Promise<void>
-  resolve: () => void
-  reject: (reason: unknown) => void
-}
-
-function createDeferred(): Deferred {
-  let resolve!: () => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
+import { deferred } from "@/tests/helpers/testHarness"
 
 type DialogProps = {
   open?: boolean
@@ -97,8 +82,8 @@ describe("EventCreateDialog lifecycle and helpers", () => {
   })
 
   it("moves focus to the Create button after creation failure when focus was elsewhere", async () => {
-    const deferred = createDeferred()
-    const onCreated = vi.fn(() => deferred.promise)
+    const submission = deferred<void>()
+    const onCreated = vi.fn(() => submission.promise)
     renderDialog({ onCreated })
 
     fillRequiredFields()
@@ -113,9 +98,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     expect(onCreated).toHaveBeenCalledTimes(1)
     expect(createButton).not.toHaveFocus()
 
-    const settled = deferred.promise.catch(() => undefined)
+    const settled = submission.promise.catch(() => undefined)
     await act(async () => {
-      deferred.reject(new Error("server unavailable"))
+      submission.reject(new Error("server unavailable"))
       await settled
     })
 
@@ -124,8 +109,8 @@ describe("EventCreateDialog lifecycle and helpers", () => {
   })
 
   it("moves focus to Create after image-attach failure and does not steal focus when cleared", async () => {
-    const deferred = createDeferred()
-    const onCreated = vi.fn(() => deferred.promise)
+    const submission = deferred<void>()
+    const onCreated = vi.fn(() => submission.promise)
     renderDialog({ onCreated })
 
     fillRequiredFields()
@@ -144,9 +129,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     fireEvent.submit(formOf(createButton))
     expect(createButton).not.toHaveFocus()
 
-    const settled = deferred.promise.catch(() => undefined)
+    const settled = submission.promise.catch(() => undefined)
     await act(async () => {
-      deferred.reject(new EventImageAttachError("evt-7"))
+      submission.reject(new EventImageAttachError("evt-7"))
       await settled
     })
 
@@ -170,9 +155,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
   })
 
   it("ignores a late submission failure after batched submit and cancel discard the draft", async () => {
-    const deferred = createDeferred()
+    const submission = deferred<void>()
     const onClose = vi.fn()
-    const onCreated = vi.fn(() => deferred.promise)
+    const onCreated = vi.fn(() => submission.promise)
     renderDialog({ onClose, onCreated })
 
     fillRequiredFields()
@@ -190,9 +175,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }))
     expect(onClose).toHaveBeenCalledTimes(1)
 
-    const settled = deferred.promise.catch(() => undefined)
+    const settled = submission.promise.catch(() => undefined)
     await act(async () => {
-      deferred.reject(new Error("late failure"))
+      submission.reject(new Error("late failure"))
       await settled
     })
 
@@ -201,7 +186,7 @@ describe("EventCreateDialog lifecycle and helpers", () => {
   })
 
   it("resets error flags, busy state, and createdEventId cleanly on discard", async () => {
-    const pending = createDeferred()
+    const pending = deferred<void>()
     const onClose = vi.fn()
     const onCreated = vi
       .fn()
@@ -274,8 +259,8 @@ describe("EventCreateDialog lifecycle and helpers", () => {
   })
 
   it("invalidates stale submit generations monotonically across hide, reopen, and retries", async () => {
-    const firstAttempt = createDeferred()
-    const thirdAttempt = createDeferred()
+    const firstAttempt = deferred<void>()
+    const thirdAttempt = deferred<void>()
     const onClose = vi.fn()
     const onCreated = vi
       .fn()
@@ -336,9 +321,9 @@ describe("EventCreateDialog lifecycle and helpers", () => {
   })
 
   it("announces the saving status region only while creation is in flight", async () => {
-    const deferred = createDeferred()
+    const submission = deferred<void>()
     const onClose = vi.fn()
-    const onCreated = vi.fn(() => deferred.promise)
+    const onCreated = vi.fn(() => submission.promise)
     renderDialog({ onClose, onCreated })
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
@@ -349,8 +334,8 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Saving…")
 
     await act(async () => {
-      deferred.resolve()
-      await deferred.promise
+      submission.resolve()
+      await submission.promise
     })
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument()

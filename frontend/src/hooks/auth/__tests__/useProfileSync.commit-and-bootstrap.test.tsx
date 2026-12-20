@@ -31,6 +31,7 @@ import { testUser } from "@/tests/mocks/handlers"
 import { server } from "@/tests/mocks/server"
 import type { UserState } from "@/types/Auth"
 import type { User } from "@/types/User"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const signingKey = "c".repeat(32)
 const PROFILE_CACHE_VERSION_KEY = "ecosystem.profile.cache.version"
@@ -74,22 +75,6 @@ const seedPlaintextCache = async (
   localStorage.setItem(PROFILE_CACHE_VERSION_KEY, String(PROFILE_CACHE_SCHEMA_VERSION))
 }
 
-type Deferred<T> = {
-  promise: Promise<T>
-  resolve: (value: T) => void
-  reject: (reason?: unknown) => void
-}
-
-const createDeferred = <T,>(): Deferred<T> => {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
 const drainContinuations = () =>
   new Promise<void>((resolve) => {
     const channel = new MessageChannel()
@@ -102,8 +87,8 @@ const drainContinuations = () =>
   })
 
 const installHeldUsersMe = (fallbackUser: User = userA) => {
-  const started = createDeferred<void>()
-  const gate = createDeferred<Response>()
+  const started = deferred<void>()
+  const gate = deferred<Response>()
   let resolved = false
 
   const release = (response: Response = HttpResponse.json(fallbackUser)) => {
@@ -501,8 +486,8 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
     await waitFor(() => expect(view.result.current.bootstrapPending).toBe(false))
     expect(view.result.current.user).toEqual(userA)
 
-    const prefsGate = createDeferred<{ theme: string }>()
-    const eventsGate = createDeferred<string[]>()
+    const prefsGate = deferred<{ theme: string }>()
+    const eventsGate = deferred<string[]>()
     trackRelease(() => {
       prefsGate.resolve({ theme: "dark" })
       eventsGate.resolve(["event-1"])
@@ -550,7 +535,7 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
     trackRelease(() => held.release())
     const queryClient = trackClient(createQueryClient())
 
-    const prefsGate = createDeferred<{ theme: string }>()
+    const prefsGate = deferred<{ theme: string }>()
     trackRelease(() => prefsGate.resolve({ theme: "dark" }))
     let prefsAborted = false
     const prefsPromise = queryClient.fetchQuery({
@@ -596,8 +581,8 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
 
   it("discards a pending bootstrap profile after a cross-tab storage clear retires an SSR stub", async () => {
     server.use(http.get("*/users/me", () => HttpResponse.json(userA)))
-    const keyStarted = createDeferred<void>()
-    const keyGate = createDeferred<string | null>()
+    const keyStarted = deferred<void>()
+    const keyGate = deferred<string | null>()
     trackRelease(() => keyGate.resolve(null))
     const ensureSessionSigningKey = vi.fn(() => {
       keyStarted.resolve()
@@ -635,8 +620,8 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
     const authoritativeA: User = { ...userA, full_name: "Authoritative A" }
     server.use(http.get("*/users/me", () => HttpResponse.json(authoritativeA)))
 
-    const keyStarted = createDeferred<void>()
-    const keyGate = createDeferred<string | null>()
+    const keyStarted = deferred<void>()
+    const keyGate = deferred<string | null>()
     trackRelease(() => keyGate.resolve(null))
     const ensureSessionSigningKey = vi.fn(() => {
       keyStarted.resolve()
@@ -763,8 +748,8 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
 
   it("does not adopt a foreign tab browser generation when ensureSessionSigningKey resolves to null", async () => {
     server.use(http.get("*/users/me", () => HttpResponse.json(userA)))
-    const keyStarted = createDeferred<void>()
-    const keyGate = createDeferred<string | null>()
+    const keyStarted = deferred<void>()
+    const keyGate = deferred<string | null>()
     trackRelease(() => keyGate.resolve(null))
     const ensureSessionSigningKey = vi.fn(() => {
       keyStarted.resolve()
@@ -793,8 +778,8 @@ describe("useProfileSync commit and bootstrap lifecycle", () => {
 
   it("keeps a newer cross-tab user when a cold-mount /users/me response finishes for a different user after key acquisition", async () => {
     server.use(http.get("*/users/me", () => HttpResponse.json(userA)))
-    const keyStarted = createDeferred<void>()
-    const keyGate = createDeferred<string | null>()
+    const keyStarted = deferred<void>()
+    const keyGate = deferred<string | null>()
     trackRelease(() => keyGate.resolve(null))
     const ensureSessionSigningKey = vi.fn(() => {
       keyStarted.resolve()
