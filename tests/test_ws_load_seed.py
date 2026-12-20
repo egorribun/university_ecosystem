@@ -265,6 +265,18 @@ def test_stack_settings_refuse_unknown_keys_secrets_and_other_values() -> None:
             cli.parse_stack([f"WS_LOAD_SEND_BUFFER_SIZE={value}"])
 
 
+def test_a_repeated_stack_key_is_refused_not_overwritten(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for second in ("16", "32"):
+        args = ["--stack", "WS_LOAD_SEND_BUFFER_SIZE=16"]
+        args += ["--stack", f"WS_LOAD_SEND_BUFFER_SIZE={second}"]
+        assert cli.main(["stack", *args]) == cli.EXIT_INVALID
+        assert "more than once" in capsys.readouterr().err
+    with pytest.raises(Exception, match="more than once"):
+        cli.parse_stack(["WS_LOAD_SEND_BUFFER_SIZE=1", "WS_LOAD_SEND_BUFFER_SIZE=2"])
+
+
 def test_the_stack_command_checks_settings_before_a_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

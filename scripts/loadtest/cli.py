@@ -60,6 +60,8 @@ def parse_stack(items: Sequence[str]) -> dict[str, str]:
             raise profiles.ProfileError(
                 f"--stack takes KEY=VALUE with one of {allowed}; got {key[:64]!r}"
             )
+        if key in stack:
+            raise profiles.ProfileError(f"--stack {key} is given more than once")
         if not _STACK_VALUE_RE.fullmatch(value):
             raise profiles.ProfileError(f"--stack {key} needs a whole number")
         stack[key] = value

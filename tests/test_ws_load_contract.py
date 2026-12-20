@@ -49,6 +49,23 @@ def test_every_k6_metric_named_in_profiles_is_declared_by_the_script() -> None:
     assert k6_named - declared == set()
 
 
+def test_trends_end_in_ms_and_counters_do_not() -> None:
+    # report._is_counter reads an unused ws_load_ metric as a counter unless it ends in _ms.
+    blocks = re.findall(
+        r"for \(const name of \[(.*?)\]\) \{\s*(counters|trends)\[name\] = new (Counter|Trend)\(",
+        SCRIPT,
+        flags=re.DOTALL,
+    )
+    assert {store for _, store, _ in blocks} == {"counters", "trends"}
+    for body, store, kind in blocks:
+        assert kind == ("Counter" if store == "counters" else "Trend")
+        names = re.findall(r'"([a-z0-9_]+)"', body)
+        assert names
+        for name in names:
+            assert name.endswith("_ms") == (kind == "Trend"), name
+    assert "new Counter(" not in CORE and "new Trend(" not in CORE
+
+
 def test_every_declared_metric_is_actually_used() -> None:
     used = set(re.findall(r"(?:counters|trends)\.([a-z0-9_]+)", SCRIPT))
     declared = {name.removeprefix("ws_load_") for name in _declared_k6_metrics()}
