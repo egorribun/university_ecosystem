@@ -148,7 +148,7 @@ internalHttpMTLS:
 # rejects any policy-subject role that dumps an RLS table, membership or not.
 backup:
   enabled: false
-  schedule: "0 2 * * *"
+  schedule: "0 2,14 * * *"  # every 12 hours (owner decision 2026-12-17)
   startingDeadlineSeconds: 900
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3

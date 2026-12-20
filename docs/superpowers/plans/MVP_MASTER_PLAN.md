@@ -385,7 +385,7 @@ RPO и RTO этим не сертифицируются (v1.1).
 | Q3 и покрытие | Ratchet от доверенной baseline `main`, 90% patch coverage вне Tier 0; Tier 0 и миграции остаются на 100% |
 | O1–O8 | Три сопоставимых зелёных полных прогона, provenance, стоимость и критический путь |
 | kind и Envoy | ADR перехода на Envoy Gateway и Gateway API; развёртывание шести digest в kind; TLS, маршруты и политики, Kyverno, ExternalSecrets, HPA, отказ и откат; SPIFFE-транспорт frontend SSR (заготовка — закрытый черновик [#1426](https://github.com/egorribun/university_ecosystem/pull/1426), переносить с актуального `main`) |
-| Хранилище, DR, наблюдаемость | RPO 24 ч и RTO 30 мин на документированном наборе, цели, логи и трассы, dashboards и alerts |
+| Хранилище, DR, наблюдаемость | RPO 24 ч и RTO 30 мин на документированном наборе; резервные копии БД каждые 12 ч в Compose и Helm (решение владельца 2026-12-17: Helm CronJob переведён на `0 2,14 * * *`, для Compose нужны планировщик или режим snapshot без остановки писателей); цели, логи и трассы, dashboards и alerts |
 | Defaults моделей и миграции на развёрнутых БД | Upgrade, rollback и lock budgets на непустых развёрнутых БД |
 | Блокировка входа | Пересмотреть привязку к email, оценить `(email, IP)` или step-up с учётом доступности и рисков. Решение для синтетического MVP — [ADR-056](../../adr/ADR-056-account-lockout-keyed-on-email.md) |
 | WS-нагрузка | 1000 соединений, 500 пар, 100 сообщений/с в течение 30 минут, p95 ≤ 500 ms |

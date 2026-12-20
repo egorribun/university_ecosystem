@@ -528,6 +528,10 @@ Workflow проверяет эти права до мутаций и прину�
   container создаёт custom-format `pg_dump`, после чего `rclone`
   (`backup.s3ClientImage`) загружает файл в настроенный bucket. Нужны `backup-database-url` в connection
   Secret и `minio-access-key`/`minio-secret-key` в application Secret.
+  Расписание по умолчанию — `backup.schedule: "0 2,14 * * *"`, то есть каждые 12 часов
+  (решение владельца 2026-12-17). В Compose планировщика резервного копирования нет: оператор
+  выполняет парный snapshot не реже раза в 12 часов
+  ([каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence)).
 
 ### Пул соединений базы данных
 
