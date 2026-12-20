@@ -3,8 +3,8 @@
 # (ingress.enabled) or Envoy Gateway (gatewayApi.enabled, blocked by
 # validate-config.yaml). With both off, nothing admits the Envoy data plane, and
 # nothing lets the backend or the outbox worker reach the in-cluster object store.
-# NetworkPolicies are additive, so these rules add exactly those paths and no
-# chart file changes.
+# NetworkPolicies are additive, so these rules add exactly those paths and leave
+# the chart's own policies as they are.
 #
 # Release name "ue", namespace university-ecosystem. The Envoy data-plane pods run in
 # envoy-gateway-system; ue-kind.sh verify checks that this selector matches them.

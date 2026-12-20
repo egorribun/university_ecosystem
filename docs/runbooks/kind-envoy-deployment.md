@@ -126,8 +126,9 @@ Fixed in the profile:
 - `kubectl apply -k k8s/flagd` failed on its ServiceMonitor (no Prometheus Operator
   CRD); `deploy/kind/flagd` drops it.
 - The flagd Service made Kubernetes inject `FLAGD_PORT=tcp://...` into every pod,
-  which the migration Job's Settings could not parse; the overlay renames the
-  Service to `feature-flags`.
+  which the migration Job's Settings could not parse. The chart's pods now set
+  `enableServiceLinks: false`, so the Service keeps the name `flagd` and the overlay
+  only drops the ServiceMonitor.
 - `temporal server start-dev` needs `USER` set when it runs as UID 10001.
 - The application refuses an empty `ELASTICSEARCH_PASSWORD_FILE`, so the generated
   file has content.
@@ -138,7 +139,10 @@ Fixed in the profile:
   so Host validation stays on.
 - ws-hub dials Redis once at start-up and stays at 503 when Redis starts later, so
   the application release is installed without `--wait`, ws-hub is restarted once
-  Redis is Ready, and then every workload is waited for.
+  Redis is Ready, and then every workload is waited for. This works around the
+  released v1.0.1 ws-hub image only: remove the restart (and install with `--wait`)
+  when the deployed ws-hub image includes the Redis dial retry, which is the first
+  release after v1.0.1. `install_releases` in `ue-kind.sh` carries the same marker.
 - A Gateway API HTTPRoute rule with `ReplacePrefixMatch` must have exactly one
   match; each `/storage` prefix has one rule per method.
 - Windows: curl reports a timeout, not "connection refused", for a closed loopback

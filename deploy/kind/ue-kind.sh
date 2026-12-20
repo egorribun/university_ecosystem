@@ -454,6 +454,8 @@ install_releases() {
   # reports "redis: not configured" (503) for good, so it never becomes Ready.
   # Redis belongs to this release and starts in parallel, so ws-hub is restarted
   # once Redis is Ready and only then are all workloads waited for.
+  # REMOVE WHEN the deployed ws-hub image includes the Redis dial retry (the first
+  # release after v1.0.1): drop the restart below and install with --wait.
   hm upgrade --install "$RELEASE" "$CHART" --namespace "$NAMESPACE" \
     "${app_args[@]}" --timeout 15m
   kc -n "$NAMESPACE" rollout status "statefulset/${RELEASE}-redis-master" --timeout=600s

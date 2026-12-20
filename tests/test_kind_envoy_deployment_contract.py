@@ -527,8 +527,8 @@ def _document_id(doc: dict[str, Any]) -> tuple[str, str, str]:
 def _flagd_documents() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The base documents of k8s/flagd and what deploy/kind/flagd leaves of them.
 
-    Kustomize is not needed for this: the overlay only lists one base directory,
-    deletes an object by name and renames a Service, which is all this reads.
+    Kustomize is not needed for this: the overlay only lists one base directory and
+    deletes an object by name, which is all this reads.
     """
     overlay = yaml.safe_load(_read(KIND / "flagd" / "kustomization.yaml"))
     base_documents: list[dict[str, Any]] = []
@@ -537,37 +537,24 @@ def _flagd_documents() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         for name in yaml.safe_load(_read(base / "kustomization.yaml"))["resources"]:
             base_documents.extend(_load_all(base / name))
     deleted = set()
-    renamed: dict[tuple[str, str], str] = {}
     for patch in overlay["patches"]:
         body = yaml.safe_load(patch["patch"])
         target = patch["target"]
-        if isinstance(body, dict):
-            assert body["$patch"] == "delete"
-            deleted.add(_document_id(body))
-            assert (target["kind"], target["name"]) == (
-                body["kind"],
-                body["metadata"]["name"],
-            )
-        else:
-            assert len(body) == 1
-            assert body[0]["op"] == "replace"
-            assert body[0]["path"] == "/metadata/name"
-            renamed[(target["kind"], target["name"])] = body[0]["value"]
-    kept = []
-    for doc in base_documents:
-        if _document_id(doc) in deleted:
-            continue
-        doc = copy.deepcopy(doc)
-        key = (doc["kind"], doc["metadata"]["name"])
-        doc["metadata"]["name"] = renamed.get(key, key[1])
-        kept.append(doc)
-    assert {key for key in renamed} <= {
-        (doc["kind"], doc["metadata"]["name"]) for doc in base_documents
-    }
+        assert isinstance(body, dict)
+        assert body["$patch"] == "delete"
+        deleted.add(_document_id(body))
+        assert (target["kind"], target["name"]) == (
+            body["kind"],
+            body["metadata"]["name"],
+        )
+    kept = [
+        copy.deepcopy(doc) for doc in base_documents if _document_id(doc) not in deleted
+    ]
+    assert deleted <= {_document_id(doc) for doc in base_documents}
     return base_documents, kept
 
 
-def test_flagd_overlay_drops_the_service_monitor_and_renames_the_service() -> None:
+def test_flagd_overlay_only_drops_the_service_monitor() -> None:
     script = _read(SCRIPT)
     assert 'kc apply -k "${SCRIPT_DIR}/flagd"' in script
     assert "k8s/flagd" not in script.replace("(k8s/flagd)", "")
@@ -577,10 +564,12 @@ def test_flagd_overlay_drops_the_service_monitor_and_renames_the_service() -> No
         "ServiceMonitor"
     }
     assert {doc["kind"] for doc in kept} == {"Deployment", "Service", "NetworkPolicy"}
+    # Nothing else is changed: the Service keeps its name and the chart's default
+    # flagd host reaches it.
     service = next(doc for doc in kept if doc["kind"] == "Service")
-    assert service["metadata"]["name"] != "flagd"
+    assert service["metadata"]["name"] == "flagd"
     values = yaml.safe_load(_read(KIND / "values-kind.yaml"))
-    assert values["backend"]["config"]["flagdHost"] == service["metadata"]["name"]
+    assert "flagdHost" not in values["backend"]["config"]
     backend = next(
         doc
         for doc in _rendered()
@@ -591,7 +580,7 @@ def test_flagd_overlay_drops_the_service_monitor_and_renames_the_service() -> No
         item["name"]: item.get("value")
         for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
     }
-    assert env["FLAGD_HOST"] == service["metadata"]["name"]
+    assert env["FLAGD_HOST"] == service["metadata"]["name"] == "flagd"
 
 
 def _setting_env_names() -> set[str]:
@@ -612,11 +601,12 @@ def _setting_env_names() -> set[str]:
     return names
 
 
-def test_no_service_name_makes_kubernetes_inject_a_variable_the_settings_read() -> None:
+def test_chart_pods_skip_service_links_so_flagd_keeps_its_name() -> None:
     # Every pod of a namespace gets NAME_PORT=tcp://ip:port for each Service NAME
     # unless it sets enableServiceLinks: false. A Service called "flagd" produced
     # FLAGD_PORT, which Settings.flagd_port cannot parse as an integer; the
-    # migration Job crashed on it in the first real run.
+    # migration Job crashed on it in the first real run. The chart's pods now opt
+    # out, which is why the flagd Service keeps its name.
     names = _setting_env_names()
     assert {"FLAGD_PORT", "FLAGD_HOST"} <= names
     services = {
@@ -625,16 +615,25 @@ def test_no_service_name_makes_kubernetes_inject_a_variable_the_settings_read() 
         for doc in source
         if doc["kind"] == "Service"
     }
-    assert {"postgres", "minio", "spicedb", "temporal"} <= services
-    for service in sorted(services):
-        prefix = service.upper().replace("-", "_")
-        clashes = {
-            name
-            for name in names
-            if name == f"{prefix}_PORT"
+    assert {"flagd", "postgres", "minio", "spicedb", "temporal"} <= services
+    clashing = {
+        service
+        for service in services
+        for prefix in [service.upper().replace("-", "_")]
+        if any(
+            name == f"{prefix}_PORT"
             or name.startswith((f"{prefix}_PORT_", f"{prefix}_SERVICE_"))
-        }
-        assert not clashes, f"Service {service} injects {sorted(clashes)}"
+            for name in names
+        )
+    }
+    assert clashing == {"flagd"}
+    pods = _pod_specs(_rendered())
+    assert {name for name, _ in pods} >= {
+        f"{RELEASE}-university-ecosystem-backend",
+        f"{RELEASE}-university-ecosystem-ws-hub",
+    }
+    for name, spec in pods:
+        assert spec.get("enableServiceLinks") is False, name
 
 
 def test_every_applied_kind_is_core_or_a_crd_the_script_installs() -> None:
@@ -698,6 +697,9 @@ def test_ws_hub_is_restarted_after_the_release_redis_is_ready() -> None:
     )
     final_wait = body.index('rollout status "$workload"')
     assert install < redis < restart < final_wait
+    # The restart only works around released v1.0.1 ws-hub images, which lack the
+    # Redis dial retry; the marker tells the next editor when to drop it.
+    assert "REMOVE WHEN the deployed ws-hub image includes the Redis dial retry" in body
     rendered = _rendered()
     deployments = {
         doc["metadata"]["name"]

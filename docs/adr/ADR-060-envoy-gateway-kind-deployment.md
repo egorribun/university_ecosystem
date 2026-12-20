@@ -283,12 +283,15 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
 7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
    bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
    NetworkPolicies would remove most supplementary files. Which of these are v1.1?
-   The first real run added two chart-level findings that the overlay only works
-   around: pods get service-link variables, so a Service named `flagd` made the
-   migration Job fail on `FLAGD_PORT` (`enableServiceLinks: false` on the chart's
-   pods would fix it), and ws-hub dials Redis once at start-up and stays at 503 when
-   Redis starts later (a retry in ws-hub, or the chart ordering the two). The only
-   change under `charts/` is the optional `backend.probeHostHeader`, which lets the
-   probes of an API with `ALLOWED_HOSTS` send an allowed Host.
+   The first real run added two chart-level findings. Pods got service-link
+   variables, so a Service named `flagd` made the migration Job fail on
+   `FLAGD_PORT`; the chart's pods now set `enableServiceLinks: false` and the overlay
+   no longer renames the Service. ws-hub dials Redis once at start-up and stays at
+   503 when Redis starts later; a retry of that dial is a ws-hub change and the
+   released v1.0.1 image lacks it, so `ue-kind.sh` restarts ws-hub once Redis is
+   Ready until the deployed ws-hub image includes the retry (first release after
+   v1.0.1; the restart is marked for removal). The only change this ADR makes under
+   `charts/` is the optional `backend.probeHostHeader`, which lets the probes of an
+   API with `ALLOWED_HOSTS` send an allowed Host.
 8. Global rate limiting (Envoy rate-limit service plus Redis) for the upgrade
    budget: wanted in v1.1?

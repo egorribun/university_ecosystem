@@ -63,12 +63,6 @@ backend:
     mfaTotpActiveEncryptionKeyId: kind-totp-1
     # No clamd in the kind profile; staging and production require one.
     eventFileScannerEnabled: false
-    # deploy/kind/flagd renames the Service: Kubernetes injects FLAGD_PORT=tcp://...
-    # into every pod of the namespace for a Service named "flagd", which the
-    # Settings class cannot parse as the integer it reads from that variable. Only
-    # the backend Deployment sets FLAGD_PORT itself; the migration Job and the
-    # CronJobs do not.
-    flagdHost: feature-flags
     flagdPort: 8013
 
 frontend:
