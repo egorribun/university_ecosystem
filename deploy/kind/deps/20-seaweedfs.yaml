@@ -1,9 +1,10 @@
 # S3-compatible object storage: SeaweedFS `mini`, as in docker-compose.yml (ADR-042).
 # The Service keeps the name `minio` and port 9000 that the chart, the file
 # processor and the edge route use, and the pods carry app.kubernetes.io/name=minio,
-# the label the chart's file-processor egress rule selects. Credentials come from
-# the ue-object-store Secret, which ue-kind.sh generates and also stores as the
-# minio-access-key and minio-secret-key keys of the application Secret.
+# the label the chart's file-processor egress rule selects. The S3 identity is a
+# JSON file (-s3.config) mounted from the ue-object-store Secret, which ue-kind.sh
+# generates from the same keys it stores as minio-access-key and minio-secret-key
+# in the application Secret; nothing secret is passed through the environment.
 apiVersion: v1
 kind: Service
 metadata:
@@ -51,22 +52,16 @@ spec:
           imagePullPolicy: IfNotPresent
           # `mini` runs master, volume, filer and S3 in one process and creates
           # S3_BUCKET on first start; there is no console.
-          args: ["mini", "-dir=/data", "-s3.port=9000"]
+          args:
+            - mini
+            - -dir=/data
+            - -s3.port=9000
+            - -s3.config=/run/secrets/ue/s3.json
           env:
             - name: HOME
               value: /tmp
             - name: S3_BUCKET
               value: uploads
-            - name: AWS_ACCESS_KEY_ID
-              valueFrom:
-                secretKeyRef:
-                  name: ue-object-store
-                  key: access-key
-            - name: AWS_SECRET_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: ue-object-store
-                  key: secret-key
           ports:
             - name: s3
               containerPort: 9000
@@ -100,9 +95,18 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: credentials
+              mountPath: /run/secrets/ue
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-object-store
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

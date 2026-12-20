@@ -2,7 +2,11 @@
 # backend and outbox-worker egress rules select pods labelled
 # app.kubernetes.io/name=spicedb on port 50051. gRPC is plaintext
 # (SPICEDB_GRPC_NO_TLS) and the clients opt in with SPICEDB_INSECURE=true
-# (values-kind.yaml), the same split as the Compose development stacks.
+# (values-kind.yaml), the same split as the Compose development stacks. SpiceDB has
+# no *_FILE option, so the preshared key reaches it as ./spicedb.env, which `serve`
+# reads from its working directory (SpiceDB configuration docs, v1.56.2:
+# pkg/cmd/server/defaults.go). The database password is a libpq passfile that
+# pgx reads through PGPASSFILE. Both come from the ue-spicedb-config Secret.
 apiVersion: v1
 kind: Service
 metadata:
@@ -41,6 +45,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       initContainers:
@@ -60,11 +65,8 @@ spec:
             - --datastore-conn-uri
             - postgres://ue_spicedb@postgres:5432/spicedb?sslmode=disable
           env:
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-spicedb-password
+            - name: PGPASSFILE
+              value: /etc/spicedb/pgpass
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -77,6 +79,10 @@ spec:
             limits:
               cpu: 250m
               memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/spicedb
+              readOnly: true
       containers:
         - name: spicedb
           image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
@@ -89,19 +95,12 @@ spec:
             - postgres://ue_spicedb@postgres:5432/spicedb?sslmode=disable
             - --telemetry-endpoint=
             - --skip-release-check=true
+          workingDir: /etc/spicedb
           env:
             - name: SPICEDB_GRPC_NO_TLS
               value: "true"
-            - name: SPICEDB_GRPC_PRESHARED_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: university-application
-                  key: spicedb-preshared-key
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-spicedb-password
+            - name: PGPASSFILE
+              value: /etc/spicedb/pgpass
           ports:
             - name: grpc
               containerPort: 50051
@@ -130,6 +129,17 @@ spec:
             limits:
               cpu: 500m
               memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/spicedb
+              readOnly: true
+      volumes:
+        - name: config
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-spicedb-config
 ---
 # Only the workloads the chart lets reach SpiceDB (the egress rules of the backend
 # and the outbox worker) may connect.

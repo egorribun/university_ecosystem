@@ -196,7 +196,7 @@ secret_exists() { kc -n "$NAMESPACE" get secret "$1" >/dev/null 2>&1; }
 # argument. Values are generated here and exist only in the cluster afterwards.
 generate_secret_files() {
   local dir="$1"
-  mkdir -p "${dir}/postgres" "${dir}/connections" "${dir}/application" "${dir}/redis" "${dir}/revocation" "${dir}/object"
+  mkdir -p "${dir}/postgres" "${dir}/connections" "${dir}/application" "${dir}/redis" "${dir}/revocation" "${dir}/object" "${dir}/spicedb"
   local pg_admin migrator app worker spicedb temporal redis_pw revocation_pw
   pg_admin="$(rand_hex 24)"; migrator="$(rand_hex 24)"; app="$(rand_hex 24)"
   worker="$(rand_hex 24)"; spicedb="$(rand_hex 24)"; temporal="$(rand_hex 24)"
@@ -236,10 +236,15 @@ generate_secret_files() {
   printf '%s' "kind-kek-1" > "${dir}/application/mfa-email-delivery-active-kek-id"
   printf '%s' "kind-trusted-1:$(rand_b64url)" > "${dir}/application/mfa-trusted-device-hmac-keys"
   printf '%s' "kind-trusted-1" > "${dir}/application/mfa-trusted-device-active-hmac-key-id"
-  rand_hex 10 > "${dir}/object/access-key"
-  rand_hex 20 > "${dir}/object/secret-key"
-  cp "${dir}/object/access-key" "${dir}/application/minio-access-key"
-  cp "${dir}/object/secret-key" "${dir}/application/minio-secret-key"
+  rand_hex 10 > "${dir}/application/minio-access-key"
+  rand_hex 20 > "${dir}/application/minio-secret-key"
+  # None of the dependency pods reads a credential from its environment. SeaweedFS
+  # takes its S3 identity from a file (-s3.config). SpiceDB reads ./spicedb.env at
+  # start-up and PGPASSFILE through pgx, so its key and database password are files.
+  printf '{"identities":[{"name":"ue-kind","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write"]}]}\n' \
+    "$(< "${dir}/application/minio-access-key")" "$(< "${dir}/application/minio-secret-key")" > "${dir}/object/s3.json"
+  printf 'SPICEDB_GRPC_PRESHARED_KEY=%s\n' "$(< "${dir}/application/spicedb-preshared-key")" > "${dir}/spicedb/spicedb.env"
+  printf 'postgres:5432:spicedb:ue_spicedb:%s\n' "$spicedb" > "${dir}/spicedb/pgpass"
 }
 
 create_secret() {
@@ -255,15 +260,15 @@ create_secret() {
 ensure_secrets() {
   local present=0 name
   for name in ue-postgres-credentials university-connections university-application \
-              redis-credentials revocation-redis-credentials ue-object-store; do
+              redis-credentials revocation-redis-credentials ue-object-store ue-spicedb-config; do
     if secret_exists "$name"; then present=$((present + 1)); fi
   done
-  if [[ "$present" -eq 6 ]]; then
+  if [[ "$present" -eq 7 ]]; then
     log "ue-kind: secrets already present"
     return 0
   fi
   # A partial set would mix new passwords with old ones; never repair it silently.
-  [[ "$present" -eq 0 ]] || die "only ${present} of 6 generated Secrets exist; delete the cluster with '$0 down' and start again"
+  [[ "$present" -eq 0 ]] || die "only ${present} of 7 generated Secrets exist; delete the cluster with '$0 down' and start again"
   WORK_DIR="$(mktemp -d "${STATE_DIR}/secrets.XXXXXX")"
   generate_secret_files "$WORK_DIR"
   create_secret ue-postgres-credentials "${WORK_DIR}/postgres"
@@ -272,6 +277,7 @@ ensure_secrets() {
   create_secret redis-credentials "${WORK_DIR}/redis"
   create_secret revocation-redis-credentials "${WORK_DIR}/revocation"
   create_secret ue-object-store "${WORK_DIR}/object"
+  create_secret ue-spicedb-config "${WORK_DIR}/spicedb"
   rm -rf -- "$WORK_DIR"
   WORK_DIR=""
 }

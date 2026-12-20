@@ -886,6 +886,26 @@ def test_dependency_pods_are_probed_isolated_and_read_database_passwords_from_fi
             for container in template["spec"]["containers"]:
                 assert "livenessProbe" in container, name
     by_name = {doc["metadata"]["name"]: doc for doc in workloads}
+    script = _read(SCRIPT)
+    ensure_block = script[script.index("ensure_secrets() {") :].split("; do", 1)[0]
+    mounted: set[str] = set()
+    for doc in workloads:
+        spec = doc["spec"]["template"]["spec"]
+        for container in [*spec.get("initContainers", []), *spec["containers"]]:
+            # No credential comes from the environment: every one is a mounted file.
+            for item in container.get("env", []):
+                assert "valueFrom" not in item, (doc["metadata"]["name"], item["name"])
+        for volume in spec.get("volumes", []):
+            for source in volume.get("projected", {}).get("sources", []):
+                mounted.add(source["secret"]["name"])
+    assert mounted == {
+        "ue-postgres-credentials",
+        "ue-object-store",
+        "ue-spicedb-config",
+    }
+    for name in mounted:
+        assert f'create_secret {name} "${{WORK_DIR}}/' in script, name
+        assert name in ensure_block, name
     postgres_env = {
         item["name"]: item
         for item in by_name["postgres"]["spec"]["template"]["spec"]["containers"][0][
@@ -896,9 +916,27 @@ def test_dependency_pods_are_probed_isolated_and_read_database_passwords_from_fi
     assert postgres_env["POSTGRES_PASSWORD_FILE"]["value"].startswith("/run/secrets/")
     bootstrap = by_name["postgres-bootstrap"]["spec"]["template"]["spec"]
     for item in bootstrap["containers"][0]["env"]:
-        assert "valueFrom" not in item, item["name"]
         if "PASSWORD" in item["name"]:
             assert item["name"].endswith("_FILE"), item["name"]
+    # SeaweedFS reads the S3 identity from a file, SpiceDB reads ./spicedb.env and
+    # a libpq passfile; the script writes exactly those files.
+    seaweed = by_name["minio"]["spec"]["template"]["spec"]["containers"][0]
+    assert "-s3.config=/run/secrets/ue/s3.json" in seaweed["args"]
+    assert '"${dir}/object/s3.json"' in script
+    spicedb = by_name["spicedb"]["spec"]["template"]["spec"]
+    server = spicedb["containers"][0]
+    assert server["workingDir"] == "/etc/spicedb"
+    assert '"${dir}/spicedb/spicedb.env"' in script
+    assert "SPICEDB_GRPC_PRESHARED_KEY=%s" in script
+    for container in [*spicedb["initContainers"], server]:
+        names = {item["name"] for item in container["env"]}
+        assert "PGPASSWORD" not in names
+        assert "SPICEDB_GRPC_PRESHARED_KEY" not in names
+        assert {"PGPASSFILE": "/etc/spicedb/pgpass"}.items() <= {
+            item["name"]: item["value"] for item in container["env"]
+        }.items()
+    assert '"${dir}/spicedb/pgpass"' in script
+    assert "postgres:5432:spicedb:ue_spicedb:%s" in script
 
 
 def test_gateway_certificate_comes_from_the_issuer_in_the_edge_files() -> None:

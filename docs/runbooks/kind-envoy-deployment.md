@@ -46,7 +46,10 @@ and context to every `kubectl` and `helm` call. `up` refuses to use a cluster na
 `ue-v11-kind` that it did not create. `down` first checks that the owner record, the
 cluster and the owner ConfigMap inside it agree, then deletes that cluster by name
 and nothing else. Generated secrets are written to a private temporary directory,
-loaded with `--from-file`, and removed on exit; none is printed.
+loaded with `--from-file`, and removed on exit; none is printed. The dependency pods
+read their credentials from mounted files, not from environment variables: PostgreSQL
+`POSTGRES_PASSWORD_FILE`, the SeaweedFS `-s3.config` identity file, and for SpiceDB a
+`spicedb.env` in its working directory plus a libpq passfile (`PGPASSFILE`).
 
 ## Before the first run
 
