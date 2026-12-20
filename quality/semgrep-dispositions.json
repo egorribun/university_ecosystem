@@ -50,7 +50,7 @@
         },
         {
           "path": ".github/actions/node-actions-coverage/action.yml",
-          "sha256": "b842385afe9985868a8e7edc07ac2e050b2aad1b7f33dc61d07072530ee9f019"
+          "sha256": "6d7d120a57a344af367c7cc64310350317431c664593394dbc76451a41206cfa"
         },
         {
           "path": ".github/workflows/dependency-review.yml",
@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "05ff119af5ddd16adb1d899261f0db44286de4fe29218aefcf4fe776e64e5805"
+          "sha256": "d4d05587fe691be4a00d1511c1467e3bcca1cbb0c0ac3f249d92a56caa609bea"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "05ff119af5ddd16adb1d899261f0db44286de4fe29218aefcf4fe776e64e5805"
+          "sha256": "d4d05587fe691be4a00d1511c1467e3bcca1cbb0c0ac3f249d92a56caa609bea"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "05ff119af5ddd16adb1d899261f0db44286de4fe29218aefcf4fe776e64e5805"
+          "sha256": "d4d05587fe691be4a00d1511c1467e3bcca1cbb0c0ac3f249d92a56caa609bea"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "f8385cde176d79070fd92193f9e24e95ec8c3e26093ffead994922d0b29405fb"
+          "sha256": "975506232a3c4dc756800cab38cdc258b72988866ad324f33f4902a73f46046d"
         }
       ],
       "expires": "2027-01-10",
