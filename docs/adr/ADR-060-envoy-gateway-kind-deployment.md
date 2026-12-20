@@ -52,7 +52,7 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Component | State in the chart | What does not deploy into kind today |
 | --- | --- | --- |
 | Gateway API and Envoy | `templates/gateway-api.yaml` renders Gateway, HTTPRoutes and policies when enabled | The block above. Staging and production profiles are unusable for kind, so the application runs `global.environment=development`, with development guards. The dormant template also renders local rate-limit rules with `sourceCIDR.type: Distinct`, which Envoy Gateway v1.9 does not support per client (chart README). |
-| backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. `MVP_TENANT_ID` is rendered only from `backend.config.mvpTenantId`, which is empty by default; `ue-kind.sh` sets it for the backend and the outbox worker. Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered. |
+| backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. `MVP_TENANT_ID` is rendered only from `backend.config.mvpTenantId`, which is empty by default; `ue-kind.sh` sets it for the backend and the outbox worker. Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered, and in development an unset value allows only localhost, so the kubelet probe (Host: pod IP) and the gateway (Host: Service name) get 400; the overlay sets `backend.env.ALLOWED_HOSTS` to `*`. |
 | outbox-worker | Deployment | Same S3 egress and `SPICEDB_INSECURE` gaps. |
 | notifications-worker | Not in the chart (ADR-054 addendum, 2026-11-13) | Compose runs it; Helm has no workload for it. |
 | frontend | Deployment, Service | Nothing blocking. Needs an edge: no NetworkPolicy admits an edge controller unless `ingress.enabled` or `gatewayApi.enabled`. |
@@ -214,10 +214,10 @@ restart, and must not be read as a Temporal result (question 3).
 
 `global.environment=development` is forced by the chart, as shown in the gap
 analysis. Inside it the Go services and the API run their development guards, so
-ADR-058's production-mode checks are not exercised, and `ALLOWED_HOSTS` stays unset.
+ADR-058's production-mode checks are not exercised, and `ALLOWED_HOSTS` is `*` (the edge routes only `ue.localhost`).
 Pod Security is `enforce: baseline` with `restricted` as warning and audit, because
-the dependency manifests are unverified; the chart's own pods already meet
-`restricted`. Kyverno, ExternalSecrets, KEDA, metrics-server and HPA tests, failover
+the dependency manifests had not run when it was chosen; the first run produced no
+warning, and the chart's own pods already meet `restricted`. Kyverno, ExternalSecrets, KEDA, metrics-server and HPA tests, failover
 and rollback are not part of this slice and remain on the v1.1 backlog row.
 
 ## Alternatives considered
@@ -236,11 +236,13 @@ and rollback are not part of this slice and remain on the v1.1 backlog row.
 
 - The kind deployment can be brought up and removed by one script that touches only
   the cluster it created, and the whole static contract is checked without a cluster.
-- Until the first run, every runtime claim here is an expectation: route precedence,
-  the `/ws/chat` rewrite with its query string, header precedence, the direct
-  responses, policy field names in Envoy Gateway v1.9.2 and the Pod Security
-  warnings. `ue-kind.sh` runs a server-side dry run of the edge resources and a
-  `verify` step so the first run reports them.
+- The first real run (2026-12-20, v1.0.1 images) confirmed the edge expectations:
+  route precedence, the `/ws/chat` rewrite, header precedence, the direct responses,
+  the policy field names in Envoy Gateway v1.9.2 and the absence of Pod Security
+  warnings. It also found nine defects in the supplementary files, fixed in the
+  profile and listed in the runbook, and two chart-level findings (open question 7).
+  `ue-kind.sh` runs a server-side dry run of the edge resources and a `verify` step
+  so a later run reports any drift.
 - A passing kind run in this profile is not production evidence: development guards,
   a Temporal stand-in, no pgbouncer, no clamd, no Elasticsearch, a broad trusted
   proxy range, no observability.
@@ -281,5 +283,10 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
 7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
    bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
    NetworkPolicies would remove most supplementary files. Which of these are v1.1?
+   The first real run added two chart-level findings that the overlay only works
+   around: pods get service-link variables, so a Service named `flagd` made the
+   migration Job fail on `FLAGD_PORT` (`enableServiceLinks: false` on the chart's
+   pods would fix it), and ws-hub dials Redis once at start-up and stays at 503 when
+   Redis starts later (a retry in ws-hub, or the chart ordering the two).
 8. Global rate limiting (Envoy rate-limit service plus Redis) for the upgrade
    budget: wanted in v1.1?

@@ -251,11 +251,25 @@ spec:
   hostnames:
     - ue.localhost
   rules:
+    # The Gateway API requires exactly one PathPrefix match in a rule that uses
+    # ReplacePrefixMatch, so each prefix has one rule per method.
     - matches:
         - path:
             type: PathPrefix
             value: /storage/uploads/avatars
           method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/avatars
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
         - path:
             type: PathPrefix
             value: /storage/uploads/avatars
@@ -276,6 +290,18 @@ spec:
             type: PathPrefix
             value: /storage/uploads/covers
           method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/covers
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
         - path:
             type: PathPrefix
             value: /storage/uploads/covers
@@ -296,6 +322,18 @@ spec:
             type: PathPrefix
             value: /storage/uploads/news_images
           method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/news_images
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
         - path:
             type: PathPrefix
             value: /storage/uploads/news_images
@@ -316,6 +354,18 @@ spec:
             type: PathPrefix
             value: /storage/uploads/story_covers
           method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/story_covers
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
         - path:
             type: PathPrefix
             value: /storage/uploads/story_covers
@@ -336,6 +386,18 @@ spec:
             type: PathPrefix
             value: /storage/uploads/tmp/event_images
           method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/tmp/event_images
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
         - path:
             type: PathPrefix
             value: /storage/uploads/tmp/event_images

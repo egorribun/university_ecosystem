@@ -9,6 +9,7 @@ has until its first run, so each one names the failure it prevents.
 
 from __future__ import annotations
 
+import copy
 import functools
 import json
 import re
@@ -410,6 +411,16 @@ def test_script_only_ever_acts_on_the_cluster_it_created() -> None:
     assert "trap cleanup EXIT" in code
 
 
+def test_script_writes_no_empty_credential_file() -> None:
+    # The application rejects an empty *_FILE ("must not be empty"), which stopped
+    # the migration Job in the first real run, so every generated file has content.
+    code = "\n".join(
+        line for line in _read(SCRIPT).splitlines() if not line.lstrip().startswith("#")
+    )
+    assert re.search(r"^\s*:\s*>", code, re.MULTILINE) is None
+    assert 'elasticsearch-password"' in code
+
+
 def test_script_never_puts_a_generated_secret_in_an_argument() -> None:
     code = _read(SCRIPT)
     literal = code.replace('--from-literal "run-id=', "").replace(
@@ -516,8 +527,8 @@ def _document_id(doc: dict[str, Any]) -> tuple[str, str, str]:
 def _flagd_documents() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The base documents of k8s/flagd and what deploy/kind/flagd leaves of them.
 
-    Kustomize is not needed for this: the overlay only lists one base directory and
-    deletes objects by name, which is all this reads.
+    Kustomize is not needed for this: the overlay only lists one base directory,
+    deletes an object by name and renames a Service, which is all this reads.
     """
     overlay = yaml.safe_load(_read(KIND / "flagd" / "kustomization.yaml"))
     base_documents: list[dict[str, Any]] = []
@@ -526,29 +537,104 @@ def _flagd_documents() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         for name in yaml.safe_load(_read(base / "kustomization.yaml"))["resources"]:
             base_documents.extend(_load_all(base / name))
     deleted = set()
+    renamed: dict[tuple[str, str], str] = {}
     for patch in overlay["patches"]:
         body = yaml.safe_load(patch["patch"])
-        assert body["$patch"] == "delete"
-        deleted.add(_document_id(body))
         target = patch["target"]
-        assert (target["kind"], target["name"]) == (
-            body["kind"],
-            body["metadata"]["name"],
-        )
-    kept = [doc for doc in base_documents if _document_id(doc) not in deleted]
+        if isinstance(body, dict):
+            assert body["$patch"] == "delete"
+            deleted.add(_document_id(body))
+            assert (target["kind"], target["name"]) == (
+                body["kind"],
+                body["metadata"]["name"],
+            )
+        else:
+            assert len(body) == 1
+            assert body[0]["op"] == "replace"
+            assert body[0]["path"] == "/metadata/name"
+            renamed[(target["kind"], target["name"])] = body[0]["value"]
+    kept = []
+    for doc in base_documents:
+        if _document_id(doc) in deleted:
+            continue
+        doc = copy.deepcopy(doc)
+        key = (doc["kind"], doc["metadata"]["name"])
+        doc["metadata"]["name"] = renamed.get(key, key[1])
+        kept.append(doc)
+    assert {key for key in renamed} <= {
+        (doc["kind"], doc["metadata"]["name"]) for doc in base_documents
+    }
     return base_documents, kept
 
 
-def test_flagd_overlay_drops_exactly_the_object_whose_crd_is_not_installed() -> None:
+def test_flagd_overlay_drops_the_service_monitor_and_renames_the_service() -> None:
     script = _read(SCRIPT)
     assert 'kc apply -k "${SCRIPT_DIR}/flagd"' in script
     assert "k8s/flagd" not in script.replace("(k8s/flagd)", "")
     base, kept = _flagd_documents()
-    removed = [doc for doc in base if doc not in kept]
-    assert [(doc["kind"], doc["metadata"]["name"]) for doc in removed] == [
-        ("ServiceMonitor", "flagd")
-    ]
+    # The ServiceMonitor CRD (Prometheus Operator) is not installed by the script.
+    assert {doc["kind"] for doc in base} - {doc["kind"] for doc in kept} == {
+        "ServiceMonitor"
+    }
     assert {doc["kind"] for doc in kept} == {"Deployment", "Service", "NetworkPolicy"}
+    service = next(doc for doc in kept if doc["kind"] == "Service")
+    assert service["metadata"]["name"] != "flagd"
+    values = yaml.safe_load(_read(KIND / "values-kind.yaml"))
+    assert values["backend"]["config"]["flagdHost"] == service["metadata"]["name"]
+    backend = next(
+        doc
+        for doc in _rendered()
+        if doc["kind"] == "Deployment"
+        and doc["metadata"]["labels"].get("app.kubernetes.io/component") == "backend"
+    )
+    env = {
+        item["name"]: item.get("value")
+        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert env["FLAGD_HOST"] == service["metadata"]["name"]
+
+
+def _setting_env_names() -> set[str]:
+    from app.core.config import Settings
+
+    names: set[str] = set()
+    for name, field in Settings.model_fields.items():
+        names.add(name.upper())
+        alias = field.validation_alias
+        if isinstance(alias, str):
+            names.add(alias.upper())
+        else:
+            names.update(
+                choice.upper()
+                for choice in getattr(alias, "choices", ())
+                if isinstance(choice, str)
+            )
+    return names
+
+
+def test_no_service_name_makes_kubernetes_inject_a_variable_the_settings_read() -> None:
+    # Every pod of a namespace gets NAME_PORT=tcp://ip:port for each Service NAME
+    # unless it sets enableServiceLinks: false. A Service called "flagd" produced
+    # FLAGD_PORT, which Settings.flagd_port cannot parse as an integer; the
+    # migration Job crashed on it in the first real run.
+    names = _setting_env_names()
+    assert {"FLAGD_PORT", "FLAGD_HOST"} <= names
+    services = {
+        doc["metadata"]["name"]
+        for source in (_kind_manifests("deps"), _flagd_documents()[1], _rendered())
+        for doc in source
+        if doc["kind"] == "Service"
+    }
+    assert {"postgres", "minio", "spicedb", "temporal"} <= services
+    for service in sorted(services):
+        prefix = service.upper().replace("-", "_")
+        clashes = {
+            name
+            for name in names
+            if name == f"{prefix}_PORT"
+            or name.startswith((f"{prefix}_PORT_", f"{prefix}_SERVICE_"))
+        }
+        assert not clashes, f"Service {service} injects {sorted(clashes)}"
 
 
 def test_every_applied_kind_is_core_or_a_crd_the_script_installs() -> None:
@@ -599,6 +685,33 @@ def test_helm_installs_are_skipped_only_for_a_deployed_release() -> None:
     assert "-o name" in eg
 
 
+def test_ws_hub_is_restarted_after_the_release_redis_is_ready() -> None:
+    # ws-hub dials Redis once at start-up and never recovers when that fails, and
+    # Redis starts in the same release, so the first real run left it at 503.
+    body = _script_function("install_releases")
+    install = body.index('hm upgrade --install "$RELEASE"')
+    install_command = " ".join(body[install:].splitlines()[:2])
+    assert "--wait" not in install_command
+    redis = body.index('rollout status "statefulset/${RELEASE}-redis-master"')
+    restart = body.index(
+        'rollout restart "deployment/${RELEASE}-university-ecosystem-ws-hub"'
+    )
+    final_wait = body.index('rollout status "$workload"')
+    assert install < redis < restart < final_wait
+    rendered = _rendered()
+    deployments = {
+        doc["metadata"]["name"]
+        for doc in rendered
+        if doc["kind"] == "Deployment"
+        and doc["metadata"]["labels"].get("app.kubernetes.io/component") == "ws-hub"
+    }
+    assert deployments == {f"{RELEASE}-university-ecosystem-ws-hub"}
+    statefulsets = {
+        doc["metadata"]["name"] for doc in rendered if doc["kind"] == "StatefulSet"
+    }
+    assert any(name.endswith("-redis-master") for name in statefulsets)
+
+
 def test_script_has_no_pipeline_that_can_fail_through_sigpipe() -> None:
     code = "\n".join(
         line for line in _read(SCRIPT).splitlines() if not line.lstrip().startswith("#")
@@ -611,7 +724,10 @@ def test_script_has_no_pipeline_that_can_fail_through_sigpipe() -> None:
     assert 'access_log="$(kc' in verify
     assert "ue-kind-probe-ticket" in verify
     # An empty or unreadable log must fail instead of passing without evidence.
-    assert re.search(r'if \[\[ "\$access_log" != \*\'"GET /ws/chat \'\*', verify)
+    assert '"GET /ws HTTP/1.1" 401' in verify
+    assert verify.index('if [[ "$access_log" != ') < verify.index(
+        "ue-kind-probe-ticket'"
+    )
 
 
 # --- the values overlay --------------------------------------------------------
@@ -794,13 +910,14 @@ def test_public_media_allowlist_equals_the_caddyfile() -> None:
         for item in match.group(0).removeprefix("path ").split()
     }
     rules = _route("ue-storage")["spec"]["rules"]
-    seen: set[str] = set()
+    methods: dict[str, set[str]] = {}
     for rule in (rule for rule in rules if rule.get("backendRefs")):
-        assert {m["method"] for m in rule["matches"]} == {"GET", "HEAD"}
-        prefixes = {m["path"]["value"] for m in rule["matches"]}
-        assert len(prefixes) == 1
-        prefix = next(iter(prefixes))
-        seen.add(prefix)
+        # One match per rule: the Gateway API rejects ReplacePrefixMatch otherwise.
+        assert len(rule["matches"]) == 1
+        match = rule["matches"][0]
+        prefix = match["path"]["value"]
+        assert match["path"]["type"] == "PathPrefix"
+        methods.setdefault(prefix, set()).add(match["method"])
         assert rule["filters"][0]["urlRewrite"]["path"] == {
             "type": "ReplacePrefixMatch",
             "replacePrefixMatch": prefix.removeprefix("/storage"),
@@ -808,11 +925,34 @@ def test_public_media_allowlist_equals_the_caddyfile() -> None:
         assert rule["backendRefs"] == [
             {"group": "", "kind": "Service", "name": "minio", "port": 9000}
         ]
-    assert seen == allowed
+    assert set(methods) == allowed
+    assert all(found == {"GET", "HEAD"} for found in methods.values())
     deny = [rule for rule in rules if not rule.get("backendRefs")]
     assert len(deny) == 1
     assert deny[0]["matches"] == [{"path": {"type": "PathPrefix", "value": "/storage"}}]
     assert deny[0]["filters"][0]["extensionRef"]["name"] == "ue-edge-not-found"
+
+
+def test_prefix_rewrites_and_redirects_have_exactly_one_path_prefix_match() -> None:
+    # Gateway API v1.6 rejects a rule whose URLRewrite or RequestRedirect uses
+    # replacePrefixMatch unless it has exactly one match and that match is a
+    # PathPrefix; the server-side dry run stopped the first real run on it.
+    checked = 0
+    for route in _routes():
+        for rule in route["spec"]["rules"]:
+            for filter_ in rule.get("filters", []):
+                path = (
+                    filter_.get("urlRewrite", {}).get("path")
+                    or filter_.get("requestRedirect", {}).get("path")
+                    or {}
+                )
+                if path.get("type") != "ReplacePrefixMatch":
+                    continue
+                checked += 1
+                matches = rule.get("matches", [])
+                assert len(matches) == 1, route["metadata"]["name"]
+                assert matches[0]["path"]["type"] == "PathPrefix"
+    assert checked >= 5
 
 
 def test_websocket_ticket_and_chat_routes_follow_the_caddyfile() -> None:

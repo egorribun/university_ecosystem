@@ -64,6 +64,10 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            # UID 10001 has no passwd entry, and the server's resource detection
+            # fails with "user: Current requires cgo or $USER set" without a name.
+            - name: USER
+              value: temporal
           ports:
             - name: grpc
               containerPort: 7233

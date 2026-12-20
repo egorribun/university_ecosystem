@@ -1,7 +1,13 @@
-# flagd for the kind profile: the repository's own manifests (k8s/flagd) without
-# the ServiceMonitor. Its CRD belongs to the Prometheus Operator, which this
-# profile does not install, so `kubectl apply -k` would fail on it and stop `up`.
-# Applied by ue-kind.sh.
+# flagd for the kind profile: the repository's own manifests (k8s/flagd) with two
+# changes. Applied by ue-kind.sh.
+#
+# 1. The ServiceMonitor is deleted. Its CRD belongs to the Prometheus Operator,
+#    which this profile does not install, so `kubectl apply -k` would fail on it
+#    and stop `up`.
+# 2. The Service is renamed. Kubernetes puts FLAGD_PORT=tcp://<ip>:8013 into every
+#    pod of the namespace for a Service named "flagd"; the application's Settings
+#    class reads FLAGD_PORT as an integer, so the migration Job (which does not
+#    set it) fails. values-kind.yaml points flagdHost at the new name.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -20,3 +26,10 @@ patches:
       kind: ServiceMonitor
       metadata:
         name: flagd
+  - target:
+      kind: Service
+      name: flagd
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: feature-flags

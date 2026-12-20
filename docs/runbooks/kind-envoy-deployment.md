@@ -1,10 +1,11 @@
-# kind deployment behind Envoy Gateway (v1.1, prepared)
+# kind deployment behind Envoy Gateway (v1.1)
 
 This runbook belongs to the proposed
 [ADR-060](../adr/ADR-060-envoy-gateway-kind-deployment.md). It describes how to bring up the whole application in a local kind
-cluster behind Envoy Gateway, check it and remove it. Nothing here has been run:
-the script, the manifests and the tests were prepared while v1.0.0 was being
-verified, and the first run is yours. Docker Compose remains the deployment target
+cluster behind Envoy Gateway, check it and remove it. It was prepared while v1.0.0
+was being verified and run end to end once, on 2026-12-20 (v1.0.1 images): a cold
+`up`, `verify` with every check passing, `create-admin`, `status`, `cert-export` and
+`down`. Its findings are listed below. Docker Compose remains the deployment target
 of v1.0.x ([ADR-054](../adr/ADR-054-mvp-docker-compose-deployment-target.md)).
 
 ## What you get
@@ -59,13 +60,11 @@ read their credentials from mounted files, not from environment variables: Postg
    release manifest. The outbox worker reuses the backend image.
 2. Host tools at the pinned versions (`deploy/kind/pins.env`): kind v0.31.0, kubectl
    v1.36.4, Helm v4.2.4, plus `openssl`, `curl` and `sha256sum` (Git Bash has them).
-   On the machine used to prepare this change, Helm is v4.2.4, kubectl is v1.36.1
-   (Docker Desktop's copy, one patch behind the pin) and kind is not installed, so
-   `preflight` will stop until both are installed. Download kind and kubectl from
-   their official release pages and check the published checksum files, as the CI
-   proofs do.
-3. Docker Desktop running, with the WSL2 VM allowed about 8 GiB of memory and 4 CPUs
-   (an estimate; see below). Host ports 8443 and 8080 free.
+   `preflight` stops until the pinned versions are on `PATH`. Download kind and
+   kubectl from their official release pages and check the published checksum
+   files, as the CI proofs do.
+3. Docker Desktop running; the first run had 16 CPUs and 23 GiB available and the
+   node peaked at about 4.1 GiB (see below). Host ports 8443 and 8080 free.
 4. The GHCR packages are readable without credentials, or `docker login ghcr.io`
    has been done. The cluster itself has no pull secret.
 
@@ -93,43 +92,63 @@ bash deploy/kind/ue-kind.sh down           # deletes the cluster and its local r
 `up` is safe to run again after an interruption: it resumes the cluster it owns and
 skips steps that are done. If it stops, `status` shows what is not Ready.
 
-### Estimates (not measured)
+### Measured in the first run
 
-These figures are estimates from the image count and the resource requests in the
-manifests; nobody has run the stack.
-
-| | Estimate |
+| | Measured |
 | --- | --- |
-| First `up`, cold image cache, good bandwidth | 20 to 35 minutes (about 25 images, Calico, three Helm charts) |
-| `up` resume, images cached | 5 to 10 minutes |
-| `verify` | under 1 minute |
-| Memory of the kind node | about 4 to 6 GiB resident; requests sum to about 3 GiB, limits to about 12 GiB |
-| Disk | about 10 GiB of images; the volume claims request about 30 GiB, which kind's provisioner does not enforce |
+| First `up`, cold cache, anonymous pulls | 12 minutes, including the kind node image and 36 images in the node |
+| `verify` | under 2 seconds |
+| Memory of the kind node | 3.4 GiB steady, about 4.1 GiB at the highest sample; CPU 111% while Calico started, about 20% afterwards |
+| Disk | 1.32 GB kind node image plus about 2.2 GB of images in the node |
+| Restarts after `up` | file-processor and outbox-worker twice each: they start before NATS is Ready and recover on their own |
+
+The volume claims request about 30 GiB, which kind's provisioner does not enforce.
 
 ### What `verify` expects
 
-Each line is an expectation derived from the routing table, not a measured result;
-a FAIL on the first run is information about the profile.
+Each line is an expectation derived from the routing table. All of them passed in the
+first run, and again on three repeats.
 
 - The NetworkPolicy selector for the Envoy pods matches at least one pod.
-- `/healthz` 200, `/` 200, `/.well-known/jwks.json` 200.
+- `/healthz` 200, `/login` 200 (`/` answers 307 to `/dashboard`: the SSR index route), `/.well-known/jwks.json` 200.
 - `http://ue.localhost:8080/` answers 308.
 - `POST /storage/uploads/avatars/x` and `GET /storage/uploads/chat_attachments/x` answer 404.
 - `TRACE /` answers 405.
 - A WebSocket upgrade with a bogus ticket on `/ws/chat?ticket=...` answers 401 from
   ws-hub, which proves the route, the `/ws/chat` to `/ws` rewrite and the upgrade.
 - HSTS, `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` are present.
-- The probe ticket does not appear in the Envoy access log.
+- The Envoy access log has a line for the probe (`GET /ws`, 401, the path after the rewrite) and no query string in it, so the probe ticket does not appear.
 
-## Known unverified points
+## Findings of the first run
 
-First-run checks, in the order they are likely to matter: the Envoy pod labels used
-by the NetworkPolicies; route precedence across the four HTTPRoutes; whether the
-`/ws/chat` rewrite keeps the query string; the field names of the policies against
-the v1.9.2 CRDs (the script runs a server-side dry run first); header precedence of
-`lateResponseHeaders`; direct responses carrying the `Allow` header; Pod Security
-warnings from the dependency manifests; SeaweedFS as a non-root user; and
-`temporal server start-dev` in the admin-tools image.
+Fixed in the profile:
+
+- `kubectl apply -k k8s/flagd` failed on its ServiceMonitor (no Prometheus Operator
+  CRD); `deploy/kind/flagd` drops it.
+- The flagd Service made Kubernetes inject `FLAGD_PORT=tcp://...` into every pod,
+  which the migration Job's Settings could not parse; the overlay renames the
+  Service to `feature-flags`.
+- `temporal server start-dev` needs `USER` set when it runs as UID 10001.
+- The application refuses an empty `ELASTICSEARCH_PASSWORD_FILE`, so the generated
+  file has content.
+- In development, `ALLOWED_HOSTS` defaults to localhost: the kubelet probe (Host: pod
+  IP) got 400 and the backend never became Ready. The overlay sets `ALLOWED_HOSTS: "*"`.
+- ws-hub dials Redis once at start-up and stays at 503 when Redis starts later, so
+  the application release is installed without `--wait`, ws-hub is restarted once
+  Redis is Ready, and then every workload is waited for.
+- A Gateway API HTTPRoute rule with `ReplacePrefixMatch` must have exactly one
+  match; each `/storage` prefix has one rule per method.
+- Windows: curl reports a timeout, not "connection refused", for a closed loopback
+  port, so the port check uses `/dev/tcp`.
+- Envoy logs the WebSocket probe as `GET /ws` (the path after the rewrite), and
+  flushes its access log late, so `verify` waits for the line. `/` answers 307 to
+  `/dashboard`, so `verify` checks `/login`.
+
+Confirmed by the run: the Envoy pod labels used by the NetworkPolicies, route
+precedence, the `/ws/chat` rewrite, the policy field names against the v1.9.2 CRDs,
+header precedence, the 404 and 405 direct responses, SeaweedFS and SpiceDB as
+non-root with file-based credentials, and no Pod Security warning during `up`.
+Not exercised: per-client rate limits, WebTransport, and anything behind a login.
 
 ## Troubleshooting
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Bring up, check and tear down the v1.1 application deployment in a local kind
-# cluster behind Envoy Gateway. Prepared for a first run after the v1.0.0 tag;
-# nothing here has been run against a cluster yet. See
-# docs/runbooks/kind-envoy-deployment.md and docs/adr/ADR-060-envoy-gateway-kind-deployment.md.
+# cluster behind Envoy Gateway. Run end to end once, on 2026-12-20; the findings are
+# in docs/runbooks/kind-envoy-deployment.md and
+# docs/adr/ADR-060-envoy-gateway-kind-deployment.md.
 #
 # Safety model
 #   * The script owns exactly one cluster, named in CLUSTER_NAME. It never reads
@@ -234,7 +234,9 @@ generate_secret_files() {
     rand_hex 32 > "${dir}/application/${key}"
   done
   rand_fernet > "${dir}/application/spotify-token-secret"
-  : > "${dir}/application/elasticsearch-password"
+  # The chart mounts this key as ELASTICSEARCH_PASSWORD_FILE and the application
+  # refuses an empty file, even though Elasticsearch is not deployed here.
+  rand_hex 16 > "${dir}/application/elasticsearch-password"
   printf '%s' "kind-totp-1:$(rand_fernet)" > "${dir}/application/mfa-totp-encryption-keys"
   printf '%s' "kind-otp-1:$(rand_b64url)" > "${dir}/application/mfa-email-otp-hmac-keys"
   printf '%s' "kind-otp-1" > "${dir}/application/mfa-email-otp-active-hmac-key-id"
@@ -307,12 +309,11 @@ new_tenant_id() {
   printf '%s-%s-4%s-a%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" "${hex:17:3}" "${hex:20:12}"
 }
 
-# curl exits 7 when nothing accepts the connection; any other result means the
-# port is taken (or something answered).
+# A TCP connection that succeeds means something already listens on the port. A
+# closed port refuses it, at once on Linux and after about two seconds on Windows,
+# where curl would report a timeout (28) instead of "connection refused" (7).
 port_in_use() {
-  local status=0
-  curl --silent --output /dev/null --max-time 2 "http://127.0.0.1:$1/" || status=$?
-  [[ "$status" -ne 7 ]]
+  { : > "/dev/tcp/127.0.0.1/$1"; } 2>/dev/null
 }
 
 create_cluster() {
@@ -448,8 +449,23 @@ install_releases() {
   mapfile -t app_args < <(app_chart_args "$tenant_id")
   hm upgrade --install "$STORE_RELEASE" "$STORE_CHART" --namespace "$NAMESPACE" \
     "${store_args[@]}" --wait --timeout 10m
+  # The application release is installed without --wait. ws-hub dials its Redis
+  # once, at start-up; when that fails it keeps running without the L2 cache and
+  # reports "redis: not configured" (503) for good, so it never becomes Ready.
+  # Redis belongs to this release and starts in parallel, so ws-hub is restarted
+  # once Redis is Ready and only then are all workloads waited for.
   hm upgrade --install "$RELEASE" "$CHART" --namespace "$NAMESPACE" \
-    "${app_args[@]}" --wait --wait-for-jobs --timeout 15m
+    "${app_args[@]}" --timeout 15m
+  kc -n "$NAMESPACE" rollout status "statefulset/${RELEASE}-redis-master" --timeout=600s
+  kc -n "$NAMESPACE" rollout restart "deployment/${RELEASE}-university-ecosystem-ws-hub"
+  local -a workloads=()
+  local workload
+  mapfile -t workloads < <(kc -n "$NAMESPACE" get deployments,statefulsets \
+    -l "app.kubernetes.io/instance=${RELEASE}" -o name)
+  [[ "${#workloads[@]}" -gt 0 ]] || die "release ${RELEASE} created no Deployment or StatefulSet"
+  for workload in "${workloads[@]}"; do
+    kc -n "$NAMESPACE" rollout status "$workload" --timeout=600s
+  done
 }
 
 # The Helm migration Job runs Alembic and partition maintenance only. The Compose
@@ -547,7 +563,7 @@ expect_header() {
 }
 
 # Expected results are what the routing table and policies are meant to produce;
-# a FAIL on the first run is information, not necessarily a defect in the stack.
+# a FAIL is information about the profile, not necessarily a defect in the stack.
 cmd_verify() {
   assert_owned
   cmd_cert_export >/dev/null
@@ -561,7 +577,9 @@ cmd_verify() {
     FAILURES=$((FAILURES + 1))
   fi
   expect_status 200 "edge liveness" "${base}/healthz"
-  expect_status 200 "frontend through the edge" "${base}/"
+  # The SSR index route redirects "/" to /dashboard (307), so a page that renders is
+  # the evidence that the default route reaches the frontend.
+  expect_status 200 "frontend through the edge" "${base}/login"
   expect_status 200 "JWKS reaches the backend" "${base}/.well-known/jwks.json"
   expect_status 308 "HTTP redirects to HTTPS" --noproxy '*' --resolve "${PUBLIC_HOST}:${HTTP_PORT}:127.0.0.1" "http://${PUBLIC_HOST}:${HTTP_PORT}/"
   expect_status 404 "storage write denied" -X POST "${base}/storage/uploads/avatars/x"
@@ -577,12 +595,18 @@ cmd_verify() {
   expect_header x-content-type-options nosniff
   expect_header x-frame-options DENY
   expect_header referrer-policy no-referrer
-  # The WebSocket probe above must appear in the Envoy access log by path, and its
-  # ticket must not. The log is captured first so that an empty or failed read is
-  # a FAIL rather than a vacuous pass.
-  local access_log
-  access_log="$(kc -n envoy-gateway-system logs -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' --all-containers --tail=500 2>/dev/null)" || access_log=""
-  if [[ "$access_log" != *'"GET /ws/chat '* ]]; then
+  # The WebSocket probe above must appear in the Envoy access log, by the path it
+  # has after the /ws/chat to /ws rewrite, and its ticket must not. Envoy flushes
+  # its access log every ten seconds, so the line is awaited for up to thirty. The
+  # log is captured before it is matched, so an empty or unreadable log is a FAIL
+  # rather than a vacuous pass.
+  local access_log=""
+  for _ in {1..15}; do
+    access_log="$(kc -n envoy-gateway-system logs -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' --all-containers --tail=500 2>/dev/null)" || access_log=""
+    [[ "$access_log" != *'"GET /ws HTTP/1.1" 401'* ]] || break
+    sleep 2
+  done
+  if [[ "$access_log" != *'"GET /ws HTTP/1.1" 401'* ]]; then
     printf 'FAIL access log has no line for the WebSocket probe\n'
     FAILURES=$((FAILURES + 1))
   elif [[ "$access_log" == *'ue-kind-probe-ticket'* ]]; then
