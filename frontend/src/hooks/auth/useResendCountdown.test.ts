@@ -68,4 +68,10 @@ describe("useResendCountdown", () => {
 
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it("rounds partial remaining seconds up so users see 2 seconds when 1500 ms remain", () => {
+    const { result } = renderHook(() => useResendCountdown("2026-12-13T12:00:01.500Z"))
+
+    expect(result.current).toBe(2)
+  })
 })

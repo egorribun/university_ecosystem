@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { axe } from "jest-axe"
 
@@ -324,6 +324,27 @@ describe("MfaChallengeView — recovery interaction", () => {
       "aria-invalid",
       "true"
     )
+  })
+
+  it("clears a stale recovery validation error when resubmitting a non-empty code", () => {
+    const handleRecoveryVerify = vi.fn()
+    render(<MfaChallengeView {...props} mfa={{ ...recoveryMfa, handleRecoveryVerify }} />)
+    const input = screen.getByRole("textbox", { name: "Recovery code" })
+    const form = input.closest("form")!
+
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.change(input, { target: { value: "ABC-123" } })
+    })
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a recovery code")
+    expect(input).toHaveValue("ABC-123")
+    expect(handleRecoveryVerify).not.toHaveBeenCalled()
+
+    fireEvent.submit(form)
+
+    expect(handleRecoveryVerify).toHaveBeenCalledExactlyOnceWith("ABC-123")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 })
 
