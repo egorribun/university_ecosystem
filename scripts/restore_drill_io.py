@@ -1,0 +1,258 @@
+"""Database and object-store access for the restore drill.
+
+Every SQL statement here is a fixed string: no identifier or value from outside
+is ever interpolated into SQL text. The functions take open connections or
+clients, so they can be tested with simple fakes and never decide which server
+they talk to; the guard in ``restore_drill_targets`` does that.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from typing import Any
+
+import botocore.session
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+from scripts.restore_drill_checks import (
+    RestoredRow,
+    StoredObject,
+    WriteRecord,
+    schema_fingerprint,
+)
+
+CREATE_TABLE_SQL = (
+    "CREATE TABLE restore_drill_writes ("
+    "seq bigint PRIMARY KEY, "
+    "written_at timestamptz NOT NULL, "
+    "object_key text NOT NULL, "
+    "object_size bigint NOT NULL, "
+    "object_sha256 char(64) NOT NULL, "
+    "secret_ct text NOT NULL)"
+)
+INSERT_SQL = (
+    "INSERT INTO restore_drill_writes "
+    "(seq, written_at, object_key, object_size, object_sha256, secret_ct) "
+    "VALUES (%s, %s, %s, %s, %s, %s)"
+)
+ROWS_SQL = (
+    "SELECT seq, written_at, object_key, object_size, object_sha256, secret_ct "
+    "FROM restore_drill_writes ORDER BY seq"
+)
+ALEMBIC_SQL = "SELECT version_num FROM alembic_version ORDER BY version_num"
+ROLES_SQL = (
+    "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND NOT rolsuper "
+    "ORDER BY rolname"
+)
+# An exact row count per table without interpolating names in Python: the
+# statement is generated and run inside the database by query_to_xml.
+COUNTS_SQL = (
+    "SELECT table_name, "
+    "(xpath('/row/cnt/text()', query_to_xml("
+    "format('SELECT count(*) AS cnt FROM %I.%I', table_schema, table_name), "
+    "false, true, '')))[1]::text::bigint "
+    "FROM information_schema.tables "
+    "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' "
+    "ORDER BY table_name"
+)
+COLUMNS_SQL = (
+    "SELECT table_name, column_name, data_type, is_nullable "
+    "FROM information_schema.columns WHERE table_schema = 'public' "
+    "ORDER BY table_name, ordinal_position"
+)
+INDEXES_SQL = (
+    "SELECT tablename, indexname, indexdef FROM pg_indexes "
+    "WHERE schemaname = 'public' ORDER BY indexname"
+)
+CONSTRAINTS_SQL = (
+    "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
+    "FROM pg_constraint WHERE connamespace = 'public'::regnamespace "
+    "ORDER BY conrelid::regclass::text, conname"
+)
+USABLE_PROBE_SQL = "SELECT count(*), coalesce(max(seq), 0) FROM restore_drill_writes"
+NEWEST_ROW_SQL = (
+    "SELECT object_key, object_sha256 FROM restore_drill_writes "
+    "ORDER BY seq DESC LIMIT 1"
+)
+_HASH_CHUNK_BYTES = 64 * 1024
+
+
+def create_drill_table(connection: Any) -> None:
+    connection.execute(CREATE_TABLE_SQL)
+
+
+def make_row_inserter(connection: Any) -> Callable[[WriteRecord], None]:
+    """Insert one acknowledged write; the connection must be in autocommit mode."""
+
+    def insert(record: WriteRecord) -> None:
+        connection.execute(
+            INSERT_SQL,
+            (
+                record.seq,
+                record.written_at,
+                record.object_key,
+                record.object_size,
+                record.object_sha256,
+                record.secret_ciphertext,
+            ),
+        )
+
+    return insert
+
+
+def read_rows(connection: Any) -> list[RestoredRow]:
+    return [
+        RestoredRow(
+            seq=int(seq),
+            written_at=written_at,
+            object_key=str(object_key),
+            object_size=int(object_size),
+            object_sha256=str(object_sha256),
+            secret_ciphertext=str(secret),
+        )
+        for (
+            seq,
+            written_at,
+            object_key,
+            object_size,
+            object_sha256,
+            secret,
+        ) in connection.execute(ROWS_SQL).fetchall()
+    ]
+
+
+def read_alembic_revisions(connection: Any) -> list[str]:
+    return [str(row[0]) for row in connection.execute(ALEMBIC_SQL).fetchall()]
+
+
+def read_cluster_roles(connection: Any) -> list[str]:
+    return [str(row[0]) for row in connection.execute(ROLES_SQL).fetchall()]
+
+
+def read_table_counts(connection: Any) -> dict[str, int]:
+    return {
+        str(name): int(count)
+        for name, count in connection.execute(COUNTS_SQL).fetchall()
+    }
+
+
+def read_schema_fingerprint(connection: Any) -> str:
+    parts: list[tuple[object, ...]] = []
+    for kind, statement in (
+        ("column", COLUMNS_SQL),
+        ("index", INDEXES_SQL),
+        ("constraint", CONSTRAINTS_SQL),
+    ):
+        parts.extend((kind, *row) for row in connection.execute(statement).fetchall())
+    return schema_fingerprint(parts)
+
+
+def read_usable_probe(connection: Any) -> tuple[int, int]:
+    row = connection.execute(USABLE_PROBE_SQL).fetchone()
+    if row is None:
+        return (0, 0)
+    return (int(row[0]), int(row[1]))
+
+
+def read_newest_row(connection: Any) -> tuple[str, str] | None:
+    row = connection.execute(NEWEST_ROW_SQL).fetchone()
+    return None if row is None else (str(row[0]), str(row[1]))
+
+
+def make_s3_client(
+    endpoint_url: str, access_key: str, secret_key: str, region: str = "us-east-1"
+) -> Any:
+    """A synchronous S3 client for one loopback endpoint."""
+    return botocore.session.get_session().create_client(
+        "s3",
+        endpoint_url=endpoint_url,
+        region_name=region,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            retries={"max_attempts": 3, "mode": "standard"},
+            connect_timeout=5,
+            read_timeout=60,
+        ),
+    )
+
+
+def make_object_putter(client: Any, bucket: str) -> Callable[[str, bytes], None]:
+    """Store a new object; a key that already exists is an error, never replaced."""
+
+    def put(key: str, body: bytes) -> None:
+        client.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=body,
+            IfNoneMatch="*",
+            ContentType="application/octet-stream",
+        )
+
+    return put
+
+
+def create_bucket(client: Any, bucket: str) -> None:
+    """Create a bucket that must not exist yet (the restore target)."""
+    client.create_bucket(Bucket=bucket)
+
+
+def ensure_bucket(client: Any, bucket: str) -> None:
+    """Make sure a bucket exists; the object store may create its own late."""
+    try:
+        client.head_bucket(Bucket=bucket)
+        return
+    except ClientError:
+        pass
+    try:
+        client.create_bucket(Bucket=bucket)
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code")
+        if code not in {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}:
+            raise
+
+
+def check_credentials(client: Any) -> None:
+    client.list_buckets()
+
+
+def sha256_of_object(client: Any, bucket: str, key: str) -> tuple[int, str]:
+    response = client.get_object(Bucket=bucket, Key=key)
+    digest = hashlib.sha256()
+    size = 0
+    body = response["Body"]
+    try:
+        for chunk in body.iter_chunks(_HASH_CHUNK_BYTES):
+            digest.update(chunk)
+            size += len(chunk)
+    finally:
+        body.close()
+    return size, digest.hexdigest()
+
+
+def list_stored_objects(
+    client: Any, bucket: str, prefix: str
+) -> dict[str, StoredObject]:
+    """Every object under a prefix with its size and SHA-256, read back in full."""
+    found: dict[str, StoredObject] = {}
+    token: str | None = None
+    while True:
+        request: dict[str, Any] = {"Bucket": bucket, "Prefix": prefix}
+        if token:
+            request["ContinuationToken"] = token
+        page = client.list_objects_v2(**request)
+        for entry in page.get("Contents", []):
+            key = str(entry["Key"])
+            size, digest = sha256_of_object(client, bucket, key)
+            found[key] = StoredObject(key=key, size=size, sha256=digest)
+        if not page.get("IsTruncated"):
+            return found
+        token = page.get("NextContinuationToken")
+        if not token:
+            raise RuntimeError(
+                "object listing is truncated without a continuation token"
+            )
