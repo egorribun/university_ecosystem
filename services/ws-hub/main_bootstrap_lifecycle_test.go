@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/nats-io/nats.go"
@@ -146,6 +147,47 @@ func TestRun_BootstrapFailureStagesArePropagated(t *testing.T) {
 	})
 }
 
+// captureStdout runs fn with os.Stdout redirected, because run() builds its own
+// logger on the process stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stdout
+	t.Cleanup(func() { os.Stdout = original })
+	os.Stdout = writer
+	captured := make(chan string, 1)
+	go func() {
+		data, readErr := io.ReadAll(reader)
+		assert.NoError(t, readErr)
+		captured <- string(data)
+	}()
+
+	fn()
+
+	os.Stdout = original
+	require.NoError(t, writer.Close())
+	output := <-captured
+	require.NoError(t, reader.Close())
+	return output
+}
+
+// A failed start must always say why. The real revocation Redis initializer is
+// used so the log line is the one an operator would see.
+func TestRun_RevocationRedisFailureIsLoggedOnceBeforeExit(t *testing.T) {
+	t.Setenv("WS_HUB_INTERNAL_SECRET", "test-secret-at-least-32-characters-long")
+	resetBootstrapSeams(t)
+	initRevocationRedisFunc = initRevocationRedis
+	t.Setenv("REVOCATION_REDIS_URL", "redis://%zz")
+
+	var runErr error
+	output := captureStdout(t, func() { runErr = run() })
+
+	require.ErrorContains(t, runErr, "REVOCATION_REDIS_URL is invalid")
+	assert.Equal(t, 1, strings.Count(output, "Revocation Redis initialization failed"), output)
+	assert.Contains(t, output, "REVOCATION_REDIS_URL is invalid")
+}
+
 func TestRun_InvalidListenPortsFailBeforeExternalInitialization(t *testing.T) {
 	t.Setenv("WS_HUB_INTERNAL_SECRET", "test-secret-at-least-32-characters-long")
 
@@ -212,10 +254,18 @@ func TestInitSpiffeClient_DisabledErrorFallsBackToNil(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestInitRedis_ReportsCloseFailureAfterPingFailure(t *testing.T) {
+func TestInitRedis_NeverClosesTheKeptClientAfterPingFailure(t *testing.T) {
 	resetBootstrapSeams(t)
-	closeRedisFunc = func(*redis.Client) error { return errors.New("close after ping failed") }
-	assert.Nil(t, initRedis(context.Background(), &config.Config{RedisURL: "127.0.0.1:1"}, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	gatedBootstrap(t)
+	var closes int
+	closeRedisFunc = func(*redis.Client) error {
+		closes++
+		return errors.New("close after ping failed")
+	}
+	rdb := initRedis(context.Background(), &config.Config{RedisURL: unusedRedisAddr}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NotNil(t, rdb)
+	assert.Zero(t, closes, "the live client outlives a failed startup ping")
+	require.NoError(t, rdb.Close())
 }
 
 func TestSetupHub_CleansUpOnJWKSAndSubscriptionFailures(t *testing.T) {
