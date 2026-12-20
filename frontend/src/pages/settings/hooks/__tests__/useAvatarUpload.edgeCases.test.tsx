@@ -1,10 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import {
-  createLazyI18n,
-  createSyncI18n,
-  SUSPENDING_LAZY_I18N,
-} from "@/tests/__tests__/lazyI18n.helper"
-import { createHookWrapper, deferred } from "@/tests/__tests__/testHarness.helper"
+import { createLazyI18n, createSyncI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
+import { createHookWrapper, deferred } from "@/tests/helpers/testHarness"
 import { I18nextProvider } from "react-i18next"
 import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"

@@ -1,5 +1,5 @@
 import { createElement, Suspense, type ReactNode } from "react"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { renderHook } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 

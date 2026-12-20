@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NewsItem } from "@/api/news"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 type NewsURLParams = {
   q?: string

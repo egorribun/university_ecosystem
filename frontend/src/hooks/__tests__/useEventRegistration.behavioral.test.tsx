@@ -4,7 +4,7 @@ import { act, renderHook } from "@testing-library/react"
 import { AxiosError, AxiosHeaders } from "axios"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import type { User } from "@/types/User"
 
 const mockGet = vi.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()

@@ -30,7 +30,7 @@ vi.mock("@/app/logger", () => ({
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { EventFormDialog } from "../EventFormDialog"
 
 describe("EventFormDialog image upload empty URL handling", () => {

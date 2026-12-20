@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { getNavigationConfig } from "@/config/navigation"
 import enNavigation from "@/i18n/locales/en/navigation.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 const createTranslator = () => {
   const instance = createLazyI18n({ navigation: enNavigation })

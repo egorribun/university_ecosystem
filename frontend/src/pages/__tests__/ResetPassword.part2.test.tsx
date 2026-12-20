@@ -31,7 +31,7 @@ import ruCommon from "@/i18n/locales/ru/common.json"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
-import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createSyncI18n } from "@/tests/helpers/lazyI18n"
 
 const EXAMPLE_PASSWORD = ["Example", "Pass", "123!"].join("")
 const LEGACY_TOKEN_TTL_MS = 45 * 60 * 1000

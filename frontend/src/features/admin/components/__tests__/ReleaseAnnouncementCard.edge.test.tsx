@@ -16,7 +16,7 @@ vi.mock("@/api/notifications", async () => {
 
 import { announcePlatformRelease } from "@/api/notifications"
 import enAdmin from "@/i18n/locales/en/admin.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { server } from "@/tests/mocks/server"
 import { ReleaseAnnouncementCard } from "../ReleaseAnnouncementCard"
 

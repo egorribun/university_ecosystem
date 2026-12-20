@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
-import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
 import {
   Matches,
   Outlet,

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import commonEn from "@/i18n/locales/en/common.json"
 import scheduleEn from "@/i18n/locales/en/schedule.json"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()

@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
 import { I18nextProvider } from "react-i18next"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { cleanup, render, screen, within } from "@testing-library/react"

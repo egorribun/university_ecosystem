@@ -9,7 +9,7 @@ import { etagCache, responseCache } from "@/api/interceptors/etagCache"
 import type { NewsItem } from "@/api/news"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
-import { createLazyI18n, type NamespaceMap } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, type NamespaceMap } from "@/tests/helpers/lazyI18n"
 
 const apiMocks = vi.hoisted(() => ({
   createNews: vi.fn(),

@@ -10,7 +10,7 @@ import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import Register from "../Register"
-import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createSyncI18n } from "@/tests/helpers/lazyI18n"
 
 // Valid password satisfying all client-side policy requirements.
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")

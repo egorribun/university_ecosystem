@@ -3,7 +3,7 @@ import { I18nextProvider } from "react-i18next"
 import { describe, expect, it } from "vitest"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { StoryProgressSegments, type StoryRun } from "@/components/stories/StoryProgressSegments"
 
 const stories: DashboardStory[] = ["One", "Two", "Three"].map((title) => ({

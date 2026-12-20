@@ -1,6 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
-import { createStrictI18n as createStrictI18nFromBundles } from "@/tests/__tests__/lazyI18n.helper"
+import { createStrictI18n as createStrictI18nFromBundles } from "@/tests/helpers/lazyI18n"
 import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"

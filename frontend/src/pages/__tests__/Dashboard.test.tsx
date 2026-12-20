@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
 import { http, HttpResponse } from "msw"
 import { I18nextProvider } from "react-i18next"
 import { render, screen, waitFor } from "@testing-library/react"

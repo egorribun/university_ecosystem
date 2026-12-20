@@ -4,7 +4,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createSyncI18n } from "@/tests/helpers/lazyI18n"
 
 import type { Lesson, LessonTypeConfig, WeekdayConfig } from "@/components/schedule/scheduleUtils"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"

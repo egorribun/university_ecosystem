@@ -10,7 +10,7 @@ import type { ChatsListResponse, Message, MessagesListResponse } from "@/api/cha
 import { chatsQueryKey } from "@/api/hooks/messenger"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import {
   createControllerHarness,
   makeControllerChat as makeChat,

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { UseWeatherResult } from "@/hooks/useWeather"
 import enCommon from "@/i18n/locales/en/common.json"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import WeatherWidget from "../WeatherWidget"
 
 type WeatherData = NonNullable<UseWeatherResult["data"]>

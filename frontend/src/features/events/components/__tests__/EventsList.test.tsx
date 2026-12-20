@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import type { Event } from "@/types/Event"
 
 vi.mock("@/components/events/EventCard/EventCard", () => ({

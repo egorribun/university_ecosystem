@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enAdmin from "@/i18n/locales/en/admin.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNotifications from "@/i18n/locales/en/notifications.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 type NotificationsModule = typeof import("@/api/notifications")
 

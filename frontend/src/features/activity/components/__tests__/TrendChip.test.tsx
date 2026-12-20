@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import TrendChip from "../TrendChip"
 import enActivity from "@/i18n/locales/en/activity.json"
 import ruActivity from "@/i18n/locales/ru/activity.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 const LOCALE_BUNDLES: Record<string, Record<string, Record<string, unknown>>> = {
   en: { activity: enActivity },

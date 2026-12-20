@@ -5,7 +5,7 @@ import type { NewsItem } from "@/api/news"
 import type { NewsCardProps } from "@/components/news/NewsCard"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 vi.mock("@/components/news/NewsCard", () => ({
   default: ({ title, image_url, priority, onChange }: NewsCardProps) => (

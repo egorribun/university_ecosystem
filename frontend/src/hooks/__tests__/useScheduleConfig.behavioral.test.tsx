@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next"
 import { describe, expect, it } from "vitest"
 
 import { defaultLessonTypeColor, type Lesson } from "@/components/schedule/scheduleUtils"
-import { createLazyI18n, createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, createSyncI18n } from "@/tests/helpers/lazyI18n"
 import { useScheduleConfig } from "../useScheduleConfig"
 
 function makeI18n(

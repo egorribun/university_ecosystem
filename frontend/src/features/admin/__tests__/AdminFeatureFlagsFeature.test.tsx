@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { AdminFeatureFlagsFeature } from "@/features/admin/AdminFeatureFlagsFeature"
 import enAdmin from "@/i18n/locales/en/admin.json"
 import enCommon from "@/i18n/locales/en/common.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { server } from "@/tests/mocks/server"
 import type { FeatureFlag } from "@/types/Admin"
 

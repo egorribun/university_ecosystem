@@ -10,7 +10,7 @@ import enAdmin from "@/i18n/locales/en/admin.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import ruAdmin from "@/i18n/locales/ru/admin.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { server } from "@/tests/mocks/server"
 import type { AuditLog } from "@/types/Admin"
 

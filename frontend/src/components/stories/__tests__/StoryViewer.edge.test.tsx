@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppShellProvider, useAppShell } from "@/contexts/AppShellContext"
 import type { DashboardStory } from "@/hooks/useDashboardStories"
 import enDashboard from "@/i18n/locales/en/dashboard.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import { StoryViewer } from "../StoryViewer"
 

@@ -6,7 +6,7 @@ import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import enCommon from "@/i18n/locales/en/common.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
 import { ScheduleMiniCalendar } from "@/components/schedule/ScheduleMiniCalendar"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 const I18N_RESOURCES = {
   en: { common: enCommon },

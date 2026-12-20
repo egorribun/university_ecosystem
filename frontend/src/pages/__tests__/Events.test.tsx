@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import enEvents from "@/i18n/locales/en/events.json"
 import enNavigation from "@/i18n/locales/en/navigation.json"
-import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
 import Events from "../Events"
 
 vi.mock("@/components/Layout", () => ({

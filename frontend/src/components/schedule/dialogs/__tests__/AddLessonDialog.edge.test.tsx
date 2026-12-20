@@ -5,7 +5,7 @@ import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import commonEn from "@/i18n/locales/en/common.json"
 import scheduleEn from "@/i18n/locales/en/schedule.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 const apiMocks = vi.hoisted(() => ({
   post: vi.fn(() => Promise.resolve({ data: {} })),

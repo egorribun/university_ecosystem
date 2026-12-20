@@ -179,7 +179,7 @@ vi.mock("../components/EventsList", async (importOriginal) => {
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { EventsFeature } from "../EventsFeature"
 
 function render(ui: ReactElement) {

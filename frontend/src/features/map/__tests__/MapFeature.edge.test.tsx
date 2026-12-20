@@ -8,7 +8,7 @@ import enCommon from "@/i18n/locales/en/common.json"
 import enMap from "@/i18n/locales/en/map.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
 import ruMap from "@/i18n/locales/ru/map.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()

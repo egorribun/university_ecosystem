@@ -7,7 +7,7 @@ import enMessenger from "@/i18n/locales/en/messenger.json"
 import enNavigation from "@/i18n/locales/en/navigation.json"
 import enSettings from "@/i18n/locales/en/settings.json"
 import enSystem from "@/i18n/locales/en/system.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { PageRouteSEO } from "../PageRouteSEO"
 
 type RouteMatchStub = {

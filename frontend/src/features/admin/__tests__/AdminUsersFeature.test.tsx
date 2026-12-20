@@ -11,7 +11,7 @@ import enCommon from "@/i18n/locales/en/common.json"
 import ruAdmin from "@/i18n/locales/ru/admin.json"
 import ruAuth from "@/i18n/locales/ru/auth.json"
 import ruCommon from "@/i18n/locales/ru/common.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()

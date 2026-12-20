@@ -9,7 +9,7 @@
 import { I18nextProvider } from "react-i18next"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
-import { createLazyI18n, createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
+import { createLazyI18n, createSyncI18n } from "@/tests/helpers/lazyI18n"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it } from "vitest"
