@@ -214,8 +214,10 @@ class StageRecorder:
         started_at = self._wall()
         started = self._monotonic()
         previous, self._active = self._active, name
+        succeeded = False
         try:
             yield
+            succeeded = True
         finally:
             self._active = previous
             self.stages.append(
@@ -224,6 +226,7 @@ class StageRecorder:
                     started_at=started_at,
                     seconds=self._monotonic() - started,
                     counted_in_rto=counted_in_rto,
+                    succeeded=succeeded,
                 )
             )
 
@@ -246,6 +249,7 @@ class StageTiming:
     started_at: datetime
     seconds: float
     counted_in_rto: bool
+    succeeded: bool = True
 
 
 @dataclass(frozen=True)
@@ -352,7 +356,11 @@ def compute_rto(
             if parent in names
         },
         target_seconds=target_seconds,
-        met=bool(counted) and total <= target_seconds,
+        met=(
+            bool(counted)
+            and all(stage.succeeded for stage in counted)
+            and total <= target_seconds
+        ),
     )
 
 
@@ -713,6 +721,7 @@ def rto_to_dict(rto: RtoResult) -> dict[str, Any]:
                 "name": stage.name,
                 "started_at": _iso(stage.started_at),
                 "seconds": _round(stage.seconds),
+                "succeeded": stage.succeeded,
             }
             for stage in rto.stages
         ],
@@ -754,7 +763,11 @@ def build_report(
         "rpo": None if rpo is None else rpo_to_dict(rpo),
         "rto": None if rto is None else rto_to_dict(rto),
         "other_stages": [
-            {"name": stage.name, "seconds": _round(stage.seconds)}
+            {
+                "name": stage.name,
+                "seconds": _round(stage.seconds),
+                "succeeded": stage.succeeded,
+            }
             for stage in other_stages
         ],
         "stage_details": {

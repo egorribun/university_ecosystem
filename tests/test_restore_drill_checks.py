@@ -224,15 +224,46 @@ def test_rto_with_no_counted_stage_is_never_met_and_sub_outside_a_stage_is_ignor
     assert recorder.details == {}
 
 
-def test_a_failing_stage_is_still_timed() -> None:
+def test_a_failing_stage_is_still_timed_but_not_counted_as_a_success() -> None:
     clock = Clock()
     recorder = checks.StageRecorder(monotonic=clock, wall=lambda: T0)
+    with recorder.stage("fine", counted_in_rto=True):
+        clock.now += 1
     with pytest.raises(ValueError, match="boom"):
         with recorder.stage("x", counted_in_rto=True):
             clock.now += 3
             raise ValueError("boom")
-    assert recorder.stages[0].seconds == 3
+    assert [(s.name, s.seconds, s.succeeded) for s in recorder.stages] == [
+        ("fine", 1, True),
+        ("x", 3, False),
+    ]
     assert recorder.now() == T0
+
+
+def test_a_counted_stage_that_failed_never_meets_the_rto_target() -> None:
+    clock = Clock()
+    recorder = checks.StageRecorder(monotonic=clock, wall=lambda: T0)
+    with recorder.stage("restore_snapshot", counted_in_rto=True):
+        clock.now += 2
+    with pytest.raises(ValueError, match="probe"):
+        with recorder.stage("usable_probe", counted_in_rto=True):
+            clock.now += 1
+            raise ValueError("probe")
+    result = checks.compute_rto(recorder, target_seconds=3600)
+    assert result.total_seconds == 3
+    assert not result.met
+    assert [stage["succeeded"] for stage in checks.rto_to_dict(result)["stages"]] == [
+        True,
+        False,
+    ]
+
+
+def test_an_interrupt_marks_the_running_stage_as_failed() -> None:
+    recorder = checks.StageRecorder(monotonic=Clock(), wall=lambda: T0)
+    with pytest.raises(KeyboardInterrupt):
+        with recorder.stage("restore_snapshot", counted_in_rto=True):
+            raise KeyboardInterrupt
+    assert [s.succeeded for s in recorder.stages] == [False]
 
 
 # ---------------------------------------------------------------- checks

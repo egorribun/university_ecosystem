@@ -7,12 +7,15 @@ import json
 import secrets
 import subprocess
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
 
+from scripts import backup_db
 from scripts import restore_drill_targets as targets
 from tests.helpers.restore_drill_fakes import FakeDocker, completed
 
@@ -722,3 +725,84 @@ def test_roles_are_created_without_login() -> None:
         "--no-login",
         "ue_rls_bypass",
     ]
+
+
+class _AbsentDatabase:
+    """The admin connection the backup CLI opens to check the target is absent."""
+
+    def __enter__(self) -> _AbsentDatabase:
+        return self
+
+    def __exit__(self, *_exception: object) -> None:
+        return None
+
+    def execute(self, *_query: object) -> _AbsentDatabase:
+        return self
+
+    def fetchone(self) -> None:
+        return None
+
+
+def test_the_real_backup_cli_argv_runs_through_the_container_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Feed the backup CLI's own dump and restore argv to the container runner."""
+    fake = FakeDocker()
+    runner = _runner(fake)
+    source_url = "postgresql://drill_admin@127.0.0.1:49000/drill_x_src"
+    admin_url = "postgresql://drill_admin@127.0.0.1:49001/postgres"
+    archive = tmp_path / "database.dump"
+    # The fake daemon copies nothing out, so the file the container would hold
+    # already exists for the CLI's own "non-empty archive" check.
+    archive.write_bytes(b"PGDMP synthetic archive")
+
+    backup_db.dump_database(source_url, archive, command_runner=runner)
+
+    dump = next(c for c in fake.commands if c[0] == "exec" and "pg_dump" in c)
+    assert dump[dump.index("pg_dump") :][:4] == [
+        "pg_dump",
+        "--format=custom",
+        "--no-owner",
+        "--no-privileges",
+    ]
+    assert dump[dump.index("--file") + 1].startswith(targets.CONTAINER_SCRATCH_DIR)
+    assert fake.environments[fake.commands.index(dump)]["PGDATABASE"] == "drill_x_src"
+    assert any(c[0] == "cp" and c[-1] == str(archive) for c in fake.commands)
+
+    manifest = backup_db.create_manifest(
+        archive,
+        source_database="drill_x_src",
+        source_revision=("synthetic_revision",),
+        artifact_key="database/backup.dump",
+        created_at=datetime(2026, 12, 20, tzinfo=UTC),
+    )
+    monkeypatch.setattr(psycopg, "connect", lambda *_a, **_k: _AbsentDatabase())
+    fake.commands.clear()
+    fake.environments.clear()
+
+    backup_db.restore_archive(
+        archive, manifest, admin_url, "restore_drill_x", command_runner=runner
+    )
+
+    started = [
+        token
+        for command in fake.commands
+        if command[0] == "exec"
+        for token in command[1:]
+        if token in targets.ContainerPgRunner.ALLOWED
+    ]
+    assert started == ["pg_restore", "createdb", "pg_restore"]
+    restore = next(c for c in fake.commands if "--exit-on-error" in c)
+    assert restore[restore.index("--dbname") + 1] == "restore_drill_x"
+    copies_in = [c for c in fake.commands if c[0] == "cp" and c[1] == str(archive)]
+    assert len(copies_in) == 2
+    tool_environments = [
+        env
+        for command, env in zip(fake.commands, fake.environments, strict=True)
+        if command[0] == "exec" and "--env" in command
+    ]
+    assert len(tool_environments) == 3
+    assert all(
+        env["PGUSER"] == "drill_admin" and "PGPASSWORD" not in env
+        for env in tool_environments
+    )

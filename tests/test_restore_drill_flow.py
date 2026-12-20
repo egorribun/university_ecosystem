@@ -15,6 +15,7 @@ import json
 import os
 import secrets
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -343,7 +344,11 @@ def test_a_full_drill_on_simulated_targets_passes_measures_and_cleans_up(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     ctx, _world, docker, process = install(monkeypatch, tmp_path)
-    instrumented = (*drill._TIMED_FUNCTIONS, *drill._RUNNER_FUNCTIONS)
+    instrumented = (
+        *drill._TIMED_FUNCTIONS,
+        drill._DUMP_FUNCTION,
+        drill._RESTORE_FUNCTION,
+    )
     original_cli = {name: getattr(backup_db, name) for name in instrumented}
 
     report = drill.run_drill(ctx)
@@ -472,6 +477,52 @@ def test_a_restore_error_is_reported_without_an_rto_and_resources_are_removed(
     assert "log tail" in report["diagnostics"]["tgt-db"]
 
 
+def test_a_failed_usable_probe_is_timed_but_never_reports_a_met_rto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx, _world, docker, _process = install(monkeypatch, tmp_path)
+    monkeypatch.setattr(drill_io, "read_newest_row", lambda _connection: None)
+
+    report = drill.run_drill(ctx)
+
+    assert "step_recover" in report["failure"]
+    assert "holds no data" in report["failure"]
+    probe = next(s for s in ctx.recorder.stages if s.name == "usable_probe")
+    assert probe.counted_in_rto and not probe.succeeded
+    assert report["rto"] is None
+    assert report["verdict"]["rto_target"] == "not_measured"
+    assert report["verdict"]["integrity"] == "fail"
+    assert checks.exit_code(report) == 1
+    assert not checks.compute_rto(ctx.recorder).met
+    assert docker.containers == {} and docker.volumes == {}
+
+
+def test_a_failed_database_dump_keeps_the_tool_error_in_the_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx, _world, docker, _process = install(monkeypatch, tmp_path)
+
+    def failing_tool(argv: list[str]) -> Any:
+        if "pg_dump" in argv:
+            return completed(1, stderr="pg_dump: error: connection refused")
+        return completed(0)
+
+    docker.exec_handler = failing_tool
+
+    async def dump_only(database_url: str, *_args: Any, **_kwargs: Any) -> str:
+        backup_db.dump_database(database_url, tmp_path / "database.dump")
+        return "unreachable"
+
+    monkeypatch.setattr(backup_db, "backup_paired_snapshot_to_s3", dump_only)
+
+    report = drill.run_drill(ctx)
+
+    assert "backup failed: pg_dump failed with exit code 1" in report["failure"]
+    assert "connection refused" in report["failure"]
+    assert report["rto"] is None
+    assert docker.containers == {} and docker.volumes == {}
+
+
 def test_a_writer_that_fails_during_the_backup_invalidates_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -549,7 +600,7 @@ def test_a_foreign_resource_with_a_planned_name_is_refused_and_left_alone(
     assert not any(c[0] == "rm" for c in docker.commands)
 
 
-def test_an_interrupt_still_removes_what_was_created(
+def test_an_interrupt_still_removes_what_was_created_and_is_reported(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     ctx, _world, docker, _process = install(monkeypatch, tmp_path)
@@ -558,8 +609,11 @@ def test_an_interrupt_still_removes_what_was_created(
         raise KeyboardInterrupt
 
     steps = (drill.step_preflight, drill.step_provision_primary, interrupted)
-    with pytest.raises(KeyboardInterrupt):
-        drill.run_drill(ctx, steps)
+    report = drill.run_drill(ctx, steps)
+    assert ctx.interrupted
+    assert report["failure"] == "interrupted by the operator"
+    assert report["verdict"]["integrity"] == "fail"
+    assert report["cleanup"]["leftovers"] == []
     assert docker.containers == {} and docker.volumes == {}
     assert not state_file(ctx).exists()
 
@@ -637,7 +691,11 @@ def test_after_the_disaster_the_primary_endpoints_are_refused(
 
 
 def test_the_backup_cli_still_has_what_the_drill_instruments() -> None:
-    for name in (*drill._TIMED_FUNCTIONS, *drill._RUNNER_FUNCTIONS):
+    for name in (
+        *drill._TIMED_FUNCTIONS,
+        drill._DUMP_FUNCTION,
+        drill._RESTORE_FUNCTION,
+    ):
         assert callable(getattr(backup_db, name)), name
     asynchronous = (
         "_download_object_to_file",
@@ -895,8 +953,52 @@ def test_profiles_and_options_are_bounded() -> None:
         ["--disaster-delay-seconds", "-1"],
         ["--backup-interval-hours", "0"],
     ):
-        with pytest.raises(targets.DrillError):
+        with pytest.raises(targets.UsageError):
             drill.build_config(parser.parse_args(["run", *bad]), Path("."))
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        ["--seed-rows", "0"],
+        ["--object-bytes", str(9 * 1024 * 1024)],
+        ["--writes-per-second", "0"],
+        ["--warmup-seconds", "601"],
+        ["--backup-interval-hours", "0"],
+    ],
+)
+def test_an_out_of_range_option_is_a_usage_error_with_exit_code_two(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    option: list[str],
+) -> None:
+    _ctx, _world, docker, process = install(monkeypatch, tmp_path)
+    result = drill.main(
+        ["run", "--state-dir", str(tmp_path), *option],
+        runners=drill.Runners(docker=docker, process=process),
+    )
+    assert result == 2
+    assert "must be between" in capsys.readouterr().err
+    assert docker.commands == []
+
+
+def test_an_unwritable_report_location_fails_before_anything_is_created(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _ctx, _world, docker, process = install(monkeypatch, tmp_path)
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("file", encoding="utf-8")
+    for destination in (blocker / "report.json", tmp_path):
+        result = drill.main(
+            ["run", "--state-dir", str(tmp_path), "--report", str(destination)],
+            runners=drill.Runners(docker=docker, process=process),
+        )
+        assert result == 2
+        assert "report location cannot be written" in capsys.readouterr().err
+    assert docker.commands == []
 
 
 def test_the_reference_profile_proposal_is_modest() -> None:
@@ -991,7 +1093,73 @@ def test_the_run_command_writes_a_report_and_maps_the_verdict_to_an_exit_code(
         assert value not in printed
 
 
-def test_an_interrupted_run_command_returns_130_after_cleanup(
+def _interrupt_after_provisioning(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the real run_drill see Ctrl-C once the primary targets exist."""
+    run_steps = drill.execute
+
+    def interrupting_execute(
+        context: drill.RunContext, steps: Sequence[drill.Step]
+    ) -> None:
+        run_steps(context, (drill.step_preflight, drill.step_provision_primary))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(drill, "execute", interrupting_execute)
+
+
+def test_an_interrupted_run_command_returns_130_when_cleanup_removed_everything(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ctx, _world, docker, process = install(monkeypatch, tmp_path)
+    monkeypatch.setattr(drill, "new_context", lambda *_a, **_k: ctx)
+    _interrupt_after_provisioning(monkeypatch)
+    destination = tmp_path / "interrupted.json"
+
+    result = drill.main(
+        ["run", "--state-dir", str(tmp_path), "--report", str(destination)],
+        runners=drill.Runners(docker=docker, process=process),
+    )
+
+    assert result == 130
+    printed = capsys.readouterr().out
+    assert "Interrupted; the drill's resources were removed." in printed
+    assert "LEFT BEHIND" not in printed
+    saved = json.loads(destination.read_text(encoding="utf-8"))
+    assert saved["failure"] == "interrupted by the operator"
+    assert saved["cleanup"]["leftovers"] == []
+    assert docker.containers == {} and docker.volumes == {}
+    assert not state_file(ctx).exists()
+
+
+def test_an_interrupted_run_command_returns_4_and_names_what_cleanup_left(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ctx, _world, docker, process = install(monkeypatch, tmp_path)
+    monkeypatch.setattr(drill, "new_context", lambda *_a, **_k: ctx)
+    _interrupt_after_provisioning(monkeypatch)
+    stuck = ctx.identity.resource_name("src-db")
+    docker.fail_removal_of = {stuck}
+
+    result = drill.main(
+        ["run", "--state-dir", str(tmp_path)],
+        runners=drill.Runners(docker=docker, process=process),
+    )
+
+    assert result == 4
+    printed = capsys.readouterr().out
+    assert "LEFT BEHIND" in printed and stuck in printed
+    assert "the drill's resources were removed" not in printed
+    assert state_file(ctx).is_file()
+    report = json.loads(
+        (state_file(ctx).parent / "report.json").read_text(encoding="utf-8")
+    )
+    assert any(stuck in item for item in report["cleanup"]["leftovers"])
+
+
+def test_a_second_interrupt_during_cleanup_points_to_the_cleanup_command(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -999,19 +1167,20 @@ def test_an_interrupted_run_command_returns_130_after_cleanup(
     ctx, _world, docker, process = install(monkeypatch, tmp_path)
     monkeypatch.setattr(drill, "new_context", lambda *_a, **_k: ctx)
 
-    def interrupted_run(context: drill.RunContext, steps: Any = None) -> Any:
-        try:
-            raise KeyboardInterrupt
-        finally:
-            drill.finish(context)
+    def interrupted_cleanup(_ctx: drill.RunContext) -> Any:
+        raise KeyboardInterrupt
 
-    monkeypatch.setattr(drill, "run_drill", interrupted_run)
+    monkeypatch.setattr(drill, "execute", lambda *_args: None)
+    monkeypatch.setattr(drill, "finish", interrupted_cleanup)
+
     result = drill.main(
         ["run", "--state-dir", str(tmp_path)],
         runners=drill.Runners(docker=docker, process=process),
     )
-    assert result == 130
-    assert "Interrupted" in capsys.readouterr().out
+
+    assert result == 4
+    printed = capsys.readouterr().out
+    assert f"cleanup --run-id {ctx.identity.run_id} --state-dir {tmp_path}" in printed
 
 
 def test_a_refused_run_command_exits_with_two(

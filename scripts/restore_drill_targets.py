@@ -56,6 +56,10 @@ class RefusedTargetError(DrillError):
     """A guard refused to act because disposable ownership was not proved."""
 
 
+class UsageError(DrillError):
+    """The command line asked for something outside the drill's limits."""
+
+
 class CommandResult(NamedTuple):
     returncode: int
     stdout: str

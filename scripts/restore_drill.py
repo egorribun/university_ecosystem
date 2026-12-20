@@ -12,8 +12,9 @@ bucket name: anything it did not create itself is refused.
     uv run python -m scripts.restore_drill cleanup --run-id <id>
 
 Exit codes: 0 all checks passed and both targets met; 1 the drill or a check
-failed; 2 usage error or a target was refused; 3 checks passed but the RPO or
-RTO target was missed; 4 cleanup left resources behind.
+failed; 2 usage error (including an out-of-range option) or a target was
+refused; 3 checks passed but the RPO or RTO target was missed; 4 cleanup left
+resources behind; 130 interrupted after cleanup removed everything.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ import tempfile
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -87,7 +88,8 @@ _TIMED_FUNCTIONS: Mapping[str, str] = {
     "_require_absent_restore_database": "preflight_target",
     "_rebase_restored_storage_references_transaction": "rebase_references",
 }
-_RUNNER_FUNCTIONS = ("dump_database", "restore_archive")
+_DUMP_FUNCTION = "dump_database"
+_RESTORE_FUNCTION = "restore_archive"
 
 
 @dataclass(frozen=True)
@@ -164,7 +166,7 @@ class RunContext:
     diagnostics: dict[str, str] = field(default_factory=dict)
     failure: str | None = None
     refused: bool = False
-    pg_runners: dict[str, targets.ContainerPgRunner] = field(default_factory=dict)
+    interrupted: bool = False
     primary_removed: list[str] = field(default_factory=list)
 
     def database_connection(
@@ -241,15 +243,15 @@ def instrumented_backup_cli(
         name: timed(name, label) for name, label in _TIMED_FUNCTIONS.items()
     }
     if dump_runner is not None:
-        dump = original("dump_database")
+        dump = original(_DUMP_FUNCTION)
 
         def dump_in_container(database_url: str, archive_path: Path) -> None:
             with recorder.sub("dump"):
                 dump(database_url, archive_path, command_runner=dump_runner)
 
-        replacements["dump_database"] = dump_in_container
+        replacements[_DUMP_FUNCTION] = dump_in_container
     if restore_runner is not None:
-        restore = original("restore_archive")
+        restore = original(_RESTORE_FUNCTION)
 
         def restore_in_container(
             archive_path: Path,
@@ -266,7 +268,7 @@ def instrumented_backup_cli(
                     command_runner=restore_runner,
                 )
 
-        replacements["restore_archive"] = restore_in_container
+        replacements[_RESTORE_FUNCTION] = restore_in_container
     try:
         for name, replacement in replacements.items():
             setattr(module, name, replacement)
@@ -429,6 +431,21 @@ def _collect_source_facts(ctx: RunContext) -> SourceFacts:
         )
 
 
+def _restore_bucket_endpoint(ctx: RunContext) -> targets.ObjectStoreEndpoint:
+    """The backup store, addressed through the bucket the restore writes to."""
+    store = ctx.backup_store
+    if store is None:
+        raise targets.DrillError("the backup store does not exist")
+    return replace(store, bucket=ctx.identity.restore_bucket)
+
+
+def _tool_failure(
+    label: str, error: Exception, runner: targets.ContainerPgRunner
+) -> targets.DrillError:
+    """A step failure that keeps the redacted stderr tail of the failed tool."""
+    return targets.DrillError(f"{label}: {error}; {runner.last_error}".rstrip("; "))
+
+
 # ---------------------------------------------------------------- steps
 
 
@@ -534,14 +551,16 @@ def step_backup_under_load(ctx: RunContext) -> None:
     runner = targets.ContainerPgRunner(
         ctx.cli, source.container, user=DATABASE_USER, redact=ctx.vault.redact
     )
-    ctx.pg_runners["src-db"] = runner
     writer.start(ctx.config.writes_per_second)
     ctx.sleep(ctx.config.warmup_seconds)
     if writer.error:
         raise targets.DrillError(f"the writer failed before the backup: {writer.error}")
     ctx.floor_seq = ctx.ledger.acknowledged
     with ctx.recorder.stage("backup", counted_in_rto=False):
-        ctx.manifest_key = asyncio.run(take_backup(ctx, runner))
+        try:
+            ctx.manifest_key = asyncio.run(take_backup(ctx, runner))
+        except backup_db.BackupArtifactError as error:
+            raise _tool_failure("backup failed", error, runner) from None
     ctx.backup_finished_at = ctx.recorder.now()
     ctx.writes_during_backup = ctx.ledger.acknowledged - ctx.floor_seq
     ctx.sleep(ctx.config.disaster_delay_seconds)
@@ -568,8 +587,8 @@ def step_disaster(ctx: RunContext) -> None:
 
 
 def step_recover(ctx: RunContext) -> None:
-    store, facts = ctx.backup_store, ctx.source_facts
-    if store is None or facts is None:
+    facts = ctx.source_facts
+    if ctx.backup_store is None or facts is None:
         raise targets.DrillError("nothing to recover from")
     recorder = ctx.recorder
     with recorder.stage("provision_database", counted_in_rto=True):
@@ -588,7 +607,6 @@ def step_recover(ctx: RunContext) -> None:
     runner = targets.ContainerPgRunner(
         ctx.cli, ctx.tgt_db.container, user=DATABASE_USER, redact=ctx.vault.redact
     )
-    ctx.pg_runners["tgt-db"] = runner
     with recorder.stage("bootstrap_roles", counted_in_rto=True):
         # pg_dump carries no roles. The drill recreates the source's roles as
         # NOLOGIN; a real recovery runs infrastructure/postgres-roles instead.
@@ -600,32 +618,21 @@ def step_recover(ctx: RunContext) -> None:
             if result.returncode != 0:
                 raise targets.DrillError(f"role bootstrap failed: {runner.last_error}")
     with recorder.stage("provision_object_bucket", counted_in_rto=True):
-        client = ctx.object_client(
-            targets.ObjectStoreEndpoint(
-                role="backup-s3",
-                container=store.container,
-                port=store.port,
-                access_key=store.access_key,
-                secret_key=store.secret_key,
-                bucket=ctx.identity.restore_bucket,
-            )
-        )
+        client = ctx.object_client(_restore_bucket_endpoint(ctx))
         drill_io.create_bucket(client, ctx.identity.restore_bucket)
     with recorder.stage("restore_snapshot", counted_in_rto=True):
         try:
             ctx.manifest = asyncio.run(restore_backup(ctx, runner))
         except backup_db.BackupArtifactError as error:
-            raise targets.DrillError(
-                f"restore failed: {error}; {runner.last_error}".rstrip("; ")
-            ) from None
+            raise _tool_failure("restore failed", error, runner) from None
     with recorder.stage("usable_probe", counted_in_rto=True):
         _usable_probe(ctx)
 
 
 def _usable_probe(ctx: RunContext) -> None:
     """The first read of the restored service: a query and an object."""
-    target, store = ctx.tgt_db, ctx.backup_store
-    if target is None or store is None:
+    target = ctx.tgt_db
+    if target is None:
         raise targets.DrillError("the recovery targets do not exist")
     with ctx.database_connection(
         target, database=ctx.identity.restore_database
@@ -634,16 +641,7 @@ def _usable_probe(ctx: RunContext) -> None:
         row = drill_io.read_newest_row(connection)
     if count <= 0 or row is None:
         raise targets.DrillError("the restored database answered but holds no data")
-    client = ctx.object_client(
-        targets.ObjectStoreEndpoint(
-            role="backup-s3",
-            container=store.container,
-            port=store.port,
-            access_key=store.access_key,
-            secret_key=store.secret_key,
-            bucket=ctx.identity.restore_bucket,
-        )
-    )
+    client = ctx.object_client(_restore_bucket_endpoint(ctx))
     _, digest = drill_io.sha256_of_object(
         client, ctx.identity.restore_bucket, f"{RESTORE_OBJECT_PREFIX}/{row[0]}"
     )
@@ -652,9 +650,8 @@ def _usable_probe(ctx: RunContext) -> None:
 
 
 def step_verify(ctx: RunContext) -> None:
-    target, store, facts = ctx.tgt_db, ctx.backup_store, ctx.source_facts
-    manifest = ctx.manifest
-    if target is None or store is None or facts is None or manifest is None:
+    target, facts, manifest = ctx.tgt_db, ctx.source_facts, ctx.manifest
+    if target is None or facts is None or manifest is None:
         raise targets.DrillError("there is no restored service to verify")
     results = ctx.results
     with ctx.recorder.stage("verification", counted_in_rto=False):
@@ -665,16 +662,7 @@ def step_verify(ctx: RunContext) -> None:
             restored_alembic = drill_io.read_alembic_revisions(connection)
             restored_counts = drill_io.read_table_counts(connection)
             restored_schema = drill_io.read_schema_fingerprint(connection)
-        client = ctx.object_client(
-            targets.ObjectStoreEndpoint(
-                role="backup-s3",
-                container=store.container,
-                port=store.port,
-                access_key=store.access_key,
-                secret_key=store.secret_key,
-                bucket=ctx.identity.restore_bucket,
-            )
-        )
+        client = ctx.object_client(_restore_bucket_endpoint(ctx))
         objects = drill_io.list_stored_objects(
             client, ctx.identity.restore_bucket, f"{RESTORE_OBJECT_PREFIX}/"
         )
@@ -787,7 +775,7 @@ def finish(ctx: RunContext) -> dict[str, list[str]]:
 def assemble_report(ctx: RunContext, cleanup: Mapping[str, Any]) -> dict[str, Any]:
     recorder = ctx.recorder
     recovered = any(
-        stage.name == "usable_probe" and stage.counted_in_rto
+        stage.name == "usable_probe" and stage.counted_in_rto and stage.succeeded
         for stage in recorder.stages
     )
     rto = checks.compute_rto(recorder) if recovered else None
@@ -827,10 +815,18 @@ def assemble_report(ctx: RunContext, cleanup: Mapping[str, Any]) -> dict[str, An
 
 
 def run_drill(ctx: RunContext, steps: Sequence[Step] = STEPS) -> dict[str, Any]:
+    """Run the steps, always clean up, and report what cleanup left behind.
+
+    An interrupt stops the steps like a failure does. Cleanup still runs and its
+    outcome reaches the report, so the caller can tell a clean interrupt from
+    one that left resources behind.
+    """
     try:
         execute(ctx, steps)
-    finally:
-        cleanup = finish(ctx)
+    except KeyboardInterrupt:
+        ctx.interrupted = True
+        ctx.failure = "interrupted by the operator"
+    cleanup = finish(ctx)
     return assemble_report(ctx, cleanup)
 
 
@@ -839,8 +835,23 @@ def run_drill(ctx: RunContext, steps: Sequence[Step] = STEPS) -> dict[str, Any]:
 
 def _bounded(value: float, name: str, low: float, high: float) -> float:
     if not low <= value <= high:
-        raise targets.DrillError(f"{name} must be between {low} and {high}")
+        raise targets.UsageError(f"{name} must be between {low} and {high}")
     return value
+
+
+def _require_writable_report(path: Path) -> None:
+    """Fail before the run starts when the report could not be written at its end."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_dir():
+            raise IsADirectoryError(path.name)
+        with tempfile.TemporaryFile(dir=path.parent):
+            pass
+    except OSError as error:
+        reason = error.strerror or type(error).__name__
+        raise targets.UsageError(
+            f"the report location cannot be written ({reason}): {path}"
+        ) from None
 
 
 def build_config(args: Any, state_root: Path) -> DrillConfig:
@@ -983,14 +994,21 @@ def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
         process_runner=runners.process,
     )
     run_directory = config.state_root / f"run-{ctx.identity.run_id}"
+    if config.report_path is not None:
+        _require_writable_report(config.report_path)
     _emit(
         ctx.vault, f"Restore drill run {ctx.identity.run_id}; files in {run_directory}"
     )
     try:
         report = run_drill(ctx)
     except KeyboardInterrupt:
-        _emit(ctx.vault, "Interrupted; the drill's resources were removed.")
-        return 130
+        # A second interrupt reached the cleanup itself: the state file stays.
+        _emit(
+            ctx.vault,
+            "Interrupted again while cleaning up; finish with: "
+            f"cleanup --run-id {ctx.identity.run_id} --state-dir {config.state_root}",
+        )
+        return 4
     report_path = config.report_path or run_directory / "report.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
@@ -999,9 +1017,13 @@ def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
     )
     _emit(ctx.vault, checks.render_summary(report))
     _emit(ctx.vault, f"Report: {report_path}")
-    if ctx.refused and not report["cleanup"]["leftovers"]:
-        return 2
-    return checks.exit_code(report)
+    code = checks.exit_code(report)
+    if code == 4:
+        return code
+    if ctx.interrupted:
+        _emit(ctx.vault, "Interrupted; the drill's resources were removed.")
+        return 130
+    return 2 if ctx.refused else code
 
 
 def default_config(state_root: Path) -> DrillConfig:
@@ -1079,7 +1101,7 @@ def main(argv: Sequence[str] | None = None, *, runners: Runners = Runners()) -> 
         return 2
     try:
         return handler(args, os.environ, runners)
-    except targets.RefusedTargetError as error:
+    except (targets.RefusedTargetError, targets.UsageError) as error:
         print(f"Restore drill refused: {error}", file=sys.stderr)
         return 2
     except targets.DrillError as error:

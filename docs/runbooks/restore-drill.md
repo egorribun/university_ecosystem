@@ -110,7 +110,7 @@ images and the tool work. `reference` is the proposed dataset.
 | `--warmup-seconds` | 5 | Writer runs this long before the backup starts. |
 | `--disaster-delay-seconds` | 0 | Writer keeps running this long after the backup is committed. |
 | `--backup-interval-hours` | 24 | The cadence under assessment; it only feeds the worst-case RPO. |
-| `--state-dir`, `--report` | temp directory | Where the state file and the JSON report go. |
+| `--state-dir`, `--report` | temp directory | Where the state file and the JSON report go. An unwritable `--report` location stops the run before anything is created. |
 
 The summary is printed and the full report is written to
 `<state-dir>/run-<id>/report.json`. Exit codes:
@@ -119,21 +119,28 @@ The summary is printed and the full report is written to
 | --- | --- |
 | 0 | All checks passed and both targets were met. |
 | 1 | The drill or a check failed. |
-| 2 | Invalid arguments, or a guard refused a target. |
+| 2 | Invalid arguments (including an out-of-range option or an unwritable `--report` location), or a guard refused a target. |
 | 3 | All checks passed, but the RPO or RTO target was missed. |
-| 4 | Cleanup left resources behind; their names are printed. |
-| 130 | Interrupted; the drill's resources were removed first. |
+| 4 | Cleanup left resources behind, also after an interrupt; their names are printed. |
+| 130 | Interrupted (Ctrl-C); cleanup ran first and removed everything. |
 
-If the process was killed, finish the cleanup with the run id that the drill
-printed when it started (also the `run-<id>` directory name):
+An interrupt stops the run like a failure: the drill cleans up, writes the
+report with `failure` set to `interrupted by the operator`, and exits with 130,
+or with 4 when something could not be removed.
+
+If the process was killed, or a second interrupt stopped the cleanup itself,
+finish it with the run id that the drill printed when it started (also the
+`run-<id>` directory name). Pass the same `--state-dir` as the run:
 
 ```powershell
-uv run python -m scripts.restore_drill cleanup --run-id <id>
+uv run python -m scripts.restore_drill cleanup --run-id <id> --state-dir <state-dir>
 ```
 
 Cleanup reads the state file, which the drill writes before it creates each
 resource, and removes only resources that carry that run's labels. Without the
-state file it refuses.
+state file it refuses. The default state directory is `ue-restore-drill` under
+the operating system's temporary directory, which a reboot or a temp cleaner can
+empty, so give `--state-dir` a durable path when a run may outlive the session.
 
 ## Reading the result
 
@@ -157,7 +164,9 @@ finding about the cadence, not a failure of the restore.
 `usable_probe`. `restore_snapshot` is broken down into `download_verify`,
 `preflight_target`, `pg_restore`, `rebase_references`, `upload_objects` and
 `other`. Verification time is in the JSON report but not counted: a real recovery
-would go live after the first successful read.
+would go live after the first successful read. The RTO is reported only when the
+`usable_probe` stage itself succeeded; if a counted stage fails, the report has no
+RTO (`rto_target=not_measured`) and the failure explains why.
 
 **Checks.** Each check is a single pass or fail with its evidence.
 
