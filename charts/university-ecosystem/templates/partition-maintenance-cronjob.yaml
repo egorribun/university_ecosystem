@@ -53,6 +53,7 @@ spec:
         spec:
           serviceAccountName: {{ .Release.Name }}-partition-maintenance
           automountServiceAccountToken: false
+          enableServiceLinks: false
           restartPolicy: Never
           securityContext:
             runAsNonRoot: true

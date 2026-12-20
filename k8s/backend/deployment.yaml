@@ -26,6 +26,7 @@ spec:
       # Prevents SSRF to kubernetes.default.svc via mounted JWT token.
       serviceAccountName: backend
       automountServiceAccountToken: false
+      enableServiceLinks: false
       # Spread replicas across nodes so a single node failure doesn't
       # take out 100% of backend capacity. "preferred" keeps single-node dev clusters
       # functional — the scheduler tries to spread but won't block deployment.
