@@ -98,6 +98,9 @@ while IFS='=' read -r key value; do
   printf -v "$key" '%s' "$value"
 done <<< "$PLAN_OUT"
 
+# Refuse a bad --stack now; the report reads it only after the run.
+"${PY[@]}" stack ${STACK_ARGS[@]+"${STACK_ARGS[@]}"} > /dev/null
+
 if [ "$DRY_RUN" -eq 1 ]; then
   printf 'dry run: nothing is started or written\n'
   printf 'project: %s\n' "$PROJECT"
@@ -116,7 +119,7 @@ if [ "$PLAN_SOURCE_IPS" -gt 1 ] && [ -z "${WS_LOAD_SOURCE_IPS:-}" ]; then
   die "this profile needs WS_LOAD_SOURCE_IPS with at least $PLAN_SOURCE_IPS addresses"
 fi
 command -v k6 > /dev/null 2>&1 || die "k6 is not on PATH"
-K6_VERSION="$(k6 version 2>&1 | sed -n 1p | tr -c 'A-Za-z0-9._ /()+-' '_')"
+K6_VERSION="$(k6 version 2>&1 | sed -n 1p | tr -d '\r\n' | tr -c 'A-Za-z0-9._ /()+-' '_')"
 
 COMMIT="$(git rev-parse HEAD)"
 TREE_CLEAN=false

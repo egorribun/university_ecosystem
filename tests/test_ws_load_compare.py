@@ -9,9 +9,12 @@ from typing import Any
 import pytest
 
 from scripts.loadtest import cli, compare, profiles
+from scripts.loadtest import report as load_report
 from tests.ws_load_support import (
     BASE_COMMIT,
     CANDIDATE_COMMIT,
+    passing_probe,
+    passing_summary,
     report_for,
     resolved_plan,
 )
@@ -135,7 +138,7 @@ def test_environment_differences_invalidate_the_comparison() -> None:
     with pytest.raises(compare.ComparisonError, match="host"):
         compare.compare_reports(base, candidate, SETTINGS)
     candidate = _side(CANDIDATE_COMMIT, [100] * 5)
-    candidate[2]["meta"]["stack"] = {"WS_SEND_BUFFER_SIZE": "16"}
+    candidate[2]["meta"]["stack"] = {"WS_LOAD_SEND_BUFFER_SIZE": "16"}
     with pytest.raises(compare.ComparisonError, match="stack settings"):
         compare.compare_reports(base, candidate, SETTINGS)
     candidate = _side(CANDIDATE_COMMIT, [100] * 5)
@@ -174,6 +177,52 @@ def test_reports_without_common_metrics_are_refused() -> None:
         report["measurements"] = {}
     with pytest.raises(compare.ComparisonError, match="no comparable metric"):
         compare.compare_reports(base, candidate, SETTINGS)
+
+
+def _built_side(commit: str, events: dict[str, float]) -> list[dict[str, Any]]:
+    """Reports from ``build_report``; k6 omits a counter that was never incremented."""
+    built = []
+    for sequence in range(1, 6):
+        summary = passing_summary(PLAN)
+        for name, count in events.items():
+            summary["metrics"][f"ws_load_{name}"] = {
+                "type": "counter",
+                "values": {"count": count, "rate": 0.0},
+            }
+        meta = report_for(PLAN, commit=commit, sequence=sequence)["meta"]
+        built.append(load_report.build_report(PLAN, summary, passing_probe(), meta))
+    return built
+
+
+def test_events_absent_from_the_base_summary_count_as_a_zero_baseline() -> None:
+    base = _built_side(BASE_COMMIT, {})
+    assert base[0]["measurements"]["ws_load_unexpected_closes"] == {
+        "count": 0.0,
+        "rate": 0.0,
+    }
+    candidate = _built_side(
+        CANDIDATE_COMMIT, {"unexpected_closes": 7, "send_failures": 3}
+    )
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert result["decision"] == "regression"
+    assert _decision(result, "ws_load_unexpected_closes") == "regression"
+    assert _decision(result, "ws_load_send_failures") == "regression"
+    quiet = compare.compare_reports(base, _built_side(CANDIDATE_COMMIT, {}), SETTINGS)
+    assert _decision(quiet, "ws_load_unexpected_closes") == "pass"
+
+
+def test_a_metric_missing_on_one_side_is_inconclusive_not_skipped() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    for item in base:
+        item["measurements"]["ws_load_connect_errors"] = None
+    for item in candidate:
+        item["measurements"]["ws_load_connect_errors"] = {"count": 4.0}
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert _decision(result, "ws_load_connect_errors") == "inconclusive"
+    assert result["decision"] == "inconclusive"
+    # A metric neither side measured stays out of the result.
+    assert all(m["metric"] != "ws_load_reconnect_gave_up" for m in result["metrics"])
 
 
 def _write_side(root: Path, reports: list[dict[str, Any]]) -> None:

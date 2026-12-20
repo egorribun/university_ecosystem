@@ -1,6 +1,6 @@
 """Command line for the load tooling: ``python -m scripts.loadtest <command>``.
 
-Commands: list, plan, seed, probe, report, compare. Exit codes: 0 pass,
+Commands: list, plan, stack, seed, probe, report, compare. Exit codes: 0 pass,
 1 fail or regression, 2 invalid input or evidence, 3 incomplete or inconclusive.
 Process control (k6, the hub restart, teardown) stays in ``run_scenario.sh``.
 """
@@ -24,10 +24,19 @@ EXIT_OK = 0
 EXIT_FAIL = 1
 EXIT_INVALID = 2
 EXIT_INCOMPLETE = 3
-_STACK_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
-_SECRET_WORDS = ("SECRET", "PASSWORD", "TOKEN", "KEY")
+# The stack settings a run may record: the ones profiles.json and the protocol
+# tell the operator to pass. A list instead of a guess at secret-looking names
+# (a token lifetime is not a secret); every value is a whole number.
+STACK_KEYS = frozenset(
+    {
+        "ACCESS_TOKEN_EXPIRE_MINUTES",
+        "WS_LOAD_SEND_BUFFER_SIZE",
+        "WS_LOAD_UPGRADE_RATE_PER_MINUTE",
+        "WS_REVOCATION_REPLAY_WINDOW_SECONDS",
+    }
+)
+_STACK_VALUE_RE = re.compile(r"^[0-9]{1,9}$")
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-_SAFE_VALUE_RE = re.compile(r"^[A-Za-z0-9_.:/-]{0,64}$")
 
 
 def _emit(payload: Any) -> None:
@@ -42,20 +51,17 @@ def _read_json(path: Path) -> Any:
 
 
 def parse_stack(items: Sequence[str]) -> dict[str, str]:
-    """``KEY=VALUE`` settings of the stack under test; secrets are refused."""
+    """``KEY=VALUE`` settings of the stack under test; only ``STACK_KEYS`` are known."""
     stack: dict[str, str] = {}
     for item in items:
         key, separator, value = item.partition("=")
-        if not separator or not _STACK_KEY_RE.fullmatch(key):
+        if not separator or key not in STACK_KEYS:
+            allowed = ", ".join(sorted(STACK_KEYS))
             raise profiles.ProfileError(
-                f"--stack needs KEY=VALUE with an upper-case key, got {key!r}"
+                f"--stack takes KEY=VALUE with one of {allowed}; got {key[:64]!r}"
             )
-        if any(word in key for word in _SECRET_WORDS) or not _SAFE_VALUE_RE.fullmatch(
-            value
-        ):
-            raise profiles.ProfileError(
-                f"--stack {key} looks like a secret or an unsafe value"
-            )
+        if not _STACK_VALUE_RE.fullmatch(value):
+            raise profiles.ProfileError(f"--stack {key} needs a whole number")
         stack[key] = value
     return stack
 
@@ -117,6 +123,11 @@ def _cmd_plan(args: argparse.Namespace) -> int:
             sys.stdout.write(f"{key}={int(value)}\n")
     elif not args.out:
         _emit(resolved)
+    return EXIT_OK
+
+
+def _cmd_stack(args: argparse.Namespace) -> int:
+    _emit(parse_stack(args.stack))
     return EXIT_OK
 
 
@@ -221,6 +232,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--shell", action="store_true", help="print KEY=VALUE integers for the runner"
     )
     plan.set_defaults(handler=_cmd_plan)
+
+    stack_cmd = commands.add_parser(
+        "stack", help="check --stack settings before a run starts"
+    )
+    stack_cmd.add_argument("--stack", action="append", default=[], metavar="KEY=VALUE")
+    stack_cmd.set_defaults(handler=_cmd_stack)
 
     seed_cmd = commands.add_parser("seed", help="create the synthetic users and rooms")
     seed_cmd.add_argument("--plan", type=Path, required=True)

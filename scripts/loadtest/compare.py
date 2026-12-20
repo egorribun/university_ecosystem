@@ -116,6 +116,23 @@ def _cv(values: Sequence[float]) -> float | None:
     return stdev(values) / mean if mean > 0 else None
 
 
+def _incomplete_metric(
+    spec: Mapping[str, Any], base: Sequence[float], candidate: Sequence[float]
+) -> dict[str, Any]:
+    return {
+        "metric": spec["id"],
+        "stat": spec.get("stat"),
+        "kind": spec["kind"],
+        "base_values": list(base),
+        "candidate_values": list(candidate),
+        "median_ratio": None,
+        "one_sided_95_lower_bound": None,
+        "noise": {"base_cv": None, "candidate_cv": None, "limit": None},
+        "mode": "missing_values",
+        "decision": "inconclusive",
+    }
+
+
 def _decide_metric(
     spec: Mapping[str, Any],
     base: Sequence[float],
@@ -188,9 +205,13 @@ def compare_reports(
         right = [_extract(second, spec["id"], spec.get("stat")) for _, second in pairs]
         base_values = [value for value in left if value is not None]
         candidate_values = [value for value in right if value is not None]
-        if len(base_values) != len(pairs) or len(candidate_values) != len(pairs):
-            continue
-        metrics.append(_decide_metric(spec, base_values, candidate_values, settings))
+        if len(base_values) == len(pairs) and len(candidate_values) == len(pairs):
+            metrics.append(
+                _decide_metric(spec, base_values, candidate_values, settings)
+            )
+        elif base_values or candidate_values:
+            # One side lacks the metric in some run: that is no evidence of a pass.
+            metrics.append(_incomplete_metric(spec, base_values, candidate_values))
     if not metrics:
         raise ComparisonError("the reports share no comparable metric")
     decisions = {metric["decision"] for metric in metrics}

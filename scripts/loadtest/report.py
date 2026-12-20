@@ -61,6 +61,11 @@ def metric_stat(summary: Mapping[str, Any], metric: str, stat: str) -> float | N
     return float(value)
 
 
+def _is_counter(name: str) -> bool:
+    """k6 trends of ws_load.js end in ``_ms``; every other ``ws_load_`` metric counts."""
+    return name.startswith("ws_load_") and not name.endswith("_ms")
+
+
 def _count(summary: Mapping[str, Any], name: str) -> float:
     # An unused counter is absent from the k6 summary; absence means zero events.
     return metric_stat(summary, f"ws_load_{name}", "count") or 0.0
@@ -172,9 +177,13 @@ def collect_measurements(
             measurements[name] = probe.get(name)
         else:
             entry = summary["metrics"].get(name)
-            measurements[name] = (
-                dict(entry["values"]) if isinstance(entry, Mapping) else None
-            )
+            if isinstance(entry, Mapping):
+                measurements[name] = dict(entry["values"])
+            elif _is_counter(name):
+                # An unused counter is absent from the k6 summary: zero events.
+                measurements[name] = {"count": 0.0, "rate": 0.0}
+            else:
+                measurements[name] = None
     return measurements
 
 

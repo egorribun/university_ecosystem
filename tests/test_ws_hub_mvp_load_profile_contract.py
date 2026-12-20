@@ -69,7 +69,7 @@ def test_message_writes_use_form_fields_and_run_scoped_idempotency() -> None:
     # The send route declares ``content`` as a form field (see the generated
     # OpenAPI document: multipart/form-data); a JSON body arrives empty and is
     # rejected as an empty message.
-    assert "http.post(\n      url,\n      { content },\n" in send_message
+    assert re.search(r"http\.post\(\s*url,\s*\{ content \},", send_message)
     assert "JSON.stringify" not in send_message
     assert "application/json" not in send_message
     assert "Idempotency-Key" in send_message

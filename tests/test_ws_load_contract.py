@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from scripts.loadtest import profiles, seed
+from scripts.loadtest import cli, profiles, seed
 from tests.ws_load_support import resolved_plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +130,19 @@ def test_seeder_and_script_send_the_same_user_agent() -> None:
     # A session is bound to its login User-Agent; a different one revokes it.
     assert f'const CLIENT_USER_AGENT = "{seed.CLIENT_USER_AGENT}";' in SCRIPT
     assert '"User-Agent": CLIENT_USER_AGENT' in SCRIPT
+
+
+def test_runner_checks_the_stack_settings_before_it_seeds_or_writes_anything() -> None:
+    check = RUNNER.index('"${PY[@]}" stack ')
+    assert check < RUNNER.index('if [ "$DRY_RUN" -eq 1 ]')
+    assert check < RUNNER.index('mkdir -p "$RUN_DIR"')
+    assert check < RUNNER.index('"${PY[@]}" seed ')
+
+
+def test_every_accepted_stack_setting_is_documented() -> None:
+    profile_text = (LOAD_DIR / "profiles.json").read_text(encoding="utf-8")
+    for key in cli.STACK_KEYS:
+        assert key in DOC and key in profile_text, key
 
 
 def test_runner_stops_what_it_starts_and_removes_the_fixture() -> None:

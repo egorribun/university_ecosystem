@@ -56,7 +56,8 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   The shipped Compose files cap ws-hub at 0.30 CPU and 256 MB; the full profiles can saturate
   that, so read their memory and goroutine figures as figures inside the cap.
   `ws_hub_sessions_revoked_total` counts only evictions that arrive as NATS control events, so a
-  sign-out through the backend does not move it and no rule depends on it.
+  sign-out through the backend does not move it; the probe keeps the raw series in `probe.jsonl`,
+  and no rule or report figure depends on it.
 - Browser lab: `frontend/scripts/run-lhci.mjs` (`npm run lhci`, mobile emulation, devtools
   throttling, 3 runs per URL), `frontend/scripts/lhci-windows-fallback.mjs` (`npm run lhci:windows`,
   diagnostics only), the `lhci-linux.yml` workflow, `navbar-layout-stability.live.spec.ts`,
@@ -159,7 +160,8 @@ marker and run-scoped idempotency keys.
    outside the two side directories; discard it. This warms images, connection pools and caches.
    Inside every run the first `warmup_s` seconds of sends do not enter the latency percentiles.
 3. Repetitions: smoke, 5 measured runs per commit and scenario; full profiles, 3 per commit, which
-   the comparison reports as indicative because 3 pairs cannot separate a small change from noise.
+   the comparison accepts only with `--min-pairs 3` and reports as indicative because 3 pairs cannot
+   separate a small change from noise.
    An inconclusive result calls for more pairs, never for a looser threshold.
 4. Order: interleave, base then candidate for each sequence number, switching projects between
    runs, so that drift hits both commits alike.
@@ -259,4 +261,6 @@ bash scripts/loadtest/run_scenario.sh --project ue-wsload-cand --teardown-only
 ```
 
 The base Compose file already publishes the backend on `127.0.0.1:8000`; the overlay adds the lab
-port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply.
+port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply. The
+seeder sends passwords and tokens, so it refuses plain http to anything but `localhost` or a
+loopback or private IP address; any other host needs https.

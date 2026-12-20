@@ -219,11 +219,9 @@ def summarize(
     )
     depth = _series(run, "ws_hub_broadcast_queue_depth")
     result["probe.queue_depth_max"] = max(depth) if depth else None
-    for name, key in (
-        ("ws_hub_broadcast_drops_total", "probe.broadcast_drops_delta"),
-        ("ws_hub_sessions_revoked_total", "probe.sessions_revoked_delta"),
-    ):
-        result[key] = counter_delta(_series(run, name))
+    result["probe.broadcast_drops_delta"] = counter_delta(
+        _series(run, "ws_hub_broadcast_drops_total")
+    )
     final = _series(after, "ws_hub_active_connections")
     result["probe.connections_after_stop"] = final[-1] if final else None
     base = _series(before, "ws_hub_active_goroutines")

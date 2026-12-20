@@ -101,7 +101,7 @@ def report_for(
         "meta": {
             "commit": commit,
             "sequence": sequence,
-            "stack": {"WS_SEND_BUFFER_SIZE": "256"},
+            "stack": {"WS_LOAD_SEND_BUFFER_SIZE": "256"},
             "host": {"platform": host, "cpu_count": 8},
         },
         "topology": resolved["topology"],

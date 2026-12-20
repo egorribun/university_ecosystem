@@ -180,7 +180,8 @@ export function buildThresholds(rules) {
   const thresholds = {};
   for (const rule of rules) {
     if (!rule.metric.startsWith("ws_load_")) continue;
-    (thresholds[rule.metric] ||= []).push(thresholdExpression(rule));
+    if (!thresholds[rule.metric]) thresholds[rule.metric] = [];
+    thresholds[rule.metric].push(thresholdExpression(rule));
   }
   return thresholds;
 }

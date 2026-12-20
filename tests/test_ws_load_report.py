@@ -230,6 +230,21 @@ def test_markdown_lists_each_rule_with_its_source() -> None:
     assert text.count("| proposal |") >= 3
 
 
+def test_an_unused_counter_is_a_recorded_zero_and_an_unused_trend_stays_missing() -> (
+    None
+):
+    def drop(summary: dict[str, Any]) -> None:
+        for name in ("ws_load_send_failures", "ws_load_send_ms"):
+            summary["metrics"].pop(name, None)
+
+    built, _ = _evaluate("steady_fanout", mutate=drop)
+    assert built["measurements"]["ws_load_send_failures"] == {
+        "count": 0.0,
+        "rate": 0.0,
+    }
+    assert built["measurements"]["ws_load_send_ms"] is None
+
+
 def test_atomic_json_write_leaves_no_temporary_file(tmp_path: Path) -> None:
     target = tmp_path / "out" / "report.json"
     report.write_json_atomic(target, {"b": 1, "a": float(2)})
@@ -296,7 +311,7 @@ def _write_run(
         "--k6-version",
         "k6 v0",
         "--stack",
-        "WS_SEND_BUFFER_SIZE=256",
+        "WS_LOAD_SEND_BUFFER_SIZE=256",
     ]
 
 
@@ -308,7 +323,7 @@ def test_report_command_writes_json_and_markdown_and_exits_zero(
     built = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert built["meta"]["commit"] == BASE_SHA
     assert built["meta"]["sequence"] == 2
-    assert built["meta"]["stack"] == {"WS_SEND_BUFFER_SIZE": "256"}
+    assert built["meta"]["stack"] == {"WS_LOAD_SEND_BUFFER_SIZE": "256"}
     assert built["measurements"]["probe.connections_after_stop"] == 0
     assert (
         (tmp_path / "out" / "report.md")

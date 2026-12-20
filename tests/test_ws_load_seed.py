@@ -210,14 +210,68 @@ def test_http_transport_rejects_unusable_base_urls() -> None:
             seed.HttpTransport(bad)
 
 
-def test_stack_settings_refuse_secrets_and_unsafe_values() -> None:
-    assert cli.parse_stack(["WS_SEND_BUFFER_SIZE=16"]) == {"WS_SEND_BUFFER_SIZE": "16"}
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:18000",
+        "http://localhost:8000",
+        "http://[::1]:8000",
+        "http://10.1.2.3",
+        "http://192.168.0.5:8000",
+        "https://api.example.com",
+    ],
+)
+def test_transport_accepts_lab_hosts_and_any_https_host(url: str) -> None:
+    seed.HttpTransport(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.example.com",
+        "http://backend:8000",
+        "http://8.8.8.8",
+        "http://0.0.0.0:8000",
+    ],
+)
+def test_transport_refuses_plain_http_to_other_hosts(url: str) -> None:
+    with pytest.raises(seed.SeedError, match="https"):
+        seed.HttpTransport(url)
+
+
+def test_stack_settings_accept_the_documented_keys_with_whole_numbers() -> None:
+    items = [f"{key}=120" for key in sorted(cli.STACK_KEYS)]
+    assert cli.parse_stack(items) == dict.fromkeys(sorted(cli.STACK_KEYS), "120")
+    # A token lifetime is a setting, not a secret.
+    assert cli.parse_stack(["ACCESS_TOKEN_EXPIRE_MINUTES=120"]) == {
+        "ACCESS_TOKEN_EXPIRE_MINUTES": "120"
+    }
+
+
+def test_stack_settings_refuse_unknown_keys_secrets_and_other_values() -> None:
     for bad in (
         "lower=1",
         "WS_HUB_INTERNAL_SECRET=abc",
         "NATS_PASSWORD=x",
+        "ACCESS_TOKEN=abc",
+        "WS_SEND_BUFFER_SIZE=16",
         "X=has space",
         "NOEQUALS",
     ):
         with pytest.raises(Exception, match="--stack"):
             cli.parse_stack([bad])
+    for value in ("", "abc", "1 2", "-1", "1" * 10):
+        with pytest.raises(Exception, match="whole number"):
+            cli.parse_stack([f"WS_LOAD_SEND_BUFFER_SIZE={value}"])
+
+
+def test_the_stack_command_checks_settings_before_a_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["stack"]) == cli.EXIT_OK
+    capsys.readouterr()
+    args = ["stack", "--stack", "ACCESS_TOKEN_EXPIRE_MINUTES=120"]
+    assert cli.main(args) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out) == {"ACCESS_TOKEN_EXPIRE_MINUTES": "120"}
+    assert cli.main(["stack", "--stack", "NATS_PASSWORD=1"]) == cli.EXIT_INVALID
+    assert "--stack" in capsys.readouterr().err
