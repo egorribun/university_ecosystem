@@ -1,6 +1,6 @@
 """Role-Based Access Control via SpiceDB (ReBAC).
 
-All permission checks use the async-native grpclib channel so that gRPC I/O
+All permission checks use the async-native grpc.aio channel so that gRPC I/O
 never blocks the asyncio event loop. (audit 2026-02-26)
 
 The PermissionChecker is injected via Dishka (REQUEST scope) and receives
@@ -248,7 +248,7 @@ class PermissionChecker:
             campus_id or "",
         )
         try:
-            # Lazy import keeps the module loadable when grpclib is absent
+            # Lazy import keeps the module loadable when grpc.aio is absent
             import grpc.aio  # noqa: F401
             from authzed.api.v1 import (  # type: ignore[attr-defined]
                 CheckPermissionRequest,
