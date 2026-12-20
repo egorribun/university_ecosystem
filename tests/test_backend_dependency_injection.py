@@ -269,7 +269,7 @@ async def test_spicedb_provider(monkeypatch):
         # The provider borrows the process-wide channel and leaves closing to
         # the shutdown hook.
         channel = await provider.spicedb_channel()
-        assert channel == mock_channel
+        assert channel is mock_channel
         assert await provider.spicedb_channel() is mock_channel
         mock_channel.close.assert_not_called()
 

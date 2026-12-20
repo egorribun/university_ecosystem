@@ -1,10 +1,13 @@
-"""Readiness probes and request authorisation share one SpiceDB channel.
+"""The /healthz diagnostics probe and request authorisation share one SpiceDB channel.
 
-The first authorised request after startup used to open a second channel of its
-own (a TCP and HTTP/2 handshake inside the 2 s call deadline) while the
-readiness probe had already connected a different one.
+The first authorised request after a successful ``/healthz`` probe used to open
+a second channel of its own (a TCP and HTTP/2 handshake inside the 2 s call
+deadline) while the probe had already connected a different one. Nothing else
+warms the channel: ``/health/ready`` does not probe SpiceDB, so the first
+authorised request still opens it when no probe or writer ran earlier.
 """
 
+import asyncio
 import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -56,7 +59,7 @@ async def _first_request_checker(container) -> PermissionChecker:
 
 
 @pytest.mark.asyncio
-async def test_first_request_after_successful_readiness_probe_opens_no_new_channel(
+async def test_first_request_after_successful_diagnostics_probe_opens_no_new_channel(
     channel_factory,
 ):
     status, _latency_ms = await check_spicedb_health()
@@ -92,7 +95,7 @@ async def test_later_requests_and_probes_keep_using_the_same_channel(channel_fac
 
 
 @pytest.mark.asyncio
-async def test_failed_readiness_probe_leaves_requests_the_same_open_channel(
+async def test_failed_diagnostics_probe_leaves_requests_the_same_open_channel(
     channel_factory,
 ):
     channel_factory.ready_error = TimeoutError  # SpiceDB is down at startup
@@ -154,3 +157,49 @@ async def test_restarted_container_opens_a_fresh_channel_after_shutdown(
     assert first._channel is channel_factory.opened[0]
     assert second._channel is channel_factory.opened[1]
     assert first._channel is not second._channel
+
+
+@pytest.mark.asyncio
+async def test_concurrent_first_callers_share_one_newly_opened_channel(
+    channel_factory,
+):
+    # Park the probe and a request-path acquire on the channel lock, then let
+    # them race for the first open.
+    lock = spicedb._get_channel_lock()
+    await lock.acquire()
+    probe = asyncio.create_task(check_spicedb_health())
+    request = asyncio.create_task(SpiceDBProvider().spicedb_channel())
+    await asyncio.sleep(0)
+    assert channel_factory.opened == []
+    lock.release()
+
+    (status, _latency_ms), borrowed = await asyncio.gather(probe, request)
+
+    assert status == "ok"
+    assert channel_factory.factory.call_count == 1
+    assert borrowed is channel_factory.opened[0]
+    channel_factory.opened[0].channel_ready.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_close_still_drops_the_channel_so_the_next_caller_reopens(
+    channel_factory,
+):
+    await check_spicedb_health()
+    broken = channel_factory.opened[0]
+    broken.close.side_effect = OSError("close failed")
+
+    with pytest.raises(OSError, match="close failed"):
+        await spicedb.close_global_spicedb_channel()
+
+    # A channel whose close() raised is never handed out again, and the lock
+    # is released for the next caller.
+    assert spicedb._global_channel is None
+    fresh = await spicedb.acquire_shared_spicedb_channel()
+    assert fresh is not broken
+    assert channel_factory.opened == [broken, fresh]
+
+    await spicedb.close_global_spicedb_channel()
+    broken.close.assert_awaited_once()
+    fresh.close.assert_awaited_once()
+    assert spicedb._global_channel is None

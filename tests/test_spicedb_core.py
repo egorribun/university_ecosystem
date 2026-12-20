@@ -119,11 +119,10 @@ async def spicedb_rpc_server(request):
         await server.stop(0)
 
 
-@pytest.fixture(params=["global", "provider"])
-async def plaintext_spicedb_channel(request, monkeypatch, spicedb_rpc_server):
+@pytest.fixture
+async def plaintext_spicedb_channel(monkeypatch, spicedb_rpc_server):
     import app.core.config as config
     import app.core.spicedb as spicedb
-    from app.core.di.spicedb import SpiceDBProvider
 
     test_settings = SimpleNamespace(
         spicedb_endpoint=spicedb_rpc_server.endpoint,
@@ -134,18 +133,12 @@ async def plaintext_spicedb_channel(request, monkeypatch, spicedb_rpc_server):
     monkeypatch.setattr(spicedb, "settings", test_settings)
     monkeypatch.setattr(spicedb, "_global_channel", None)
     monkeypatch.setattr(spicedb, "_global_channel_lock", None)
-    if request.param == "global":
-        generator = get_async_spicedb_channel()
-        channel = await anext(generator)
-    else:
-        generator = None
-        channel = await SpiceDBProvider().spicedb_channel()
+    generator = get_async_spicedb_channel()
+    channel = await anext(generator)
     try:
         yield channel
     finally:
-        if generator is not None:
-            await generator.aclose()
-        # Both paths borrow the one shared channel: the shutdown hook closes it.
+        await generator.aclose()
         await close_global_spicedb_channel()
 
 
