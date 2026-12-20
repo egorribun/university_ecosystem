@@ -6,7 +6,7 @@ import { SEO, SeoReadinessProvider, usePageSeoReady } from "@/components/ui/SEO"
 import { StoryCircle } from "@/components/ui/StoryCircle"
 import enNavigation from "@/i18n/locales/en/navigation.json"
 import ruNavigation from "@/i18n/locales/ru/navigation.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
 
 function ReadinessProbe() {
@@ -78,7 +78,7 @@ describe("SEO behavior", () => {
     "falls back for whitespace descriptions and trims padded descriptions in $language",
     async ({ language, navigation, brandDescription, socialDescription }) => {
       expect(brandDescription).not.toBe(socialDescription)
-      const i18n = await createLazyI18n({ navigation }, { lng: language, defaultNS: "navigation" })
+      const i18n = createLazyI18n({ navigation }, { language, defaultNS: "navigation" })
 
       const { rerender } = render(
         <I18nextProvider i18n={i18n}>

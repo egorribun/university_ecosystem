@@ -1,13 +1,13 @@
 import { render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { ProfileEditor } from "@/components/profile/ProfileEditor"
 import enProfile from "@/i18n/locales/en/profile.json"
 
 describe("ProfileEditor translations and field descriptions", () => {
   it("loads the profile namespace and describes the Telegram field with its hint", () => {
-    const i18n = createOnDemandI18n({ profile: enProfile })
+    const i18n = createLazyI18n({ profile: enProfile }, { defaultNS: "common" })
 
     render(
       <I18nextProvider i18n={i18n}>

@@ -2,7 +2,7 @@ import type { ComponentProps } from "react"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { ScheduleDesktopTable } from "@/components/schedule/ScheduleDesktopTable"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageContext"
@@ -123,7 +123,7 @@ describe("ScheduleDesktopTable behavior", () => {
   })
 
   it("loads the schedule namespace on demand and exposes the screen-reader table heading", () => {
-    const instance = createOnDemandI18n({ schedule: enSchedule })
+    const instance = createLazyI18n({ schedule: enSchedule }, { defaultNS: "common" })
     render(
       <I18nextProvider i18n={instance}>
         <SchedulePageProvider>

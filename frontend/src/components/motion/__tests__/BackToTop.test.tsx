@@ -1,14 +1,14 @@
 import { render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it } from "vitest"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import BackToTop from "@/components/motion/BackToTop"
 
 describe("BackToTop translation namespace loading", () => {
   it("loads the common translation namespace on demand for its accessible label", () => {
-    const i18n = createOnDemandI18n(
+    const i18n = createLazyI18n(
       { common: { buttons: { backToTop: "Back to top" } } },
-      "navigation"
+      { defaultNS: "navigation" }
     )
 
     render(

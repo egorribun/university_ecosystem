@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { useState } from "react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { createI18nInstance } from "@/i18n/config"
 import enProfile from "@/i18n/locales/en/profile.json"
 import { AchievementsEditor, achievementDateValue } from "../AchievementsEditor"
@@ -43,7 +43,7 @@ const yearOf = (record: HTMLElement) => within(record).getByRole("textbox", { na
 
 describe("AchievementsEditor dates and rows", () => {
   it("requests the profile translation namespace before rendering localized labels", () => {
-    const lazyI18n = createOnDemandI18n({ profile: enProfile })
+    const lazyI18n = createLazyI18n({ profile: enProfile }, { defaultNS: "common" })
 
     render(
       <I18nextProvider i18n={lazyI18n}>

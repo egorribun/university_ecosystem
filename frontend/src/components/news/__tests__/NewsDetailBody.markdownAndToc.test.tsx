@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { createMediaQueryList } from "@/components/__tests__/mediaQueryStub"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 import { NewsDetailBody } from "@/components/news/NewsDetailBody"
 import { createI18nInstance } from "@/i18n/config"
 

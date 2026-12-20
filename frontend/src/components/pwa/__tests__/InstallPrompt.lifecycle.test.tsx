@@ -2,8 +2,8 @@ import { useLayoutEffect } from "react"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createMediaQueryList } from "@/components/__tests__/mediaQueryStub"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import InstallPrompt, {
   isInstallPromptStandalone,
   isInstallPromptSuppressed,
@@ -78,12 +78,15 @@ let previousAuth: Pick<ReturnType<typeof useAuthStore.getState>, "user" | "loadi
 let previousHistory: { url: string; state: unknown }
 
 function createDefaultI18n() {
-  return createOnDemandI18n({
-    system: enSystem,
-    navigation: enNavigation,
-    notifications: enNotifications,
-    common: enCommon,
-  })
+  return createLazyI18n(
+    {
+      system: enSystem,
+      navigation: enNavigation,
+      notifications: enNotifications,
+      common: enCommon,
+    },
+    { defaultNS: "common" }
+  )
 }
 
 function dispatchBeforeInstallPrompt() {

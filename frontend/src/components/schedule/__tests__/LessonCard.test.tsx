@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { LessonCard } from "@/components/schedule/LessonCard"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import enSchedule from "@/i18n/locales/en/schedule.json"
@@ -37,7 +37,7 @@ describe("LessonCard", () => {
   })
 
   it("loads the schedule translation namespace on demand when rendering localized labels", () => {
-    const instance = createOnDemandI18n({ schedule: enSchedule })
+    const instance = createLazyI18n({ schedule: enSchedule }, { defaultNS: "common" })
     render(
       <I18nextProvider i18n={instance}>
         <LessonCard

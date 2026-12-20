@@ -17,7 +17,7 @@ import {
   type DataTableColumnDef,
 } from "@/components/ui/data-table/dataTableFeatures"
 import enCommon from "@/i18n/locales/en/common.json"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 type StudentRow = {
   id: string
@@ -26,16 +26,11 @@ type StudentRow = {
   notes: string
 }
 
-async function renderWithOnDemandCommonI18n(ui: ReactElement) {
+function renderWithOnDemandCommonI18n(ui: ReactElement) {
   const loadedNamespaces: string[] = []
-  const i18n = await createLazyI18n(
+  const i18n = createLazyI18n(
     { common: enCommon },
-    {
-      defaultNS: "navigation",
-      onLoadNamespace: (_language, namespace) => {
-        loadedNamespaces.push(namespace)
-      },
-    }
+    { defaultNS: "navigation", requestedNamespaces: loadedNamespaces }
   )
   const view = render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>)
   return { ...view, loadedNamespaces }
@@ -70,7 +65,7 @@ function StandaloneColumnHeaderHarness() {
 describe("DataTable and DataTableColumnHeader behavior", () => {
   it("loads the common namespace on demand for DataTableColumnHeader and cycles sort direction", async () => {
     const user = userEvent.setup()
-    const view = await renderWithOnDemandCommonI18n(<StandaloneColumnHeaderHarness />)
+    const view = renderWithOnDemandCommonI18n(<StandaloneColumnHeaderHarness />)
 
     expect(view.loadedNamespaces).toContain("common")
     await user.click(await screen.findByRole("button", { name: "Score, not sorted" }))
@@ -88,9 +83,7 @@ describe("DataTable and DataTableColumnHeader behavior", () => {
       { accessorKey: "notes", header: "Notes" },
     ]
 
-    const firstView = await renderWithOnDemandCommonI18n(
-      <DataTable columns={threeColumns} data={[]} />
-    )
+    const firstView = renderWithOnDemandCommonI18n(<DataTable columns={threeColumns} data={[]} />)
     const threeColBody = screen.getByRole("table").querySelector("tbody")!
     const threeColCell = within(threeColBody).getByRole("cell")
     expect(threeColCell).toHaveAttribute("colspan", "3")
@@ -99,7 +92,7 @@ describe("DataTable and DataTableColumnHeader behavior", () => {
     })
     firstView.unmount()
 
-    await renderWithOnDemandCommonI18n(<DataTable<StudentRow> columns={[]} data={[]} />)
+    renderWithOnDemandCommonI18n(<DataTable<StudentRow> columns={[]} data={[]} />)
     const zeroColBody = screen.getByRole("table").querySelector("tbody")!
     const zeroColCell = within(zeroColBody).getByRole("cell")
     expect(zeroColCell).toHaveAttribute("colspan", "1")

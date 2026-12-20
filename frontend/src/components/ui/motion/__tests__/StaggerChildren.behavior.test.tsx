@@ -3,23 +3,14 @@ import { render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { StaggerChildren } from "@/components/ui/motion/StaggerChildren"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)"
 const originalMatchMedia = window.matchMedia
 const originalIntersectionObserver = window.IntersectionObserver
 
 function installNonReducedMatchMedia(): void {
-  Reflect.set(window, "matchMedia", (query: string) => {
-    const target = new EventTarget()
-    return Object.assign(target, {
-      matches: query === REDUCED_MOTION_QUERY ? false : false,
-      media: query,
-      onchange: null,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-    }) as MediaQueryList
-  })
+  Reflect.set(window, "matchMedia", (query: string) => createMediaQueryList(query, false))
 }
 
 function createRect(): DOMRectReadOnly {

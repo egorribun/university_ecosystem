@@ -1,7 +1,7 @@
 import { useLayoutEffect, type ReactNode } from "react"
 import { render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createMediaQueryList } from "@/components/__tests__/mediaQueryStub"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 import { NewsTableOfContents } from "@/components/news/NewsTableOfContents"
 import type { TocEntry } from "@/hooks/useArticleHeadings"
 

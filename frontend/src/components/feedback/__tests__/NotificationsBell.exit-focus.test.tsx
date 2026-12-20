@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createMediaQueryList } from "@/components/__tests__/mediaQueryStub"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 
 import type { useNotifications } from "@/hooks/useNotifications"
 

@@ -2,7 +2,7 @@ import { render } from "@testing-library/react"
 import { renderToString } from "react-dom/server"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createOnDemandI18n } from "@/components/__tests__/onDemandI18n"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
@@ -15,10 +15,13 @@ vi.mock("@/utils/eventsTransition", () => ({
 import EventCardHero from "@/components/events/EventCard/EventCardHero"
 
 const createEventsI18n = () =>
-  createOnDemandI18n({
-    events: enEvents,
-    common: enCommon,
-  })
+  createLazyI18n(
+    {
+      events: enEvents,
+      common: enCommon,
+    },
+    { defaultNS: "common" }
+  )
 
 describe("EventCardHero campus timezone boundary", () => {
   afterEach(() => {
