@@ -91,6 +91,14 @@ keys come from `university-application`; Redis and NATS endpoints/tokens come
 from `university-connections`. `/ws/ticket` terminates at the gateway and
 `/ws/chat` terminates at WS Hub on port 8081.
 
+Every pod template the chart renders (all Deployments, the migration Job and the
+partition-maintenance and backup CronJobs) sets `enableServiceLinks: false`, and
+so do the NATS and Redis subchart pods. Kubernetes would otherwise inject
+`<SERVICE>_PORT=tcp://...` and `<SERVICE>_SERVICE_HOST` variables for every Service
+of the namespace, which collide with application settings of the same name (a
+`flagd` Service shadowed `FLAGD_PORT` and broke the migration Job). No component
+reads those variables; address dependencies through explicit settings.
+
 Certificate issuer scope is typed. Staging must set `ingress.issuer.kind` to
 `Issuer`, producing only the namespaced `cert-manager.io/issuer` annotation.
 Production must set it to `ClusterIssuer`, producing only

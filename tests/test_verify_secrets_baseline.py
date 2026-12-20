@@ -41,7 +41,10 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         return None
     key = relative.as_posix()
     # Sources bound by a newer layer are mapped back the same way.
-    newer = globals().get("_HELM_TENANT_PINS") or {}
+    newer = {
+        **(globals().get("_HELM_TENANT_PINS") or {}),
+        **(globals().get("_SERVICELINKS_PINS") or {}),
+    }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
     return None
@@ -59527,6 +59530,8 @@ def _deps3_reverse_source(path: str, actual: bytes) -> bytes:
 
 
 def _deps3_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer service-links layer restores its exact predecessor first.
+    actual = _servicelinks_source_if_current(path, actual)
     pins = _DEPS3_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -59558,6 +59563,8 @@ def _deps3_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _deps3_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer service-links layer restores its exact predecessor first.
+    actual = _servicelinks_source_if_current(path, actual)
     pins = _DEPS3_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -59606,7 +59613,8 @@ def _deps3_live_bytes(path: str) -> bytes:
     if path == _DEPS3_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer service-links layer restores its predecessor first.
+    return _servicelinks_source_if_current(path, live)
 
 
 def _deps3_live_policy() -> dict[str, Any]:
@@ -59851,3 +59859,236 @@ def test_deps3_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _deps3_source_predecessor(path, changed)
+
+
+# Helm service links (2026-12-20): every pod template the first-party chart renders
+# for itself sets `enableServiceLinks: false`, so the kubelet stops injecting
+# Docker-link style variables (`FLAGD_PORT=tcp://...`) for every Service of the
+# namespace over the application's own settings. Nine templates gain exactly one
+# line next to `automountServiceAccountToken: false`. Three of them are
+# conditional-disposition sources bound by the older layers: the backend, gateway and
+# file-processor Deployments. Every line above the added one keeps its text and its
+# place, the two backend identities stay digest-bound on lines 30 and 33, and the older
+# layers keep judging the predecessor bytes, so this layer restores the exact
+# predecessor bytes and nothing else. It is newer than the dependency batch 3 layer
+# and runs ahead of it. The other six templates are not bound. No identity is added:
+# 524/242/27/15.
+_SERVICELINKS_BACKEND = "charts/university-ecosystem/templates/backend-deployment.yaml"
+_SERVICELINKS_GATEWAY = "charts/university-ecosystem/templates/gateway-deployment.yaml"
+_SERVICELINKS_FILE_PROCESSOR = (
+    "charts/university-ecosystem/templates/file-processor-deployment.yaml"
+)
+# path -> (exact predecessor digest, exact current digest)
+_SERVICELINKS_PINS = {
+    _SERVICELINKS_BACKEND: (
+        bytes.fromhex(
+            "f0 79 f6 fb b8 d3 e5 5d 68 30 24 74 c5 e8 d3 0e"
+            " 5f cb 47 c8 2f a3 5d 2e d4 d6 12 f8 92 65 bf 44"
+        ),
+        bytes.fromhex(
+            "6e 6b 38 ff a6 dd 1c 5f 07 97 fb bf 62 a5 e5 7d"
+            " a9 25 b2 7e e9 59 47 4a c2 dd c3 31 16 cf b1 22"
+        ),
+    ),
+    _SERVICELINKS_GATEWAY: (
+        bytes.fromhex(
+            "d1 82 09 c5 76 9a 16 83 ca c6 29 06 6f 86 da fa"
+            " f5 4c 68 d0 69 5a cb da 12 6e b6 aa 83 67 00 82"
+        ),
+        bytes.fromhex(
+            "9a 7d c5 99 22 71 91 c5 e7 4e 6d a4 00 b2 c7 1c"
+            " df 9c 8a 3e c6 c3 2a f3 22 bf 2e 07 cc bb 5a 82"
+        ),
+    ),
+    _SERVICELINKS_FILE_PROCESSOR: (
+        bytes.fromhex(
+            "a0 16 63 96 84 5c 8b 82 f0 e3 af 63 a8 7d cd ac"
+            " af 8f bf 5d 57 6e 54 1b 32 0f eb 8e c4 a5 bc 75"
+        ),
+        bytes.fromhex(
+            "0a 81 13 74 ce 71 88 06 36 66 04 9b 58 50 27 03"
+            " a0 6b 36 32 39 5d 19 83 eb 5b 88 72 33 12 95 1c"
+        ),
+    ),
+}
+_SERVICELINKS_PREDECESSOR_BLOCK = b"      automountServiceAccountToken: false\n"
+_SERVICELINKS_CURRENT_BLOCK = (
+    _SERVICELINKS_PREDECESSOR_BLOCK + b"      enableServiceLinks: false\n"
+)
+# Source edits per path, current text first.
+_SERVICELINKS_REVERSALS = {
+    path: ((_SERVICELINKS_CURRENT_BLOCK, _SERVICELINKS_PREDECESSOR_BLOCK),)
+    for path in _SERVICELINKS_PINS
+}
+
+
+def _servicelinks_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SERVICELINKS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _SERVICELINKS_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _servicelinks_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _SERVICELINKS_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _servicelinks_source_predecessor(path, actual)
+    return actual
+
+
+def _servicelinks_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_servicelinks_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SERVICELINKS_PINS.items():
+        actual = _servicelinks_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _servicelinks_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert b"enableServiceLinks" not in restored
+        assert _servicelinks_source_predecessor(path, restored) == restored
+        assert _servicelinks_source_if_current(path, actual) == restored
+        assert _servicelinks_source_if_current(path, restored) == restored
+    assert _servicelinks_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _servicelinks_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_servicelinks_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _SERVICELINKS_PINS.items():
+        actual = _servicelinks_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _servicelinks_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        # The two layers directly below pin none of these paths and pass them on.
+        assert path not in _DEPS3_PINS
+        assert path not in _BACKUP12_PINS
+        assert path not in _NIGHTLY96_PINS
+        assert _deps3_source_if_current(path, actual) == restored
+        assert _deps3_source_predecessor(path, actual) == restored
+        assert _deps3_live_bytes(path) == restored
+        for layer in (
+            _backup12_source_if_current,
+            _backup12_source_predecessor,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _alpine_mirror_source_predecessor,
+            _stryker_timeout_source_if_current,
+            _apk_tools_3013_source_if_current,
+            _apk_tools_3013_source_predecessor,
+            _busybox_r35_source_if_current,
+            _busybox_r35_source_predecessor,
+            _semver_redos_source_if_current,
+            _semver_redos_source_predecessor,
+            _busybox_r34_source_if_current,
+            _busybox_r34_source_predecessor,
+            _caddy_mount_order_source_if_current,
+            _caddy_mount_order_source_predecessor,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, actual) == layer(path, restored)
+        # The disk readers of the layers that bind these files hand out the same bytes.
+        assert _nightly96_live_bytes(path) == restored
+        assert _backup12_live_bytes(path) == restored
+        assert _helm_tenant_live_bytes(path) == restored
+        assert _caddy_mount_order_live_bytes(path) == restored
+        assert _alpine_mirror_live_bytes(path) == restored
+
+
+def test_servicelinks_edit_adds_one_line_below_the_bound_identities() -> None:
+    for path in _SERVICELINKS_PINS:
+        actual = _servicelinks_live_bytes(path)
+        restored = _servicelinks_source_predecessor(path, actual)
+        # Exactly one line is added.
+        assert len(actual.split(b"\n")) == len(restored.split(b"\n")) + 1
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _SERVICELINKS_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+        now = actual.split(b"\n")
+        before = restored.split(b"\n")
+        added = now.index(b"      enableServiceLinks: false")
+        # Every line above the added one is unchanged, so no earlier identity moved,
+        # and every line below it is unchanged and shifted by one.
+        assert now[:added] == before[:added]
+        assert now[added + 1 :] == before[added:]
+        # The inserted line holds no digest, credential or key reference.
+        assert re.search(rb"[0-9A-Fa-f]{16}", now[added]) is None
+        assert re.search(rb"(?i)secret|password|token|key", now[added]) is None
+    # Each live template names the setting once, in its Pod spec.
+    for path in _SERVICELINKS_PINS:
+        assert _servicelinks_live_bytes(path).count(b"enableServiceLinks: false") == 1
+    # The two backend identities sit on lines 30 and 33, above the added line.
+    backend = _servicelinks_live_bytes(_SERVICELINKS_BACKEND).split(b"\n")
+    assert backend.index(b"      enableServiceLinks: false") > 33
+
+
+def test_servicelinks_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_SERVICELINKS_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_servicelinks_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _servicelinks_live_bytes(path)
+    current_fragment = _SERVICELINKS_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _servicelinks_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_SERVICELINKS_PINS))
+def test_servicelinks_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _servicelinks_live_bytes(path)
+    current_fragment = _SERVICELINKS_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_SERVICELINKS_PINS",
+        {
+            **_SERVICELINKS_PINS,
+            path: (_SERVICELINKS_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _servicelinks_source_predecessor(path, changed)

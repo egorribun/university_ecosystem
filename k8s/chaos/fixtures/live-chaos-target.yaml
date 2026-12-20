@@ -23,6 +23,7 @@ spec:
         app.kubernetes.io/name: aud346-chaos-target
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       # PodChaos pod-failure swaps the image, so the kubelet must stop this
       # container. The server is PID 1, so it handles SIGTERM itself (below);
       # the short grace period bounds the stop even if that ever regresses.
