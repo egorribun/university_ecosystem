@@ -116,6 +116,13 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["grpc_health_probe", "-addr=:50051"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests:
               cpu: 50m
@@ -123,3 +130,32 @@ spec:
             limits:
               cpu: 500m
               memory: 256Mi
+---
+# Only the workloads the chart lets reach SpiceDB (the egress rules of the backend
+# and the outbox worker) may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-spicedb-clients
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spicedb
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: university-ecosystem
+              app.kubernetes.io/instance: ue
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - backend
+                  - outbox-worker
+      ports:
+        - protocol: TCP
+          port: 50051

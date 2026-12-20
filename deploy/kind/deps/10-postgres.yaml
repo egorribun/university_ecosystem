@@ -39,9 +39,11 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
-        fsGroup: 999
+        # The image's entrypoint runs initdb under any UID that is missing from
+        # /etc/passwd (libnss_wrapper), so a high UID needs no extra mount.
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -63,16 +65,15 @@ spec:
             # initdb refuses a mount point that carries lost+found or group bits.
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: postgres-password
+            # The password is read from a mounted file, not from the environment.
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/secrets/ue/postgres-password
           ports:
             - name: postgres
               containerPort: 5432
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           readinessProbe:
@@ -97,6 +98,32 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+            - name: credentials
+              mountPath: /run/secrets/ue
+              readOnly: true
+            # The root file system is read-only: the Unix socket directory and
+            # /tmp (the entrypoint's temporary files) are the only other writes.
+            - name: socket
+              mountPath: /run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-postgres-credentials
+                  items:
+                    - key: postgres-password
+                      path: postgres-password
+        - name: socket
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -139,7 +166,9 @@ spec:
 ---
 # One-shot role and database bootstrap, the same scripts as the Compose services
 # postgres-databases-init and postgres-roles-init. ue-kind.sh creates the
-# ConfigMap from infrastructure/postgres-roles/ so the SQL is never copied.
+# ConfigMap from infrastructure/postgres-roles/ so the SQL is never copied. The
+# passwords arrive as files: run-bootstrap.sh reads each <NAME>_FILE itself, and
+# the first lines below read the superuser password the same way for psql.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -160,8 +189,9 @@ spec:
       restartPolicy: OnFailure
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -171,6 +201,8 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
+              PGPASSWORD="$(cat "${PGPASSWORD_FILE}")"
+              export PGPASSWORD
               until pg_isready -h postgres -p 5432 -U postgres >/dev/null 2>&1; do sleep 2; done
               for database in spicedb temporal temporal_visibility; do
                 exists="$(psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${database}'")"
@@ -178,6 +210,7 @@ spec:
                   psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${database}\""
                 fi
               done
+              unset PGPASSWORD
               exec /bin/sh /bootstrap/run-bootstrap.sh
           env:
             - name: PGHOST
@@ -188,36 +221,18 @@ spec:
               value: postgres
             - name: POSTGRES_DB
               value: university
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: postgres-password
-            - name: UE_MIGRATOR_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-migrator-password
-            - name: UE_APP_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-app-password
-            - name: UE_WORKER_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-worker-password
-            - name: UE_SPICEDB_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-spicedb-password
-            - name: UE_TEMPORAL_DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: ue-postgres-credentials
-                  key: ue-temporal-password
+            - name: PGPASSWORD_FILE
+              value: /run/secrets/ue/postgres-password
+            - name: UE_MIGRATOR_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-migrator-password
+            - name: UE_APP_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-app-password
+            - name: UE_WORKER_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-worker-password
+            - name: UE_SPICEDB_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-spicedb-password
+            - name: UE_TEMPORAL_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-temporal-password
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -234,6 +249,9 @@ spec:
             - name: bootstrap
               mountPath: /bootstrap
               readOnly: true
+            - name: credentials
+              mountPath: /run/secrets/ue
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -241,7 +259,26 @@ spec:
           configMap:
             name: postgres-roles-bootstrap
             defaultMode: 0444
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-postgres-credentials
         - name: tmp
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
+---
+# The bootstrap Job only connects out: it admits no inbound traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-postgres-bootstrap
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-bootstrap
+  policyTypes:
+    - Ingress

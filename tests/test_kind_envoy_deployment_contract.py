@@ -104,9 +104,7 @@ def _app_chart_args() -> list[str]:
         "--set-string",
         f"redis.metrics.passwordFileInitImage.digest={DIGEST}",
         "--set-string",
-        f"backend.env.MVP_TENANT_ID={TENANT}",
-        "--set-string",
-        f"outboxWorker.env.MVP_TENANT_ID={TENANT}",
+        f"backend.config.mvpTenantId={TENANT}",
     ]
     return args
 
@@ -381,16 +379,31 @@ def test_script_secret_keys_cover_the_chart_contract() -> None:
     assert "${RELEASE}-revocation-redis-master" in script
 
 
-def test_script_supports_both_tenant_id_homes() -> None:
+def test_script_sets_the_tenant_id_through_the_chart_value() -> None:
     script = _read(SCRIPT)
-    # The line the v1.0.1 chart adds to values.yaml (fix/v1.0.1-helm-tenant-id).
-    assert re.search(r"^    mvpTenantId:", '    mvpTenantId: ""', re.MULTILINE)
-    assert "grep -q '^    mvpTenantId:' \"${CHART}/values.yaml\"" in script
-    assert "backend.config.mvpTenantId=" in script
-    assert "backend.env.MVP_TENANT_ID=" in script
-    assert "outboxWorker.env.MVP_TENANT_ID=" in script
+    assert re.search(r"^    mvpTenantId:", _read(CHART / "values.yaml"), re.MULTILINE)
+    assert '--set-string "backend.config.mvpTenantId=${tenant_id}"' in script
+    # The chart drops these keys from the generic env maps; they must not return.
+    assert "backend.env.MVP_TENANT_ID" not in script
+    assert "outboxWorker.env.MVP_TENANT_ID" not in script
     assert "app.services.tenant_bootstrap" in script
     assert "partition-maintenance" in script
+    names = {"backend", "outbox-worker"}
+    seen = set()
+    for doc in _rendered():
+        if doc["kind"] != "Deployment":
+            continue
+        component = doc["metadata"]["labels"].get("app.kubernetes.io/component")
+        if component not in names:
+            continue
+        env = {
+            item["name"]: item.get("value")
+            for container in doc["spec"]["template"]["spec"]["containers"]
+            for item in container.get("env", [])
+        }
+        assert env.get("MVP_TENANT_ID") == TENANT, component
+        seen.add(component)
+    assert seen == names
 
 
 # --- the values overlay --------------------------------------------------------
@@ -834,6 +847,58 @@ def test_dependency_manifests_hold_no_secret_and_run_unprivileged() -> None:
                 sensitive = re.search(r"PASSWORD|KEY|SECRET", env["name"])
                 if sensitive and not env["name"].endswith("_FILE"):
                     assert "valueFrom" in env, env["name"]
+
+
+def test_dependency_pods_are_probed_isolated_and_read_database_passwords_from_files() -> (
+    None
+):
+    deps = _kind_manifests("deps")
+    selectors = [
+        doc["spec"]["podSelector"]["matchLabels"]
+        for doc in deps
+        if doc["kind"] == "NetworkPolicy"
+    ]
+    workloads = [
+        doc for doc in deps if doc["kind"] in ("StatefulSet", "Deployment", "Job")
+    ]
+    assert {doc["metadata"]["name"] for doc in workloads} == {
+        "postgres",
+        "postgres-bootstrap",
+        "minio",
+        "spicedb",
+        "temporal",
+    }
+    for doc in workloads:
+        template = doc["spec"]["template"]
+        labels = template["metadata"]["labels"]
+        name = doc["metadata"]["name"]
+        assert any(
+            all(labels.get(key) == value for key, value in selector.items())
+            for selector in selectors
+        ), name
+        assert template["spec"]["securityContext"]["runAsUser"] >= 10000, name
+        for container in [
+            *template["spec"].get("initContainers", []),
+            *template["spec"]["containers"],
+        ]:
+            assert container["securityContext"]["readOnlyRootFilesystem"] is True, name
+        if doc["kind"] != "Job":
+            for container in template["spec"]["containers"]:
+                assert "livenessProbe" in container, name
+    by_name = {doc["metadata"]["name"]: doc for doc in workloads}
+    postgres_env = {
+        item["name"]: item
+        for item in by_name["postgres"]["spec"]["template"]["spec"]["containers"][0][
+            "env"
+        ]
+    }
+    assert "POSTGRES_PASSWORD" not in postgres_env
+    assert postgres_env["POSTGRES_PASSWORD_FILE"]["value"].startswith("/run/secrets/")
+    bootstrap = by_name["postgres-bootstrap"]["spec"]["template"]["spec"]
+    for item in bootstrap["containers"][0]["env"]:
+        assert "valueFrom" not in item, item["name"]
+        if "PASSWORD" in item["name"]:
+            assert item["name"].endswith("_FILE"), item["name"]
 
 
 def test_gateway_certificate_comes_from_the_issuer_in_the_edge_files() -> None:

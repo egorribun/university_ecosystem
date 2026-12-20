@@ -123,16 +123,10 @@ app_chart_args() {
     --set-string "nats.container.image.digest=${NATS_IMAGE_DIGEST}" \
     --set-string "redis.metrics.passwordFileInitImage.repository=${IMAGE_REPOSITORY_PREFIX}/backend" \
     --set-string "redis.metrics.passwordFileInitImage.tag=" \
-    --set-string "redis.metrics.passwordFileInitImage.digest=${UE_KIND_BACKEND_DIGEST}"
-  # MVP_TENANT_ID has two homes. The v1.0.1 chart has backend.config.mvpTenantId and
-  # silently drops backend.env.MVP_TENANT_ID; the v1.0.0 chart only has the env map.
-  if grep -q '^    mvpTenantId:' "${CHART}/values.yaml"; then
-    printf '%s\n' --set-string "backend.config.mvpTenantId=${tenant_id}"
-  else
-    printf '%s\n' \
-      --set-string "backend.env.MVP_TENANT_ID=${tenant_id}" \
-      --set-string "outboxWorker.env.MVP_TENANT_ID=${tenant_id}"
-  fi
+    --set-string "redis.metrics.passwordFileInitImage.digest=${UE_KIND_BACKEND_DIGEST}" \
+    --set-string "backend.config.mvpTenantId=${tenant_id}"
+  # backend.config.mvpTenantId renders MVP_TENANT_ID for the backend and the outbox
+  # worker (ADR-053); the chart ignores that name in its generic env maps.
 }
 
 store_chart_args() {
