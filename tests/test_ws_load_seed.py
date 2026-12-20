@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import stat
@@ -210,19 +211,65 @@ def test_http_transport_rejects_unusable_base_urls() -> None:
             seed.HttpTransport(bad)
 
 
+class _RecordedResponse:
+    status = 204
+    msg = http.client.HTTPMessage()
+
+    def read(self, _limit: int) -> bytes:
+        return b""
+
+
+class _RecordedConnection:
+    """Stands in for http.client connections and records where they point."""
+
+    def __init__(
+        self,
+        opened: list[tuple[str, str, int | None]],
+        scheme: str,
+        host: str,
+        port: int | None,
+    ) -> None:
+        opened.append((scheme, host, port))
+
+    def request(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+    def getresponse(self) -> _RecordedResponse:
+        return _RecordedResponse()
+
+    def close(self) -> None:
+        return None
+
+
 @pytest.mark.parametrize(
-    "url",
+    ("url", "expected"),
     [
-        "http://127.0.0.1:18000",
-        "http://localhost:8000",
-        "http://[::1]:8000",
-        "http://10.1.2.3",
-        "http://192.168.0.5:8000",
-        "https://api.example.com",
+        ("http://127.0.0.1:18000", ("http", "127.0.0.1", 18000)),
+        ("http://localhost:8000", ("http", "localhost", 8000)),
+        ("http://[::1]:8000", ("http", "::1", 8000)),
+        ("http://10.1.2.3", ("http", "10.1.2.3", None)),
+        ("http://192.168.0.5:8000", ("http", "192.168.0.5", 8000)),
+        ("https://api.example.com", ("https", "api.example.com", None)),
     ],
 )
-def test_transport_accepts_lab_hosts_and_any_https_host(url: str) -> None:
-    seed.HttpTransport(url)
+def test_transport_accepts_lab_hosts_and_any_https_host(
+    url: str, expected: tuple[str, str, int | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[tuple[str, str, int | None]] = []
+
+    def plain(host: str, port: int | None, timeout: float) -> _RecordedConnection:
+        return _RecordedConnection(opened, "http", host, port)
+
+    def tls(host: str, port: int | None, timeout: float) -> _RecordedConnection:
+        return _RecordedConnection(opened, "https", host, port)
+
+    monkeypatch.setattr(http.client, "HTTPConnection", plain)
+    monkeypatch.setattr(http.client, "HTTPSConnection", tls)
+
+    result = seed.HttpTransport(url)("GET", "/healthz", {}, {}, None)
+
+    assert result.status == 204
+    assert opened == [expected]
 
 
 @pytest.mark.parametrize(
