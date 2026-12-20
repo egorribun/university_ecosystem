@@ -498,8 +498,17 @@ def test_mutmut_uses_the_unit_population_instead_of_a_single_probe_file() -> Non
         "tests/",
     ]
     assert "tests/test_tenant_rls.py" not in mutation_config["pytest_add_cli_args"]
+    # The secrets ledger binds repository files to pinned digests that the
+    # instrumented mutants/ bytes can never match, so it cannot pass mutmut's
+    # clean and stats runs; it imports no application code, so mutmut must not
+    # select it and loses no mutation signal by that.
+    assert (
+        "--ignore=tests/test_verify_secrets_baseline.py"
+        in mutation_config["pytest_add_cli_args"]
+    )
     required_contract_inputs = {
         ".github",
+        "trivy.yaml",
         ".gitignore",
         ".dockerignore",
         "quality",
