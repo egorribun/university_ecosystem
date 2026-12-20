@@ -526,6 +526,10 @@ reconciliation proof, and an explicit rollout applies the new values.
   custom-format `pg_dump`, then `rclone` (`backup.s3ClientImage`) uploads it
   to the configured bucket. This requires `backup-database-url` in the connection Secret and
   `minio-access-key`/`minio-secret-key` in the application Secret.
+  The default schedule is `backup.schedule: "0 2,14 * * *"`, that is, every 12 hours
+  (owner decision 2026-12-17). Compose has no backup scheduler: the operator takes a paired
+  snapshot at least every 12 hours
+  ([backup cadence](runbooks/database-backup-restore.md#backup-cadence)).
 
 ### Database connection pool
 

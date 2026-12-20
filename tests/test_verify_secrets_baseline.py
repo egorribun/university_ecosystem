@@ -56109,7 +56109,8 @@ def _helm_tenant_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _helm_tenant_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer backup cadence layer restores its predecessor first.
+    return _backup12_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_helm_tenant_rebind_restores_the_exact_predecessors() -> None:
@@ -58613,6 +58614,8 @@ _NIGHTLY96_BACKWARD = {
 
 
 def _nightly96_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer backup cadence layer restores its exact predecessor first.
+    actual = _backup12_source_if_current(path, actual)
     pins = _NIGHTLY96_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -58643,6 +58646,8 @@ def _nightly96_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _nightly96_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer backup cadence layer restores its exact predecessor first.
+    actual = _backup12_source_if_current(path, actual)
     pins = _NIGHTLY96_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -58743,7 +58748,8 @@ def _nightly96_live_bytes(path: str) -> bytes:
     if path == _NIGHTLY96_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer backup cadence layer restores its predecessor first.
+    return _backup12_source_if_current(path, live)
 
 
 def _nightly96_live_policy() -> dict[str, Any]:
@@ -58936,3 +58942,184 @@ def test_nightly96_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _nightly96_source_predecessor(path, changed)
+
+
+# Database backup cadence (2026-12-17 owner decision, applied 2026-12-20): the Helm
+# backup CronJob runs every 12 hours instead of daily. Only the chart values file
+# changes. It is a conditional-disposition source bound by the Helm tenant layer.
+# The `schedule` line keeps its place and no line is added or removed, so every line
+# reference and every identity is unchanged. This layer restores the exact
+# predecessor bytes and nothing else. It is newer than the nightly 96-shard layer and
+# runs ahead of it. No identity is added: 524/242/27/15.
+_BACKUP12_VALUES = "charts/university-ecosystem/values.yaml"
+# path -> (exact predecessor digest, exact current digest)
+_BACKUP12_PINS = {
+    _BACKUP12_VALUES: (
+        bytes.fromhex(
+            "9b dd 66 b7 4e e3 4c 59 51 d8 ae 55 65 c4 b0 d2"
+            " 92 e4 06 57 e7 81 f1 f3 6e 35 35 21 8c 8e 55 58"
+        ),
+        bytes.fromhex(
+            "f6 59 bd 2e 8c b6 75 fb c3 41 46 fe 33 60 10 15"
+            " 1c 49 6b a3 3f 5a 38 59 8a 9b c9 c2 df e3 c2 48"
+        ),
+    ),
+}
+_BACKUP12_CURRENT_BLOCK = (
+    b'  schedule: "0 2,14 * * *"  # every 12 hours (owner decision 2026-12-17)\n'
+)
+_BACKUP12_PREDECESSOR_BLOCK = b'  schedule: "0 2 * * *"\n'
+# Source edits per path, current text first.
+_BACKUP12_REVERSALS = {
+    _BACKUP12_VALUES: ((_BACKUP12_CURRENT_BLOCK, _BACKUP12_PREDECESSOR_BLOCK),),
+}
+
+
+def _backup12_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _BACKUP12_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _BACKUP12_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _backup12_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _BACKUP12_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _backup12_source_predecessor(path, actual)
+    return actual
+
+
+def _backup12_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_backup12_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _BACKUP12_PINS.items():
+        actual = _backup12_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _backup12_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _backup12_source_predecessor(path, restored) == restored
+        assert _backup12_source_if_current(path, actual) == restored
+        assert _backup12_source_if_current(path, restored) == restored
+    assert _backup12_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _backup12_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_backup12_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _BACKUP12_PINS.items():
+        actual = _backup12_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _backup12_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        # The nightly 96-shard layer pins none of these paths and passes them on.
+        assert path not in _NIGHTLY96_PINS
+        assert _nightly96_source_if_current(path, actual) == restored
+        assert _nightly96_source_predecessor(path, actual) == restored
+        for layer in (
+            _alpine_mirror_source_if_current,
+            _alpine_mirror_source_predecessor,
+            _stryker_timeout_source_if_current,
+            _apk_tools_3013_source_if_current,
+            _apk_tools_3013_source_predecessor,
+            _busybox_r35_source_if_current,
+            _busybox_r35_source_predecessor,
+            _semver_redos_source_if_current,
+            _semver_redos_source_predecessor,
+            _busybox_r34_source_if_current,
+            _busybox_r34_source_predecessor,
+            _caddy_mount_order_source_if_current,
+            _caddy_mount_order_source_predecessor,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, actual) == layer(path, restored)
+        # The disk readers of the layers that bind this file hand out the same bytes.
+        assert _helm_tenant_live_bytes(path) == restored
+        assert _caddy_mount_order_live_bytes(path) == restored
+        # The Helm tenant layer then reaches its own recorded predecessor.
+        older = _helm_tenant_source_if_current(path, actual)
+        assert older == _helm_tenant_source_predecessor(path, restored)
+        assert hashlib.sha256(older).digest() == _HELM_TENANT_PINS[path][0]
+
+
+def test_backup12_edit_changes_only_the_backup_schedule() -> None:
+    for path in _BACKUP12_PINS:
+        actual = _backup12_live_bytes(path)
+        restored = _backup12_source_predecessor(path, actual)
+        # No line was added or removed, so every line reference stays valid.
+        assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+        rebuilt = actual
+        for current_fragment, predecessor_fragment in _BACKUP12_REVERSALS[path]:
+            assert actual.count(current_fragment) == 1
+            assert restored.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(current_fragment, predecessor_fragment, 1)
+        assert rebuilt == restored
+        # The predecessor differs from the current text only on the schedule line.
+        changed = [
+            (before, after)
+            for before, after in zip(
+                restored.split(b"\n"), actual.split(b"\n"), strict=True
+            )
+            if before != after
+        ]
+        assert [after.split(b":")[0].strip() for _, after in changed] == [b"schedule"]
+    # The live chart names the 12-hour schedule once and not the daily one.
+    values = _backup12_live_bytes(_BACKUP12_VALUES)
+    assert values.count(b'  schedule: "0 2,14 * * *"') == 1
+    assert b'  schedule: "0 2 * * *"' not in values
+
+
+@pytest.mark.parametrize("path", sorted(_BACKUP12_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_backup12_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _backup12_live_bytes(path)
+    current_fragment = _BACKUP12_REVERSALS[path][0][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _backup12_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_BACKUP12_PINS))
+def test_backup12_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _backup12_live_bytes(path)
+    current_fragment = _BACKUP12_REVERSALS[path][0][0]
+    changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    # Pin the edited bytes as current so only the one-occurrence check decides.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_BACKUP12_PINS",
+        {
+            **_BACKUP12_PINS,
+            path: (_BACKUP12_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _backup12_source_predecessor(path, changed)

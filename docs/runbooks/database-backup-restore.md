@@ -203,6 +203,30 @@ production, and a first production start needs no copy from it.
    `uv run python scripts/backup_db.py snapshot --confirm-source-quiesced`.
 3. Start the stack again with the same `up -d` command.
 
+## Backup cadence
+
+Owner decision (2026-12-17): the database is backed up every 12 hours, in Compose
+and in Helm. The RPO target is 24 hours, and a daily backup cannot meet it: the
+worst-case loss is the backup interval plus the age of the newest write the backup
+preserved (see the [restore drill](restore-drill.md)).
+
+- **Helm.** The CronJob renders `backup.schedule`, default `0 2,14 * * *`: 02:00
+  and 14:00 in the cron time zone of the cluster's controller (the CronJob sets no
+  `timeZone`). `concurrencyPolicy: Forbid` still prevents overlapping runs.
+  `backup.successfulJobsHistoryLimit` and `backup.failedJobsHistoryLimit` stay 3.
+  `ttlSecondsAfterFinished` (24 hours) deletes finished Jobs a day after they end,
+  so only two or three finished Jobs are visible at a time and the history limits
+  are never exceeded; long-term history lives in the collected Job logs and in the
+  dump objects in the bucket. The chart never deletes uploaded dumps; how long they stay
+  in the bucket is a storage lifecycle decision outside the chart.
+- **Compose.** The stack has no scheduler and no scheduled backup service. The
+  cadence is an operator duty: run the production-stack steps above (quiesce,
+  `snapshot`, start) at least every 12 hours and record each manifest key with its
+  time; a gap longer than 12 hours is a missed backup. Each run stops the
+  application writers, so this means two short outages a day. A non-quiesced
+  snapshot mode that would avoid them is still an open proposal in the restore
+  drill runbook.
+
 ## Restore a paired snapshot into isolated targets
 
 Choose an object bucket distinct from both the source object bucket and
@@ -321,7 +345,8 @@ and a local ephemeral PostgreSQL schema/remap/rollback proof have run. During a
 paired database/S3 restore on the local Core Compose stand on 2026-11-30 at
 `371a44162bc2e06e4bf367259975cd9e163ad2bf`, the source database and bucket remained
 unchanged. The operator attested source quiescence. See [MVP status](../superpowers/plans/STATUS.md).
-Certification of RPO ≤24 hours and RTO ≤30 minutes requires an isolated end-to-end
-restore, freshness monitoring, concurrent-write controls, and measured recovery evidence.
+Certification of RPO ≤24 hours (with backups every 12 hours, owner decision 2026-12-17)
+and RTO ≤30 minutes requires an isolated end-to-end restore, freshness monitoring,
+concurrent-write controls, and measured recovery evidence.
 The [restore drill](restore-drill.md) repeats the isolated restore under a concurrent
 writer and measures both numbers; it does not provide freshness monitoring.

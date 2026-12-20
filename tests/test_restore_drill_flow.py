@@ -940,7 +940,7 @@ def test_profiles_and_options_are_bounded() -> None:
     parser = drill.build_parser()
     base = parser.parse_args(["run"])
     assert drill.build_config(base, Path(".")).profile == drill.PROFILES["smoke"]
-    assert drill.build_config(base, Path(".")).backup_interval_seconds == 24 * 3600
+    assert drill.build_config(base, Path(".")).backup_interval_seconds == 12 * 3600
     big = parser.parse_args(["run", "--profile", "reference", "--seed-rows", "7"])
     assert drill.build_config(big, Path(".")).profile.seed_rows == 7
     for bad in (

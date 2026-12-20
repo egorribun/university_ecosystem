@@ -57,7 +57,8 @@ REGION = "us-east-1"
 DATABASE_USER = "drill_admin"
 ROLES = ("backup-s3", "src-s3", "src-db", "tgt-db")
 ALEMBIC_TIMEOUT_SECONDS = 900
-DEFAULT_BACKUP_INTERVAL_HOURS = 24.0
+# Owner decision 2026-12-17: database backups every 12 hours (Compose and Helm).
+DEFAULT_BACKUP_INTERVAL_HOURS = 12.0
 # Environment that the Alembic child process may inherit. Everything that could
 # point it at another database (DATABASE_URL, dotenv files) is withheld.
 _CHILD_ENVIRONMENT = (
