@@ -16,9 +16,10 @@ evidence collection.
 The v1.1 backlog in the [MVP master plan](../superpowers/plans/MVP_MASTER_PLAN.md)
 (section 12) and the closing paragraph of the backup runbook set the targets the
 drill compares against: **RPO 24 hours** and **RTO 30 minutes**, each "on a
-documented dataset". No document defines that dataset or the backup cadence.
-The proposals at the end of this runbook are marked for the owner; until the
-owner decides, the numbers apply to the drill's synthetic dataset only.
+documented dataset". No document defines that dataset. The owner has decided the
+backup cadence (2026-12-17): **a database backup every 12 hours**, in Compose and
+in Helm. The dataset is still a proposal at the end of this runbook; until the
+owner decides it, the numbers apply to the drill's synthetic dataset only.
 
 ## What one run does
 
@@ -96,7 +97,7 @@ From the repository root, in PowerShell:
 ```powershell
 uv run python -m scripts.restore_drill preflight
 uv run python -m scripts.restore_drill run --profile smoke
-uv run python -m scripts.restore_drill run --profile reference --backup-interval-hours 12
+uv run python -m scripts.restore_drill run --profile reference
 ```
 
 `preflight` creates nothing. Run `smoke` first; it proves that the machine, the
@@ -109,7 +110,7 @@ images and the tool work. `reference` is the proposed dataset.
 | `--writes-per-second` | 20 | Pace of the live writer. More writes mean more data in the loss window. |
 | `--warmup-seconds` | 5 | Writer runs this long before the backup starts. |
 | `--disaster-delay-seconds` | 0 | Writer keeps running this long after the backup is committed. |
-| `--backup-interval-hours` | 24 | The cadence under assessment; it only feeds the worst-case RPO. |
+| `--backup-interval-hours` | 12 | The decided cadence (owner decision 2026-12-17); it only feeds the worst-case RPO. Pass another value to assess one. |
 | `--state-dir`, `--report` | temp directory | Where the state file and the JSON report go. An unwritable `--report` location stops the run before anything is created. |
 
 The summary is printed and the full report is written to
@@ -154,10 +155,12 @@ previous backup. The report therefore also derives a worst case:
 > worst-case RPO = backup interval + age of the newest preserved write when the
 > backup became restorable
 
-The target comparison uses the worst case. A 24-hour cadence cannot meet a
-24-hour target, because the backup itself takes time. The report states this as
-`rpo_target=not_met` with a clean integrity verdict (exit code 3); it is a
-finding about the cadence, not a failure of the restore.
+The target comparison uses the worst case. With the decided 12-hour cadence the
+worst case is 12 hours plus the backup's exposure, which leaves about 12 hours of
+headroom under the 24-hour target. A 24-hour cadence cannot meet a 24-hour
+target, because the backup itself takes time: `--backup-interval-hours 24`
+reports `rpo_target=not_met` with a clean integrity verdict (exit code 3). That
+is a finding about the cadence, not a failure of the restore.
 
 **RTO.** The counted stages run in order: `provision_database`,
 `bootstrap_roles`, `provision_object_bucket`, `restore_snapshot` and
@@ -201,9 +204,12 @@ Attach the report and the commit to the release or audit record.
   come from the role bootstrap, which the drill replaces with `NOLOGIN` roles.
 - Behaviour with a writer that updates or deletes, or that commits a row before
   its object is stored; the order the drill assumes is object first, row second.
-- That backups are taken at all. The Compose target has no scheduled backup, the
-  Helm cron job writes a separate, simpler dump, and `snapshot` still requires
-  the operator to quiesce writers. Freshness monitoring is a separate item.
+- That backups are taken every 12 hours. The Helm cron job is scheduled at
+  `0 2,14 * * *` (02:00 and 14:00 in the cluster's cron time zone), but it writes
+  a separate, simpler dump than the one the drill restores. The Compose target
+  has no scheduler: its 12-hour cadence is an operator duty, and `snapshot` still
+  requires the operator to quiesce writers. Freshness monitoring is a separate
+  item.
 
 ## In a real incident
 
@@ -225,6 +231,17 @@ checklist to time:
 8. Write down the time of each step and the time of the newest restored write.
    A recovery without timings cannot support an RPO or RTO claim.
 
+## Decisions
+
+- **Cadence (owner decision, 2026-12-17).** Database backups run every 12 hours
+  in Compose and in Helm. With the 24-hour RPO target, a daily backup could not
+  meet it; 12 hours leaves headroom for the backup's own duration. The Helm cron
+  job is set to `0 2,14 * * *`. Compose has no scheduled backup job, so the
+  cadence there is documented for operators only; no scheduler is implemented.
+  Both are described in the
+  [backup cadence](database-backup-restore.md#backup-cadence) section of the
+  backup runbook.
+
 ## Proposals awaiting an owner decision
 
 These are proposals, not decisions.
@@ -232,10 +249,9 @@ These are proposals, not decisions.
 - **Reference dataset.** The `reference` profile (5000 rows and objects of 32 KiB,
   about 160 MiB) as the "documented dataset" for the 24-hour and 30-minute
   targets, until a representative production-sized dataset is agreed.
-- **Cadence.** With the 24-hour target, a daily backup cannot meet the RPO.
-  Either schedule backups at least every 12 hours, or state the target as the
-  maximum age of the last committed backup rather than the worst-case loss.
 - **Live snapshot mode.** `snapshot` requires an operator attestation that writers
-  are quiesced, which a scheduled backup cannot give. A distinct, documented mode
-  for append-ordered, non-quiesced snapshots would let the cadence run without
-  downtime and would make the drill's own attestation unnecessary.
+  are quiesced, which a scheduled backup cannot give. With the 12-hour cadence
+  decided, this decides whether Compose can run a scheduled backup at all: a
+  distinct, documented mode for append-ordered, non-quiesced snapshots would let
+  the cadence run without stopping writers twice a day and would make the
+  drill's own attestation unnecessary.
