@@ -1,0 +1,654 @@
+{
+  "schema_version": 1,
+  "description": "WebSocket hub and chat-path load scenarios. This file is the single source of truth: scripts/loadtest resolves it into the configuration that tests/performance/ws_load/ws_load.js reads, and into the report rules.",
+  "stack_limits": {
+    "ws_upgrade_rate_per_minute_per_ip": 120,
+    "chat_write_rate_per_minute_per_user": 60,
+    "group_members_max": 100,
+    "send_buffer_size": 256,
+    "message_bytes_max": 32768,
+    "ticket_ttl_seconds": 15,
+    "heartbeat_interval_seconds": 30,
+    "budget_headroom": 0.8,
+    "refs": {
+      "ws_upgrade_rate_per_minute_per_ip": "services/ws-hub/pkg/config/config.go DefaultWSUpgradeRatePerMinute",
+      "chat_write_rate_per_minute_per_user": "CONFIGURATION.md RATE_LIMIT_CHAT_WRITE",
+      "group_members_max": "app/core/config/storage.py chat_group_max_members, enforced in app/services/chat/creation_service.py (3..100 members including the creator)",
+      "send_buffer_size": "services/ws-hub/pkg/config/config.go SendBufferSize",
+      "message_bytes_max": "app/core/chat_constants.py CHAT_MAX_MESSAGE_LENGTH",
+      "ticket_ttl_seconds": "services/ws-hub/pkg/config/config.go TicketTTLSeconds",
+      "heartbeat_interval_seconds": "frontend/src/hooks/useChatWebSocket.ts CLIENT_HEARTBEAT_INTERVAL_MS"
+    }
+  },
+  "client_behaviour": {
+    "reconnect_base_delay_ms": 1000,
+    "reconnect_max_delay_ms": 30000,
+    "reconnect_max_attempts": 10,
+    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff); the script resets the attempt counter when a socket is admitted, the frontend after RECONNECT_STABLE_RESET_MS of stable connection, which does not matter for one hub restart"
+  },
+  "timeline": {
+    "admit_grace_s": 10,
+    "post_stop_probe_s": 30,
+    "pre_start_probe_s": 15,
+    "k6_graceful_stop_s": 60
+  },
+  "comparison": {
+    "threshold_ratio": 1.1,
+    "threshold_ratio_source": "existing: scripts/quality/compare_paired_benchmarks.py THRESHOLD_RATIO",
+    "bootstrap_confidence": 0.95,
+    "min_pairs": 5,
+    "min_pairs_source": "proposal",
+    "noise_cv_limit": {
+      "latency": 0.2,
+      "memory": 0.05,
+      "goroutines": 0.1
+    },
+    "noise_cv_source": "proposal",
+    "metrics": [
+      { "id": "ws_load_connect_ms", "stat": "p(95)", "kind": "latency" },
+      { "id": "ws_load_delivery_ms", "stat": "p(95)", "kind": "latency" },
+      { "id": "ws_load_delivery_ms", "stat": "p(99)", "kind": "latency" },
+      { "id": "ws_load_send_ms", "stat": "p(95)", "kind": "latency" },
+      { "id": "ws_load_heartbeat_rtt_ms", "stat": "p(95)", "kind": "latency" },
+      { "id": "ws_load_reconnect_ms", "stat": "p(95)", "kind": "latency" },
+      { "id": "ws_load_revoke_close_ms", "stat": "p(95)", "kind": "latency" },
+      { "id": "probe.rss_peak_bytes", "stat": null, "kind": "memory" },
+      { "id": "probe.rss_steady_growth_ratio", "stat": null, "kind": "memory" },
+      {
+        "id": "probe.goroutines_per_connection",
+        "stat": null,
+        "kind": "goroutines"
+      },
+      { "id": "derived.lost_deliveries", "stat": null, "kind": "count" },
+      {
+        "id": "ws_load_duplicate_deliveries",
+        "stat": "count",
+        "kind": "count"
+      },
+      { "id": "ws_load_send_failures", "stat": "count", "kind": "count" },
+      { "id": "ws_load_unexpected_closes", "stat": "count", "kind": "count" },
+      { "id": "ws_load_connect_errors", "stat": "count", "kind": "count" },
+      { "id": "ws_load_reconnect_gave_up", "stat": "count", "kind": "count" }
+    ]
+  },
+  "common_rules": [
+    {
+      "metric": "ws_load_connect_attempts",
+      "stat": "count",
+      "op": ">",
+      "value": 0,
+      "source": "proposal",
+      "note": "the run must have attempted to connect; an empty summary is not a pass"
+    },
+    {
+      "metric": "ws_load_fixture_errors",
+      "stat": "count",
+      "op": "==",
+      "value": 0,
+      "source": "proposal",
+      "note": "every virtual user must map to a seeded member"
+    },
+    {
+      "metric": "ws_load_duplicate_deliveries",
+      "stat": "count",
+      "op": "==",
+      "value": 0,
+      "source": "existing",
+      "ref": "tests/performance/ws_hub_mvp_load_test.js ws_mvp_duplicate_deliveries"
+    },
+    {
+      "metric": "probe.connections_after_stop",
+      "stat": "value",
+      "op": "==",
+      "value": 0,
+      "source": "proposal",
+      "note": "clean stop: the hub holds no connection after every client has closed"
+    },
+    {
+      "metric": "probe.goroutines_after_stop_delta",
+      "stat": "value",
+      "op": "<=",
+      "value": 10,
+      "source": "proposal",
+      "note": "clean stop: ws_hub_active_goroutines returns to the pre-run baseline"
+    }
+  ],
+  "scenarios": {
+    "connect_storm": {
+      "title": "Connect storm",
+      "purpose": "Every client requests a ticket, upgrades and joins its room within a short window. Measures admission success, ticket and upgrade errors, connect latency, and that the admitted sockets then receive a few probe messages.",
+      "kind": "storm",
+      "stack_requirements": [
+        "ws-hub upgrade budget per source IP is unchanged (120 per minute); the profile declares the source IPs it needs, and the hub must see them as distinct peers, otherwise raise WS_LOAD_UPGRADE_RATE_PER_MINUTE before the stack starts and pass it with --stack"
+      ],
+      "profiles": {
+        "smoke": {
+          "rooms": 4,
+          "receivers_per_room": 4,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 5,
+          "warmup_s": 0,
+          "send_s": 6,
+          "settle_s": 10,
+          "source_ips": 1
+        },
+        "full": {
+          "rooms": 100,
+          "receivers_per_room": 9,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 10,
+          "warmup_s": 0,
+          "send_s": 6,
+          "settle_s": 30,
+          "source_ips": 10
+        }
+      },
+      "measurements": [
+        "ws_load_connect_attempts",
+        "ws_load_connect_ok",
+        "ws_load_connect_errors",
+        "ws_load_ticket_errors",
+        "ws_load_upgrade_429",
+        "ws_load_ticket_ms",
+        "ws_load_connect_ms",
+        "ws_load_deliveries",
+        "derived.connect_success_ratio",
+        "derived.lost_deliveries",
+        "probe.connections_peak_ratio",
+        "probe.rss_peak_bytes",
+        "probe.goroutines_peak",
+        "probe.goroutines_after_stop_delta"
+      ],
+      "rules": [
+        {
+          "metric": "derived.connect_success_ratio",
+          "stat": "value",
+          "op": ">=",
+          "value": 0.99,
+          "source": "proposal"
+        },
+        {
+          "metric": "ws_load_connect_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 2000,
+          "source": "existing",
+          "ref": "tests/performance/ws_hub_10k_test.js ws_connection_duration p(95)<2000"
+        },
+        {
+          "metric": "ws_load_ticket_errors",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal"
+        },
+        {
+          "metric": "derived.lost_deliveries",
+          "stat": "value",
+          "op": "==",
+          "value": 0,
+          "source": "proposal"
+        },
+        {
+          "metric": "probe.connections_peak_ratio",
+          "stat": "value",
+          "op": ">=",
+          "value": 0.99,
+          "source": "proposal"
+        }
+      ]
+    },
+    "steady_fanout": {
+      "title": "Steady fan-out in rooms",
+      "purpose": "A constant message rate flows through rooms for the full window. Measures end-to-end delivery latency (REST send to socket frame), lost and duplicated deliveries, memory and goroutines. The full profile is the v1.1 plan profile: 1000 connections, 500 pairs, 100 messages per second, 30 minutes, p95 at most 500 ms.",
+      "kind": "steady",
+      "stack_requirements": [
+        "RATE_LIMIT_CHAT_WRITE stays at its default of 60 per minute; the profile keeps each sender below 80 percent of it",
+        "ACCESS_TOKEN_EXPIRE_MINUTES (60 by default) outlasts seeding plus the whole run, or sockets close at the session expiry; raise it, and ws-hub WS_REVOCATION_REPLAY_WINDOW_SECONDS with it, for the full profile and pass both with --stack"
+      ],
+      "profiles": {
+        "smoke": {
+          "rooms": 4,
+          "receivers_per_room": 4,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 5,
+          "warmup_s": 15,
+          "send_s": 90,
+          "settle_s": 10,
+          "source_ips": 1
+        },
+        "full": {
+          "rooms": 500,
+          "receivers_per_room": 1,
+          "message_interval_ms": 5000,
+          "message_bytes": 256,
+          "connect_spread_s": 120,
+          "warmup_s": 60,
+          "send_s": 1800,
+          "settle_s": 30,
+          "source_ips": 9
+        },
+        "wide": {
+          "rooms": 20,
+          "receivers_per_room": 49,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 120,
+          "warmup_s": 60,
+          "send_s": 900,
+          "settle_s": 30,
+          "source_ips": 9
+        }
+      },
+      "measurements": [
+        "ws_load_messages_sent",
+        "ws_load_send_failures",
+        "ws_load_send_ms",
+        "ws_load_deliveries",
+        "ws_load_delivery_ms",
+        "ws_load_duplicate_deliveries",
+        "ws_load_sequence_gaps",
+        "ws_load_unexpected_closes",
+        "ws_load_heartbeat_rtt_ms",
+        "derived.lost_deliveries",
+        "derived.delivery_ratio",
+        "derived.sent_ratio",
+        "probe.rss_peak_bytes",
+        "probe.rss_steady_growth_ratio",
+        "probe.goroutines_peak",
+        "probe.goroutines_per_connection",
+        "probe.queue_depth_max",
+        "probe.broadcast_drops_delta",
+        "probe.goroutines_after_stop_delta"
+      ],
+      "rules": [
+        {
+          "metric": "ws_load_delivery_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 500,
+          "source": "plan",
+          "ref": "docs/superpowers/plans/MVP_MASTER_PLAN.md section 12, WS load row"
+        },
+        {
+          "metric": "ws_load_delivery_ms",
+          "stat": "p(99)",
+          "op": "<=",
+          "value": 1000,
+          "source": "proposal"
+        },
+        {
+          "metric": "derived.lost_deliveries",
+          "stat": "value",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "the MVP script tolerates 175000 of 180000 deliveries; a lab run should lose none"
+        },
+        {
+          "metric": "derived.sent_ratio",
+          "stat": "value",
+          "op": ">=",
+          "value": 0.97,
+          "source": "existing",
+          "ref": "tests/performance/ws_hub_mvp_load_test.js minimumMessagesSent 175000 of 180000"
+        },
+        {
+          "metric": "ws_load_send_failures",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "existing",
+          "ref": "tests/performance/ws_hub_mvp_load_test.js ws_mvp_send_failures"
+        },
+        {
+          "metric": "ws_load_unexpected_closes",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "existing",
+          "ref": "tests/performance/ws_hub_mvp_load_test.js ws_mvp_connection_duration_success"
+        },
+        {
+          "metric": "ws_load_heartbeat_rtt_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 250,
+          "source": "proposal"
+        },
+        {
+          "metric": "probe.rss_steady_growth_ratio",
+          "stat": "value",
+          "op": "<=",
+          "value": 1.1,
+          "source": "proposal"
+        },
+        {
+          "metric": "probe.broadcast_drops_delta",
+          "stat": "value",
+          "op": "==",
+          "value": 0,
+          "source": "proposal"
+        }
+      ]
+    },
+    "slow_consumers": {
+      "title": "Slow consumers",
+      "purpose": "A cohort of receivers stops reading for several seconds per frame while the rest of the room keeps receiving. Measures that healthy receivers keep their latency and lose nothing, that slow receivers are evicted, and that hub memory stays bounded.",
+      "kind": "slow",
+      "stack_requirements": [
+        "export WS_LOAD_SEND_BUFFER_SIZE=16 before the stack starts (the overlay maps it to the hub WS_SEND_BUFFER_SIZE) so that eviction happens within the run, and pass it with --stack to record it in the run metadata"
+      ],
+      "profiles": {
+        "smoke": {
+          "rooms": 4,
+          "receivers_per_room": 4,
+          "slow_per_room": 1,
+          "slow_delay_ms": 5000,
+          "message_interval_ms": 1500,
+          "message_bytes": 16384,
+          "connect_spread_s": 5,
+          "warmup_s": 15,
+          "send_s": 150,
+          "settle_s": 15,
+          "source_ips": 1
+        },
+        "full": {
+          "rooms": 50,
+          "receivers_per_room": 19,
+          "slow_per_room": 2,
+          "slow_delay_ms": 5000,
+          "message_interval_ms": 2000,
+          "message_bytes": 16384,
+          "connect_spread_s": 60,
+          "warmup_s": 60,
+          "send_s": 600,
+          "settle_s": 30,
+          "source_ips": 9
+        }
+      },
+      "measurements": [
+        "ws_load_messages_sent",
+        "ws_load_send_failures",
+        "ws_load_deliveries",
+        "ws_load_delivery_ms",
+        "ws_load_duplicate_deliveries",
+        "ws_load_unexpected_closes",
+        "ws_load_slow_closed",
+        "ws_load_slow_frames",
+        "derived.lost_deliveries",
+        "derived.slow_closed_ratio",
+        "probe.rss_peak_bytes",
+        "probe.rss_steady_growth_ratio",
+        "probe.goroutines_peak",
+        "probe.queue_depth_max",
+        "probe.goroutines_after_stop_delta"
+      ],
+      "rules": [
+        {
+          "metric": "ws_load_delivery_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 500,
+          "source": "plan",
+          "ref": "docs/superpowers/plans/MVP_MASTER_PLAN.md section 12, WS load row",
+          "note": "measured on healthy receivers only"
+        },
+        {
+          "metric": "derived.lost_deliveries",
+          "stat": "value",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "healthy receivers only"
+        },
+        {
+          "metric": "ws_load_unexpected_closes",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "healthy receivers and senders only"
+        },
+        {
+          "metric": "derived.slow_closed_ratio",
+          "stat": "value",
+          "op": ">=",
+          "value": 1,
+          "source": "proposal",
+          "note": "every slow consumer is removed before the window ends"
+        },
+        {
+          "metric": "probe.rss_steady_growth_ratio",
+          "stat": "value",
+          "op": "<=",
+          "value": 1.1,
+          "source": "proposal"
+        }
+      ]
+    },
+    "reconnect_after_restart": {
+      "title": "Reconnect after a hub restart",
+      "purpose": "ws-hub is restarted while the rooms are active. Clients reconnect with the frontend backoff and resume from their last checkpoint. Measures reconnect time, clients that give up, and messages lost or duplicated across the outage.",
+      "kind": "restart",
+      "stack_requirements": [
+        "the runner restarts the ws-hub service of the disposable Compose project at restart_at_s; no other service is touched"
+      ],
+      "profiles": {
+        "smoke": {
+          "rooms": 4,
+          "receivers_per_room": 4,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 5,
+          "warmup_s": 15,
+          "send_s": 150,
+          "settle_s": 30,
+          "restart_at_s": 50,
+          "source_ips": 1
+        },
+        "full": {
+          "rooms": 100,
+          "receivers_per_room": 9,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 60,
+          "warmup_s": 60,
+          "send_s": 600,
+          "settle_s": 60,
+          "restart_at_s": 180,
+          "source_ips": 20
+        }
+      },
+      "measurements": [
+        "ws_load_messages_sent",
+        "ws_load_send_failures",
+        "ws_load_deliveries",
+        "ws_load_delivery_ms",
+        "ws_load_duplicate_deliveries",
+        "ws_load_sequence_gaps",
+        "ws_load_reconnect_attempts",
+        "ws_load_reconnect_ok",
+        "ws_load_reconnect_gave_up",
+        "ws_load_reconnect_ms",
+        "ws_load_upgrade_429",
+        "derived.lost_deliveries",
+        "derived.duplicate_ratio",
+        "probe.scrape_errors",
+        "probe.rss_peak_bytes",
+        "probe.goroutines_after_stop_delta"
+      ],
+      "exclude_common": ["ws_load_duplicate_deliveries"],
+      "rules": [
+        {
+          "metric": "ws_load_reconnect_gave_up",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal"
+        },
+        {
+          "metric": "ws_load_reconnect_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 30000,
+          "source": "proposal",
+          "note": "the frontend backoff cap is 30 s"
+        },
+        {
+          "metric": "derived.lost_deliveries",
+          "stat": "value",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "resume replay must restore every message sent during the outage"
+        },
+        {
+          "metric": "derived.duplicate_ratio",
+          "stat": "value",
+          "op": "<=",
+          "value": 0.01,
+          "source": "proposal",
+          "note": "replay may overlap the live stream; the frontend deduplicates"
+        },
+        {
+          "metric": "ws_load_send_failures",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "REST sends do not depend on ws-hub"
+        }
+      ]
+    },
+    "revocation_under_load": {
+      "title": "Session revocation under load",
+      "purpose": "While rooms are active, a cohort of members signs out. Measures the time from sign-out to the closed socket, frames that still reach a revoked socket, whether the revoked token can obtain a new ticket, and that the other members are unaffected.",
+      "kind": "revocation",
+      "stack_requirements": [
+        "the default, sensitive, login, registration and WebSocket rate limits are raised on the disposable stack, as docker-compose.ci-loadtest.yml does"
+      ],
+      "profiles": {
+        "smoke": {
+          "rooms": 4,
+          "receivers_per_room": 4,
+          "revoke_per_room": 1,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 5,
+          "warmup_s": 15,
+          "send_s": 90,
+          "settle_s": 15,
+          "revoke_at_s": 40,
+          "source_ips": 1
+        },
+        "full": {
+          "rooms": 100,
+          "receivers_per_room": 9,
+          "revoke_per_room": 1,
+          "message_interval_ms": 2000,
+          "message_bytes": 256,
+          "connect_spread_s": 60,
+          "warmup_s": 60,
+          "send_s": 600,
+          "settle_s": 30,
+          "revoke_at_s": 240,
+          "source_ips": 9
+        }
+      },
+      "measurements": [
+        "ws_load_messages_sent",
+        "ws_load_send_failures",
+        "ws_load_deliveries",
+        "ws_load_delivery_ms",
+        "ws_load_duplicate_deliveries",
+        "ws_load_unexpected_closes",
+        "ws_load_revoke_calls",
+        "ws_load_revoke_errors",
+        "ws_load_revoke_close_ms",
+        "ws_load_revoked_still_open",
+        "ws_load_post_revocation_frames",
+        "ws_load_revoked_reconnect_accepted",
+        "derived.lost_deliveries",
+        "derived.revoked_closed_ratio",
+        "probe.rss_peak_bytes",
+        "probe.goroutines_after_stop_delta"
+      ],
+      "rules": [
+        {
+          "metric": "ws_load_revoke_errors",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "every sign-out request must succeed, otherwise the cohort was never revoked"
+        },
+        {
+          "metric": "ws_load_revoke_close_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 2000,
+          "source": "proposal",
+          "note": "twice the documented one-second delivery recheck bound in services/ws-hub/README.md"
+        },
+        {
+          "metric": "ws_load_revoke_close_ms",
+          "stat": "max",
+          "op": "<=",
+          "value": 5000,
+          "source": "proposal"
+        },
+        {
+          "metric": "ws_load_revoked_still_open",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal"
+        },
+        {
+          "metric": "ws_load_post_revocation_frames",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "frames received by a revoked socket more than 2 s after its sign-out"
+        },
+        {
+          "metric": "ws_load_revoked_reconnect_accepted",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal"
+        },
+        {
+          "metric": "ws_load_delivery_ms",
+          "stat": "p(95)",
+          "op": "<=",
+          "value": 500,
+          "source": "plan",
+          "ref": "docs/superpowers/plans/MVP_MASTER_PLAN.md section 12, WS load row",
+          "note": "healthy receivers only"
+        },
+        {
+          "metric": "derived.lost_deliveries",
+          "stat": "value",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "healthy receivers only"
+        },
+        {
+          "metric": "ws_load_unexpected_closes",
+          "stat": "count",
+          "op": "==",
+          "value": 0,
+          "source": "proposal",
+          "note": "healthy receivers and senders only"
+        }
+      ]
+    }
+  }
+}

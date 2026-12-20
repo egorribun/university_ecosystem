@@ -60,18 +60,40 @@ def test_load_traffic_uses_authorized_chat_api_and_ws_join_only() -> None:
     assert "UEWSMVP\\\\|${runId}\\\\|" in compact
 
 
-def test_message_writes_use_json_and_run_scoped_idempotency() -> None:
+def test_message_writes_use_form_fields_and_run_scoped_idempotency() -> None:
     source = SCRIPT_PATH.read_text(encoding="utf-8")
     send_message = source.split("function sendSyntheticMessage", maxsplit=1)[1].split(
         "export default function", maxsplit=1
     )[0]
 
-    assert "JSON.stringify({ content })" in send_message
-    assert re.search(
-        r'["\']Content-Type["\']:\s*["\']application/json["\']', send_message
-    )
+    # The send route declares ``content`` as a form field (see the generated
+    # OpenAPI document: multipart/form-data); a JSON body arrives empty and is
+    # rejected as an empty message.
+    assert re.search(r"http\.post\(\s*url,\s*\{ content \},", send_message)
+    assert "JSON.stringify" not in send_message
+    assert "application/json" not in send_message
     assert "Idempotency-Key" in send_message
     assert "ws-mvp-${runId}-${pairIndex}-${seq}" in send_message
+
+
+def test_a_rejected_message_counts_as_a_failure_and_fails_the_run() -> None:
+    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    send_message = source.split("function sendSyntheticMessage", maxsplit=1)[1].split(
+        "export default function", maxsplit=1
+    )[0]
+
+    accepted = send_message.index("response.status === 200 || response.status === 201")
+    assert "messagesSent.add(1)" in send_message[accepted:]
+    # Everything that is not an accepted status falls through to the failure counter.
+    assert send_message.rindex("sendFailures.add(1)") > send_message.index(
+        "messagesSent.add(1)"
+    )
+    assert "senderPaused = !sendSyntheticMessage(" in source
+    assert 'ws_mvp_send_failures: ["count==0"]' in source
+    assert (
+        "ws_mvp_messages_sent: [`count>${PROFILE.minimumMessagesSent - 1}`]" in source
+    )
+    assert "ws_mvp_messages_delivered: [" in source
 
 
 def test_all_connections_must_remain_open_for_the_complete_profile_duration() -> None:

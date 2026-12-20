@@ -1,0 +1,23 @@
+{
+  "description": "Golden virtual-user to room-member mapping. core.test.mjs and tests/test_ws_load_profiles.py both check it, so helpers/core.js assignSlot and scripts/loadtest/profiles.py cohort_of_member cannot drift apart.",
+  "topology": {
+    "rooms": 3,
+    "receivers_per_room": 4,
+    "healthy_receivers_per_room": 2,
+    "slow_per_room": 1,
+    "revoke_per_room": 1
+  },
+  "cases": [
+    { "vu": 1, "room": 0, "member": 0, "cohort": "sender" },
+    { "vu": 2, "room": 0, "member": 1, "cohort": "healthy" },
+    { "vu": 3, "room": 0, "member": 2, "cohort": "healthy" },
+    { "vu": 4, "room": 0, "member": 3, "cohort": "slow" },
+    { "vu": 5, "room": 0, "member": 4, "cohort": "revoked" },
+    { "vu": 6, "room": 1, "member": 0, "cohort": "sender" },
+    { "vu": 10, "room": 1, "member": 4, "cohort": "revoked" },
+    { "vu": 11, "room": 2, "member": 0, "cohort": "sender" },
+    { "vu": 15, "room": 2, "member": 4, "cohort": "revoked" },
+    { "vu": 16, "room": null, "member": null, "cohort": null },
+    { "vu": 0, "room": null, "member": null, "cohort": null }
+  ]
+}
