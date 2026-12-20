@@ -47,6 +47,7 @@ vi.mock("@/components/messenger/ProfileModal", () => ({
 }))
 
 import MessengerFeature from "@/features/messenger/MessengerFeature"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 
 interface ConfirmDialogState {
   open: boolean
@@ -229,16 +230,7 @@ function stubMatchMedia({
         const below = /\(width < (\d+)px\)/u.exec(query)
         if (below) matches = viewportWidth < Number(below[1])
       }
-      return {
-        matches,
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      }
+      return createMediaQueryList(query, matches)
     },
   })
 }

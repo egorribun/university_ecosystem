@@ -28,6 +28,7 @@ import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
 import { createSyncI18n } from "@/tests/helpers/lazyI18n"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")
 const RESET_TOKEN_TTL_MS = 45 * 60 * 1000
@@ -80,19 +81,6 @@ function mockBreachRange() {
   return vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async () => new Response("", { status: 200 }))
-}
-
-function mockReducedMotion() {
-  return vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-    matches: query === "(prefers-reduced-motion: reduce)",
-    media: query,
-    onchange: null,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }))
 }
 
 function readStateRecord(state: unknown): Record<string, unknown> {
@@ -273,7 +261,7 @@ describe("ResetPassword part 1 behavior", () => {
       now: 1_800_000_000_000,
       toFake: ["setTimeout", "clearTimeout", "Date"],
     })
-    mockReducedMotion()
+    mockReducedMotionMatchMedia()
     mockBreachRange()
     const payloads: unknown[] = []
     vi.spyOn(api, "post").mockImplementation(async (_url, body) => {
@@ -1647,7 +1635,7 @@ describe("ResetPassword part 1 behavior", () => {
       now: 1_800_000_000_000,
       toFake: ["setTimeout", "clearTimeout", "Date"],
     })
-    mockReducedMotion()
+    mockReducedMotionMatchMedia()
     mockBreachRange()
 
     const customI18n = createSyncI18n(

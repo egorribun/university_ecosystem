@@ -140,6 +140,7 @@ vi.mock("@/components/error/WidgetErrorBoundary", () => ({
 }))
 
 import Dashboard from "../Dashboard"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 const originalMatchMediaDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia")
 
@@ -348,16 +349,7 @@ describe("Dashboard page", () => {
 
   it("skips the cascade only when the reduced-motion media query itself matches", () => {
     state.prefersReducedMotion = false
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      matches: query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    mockReducedMotionMatchMedia()
 
     render(<Dashboard />)
 

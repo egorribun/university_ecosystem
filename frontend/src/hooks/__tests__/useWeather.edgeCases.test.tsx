@@ -6,6 +6,7 @@ import { weatherQueryKey } from "@/api/hooks/weather"
 import type { WeatherCoordinates, WeatherSnapshot } from "@/api/weather"
 import { CAMPUS_COORDINATES } from "@/constants/campus"
 import { useWeather } from "../useWeather"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 const makeQueryClient = () => new QueryClient()
 
@@ -112,16 +113,7 @@ describe("useWeather edge cases", () => {
   })
 
   it("queries prefers-reduced-motion media feature to suppress weather animation", async () => {
-    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
-      matches: query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }))
+    mockReducedMotionMatchMedia()
 
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       makeWeatherResponse({

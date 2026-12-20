@@ -3,21 +3,11 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AppShellProvider, useAppShell } from "@/contexts/AppShellContext"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <AppShellProvider>{children}</AppShellProvider>
 )
-
-const createMediaQueryList = (media: string, matches: boolean): MediaQueryList => ({
-  matches,
-  media,
-  onchange: null,
-  addListener: () => undefined,
-  removeListener: () => undefined,
-  addEventListener: () => undefined,
-  removeEventListener: () => undefined,
-  dispatchEvent: () => false,
-})
 
 const createScrollElement = ({
   tag = "div",
@@ -133,9 +123,7 @@ describe("AppShellContext — edge behaviors", () => {
       })
     )
 
-    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
-      createMediaQueryList(query, query === "(prefers-reduced-motion: reduce)")
-    )
+    mockReducedMotionMatchMedia()
 
     const { result } = renderHook(() => useAppShell(), { wrapper })
 

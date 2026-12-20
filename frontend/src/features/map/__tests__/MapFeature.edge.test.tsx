@@ -88,6 +88,7 @@ vi.mock("@/components/motion/FadeSection", () => ({
 }))
 
 import { MapFeature } from "@/features/map/MapFeature"
+import { createMediaQueryList } from "@/tests/helpers/matchMedia"
 
 const mapI18nResources = {
   en: {
@@ -113,16 +114,7 @@ function stubMatchMedia({ viewportWidth = 1024 }: { viewportWidth?: number } = {
       const maxWidthMatch = /\(max-width:\s*(\d+)px\)/u.exec(query)
       const matches = maxWidthMatch ? viewportWidth <= Number(maxWidthMatch[1]) : false
 
-      const mql: MediaQueryList = {
-        matches,
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: () => true,
-      }
+      const mql = createMediaQueryList(query, matches)
       listsByQuery.set(query, mql)
       return mql
     },
