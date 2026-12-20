@@ -50,6 +50,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 - [Helm chart](../charts/university-ecosystem/README.md) and [Kubernetes notes](../k8s/README.md)
 - Runbooks:
   - [database backup and restore](runbooks/database-backup-restore.md)
+  - [restore drill for RPO and RTO](runbooks/restore-drill.md)
   - [Temporal network access](runbooks/temporal-network-access.md)
   - [S3 storage migration](runbooks/s3-seaweedfs-cutover.md)
   - [rejected-upload quarantine](runbooks/upload-quarantine.md)
