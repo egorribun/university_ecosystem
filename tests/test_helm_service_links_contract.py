@@ -21,10 +21,17 @@ import pytest
 import yaml
 
 from tests.test_helm_network_egress_guards import _rendered
-from tests.test_helm_staging_contract import CHART, _helm, _render_staging
+from tests.test_helm_staging_contract import (
+    _helm,
+    _render_revocation_store,
+    _render_staging,
+)
+from tests.test_redis_metrics_networkpolicy import (
+    _render_resources as _render_redis_compat,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMPLATES = CHART / "templates"
+CHARTS = ROOT / "charts"
 K8S = ROOT / "k8s"
 RELEASE = "service-links"
 BACKUP_ARGS = ("--set", "backup.enabled=true")
@@ -42,6 +49,11 @@ PROFILES = (
     "staging",
     "staging-with-backup",
 )
+# The other first-party charts render their own pods outside the application chart.
+STANDALONE_PROFILES = {
+    "revocation-store": "-revocation-redis-master",
+    "redis-compat": "-redis-master",
+}
 # Workloads each documented value set must render, so that an empty render can
 # never satisfy the "every pod" assertions below.
 CHART_WORKLOAD_SUFFIXES = frozenset(
@@ -89,7 +101,9 @@ def _pod_specs(resources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 @pytest.fixture(scope="module")
-def rendered_profiles() -> dict[str, list[dict[str, Any]]]:
+def rendered_profiles(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[str, list[dict[str, Any]]]:
     _helm()
     return {
         "development": _rendered(release=RELEASE),
@@ -98,10 +112,12 @@ def rendered_profiles() -> dict[str, list[dict[str, Any]]]:
         "staging-with-backup": _render_staging(
             *STAGING_BACKUP_ARGS, release_name=RELEASE
         ),
+        "revocation-store": _render_revocation_store(release_name=RELEASE),
+        "redis-compat": _render_redis_compat(tmp_path_factory.mktemp("redis-compat")),
     }
 
 
-@pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize("profile", (*PROFILES, *STANDALONE_PROFILES))
 def test_every_rendered_pod_template_disables_service_links(
     rendered_profiles: dict[str, list[dict[str, Any]]], profile: str
 ) -> None:
@@ -134,32 +150,53 @@ def test_service_link_contract_sees_every_chart_workload(
     assert has_backup is profile.endswith("-with-backup")
 
 
+@pytest.mark.parametrize("profile", sorted(STANDALONE_PROFILES))
+def test_standalone_chart_renders_its_redis_pod(
+    rendered_profiles: dict[str, list[dict[str, Any]]], profile: str
+) -> None:
+    names = [name for name in _pod_specs(rendered_profiles[profile])]
+    assert [name.split("/", 1)[0] for name in names] == ["StatefulSet"], profile
+    assert names[0].endswith(STANDALONE_PROFILES[profile]), profile
+
+
 def test_every_pod_bearing_chart_template_sets_the_field() -> None:
     # Templates that render nothing in the documented value sets (for example a
-    # disabled workload) are still held to the contract.
+    # disabled workload) are still held to the contract, in every first-party
+    # chart under charts/.
     pod_kind = re.compile(
         r"^kind: (?:Pod|Deployment|StatefulSet|DaemonSet|Job|CronJob)\s*$",
         re.MULTILINE,
     )
     field = re.compile(r"^ +enableServiceLinks: false$", re.MULTILINE)
+    charts = sorted(
+        path for path in CHARTS.iterdir() if (path / "Chart.yaml").is_file()
+    )
+    assert [chart.name for chart in charts] == [
+        "redis-compat",
+        "revocation-store",
+        "university-ecosystem",
+    ]
     checked = []
-    for template in sorted(TEMPLATES.glob("*.yaml")):
-        text = template.read_text(encoding="utf-8")
-        pod_kinds = len(pod_kind.findall(text))
-        if not pod_kinds:
-            continue
-        checked.append(template.name)
-        assert len(field.findall(text)) == pod_kinds, template.name
+    for chart in charts:
+        for template in sorted((chart / "templates").glob("*.yaml")):
+            text = template.read_text(encoding="utf-8")
+            pod_kinds = len(pod_kind.findall(text))
+            if not pod_kinds:
+                continue
+            checked.append(f"{chart.name}/{template.name}")
+            assert len(field.findall(text)) == pod_kinds, checked[-1]
     assert checked == [
-        "backend-deployment.yaml",
-        "backup-cronjob.yaml",
-        "file-processor-deployment.yaml",
-        "frontend-deployment.yaml",
-        "gateway-deployment.yaml",
-        "migration-job.yaml",
-        "outbox-worker-deployment.yaml",
-        "partition-maintenance-cronjob.yaml",
-        "ws-hub-deployment.yaml",
+        "redis-compat/redis.yaml",
+        "revocation-store/redis-statefulset.yaml",
+        "university-ecosystem/backend-deployment.yaml",
+        "university-ecosystem/backup-cronjob.yaml",
+        "university-ecosystem/file-processor-deployment.yaml",
+        "university-ecosystem/frontend-deployment.yaml",
+        "university-ecosystem/gateway-deployment.yaml",
+        "university-ecosystem/migration-job.yaml",
+        "university-ecosystem/outbox-worker-deployment.yaml",
+        "university-ecosystem/partition-maintenance-cronjob.yaml",
+        "university-ecosystem/ws-hub-deployment.yaml",
     ]
 
 
