@@ -306,6 +306,11 @@ spec:
             httpGet:
               path: /health/ready
               port: http
+              {{- with .Values.backend.probeHostHeader }}
+              httpHeaders:
+                - name: Host
+                  value: {{ . | quote }}
+              {{- end }}
             {{- end }}
             failureThreshold: 30
             periodSeconds: 5
@@ -317,6 +322,11 @@ spec:
             httpGet:
               path: /health/live
               port: http
+              {{- with .Values.backend.probeHostHeader }}
+              httpHeaders:
+                - name: Host
+                  value: {{ . | quote }}
+              {{- end }}
             {{- end }}
             initialDelaySeconds: 10
             periodSeconds: 15
@@ -330,6 +340,11 @@ spec:
             httpGet:
               path: /health/ready
               port: http
+              {{- with .Values.backend.probeHostHeader }}
+              httpHeaders:
+                - name: Host
+                  value: {{ . | quote }}
+              {{- end }}
             {{- end }}
             initialDelaySeconds: 5
             periodSeconds: 10

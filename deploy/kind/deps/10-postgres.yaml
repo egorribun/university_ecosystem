@@ -1,0 +1,292 @@
+# PostgreSQL 17 with pgvector, the image of docker-compose.yml. The chart expects
+# pods labelled app.kubernetes.io/name=postgresql on port 5432 (its egress rules
+# for the backend, the outbox worker, the migration Job and partition maintenance).
+# The pgbouncer of the Compose stack is not deployed: this profile connects
+# directly, so ADR-011 transaction pooling is not exercised.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: postgresql
+spec:
+  selector:
+    app.kubernetes.io/name: postgresql
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: postgresql
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgresql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgresql
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # The image's entrypoint runs initdb under any UID that is missing from
+        # /etc/passwd (libnss_wrapper), so a high UID needs no extra mount.
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+          imagePullPolicy: IfNotPresent
+          args:
+            - postgres
+            - -c
+            - max_connections=500
+            # The outbox recovery watermark needs commit timestamps (values.yaml).
+            - -c
+            - track_commit_timestamp=on
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_DB
+              value: university
+            # initdb refuses a mount point that carries lost+found or group bits.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            # The password is read from a mounted file, not from the environment.
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/secrets/ue/postgres-password
+          ports:
+            - name: postgres
+              containerPort: 5432
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "university"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          # A first start runs initdb and the entrypoint's temporary server; the
+          # liveness probe only begins once this one has succeeded, so a slow
+          # first start is not killed.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "university"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "university"]
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: credentials
+              mountPath: /run/secrets/ue
+              readOnly: true
+            # The root file system is read-only: the Unix socket directory and
+            # /tmp (the entrypoint's temporary files) are the only other writes.
+            - name: socket
+              mountPath: /run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-postgres-credentials
+                  items:
+                    - key: postgres-password
+                      path: postgres-password
+        - name: socket
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# Only the workloads that hold a database login may connect. The component values
+# are the chart's own labels; the migration Job carries only its component label.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-postgres-clients
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgresql
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - backend
+                  - outbox-worker
+                  - partition-maintenance
+                  - migration
+        - podSelector:
+            matchLabels:
+              university-ecosystem.dev/postgres-client: "true"
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# One-shot role and database bootstrap, the same scripts as the Compose services
+# postgres-databases-init and postgres-roles-init. ue-kind.sh creates the
+# ConfigMap from infrastructure/postgres-roles/ so the SQL is never copied. The
+# passwords arrive as files: run-bootstrap.sh reads each <NAME>_FILE itself, and
+# the first lines below read the superuser password the same way for psql.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-bootstrap
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: postgres-bootstrap
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-bootstrap
+        university-ecosystem.dev/postgres-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              PGPASSWORD="$(cat "${PGPASSWORD_FILE}")"
+              export PGPASSWORD
+              until pg_isready -h postgres -p 5432 -U postgres >/dev/null 2>&1; do sleep 2; done
+              for database in spicedb temporal temporal_visibility; do
+                exists="$(psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${database}'")"
+                if [ "${exists}" != "1" ]; then
+                  psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${database}\""
+                fi
+              done
+              unset PGPASSWORD
+              exec /bin/sh /bootstrap/run-bootstrap.sh
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGUSER
+              value: postgres
+            - name: POSTGRES_DB
+              value: university
+            - name: PGPASSWORD_FILE
+              value: /run/secrets/ue/postgres-password
+            - name: UE_MIGRATOR_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-migrator-password
+            - name: UE_APP_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-app-password
+            - name: UE_WORKER_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-worker-password
+            - name: UE_SPICEDB_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-spicedb-password
+            - name: UE_TEMPORAL_DB_PASSWORD_FILE
+              value: /run/secrets/ue/ue-temporal-password
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: bootstrap
+              mountPath: /bootstrap
+              readOnly: true
+            - name: credentials
+              mountPath: /run/secrets/ue
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: bootstrap
+          configMap:
+            name: postgres-roles-bootstrap
+            defaultMode: 0444
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-postgres-credentials
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+---
+# The bootstrap Job only connects out: it admits no inbound traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-postgres-bootstrap
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-bootstrap
+  policyTypes:
+    - Ingress

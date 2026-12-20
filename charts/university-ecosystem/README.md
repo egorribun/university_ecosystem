@@ -49,6 +49,13 @@ fills from the GitHub Environment variable of the same name. For a production
 release the script stops before any Helm call when it is missing or not a canonical
 UUID, and elsewhere it prints a warning and leaves the chart value empty.
 
+`backend.probeHostHeader` sets the `Host` header of the backend's three kubelet HTTP
+probes. It is empty by default, which keeps the kubelet's own Host (the pod IP) and
+renders the manifests exactly as before. An API that validates Host headers
+(`ALLOWED_HOSTS` set) answers that Host with 400, so a deployment that sets it also
+sets this value to one of the listed hosts, for example `localhost`. It has no effect
+when `internalHttpMTLS.enabled` is true, because those probes run inside the pod.
+
 The dependency trust boundary is deliberately narrow: the cache-compatible
 Redis image must render as `docker.io/redis:7.4.11-alpine`, its metrics sidecar as
 `docker.io/oliver006/redis_exporter`, and NATS as `docker.io/nats`. The cache is

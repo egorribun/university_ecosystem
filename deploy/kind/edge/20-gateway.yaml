@@ -1,0 +1,36 @@
+# One public origin, https://ue.localhost:8443, as in the Compose stack where
+# Caddy serves the frontend, the API and the WebSocket under a single host. A
+# single origin avoids the CORS and service-worker differences that ADR-054 and
+# docs/DEPLOY.md call out. *.localhost resolves to loopback in browsers and curl.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: ue
+  namespace: university-ecosystem
+  annotations:
+    # cert-manager's Gateway API integration creates the Certificate for the
+    # HTTPS listener from this issuer (10-issuer.yaml).
+    cert-manager.io/cluster-issuer: ue-kind-selfsigned
+spec:
+  gatewayClassName: ue-kind
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: ue.localhost
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: ue.localhost
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: ue-kind-tls
+      allowedRoutes:
+        namespaces:
+          from: Same

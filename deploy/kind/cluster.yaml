@@ -1,0 +1,33 @@
+# kind cluster for the v1.1 application deployment behind Envoy Gateway.
+#
+# See docs/adr/ADR-060-envoy-gateway-kind-deployment.md and
+# docs/runbooks/kind-envoy-deployment.md. ue-kind.sh passes the same name to
+# `kind create cluster --name`, and a static test keeps the two equal.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ue-v11-kind
+networking:
+  # kindnet does not enforce NetworkPolicy. Calico (pinned in pins.env) does,
+  # which is what the chart's default-deny policies need to mean anything.
+  disableDefaultCNI: true
+  ipFamily: ipv4
+  # Calico's default IPv4 pool is 192.168.0.0/16; matching it keeps kube-proxy
+  # and Calico agreeing about what is a pod address.
+  podSubnet: 192.168.0.0/16
+  serviceSubnet: 10.96.0.0/16
+  # Never expose the API server on a non-loopback address.
+  apiServerAddress: 127.0.0.1
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # Envoy Gateway's data-plane Service is a NodePort (edge/00-gateway-class.yaml
+      # pins 30443 and 30080). Both host ports bind loopback only, and neither
+      # collides with the Compose stack, which publishes 80 and 443.
+      - containerPort: 30443
+        hostPort: 8443
+        listenAddress: 127.0.0.1
+        protocol: TCP
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: 127.0.0.1
+        protocol: TCP

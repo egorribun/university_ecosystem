@@ -697,6 +697,9 @@ also_copy = [
     # raw Kubernetes tree; keep that documentation in the isolated baseline
     # so stats collection cannot fail before mutation execution.
     "k8s/README.md",
+    # test_kind_envoy_deployment_contract reads the kind deployment manifests,
+    # pins and helper script under deploy/kind.
+    "deploy",
     # Raw Gateway API contracts read the GatewayClass bootstrap manifest.
     # Its narrow directory also creates the destination parent for mutmut.
     "k8s/gateway-api",
