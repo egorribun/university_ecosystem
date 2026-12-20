@@ -733,6 +733,84 @@ def test_script_has_no_pipeline_that_can_fail_through_sigpipe() -> None:
 # --- the values overlay --------------------------------------------------------
 
 
+def _backend_probes(documents: Any) -> list[dict[str, Any]]:
+    """Every probe of the backend container in the rendered documents."""
+    probes = []
+    pods = _pod_specs([doc for doc in documents if isinstance(doc, dict)])
+    for name, spec in pods:
+        for container in spec["containers"]:
+            if container["name"] != "backend" or not name.endswith("-backend"):
+                continue
+            probes += [
+                container[key]
+                for key in ("startupProbe", "livenessProbe", "readinessProbe")
+                if key in container
+            ]
+    return probes
+
+
+def test_backend_validates_host_headers_for_exactly_the_hosts_that_call_it() -> None:
+    values = yaml.safe_load(_read(KIND / "values-kind.yaml"))["backend"]
+    allowed = [host.strip() for host in values["env"]["ALLOWED_HOSTS"].split(",")]
+    # A wildcard would turn Host validation off.
+    assert allowed
+    assert not any("*" in host for host in allowed), allowed
+    public = {
+        listener["hostname"]
+        for doc in _kind_manifests("edge")
+        if doc["kind"] == "Gateway"
+        for listener in doc["spec"]["listeners"]
+    } | {
+        hostname
+        for doc in _kind_manifests("edge")
+        if doc["kind"] == "HTTPRoute"
+        for hostname in doc["spec"]["hostnames"]
+    }
+    rendered = _rendered()
+    service = next(
+        doc["metadata"]["name"]
+        for doc in rendered
+        if doc["kind"] == "Service"
+        and doc["metadata"]["labels"].get("app.kubernetes.io/component") == "backend"
+    )
+    probe_host = values["probeHostHeader"]
+    # The edge's hostnames, the Service name that gateway, ws-hub, file-processor
+    # and the frontend call, and the host the kubelet probes send.
+    assert set(allowed) == public | {service, probe_host}
+    # Every in-cluster URL that points at a backend Service names an allowed host.
+    called = set()
+    for _, spec in _pod_specs(list(rendered)):
+        for container in spec["containers"]:
+            for item in container.get("env", []):
+                match = re.match(r"https?://([^/:]+)", str(item.get("value", "")))
+                if match and match.group(1).endswith("-backend"):
+                    called.add(match.group(1))
+    assert called == {service}
+    # The kubelet sends the pod IP as Host unless told otherwise; the API answers
+    # that with 400, so each HTTP probe of the backend carries an allowed Host.
+    probes = [probe for probe in _backend_probes(rendered) if "httpGet" in probe]
+    assert len(probes) == 3
+    for probe in probes:
+        assert probe["httpGet"]["httpHeaders"] == [
+            {"name": "Host", "value": probe_host}
+        ]
+    assert probe_host in allowed
+
+
+def test_probe_host_header_is_off_by_default_in_the_chart() -> None:
+    plain = _render()
+    assert plain.returncode == 0, plain.stderr
+    probes = _backend_probes(yaml.safe_load_all(plain.stdout))
+    assert len([probe for probe in probes if "httpGet" in probe]) == 3
+    assert all("httpHeaders" not in probe["httpGet"] for probe in probes)
+    explicit = _render("--set-string", "backend.probeHostHeader=localhost")
+    assert explicit.returncode == 0, explicit.stderr
+    for probe in _backend_probes(yaml.safe_load_all(explicit.stdout)):
+        assert probe["httpGet"]["httpHeaders"] == [
+            {"name": "Host", "value": "localhost"}
+        ]
+
+
 def test_overlay_uses_neither_chart_routing_mode_and_holds_no_secret() -> None:
     values = yaml.safe_load(_read(KIND / "values-kind.yaml"))
     assert values["global"]["environment"] == "development"

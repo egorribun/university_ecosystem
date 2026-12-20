@@ -36,8 +36,8 @@ and a broad trusted-proxy range for `X-Forwarded-For`.
 | `deploy/kind/flagd/` | Kustomize overlay of `k8s/flagd/` without the ServiceMonitor |
 | `tests/test_kind_envoy_deployment_contract.py` | Static contract, no cluster needed |
 
-No file under `charts/` changed, and the rendered manifests of the existing values
-files are byte-identical to the base commit.
+The chart gained one optional value, `backend.probeHostHeader` (empty by default).
+With it unset the rendered manifests are byte-identical to the base commit.
 
 ## Safety
 
@@ -132,7 +132,10 @@ Fixed in the profile:
 - The application refuses an empty `ELASTICSEARCH_PASSWORD_FILE`, so the generated
   file has content.
 - In development, `ALLOWED_HOSTS` defaults to localhost: the kubelet probe (Host: pod
-  IP) got 400 and the backend never became Ready. The overlay sets `ALLOWED_HOSTS: "*"`.
+  IP) got 400 and the backend never became Ready. The overlay lists exactly the hosts
+  that call the backend (`ue.localhost`, its Service name and `localhost`) and the
+  chart's new `backend.probeHostHeader` makes the three HTTP probes send `localhost`,
+  so Host validation stays on.
 - ws-hub dials Redis once at start-up and stays at 503 when Redis starts later, so
   the application release is installed without `--wait`, ws-hub is restarted once
   Redis is Ready, and then every workload is waited for.

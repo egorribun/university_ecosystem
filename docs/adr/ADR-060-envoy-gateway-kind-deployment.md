@@ -52,7 +52,7 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Component | State in the chart | What does not deploy into kind today |
 | --- | --- | --- |
 | Gateway API and Envoy | `templates/gateway-api.yaml` renders Gateway, HTTPRoutes and policies when enabled | The block above. Staging and production profiles are unusable for kind, so the application runs `global.environment=development`, with development guards. The dormant template also renders local rate-limit rules with `sourceCIDR.type: Distinct`, which Envoy Gateway v1.9 does not support per client (chart README). |
-| backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. `MVP_TENANT_ID` is rendered only from `backend.config.mvpTenantId`, which is empty by default; `ue-kind.sh` sets it for the backend and the outbox worker. Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered, and in development an unset value allows only localhost, so the kubelet probe (Host: pod IP) and the gateway (Host: Service name) get 400; the overlay sets `backend.env.ALLOWED_HOSTS` to `*`. |
+| backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. `MVP_TENANT_ID` is rendered only from `backend.config.mvpTenantId`, which is empty by default; `ue-kind.sh` sets it for the backend and the outbox worker. Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered, and in development an unset value allows only localhost, so the kubelet probe (Host: pod IP) and the gateway (Host: Service name) get 400; the overlay lists the three hosts that call the backend in `backend.env.ALLOWED_HOSTS` and sets the new chart value `backend.probeHostHeader` so the probes send an allowed Host. |
 | outbox-worker | Deployment | Same S3 egress and `SPICEDB_INSECURE` gaps. |
 | notifications-worker | Not in the chart (ADR-054 addendum, 2026-11-13) | Compose runs it; Helm has no workload for it. |
 | frontend | Deployment, Service | Nothing blocking. Needs an edge: no NetworkPolicy admits an edge controller unless `ingress.enabled` or `gatewayApi.enabled`. |
@@ -214,7 +214,7 @@ restart, and must not be read as a Temporal result (question 3).
 
 `global.environment=development` is forced by the chart, as shown in the gap
 analysis. Inside it the Go services and the API run their development guards, so
-ADR-058's production-mode checks are not exercised, and `ALLOWED_HOSTS` is `*` (the edge routes only `ue.localhost`).
+ADR-058's production-mode checks are not exercised, and `ALLOWED_HOSTS` names only the hosts the profile serves.
 Pod Security is `enforce: baseline` with `restricted` as warning and audit, because
 the dependency manifests had not run when it was chosen; the first run produced no
 warning, and the chart's own pods already meet `restricted`. Kyverno, ExternalSecrets, KEDA, metrics-server and HPA tests, failover
@@ -287,6 +287,8 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
    around: pods get service-link variables, so a Service named `flagd` made the
    migration Job fail on `FLAGD_PORT` (`enableServiceLinks: false` on the chart's
    pods would fix it), and ws-hub dials Redis once at start-up and stays at 503 when
-   Redis starts later (a retry in ws-hub, or the chart ordering the two).
+   Redis starts later (a retry in ws-hub, or the chart ordering the two). The only
+   change under `charts/` is the optional `backend.probeHostHeader`, which lets the
+   probes of an API with `ALLOWED_HOSTS` send an allowed Host.
 8. Global rate limiting (Envoy rate-limit service plus Redis) for the upgrade
    budget: wanted in v1.1?

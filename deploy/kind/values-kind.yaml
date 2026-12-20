@@ -38,13 +38,14 @@ backend:
     # this the client insists on TLS (app/core/spicedb.py) and every permission
     # check fails.
     SPICEDB_INSECURE: "true"
-    # The profile runs with ENVIRONMENT=development, where an unset ALLOWED_HOSTS
-    # means localhost, 127.0.0.1 and testserver only. The kubelet probes the pod
-    # with its IP as the Host header and the gateway calls it by Service name, so
-    # both got "400 Invalid host header" and the backend never became Ready. Staging
-    # and production leave the variable unset, which turns the check off. The edge
-    # routes only the ue.localhost host (edge/20-gateway.yaml).
-    ALLOWED_HOSTS: "*"
+    # In development an unset ALLOWED_HOSTS means localhost, 127.0.0.1 and testserver
+    # only, which rejected the edge (Host: ue.localhost), the callers that use the
+    # Service name (gateway, ws-hub, file-processor, frontend SSR) and the kubelet
+    # probes (Host: pod IP). These are exactly the hosts the profile serves; the
+    # probes send localhost (probeHostHeader below). A static test keeps the list
+    # equal to the Gateway hostname and the rendered Service name.
+    ALLOWED_HOSTS: "ue.localhost,ue-university-ecosystem-backend,localhost"
+  probeHostHeader: localhost
   config:
     # Gateway-side hop. Envoy Gateway pods get addresses from the kind pod CIDR,
     # which Calico assigns from 192.168.0.0/16 (cluster.yaml). Naming the pod CIDR

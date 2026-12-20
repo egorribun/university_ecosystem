@@ -44,6 +44,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
     newer = {
         **(globals().get("_HELM_TENANT_PINS") or {}),
         **(globals().get("_SERVICELINKS_PINS") or {}),
+        **(globals().get("_KIND_PROBE_HOST_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -59923,6 +59924,8 @@ _SERVICELINKS_REVERSALS = {
 
 
 def _servicelinks_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer kind probe Host layer restores its exact predecessor first.
+    actual = _kind_probe_host_source_if_current(path, actual)
     pins = _SERVICELINKS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -59941,6 +59944,8 @@ def _servicelinks_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _servicelinks_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer kind probe Host layer restores its exact predecessor first.
+    actual = _kind_probe_host_source_if_current(path, actual)
     pins = _SERVICELINKS_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -59952,7 +59957,10 @@ def _servicelinks_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _servicelinks_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer kind probe Host layer restores its predecessor first.
+    return _kind_probe_host_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_servicelinks_rebind_restores_exact_predecessors() -> None:
@@ -60092,3 +60100,346 @@ def test_servicelinks_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _servicelinks_source_predecessor(path, changed)
+
+
+# Kind probe Host header (2026-12-20): the kind deployment validates Host headers
+# instead of allowing any host, so the chart gains an optional
+# `backend.probeHostHeader` (empty by default) that adds one explicit `Host` header to
+# the three HTTP probes of the backend container (startup, liveness and readiness). An
+# API with `ALLOWED_HOSTS` set answers the kubelet's own Host, the pod IP, with 400.
+# Three bound sources change: the chart values file, its schema and the backend
+# deployment template. Each gains pure insertions, so this newest layer removes
+# exactly those fragments and must reproduce the previous digests before any older
+# layer judges its own generation. It is newer than the service-links layer and runs
+# ahead of it. Every line-bound identity sits above the inserted blocks: the two
+# backend identities on lines 30 and 33 of the template and the values identities
+# on lines 112, 117 and 139, so none moves. No identity is added: 524/242/27/15.
+_KIND_PROBE_HOST_VALUES = "charts/university-ecosystem/values.yaml"
+_KIND_PROBE_HOST_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_KIND_PROBE_HOST_BACKEND = (
+    "charts/university-ecosystem/templates/backend-deployment.yaml"
+)
+# path -> (exact predecessor digest, exact current digest)
+_KIND_PROBE_HOST_PINS = {
+    _KIND_PROBE_HOST_VALUES: (
+        bytes.fromhex(
+            "f6 59 bd 2e 8c b6 75 fb c3 41 46 fe 33 60 10 15"
+            " 1c 49 6b a3 3f 5a 38 59 8a 9b c9 c2 df e3 c2 48"
+        ),
+        bytes.fromhex(
+            "13 4c ff 2e 86 e7 72 18 69 08 35 32 2d 62 89 38"
+            " 6e 0b 42 0d b5 fb 2b 3b 30 be 05 33 68 0c bc f1"
+        ),
+    ),
+    _KIND_PROBE_HOST_SCHEMA: (
+        bytes.fromhex(
+            "af 2d 61 96 09 89 0b 66 df 60 10 bb cc 1b a0 bb"
+            " 6e f3 18 9a 9f 52 d2 b2 54 e6 7f 9d ac 3d a4 fe"
+        ),
+        bytes.fromhex(
+            "2a df 0a ad 97 2d c5 c9 00 88 43 15 42 1a 1c fb"
+            " 3e 52 d9 a2 da 06 52 22 38 76 07 d8 25 5d b5 b7"
+        ),
+    ),
+    _KIND_PROBE_HOST_BACKEND: (
+        bytes.fromhex(
+            "6e 6b 38 ff a6 dd 1c 5f 07 97 fb bf 62 a5 e5 7d"
+            " a9 25 b2 7e e9 59 47 4a c2 dd c3 31 16 cf b1 22"
+        ),
+        bytes.fromhex(
+            "2d b3 0c 1c c5 39 5c 54 60 63 53 be 02 a5 e0 28"
+            " 89 e0 23 64 a6 ea 80 5b d5 be 94 d3 ef b7 fa a0"
+        ),
+    ),
+}
+# path -> ((anchor, inserted), ...): each inserted fragment sits directly after its
+# anchor, and the pair is the exact fragment the layer removes. The template anchors are
+# unique per probe: the startup probe is the only one with a `timeoutSeconds: 5` line
+# above its `else` branch, the liveness probe the only one that names `/health/live`,
+# and the readiness probe the one whose `else` follows the exec command directly.
+_KIND_PROBE_HOST_HEADER_BLOCK = (
+    b"              {{- with .Values.backend.probeHostHeader }}\n"
+    b"              httpHeaders:\n"
+    b"                - name: Host\n"
+    b"                  value: {{ . | quote }}\n"
+    b"              {{- end }}\n"
+)
+_KIND_PROBE_HOST_INSERTIONS = {
+    _KIND_PROBE_HOST_VALUES: (
+        (
+            b"  service:\n    type: ClusterIP\n    port: 8000\n",
+            (
+                b"  # Host header of the kubelet HTTP probes. Empty keeps the kubelet default, the pod\n"
+                b"  # IP, which the API rejects with 400 whenever ALLOWED_HOSTS is set and does not\n"
+                b"  # list it. Set it to one of the ALLOWED_HOSTS entries to validate Host headers.\n"
+                b'  probeHostHeader: ""\n'
+            ),
+        ),
+    ),
+    _KIND_PROBE_HOST_SCHEMA: (
+        (
+            (
+                b'    "backend": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "$ref": "#/definitions/service"\n'
+                b"        },\n"
+            ),
+            (b'        "probeHostHeader": {\n          "type": "string"\n        },\n'),
+        ),
+    ),
+    _KIND_PROBE_HOST_BACKEND: (
+        (
+            (
+                b"            timeoutSeconds: 5\n"
+                b"            {{- else }}\n"
+                b"            httpGet:\n"
+                b"              path: /health/ready\n"
+                b"              port: http\n"
+            ),
+            _KIND_PROBE_HOST_HEADER_BLOCK,
+        ),
+        (
+            (b"              path: /health/live\n              port: http\n"),
+            _KIND_PROBE_HOST_HEADER_BLOCK,
+        ),
+        (
+            (
+                b'"--port", "{{ .Values.backend.service.port }}"]\n'
+                b"            {{- else }}\n"
+                b"            httpGet:\n"
+                b"              path: /health/ready\n"
+                b"              port: http\n"
+            ),
+            _KIND_PROBE_HOST_HEADER_BLOCK,
+        ),
+    ),
+}
+# Where the first inserted fragment may begin at the earliest: every line-bound identity
+# of the file sits above it.
+_KIND_PROBE_HOST_FIRST_LINE_BELOW = {
+    _KIND_PROBE_HOST_VALUES: 139,
+    _KIND_PROBE_HOST_BACKEND: 33,
+}
+
+
+def _kind_probe_host_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path not in _KIND_PROBE_HOST_PINS:
+        return actual
+    previous, current = _KIND_PROBE_HOST_PINS[path]
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for anchor, inserted in _KIND_PROBE_HOST_INSERTIONS[path]:
+        assert restored.count(anchor + inserted) == 1, message
+        restored = restored.replace(anchor + inserted, anchor, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _kind_probe_host_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _KIND_PROBE_HOST_PINS
+        and hashlib.sha256(actual).digest() == _KIND_PROBE_HOST_PINS[path][1]
+    ):
+        return _kind_probe_host_source_predecessor(path, actual)
+    return actual
+
+
+def _kind_probe_host_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_kind_probe_host_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _KIND_PROBE_HOST_PINS.items():
+        live = _kind_probe_host_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _kind_probe_host_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert b"probeHostHeader" not in restored
+        assert _kind_probe_host_source_predecessor(path, restored) == restored
+        assert _kind_probe_host_source_if_current(path, live) == restored
+        assert _kind_probe_host_source_if_current(path, restored) == restored
+    assert _kind_probe_host_source_predecessor("unrelated", b"same") == b"same"
+    assert _kind_probe_host_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_kind_probe_host_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _KIND_PROBE_HOST_PINS:
+        live = _kind_probe_host_live_bytes(path)
+        restored = _kind_probe_host_source_predecessor(path, live)
+        for layer in (
+            _servicelinks_source_if_current,
+            _servicelinks_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+            _backup12_source_if_current,
+            _backup12_source_predecessor,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _alpine_mirror_source_predecessor,
+            _stryker_timeout_source_if_current,
+            _apk_tools_3013_source_if_current,
+            _apk_tools_3013_source_predecessor,
+            _busybox_r35_source_if_current,
+            _busybox_r35_source_predecessor,
+            _semver_redos_source_if_current,
+            _semver_redos_source_predecessor,
+            _busybox_r34_source_if_current,
+            _busybox_r34_source_predecessor,
+            _caddy_mount_order_source_if_current,
+            _caddy_mount_order_source_predecessor,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        # The disk readers of the layers below hand out the generation without the
+        # inserted fragments, and the service-links layer reads its own predecessor.
+        assert _servicelinks_live_bytes(path) == restored
+        for reader in (
+            _deps3_live_bytes,
+            _nightly96_live_bytes,
+            _backup12_live_bytes,
+            _helm_tenant_live_bytes,
+            _caddy_mount_order_live_bytes,
+            _alpine_mirror_live_bytes,
+        ):
+            assert b"probeHostHeader" not in reader(path)
+
+
+def test_kind_probe_host_bound_source_reader_maps_the_three_files() -> None:
+    for path in _KIND_PROBE_HOST_PINS:
+        live = _kind_probe_host_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+        assert b"probeHostHeader" not in Path(_CLEANUP1212_ROOT / path).read_bytes()
+    for path in (_KIND_PROBE_HOST_VALUES, _KIND_PROBE_HOST_BACKEND):
+        restored = _cleanup1212_source_if_current(
+            path, _kind_probe_host_live_bytes(path)
+        )
+        assert hashlib.sha256(restored).digest() == _CLEANUP1212_PINS[path][0]
+
+
+def test_kind_probe_host_edit_inserts_only_the_probe_header() -> None:
+    for path, insertions in _KIND_PROBE_HOST_INSERTIONS.items():
+        live = _kind_probe_host_live_bytes(path)
+        restored = _kind_probe_host_source_predecessor(path, live)
+        rebuilt = restored
+        for anchor, inserted in insertions:
+            assert re.search(rb"(?i)probe", inserted) is not None
+            assert rebuilt.count(anchor) == 1
+            rebuilt = rebuilt.replace(anchor, anchor + inserted, 1)
+        assert rebuilt == live
+    values = _kind_probe_host_live_bytes(_KIND_PROBE_HOST_VALUES)
+    schema = _kind_probe_host_live_bytes(_KIND_PROBE_HOST_SCHEMA)
+    backend = _kind_probe_host_live_bytes(_KIND_PROBE_HOST_BACKEND)
+    # The default is blank, which keeps the kubelet's own Host and the old render.
+    assert values.count(b'  probeHostHeader: ""\n') == 1
+    assert schema.count(b'"probeHostHeader"') == 1
+    # One header block per HTTP probe: startup, liveness and readiness.
+    assert backend.count(_KIND_PROBE_HOST_HEADER_BLOCK) == 3
+    assert backend.count(b".Values.backend.probeHostHeader") == 3
+    assert backend.count(b"httpHeaders:") == 3
+
+
+def test_kind_probe_host_rebind_keeps_every_bound_identity_in_place() -> None:
+    for path, floor in _KIND_PROBE_HOST_FIRST_LINE_BELOW.items():
+        live = _kind_probe_host_live_bytes(path)
+        restored = _kind_probe_host_source_predecessor(path, live)
+        now = live.split(b"\n")
+        before = restored.split(b"\n")
+        # The files differ only below the first inserted line, which sits under
+        # every line-bound identity, so nothing above it moves.
+        first = next(i for i in range(len(before)) if now[i] != before[i])
+        assert first + 1 > floor
+        assert now[:first] == before[:first]
+        # Everything after the insertions is unchanged and only shifted.
+        shifted = len(now) - len(before)
+        assert shifted > 0
+        assert now[-20:] == before[-20:]
+
+
+def test_kind_probe_host_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    # The inserted fragments hold no digest, credential or key reference.
+    for insertions in _KIND_PROBE_HOST_INSERTIONS.values():
+        for _anchor, inserted in insertions:
+            assert re.search(rb"[0-9A-Fa-f]{16}", inserted) is None
+            assert re.search(rb"(?i)secret|password|token|key", inserted) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_KIND_PROBE_HOST_INSERTIONS)
+        for index in range(len(_KIND_PROBE_HOST_INSERTIONS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["truncated", "duplicate", "changed", "moved"])
+def test_kind_probe_host_rejects_spoofed_source_drift(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _kind_probe_host_live_bytes(path)
+    anchor, inserted = _KIND_PROBE_HOST_INSERTIONS[path][index]
+    assert actual.count(anchor + inserted) == 1
+    if mutation == "truncated":
+        # Keep only the first half of the fragment; the whole fragment is the predecessor.
+        changed = actual.replace(
+            anchor + inserted, anchor + inserted[: len(inserted) // 2], 1
+        )
+    elif mutation == "duplicate":
+        changed = actual.replace(anchor + inserted, anchor + inserted * 2, 1)
+    elif mutation == "changed":
+        changed = actual.replace(
+            anchor + inserted, anchor + inserted[:-2] + b"!" + inserted[-1:], 1
+        )
+    else:
+        changed = actual.replace(anchor + inserted, anchor, 1) + inserted
+    previous, _ = _KIND_PROBE_HOST_PINS[path]
+    # Pass the digest guard so the exact fragment guards are the ones that fire.
+    monkeypatch.setitem(
+        _KIND_PROBE_HOST_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _kind_probe_host_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_KIND_PROBE_HOST_PINS))
+def test_kind_probe_host_rejects_unrecognized_source(path: str) -> None:
+    actual = _kind_probe_host_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _kind_probe_host_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        if path == _KIND_PROBE_HOST_BACKEND:
+            _servicelinks_source_predecessor(path, actual)
+        else:
+            _live_e2e_historical_source_bytes(path, actual)
