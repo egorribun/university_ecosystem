@@ -9,9 +9,9 @@ import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 
-export const GENERATION_KEY = "ecosystem.session.generation.v1"
+const GENERATION_KEY = "ecosystem.session.generation.v1"
 
-export const createEnglishMessengerI18n = () =>
+const createEnglishMessengerI18n = () =>
   createSyncI18n(
     {
       en: {

@@ -9,7 +9,7 @@ export interface CachedPagesEntry<T> {
   pages: Array<{ items: T[] }>
 }
 
-export function createClientWithPages<T>(entries: ReadonlyArray<CachedPagesEntry<T>>) {
+function createClientWithPages<T>(entries: ReadonlyArray<CachedPagesEntry<T>>) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
   for (const entry of entries) {
     client.setQueryData(entry.key, {
