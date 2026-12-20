@@ -7,13 +7,21 @@ import { useScheduleClock } from "../useScheduleClock"
 function mockVisibilityState(initial: DocumentVisibilityState) {
   const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
   let state = initial
+  let reads = 0
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
-    get: () => state,
+    get: () => {
+      reads += 1
+      return state
+    },
   })
   return {
     set(value: DocumentVisibilityState) {
       state = value
+    },
+    /** How many times the page state was consulted; an inactive clock never consults it. */
+    get reads() {
+      return reads
     },
     restore() {
       if (original) {
@@ -37,23 +45,27 @@ describe("useScheduleClock", () => {
     vi.useRealTimers()
   })
 
-  it("does not create an interval or visibility listener while disabled", () => {
-    const timersBefore = vi.getTimerCount()
-    const addListener = vi.spyOn(document, "addEventListener")
+  it("neither ticks nor follows visibility changes while disabled", () => {
+    const visibility = mockVisibilityState("visible")
     const rendered = renderHook(() => useScheduleClock(false))
     try {
-      expect(vi.getTimerCount()).toBe(timersBefore)
-      expect(addListener.mock.calls.some(([type]) => type === "visibilitychange")).toBe(false)
+      const mounted = rendered.result.current
+      expect(mounted.getTime()).toBe(Date.parse("2026-07-15T09:30:00.000Z"))
+
+      act(() => vi.advanceTimersByTime(120_000))
+      expect(rendered.result.current).toBe(mounted)
+
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(rendered.result.current).toBe(mounted)
     } finally {
       rendered.unmount()
+      visibility.restore()
     }
-    expect(vi.getTimerCount()).toBe(timersBefore)
   })
 
-  it("refreshes immediately when enabled after time advances", () => {
+  it("refreshes immediately when enabled after time advances, then keeps ticking", () => {
     const before = new Date("2026-07-15T09:30:00.000Z")
     const after = new Date("2026-07-15T09:31:00.000Z")
-    const timersBefore = vi.getTimerCount()
     const visibility = mockVisibilityState("visible")
     const useClock = ({ enabled }: { enabled: boolean }) => useScheduleClock(enabled)
     const rendered = renderHook(useClock, { initialProps: { enabled: false } })
@@ -62,12 +74,36 @@ describe("useScheduleClock", () => {
       vi.setSystemTime(after)
       rendered.rerender({ enabled: true })
       expect(rendered.result.current.getTime()).toBe(after.getTime())
-      expect(vi.getTimerCount()).toBe(timersBefore + 1)
+
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(rendered.result.current.getTime()).toBe(after.getTime() + 60_000)
     } finally {
       rendered.unmount()
       visibility.restore()
     }
-    expect(vi.getTimerCount()).toBe(timersBefore)
+  })
+
+  it("stops ticking and following visibility changes once it is disabled again", () => {
+    const start = new Date("2026-07-15T09:30:00.000Z")
+    const visibility = mockVisibilityState("visible")
+    const useClock = ({ enabled }: { enabled: boolean }) => useScheduleClock(enabled)
+    const rendered = renderHook(useClock, { initialProps: { enabled: true } })
+    try {
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(rendered.result.current.getTime()).toBe(start.getTime() + 60_000)
+
+      rendered.rerender({ enabled: false })
+      const stopped = rendered.result.current
+      act(() => vi.advanceTimersByTime(120_000))
+      expect(rendered.result.current).toBe(stopped)
+
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(rendered.result.current).toBe(stopped)
+      expect(stopped.getTime()).toBe(start.getTime() + 60_000)
+    } finally {
+      rendered.unmount()
+      visibility.restore()
+    }
   })
 
   it("updates when an enabled ticker crosses an epoch minute", () => {
@@ -140,19 +176,27 @@ describe("useScheduleClock", () => {
     }
   })
 
-  it("clears its interval and visibility listener on unmount", () => {
-    const timersBefore = vi.getTimerCount()
+  it("adds no work to timers or visibility changes once unmounted", () => {
     const visibility = mockVisibilityState("visible")
-    const removeListener = vi.spyOn(document, "removeEventListener")
-    const rendered = renderHook(() => useScheduleClock())
+    const readsDuring = (action: () => void) => {
+      const before = visibility.reads
+      act(action)
+      return visibility.reads - before
+    }
+    const advanceTwoMinutes = () => vi.advanceTimersByTime(120_000)
+    const changeVisibility = () => document.dispatchEvent(new Event("visibilitychange"))
     try {
-      expect(vi.getTimerCount()).toBe(timersBefore + 1)
-    } finally {
+      const readsByOtherListeners = readsDuring(changeVisibility)
+      const rendered = renderHook(() => useScheduleClock())
+      expect(readsDuring(advanceTwoMinutes)).toBeGreaterThan(0)
+      expect(readsDuring(changeVisibility)).toBeGreaterThan(readsByOtherListeners)
+
       rendered.unmount()
+      expect(readsDuring(advanceTwoMinutes)).toBe(0)
+      expect(readsDuring(changeVisibility)).toBe(readsByOtherListeners)
+    } finally {
       visibility.restore()
     }
-    expect(vi.getTimerCount()).toBe(timersBefore)
-    expect(removeListener.mock.calls.some(([type]) => type === "visibilitychange")).toBe(true)
   })
 
   it("renders the request instant during SSR, or the real time without one", () => {
@@ -194,7 +238,9 @@ describe("useScheduleClock", () => {
       expect(onRecoverableError).not.toHaveBeenCalled()
       expect(rendered[0]).toBe(requestTime)
       expect(container.textContent).toBe(String(clientTime))
-      expect(vi.getTimerCount()).toBe(0)
+
+      act(() => vi.advanceTimersByTime(120_000))
+      expect(container.textContent).toBe(String(clientTime))
     } finally {
       act(() => root?.unmount())
       container.remove()
