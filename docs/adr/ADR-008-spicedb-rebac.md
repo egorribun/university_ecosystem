@@ -20,7 +20,7 @@ Adopted **SpiceDB** (authzed/spicedb) as the authorization service, using gRPC v
 
 **Key implementation choices:**
 
-1. **gRPC async channel** — `grpc.aio.Channel` injected via Dishka DI (REQUEST scope), never blocking the asyncio event loop.
+1. **gRPC async channel** — one process-wide `grpc.aio.Channel` that the Dishka APP-scoped `SpiceDBProvider` borrows and hands to the REQUEST-scoped `PermissionChecker`, never blocking the asyncio event loop. The lifespan shutdown closes it.
 2. **Hard per-call timeout** — `asyncio.timeout(2.0)` wraps each `CheckPermission` call. A slow SpiceDB never blocks a request indefinitely.
 3. **Circuit breaker** — `CircuitBreaker("spicedb", failure_threshold=3, recovery_timeout=15s)` — after 3 consecutive failures, the circuit opens and subsequent calls bypass the network.
 4. **Two-tier grace-period cache:**
@@ -128,3 +128,7 @@ seeded admin's); no code under `app/` writes or deletes it. To keep the
 with 400 `errors.users.admin_role_change_forbidden` and applies nothing.
 Changes between other roles are unaffected. Granting or revoking admin access
 means changing both the SpiceDB relationship and the role column operationally.
+
+## 2026-12-20: shared channel ownership
+
+`app.core.spicedb` owns the single `grpc.aio.Channel` per process and opens it lazily for the first caller. Request authorisation (`SpiceDBProvider`, APP scope), the `/healthz` diagnostics probe, the relationship writers and the backfill scripts share it; the permission Watch stream opens its own channel. The provider only borrows the channel and never closes it. In the API process `close_global_spicedb_channel` in the lifespan shutdown closes it once, after the Dishka container, and drops the reference even if the close fails. Nothing warms the channel at startup: `/health/ready` does not probe SpiceDB, so the first authorised request opens it unless a probe or writer ran earlier. The standalone `app.worker` does not acquire the channel today and does not close it. Transport options, fail-closed handling, the 2 s call timeout, the circuit breaker and the consistency mode are unchanged.

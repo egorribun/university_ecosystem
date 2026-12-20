@@ -1,11 +1,11 @@
 """Role-Based Access Control via SpiceDB (ReBAC).
 
-All permission checks use the async-native grpclib channel so that gRPC I/O
+All permission checks use the async-native grpc.aio channel so that gRPC I/O
 never blocks the asyncio event loop. (audit 2026-02-26)
 
 The PermissionChecker is injected via Dishka (REQUEST scope) and receives
-a pre-opened async grpclib.Channel. This decouples the checker from the
-transport layer and makes it trivially testable without FastAPI machinery.
+the borrowed, process-wide async gRPC channel. This decouples the checker from
+the transport layer and makes it trivially testable without FastAPI machinery.
 """
 
 from __future__ import annotations
@@ -152,16 +152,17 @@ class SpiceDBUnavailableError(RuntimeError):
 class PermissionChecker:
     """Checks permissions against SpiceDB using an async gRPC channel.
 
-    Injected via Dishka at REQUEST scope. The channel is torn down after
-    each request, ensuring no connection leaks across requests.
+    Injected via Dishka at REQUEST scope. The channel is the process-wide one
+    from ``app.core.spicedb``: the checker borrows it, never closes it, and the
+    lifespan shutdown owns the close.
     """
 
     def __init__(self, channel: Any) -> None:
         """Receive the async grpc.aio.Channel from Dishka DI.
 
         Args:
-            channel: An open grpc.aio.Channel connected to SpiceDB.
-                     Must be closed by the DI container after the request.
+            channel: A grpc.aio.Channel connected to SpiceDB. It is borrowed:
+                     the checker must not close it.
         """
         self._channel = channel
 
@@ -247,7 +248,7 @@ class PermissionChecker:
             campus_id or "",
         )
         try:
-            # Lazy import keeps the module loadable when grpclib is absent
+            # Lazy import keeps the module loadable when grpc.aio is absent
             import grpc.aio  # noqa: F401
             from authzed.api.v1 import (  # type: ignore[attr-defined]
                 CheckPermissionRequest,
