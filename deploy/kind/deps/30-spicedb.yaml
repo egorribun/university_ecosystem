@@ -1,0 +1,171 @@
+# SpiceDB over the in-cluster PostgreSQL, as in docker-compose.yml. The chart's
+# backend and outbox-worker egress rules select pods labelled
+# app.kubernetes.io/name=spicedb on port 50051. gRPC is plaintext
+# (SPICEDB_GRPC_NO_TLS) and the clients opt in with SPICEDB_INSECURE=true
+# (values-kind.yaml), the same split as the Compose development stacks. SpiceDB has
+# no *_FILE option, so the preshared key reaches it as ./spicedb.env, which `serve`
+# reads from its working directory (SpiceDB configuration docs, v1.56.2:
+# pkg/cmd/server/defaults.go). The database password is a libpq passfile that
+# pgx reads through PGPASSFILE. Both come from the ue-spicedb-config Secret.
+apiVersion: v1
+kind: Service
+metadata:
+  name: spicedb
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: spicedb
+spec:
+  selector:
+    app.kubernetes.io/name: spicedb
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spicedb
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: spicedb
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spicedb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spicedb
+        university-ecosystem.dev/postgres-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The datastore migration runs before the server in the same pod, so no
+        # second object has to be ordered against it. Until postgres-bootstrap has
+        # created the ue_spicedb role the migration fails and the pod retries.
+        - name: migrate
+          image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
+          imagePullPolicy: IfNotPresent
+          args:
+            - datastore
+            - migrate
+            - head
+            - --skip-release-check=true
+            - --datastore-engine
+            - postgres
+            - --datastore-conn-uri
+            - postgres://ue_spicedb@postgres:5432/spicedb?sslmode=disable
+          env:
+            - name: PGPASSFILE
+              value: /etc/spicedb/pgpass
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/spicedb
+              readOnly: true
+      containers:
+        - name: spicedb
+          image: authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+            - --datastore-engine
+            - postgres
+            - --datastore-conn-uri
+            - postgres://ue_spicedb@postgres:5432/spicedb?sslmode=disable
+            - --telemetry-endpoint=
+            - --skip-release-check=true
+          workingDir: /etc/spicedb
+          env:
+            - name: SPICEDB_GRPC_NO_TLS
+              value: "true"
+            - name: PGPASSFILE
+              value: /etc/spicedb/pgpass
+          ports:
+            - name: grpc
+              containerPort: 50051
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            exec:
+              command: ["grpc_health_probe", "-addr=:50051"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["grpc_health_probe", "-addr=:50051"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/spicedb
+              readOnly: true
+      volumes:
+        - name: config
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-spicedb-config
+---
+# Only the workloads the chart lets reach SpiceDB (the egress rules of the backend
+# and the outbox worker) may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-spicedb-clients
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: spicedb
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: university-ecosystem
+              app.kubernetes.io/instance: ue
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - backend
+                  - outbox-worker
+      ports:
+        - protocol: TCP
+          port: 50051

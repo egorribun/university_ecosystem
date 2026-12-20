@@ -59,3 +59,4 @@ This directory contains architectural decision records (ADRs) for the University
 57. [ADR-057: Flat, Minimal Design System](ADR-057-flat-minimal-design-system.md)
 58. [ADR-058: Production-mode Go Services and Internal TLS on Docker Compose](ADR-058-production-internal-tls.md)
 59. [ADR-059: Verified Copies of the Exact Alpine Package Pins in GHCR](ADR-059-alpine-apk-mirror.md)
+60. [ADR-060: Envoy Gateway and Gateway API for the v1.1 kind deployment](ADR-060-envoy-gateway-kind-deployment.md) (proposed)

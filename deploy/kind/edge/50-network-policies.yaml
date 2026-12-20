@@ -1,0 +1,148 @@
+# Supplementary NetworkPolicies. The chart renders default-deny plus per-component
+# allow-lists, and only knows two ways to admit edge traffic: an Ingress controller
+# (ingress.enabled) or Envoy Gateway (gatewayApi.enabled, blocked by
+# validate-config.yaml). With both off, nothing admits the Envoy data plane, and
+# nothing lets the backend or the outbox worker reach the in-cluster object store.
+# NetworkPolicies are additive, so these rules add exactly those paths and leave
+# the chart's own policies as they are.
+#
+# Release name "ue", namespace university-ecosystem. The Envoy data-plane pods run in
+# envoy-gateway-system; ue-kind.sh verify checks that this selector matches them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-envoy-to-gateway
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: university-ecosystem
+      app.kubernetes.io/instance: ue
+      app.kubernetes.io/component: gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: envoy-gateway
+              gateway.envoyproxy.io/owning-gateway-name: ue
+              gateway.envoyproxy.io/owning-gateway-namespace: university-ecosystem
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-envoy-to-ws-hub
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: university-ecosystem
+      app.kubernetes.io/instance: ue
+      app.kubernetes.io/component: ws-hub
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: envoy-gateway
+              gateway.envoyproxy.io/owning-gateway-name: ue
+              gateway.envoyproxy.io/owning-gateway-namespace: university-ecosystem
+      ports:
+        - protocol: TCP
+          port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-envoy-to-frontend
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: university-ecosystem
+      app.kubernetes.io/instance: ue
+      app.kubernetes.io/component: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: envoy-gateway
+              gateway.envoyproxy.io/owning-gateway-name: ue
+              gateway.envoyproxy.io/owning-gateway-namespace: university-ecosystem
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# The backend serves /.well-known and /static straight to the edge.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-edge-to-backend
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: university-ecosystem
+      app.kubernetes.io/instance: ue
+      app.kubernetes.io/component: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: envoy-gateway
+              gateway.envoyproxy.io/owning-gateway-name: ue
+              gateway.envoyproxy.io/owning-gateway-namespace: university-ecosystem
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# In-cluster object storage for the two workloads that write uploads. The chart
+# lets the backend and outbox worker reach only public TCP/443, and the pod CIDR
+# sits inside the private ranges that rule excepts.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-backend-and-outbox-to-object-store
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - backend
+          - outbox-worker
+    matchLabels:
+      app.kubernetes.io/name: university-ecosystem
+      app.kubernetes.io/instance: ue
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: minio
+      ports:
+        - protocol: TCP
+          port: 9000

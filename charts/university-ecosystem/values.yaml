@@ -189,6 +189,10 @@ backend:
   service:
     type: ClusterIP
     port: 8000
+  # Host header of the kubelet HTTP probes. Empty keeps the kubelet default, the pod
+  # IP, which the API rejects with 400 whenever ALLOWED_HOSTS is set and does not
+  # list it. Set it to one of the ALLOWED_HOSTS entries to validate Host headers.
+  probeHostHeader: ""
   resources:
     requests:
       cpu: 250m

@@ -1,0 +1,450 @@
+# Routing table of services/caddy/Caddyfile expressed as Gateway API routes.
+# Backend Services are the chart's names for release "ue" in the namespace
+# university-ecosystem (<release>-university-ecosystem-<component>) and the
+# dependency Services of deploy/kind/deps. tests/test_kind_envoy_deployment_contract.py
+# checks every backendRef against the rendered chart and the dependency manifests.
+#
+# Gateway API precedence applies: Exact path, then the longest Prefix, then a
+# method match. Rule order below has no effect.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: ue-edge-healthz
+  namespace: university-ecosystem
+spec:
+  directResponse:
+    statusCode: 200
+    contentType: text/plain
+    body:
+      type: Inline
+      inline: OK
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: ue-edge-method-not-allowed
+  namespace: university-ecosystem
+spec:
+  directResponse:
+    statusCode: 405
+    contentType: text/plain
+    body:
+      type: Inline
+      inline: Method Not Allowed
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: ue-edge-not-found
+  namespace: university-ecosystem
+spec:
+  directResponse:
+    statusCode: 404
+    contentType: text/plain
+    body:
+      type: Inline
+      inline: Not Found
+---
+# The API, kept on its own route so the request-buffer policy in 40-policies.yaml
+# reaches it and no other path. The 360 s request timeout covers the Go gateway's
+# body read deadline of at most five minutes (services/AGENTS.md 4.2.1) plus its
+# 30 s upstream response header timeout.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ue-api
+  namespace: university-ecosystem
+spec:
+  parentRefs:
+    - name: ue
+      sectionName: https
+  hostnames:
+    - ue.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      timeouts:
+        request: 360s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-gateway
+          port: 8080
+---
+# WebSocket and ticket routes. A request timeout of 0s disables the route timeout
+# for the long-lived upgrade; the client heartbeats every 30 s
+# (frontend/src/hooks/useChatWebSocket.ts) and ws-hub reads with a 60 s deadline,
+# both well inside Envoy's default five-minute stream idle timeout.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ue-ws
+  namespace: university-ecosystem
+spec:
+  parentRefs:
+    - name: ue
+      sectionName: https
+  hostnames:
+    - ue.localhost
+  rules:
+    # Ticket issuance is an ordinary authenticated request handled by the gateway.
+    - matches:
+        - path:
+            type: Exact
+            value: /ws/ticket
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-gateway
+          port: 8080
+    # The browser connects to /ws/chat; ws-hub registers the exact path /ws. The
+    # rewrite replaces the path only. The one-time ticket travels in the query
+    # string, which must survive (runtime check in ue-kind.sh verify).
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ws/chat
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /ws
+      timeouts:
+        request: 0s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-ws-hub
+          port: 8081
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ws
+      timeouts:
+        request: 0s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-ws-hub
+          port: 8081
+---
+# Everything else, in the order of the Caddyfile.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ue-web
+  namespace: university-ecosystem
+spec:
+  parentRefs:
+    - name: ue
+      sectionName: https
+  hostnames:
+    - ue.localhost
+  rules:
+    # Edge-local liveness: answers without any upstream.
+    - matches:
+        - path:
+            type: Exact
+            value: /healthz
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: ue-edge-healthz
+    # Public key discovery bypasses the gateway.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /.well-known
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-backend
+          port: 8000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /static
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-backend
+          port: 8000
+    # Caddy also forwards /imgproxy/* to imgproxy. No application code reads the
+    # imgproxy settings (app/core/config/security.py defines them, nothing signs a
+    # URL), so this profile does not deploy imgproxy and leaves the prefix to the
+    # frontend, which answers it with its not-found page. ADR-060 asks the owner.
+    # Service worker: same origin, never cached, broad scope.
+    - matches:
+        - path:
+            type: Exact
+            value: /sw.js
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Service-Worker-Allowed
+                value: /
+              - name: Cache-Control
+                value: no-store, no-cache, must-revalidate, max-age=0
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-frontend
+          port: 3000
+    # TRACE and CONNECT cannot be represented by the Node SSR Fetch API. Gateway
+    # API matches no other method names, so TRACK has no equivalent here. A method
+    # match ranks below any longer path prefix, so this guards only the paths that
+    # fall through to the frontend, which is where the Fetch API restriction lives.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+          method: TRACE
+        - path:
+            type: PathPrefix
+            value: /
+          method: CONNECT
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Allow
+                value: GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: ue-edge-method-not-allowed
+    # Default: the Node SSR frontend. A cold authenticated SSR route can load a
+    # large route graph before answering (Caddyfile health_timeout 20s), so the
+    # request timeout is generous but finite.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      timeouts:
+        request: 60s
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: ue-university-ecosystem-frontend
+          port: 3000
+---
+# Direct, same-origin GET and HEAD access to reviewed public media in the
+# uploads bucket (Caddyfile `handle /storage/*`). Every other method, prefix or
+# bucket answers 404. The bucket also holds private attachments and quarantined
+# payloads, which are therefore never matched by an allow rule.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ue-storage
+  namespace: university-ecosystem
+spec:
+  parentRefs:
+    - name: ue
+      sectionName: https
+  hostnames:
+    - ue.localhost
+  rules:
+    # The Gateway API requires exactly one PathPrefix match in a rule that uses
+    # ReplacePrefixMatch, so each prefix has one rule per method.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/avatars
+          method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/avatars
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/avatars
+          method: HEAD
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/avatars
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/covers
+          method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/covers
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/covers
+          method: HEAD
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/covers
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/news_images
+          method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/news_images
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/news_images
+          method: HEAD
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/news_images
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/story_covers
+          method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/story_covers
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/story_covers
+          method: HEAD
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/story_covers
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/tmp/event_images
+          method: GET
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/tmp/event_images
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage/uploads/tmp/event_images
+          method: HEAD
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /uploads/tmp/event_images
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: minio
+          port: 9000
+    # Deny everything else under /storage, including writes.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /storage
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: ue-edge-not-found
+---
+# Plain HTTP only redirects to HTTPS on the host-visible port.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ue-http-redirect
+  namespace: university-ecosystem
+spec:
+  parentRefs:
+    - name: ue
+      sectionName: http
+  hostnames:
+    - ue.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            port: 8443
+            statusCode: 308
