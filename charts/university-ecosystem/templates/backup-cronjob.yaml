@@ -25,6 +25,7 @@ spec:
         spec:
           serviceAccountName: {{ .Release.Name }}-backup
           automountServiceAccountToken: false
+          enableServiceLinks: false
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true

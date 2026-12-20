@@ -30,6 +30,7 @@ spec:
       # dedicated ServiceAccount.
       serviceAccountName: {{ .Release.Name }}-frontend
       automountServiceAccountToken: false
+      enableServiceLinks: false
       # The runtime image's dedicated non-root app account uses UID/GID 10001.
       securityContext:
         runAsNonRoot: true

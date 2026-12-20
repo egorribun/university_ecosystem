@@ -77,6 +77,7 @@ spec:
       # use the dedicated ServiceAccount (automountServiceAccountToken=false).
       serviceAccountName: {{ .Release.Name }}-backend
       automountServiceAccountToken: false
+      enableServiceLinks: false
       # pod-level security context — enforce non-root execution.
       # runAsUser 10001 matches the 'app' user created in backend.Dockerfile.
       securityContext:

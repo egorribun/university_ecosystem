@@ -49,6 +49,7 @@ spec:
       # dedicated ServiceAccount.
       serviceAccountName: {{ .Release.Name }}-gateway
       automountServiceAccountToken: false
+      enableServiceLinks: false
       # pod-level security context.
       # runAsUser 65532 matches the distroless 'nonroot' user in services/gateway/Dockerfile.
       securityContext:

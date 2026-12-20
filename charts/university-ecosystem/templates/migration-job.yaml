@@ -48,6 +48,7 @@ spec:
         {{ printf "%s-revocation-redis-client" .Release.Name }}: "true"
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true

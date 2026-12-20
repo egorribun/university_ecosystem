@@ -48,6 +48,7 @@ spec:
       {{- end }}
       serviceAccountName: {{ .Release.Name }}-ws-hub
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
