@@ -1,0 +1,28 @@
+# Lab overlay for the disposable ws-load Compose project.
+#
+# Layer it last, after docker-compose.yml, docker-compose.infra.yml,
+# docker-compose.go.yml and docker-compose.ci-loadtest.yml, and only in a
+# project named ue-wsload-<run id>. It is not a docker-compose*.yml file on
+# purpose: it must never be picked up as part of a shipped stack.
+#
+# ws-hub publishes memory and goroutine figures only on its scrape-only
+# listener, which binds 127.0.0.1:9108 inside the container by default. This
+# overlay binds it to the container interface and publishes it on the host
+# loopback, so scripts/loadtest can sample it. The variables keep the ws-hub
+# defaults (256 send slots, 120 upgrades per minute per IP); the slow-consumer
+# scenario sets WS_LOAD_SEND_BUFFER_SIZE=16, and a run records every override.
+#
+# The backend is also published on a lab port of the host loopback (the base
+# file already maps 127.0.0.1:8000), because the load script talks to it
+# directly and so bypasses the gateway rate limiter.
+services:
+  backend:
+    ports:
+      - "127.0.0.1:${WS_LOAD_API_PORT:-18000}:8000"
+  ws-hub:
+    environment:
+      WS_HUB_METRICS_ADDR: "0.0.0.0:9108"
+      WS_SEND_BUFFER_SIZE: "${WS_LOAD_SEND_BUFFER_SIZE:-256}"
+      WS_UPGRADE_RATE_PER_MINUTE: "${WS_LOAD_UPGRADE_RATE_PER_MINUTE:-120}"
+    ports:
+      - "127.0.0.1:${WS_LOAD_METRICS_PORT:-19108}:9108"

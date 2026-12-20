@@ -241,14 +241,19 @@ function sendSyntheticMessage(pair, pairIndex, runId, seq, accessToken) {
   const content = `UEWSMVP|${runId}|${sentAt}|${pairIndex}|${seq}`;
   const url = `${__ENV.API_BASE_URL.replace(/\/$/, "")}/api/v1/chats/${pair.chat_id}/messages`;
   try {
-    const response = http.post(url, JSON.stringify({ content }), {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": `ws-mvp-${runId}-${pairIndex}-${seq}`,
+    // POST /api/v1/chats/{id}/messages reads `content` as a form field, so a JSON
+    // body would arrive empty and be rejected. An object body is form-encoded by k6.
+    const response = http.post(
+      url,
+      { content },
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Idempotency-Key": `ws-mvp-${runId}-${pairIndex}-${seq}`,
+        },
+        tags: { name: "ws-mvp-send-message" },
       },
-      tags: { name: "ws-mvp-send-message" },
-    });
+    );
     if (response.status === 200 || response.status === 201) {
       messagesSent.add(1);
       return true;
