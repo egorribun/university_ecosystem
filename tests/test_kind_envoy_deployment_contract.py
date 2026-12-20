@@ -1,4 +1,4 @@
-"""Static contract for the prepared kind + Envoy Gateway deployment (ADR-059).
+"""Static contract for the prepared kind + Envoy Gateway deployment (ADR-060).
 
 Nothing here needs a cluster. The tests render the Helm chart with the kind
 overlay, parse the edge and dependency manifests, and compare them with the
@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 KIND = ROOT / "deploy" / "kind"
 CHART = ROOT / "charts" / "university-ecosystem"
 SCRIPT = KIND / "ue-kind.sh"
-ADR = ROOT / "docs" / "adr" / "ADR-059-envoy-gateway-kind-deployment.md"
+ADR = ROOT / "docs" / "adr" / "ADR-060-envoy-gateway-kind-deployment.md"
 CADDYFILE = ROOT / "services" / "caddy" / "Caddyfile"
 
 DIGEST = "sha256:" + "d" * 64
@@ -871,7 +871,8 @@ def test_namespace_labels_state_the_pod_security_choice() -> None:
 def test_adr_is_a_proposed_draft_that_names_every_gap() -> None:
     text = _read(ADR)
     assert "Proposed" in text
-    assert "placeholder" in text.lower()
+    assert text.startswith("# ADR-060: ")
+    assert len(list(ADR.parent.glob("ADR-060-*.md"))) == 1
     for needle in (
         "caddy:8443",
         "legacy reset",

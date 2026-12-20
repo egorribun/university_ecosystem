@@ -6,7 +6,7 @@
 # and the host trust store is never changed.
 #
 # A self-signed leaf is enough for the single public origin. The JWKS-over-TLS path
-# of the production Temporal (ADR-059, "Temporal") would need a CA-backed issuer;
+# of the production Temporal (ADR-060, "Temporal") would need a CA-backed issuer;
 # that belongs to the second slice.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer

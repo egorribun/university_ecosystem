@@ -1,8 +1,7 @@
 # kind deployment behind Envoy Gateway (v1.1, prepared)
 
-This runbook belongs to the draft
-[ADR-059](../adr/ADR-059-envoy-gateway-kind-deployment.md) (the number is a
-placeholder). It describes how to bring up the whole application in a local kind
+This runbook belongs to the proposed
+[ADR-060](../adr/ADR-060-envoy-gateway-kind-deployment.md). It describes how to bring up the whole application in a local kind
 cluster behind Envoy Gateway, check it and remove it. Nothing here has been run:
 the script, the manifests and the tests were prepared while v1.0.0 was being
 verified, and the first run is yours. Docker Compose remains the deployment target
@@ -19,7 +18,7 @@ of v1.0.x ([ADR-054](../adr/ADR-054-mvp-docker-compose-deployment-target.md)).
 - One public origin, `https://ue.localhost:8443`, bound to loopback only. Plain HTTP
   on `http://ue.localhost:8080` redirects to it.
 
-The limits of this profile are listed in ADR-059: development-mode guards, a
+The limits of this profile are listed in ADR-060: development-mode guards, a
 Temporal stand-in, no pgbouncer, clamd or Elasticsearch, no observability stack,
 and a broad trusted-proxy range for `X-Forwarded-For`.
 
@@ -131,7 +130,7 @@ warnings from the dependency manifests; SeaweedFS as a non-root user; and
 ## Troubleshooting
 
 - `up` stops with a digest mismatch: the registry no longer serves the pinned chart.
-  Do not edit the pin; ask whether the pair should be bumped (ADR-059, question 2).
+  Do not edit the pin; ask whether the pair should be bumped (ADR-060, question 2).
 - A pod is Pending or CrashLooping: `bash deploy/kind/ue-kind.sh status`, then
   `kubectl --kubeconfig ~/.local/state/ue-kind/kubeconfig --context kind-ue-v11-kind -n university-ecosystem describe pod <name>`.
   Pass the explicit kubeconfig and context; there is no default one.

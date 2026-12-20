@@ -2,7 +2,7 @@
 # Bring up, check and tear down the v1.1 application deployment in a local kind
 # cluster behind Envoy Gateway. Prepared for a first run after the v1.0.0 tag;
 # nothing here has been run against a cluster yet. See
-# docs/runbooks/kind-envoy-deployment.md and docs/adr/ADR-059-envoy-gateway-kind-deployment.md.
+# docs/runbooks/kind-envoy-deployment.md and docs/adr/ADR-060-envoy-gateway-kind-deployment.md.
 #
 # Safety model
 #   * The script owns exactly one cluster, named in CLUSTER_NAME. It never reads

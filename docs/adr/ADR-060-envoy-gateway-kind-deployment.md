@@ -1,16 +1,10 @@
-# ADR-059: Envoy Gateway and Gateway API for the v1.1 kind deployment
+# ADR-060: Envoy Gateway and Gateway API for the v1.1 kind deployment
 
 ## Status
 
 Proposed (draft, 2026-12-16). Nothing in it is adopted, and nothing authorizes a
 Kubernetes deployment: [ADR-054](ADR-054-mvp-docker-compose-deployment-target.md)
 still makes Docker Compose the target of v1.0.0 and v1.0.x.
-
-The number 059 is a placeholder. It is the next free number on `egorribun`, but
-another draft ADR is being written on a different branch and may claim it.
-Renumber this file and its links when the second draft lands; the file name, the
-title and the references in `deploy/kind/` and `docs/runbooks/kind-envoy-deployment.md`
-are the only places that carry the number.
 
 ## Date
 

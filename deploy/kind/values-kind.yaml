@@ -9,7 +9,7 @@
 # ingress.enabled or gatewayApi.enabled, and gatewayApi.enabled is blocked by an
 # unconditional fail in templates/validate-config.yaml. This overlay therefore
 # cannot use those profiles, and the Go services and the API run their
-# development-mode guards. ADR-059 records this as the main limitation of this
+# development-mode guards. ADR-060 records this as the main limitation of this
 # first slice.
 global:
   environment: development
@@ -42,7 +42,7 @@ backend:
     # Gateway-side hop. Envoy Gateway pods get addresses from the kind pod CIDR,
     # which Calico assigns from 192.168.0.0/16 (cluster.yaml). Naming the pod CIDR
     # trusts every pod to set X-Forwarded-For; that is accepted only for this
-    # disposable cluster. ADR-059 describes the narrower Calico IPPool option.
+    # disposable cluster. ADR-060 describes the narrower Calico IPPool option.
     trustedProxies:
       - 192.168.0.0/16
     frontendOrigin: https://ue.localhost:8443

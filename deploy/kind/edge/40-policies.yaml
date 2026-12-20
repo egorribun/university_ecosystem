@@ -64,7 +64,7 @@ spec:
 # Upload limit on the API route only. Envoy buffers a whole request before
 # forwarding, so this never targets the WebSocket or storage routes. The 50Mi
 # value equals the backend's ASGI cap and the retired Ingress annotation
-# (proxy-body-size: 50m). Caddy sets no edge limit at all; see ADR-059.
+# (proxy-body-size: 50m). Caddy sets no edge limit at all; see ADR-060.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:

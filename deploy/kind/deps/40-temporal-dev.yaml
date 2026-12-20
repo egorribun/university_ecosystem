@@ -5,7 +5,7 @@
 # pinned admin-tools image: in-memory state, plaintext gRPC, namespace `default`,
 # no JWT authorizer. values.yaml already describes this default as "Local Temporal
 # dev server is plaintext". It does NOT exercise the JWKS-verified authentication,
-# the PostgreSQL persistence or the namespace-init step of the Compose stack; ADR-059
+# the PostgreSQL persistence or the namespace-init step of the Compose stack; ADR-060
 # records that as an open item. State is lost when the pod restarts.
 apiVersion: v1
 kind: Service

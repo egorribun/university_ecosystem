@@ -1,6 +1,6 @@
 # kind cluster for the v1.1 application deployment behind Envoy Gateway.
 #
-# Prepared, not yet run: see docs/adr/ADR-059-envoy-gateway-kind-deployment.md and
+# Prepared, not yet run: see docs/adr/ADR-060-envoy-gateway-kind-deployment.md and
 # docs/runbooks/kind-envoy-deployment.md. ue-kind.sh passes the same name to
 # `kind create cluster --name`, and a static test keeps the two equal.
 kind: Cluster

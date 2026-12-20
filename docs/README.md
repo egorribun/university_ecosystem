@@ -56,6 +56,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [rejected-upload quarantine](runbooks/upload-quarantine.md)
   - [event image retention under tenant RLS](runbooks/event-image-retention.md)
   - [Alpine APK mirror](runbooks/alpine-apk-mirror.md)
+  - [kind deployment behind Envoy Gateway (v1.1, prepared)](runbooks/kind-envoy-deployment.md)
 - [Observability configuration and reference examples](observability/README.md)
 - [Dependency cooldown emergency procedure](DEPENDENCY_COOLDOWN_EMERGENCY.md)
 - [Manual MFA verification checklist](manual-mfa-checklist.md)
@@ -84,6 +85,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [ADR-057 flat, minimal design system](adr/ADR-057-flat-minimal-design-system.md)
   - [ADR-058 production-mode Go services and internal TLS](adr/ADR-058-production-internal-tls.md)
   - [ADR-059 verified copies of the exact Alpine package pins](adr/ADR-059-alpine-apk-mirror.md)
+  - [ADR-060 Envoy Gateway and Gateway API for the v1.1 kind deployment (proposed)](adr/ADR-060-envoy-gateway-kind-deployment.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)
