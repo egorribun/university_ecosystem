@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next"
 import { describe, expect, it } from "vitest"
 
 import { defaultLessonTypeColor, type Lesson } from "@/components/schedule/scheduleUtils"
-import { createLazyI18n, createTestI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createLazyI18n, createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { useScheduleConfig } from "../useScheduleConfig"
 
 function makeI18n(
@@ -17,11 +17,12 @@ function makeI18n(
   for (const [lng, schedule] of Object.entries(resourcesByLng)) {
     resources[lng] = { schedule }
   }
-  return createTestI18n(resources, {
-    lng: initialLng,
-    fallbackLng: initialLng,
+  return createSyncI18n(resources, {
+    language: initialLng,
+    fallbackLanguage: initialLng,
     ns: ["schedule"],
     defaultNS: "schedule",
+    clone: false,
   })
 }
 
@@ -50,14 +51,7 @@ describe("useScheduleConfig — namespace loading and edge-case parsing", () => 
       },
     }
 
-    const inst = await createLazyI18n(
-      { schedule: lazySchedule },
-      {
-        onLoadNamespace: (_language, namespace) => {
-          requestedNamespaces.push(namespace)
-        },
-      }
-    )
+    const inst = createLazyI18n({ schedule: lazySchedule }, { requestedNamespaces })
 
     const { result } = renderHook(() => useScheduleConfig(), { wrapper: wrapI18n(inst) })
 

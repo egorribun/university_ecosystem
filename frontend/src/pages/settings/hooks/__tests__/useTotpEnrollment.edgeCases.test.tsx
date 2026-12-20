@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import enCommon from "@/i18n/locales/en/common.json"
 import enSettings from "@/i18n/locales/en/settings.json"
-import { createLazyI18n, createSyncI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import {
+  createLazyI18n,
+  createSyncI18n,
+  SUSPENDING_LAZY_I18N,
+} from "@/tests/__tests__/lazyI18n.helper"
 import type { SetSnackbar } from "@/pages/settings/types"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { MfaTotpEnrollment, TotpEnrollmentStart } from "@/types/Mfa"
@@ -146,7 +150,7 @@ describe("useTotpEnrollment edge cases", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     rotateBrowserSession()
-    syncI18n = await createSyncI18n(
+    syncI18n = createSyncI18n(
       { en: { settings: enSettings, common: enCommon } },
       { ns: ["settings", "common"], defaultNS: "common" }
     )
@@ -171,10 +175,14 @@ describe("useTotpEnrollment edge cases", () => {
   })
 
   it("loads settings and common namespaces lazily, renders enabled on initial paint, and recomputes derived status text", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const queryClient = new QueryClient()
     let disabledOnFirstPaint: boolean | null = null
 

@@ -7,12 +7,12 @@ import enMessenger from "@/i18n/locales/en/messenger.json"
 import type { Chat, Message } from "@/api/chat"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
-import { createTestI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 export const GENERATION_KEY = "ecosystem.session.generation.v1"
 
 export const createEnglishMessengerI18n = () =>
-  createTestI18n(
+  createSyncI18n(
     {
       en: {
         common: enCommon,

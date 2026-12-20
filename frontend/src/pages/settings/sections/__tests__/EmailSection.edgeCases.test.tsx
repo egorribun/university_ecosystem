@@ -1,7 +1,7 @@
 import { Suspense } from "react"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -33,10 +33,14 @@ describe("EmailSection edge cases", () => {
   it("loads settings and common namespaces lazily and renders translated headings, labels, and save button", async () => {
     const user = userEvent.setup()
     const props = makeProps()
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={instance}>
@@ -71,10 +75,13 @@ describe("EmailSection edge cases", () => {
   it("prevents native form submission both when ready and while identity is pending", async () => {
     const user = userEvent.setup()
     const props = makeProps()
-    const { instance } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
 
     const { rerender } = render(
       <I18nextProvider i18n={instance}>

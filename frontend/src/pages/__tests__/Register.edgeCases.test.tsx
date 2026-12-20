@@ -10,7 +10,7 @@ import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import Register from "../Register"
-import { createSyncI18n } from "./b047LazyI18n.helper"
+import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 // Valid password satisfying all client-side policy requirements.
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")
@@ -93,7 +93,7 @@ describe("Register edge cases", () => {
 
   it("falls back to i18n.language for password strength analysis when resolvedLanguage is undefined", async () => {
     passwordAnalysis.mode = "locale"
-    const customI18n = await createSyncI18n(
+    const customI18n = createSyncI18n(
       { en: { auth: authEn, common: commonEn } },
       { ns: ["auth", "common"], defaultNS: "common" }
     )
@@ -323,7 +323,7 @@ describe("Register edge cases", () => {
   })
 
   it("renders server errors for name, email, and invite code verbatim without re-translating i18n keys", async () => {
-    const customI18n = await createSyncI18n(
+    const customI18n = createSyncI18n(
       {
         en: {
           auth: {

@@ -27,7 +27,7 @@ import commonEn from "@/i18n/locales/en/common.json"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
-import { createSyncI18n } from "./b047LazyI18n.helper"
+import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")
 const RESET_TOKEN_TTL_MS = 45 * 60 * 1000
@@ -529,7 +529,7 @@ describe("ResetPassword part 1 behavior", () => {
     })
     passwordAnalysis.reportLocale = true
     mockBreachRange()
-    const customI18n = await createSyncI18n(
+    const customI18n = createSyncI18n(
       { en: { auth: authEn, common: commonEn } },
       { ns: ["auth", "common"], defaultNS: "common" }
     )
@@ -1650,7 +1650,7 @@ describe("ResetPassword part 1 behavior", () => {
     mockReducedMotion()
     mockBreachRange()
 
-    const customI18n = await createSyncI18n(
+    const customI18n = createSyncI18n(
       { en: { auth: authEn, common: commonEn } },
       { ns: ["auth", "common"], defaultNS: "common" }
     )

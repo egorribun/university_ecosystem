@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react"
 import { AxiosError, AxiosHeaders } from "axios"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -86,10 +86,14 @@ afterEach(() => {
 describe("EmailConfirm edge cases", () => {
   it("loads settings and common translations, shows failure guidance, and retries after a session epoch update", async () => {
     const user = userEvent.setup()
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     mocks.post.mockRejectedValueOnce(createHttpError(503)).mockResolvedValueOnce({
       data: { email: "updated@example.test" },
     })
@@ -131,10 +135,14 @@ describe("EmailConfirm edge cases", () => {
 
   it("renders the Security settings link label when the confirmation link lacks a token", async () => {
     mocks.searchStr = ""
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={lazyI18n}>

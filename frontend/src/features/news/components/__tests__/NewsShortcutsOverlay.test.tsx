@@ -9,7 +9,7 @@
 import { I18nextProvider } from "react-i18next"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
-import { createLazyI18n, createTestI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createLazyI18n, createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it } from "vitest"
@@ -252,7 +252,7 @@ describe("NewsShortcutsOverlay", () => {
   })
 
   it("requests both news and common namespaces on demand and falls back to leaf action names", async () => {
-    const lazyI18n = await createLazyI18n({
+    const lazyI18n = createLazyI18n({
       news: enNews,
       common: enCommon,
     })
@@ -270,7 +270,7 @@ describe("NewsShortcutsOverlay", () => {
     expect(within(dialog).getByText("Next news item")).toBeInTheDocument()
     unmount()
 
-    const emptyI18n = createTestI18n({ en: { news: {}, common: {} } })
+    const emptyI18n = createSyncI18n({ en: { news: {}, common: {} } })
 
     render(
       <I18nextProvider i18n={emptyI18n}>

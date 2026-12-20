@@ -5,7 +5,7 @@ import type { i18n as I18nInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 
 import type {
   Lesson,
@@ -449,12 +449,19 @@ describe("Schedule page orchestration and filtering", () => {
       currentParity: "odd",
     })
 
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n(
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
       {
         schedule: enSchedule,
         common: enCommon,
       },
-      { defaultNS: "translation", useSuspense: false, sync: true }
+      {
+        ...SUSPENDING_LAZY_I18N,
+        failedNamespaces,
+        defaultNS: "translation",
+        suspense: false,
+        loading: "sync",
+      }
     )
 
     await renderSchedule({ i18nInstance: lazyI18n })

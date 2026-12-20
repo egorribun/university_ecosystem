@@ -1,6 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
-import { createStrictI18n as createStrictI18nFromBundles } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createStrictI18n as createStrictI18nFromBundles } from "@/tests/__tests__/lazyI18n.helper"
 import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -51,12 +51,12 @@ function createAxiosError<T>(status: number, data: T, message = "Request failed"
   })
 }
 
-async function createStrictI18n() {
+function createStrictI18n() {
   return createStrictI18nFromBundles({ en: { settings: enSettings } })
 }
 
 async function renderPasswordChange(openStepUpFor?: (action: () => Promise<void>) => void) {
-  const { i18n, failedNamespaces } = await createStrictI18n()
+  const { i18n, failedNamespaces } = createStrictI18n()
   const setSnackbar = vi.fn()
   const wrapper = ({ children }: PropsWithChildren) => (
     <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
@@ -103,7 +103,7 @@ describe("usePasswordChange edge cases", () => {
   })
 
   it("commits empty password inputs and an enabled submit control before passive effects run", async () => {
-    const { i18n, failedNamespaces } = await createStrictI18n()
+    const { i18n, failedNamespaces } = createStrictI18n()
     let initialSnapshot:
       { current: string; next: string; confirm: string; disabled: boolean } | undefined
 

@@ -1,6 +1,6 @@
 // Behavioral mutation tests for SessionsSection.tsx.
 import { cleanup, render, screen } from "@testing-library/react"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -48,10 +48,14 @@ describe("SessionsSection edge cases", () => {
   })
 
   it("loads settings translations lazily and renders subtitle, revoke-all hint, and full session metadata", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const activeSession = createSession({
       id: "active-1",
       user_agent: "Firefox Desktop",
@@ -88,10 +92,14 @@ describe("SessionsSection edge cases", () => {
   })
 
   it("keeps showing loaded sessions instead of the loading indicator during a background refetch", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const existing = createSession({ id: "active-1", user_agent: "Firefox Desktop" })
 
     render(

@@ -3,7 +3,7 @@ import { Activity, StrictMode, Suspense, type ReactNode } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { domAnimation, LazyMotion } from "framer-motion"
 import type { i18n as I18nInstance } from "i18next"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { hydrateRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { I18nextProvider } from "react-i18next"
@@ -148,10 +148,14 @@ describe("StoriesAdmin edge cases", () => {
       cover_url: "https://cdn.example.test/cover.png",
     }
     mocks.getStories.mockResolvedValue({ data: [storyWithCta, storyWithCover] })
-    const { instance, failedNamespaces } = await createLazyI18n({
-      stories: enStories,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        stories: enStories,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <Providers i18n={instance}>
@@ -198,10 +202,14 @@ describe("StoriesAdmin edge cases", () => {
 
   it("loads stories and common translations on demand even when no active stories exist", async () => {
     mocks.getStories.mockResolvedValue({ data: [] })
-    const { instance, failedNamespaces } = await createLazyI18n({
-      stories: enStories,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        stories: enStories,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <Providers i18n={instance}>

@@ -2,7 +2,7 @@ import { Suspense, type PropsWithChildren } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { AxiosError, AxiosHeaders } from "axios"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -79,7 +79,8 @@ async function renderSessionHook(
   queryClient = new QueryClient(),
   bundles: Record<string, Record<string, unknown>> = { settings: enSettings }
 ) {
-  const { instance, failedNamespaces } = await createLazyI18n(bundles)
+  const failedNamespaces: string[] = []
+  const instance = createLazyI18n(bundles, { ...SUSPENDING_LAZY_I18N, failedNamespaces })
   const wrapper = ({ children }: PropsWithChildren) => (
     <I18nextProvider i18n={instance}>
       <Suspense fallback={null}>

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -30,10 +30,14 @@ describe("RecoveryCodesSection edge cases", () => {
   })
 
   it("loads settings and common namespaces lazily across states, renders the description, and keeps the generated panel programmatically focusable only", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const props = createProps()
     const wrap = (nextProps: ReturnType<typeof createProps>) => (
       <LazyMotion features={domAnimation}>
@@ -63,12 +67,13 @@ describe("RecoveryCodesSection edge cases", () => {
   })
 
   it("loads the common namespace for the Done button when Suspense is disabled", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n(
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
       {
         settings: enSettings,
         common: enCommon,
       },
-      { useSuspense: false }
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces, suspense: false }
     )
     const props = createProps()
     const wrap = (nextProps: ReturnType<typeof createProps>) => (
@@ -94,10 +99,14 @@ describe("RecoveryCodesSection edge cases", () => {
   })
 
   it("downloads generated recovery codes as a text/plain Blob", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const downloadUrl = window.location.href
     const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue(downloadUrl)
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)

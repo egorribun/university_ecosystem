@@ -31,7 +31,7 @@ import ruCommon from "@/i18n/locales/ru/common.json"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
-import { createSyncI18n } from "./b047LazyI18n.helper"
+import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 const EXAMPLE_PASSWORD = ["Example", "Pass", "123!"].join("")
 const LEGACY_TOKEN_TTL_MS = 45 * 60 * 1000
@@ -1920,7 +1920,7 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
 
   it("keeps a valid fragment link free of missing-token alerts after switching language", async () => {
     const token = `valid-locale-switch-${randomUUID()}`
-    const isolatedI18n = await createSyncI18n(
+    const isolatedI18n = createSyncI18n(
       {
         en: { auth: enAuth, common: enCommon },
         ru: { auth: ruAuth, common: ruCommon },
@@ -1993,7 +1993,7 @@ describe("ResetPassword server markup, strength reset, post-submit cleanup, and 
   })
 
   it("re-translates an active missing-token alert when the interface language changes", async () => {
-    const isolatedI18n = await createSyncI18n(
+    const isolatedI18n = createSyncI18n(
       {
         en: { auth: enAuth, common: enCommon },
         ru: { auth: ruAuth, common: ruCommon },

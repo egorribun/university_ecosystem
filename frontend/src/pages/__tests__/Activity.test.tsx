@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from "react"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
@@ -21,10 +21,14 @@ vi.mock("@/features/activity", () => ({
 
 describe("Activity page", () => {
   it("loads the activity namespace without unknown requests before rendering SEO metadata and page content", async () => {
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      activity: enActivity,
-      navigation: enNavigation,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        activity: enActivity,
+        navigation: enNavigation,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={lazyI18n}>

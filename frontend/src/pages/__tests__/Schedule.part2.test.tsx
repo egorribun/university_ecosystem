@@ -4,7 +4,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { createSyncI18n } from "./b047LazyI18n.helper"
+import { createSyncI18n } from "@/tests/__tests__/lazyI18n.helper"
 
 import type { Lesson, LessonTypeConfig, WeekdayConfig } from "@/components/schedule/scheduleUtils"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"
@@ -386,7 +386,7 @@ describe("Schedule page part 2", () => {
   })
 
   it("falls back to the raw parity value in the status announcement when the parity translation is absent", async () => {
-    const partialI18n = await createSyncI18n(
+    const partialI18n = createSyncI18n(
       {
         en: {
           common: enCommon,

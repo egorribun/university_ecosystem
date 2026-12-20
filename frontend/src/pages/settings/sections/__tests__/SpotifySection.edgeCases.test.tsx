@@ -1,6 +1,6 @@
 // Behavioral mutation tests for SpotifySection.tsx.
 import { cleanup, render, screen } from "@testing-library/react"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -15,10 +15,14 @@ describe("SpotifySection edge cases", () => {
   })
 
   it("loads settings translations lazily, labels the Spotify logo, and hides a stale display name while disconnected", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={instance}>
@@ -45,10 +49,14 @@ describe("SpotifySection edge cases", () => {
   })
 
   it("omits the secondary display-name chip when connected with an empty display name", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={instance}>

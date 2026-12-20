@@ -8,7 +8,7 @@ import { buildVCardString } from "@/components/profile/profileUtils"
 import enCommon from "@/i18n/locales/en/common.json"
 import enProfile from "@/i18n/locales/en/profile.json"
 import enSettings from "@/i18n/locales/en/settings.json"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import { testUser } from "@/tests/mocks/handlers"
 import type { User } from "@/types/User"
@@ -73,11 +73,15 @@ vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
 import { ProfileSection } from "../ProfileSection"
 
 async function renderLazyProfile(props: { editRequested?: boolean; onEditEnd?: () => void } = {}) {
-  const { instance, failedNamespaces } = await createLazyI18n({
-    settings: enSettings,
-    profile: enProfile,
-    common: enCommon,
-  })
+  const failedNamespaces: string[] = []
+  const instance = createLazyI18n(
+    {
+      settings: enSettings,
+      profile: enProfile,
+      common: enCommon,
+    },
+    { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+  )
   const wrap = (nextProps: { editRequested?: boolean; onEditEnd?: () => void } = {}) => (
     <LazyMotion features={domAnimation}>
       <I18nextProvider i18n={instance}>

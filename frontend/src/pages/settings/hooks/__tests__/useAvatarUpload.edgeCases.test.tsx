@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
-  createHookWrapper,
   createLazyI18n,
   createSyncI18n,
-  deferred,
-} from "@/pages/__tests__/b047LazyI18n.helper"
+  SUSPENDING_LAZY_I18N,
+} from "@/tests/__tests__/lazyI18n.helper"
+import { createHookWrapper, deferred } from "@/tests/__tests__/testHarness.helper"
 import { I18nextProvider } from "react-i18next"
 import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"
@@ -80,9 +80,13 @@ describe("useAvatarUpload edge cases", () => {
 
   it("loads the settings namespace lazily and reports localized format validation feedback", async () => {
     const setSnackbar = vi.fn()
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const { wrapper } = createHookWrapper(lazyI18n)
     const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
 

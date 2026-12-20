@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import enAuth from "@/i18n/locales/en/auth.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSettings from "@/i18n/locales/en/settings.json"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { PasswordSection } from "../PasswordSection"
 
 function createProps() {
@@ -35,11 +35,15 @@ describe("PasswordSection edge cases", () => {
   })
 
   it("loads settings translations lazily and renders localized title, subtitle, labels, and submit button states", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-      auth: enAuth,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+        auth: enAuth,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const props = createProps()
 
     const wrap = (nextProps: ReturnType<typeof createProps>) => (
@@ -83,11 +87,15 @@ describe("PasswordSection edge cases", () => {
   })
 
   it("cancels native form submission both when interactive and while identity is pending", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-      auth: enAuth,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+        auth: enAuth,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const props = createProps()
 
     const wrap = (nextProps: ReturnType<typeof createProps>) => (

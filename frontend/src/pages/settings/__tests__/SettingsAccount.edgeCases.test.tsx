@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { cleanup, render, screen, within } from "@testing-library/react"
@@ -92,10 +92,14 @@ describe("SettingsAccount edge cases", () => {
 
   it("loads profile and common namespaces lazily, shows achievements until editing starts, and renders organizer label", async () => {
     const userAction = userEvent.setup()
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      profile: enProfile,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        profile: enProfile,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={lazyI18n}>

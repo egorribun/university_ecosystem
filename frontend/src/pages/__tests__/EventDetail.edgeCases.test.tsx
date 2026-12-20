@@ -5,7 +5,7 @@ import { LazyMotion, domAnimation } from "framer-motion"
 import { createInstance, type i18n as I18nInstance } from "i18next"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 
 import EventDetail from "../EventDetail"
 import { createI18nInstance } from "@/i18n/config"
@@ -201,11 +201,15 @@ describe("EventDetail edge cases", () => {
   })
 
   it("loads both events and common translation namespaces on demand without requesting unknown namespaces", async () => {
-    const { instance, failedNamespaces } = await createLazyI18n({
-      events: enEvents,
-      common: enCommon,
-      navigation: enNavigation,
-    })
+    const failedNamespaces: string[] = []
+    const instance = createLazyI18n(
+      {
+        events: enEvents,
+        common: enCommon,
+        navigation: enNavigation,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const notFoundError = Object.assign(new Error("not found"), {
       isAxiosError: true,
       response: { status: 404 },

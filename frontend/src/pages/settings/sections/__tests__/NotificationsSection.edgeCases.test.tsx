@@ -1,6 +1,6 @@
 // Behavioral mutation tests for NotificationsSection.tsx.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -58,11 +58,15 @@ function createProps() {
 }
 
 async function renderLazySection(overrides: Partial<ReturnType<typeof createProps>> = {}) {
-  const { instance, failedNamespaces } = await createLazyI18n({
-    settings: enSettings,
-    notifications: enNotifications,
-    common: enCommon,
-  })
+  const failedNamespaces: string[] = []
+  const instance = createLazyI18n(
+    {
+      settings: enSettings,
+      notifications: enNotifications,
+      common: enCommon,
+    },
+    { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+  )
   const props = { ...createProps(), ...overrides }
   const view = render(
     <I18nextProvider i18n={instance}>

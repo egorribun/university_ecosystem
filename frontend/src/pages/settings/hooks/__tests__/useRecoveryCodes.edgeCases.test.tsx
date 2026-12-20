@@ -1,6 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
-import { createStrictI18n as createStrictI18nFromBundles } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createStrictI18n as createStrictI18nFromBundles } from "@/tests/__tests__/lazyI18n.helper"
 import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -71,12 +71,12 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-async function createStrictI18n() {
+function createStrictI18n() {
   return createStrictI18nFromBundles({ en: { settings: enSettings } })
 }
 
 async function renderRecoveryCodes(openStepUpFor: (action: () => Promise<void>) => void = vi.fn()) {
-  const { i18n, failedNamespaces } = await createStrictI18n()
+  const { i18n, failedNamespaces } = createStrictI18n()
   const setSnackbar = vi.fn()
   const wrapper = ({ children }: PropsWithChildren) => (
     <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
@@ -110,7 +110,7 @@ describe("useRecoveryCodes edge cases", () => {
   })
 
   it("commits the generate control enabled before passive effects run", async () => {
-    const { i18n, failedNamespaces } = await createStrictI18n()
+    const { i18n, failedNamespaces } = createStrictI18n()
     let initialDisabled: boolean | undefined
 
     function RecoveryHarness() {

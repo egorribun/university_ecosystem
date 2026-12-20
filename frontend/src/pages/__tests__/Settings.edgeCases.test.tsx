@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import {
   Matches,
   Outlet,
@@ -132,10 +132,14 @@ describe("Settings page edge cases", () => {
 
   it("loads settings and common namespaces lazily, wires ARIA tab relationships, and mounts Sessions only when selected", async () => {
     const user = userEvent.setup()
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
     const { router } = await createSettingsRouter(["/settings"])
 
     render(
@@ -184,10 +188,13 @@ describe("Settings page edge cases", () => {
 
   it("replaces history without view transitions when ending edit mode and switching tabs", async () => {
     const user = userEvent.setup()
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const { router, history } = await createSettingsRouter(["/dashboard", "/settings?edit=1"])
     const viewTransition = installViewTransitionSpy()
     try {
@@ -227,10 +234,13 @@ describe("Settings page edge cases", () => {
   })
 
   it("cleans up Spotify connected status in place without a view transition and renders polite status toast", async () => {
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const { router, history } = await createSettingsRouter([
       "/dashboard",
       "/settings?spotify=connected",
@@ -268,10 +278,13 @@ describe("Settings page edge cases", () => {
   })
 
   it("renders Spotify connection errors as an assertive alert without silencing aria-live", async () => {
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const { router } = await createSettingsRouter(["/settings?spotify=error"])
 
     render(
@@ -290,10 +303,13 @@ describe("Settings page edge cases", () => {
   })
 
   it("cleans up an unrecognized Spotify status parameter without showing a connected toast", async () => {
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const { router } = await createSettingsRouter(["/settings?spotify=cancelled"])
 
     render(
@@ -321,10 +337,13 @@ describe("Settings page edge cases", () => {
 
   it("targets the updated router instance when finishing edit mode or switching tabs after router context changes", async () => {
     const user = userEvent.setup()
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const sharedRouteTree = createSettingsRouteTree()
     const { router: initialRouter } = await createSettingsRouter(
       ["/settings?edit=1&spotify=connected"],

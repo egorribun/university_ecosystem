@@ -1,5 +1,5 @@
 import { createElement, Suspense, type ReactNode } from "react"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import { renderHook } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
@@ -177,7 +177,7 @@ describe("useGreeting boundaries and translation integration", () => {
       const { I18nextProvider } = await import("react-i18next")
       const { useGreeting: useRealGreeting } = await import("../useGreeting")
 
-      const instance = await createLazyI18n({
+      const instance = createLazyI18n({
         dashboard: {
           greeting: {
             morning: "Good morning",

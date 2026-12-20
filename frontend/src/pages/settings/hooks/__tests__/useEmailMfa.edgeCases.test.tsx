@@ -1,6 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
-import { createStrictI18n as createStrictI18nFromBundles } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createStrictI18n as createStrictI18nFromBundles } from "@/tests/__tests__/lazyI18n.helper"
 import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -96,7 +96,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-async function createStrictI18n(language: "en" | "ru" = "en") {
+function createStrictI18n(language: "en" | "ru" = "en") {
   return createStrictI18nFromBundles(
     {
       en: { settings: enSettings, common: enCommon },
@@ -112,7 +112,7 @@ async function renderEmailMfa(
     openStepUpFor?: (action: () => Promise<void>) => void
   } = {}
 ) {
-  const { i18n, failedNamespaces } = await createStrictI18n(options.language ?? "en")
+  const { i18n, failedNamespaces } = createStrictI18n(options.language ?? "en")
   const setSnackbar = vi.fn()
   const openStepUpFor = options.openStepUpFor ?? vi.fn()
   const wrapper = ({ children }: PropsWithChildren) => (
@@ -191,7 +191,7 @@ describe("useEmailMfa edge cases", () => {
   })
 
   it("commits email MFA controls as enabled before passive effects run", async () => {
-    const { i18n, failedNamespaces } = await createStrictI18n("en")
+    const { i18n, failedNamespaces } = createStrictI18n("en")
     let initialDisabled: boolean | undefined
 
     function EmailMfaHarness() {

@@ -10,7 +10,7 @@ import type { ChatsListResponse, Message, MessagesListResponse } from "@/api/cha
 import { chatsQueryKey } from "@/api/hooks/messenger"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
-import { createLazyI18n } from "@/tests/__tests__/lazyI18nTestHelper"
+import { createLazyI18n } from "@/tests/__tests__/lazyI18n.helper"
 import {
   createControllerHarness,
   makeControllerChat as makeChat,
@@ -1166,7 +1166,7 @@ describe("useMessengerController — chat pagination, detail fetching, read rece
       next_cursor: null,
     })
 
-    const lazyI18n = await createLazyI18n({
+    const lazyI18n = createLazyI18n({
       messenger: enMessenger,
       common: enCommon,
     })

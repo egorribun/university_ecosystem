@@ -8,7 +8,7 @@ import { createInstance } from "i18next"
 import { http, HttpResponse } from "msw"
 import { I18nextProvider, initReactI18next } from "react-i18next"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 
 import type { NewsItem } from "@/api/news"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
@@ -283,11 +283,15 @@ describe("NewsDetail edge cases", () => {
 
   it("loads both the news and common translation namespaces on demand", async () => {
     fixture.params = {}
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      news: enNews,
-      common: enCommon,
-      navigation: enNavigation,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        news: enNews,
+        common: enCommon,
+        navigation: enNavigation,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     const client = createTestClient()
     const view = renderNewsDetail(client, { i18nInstance: lazyI18n })

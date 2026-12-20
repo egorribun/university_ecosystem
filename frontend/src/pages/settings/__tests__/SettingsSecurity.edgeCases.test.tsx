@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from "react"
-import { createLazyI18n } from "@/pages/__tests__/b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { I18nextProvider } from "react-i18next"
 import { cleanup, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -184,10 +184,14 @@ describe("SettingsSecurity edge cases", () => {
         delivery_hint: "s***@example.test",
       },
     }
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={lazyI18n}>
@@ -204,10 +208,13 @@ describe("SettingsSecurity edge cases", () => {
   })
 
   it("passes user-scoped and fallback session query keys to password change", async () => {
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const view = () => (
       <I18nextProvider i18n={lazyI18n}>
         <Suspense fallback={<span>Loading translations</span>}>
@@ -243,10 +250,13 @@ describe("SettingsSecurity edge cases", () => {
       },
       formatDateTime: () => "Jan 15, 2026",
     }
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
 
     render(
       <I18nextProvider i18n={lazyI18n}>
@@ -270,10 +280,13 @@ describe("SettingsSecurity edge cases", () => {
         challenge_expires_at: "2026-12-01T00:00:00Z",
       },
     }
-    const { instance: lazyI18n } = await createLazyI18n({
-      settings: enSettings,
-      common: enCommon,
-    })
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
     const view = () => (
       <I18nextProvider i18n={lazyI18n}>
         <Suspense fallback={<span>Loading translations</span>}>

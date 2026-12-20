@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { createLazyI18n } from "./b047LazyI18n.helper"
+import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/__tests__/lazyI18n.helper"
 import { http, HttpResponse } from "msw"
 import { I18nextProvider } from "react-i18next"
 import { render, screen, waitFor } from "@testing-library/react"
@@ -216,11 +216,15 @@ describe("Dashboard page", () => {
 
   it("loads the dashboard namespace without requesting unknown namespaces and publishes the localized page title in document.title", async () => {
     window.sessionStorage.setItem("dash-cascade-done", "1")
-    const { instance: lazyI18n, failedNamespaces } = await createLazyI18n({
-      dashboard: enDashboard,
-      navigation: enNavigation,
-      common: enCommon,
-    })
+    const failedNamespaces: string[] = []
+    const lazyI18n = createLazyI18n(
+      {
+        dashboard: enDashboard,
+        navigation: enNavigation,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N, failedNamespaces }
+    )
 
     render(
       <I18nextProvider i18n={lazyI18n}>
