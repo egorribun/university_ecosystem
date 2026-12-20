@@ -151,7 +151,8 @@ describe("NotificationsSection edge cases", () => {
 
     const { failedNamespaces } = await renderLazySection()
 
-    expect(screen.getByRole("status")).toHaveTextContent(enSettings.notifications.loading)
+    // The always-mounted connecting region is also a status; the loading line is the one with text.
+    expect(screen.getByText(enSettings.notifications.loading)).toHaveAttribute("role", "status")
     expect(failedNamespaces).toEqual([])
   })
 
