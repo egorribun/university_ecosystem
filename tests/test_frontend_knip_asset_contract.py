@@ -136,11 +136,7 @@ def test_generated_theme_tokens_ignore_only_path_scoped_export_issues() -> None:
 def test_dependency_ignores_are_limited_to_known_required_dependencies() -> None:
     package = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))
     knip = json.loads((FRONTEND / "knip.json").read_text(encoding="utf-8"))
-    expected_ignored_dependencies = [
-        "@lhci/cli",
-        "^@stryker-mutator/\\*$",
-        "openapi-types",
-    ]
+    expected_ignored_dependencies = ["@lhci/cli", "openapi-types"]
     asset_users = {
         "scripts/authenticated-visual-audit.mjs",
         "tests/e2e/a11y-enhanced.spec.ts",
@@ -156,12 +152,7 @@ def test_dependency_ignores_are_limited_to_known_required_dependencies() -> None
     }
 
     assert knip["ignoreDependencies"] == expected_ignored_dependencies
-    declared_ignored_dependencies = {
-        dependency
-        for dependency in expected_ignored_dependencies
-        if dependency != "^@stryker-mutator/\\*$"
-    }
-    assert declared_ignored_dependencies <= set(package["devDependencies"])
+    assert set(expected_ignored_dependencies) <= set(package["devDependencies"])
 
     # The dependency is declared to satisfy swagger-parser's required peer,
     # which msw-auto-mock loads for its OpenAPI generation command.
@@ -173,11 +164,6 @@ def test_dependency_ignores_are_limited_to_known_required_dependencies() -> None
     assert msw_auto_mock["dependencies"]["@apidevtools/swagger-parser"]
     assert swagger_parser["peerDependencies"]["openapi-types"] == ">=7"
     assert "openapi-types" not in swagger_parser.get("peerDependenciesMeta", {})
-
-    # Stryker loads the package namespace dynamically, so Knip sees its glob
-    # as an unresolved dependency string. The exact escaped-star ignore above
-    # matches only that one config token.
-    assert '"@stryker-mutator/*"' in _read_frontend("stryker.config.mjs")
 
     # The rule catalog makes the dependency discoverable to Knip. The audits
     # still inject the installed browser asset by path.

@@ -55901,7 +55901,11 @@ def _contract_consumer_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _contract_consumer_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _CONTRACT_CONSUMER_SOURCE).read_bytes()
+    # The newer dependency batch 3 layer restores its predecessor first.
+    return _deps3_source_if_current(
+        _CONTRACT_CONSUMER_SOURCE,
+        (_CLEANUP1212_ROOT / _CONTRACT_CONSUMER_SOURCE).read_bytes(),
+    )
 
 
 def test_contract_consumer_rebind_restores_the_exact_predecessor() -> None:
@@ -56532,8 +56536,12 @@ def test_deploy_tenant_ledger_rebind_moves_only_the_workflow_companions() -> Non
             k: v for k, v in before.items() if k != "companions"
         }
     assert moved == _DEPLOY_TENANT_LEDGER_ROWS
-    # The digest the ledger binds is the digest of the live workflow.
-    workflow = (_CLEANUP1212_ROOT / _DEPLOY_TENANT_WORKFLOW).read_bytes()
+    # The digest the ledger binds is the digest of the live workflow. The newer
+    # dependency batch 3 layer restores its predecessor first.
+    workflow = _deps3_source_if_current(
+        _DEPLOY_TENANT_WORKFLOW,
+        (_CLEANUP1212_ROOT / _DEPLOY_TENANT_WORKFLOW).read_bytes(),
+    )
     assert hashlib.sha256(workflow).hexdigest() == current
 
 
@@ -57279,7 +57287,8 @@ def _semver_redos_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _semver_redos_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer dependency batch 3 layer restores its predecessor first.
+    return _deps3_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_semver_redos_edit_restores_exact_predecessors() -> None:
@@ -58818,8 +58827,12 @@ def test_nightly96_ledger_edit_changes_only_the_companion_digest() -> None:
         for item in disposition.get("companions", [])
         if item["path"] == _NIGHTLY96_WORKFLOW_CONTRACT
     ] == [current.hex()]
-    # The digest the ledger binds is the digest of the live workflow contract.
-    source = (_CLEANUP1212_ROOT / _NIGHTLY96_WORKFLOW_CONTRACT).read_bytes()
+    # The digest the ledger binds is the digest of the live workflow contract. The
+    # newer dependency batch 3 layer restores its predecessor first.
+    source = _deps3_source_if_current(
+        _NIGHTLY96_WORKFLOW_CONTRACT,
+        (_CLEANUP1212_ROOT / _NIGHTLY96_WORKFLOW_CONTRACT).read_bytes(),
+    )
     assert hashlib.sha256(source).digest() == current
 
 
@@ -58976,6 +58989,8 @@ _BACKUP12_REVERSALS = {
 
 
 def _backup12_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer dependency batch 3 layer restores its exact predecessor first.
+    actual = _deps3_source_if_current(path, actual)
     pins = _BACKUP12_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -58994,6 +59009,8 @@ def _backup12_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _backup12_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer dependency batch 3 layer restores its exact predecessor first.
+    actual = _deps3_source_if_current(path, actual)
     pins = _BACKUP12_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -59005,7 +59022,8 @@ def _backup12_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _backup12_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer dependency batch 3 layer restores its predecessor first.
+    return _deps3_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_backup12_rebind_restores_exact_predecessors() -> None:
@@ -59123,3 +59141,713 @@ def test_backup12_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _backup12_source_predecessor(path, changed)
+
+
+# Dependency batch 3 (2026-12-20): the matured Dependabot updates of the npm and
+# GitHub Actions groups and of the detect-secrets runner. frontend/package.json
+# moves eight version ranges, eight workflow and action files move their action
+# pins to the matured releases, the security hardening contract now reads the
+# idna wheel digest from uv.lock (the literal and its allowlist pragma line are
+# gone, as for certifi and PyYAML), and the workflow contract names the new
+# CodeQL upload-sarif pin. Three Semgrep companions moved with their sources:
+# the node-actions-coverage action, the deploy workflow (three ledger rows) and
+# tests/test_quality_workflow_contract.py. Each companion digest, its ledger
+# occurrences and the SHA-1 identity of its hex (policy records 373, 476 and 505)
+# are rebound one-to-one in place; reason, category, owner, dates and expiry are
+# kept. The npm projections of the manifest and the lockfile are byte-identical,
+# so the SafeHtml companion row needs no rebind. This is the newest projection:
+# it restores the exact predecessor bytes of the sources, the ledger and the policy
+# before the nightly 96-shard layer runs. No identity is added: 524/242/27/15.
+_DEPS3_LEDGER = "quality/semgrep-dispositions.json"
+_DEPS3_POLICY = "quality/security-false-positive-dispositions.json"
+# (exact predecessor digest, exact current digest)
+_DEPS3_PINS = {
+    ".github/actions/node-actions-coverage/action.yml": (
+        bytes.fromhex(
+            "b8 42 38 5a fe 99 85 86 8a 8e 7e dc 07 ac 2e 05"
+            " 0b 2a ad 1b 7f 33 dc 61 d0 70 72 53 0e e9 f0 19"
+        ),
+        bytes.fromhex(
+            "6d 7d 12 0a 57 a3 44 af 36 7c 7c c6 43 10 35 03"
+            " 17 43 1c 66 45 93 39 4d bc 76 45 1a 41 20 6c fa"
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "4b e0 5d 97 e0 bb b4 f7 8f de 27 52 78 56 34 d3"
+            " df 74 1d c8 b2 21 6c 82 40 44 51 53 71 8a 09 eb"
+        ),
+        bytes.fromhex(
+            "67 9b de 30 0e b0 75 0a d2 07 1a 92 f2 dc 06 61"
+            " 6b 42 ea ec 4e aa 85 1c 9e 52 ad 39 1c b1 6b 62"
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        bytes.fromhex(
+            "05 ff 11 9a f5 dd d1 6a db 1d 89 92 61 f0 db 44"
+            " 28 6d e4 fe 29 21 8a ef cf 4f e7 76 e6 4e 58 05"
+        ),
+        bytes.fromhex(
+            "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b"
+            " cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+        ),
+    ),
+    ".github/workflows/reusable-backend-tests.yml": (
+        bytes.fromhex(
+            "4f d0 0e f5 9a 31 28 d9 77 30 de 5c 71 14 32 42"
+            " b3 7f 4f 98 01 d4 8a e6 d8 ed cc 54 94 a4 04 73"
+        ),
+        bytes.fromhex(
+            "b2 32 1d 3c 7d f7 35 31 92 71 a0 87 3b d3 e4 1f"
+            " ef 3c 54 50 b1 cd 07 8e c4 2c 95 29 07 d2 c5 58"
+        ),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        bytes.fromhex(
+            "47 9a f7 ff 03 aa ff bb b6 d2 c1 6a 6f 28 4b 27"
+            " b6 4b 8c 94 ba 83 7d dd 9d 50 7f 94 24 89 10 e8"
+        ),
+        bytes.fromhex(
+            "1f 5c 78 9f c4 bf 86 ed 89 f6 9d ec 6a 98 fa 7f"
+            " 9b 20 2e d7 e2 33 90 db c7 d7 c2 78 5e ea ab 50"
+        ),
+    ),
+    "frontend/package.json": (
+        bytes.fromhex(
+            "e1 4e fc 34 28 1d ff 90 10 5a ab 2f 20 6d 4d d2"
+            " c2 e8 93 a0 7a 28 1d 8c a3 1b 15 72 5f f9 c6 b9"
+        ),
+        bytes.fromhex(
+            "c8 c7 80 d8 43 35 3f df 0e 83 62 76 b3 d6 8d 4c"
+            " ca 10 ba 88 62 76 c5 44 17 97 7f c1 53 6d f3 65"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "f8 38 5c de 17 6d 79 07 0f d9 21 93 f9 e2 4e 95"
+            " ec 8c 3e 26 09 3f fe ad 99 49 22 d0 b2 94 05 fb"
+        ),
+        bytes.fromhex(
+            "97 55 06 23 2a 3c 4d c7 56 80 0c ab 38 cd c2 58"
+            " b7 29 88 86 6a d3 24 f3 3f 49 02 a7 3f 46 04 6d"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "32 21 ba 5e bf 94 a2 e0 1f 5e e6 2f cc 42 1c 51"
+            " 22 44 36 2b 9b 4c a5 b9 0a 59 93 82 2b d4 80 a1"
+        ),
+        bytes.fromhex(
+            "3d 36 ce 46 7e 80 02 09 40 8e 1a 48 4c d2 3a 5d"
+            " 8f dd c0 f6 f7 c9 a9 04 e1 62 eb 3c 6f 26 fc 2c"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "1c 93 20 c2 bd 03 19 a8 2a 0c 75 fa 99 05 e6 e5"
+            " f7 6f cc 57 f4 f5 53 40 19 25 1e 96 21 67 8c cc"
+        ),
+        bytes.fromhex(
+            "ae 71 d6 bf ca fc 83 72 13 90 a7 0a e3 db 5d b6"
+            " 14 c8 07 3d a7 22 d1 5a d8 17 68 ca 54 1e bd aa"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "0a ad e2 a1 f4 3d 8b 4f ed 01 e4 c6 16 91 4b 4e"
+            " be 89 bd 39 63 4a 41 b0 e3 9a d0 0e 14 1e 08 04"
+        ),
+        bytes.fromhex(
+            "82 d1 c3 31 53 5b d4 86 bb 0f 8b f4 ba e4 64 c0"
+            " d2 37 e3 c6 c1 3b 17 f5 7a 42 80 16 de 91 fb ba"
+        ),
+    ),
+}
+# Action references moved by the update, current text first.
+_DEPS3_PIN_PAIRS = {
+    "setup-node": (
+        b"actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",
+        b"actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
+    ),
+    "setup-uv": (
+        b"astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",
+        b"astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0",
+    ),
+    "install-action-2.90.11": (
+        b"taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0",
+        b"taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11",
+    ),
+    "install-action-2.90.19": (
+        b"taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0",
+        b"taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19",
+    ),
+    "upload-sarif": (
+        b"github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6",
+        b"github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3",
+    ),
+    "upload-sarif-bare": (
+        b"github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3",
+        b"github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066",
+    ),
+    "cspell": (
+        b"streetsidesoftware/cspell-action@8b9cb07fd664a567beafb195df6be8dd0e0aa510 # v10.0.0",
+        b"streetsidesoftware/cspell-action@6775881c37fa4d293f36b318316d59d03c839b39 # v9.3.0",
+    ),
+    "aws": (
+        b"aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2",
+        b"aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1",
+    ),
+}
+# source -> (1-based line, action reference) edits; no line is added or removed.
+_DEPS3_PIN_LINES = {
+    ".github/actions/node-actions-coverage/action.yml": ((7, "setup-node"),),
+    ".github/workflows/ci.yml": (
+        (141, "setup-uv"),
+        (230, "setup-uv"),
+        (631, "setup-uv"),
+        (679, "cspell"),
+        (834, "setup-uv"),
+        (1081, "setup-uv"),
+        (1124, "upload-sarif"),
+        (1276, "setup-uv"),
+        (1354, "setup-uv"),
+        (1497, "setup-uv"),
+        (1761, "setup-node"),
+        (1781, "setup-uv"),
+        (1867, "setup-uv"),
+        (1951, "upload-sarif"),
+        (2054, "upload-sarif"),
+        (2208, "setup-uv"),
+        (2401, "setup-uv"),
+        (2453, "setup-uv"),
+        (3205, "setup-node"),
+        (3225, "setup-uv"),
+        (3314, "setup-uv"),
+        (3381, "setup-uv"),
+        (3471, "install-action-2.90.11"),
+        (3622, "install-action-2.90.11"),
+        (3669, "setup-uv"),
+        (3856, "setup-uv"),
+        (4664, "setup-node"),
+        (4671, "setup-uv"),
+    ),
+    ".github/workflows/deploy.yml": (
+        (174, "setup-uv"),
+        (734, "aws"),
+        (1900, "setup-uv"),
+    ),
+    ".github/workflows/reusable-backend-tests.yml": (
+        (127, "setup-uv"),
+        (404, "setup-uv"),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        (318, "setup-uv"),
+        (367, "setup-node"),
+        (514, "setup-uv"),
+        (897, "upload-sarif"),
+        (905, "upload-sarif"),
+        (913, "upload-sarif"),
+        (921, "upload-sarif"),
+        (929, "upload-sarif"),
+    ),
+    "tests/test_quality_workflow_contract.py": ((143, "upload-sarif-bare"),),
+}
+# The idna 3.20 digest line of the hardening contract: the wheel digest is kept
+# as bytes and the allowlist pragma is split so that no line of this file carries it.
+_DEPS3_IDNA_320_LINE = (
+    b'        "idna==3.20": "'
+    + bytes.fromhex(
+        "a7 db 85 00 25 b9 5d ed 1e ae 8a 46 18 1a 1a 6c"
+        " 56 c9 2c 96 f0 e2 b0 05 d9 ff 8d c0 21 0c ab 44"
+    )
+    .hex()
+    .encode("ascii")
+    + b'",  # pragma: '
+    + b"allowlist secret -- wheel checksum\n"
+)
+# source -> (first current line, current block, predecessor block), top to bottom.
+_DEPS3_HUNKS = {
+    "frontend/package.json": (
+        (
+            86,
+            b'    "@tanstack/react-router": "^1.171.0",\n    "@tanstack/react-start": "^1.170.1",\n',
+            b'    "@tanstack/react-router": "^1.170.46",\n    "@tanstack/react-start": "^1.170.0",\n',
+        ),
+        (
+            90,
+            b'    "@tanstack/router-core": "1.172.0",\n',
+            b'    "@tanstack/router-core": "1.171.39",\n',
+        ),
+        (
+            128,
+            b'    "@chromatic-com/storybook": "^5.6.1",\n',
+            b'    "@chromatic-com/storybook": "^5.6.0",\n',
+        ),
+        (
+            171,
+            b'    "eslint": "^10.17.0",\n',
+            b'    "eslint": "^10.16.0",\n',
+        ),
+        (
+            184,
+            b'    "globals": "17.15.0",\n',
+            b'    "globals": "17.14.0",\n',
+        ),
+        (
+            191,
+            b'    "knip": "6.55.0",\n',
+            b'    "knip": "6.49.0",\n',
+        ),
+        (
+            198,
+            b'    "postcss": "^8.5.35",\n',
+            b'    "postcss": "^8.5.34",\n',
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            389,
+            b"",
+            _DEPS3_IDNA_320_LINE,
+        ),
+        (
+            391,
+            b"    # certifi, idna and PyYAML are checked against their uv.lock wheel records\n    # rather than literals: the runner must name the locked version and the\n    # locked digest of the wheel the hosted Python 3.14 runner installs.\n",
+            b"    # certifi and PyYAML are checked against their uv.lock wheel records rather\n    # than literals: the runner must name the locked version and the locked\n    # digest of the wheel the hosted Python 3.14 runner installs.\n",
+        ),
+        (
+            397,
+            b'        ("idna", "idna", "-py3-none-any.whl"),\n',
+            b"",
+        ),
+    ),
+}
+# frontend/package.json ranges moved: (section, name) -> (current, predecessor).
+_DEPS3_NPM_RANGES = {
+    ("dependencies", "@tanstack/react-router"): ("^1.171.0", "^1.170.46"),
+    ("dependencies", "@tanstack/react-start"): ("^1.170.1", "^1.170.0"),
+    ("dependencies", "@tanstack/router-core"): ("1.172.0", "1.171.39"),
+    ("devDependencies", "@chromatic-com/storybook"): ("^5.6.1", "^5.6.0"),
+    ("devDependencies", "eslint"): ("^10.17.0", "^10.16.0"),
+    ("devDependencies", "globals"): ("17.15.0", "17.14.0"),
+    ("devDependencies", "knip"): ("6.55.0", "6.49.0"),
+    ("devDependencies", "postcss"): ("^8.5.35", "^8.5.34"),
+}
+# policy record -> (companion path, ledger occurrences, predecessor, current digest)
+_DEPS3_COMPANIONS = {
+    373: (
+        ".github/actions/node-actions-coverage/action.yml",
+        1,
+        bytes.fromhex(
+            "b8 42 38 5a fe 99 85 86 8a 8e 7e dc 07 ac 2e 05"
+            " 0b 2a ad 1b 7f 33 dc 61 d0 70 72 53 0e e9 f0 19"
+        ),
+        bytes.fromhex(
+            "6d 7d 12 0a 57 a3 44 af 36 7c 7c c6 43 10 35 03"
+            " 17 43 1c 66 45 93 39 4d bc 76 45 1a 41 20 6c fa"
+        ),
+    ),
+    476: (
+        ".github/workflows/deploy.yml",
+        3,
+        bytes.fromhex(
+            "05 ff 11 9a f5 dd d1 6a db 1d 89 92 61 f0 db 44"
+            " 28 6d e4 fe 29 21 8a ef cf 4f e7 76 e6 4e 58 05"
+        ),
+        bytes.fromhex(
+            "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b"
+            " cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+        ),
+    ),
+    505: (
+        "tests/test_quality_workflow_contract.py",
+        1,
+        bytes.fromhex(
+            "f8 38 5c de 17 6d 79 07 0f d9 21 93 f9 e2 4e 95"
+            " ec 8c 3e 26 09 3f fe ad 99 49 22 d0 b2 94 05 fb"
+        ),
+        bytes.fromhex(
+            "97 55 06 23 2a 3c 4d c7 56 80 0c ab 38 cd c2 58"
+            " b7 29 88 86 6a d3 24 f3 3f 49 02 a7 3f 46 04 6d"
+        ),
+    ),
+}
+# policy record -> canonical SHA-256 of the record (before, after)
+_DEPS3_ROWS = {
+    373: (
+        bytes.fromhex(
+            "08 b6 34 f5 91 9d 6f f3 21 c3 a5 b4 96 8c e2 76"
+            " 25 e1 a8 31 86 e6 7a 9c b3 ac 73 2d 6c 22 9e 5e"
+        ),
+        bytes.fromhex(
+            "c1 78 b8 cd 6f 35 a4 b2 58 56 d9 df 45 de 22 7d"
+            " 46 ae 5b c6 9b f7 21 1a a3 53 55 64 1c 27 42 0d"
+        ),
+    ),
+    476: (
+        bytes.fromhex(
+            "ab 08 f6 2c 46 fa c3 d7 e9 11 37 57 84 1c 22 73"
+            " e2 f2 44 3f 8e db ac 29 42 ea aa b2 c6 20 03 e0"
+        ),
+        bytes.fromhex(
+            "71 0d db 0a ef e0 eb c0 c0 7e d6 cf b4 22 02 09"
+            " 71 f0 ab dc 46 47 0f 5f 2b 45 30 49 05 a6 c7 cc"
+        ),
+    ),
+    505: (
+        bytes.fromhex(
+            "84 a3 37 96 16 c8 aa 3f 9c a0 90 81 42 a3 d6 09"
+            " 08 ab b3 16 9b 38 8b 9d ec 4c 59 9a 65 3f d0 55"
+        ),
+        bytes.fromhex(
+            "d0 24 a2 fd 71 5b 60 ae 17 59 ab ea 95 28 b8 ec"
+            " de 91 4f b9 73 07 a6 32 5d 36 e1 1f e6 19 19 9c"
+        ),
+    ),
+}
+
+
+def _deps3_reverse_source(path: str, actual: bytes) -> bytes:
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    lines = actual.split(b"\n")
+    for number, pair in _DEPS3_PIN_LINES.get(path, ()):
+        current, previous = _DEPS3_PIN_PAIRS[pair]
+        assert number <= len(lines), message
+        assert lines[number - 1].count(current) == 1, message
+        lines[number - 1] = lines[number - 1].replace(current, previous, 1)
+    # Bottom to top, so the line numbers of the remaining blocks stay valid.
+    for first, current, previous in reversed(_DEPS3_HUNKS.get(path, ())):
+        current_lines = current.split(b"\n")[:-1]
+        previous_lines = previous.split(b"\n")[:-1]
+        end = first - 1 + len(current_lines)
+        assert end <= len(lines), message
+        assert lines[first - 1 : end] == current_lines, message
+        lines[first - 1 : end] = previous_lines
+    return b"\n".join(lines)
+
+
+def _deps3_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DEPS3_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _DEPS3_POLICY:
+        restored = _email_change_mail_policy_text(
+            _deps3_restore_rows(json.loads(actual))
+        )
+    elif path == _DEPS3_LEDGER:
+        restored = actual
+        for (
+            _path,
+            occurrences,
+            previous_hash,
+            current_hash,
+        ) in _DEPS3_COMPANIONS.values():
+            fragment = current_hash.hex().encode("ascii")
+            assert restored.count(fragment) == occurrences, message
+            restored = restored.replace(fragment, previous_hash.hex().encode("ascii"))
+    else:
+        restored = _deps3_reverse_source(path, actual)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _deps3_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _DEPS3_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _deps3_source_predecessor(path, actual)
+    return actual
+
+
+def _deps3_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the nightly 96-shard layer it runs ahead of.
+    records = restored["records"]
+    live = [
+        record
+        for record, (_path, _count, _previous, current) in _DEPS3_COMPANIONS.items()
+        if len(records) > record
+        and records[record]["identity"]["hashed_secret_bytes"]
+        == _nov15_identity(current.hex())
+    ]
+    if not live:
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert sorted(live) == sorted(_DEPS3_COMPANIONS), "deps3 partial identity rebind"
+    assert len(records) == 524, "deps3 disposition count changed"
+    for record, (before, after) in _DEPS3_ROWS.items():
+        row = records[record]
+        assert _mvp_rebind_row_digest(row) == after, (
+            "deps3 disposition approval metadata changed"
+        )
+        previous = _DEPS3_COMPANIONS[record][2]
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+        # Only the identity digest moved.
+        assert _mvp_rebind_row_digest(row) == before, (
+            "deps3 predecessor approval metadata changed"
+        )
+    return restored
+
+
+def _deps3_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    return _deps3_restore_rows(copy.deepcopy(policy))
+
+
+def _deps3_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _DEPS3_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def _deps3_live_policy() -> dict[str, Any]:
+    return json.loads(_deps3_live_bytes(_DEPS3_POLICY))
+
+
+def test_deps3_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPS3_PINS.items():
+        actual = _deps3_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _deps3_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _deps3_source_predecessor(path, restored) == restored
+        assert _deps3_source_if_current(path, actual) == restored
+        assert _deps3_source_if_current(path, restored) == restored
+    assert _deps3_source_predecessor("unrelated", b"unchanged") == b"unchanged"
+    assert _deps3_source_if_current("unrelated", b"unchanged") == b"unchanged"
+
+
+def test_deps3_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, current) in _DEPS3_PINS.items():
+        actual = _deps3_live_bytes(path)
+        assert hashlib.sha256(actual).digest() == current
+        restored = _deps3_source_predecessor(path, actual)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _backup12_source_if_current,
+            _backup12_source_predecessor,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _stryker_timeout_source_if_current,
+            _caddy_mount_order_source_if_current,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, actual) == layer(path, restored)
+        # The disk readers of the older layers hand out the restored bytes. The
+        # policy readers differ only by the frozen-RC record the newer layer strips.
+        assert _nightly96_live_bytes(path) == restored
+        if path != _DEPS3_POLICY:
+            assert _backup12_live_bytes(path) == restored
+            assert _helm_tenant_live_bytes(path) == restored
+        # The Caddy layer reads through the nightly 96-shard layer, which restores
+        # further where it pins the same file.
+        assert _caddy_mount_order_live_bytes(path) == (
+            _nightly96_source_if_current(path, restored)
+        )
+
+
+def test_deps3_workflow_edits_move_only_the_reviewed_action_pins() -> None:
+    for path, edits in _DEPS3_PIN_LINES.items():
+        actual = _deps3_live_bytes(path)
+        restored = _deps3_source_predecessor(path, actual)
+        live_lines = actual.split(b"\n")
+        old_lines = restored.split(b"\n")
+        # No line was added or removed, so every line reference stays valid.
+        assert len(live_lines) == len(old_lines)
+        changed = [
+            number
+            for number, (live, old) in enumerate(
+                zip(live_lines, old_lines, strict=True), start=1
+            )
+            if live != old
+        ]
+        assert changed == [number for number, _pair in edits]
+        for number, pair in edits:
+            current, previous = _DEPS3_PIN_PAIRS[pair]
+            assert live_lines[number - 1].count(current) == 1
+            assert old_lines[number - 1].count(previous) == 1
+            assert old_lines[number - 1] == (
+                live_lines[number - 1].replace(current, previous, 1)
+            )
+
+
+def test_deps3_manifest_edit_moves_only_the_listed_ranges_and_keeps_projections() -> (
+    None
+):
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    path = "frontend/package.json"
+    projection = "npm-manifest-sanitizer/v1"
+    actual = _deps3_live_bytes(path)
+    restored = _deps3_source_predecessor(path, actual)
+    live = json.loads(actual)
+    old = json.loads(restored)
+    assert len(_DEPS3_NPM_RANGES) == 8
+    for (section, name), (current, previous) in _DEPS3_NPM_RANGES.items():
+        assert live[section][name] == current
+        assert old[section][name] == previous
+        old[section][name] = current
+    # Every other field is unchanged, including the bound overrides and scripts.
+    assert old == live
+    # The SafeHtml companion row binds the projection, which is byte-identical.
+    assert gate.projected_companion_digest(projection, actual) == (
+        gate.projected_companion_digest(projection, restored)
+    )
+    assert _npm_reference_digest(projection, actual) == (
+        _npm_reference_digest(projection, restored)
+    )
+
+
+def test_deps3_hardening_contract_reads_the_idna_digest_from_the_lock() -> None:
+    path = "tests/test_security_hardening_workflow_contract.py"
+    actual = _deps3_live_bytes(path)
+    restored = _deps3_source_predecessor(path, actual)
+    assert actual.count(b'("idna", "idna", "-py3-none-any.whl"),') == 1
+    assert restored.count(b'("idna", "idna", "-py3-none-any.whl"),') == 0
+    assert b'"idna==3.20"' in restored
+    assert b"idna==" not in actual
+    # An allowlist pragma line is only deleted, never edited or added.
+    pragma = b"pragma: " + b"allowlist secret"
+    assert actual.count(pragma) == restored.count(pragma) - 1
+    assert {line for line in actual.split(b"\n") if pragma in line} <= {
+        line for line in restored.split(b"\n") if pragma in line
+    }
+
+
+def test_deps3_companion_rebinds_move_only_the_three_digests() -> None:
+    policy = _deps3_live_policy()
+    restored = _deps3_policy_predecessor(policy)
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    changed = [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ]
+    assert changed == sorted(_DEPS3_COMPANIONS)
+    ledger = json.loads(_deps3_live_bytes(_DEPS3_LEDGER))
+    companions = [
+        item
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+    ]
+    for record, (path, occurrences, previous, current) in _DEPS3_COMPANIONS.items():
+        live_row = policy["records"][record]
+        before = restored["records"][record]
+        # An identity-bytes-only rebind; path, type, category and evidence are kept.
+        assert {key for key in live_row if live_row[key] != before[key]} == {"identity"}
+        assert {
+            key
+            for key in live_row["identity"]
+            if live_row["identity"][key] != before["identity"][key]
+        } == {"hashed_secret_bytes"}
+        assert live_row["identity"]["hashed_secret_bytes"] == (
+            _nov15_identity(current.hex())
+        )
+        assert before["identity"]["hashed_secret_bytes"] == (
+            _nov15_identity(previous.hex())
+        )
+        assert live_row["identity"]["path"] == _DEPS3_LEDGER
+        assert live_row["category"] == "public_integrity_digest"
+        assert live_row["expires_on"] == "2027-01-10"
+        # The ledger companion digest is the SHA-256 of the live source bytes.
+        source = _deps3_live_bytes(path)
+        assert hashlib.sha256(source).digest() == current
+        assert hashlib.sha256(_deps3_source_predecessor(path, source)).digest() == (
+            previous
+        )
+        bound = [item["sha256"] for item in companions if item["path"] == path]
+        assert bound == [current.hex()] * occurrences
+    assert _deps3_policy_predecessor(restored) == restored
+
+
+def test_deps3_ledger_edit_changes_only_the_companion_digests() -> None:
+    actual = _deps3_live_bytes(_DEPS3_LEDGER)
+    restored = _deps3_source_predecessor(_DEPS3_LEDGER, actual)
+    # Only the digest literals moved, so every line reference stays valid.
+    assert len(actual.split(b"\n")) == len(restored.split(b"\n"))
+    rebuilt = actual
+    for _path, occurrences, previous, current in _DEPS3_COMPANIONS.values():
+        assert actual.count(current.hex().encode("ascii")) == occurrences
+        assert restored.count(previous.hex().encode("ascii")) == occurrences
+        rebuilt = rebuilt.replace(
+            current.hex().encode("ascii"), previous.hex().encode("ascii")
+        )
+    assert rebuilt == restored
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_deps3_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = _deps3_live_policy()
+    policy["records"][505][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _deps3_restore_rows(policy)
+
+
+def test_deps3_policy_rebind_rejects_a_partial_rebind() -> None:
+    policy = _deps3_live_policy()
+    previous = _DEPS3_COMPANIONS[373][2]
+    policy["records"][373]["identity"]["hashed_secret_bytes"] = _nov15_identity(
+        previous.hex()
+    )
+    with pytest.raises(AssertionError, match="partial identity rebind"):
+        _deps3_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_DEPS3_PINS))
+@pytest.mark.parametrize("mutation", ["append", "truncate"])
+def test_deps3_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _deps3_live_bytes(path)
+    changed = actual + b"\n" if mutation == "append" else actual[:-1]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deps3_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted({*_DEPS3_PIN_LINES, *_DEPS3_HUNKS}))
+def test_deps3_structural_checks_decide_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _deps3_live_bytes(path)
+    if path in _DEPS3_PIN_LINES:
+        number, pair = _DEPS3_PIN_LINES[path][0]
+        current = _DEPS3_PIN_PAIRS[pair][0]
+        lines = actual.split(b"\n")
+        lines[number - 1] = lines[number - 1].replace(current, current * 2, 1)
+        changed = b"\n".join(lines)
+    else:
+        current = next(
+            block for _first, block, _previous in _DEPS3_HUNKS[path] if block
+        )
+        changed = actual.replace(current, current * 2, 1)
+    assert changed != actual
+    # Pin the edited bytes as current so only the structural checks decide.
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_DEPS3_PINS",
+        {
+            **_DEPS3_PINS,
+            path: (_DEPS3_PINS[path][0], hashlib.sha256(changed).digest()),
+        },
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deps3_source_predecessor(path, changed)
