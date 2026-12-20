@@ -213,13 +213,12 @@ export function ScheduleMobileView({
                   tone={isActive ? "primary" : "default"}
                   // Day tabs are controls that borrow the pill shape, so the
                   // label keeps the body size rather than the small chip size.
-                  // The solid variant paints the selected tab itself, and the
-                  // switch crossfades through transition-colors.
+                  // The solid primary variant paints the selected tab itself (fill and
+                  // inverse text), and the switch crossfades through transition-colors.
                   className={cn(
                     "shrink-0 text-base font-medium transition-colors duration-fast",
-                    isActive
-                      ? "text-inverse-text"
-                      : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover",
+                    !isActive &&
+                      "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover",
                     isToday && !isActive && "ring-1 ring-brand"
                   )}
                   onClick={() => scrollToDay(i)}

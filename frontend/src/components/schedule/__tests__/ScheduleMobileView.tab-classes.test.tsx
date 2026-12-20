@@ -1,4 +1,4 @@
-import { createElement, type ComponentProps, type ElementType, type ReactNode } from "react"
+import { createElement, type ComponentProps } from "react"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -15,42 +15,6 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => true }))
 vi.mock("@/components/schedule/DayColumn", () => ({
   DayColumn: () => createElement("section"),
-}))
-// The real Badge already paints a selected solid/primary pill with the inverse
-// text colour, so a missing class from the view would be invisible through it.
-// This stand-in forwards exactly the classes the view hands to the Badge.
-vi.mock("@/components/ui/Badge", () => ({
-  Badge: ({
-    as,
-    className,
-    children,
-    id,
-    role,
-    tabIndex,
-    onClick,
-    ...rest
-  }: {
-    as?: ElementType
-    className?: string
-    children?: ReactNode
-    id?: string
-    role?: string
-    tabIndex?: number
-    onClick?: () => void
-  } & Record<string, unknown>) =>
-    createElement(
-      as ?? "span",
-      {
-        id,
-        role,
-        tabIndex,
-        onClick,
-        className,
-        "aria-controls": rest["aria-controls"],
-        "aria-selected": rest["aria-selected"],
-      },
-      children
-    ),
 }))
 
 import { ScheduleMobileView } from "@/components/schedule/ScheduleMobileView"
@@ -93,6 +57,8 @@ const baseProps: Props = {
 }
 
 describe("ScheduleMobileView day tab classes", () => {
+  // The view hands the neutral surface only to the unselected tabs: the real solid/primary
+  // Badge already paints the selected one with the fill and the inverse text colour.
   it("gives the selected tab the inverse text colour and the others the neutral surface", async () => {
     const user = userEvent.setup()
     render(
@@ -105,6 +71,7 @@ describe("ScheduleMobileView day tab classes", () => {
     const tuesday = screen.getByRole("tab", { name: /Tue/ })
     expect(monday).toHaveAttribute("aria-selected", "true")
     expect(monday).toHaveClass("text-inverse-text")
+    expect(monday).toHaveClass("bg-brand")
     for (const neutralClass of ["text-text-primary", "bg-surface", "border-border-subtle"]) {
       expect(monday).not.toHaveClass(neutralClass)
     }
@@ -118,5 +85,39 @@ describe("ScheduleMobileView day tab classes", () => {
     expect(tuesday).not.toHaveClass("text-text-primary")
     expect(monday).toHaveClass("text-text-primary")
     expect(monday).not.toHaveClass("text-inverse-text")
+  })
+
+  it("rings only the unselected tab of today", async () => {
+    const user = userEvent.setup()
+    render(
+      <SchedulePageProvider>
+        <ScheduleMobileView {...baseProps} />
+      </SchedulePageProvider>
+    )
+
+    const monday = screen.getByRole("tab", { name: /Mon/ })
+    const tuesday = screen.getByRole("tab", { name: /Tue/ })
+    const wednesday = screen.getByRole("tab", { name: /Wed/ })
+    const expectRing = (tab: HTMLElement, ringed: boolean) => {
+      for (const ringClass of ["ring-1", "ring-brand"]) {
+        if (ringed) expect(tab).toHaveClass(ringClass)
+        else expect(tab).not.toHaveClass(ringClass)
+      }
+    }
+
+    // Today is selected: the filled pill needs no ring, and no other day is today.
+    expect(monday).toHaveAttribute("aria-selected", "true")
+    expectRing(monday, false)
+    expectRing(tuesday, false)
+    expectRing(wednesday, false)
+
+    await user.click(tuesday)
+    expectRing(monday, true)
+    expectRing(tuesday, false)
+    expectRing(wednesday, false)
+
+    await user.click(monday)
+    expectRing(monday, false)
+    expectRing(tuesday, false)
   })
 })
