@@ -1008,6 +1008,9 @@
         "service": {
           "$ref": "#/definitions/service"
         },
+        "probeHostHeader": {
+          "type": "string"
+        },
         "resources": {
           "$ref": "#/definitions/resources"
         },

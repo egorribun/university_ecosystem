@@ -1,0 +1,154 @@
+# S3-compatible object storage: SeaweedFS `mini`, as in docker-compose.yml (ADR-042).
+# The Service keeps the name `minio` and port 9000 that the chart, the file
+# processor and the edge route use, and the pods carry app.kubernetes.io/name=minio,
+# the label the chart's file-processor egress rule selects. The S3 identity is a
+# JSON file (-s3.config) mounted from the ue-object-store Secret, which ue-kind.sh
+# generates from the same keys it stores as minio-access-key and minio-secret-key
+# in the application Secret; nothing secret is passed through the environment.
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: minio
+spec:
+  selector:
+    app.kubernetes.io/name: minio
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+  namespace: university-ecosystem
+  labels:
+    app.kubernetes.io/name: minio
+spec:
+  serviceName: minio
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seaweedfs
+          image: ghcr.io/chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+          imagePullPolicy: IfNotPresent
+          # `mini` runs master, volume, filer and S3 in one process and creates
+          # S3_BUCKET on first start; there is no console.
+          args:
+            - mini
+            - -dir=/data
+            - -s3.port=9000
+            - -s3.config=/run/secrets/ue/s3.json
+          env:
+            - name: HOME
+              value: /tmp
+            - name: S3_BUCKET
+              value: uploads
+          ports:
+            - name: s3
+              containerPort: 9000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: s3
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: s3
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: credentials
+              mountPath: /run/secrets/ue
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: ue-object-store
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# The workloads that move objects, plus the edge for the public-media route.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ue-kind-object-store-clients
+  namespace: university-ecosystem
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values:
+                  - backend
+                  - outbox-worker
+                  - file-processor
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/managed-by: envoy-gateway
+              gateway.envoyproxy.io/owning-gateway-name: ue
+              gateway.envoyproxy.io/owning-gateway-namespace: university-ecosystem
+      ports:
+        - protocol: TCP
+          port: 9000

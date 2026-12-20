@@ -1,0 +1,120 @@
+# Helm values overlay for charts/university-ecosystem in the kind profile.
+#
+# Apply after the chart defaults and before the run-time --set-string flags that
+# ue-kind.sh adds (image digests, the tenant id and the generated Secret names).
+# It holds no credential material: every Secret is created by ue-kind.sh from
+# values generated at bring-up, and the chart only references them by name.
+#
+# Why global.environment=development: staging and production validation require
+# ingress.enabled or gatewayApi.enabled, and gatewayApi.enabled is blocked by an
+# unconditional fail in templates/validate-config.yaml. This overlay therefore
+# cannot use those profiles, and the Go services and the API run their
+# development-mode guards. ADR-060 records this as the main limitation of this
+# first slice.
+global:
+  environment: development
+  imageRegistry: ""
+
+# Traffic enters through Envoy Gateway resources applied from deploy/kind/edge,
+# not through the chart, so both chart routing modes stay off.
+ingress:
+  enabled: false
+gatewayApi:
+  enabled: false
+
+# Secret references are not set here. connections.existingSecret keeps the chart
+# default (university-connections) and ue-kind.sh passes
+# applicationSecrets.existingSecret on the command line, so no file of this profile
+# names a Secret next to a credential-shaped key.
+
+# The single node cannot host the chart's staging replica counts, and an HPA
+# needs metrics-server, which this profile does not install.
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/egorribun/university_ecosystem/backend
+  env:
+    # The in-cluster SpiceDB speaks plaintext gRPC (deps/30-spicedb.yaml). Without
+    # this the client insists on TLS (app/core/spicedb.py) and every permission
+    # check fails.
+    SPICEDB_INSECURE: "true"
+    # In development an unset ALLOWED_HOSTS means localhost, 127.0.0.1 and testserver
+    # only, which rejected the edge (Host: ue.localhost), the callers that use the
+    # Service name (gateway, ws-hub, file-processor, frontend SSR) and the kubelet
+    # probes (Host: pod IP). These are exactly the hosts the profile serves; the
+    # probes send localhost (probeHostHeader below). A static test keeps the list
+    # equal to the Gateway hostname and the rendered Service name.
+    ALLOWED_HOSTS: "ue.localhost,ue-university-ecosystem-backend,localhost"
+  probeHostHeader: localhost
+  config:
+    # Gateway-side hop. Envoy Gateway pods get addresses from the kind pod CIDR,
+    # which Calico assigns from 192.168.0.0/16 (cluster.yaml). Naming the pod CIDR
+    # trusts every pod to set X-Forwarded-For; that is accepted only for this
+    # disposable cluster. ADR-060 describes the narrower Calico IPPool option.
+    trustedProxies:
+      - 192.168.0.0/16
+    frontendOrigin: https://ue.localhost:8443
+    storageBackend: minio
+    storageS3Bucket: uploads
+    storageS3Region: us-east-1
+    storageS3EndpointURL: http://minio:9000
+    storageS3BaseURL: /api/v1/img
+    minioSecure: false
+    mfaTotpActiveEncryptionKeyId: kind-totp-1
+    # No clamd in the kind profile; staging and production require one.
+    eventFileScannerEnabled: false
+    flagdPort: 8013
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/egorribun/university_ecosystem/frontend
+
+gateway:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/egorribun/university_ecosystem/gateway
+  config:
+    trustedProxies:
+      - 192.168.0.0/16
+    grpcUseTLS: false
+
+wsHub:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/egorribun/university_ecosystem/ws-hub
+  config:
+    allowedOrigins:
+      - https://ue.localhost:8443
+    trustedProxies:
+      - 192.168.0.0/16
+
+fileProcessor:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/egorribun/university_ecosystem/file-processor
+  config:
+    minioEndpoint: minio:9000
+    minioSecure: false
+    # deps/40-temporal-dev.yaml runs the Temporal development server, which is
+    # plaintext and does not authorize callers. values.yaml marks this default
+    # as "Local Temporal dev server is plaintext".
+    temporalHost: temporal:7233
+    temporalTLSDisabled: true
+
+outboxWorker:
+  enabled: true
+  image:
+    repository: ghcr.io/egorribun/university_ecosystem/backend
+  env:
+    SPICEDB_INSECURE: "true"
+
+# The PrometheusRule CRD is not installed in this profile.
+partitionMaintenance:
+  alert:
+    enabled: false
+
+# Cache Redis and NATS stay on the chart's pinned dependencies unchanged: the
+# schema fixes their images, volume sizes and security contexts, and kind's
+# local-path provisioner does not enforce the requested capacity.
