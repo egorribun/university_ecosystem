@@ -20,6 +20,7 @@ vi.mock("@/api/client", () => ({
 }))
 
 import { useEventRegistration } from "../useEventRegistration"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type HookProps = Parameters<typeof useEventRegistration>[0]
 
@@ -27,16 +28,6 @@ const userA: User = {
   id: "user-1",
   email: "student-a@example.edu",
   is_active: true,
-}
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
 }
 
 const createHttpError = (status: number, detail?: string) => {

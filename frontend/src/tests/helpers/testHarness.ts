@@ -5,8 +5,8 @@ import { I18nextProvider } from "react-i18next"
 
 /** A promise the test settles by hand, to hold an async dependency open at a chosen moment. */
 export function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
   const promise = new Promise<T>((res, rej) => {
     resolve = res
     reject = rej

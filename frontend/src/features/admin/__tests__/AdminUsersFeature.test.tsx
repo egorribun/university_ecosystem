@@ -33,18 +33,9 @@ import { AuthContext } from "@/contexts/AuthContext"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import type { User } from "@/types/User"
 import { AdminUsersFeature } from "../AdminUsersFeature"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type AuthProviderValue = ContextType<typeof AuthContext>
-
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
 
 function makeAxiosResponse<T>(data: T, status = 200): AxiosResponse<T> {
   return {
@@ -244,7 +235,7 @@ afterEach(() => {
 
 describe("AdminUsersFeature behavioral contracts", () => {
   it("renders desktop table columns, cells, localized roles, async groups, filters, and unassigned defaults", async () => {
-    const pendingGroups = createDeferred<AxiosResponse<Group[]>>()
+    const pendingGroups = deferred<AxiosResponse<Group[]>>()
     apiGetMock.mockImplementation(async (url: string) => {
       if (url === "/users") return makeAxiosResponse(sampleUsers)
       if (url === "/groups") return pendingGroups.promise
@@ -446,7 +437,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
   })
 
   it("shows localized delete confirmation copy, handles non-428 Axios failures as alerts, and clears busy state", async () => {
-    const pendingDelete = createDeferred<AxiosResponse<unknown>>()
+    const pendingDelete = deferred<AxiosResponse<unknown>>()
     apiDeleteMock.mockReturnValueOnce(pendingDelete.promise)
 
     const { user } = renderFeature()
@@ -479,8 +470,8 @@ describe("AdminUsersFeature behavioral contracts", () => {
   })
 
   it("resets delete busy state on acting admin switch and ignores stale completion for the same target user", async () => {
-    const firstDelete = createDeferred<AxiosResponse<unknown>>()
-    const secondDelete = createDeferred<AxiosResponse<unknown>>()
+    const firstDelete = deferred<AxiosResponse<unknown>>()
+    const secondDelete = deferred<AxiosResponse<unknown>>()
     apiDeleteMock.mockReturnValueOnce(firstDelete.promise).mockReturnValueOnce(secondDelete.promise)
 
     const { user, rerenderWithAuth } = renderFeature({

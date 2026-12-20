@@ -23,6 +23,7 @@ import { server } from "@/tests/mocks/server"
 import { withExpectedConsole } from "@/tests/strictConsole"
 import type { User } from "@/types/User"
 import NewsDetail from "../NewsDetail"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const ARTICLE_ID = "019961d3-bb00-7000-8000-000000000101"
 const PREV_ARTICLE_ID = "019961d3-bb00-7000-8000-000000000100"
@@ -120,14 +121,6 @@ function makeComment(overrides: Partial<NewsComment> = {}): NewsComment {
     created_at: "2026-08-01T10:00:00.000Z",
     ...overrides,
   }
-}
-
-function createDeferred<T = void>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 function createTestClient() {
@@ -401,7 +394,7 @@ describe("NewsDetail edge cases", () => {
   })
 
   it("updates title, body, English date, ISO timestamp, reading time, and related category when article data arrives asynchronously", async () => {
-    const articleDeferred = createDeferred<void>()
+    const articleDeferred = deferred<void>()
     const scienceArticle = makeArticle({
       title: "Квантовая лаборатория",
       title_en: "Quantum Research Breakthrough",
@@ -748,7 +741,7 @@ describe("NewsDetail edge cases", () => {
 
   it("shows delete confirmation copy, disables controls while deletion is pending, and resets them after failure", async () => {
     document.cookie = "csrf_token=example-csrf-value; path=/"
-    const deleteDeferred = createDeferred<void>()
+    const deleteDeferred = deferred<void>()
     server.use(
       http.delete(`*/news/${ARTICLE_ID}`, async () => {
         await deleteDeferred.promise
@@ -860,7 +853,7 @@ describe("NewsDetail edge cases", () => {
 
   it("refreshes edit dialog initial values once async article data finishes loading", async () => {
     fixture.language = "ru"
-    const articleDeferred = createDeferred<void>()
+    const articleDeferred = deferred<void>()
     server.use(
       http.get(`*/news/${ARTICLE_ID}`, async () => {
         await articleDeferred.promise

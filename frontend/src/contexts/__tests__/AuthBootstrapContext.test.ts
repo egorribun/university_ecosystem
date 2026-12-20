@@ -16,14 +16,7 @@ import {
   useAuthBootstrapQueryGate,
   type CommittedAuthBootstrap,
 } from "../AuthBootstrapContext"
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
+import { deferred } from "@/tests/helpers/testHarness"
 
 function createTestClient() {
   return new QueryClient({
@@ -260,9 +253,9 @@ describe("AuthBootstrapContext and useAuthBootstrapQueryGate", () => {
     const childKey = ["items", "child"] as const
     const unrelatedKey = ["other"] as const
 
-    const targetDeferred = createDeferred<string[]>()
-    const childDeferred = createDeferred<string[]>()
-    const unrelatedDeferred = createDeferred<string[]>()
+    const targetDeferred = deferred<string[]>()
+    const childDeferred = deferred<string[]>()
+    const unrelatedDeferred = deferred<string[]>()
     let targetSignal: AbortSignal | undefined
     let childSignal: AbortSignal | undefined
     let unrelatedSignal: AbortSignal | undefined

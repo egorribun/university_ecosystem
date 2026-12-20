@@ -32,16 +32,6 @@ function serverTopics(hasPreferences: boolean, topics: string[] = []): PushTopic
   }
 }
 
-function deferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
 function never<T>(): Promise<T> {
   return new Promise<T>(() => {})
 }
@@ -208,6 +198,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 import { usePushPreferences, type NotificationTopicKey } from "../usePushPreferences"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type PushPrefsResult = ReturnType<typeof usePushPreferences>
 

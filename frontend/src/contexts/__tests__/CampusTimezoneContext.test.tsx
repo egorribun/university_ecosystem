@@ -15,16 +15,7 @@ import {
   useCampusDisplayTimezone,
   useCampusTimezone,
 } from "../CampusTimezoneContext"
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
+import { deferred } from "@/tests/helpers/testHarness"
 
 function TimezoneProbe() {
   const campusTimeZone = useCampusTimezone()
@@ -63,7 +54,7 @@ describe("CampusTimezoneContext", () => {
   })
 
   it("falls back to browser timezone on the client and null during SSR when campus timezone is unavailable", async () => {
-    const pending = createDeferred<string | null>()
+    const pending = deferred<string | null>()
     mocks.fetchCampusTimezone.mockReturnValueOnce(pending.promise)
 
     const ssrMarkup = renderToString(
@@ -97,8 +88,8 @@ describe("CampusTimezoneContext", () => {
   })
 
   it("ignores a stale rejected refresh so it cannot clear a newer resolved campus timezone", async () => {
-    const firstFetch = createDeferred<string | null>()
-    const secondFetch = createDeferred<string | null>()
+    const firstFetch = deferred<string | null>()
+    const secondFetch = deferred<string | null>()
     mocks.fetchCampusTimezone
       .mockReturnValueOnce(firstFetch.promise)
       .mockReturnValueOnce(secondFetch.promise)
@@ -143,8 +134,8 @@ describe("CampusTimezoneContext", () => {
   })
 
   it("clears a prior refreshed timezone when returning to null after a loader value and handles active rejections", async () => {
-    const firstFetch = createDeferred<string | null>()
-    const secondFetch = createDeferred<string | null>()
+    const firstFetch = deferred<string | null>()
+    const secondFetch = deferred<string | null>()
     mocks.fetchCampusTimezone
       .mockReturnValueOnce(firstFetch.promise)
       .mockReturnValueOnce(secondFetch.promise)

@@ -50,6 +50,7 @@ vi.mock("@/api/mfa", () => ({
 }))
 
 import { useTotpEnrollment } from "../useTotpEnrollment"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const makeUser = (overrides: Partial<User> = {}): User => ({
   id: "user-1",
@@ -84,16 +85,6 @@ function createHttpError(status: number, detail: string): AxiosError {
     config: { headers: new AxiosHeaders() },
     data: { detail },
   })
-}
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
 }
 
 let syncI18n: Awaited<ReturnType<typeof createSyncI18n>> | null = null

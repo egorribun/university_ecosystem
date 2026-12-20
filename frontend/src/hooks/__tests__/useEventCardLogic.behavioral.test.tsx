@@ -53,6 +53,7 @@ vi.mock("@/api/client", () => ({
 }))
 
 import { useEventCardLogic } from "../useEventCardLogic"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type LogicProps = Parameters<typeof useEventCardLogic>[0]
 type LogicReturn = ReturnType<typeof useEventCardLogic>
@@ -62,16 +63,6 @@ const baseProps: LogicProps = {
   title: "Campus Talk",
   starts_at: "2026-12-01T10:00:00.000Z",
   ends_at: "2026-12-01T12:00:00.000Z",
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 function CampusWrapper({ children }: PropsWithChildren) {

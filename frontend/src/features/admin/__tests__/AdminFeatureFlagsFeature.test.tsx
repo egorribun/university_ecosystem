@@ -10,16 +10,9 @@ import enCommon from "@/i18n/locales/en/common.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { server } from "@/tests/mocks/server"
 import type { FeatureFlag } from "@/types/Admin"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const activeClients: QueryClient[] = []
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise
-  })
-  return { promise, resolve }
-}
 
 const sampleFlag: FeatureFlag = {
   name: "campus_schedule_v2",
@@ -56,7 +49,7 @@ afterEach(() => {
 
 describe("AdminFeatureFlagsFeature", () => {
   it("announces an accessible loading status while flags are pending and transitions to the table", async () => {
-    const pending = createDeferred<FeatureFlag[]>()
+    const pending = deferred<FeatureFlag[]>()
     server.use(
       http.get("*/admin/feature-flags", async () => HttpResponse.json(await pending.promise))
     )

@@ -38,6 +38,7 @@ import {
   useNotifications,
   type NotificationMutationFailure,
 } from "../useNotifications"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(document, "visibilityState")
 const activeClients: QueryClient[] = []
@@ -85,16 +86,6 @@ function makeListResult(
     next_cursor: null,
     ...over,
   }
-}
-
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 function createQueryClient(mutationCache?: MutationCache): QueryClient {
@@ -246,7 +237,7 @@ describe("useNotifications — schedule check freshness, ownership, and malforme
   ])(
     "ignores a schedule check with $label without warning or refetching the loaded list",
     async ({ payload }) => {
-      const checkGate = createDeferred<ScheduleCheckPayload>()
+      const checkGate = deferred<ScheduleCheckPayload>()
       api.checkSchedule.mockImplementationOnce(() => checkGate.promise)
       const client = createQueryClient()
 
@@ -266,7 +257,7 @@ describe("useNotifications — schedule check freshness, ownership, and malforme
   )
 
   it("invalidates only the notifications list query when a schedule check discovers a new reminder", async () => {
-    const checkGate = createDeferred<ScheduleCheckPayload>()
+    const checkGate = deferred<ScheduleCheckPayload>()
     api.checkSchedule.mockImplementationOnce(() => checkGate.promise)
     api.fetchNotificationsList
       .mockResolvedValueOnce(makeListResult([makeEntry("1")]))
@@ -303,7 +294,7 @@ describe("useNotifications — schedule check freshness, ownership, and malforme
 
 describe("useNotifications — list paging, empty pages, and background polling", () => {
   it("reports hasMore as false while the initial list is pending and when cached pages are empty", async () => {
-    const initialListGate = createDeferred<NotificationsListResult>()
+    const initialListGate = deferred<NotificationsListResult>()
     api.fetchNotificationsList.mockImplementationOnce(() => initialListGate.promise)
     const client = createQueryClient()
 
@@ -659,7 +650,7 @@ describe("useNotifications — identity transitions, commit isolation, and effec
     })
     await waitFor(() => expect(latestHook.mutationFailures).toHaveLength(1))
 
-    const inFlightRead = createDeferred<void>()
+    const inFlightRead = deferred<void>()
     api.markNotificationRead.mockImplementationOnce(() => inFlightRead.promise)
     let pendingPromise: Promise<void> = Promise.resolve()
     act(() => {
@@ -698,7 +689,7 @@ describe("useNotifications — identity transitions, commit isolation, and effec
   })
 
   it("does not disturb an active bulk mutation when a stale callback from an earlier revision of the same user is invoked", async () => {
-    const activeMarkAll = createDeferred<void>()
+    const activeMarkAll = deferred<void>()
     api.markAllNotificationsRead.mockImplementationOnce(() => activeMarkAll.promise)
     const client = createQueryClient()
 
@@ -770,8 +761,8 @@ describe("useNotifications — identity transitions, commit isolation, and effec
 
 describe("useNotifications — mutation ownership guards, watermarks, invalidation scope, and retries", () => {
   it("ignores a late failure from a superseded attempt while a newer same-target attempt is pending", async () => {
-    const firstRead = createDeferred<void>()
-    const secondRead = createDeferred<void>()
+    const firstRead = deferred<void>()
+    const secondRead = deferred<void>()
     api.markNotificationRead
       .mockImplementationOnce(() => firstRead.promise)
       .mockImplementationOnce(() => secondRead.promise)
@@ -817,7 +808,7 @@ describe("useNotifications — mutation ownership guards, watermarks, invalidati
     expect(result.current.mutationFailures[0]?.operation).toBe("mark-read")
 
     // 2. A clearAll started before markAll succeeds is NOT suppressed when clearAll fails later.
-    const pendingClear = createDeferred<void>()
+    const pendingClear = deferred<void>()
     api.clearNotifications.mockImplementationOnce(() => pendingClear.promise)
     let clearPromise: Promise<void> = Promise.resolve()
     act(() => {
@@ -896,7 +887,7 @@ describe("useNotifications — mutation ownership guards, watermarks, invalidati
   })
 
   it("skips cache invalidation when the account changes between mutation completion and onSuccess", async () => {
-    const readGate = createDeferred<void>()
+    const readGate = deferred<void>()
     api.markNotificationRead.mockImplementationOnce(() => readGate.promise)
     const client = createQueryClient()
 
@@ -976,7 +967,7 @@ describe("useNotifications — mutation ownership guards, watermarks, invalidati
   it.each(["markRead", "markAll", "clearAll"] as const)(
     "does not report MutationCache onSuccess when %s completes after switching accounts",
     async (operation) => {
-      const gate = createDeferred<void>()
+      const gate = deferred<void>()
       const apiMock =
         operation === "markRead"
           ? api.markNotificationRead
@@ -1012,7 +1003,7 @@ describe("useNotifications — mutation ownership guards, watermarks, invalidati
   )
 
   it("keeps an active markAll pending state intact when a stale-revision closure for the same account is invoked", async () => {
-    const rev2Gate = createDeferred<void>()
+    const rev2Gate = deferred<void>()
     api.markAllNotificationsRead.mockImplementationOnce(() => rev2Gate.promise)
     const client = createQueryClient()
 
@@ -1091,8 +1082,8 @@ describe("useNotifications — mutation ownership guards, watermarks, invalidati
 
 describe("useNotifications — bulk pending flags across lifecycle and identity transitions", () => {
   it("tracks isMarkingAll and isClearing as true while pending for the current owner and false once settled or after switching", async () => {
-    const markAllGate = createDeferred<void>()
-    const clearGate = createDeferred<void>()
+    const markAllGate = deferred<void>()
+    const clearGate = deferred<void>()
     api.markAllNotificationsRead.mockImplementationOnce(() => markAllGate.promise)
     api.clearNotifications.mockImplementationOnce(() => clearGate.promise)
 
@@ -1129,8 +1120,8 @@ describe("useNotifications — bulk pending flags across lifecycle and identity 
     })
     await waitFor(() => expect(result.current.isClearing).toBe(false))
 
-    const secondMarkAllGate = createDeferred<void>()
-    const secondClearGate = createDeferred<void>()
+    const secondMarkAllGate = deferred<void>()
+    const secondClearGate = deferred<void>()
     api.markAllNotificationsRead.mockImplementationOnce(() => secondMarkAllGate.promise)
     api.clearNotifications.mockImplementationOnce(() => secondClearGate.promise)
 

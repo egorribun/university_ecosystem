@@ -25,6 +25,7 @@ import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { UserState } from "@/types/Auth"
 import type { User } from "@/types/User"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type ApiClientModule = typeof import("@/api/client")
 
@@ -177,16 +178,6 @@ function clientWrapper(
     }
     return <QueryClientProvider client={client}>{content}</QueryClientProvider>
   }
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 describe("useScheduleData — identity, session, and selection-scope behavior", () => {

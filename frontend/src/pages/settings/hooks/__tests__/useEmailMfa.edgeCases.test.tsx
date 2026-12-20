@@ -51,6 +51,7 @@ vi.mock("@/hooks/auth/useProfileSync", () => ({
 }))
 
 import { useEmailMfa } from "../useEmailMfa"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const account = (id: string, overrides: Partial<User> = {}): User => ({
   id,
@@ -84,16 +85,6 @@ function createAxiosError<T>(status: number, data: T, message = "Request failed"
     headers: new AxiosHeaders(),
     config,
   })
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
 }
 
 function createStrictI18n(language: "en" | "ru" = "en") {

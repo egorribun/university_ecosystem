@@ -1,5 +1,6 @@
 // Behavioral edge-case tests for sw/api.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { deferred } from "@/tests/helpers/testHarness"
 
 class TestMessageChannel {
   readonly port1: {
@@ -18,14 +19,6 @@ class TestMessageChannel {
     },
     close: () => undefined,
   }
-}
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 function createMemoryCaches() {
@@ -181,7 +174,7 @@ describe("service-worker api session state edge cases", () => {
   it("abandons an in-flight ensureSessionIdentity lookup when clearSessionCaches clears an active session", async () => {
     api.setSessionHash("hash-a", "hash-a:scope-1")
 
-    const clientLookup = createDeferred<{
+    const clientLookup = deferred<{
       type: string
       postMessage: (msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => void
     }>()
@@ -212,7 +205,7 @@ describe("service-worker api session state edge cases", () => {
   it("rejects a late ensureSessionIdentity reply when clearSessionCaches runs from a cold worker", async () => {
     expect(api.getSessionHash()).toBeNull()
 
-    const replyPortDeferred = createDeferred<{ postMessage: (data: unknown) => void }>()
+    const replyPortDeferred = deferred<{ postMessage: (data: unknown) => void }>()
     const postMessage = vi.fn(
       (_msg: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
         replyPortDeferred.resolve(ports[0]!)

@@ -23,6 +23,7 @@ vi.mock("@/hooks/auth/useProfileSync", () => ({
 }))
 
 import { useSessionProfileRefresh } from "../useSessionProfileRefresh"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const makeUser = (overrides: Partial<User> = {}): User => ({
   id: "user-1",
@@ -39,16 +40,6 @@ const observe = <T,>(promise: Promise<T>): Promise<ObservedResult<T>> =>
     (value) => ({ ok: true, value }),
     (error: unknown) => ({ ok: false, error })
   )
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
-}
 
 describe("useSessionProfileRefresh edge cases", () => {
   beforeEach(() => {

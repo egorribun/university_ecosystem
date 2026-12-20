@@ -7,6 +7,7 @@ import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores
 import { useAuthStore } from "@/stores/useAuthStore"
 import { lessonNoteId, lessonNoteKey } from "@/utils/accountLocalData"
 import { useLessonNotes, useLessonNotesMap, type LessonNote } from "../useLessonNotes"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 
@@ -69,16 +70,6 @@ function setGeneration(nonce: string | null) {
 
 function setForeignGeneration(nonce: string) {
   localStorage.setItem(GENERATION_KEY, JSON.stringify({ nonce, hash: null }))
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 async function flushMicrotasks(turns = 8) {

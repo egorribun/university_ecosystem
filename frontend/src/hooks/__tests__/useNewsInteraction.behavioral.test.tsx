@@ -19,6 +19,7 @@ import {
   type NewsComment,
   type NewsInteractions,
 } from "../useNewsInteraction"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const authFixture = vi.hoisted(() => ({ user: null as User | null }))
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: authFixture.user }) }))
@@ -51,16 +52,6 @@ const okResponse = <T,>(data: T): AxiosResponse<T> => ({
   config: { headers: new AxiosHeaders() },
   data,
 })
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
 
 const createWrapper = () => {
   const client = new QueryClient()

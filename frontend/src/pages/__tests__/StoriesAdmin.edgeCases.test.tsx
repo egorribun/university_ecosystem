@@ -16,6 +16,7 @@ import enStories from "@/i18n/locales/en/stories.json"
 import { acceptBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { StoryItem } from "@/types/Story"
 import StoriesAdmin from "../StoriesAdmin"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type StoriesModule = typeof import("@/api/stories")
 
@@ -73,16 +74,6 @@ const baseStory: StoryItem = {
   expires_at: "2026-08-02T10:00:00.000Z",
   is_active: true,
   created_at: "2026-07-31T10:00:00.000Z",
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((settle, fail) => {
-    resolve = settle
-    reject = fail
-  })
-  return { promise, resolve, reject }
 }
 
 function Providers({

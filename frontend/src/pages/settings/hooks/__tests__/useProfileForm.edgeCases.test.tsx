@@ -21,6 +21,7 @@ vi.mock("@/api/client", () => ({
 }))
 
 import { useProfileForm } from "../useProfileForm"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const fullUser = (id: string): User => ({
   id,
@@ -53,16 +54,6 @@ const emptyFieldsUser = (id: string): User => ({
   profile_detail: null,
   education_path: null,
 })
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
-}
 
 beforeEach(() => {
   vi.resetAllMocks()

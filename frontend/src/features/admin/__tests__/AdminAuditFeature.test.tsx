@@ -19,20 +19,13 @@ vi.mock("framer-motion", async () =>
 )
 
 import { AdminAuditFeature } from "@/features/admin/AdminAuditFeature"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const activeClients: QueryClient[] = []
 
 const auditResources = {
   en: { admin: enAdmin, common: enCommon },
   ru: { admin: ruAdmin, common: ruCommon },
-}
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise
-  })
-  return { promise, resolve }
 }
 
 function makeAuditLog(overrides: Partial<AuditLog> = {}): AuditLog {
@@ -87,7 +80,7 @@ afterEach(() => {
 
 describe("AdminAuditFeature", () => {
   it("announces loading status, requests unfiltered initial page, and renders table structure with empty state", async () => {
-    const pending = createDeferred<{ items: AuditLog[]; total: number }>()
+    const pending = deferred<{ items: AuditLog[]; total: number }>()
     const requestedParams: Array<Record<string, string>> = []
     server.use(
       http.get("*/admin/audit", async ({ request }) => {

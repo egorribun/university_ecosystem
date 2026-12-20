@@ -16,6 +16,7 @@ import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { NowPlaying } from "@/types/spotify"
 import type { User } from "@/types/User"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 const storageKeyFor = (owner: string) =>
@@ -57,16 +58,6 @@ const rateLimitError = (retryAfterSeconds: string) => {
     headers: { "retry-after": retryAfterSeconds },
     data: {},
   })
-}
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 const createWrapper = () => {

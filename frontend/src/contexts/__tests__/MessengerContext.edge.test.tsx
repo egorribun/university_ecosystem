@@ -60,6 +60,7 @@ vi.mock("@/api/chat", () => ({
 }))
 
 import { MessengerProvider, useMessenger } from "../MessengerContext"
+import { deferred } from "@/tests/helpers/testHarness"
 
 function isRawChat(value: unknown): value is RawChat {
   return typeof value === "object" && value !== null && "id" in value
@@ -68,14 +69,6 @@ function isRawChat(value: unknown): value is RawChat {
 function getChatAt(list: RawChatsList | undefined, index: number): RawChat | undefined {
   const item = list?.items[index]
   return isRawChat(item) ? item : undefined
-}
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 function createNoShareClient() {
@@ -241,7 +234,7 @@ describe("MessengerContext edge contracts", () => {
     })
 
     it("rejects unsafe chatId, unsafe userId, and 64-char readAt in onRead while accepting 63-char values", () => {
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValue(pendingChats.promise)
       const queryClient = createNoShareClient()
       const wrapper = ({ children }: { children: ReactNode }) => (
@@ -314,7 +307,7 @@ describe("MessengerContext edge contracts", () => {
   describe("session isolation and query cache cleanup", () => {
     it("resets presenceMap and removes only chats queries on a direct authenticated user switch", async () => {
       const queryClient = createNoShareClient()
-      const userBChats = createDeferred<RawChatsList>()
+      const userBChats = deferred<RawChatsList>()
       let latest!: MessengerContextType
       const handleValue = (value: MessengerContextType) => {
         latest = value
@@ -372,7 +365,7 @@ describe("MessengerContext edge contracts", () => {
 
     it("clears presence when transitioning from an authenticated session without a user id to a blank user id", () => {
       const queryClient = createNoShareClient()
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValue(pendingChats.promise)
       mocks.useAuth.mockReturnValue({ isAuth: true, user: undefined })
 
@@ -431,8 +424,8 @@ describe("MessengerContext edge contracts", () => {
 
     it("clears prior-session WS presence sequence tracking so a new session can hydrate cached presence", async () => {
       const queryClient = createNoShareClient()
-      const userAChats = createDeferred<RawChatsList>()
-      const userBChats = createDeferred<RawChatsList>()
+      const userAChats = deferred<RawChatsList>()
+      const userBChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValueOnce(userAChats.promise).mockReturnValueOnce(userBChats.promise)
 
       let latest!: MessengerContextType
@@ -545,7 +538,7 @@ describe("MessengerContext edge contracts", () => {
 
     it("keeps all 500 WS sequence entries protected at the exact cap without evicting the oldest", async () => {
       const queryClient = createNoShareClient()
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValueOnce(pendingChats.promise)
 
       const wrapper = ({ children }: { children: ReactNode }) => (
@@ -595,7 +588,7 @@ describe("MessengerContext edge contracts", () => {
 
     it("refreshes LRU recency in WS sequence tracking and evicts the true oldest sequence past 500 peers", async () => {
       const queryClient = createNoShareClient()
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValueOnce(pendingChats.promise)
 
       const wrapper = ({ children }: { children: ReactNode }) => (
@@ -653,7 +646,7 @@ describe("MessengerContext edge contracts", () => {
 
     it("hydrates pre-seeded cache presence before any fetch finishes, preserves map reference on no-op updates, and skips callable items", async () => {
       const queryClient = createNoShareClient()
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValueOnce(pendingChats.promise)
 
       const callableChat = Object.assign(() => undefined, {
@@ -707,7 +700,7 @@ describe("MessengerContext edge contracts", () => {
 
   describe("chats cache synchronization on onPresenceUpdate", () => {
     it("updates only participating chats, tolerates null participant slots, skips callables, and preserves references on no-ops", () => {
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValue(pendingChats.promise)
       const queryClient = createNoShareClient()
       const wrapper = ({ children }: { children: ReactNode }) => (
@@ -827,7 +820,7 @@ describe("MessengerContext edge contracts", () => {
     })
 
     it("updates existing receipts in place without duplicates, tolerates null entries, skips non-objects, and keeps list ref when absent", () => {
-      const pendingChats = createDeferred<RawChatsList>()
+      const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValue(pendingChats.promise)
       const queryClient = createNoShareClient()
       const wrapper = ({ children }: { children: ReactNode }) => (

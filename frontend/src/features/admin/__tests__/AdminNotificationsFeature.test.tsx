@@ -41,21 +41,12 @@ import {
 import { LanguageProvider } from "@/contexts/LanguageContext"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { AdminNotificationsFeature } from "../AdminNotificationsFeature"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type Topics = Awaited<ReturnType<typeof fetchAdminUserTopics>>
 type Queue = Awaited<ReturnType<typeof fetchDeadLetterQueue>>
 type QueueJob = Queue["items"][number]
 type ActionResponse = Awaited<ReturnType<typeof retryDeadLetterJobs>>
-
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
 
 function makeJob(index: number, overrides: Partial<QueueJob> = {}): QueueJob {
   return {
@@ -219,7 +210,7 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
   })
 
   it("keeps the save topics button accessibly named and marks aria-busy only while saving", async () => {
-    const pendingSave = createDeferred<Topics>()
+    const pendingSave = deferred<Topics>()
     vi.mocked(updateAdminUserTopics).mockReturnValueOnce(pendingSave.promise)
 
     const { user } = renderFeature()
@@ -282,7 +273,7 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
   })
 
   it("ignores purge confirmation when a retry request is already pending from the same render frame", async () => {
-    const pendingRetry = createDeferred<ActionResponse>()
+    const pendingRetry = deferred<ActionResponse>()
     vi.mocked(retryDeadLetterJobs).mockReturnValueOnce(pendingRetry.promise)
 
     const { user } = renderFeature()
@@ -400,8 +391,8 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
       items: [makeJob(2)],
       total: 1,
     }
-    const refetchWhileIdle = createDeferred<Queue>()
-    const pendingRefetch = createDeferred<Queue>()
+    const refetchWhileIdle = deferred<Queue>()
+    const pendingRefetch = deferred<Queue>()
     vi.mocked(fetchDeadLetterQueue)
       .mockResolvedValueOnce(twoJobQueue)
       .mockReturnValueOnce(refetchWhileIdle.promise)

@@ -39,6 +39,7 @@ vi.mock("@/hooks/auth/useProfileSync", () => ({
 }))
 
 import { useRecoveryCodes } from "../useRecoveryCodes"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const CODES_A = ["AAAA-BBBB-CCCC-DDDD", "1111-2222-3333-4444"]
 const CODES_B = ["EEEE-FFFF-GGGG-HHHH"]
@@ -59,16 +60,6 @@ function createAxiosError<T>(status: number, data: T, message = "Request failed"
     headers: new AxiosHeaders(),
     config,
   })
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
 }
 
 function createStrictI18n() {
