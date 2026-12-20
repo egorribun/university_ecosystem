@@ -1,84 +1,46 @@
 """SpiceDB Dishka DI provider.
 
-Promote the gRPC channel to Scope.APP so it is
-opened once at startup and reused across all requests via HTTP/2 multiplexing,
-rather than performing a TCP+TLS handshake on every permission check.
-
-The PermissionChecker itself remains Scope.REQUEST because it holds
-per-call context; it simply receives the shared singleton channel.
+The PermissionChecker is REQUEST-scoped because it holds per-call context. It
+receives the process-wide gRPC channel owned by ``app.core.spicedb`` - the same
+channel the ``/healthz`` diagnostics probe uses - so a request after a
+successful probe reuses an already connected HTTP/2 channel instead of opening
+a second one and paying its handshake inside the 2 s call deadline. Nothing
+warms the channel at startup: the first caller that needs it opens it.
 """
 
 from __future__ import annotations
-
-from collections.abc import AsyncIterator
 
 import grpc.aio
 from dishka import Provider, Scope, provide
 
 from app.auth.rbac import PermissionChecker
-from app.core.logging import get_logger
-
-logger = get_logger(__name__)
+from app.core.spicedb import acquire_shared_spicedb_channel
 
 
 class SpiceDBProvider(Provider):
-    """Provides the SpiceDB gRPC channel at APP scope and PermissionChecker at REQUEST scope.
+    """Provides the shared SpiceDB gRPC channel and a request-scoped PermissionChecker.
 
-    Channel lifecycle:
-    - Opened once when the Dishka container starts (app startup).
-    - Shared across all requests via HTTP/2 stream multiplexing.
-    - Closed cleanly when the container shuts down (app shutdown).
-
-    This eliminates the TCP+TLS handshake cost on every permission check
-    while keeping the PermissionChecker decoupled from transport.
+    Channel ownership:
+    - ``app.core.spicedb`` opens the channel lazily, once per process, for the
+      first caller (``/healthz`` probe, request or relationship writer).
+    - Every caller shares it through HTTP/2 stream multiplexing.
+    - This provider only borrows it. In the API process
+      ``close_global_spicedb_channel`` in the lifespan shutdown is the single
+      closer, and it runs after the Dishka container has been closed.
     """
 
     @provide(scope=Scope.APP)
-    async def spicedb_channel(self) -> AsyncIterator[grpc.aio.Channel]:
-        """Singleton async gRPC channel — opened once per app process."""
-
-        from app.core.config import settings
-        from app.core.spicedb import (
-            _format_target,
-            _parse_endpoint,
-            create_async_spicedb_channel,
-        )
-
-        host, port, use_ssl = _parse_endpoint(settings.spicedb_endpoint)
-        target = _format_target(host, port)
-        token = settings.spicedb_preshared_key
-
-        # Keepalive options detect dead connections quickly.
-        _KEEPALIVE_OPTIONS = [
-            ("grpc.keepalive_time_ms", 10_000),
-            ("grpc.keepalive_timeout_ms", 5_000),
-            ("grpc.keepalive_permit_without_calls", 1),
-            ("grpc.max_reconnect_backoff_ms", 5_000),
-            ("grpc.http2.min_time_between_pings_ms", 10_000),
-        ]
-
-        channel = create_async_spicedb_channel(
-            target, token, use_ssl=use_ssl, options=_KEEPALIVE_OPTIONS
-        )
-
-        logger.info(
-            "SpiceDB singleton channel opened: %s (ssl=%s)",
-            target,
-            use_ssl,
-        )
-        try:
-            yield channel
-        finally:
-            await channel.close()
-            logger.info("SpiceDB singleton channel closed: %s", target)
+    async def spicedb_channel(self) -> grpc.aio.Channel:
+        """Borrow the process-wide async gRPC channel; never close it here."""
+        return await acquire_shared_spicedb_channel()
 
     @provide(scope=Scope.REQUEST)
     def provide_permission_checker(
         self, spicedb_channel: grpc.aio.Channel
     ) -> PermissionChecker:
-        """Construct a PermissionChecker for this request using the singleton channel.
+        """Construct a PermissionChecker for this request using the shared channel.
 
         Returns:
-            PermissionChecker wired to the APP-scoped gRPC channel.
+            PermissionChecker wired to the process-wide gRPC channel.
         """
         return PermissionChecker(spicedb_channel)

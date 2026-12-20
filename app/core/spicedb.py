@@ -214,9 +214,18 @@ def _get_channel_lock() -> asyncio.Lock:
 async def acquire_shared_spicedb_channel() -> grpc.aio.Channel:
     """Return the process-wide grpc.aio.Channel, opening it on first use.
 
-    Used by request paths (through ``get_async_spicedb_channel``) and by
-    non-request code such as the relationship writers and backfill scripts,
-    which cannot use Dishka scopes.
+    Request authorisation (``SpiceDBProvider``), the ``/healthz`` diagnostics
+    probe (through ``get_async_spicedb_channel``) and non-request code such as
+    the relationship writers and backfill scripts, which cannot use Dishka
+    scopes, share this one channel. The permission Watch stream is the
+    exception: it opens a channel of its own per stream.
+
+    Whichever caller comes first opens the channel; nothing warms it at
+    startup, so the first authorised request opens it itself unless a probe or
+    writer ran earlier. Callers only borrow it. In the API process the lifespan
+    shutdown closes it through ``close_global_spicedb_channel`` after the Dishka
+    container; the backfill scripts close it themselves. The standalone
+    ``app.worker`` does not acquire it today and does not close it.
     """
     global _global_channel
 
@@ -241,8 +250,8 @@ async def acquire_shared_spicedb_channel() -> grpc.aio.Channel:
                     target, token, use_ssl=use_ssl, options=_KEEPALIVE_OPTIONS
                 )
 
-                logger.debug(
-                    "SpiceDB async channel opened: %s:%s ssl=%s", host, port, use_ssl
+                logger.info(
+                    "SpiceDB shared channel opened: %s (ssl=%s)", target, use_ssl
                 )
 
     channel = _global_channel
@@ -263,12 +272,19 @@ async def get_async_spicedb_channel() -> AsyncIterator[object]:
 
 
 async def close_global_spicedb_channel() -> None:
-    """Close the global SpiceDB async channel. Must be called during app shutdown."""
+    """Close the shared SpiceDB async channel. Must be called during app shutdown.
+
+    Safe to call repeatedly: a second call finds no channel and does nothing.
+    The shared reference is dropped before the close is awaited, so a failing
+    ``close()`` propagates its error but never leaves a closed channel for later
+    callers; the next acquire opens a fresh one.
+    """
     global _global_channel
-    # Acquire the lock around the close + None assignment to prevent a
-    # concurrent get_async_spicedb_channel() from seeing a half-closed channel.
+    # Hold the lock across the detach and the close so a concurrent
+    # acquire_shared_spicedb_channel() waits instead of seeing a half-closed channel.
     async with _get_channel_lock():
-        if _global_channel is not None:
-            await _global_channel.close()
+        channel = _global_channel
+        if channel is not None:
             _global_channel = None
-            logger.debug("SpiceDB async channel closed globally")
+            await channel.close()
+            logger.info("SpiceDB shared channel closed")

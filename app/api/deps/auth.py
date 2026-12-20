@@ -310,10 +310,11 @@ async def get_current_user_full(
 
 # Bridge FastAPI Depends → Dishka-managed PermissionChecker.
 #
-# The SpiceDB gRPC channel lives at Scope.APP (singleton — opened once per process, shared
-# across all requests via HTTP/2 multiplexing). The PermissionChecker wrapping it lives at
+# The SpiceDB gRPC channel is one process-wide channel owned by app.core.spicedb; the
+# Scope.APP provider only borrows it and every request shares it via HTTP/2 multiplexing.
+# The lifespan shutdown closes it. The PermissionChecker wrapping it lives at
 # Scope.REQUEST.  Route handlers that use `Depends(get_permission_checker)` get a fresh
-# PermissionChecker per request backed by the reused singleton channel — no TCP+TLS overhead.
+# PermissionChecker per request backed by the shared channel — no TCP+TLS overhead.
 #
 # This bridge function is @inject-decorated so Dishka resolves FromDishka[PermissionChecker]
 # through its middleware-managed request scope, then returns a plain PermissionChecker that

@@ -31,7 +31,7 @@ def create_dishka_container(
     return make_async_container(
         InfrastructureProvider(),
         AuthProvider(),
-        SpiceDBProvider(),  # Singleton gRPC channel + REQUEST-scoped PermissionChecker
+        SpiceDBProvider(),  # Borrowed shared gRPC channel + REQUEST-scoped PermissionChecker
         UserProvider(),
         ContentProvider(),
         ChatProvider(),
