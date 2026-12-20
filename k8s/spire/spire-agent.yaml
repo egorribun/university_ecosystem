@@ -61,6 +61,7 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       serviceAccountName: spire-agent
+      enableServiceLinks: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault

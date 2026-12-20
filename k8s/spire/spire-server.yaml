@@ -93,6 +93,7 @@ spec:
         app: spire-server
     spec:
       serviceAccountName: spire-server
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

@@ -386,15 +386,15 @@ def test_security_audit_checkouts_disable_credentials_and_detect_secrets_is_lock
         "detect-secrets==1.5.0": "e24e7b9b5a35048c313e983f76c4bd09dad89f045ff059e354f9943bf45aa060",  # pragma: allowlist secret -- wheel checksum
         "requests==2.34.2": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",  # pragma: allowlist secret -- wheel checksum
         "charset-normalizer==3.5.3": "ee9de080e8d6221bbe4ba2667367b1cee0f47a53f60ffc5e431b698cd2f2b214",
-        "idna==3.20": "a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44",  # pragma: allowlist secret -- wheel checksum
         "urllib3==2.8.0": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",  # pragma: allowlist secret -- wheel checksum
     }
-    # certifi and PyYAML are checked against their uv.lock wheel records rather
-    # than literals: the runner must name the locked version and the locked
-    # digest of the wheel the hosted Python 3.14 runner installs.
+    # certifi, idna and PyYAML are checked against their uv.lock wheel records
+    # rather than literals: the runner must name the locked version and the
+    # locked digest of the wheel the hosted Python 3.14 runner installs.
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     for package_name, requirement_name, wheel_suffix in (
         ("certifi", "certifi", "-py3-none-any.whl"),
+        ("idna", "idna", "-py3-none-any.whl"),
         (
             "pyyaml",
             "PyYAML",

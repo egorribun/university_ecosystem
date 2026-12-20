@@ -32,6 +32,7 @@ spec:
         component: feature-flags
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532  # match distroless nonroot UID

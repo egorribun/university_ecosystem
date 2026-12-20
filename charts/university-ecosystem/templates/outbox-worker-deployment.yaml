@@ -57,6 +57,7 @@ spec:
       {{- end }}
       serviceAccountName: {{ .Release.Name }}-outbox-worker
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

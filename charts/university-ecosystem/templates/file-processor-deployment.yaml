@@ -49,6 +49,7 @@ spec:
       {{- end }}
       serviceAccountName: {{ .Release.Name }}-file-processor
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
