@@ -187,10 +187,11 @@ nightly workflow, the manual workflow, the recorder's expected shard count and
 Semgrep disposition row) is a separate change. Until it lands the lanes still
 request 64 shards from this planner.
 
-That is why the 1,280-mutant lane and the five extra static hotspot files apply only
+That is why the 1,280-mutant lane and the extra static hotspot files (five when this
+amendment was written, nine since the amendment of 2026-12-20) apply only
 when the requested shard count is at least 96 (`firstAttemptTuningFor` in
 `run-stryker.mjs`). At 64 shards the 31 dedicated ranges leave 33 shards, the
-regular reserve clamps to 32 and one expensive lane remains; the five hotspot files
+regular reserve clamps to 32 and one expensive lane remains; the extra hotspot files
 would be routed into that lane, which is the lane that held 5,628 mutants. A
 plan for fewer than 96 shards, or without an explicit shard count, keeps the
 1,024-mutant lane and the hotspot list it had before v1.1 and is identical to the
@@ -230,26 +231,89 @@ The v1.1 tuning (96 shards or more; fewer shards keep the planner they had) now
 carries a table of the static mutants and related tests of each source that matters.
 A source counts one reload per static mutant when its graph is the whole suite, 0.3
 for a graph of 1,000 tests or more, and none below that. When the static lanes are
-fewer than the static hotspot sources, which is the nightly case, the units are placed
-largest first into the lane with the fewest reloads; a small term for the mutants keeps
-lanes of similar reloads from drifting apart in size. `i18n/config.ts`, `stores/sessionEpoch.ts`, `app/queryClient.ts` and
-`utils/accountLocalData.ts` join the static hotspot sources. The table is a snapshot
-of main 0f5aa45e5: the static flags come from a Stryker dry run of 192 sources (those
-that the reports of nightly run 49376869753 did not cover or that had changed since) and
-from those reports for the rest. A source that is not listed counts no reload, and a stale entry costs
-balance only; every mutant stays in exactly one range.
+fewer than the lanes that the static hotspot sources need to hold their mutants under
+the static unit budget (`staticLaneRequirement` in `run-stryker.mjs`), which is the
+nightly case, the units are placed largest first into the lane with the fewest
+reloads; a small term for the mutants keeps lanes of similar reloads from drifting
+apart in size. `i18n/config.ts`, `stores/sessionEpoch.ts`, `app/queryClient.ts` and
+`utils/accountLocalData.ts` join the static hotspot sources, which makes nine. The table is a snapshot of main
+0f5aa45e5: the static flags come from a Stryker dry run of 192 sources (those that the
+reports of nightly run 49376869753 did not cover or that had changed since) and from
+those reports for the rest. A source that is not listed counts no reload, and a stale
+entry costs balance only; every mutant stays in exactly one range.
 
 Replaying the preflight universe of main 0f5aa45e5 (62,619 mutants) at 96 shards, the
 lanes with the most whole-suite static mutants went from 46, 45, 42 and 30 (lanes 44,
 48, 87 and 50) to 46, 41, 33 and 22 (lanes 44, 45, 46 and 48), and the slowest lane
 by the fitted model from 287 to 197 minutes; no lane is above 200 minutes, where four
 were. The shard count, `max-parallel`, the shard deadline and every threshold are
-unchanged. The 46 mutants of `db/schemas/messages.ts` and the 41 of
-`db/schemas/schedule.ts` are each enclosed by one mutant and cannot be split, so each
-keeps a lane to itself; lane 45 plans 41 reloads, about 225 minutes if each takes
-4.7 minutes, a margin of 30 minutes. If a mutant there keeps timing out, the planner
-has no further lever and the shard deadline is the owner's decision.
-`run-stryker-planning.test.mjs` pins the budget with `estimateStaticReloads`: no lane
-plans more than 40 reloads unless one enclosed range of one source is larger, the
-`schedule.ts` and `db/index.ts` ranges share no lane, and no measured source sits in a
-regular lane.
+unchanged.
+
+What the planner guarantees, and what it does not. It balances the static lanes it
+has; it does not enforce a reload budget. The 46 mutants of `db/schemas/messages.ts`
+and the 41 of `db/schemas/schedule.ts` are each enclosed by one mutant and cannot be
+split, so each keeps a lane to itself. At 4.7 minutes a reload, the `schedule.ts` lane
+(41 reloads) takes about 215 minutes with the 22-minute initial run (41 x 4.7 + 22),
+a margin of about 40 minutes under the 255-minute deadline. The `messages.ts` lane
+(46 reloads) took 163 minutes in all in run 50587831615, 2.4 minutes a reload; at
+4.7 minutes it would take about 238 minutes (a margin of 17) and at 5.3 minutes about
+266, past the deadline. If a mutant there keeps timing out, the planner has no further
+lever and the shard deadline is the owner's decision.
+
+Headroom and the cliff. The regular reserve is taken first, so every ordinary mutant
+that the inventory gains shrinks the static group. In a replay that adds ordinary
+500-mutant files to the 62,619 mutants, the largest lane stays at 46 reloads up to
+about 71,000 mutants (14 percent more), then rises to 54 at about 73,000, 61 at 74,000,
+78 at 75,000, 113 at 76,600 and 224 at 78,600, when one to three static lanes are left
+and the ranges of nine sources pile into them. The figures move with how the reserve
+rounds, not smoothly. The assignment that counts mutants instead of reloads has the
+same cliff. The planner does not fail on it. The preflight log of the `generate` step
+(`describeStaticReloadBudget` in `run-stryker.mjs`) prints the largest estimate per lane,
+and a `WARNING` line for every lane above the reference of 40 reloads, naming whether
+the lane is one enclosed range that cannot be split or several ranges that show the
+static lanes ran short. The reference is a reading aid and not a gate. The owner's
+answer to a warning of the second kind is more shards or a new table, not a change to
+the planner.
+
+Which lanes carry measured sources. `run-stryker-planning.test.mjs` pins the budget
+with `estimateStaticReloads` for a fixture of the nightly shape: no lane plans more
+than 40 reloads unless one enclosed range of one source is larger, the `schedule.ts`
+and `db/index.ts` ranges share no lane, and no regular lane of the fixture carries a
+static hotspot. That holds for the hotspot sources, not for every measured source. In
+the replay of main 0f5aa45e5, measured sources that are not hotspot sources do sit in
+regular lanes: `utils/campusTimezone.ts` (lane 55, 6.9 reloads), `utils/media.ts`
+(lane 56, 7.8), `hooks/auth/useAuthApi.ts` (lane 78, 3.0), `notifications/contract.ts`
+(lane 87, 4.5) and `stores/authIdentity.ts` with `stores/logoutNoticeStore.ts`
+(lane 94, 16.8, the most of any regular lane). They cost 17 reloads at most, about
+80 minutes at 4.7 minutes each, so they do not need a lane of their own.
+
+Refreshing the table. The table (`firstAttemptV11StaticMeasurements`) goes stale as
+sources change, and a test (`keeps every source of the v1.1 static model on disk`)
+fails when a source in the table, in the hotspot list or in the cost weights no longer
+exists under `frontend/src`. A stale count costs balance only, but refresh it before
+the nightly shows a lane above the reference:
+
+1. Count static mutants per source. Each mutant of a Stryker report carries a `static`
+   flag. Take the merged `mutation.json` of the latest complete nightly and count, per
+   file, the mutants with `static: true` whose status is not `Ignored`. For a source
+   that the report does not cover or that changed since, run a Stryker dry run on a
+   copy of the tree with `stryker.config.mjs`, `STRYKER_MUTATE_JSON` set to those
+   sources and a throwaway reporter whose `onMutationTestingPlanReady` handler counts
+   the entries of `mutantPlans` with `mutant.static === true` and `plan === "Run"` per
+   `mutant.fileName`, then exits. The dry run runs the whole suite and takes about 35
+   minutes.
+2. Count the related tests per source. With the vitest Node API, create a vitest
+   instance, set `config.related` to the source and call
+   `getRelevantTestSpecifications`; sum the tests of the returned files from
+   `vitest list --json`. The suite has about 11,500 tests, and 11,000 or more count as
+   the whole suite.
+3. Keep the sources with at least three reloads (static mutants times the weight of
+   their related tests: 1 for 11,000 tests or more, 0.3 for 1,000 or more, 0 below) as
+   `[source, static mutants, related tests]` rows, largest first, and update the
+   snapshot commit in the comment above the table.
+4. Replan the preflight of that commit at 96 shards and read the output of
+   `describeStaticReloadBudget`. A source that shares a regular lane with more than
+   about 20 reloads is added to `firstAttemptV11StaticHotspotFiles` with a weight of 16
+   in `firstAttemptV11SourceCostWeights`.
+5. Run `node --test scripts/run-stryker.test.mjs`; review the changes to the pinned
+   96-shard shape and to the budget test before accepting them.

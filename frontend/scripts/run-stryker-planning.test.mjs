@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 
 const runnerUrl = new URL("./run-stryker.mjs", import.meta.url)
 test("stages the canonical coverage policy beside every Stryker sandbox", async (t) => {
@@ -2325,7 +2327,10 @@ test("keeps every 96-shard lane within the whole-suite reload budget the nightly
   assert.ok(lanesOf("src/db/index.ts").size >= 2, "the two db/index.ts ranges share no lane")
   assert.ok(![...lanesOf("src/db/index.ts")].some((index) => index === scheduleLane[0]))
   // The 33-mutant range of i18n/config.ts and the 8-mutant one are no longer one lane,
-  // and neither sits among the ordinary modules (lane 87/96).
+  // and neither sits among the ordinary modules (lane 87/96). Every measured source of this
+  // fixture is a static hotspot or a dedicated source; in the real inventory measured sources
+  // that are neither (utils/media.ts, stores/authIdentity.ts, notifications/contract.ts) do
+  // share regular lanes, each of them below 17 reloads in the replay of main 0f5aa45e5.
   assert.equal(lanesOf("src/i18n/config.ts").size, 2)
   const regularLanes = plan.filter((shard) => shard.files.some((p) => p.startsWith("src/regular/")))
   assert.equal(regularLanes.length, 42)
@@ -2333,8 +2338,68 @@ test("keeps every 96-shard lane within the whole-suite reload budget the nightly
     assert.equal(
       estimateStaticReloads(shard.files, inventory),
       0,
-      `${shard.id} mixes a measured static source with regular work`
+      `${shard.id} mixes a static hotspot with regular work`
     )
+  }
+})
+
+test("reports the static reload estimate of a plan for the preflight log", async () => {
+  const { describeStaticReloadBudget, planMutationShards } = await import(runnerUrl)
+  const inventory = nightlyStaticInventory()
+  const summary =
+    /^Static reload estimate: at most (\d+\.\d) per lane \(shard-\d{3}\) of 96 lanes, reference 40$/u
+  const unnumbered = (line) => line.replace(/shard-\d{3}/gu, "shard")
+
+  // The nightly shape: the two enclosed ranges are named, nothing else is.
+  const lines = describeStaticReloadBudget(planMutationShards(inventory, 750, 96), inventory)
+  assert.equal(lines[0].match(summary)?.[1], "46.0")
+  assert.deepEqual(lines.slice(1).map(unnumbered).sort(), [
+    "WARNING: shard plans 41.0 static reloads, above 40: one enclosed range that cannot be split",
+    "WARNING: shard plans 46.0 static reloads, above 40: one enclosed range that cannot be split",
+  ])
+
+  // The cliff: with a third more regular work the regular reserve takes the static lanes
+  // and ranges of several sources pile into the few that are left.
+  const flatMutants = (file) =>
+    Array.from({ length: 800 }, (_, index) => ({
+      fileName: file,
+      mutatorName: "BooleanLiteral",
+      replacement: index % 2 === 0 ? "true" : "false",
+      location: { start: { line: index * 3, column: 0 }, end: { line: index * 3, column: 4 } },
+    }))
+  const grown = nightlyStaticInventory()
+  for (let index = 0; index < 24; index += 1) {
+    const file = `src/regular/more-${String(index).padStart(2, "0")}.ts`
+    grown.set(file, { mutants: flatMutants(file) })
+  }
+  const grownLines = describeStaticReloadBudget(planMutationShards(grown, 750, 96), grown)
+  assert.ok(Number(grownLines[0].match(summary)?.[1]) > 60, grownLines[0])
+  assert.ok(grownLines.some((line) => line.includes("the static lanes have run short")))
+  assert.ok(grownLines.every((line, index) => index === 0 || line.startsWith("WARNING: ")))
+
+  // Plans below 96 shards do not use the table: nothing to report.
+  assert.deepEqual(
+    describeStaticReloadBudget(planMutationShards(inventory, 750, 95), inventory),
+    []
+  )
+})
+
+test("keeps every source of the v1.1 static model on disk", async () => {
+  const { staticReloadModelSources } = await import(runnerUrl)
+  const frontendRoot = fileURLToPath(new URL("../", import.meta.url))
+  const { measured, hotspots, weighted } = staticReloadModelSources()
+  assert.ok(measured.length > 0 && hotspots.length > 0 && weighted.length > 0)
+  assert.equal(new Set(measured).size, measured.length)
+  for (const source of [...measured, ...hotspots, ...weighted]) {
+    assert.ok(source.startsWith("src/"), `${source} is not a frontend source path`)
+    assert.ok(
+      existsSync(path.join(frontendRoot, source)),
+      `${source} is gone: refresh the static reload table (ADR-039, amendment of 2026-12-20)`
+    )
+  }
+  // A hotspot needs a weight above one to be routed into a static lane.
+  for (const source of hotspots) {
+    assert.ok(weighted.includes(source), `${source} is a hotspot without a cost weight`)
   }
 })
 

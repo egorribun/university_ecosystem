@@ -808,13 +808,19 @@ const firstAttemptV11StaticHotspotFiles = [
 //
 // The v1.1 tuning therefore counts "reloads": the static mutants of a source
 // times a weight for its related-test graph.  When the static lanes are fewer
-// than the static sources, they are filled by reloads, largest unit first, and a
-// lane is planned for at most about 40 of them (200 minutes beside the 22-minute
-// initial run) unless one unsplittable range is larger on its own: the enclosing
-// mutant of db/schemas/messages.ts holds 46 and that of db/schemas/schedule.ts
-// 41.  The measurements are a snapshot of main 0f5aa45e5 and only influence
-// placement, never the mutant denominator; a source that is not listed counts as
-// no reload.
+// than staticLaneRequirement (the lanes the static sources need to hold their
+// mutants under the static unit budget), the units are placed largest first
+// into the lane with the fewest reloads.  That balances the lanes the plan has; it
+// does not enforce a budget.  The inventory of main 0f5aa45e5 leaves eleven static
+// lanes: the largest holds 46 reloads (the enclosing mutant of
+// db/schemas/messages.ts, which took 163 minutes in all), db/schemas/schedule.ts
+// holds 41 and no other lane more than 33.  The reference of 40 reloads per lane
+// below is for the preflight log, not a limit: as the inventory grows the regular
+// reserve takes static lanes (ADR-039, amendment of 2026-12-20, has the sizes), and
+// describeStaticReloadBudget reports every lane above it.  The measurements are a
+// snapshot of main 0f5aa45e5 and only influence placement, never the mutant
+// denominator; a source that is not listed counts as no reload.
+const firstAttemptV11ReloadsPerLane = 40
 const firstAttemptV11WholeSuiteTests = 11_000
 const firstAttemptV11BroadGraphTests = 1_000
 const firstAttemptV11BroadGraphWeight = 0.3
@@ -919,12 +925,14 @@ const firstAttemptRegularUnitsPerShard = 256
 const firstAttemptRegularMutantsPerShard = 1_280
 const firstAttemptBaseRegularMutantsPerShard = 1_024
 
-// The v1.1 tuning (1,280-mutant regular lanes and the five extra static
-// hotspots above) is sized for 96 logical shards: it leaves twelve cost-aware
-// and eleven static hotspot lanes beside 42 regular lanes.  At 64 shards the 31
-// dedicated ranges leave 33 shards, the regular reserve clamps to 32 and one
-// expensive lane remains, so the extra hotspots would be routed into that
-// already overloaded lane (shard 27/64 of run 49791420658 held 5,628 mutants).
+// The v1.1 tuning (1,280-mutant regular lanes, the nine extra static hotspot
+// sources and the static reload table above) is sized for 96 logical shards: it
+// leaves twelve cost-aware and eleven static hotspot lanes beside 42 regular
+// lanes on the inventory of run 49791420658 (41 on main 0f5aa45e5, where 32
+// dedicated ranges leave one lane fewer).  At 64 shards the 31 dedicated ranges
+// leave 33 shards, the regular reserve clamps to 32 and one expensive lane
+// remains, so the extra static hotspot sources would be routed into that already
+// overloaded lane (shard 27/64 of run 49791420658 held 5,628 mutants).
 // A plan for fewer than 96 shards, or without an explicit shard count, therefore
 // keeps the tuning it had before v1.1 exactly.
 const firstAttemptV11MinimumShardCount = 96
@@ -1159,9 +1167,10 @@ function unitStaticReloads(entry, group, tuning) {
   return ((tuning.staticReloads.get(group.source) ?? 0) * entry.mutantCount) / group.mutantCount
 }
 
-// More static sources than lanes: fill the lanes by reloads, largest unit first,
-// each unit into the lane that holds the fewest (then the fewest mutants, then the
-// lowest id).  Only numbers and range names decide, so the plan is deterministic.
+// Fewer static lanes than staticLaneRequirement: fill the lanes by reloads,
+// largest unit first, each unit into the lane that holds the fewest (then the
+// fewest mutants, then the lowest id).  Only numbers and range names decide, so
+// the plan is deterministic.
 function assignStaticHotspotUnitsByReloads(units, shards, tuning) {
   const groups = groupStaticHotspotUnits(units)
   if (groups.length === 0) return
@@ -1364,6 +1373,8 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards, tuning) {
   )
   const regularShards = remainingShards.slice(nonStaticShardCount + staticShardCount)
   if (tuning.staticReloads !== undefined && staticShards.length < staticLaneRequirement) {
+    // The by-source path would need staticLaneRequirement lanes to keep each
+    // source's ranges apart; with fewer, count reloads instead of mutants.
     assignStaticHotspotUnitsByReloads(staticHotspotUnits, staticShards, tuning)
   } else {
     assignStaticHotspotUnitsBySource(staticHotspotUnits, staticShards, firstAttemptStaticUnitBudget)
@@ -1424,6 +1435,44 @@ export function estimateStaticReloads(patterns, preflightByFile) {
     ).length
     return total + (reloads * covered) / mutants.length
   }, 0)
+}
+
+// The lines of the preflight log about the static reload budget of a plan: the
+// largest estimate and every lane above firstAttemptV11ReloadsPerLane.  A lane of one
+// range cannot be split by the planner; a lane of several is a sign that the static
+// lanes ran short.  It reports and never fails; plans below 96 shards, which do not
+// use the table, have nothing to report.
+export function describeStaticReloadBudget(shardPlan, preflightByFile) {
+  if (shardPlan.length < firstAttemptV11MinimumShardCount) return []
+  const lanes = shardPlan.map((shard) => ({
+    id: shard.id,
+    ranges: shard.files.length,
+    reloads: estimateStaticReloads(shard.files, preflightByFile),
+  }))
+  const largest = lanes.reduce((best, lane) => (lane.reloads > best.reloads ? lane : best))
+  const budget = firstAttemptV11ReloadsPerLane
+  return [
+    `Static reload estimate: at most ${largest.reloads.toFixed(1)} per lane (${largest.id}) of ${lanes.length} lanes, reference ${budget}`,
+    ...lanes
+      .filter((lane) => lane.reloads > budget)
+      .map(
+        (lane) =>
+          `WARNING: ${lane.id} plans ${lane.reloads.toFixed(1)} static reloads, above ${budget}: ` +
+          (lane.ranges === 1
+            ? "one enclosed range that cannot be split"
+            : `${lane.ranges} ranges, the static lanes have run short`)
+      ),
+  ]
+}
+
+// The source paths of the v1.1 static model, so that a test can prove that none of
+// them has gone stale after a rename or a removal.
+export function staticReloadModelSources() {
+  return {
+    measured: firstAttemptV11StaticMeasurements.map(([source]) => source),
+    hotspots: [...firstAttemptV11StaticHotspotFiles],
+    weighted: [...firstAttemptV11SourceCostWeights.keys()],
+  }
 }
 
 function canonicalizeShardAssignments(shards) {
@@ -4945,6 +4994,12 @@ async function main() {
       process.stdout.write(
         `Prepared canonical frontend Stryker preflight (${artifact.payload.preflight.digest}) for ${artifact.payload.shardPlan.length} logical shards\n`
       )
+      for (const line of describeStaticReloadBudget(
+        artifact.payload.shardPlan,
+        canonicalPreflightByFile
+      )) {
+        process.stdout.write(`${line}\n`)
+      }
       return
     }
     if (artifactExecution.artifactRequired) {
