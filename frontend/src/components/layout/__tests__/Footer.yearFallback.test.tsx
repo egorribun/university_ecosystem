@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { renderToString } from "react-dom/server"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Footer from "@/components/layout/Footer"
 
 vi.mock("@tanstack/react-router", () => ({
@@ -23,15 +23,26 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }))
 
+// Istanbul is already in 2027 while UTC is still in 2026.
+const NEW_YEAR_EVE_UTC = new Date("2026-12-31T22:30:00.000Z")
+
 describe("Footer year fallback without campus timezone", () => {
+  let previousTimezone: string | undefined
+
+  beforeEach(() => {
+    previousTimezone = process.env.TZ
+    process.env.TZ = "Europe/Istanbul"
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(NEW_YEAR_EVE_UTC)
+  })
+
   afterEach(() => {
-    vi.restoreAllMocks()
+    vi.useRealTimers()
+    if (previousTimezone === undefined) delete process.env.TZ
+    else process.env.TZ = previousTimezone
   })
 
   it("uses local calendar year on client render when campus timezone is unavailable", () => {
-    vi.spyOn(Date.prototype, "getFullYear").mockReturnValue(2027)
-    vi.spyOn(Date.prototype, "getUTCFullYear").mockReturnValue(2026)
-
     render(<Footer />)
 
     const footer = screen.getByRole("contentinfo")
@@ -40,9 +51,6 @@ describe("Footer year fallback without campus timezone", () => {
   })
 
   it("uses UTC calendar year during server rendering when campus timezone is unavailable", () => {
-    vi.spyOn(Date.prototype, "getFullYear").mockReturnValue(2027)
-    vi.spyOn(Date.prototype, "getUTCFullYear").mockReturnValue(2026)
-
     const html = renderToString(<Footer />)
 
     expect(html).toContain("© 2026 GUU Ecosystem")

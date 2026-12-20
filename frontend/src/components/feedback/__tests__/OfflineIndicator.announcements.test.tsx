@@ -1,4 +1,3 @@
-import { Profiler } from "react"
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -54,32 +53,28 @@ describe("OfflineIndicator announcements", () => {
 
   it("mounts an empty status live region before publishing the initial offline announcement", () => {
     setOnline(false)
-    const commitSnapshots: Array<{ hasStatus: boolean; text: string }> = []
+    const observer = new MutationObserver(() => undefined)
+    observer.observe(document.body, { childList: true, subtree: true })
+    let records: MutationRecord[]
+    try {
+      render(<OfflineIndicator />)
+      records = observer.takeRecords()
+    } finally {
+      observer.disconnect()
+    }
 
-    render(
-      <Profiler
-        id="offline-indicator-live-region"
-        onRender={() => {
-          const region = document.body.querySelector('[role="status"]')
-          commitSnapshots.push({
-            hasStatus: region !== null,
-            text: region?.textContent?.trim() ?? "",
-          })
-        }}
-      >
-        <OfflineIndicator />
-      </Profiler>
+    const statusRegion = screen.getByRole("status")
+    const regionInserted = records.findIndex(
+      (record) => record.target === document.body && [...record.addedNodes].includes(statusRegion)
+    )
+    const announcementInserted = records.findIndex(
+      (record) =>
+        record.target === statusRegion &&
+        [...record.addedNodes].some((node) => node.textContent?.includes("You're offline"))
     )
 
-    const emptyRegionCommitIndex = commitSnapshots.findIndex(
-      (snapshot) => snapshot.hasStatus && snapshot.text === ""
-    )
-    const announcedCommitIndex = commitSnapshots.findIndex(
-      (snapshot) => snapshot.hasStatus && snapshot.text === "You're offline"
-    )
-
-    expect(emptyRegionCommitIndex).toBeGreaterThanOrEqual(0)
-    expect(announcedCommitIndex).toBeGreaterThan(emptyRegionCommitIndex)
-    expect(screen.getByRole("status")).toHaveTextContent("You're offline")
+    expect(regionInserted).toBeGreaterThanOrEqual(0)
+    expect(announcementInserted).toBeGreaterThan(regionInserted)
+    expect(statusRegion).toHaveTextContent("You're offline")
   })
 })
