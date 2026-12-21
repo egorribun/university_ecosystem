@@ -260,7 +260,9 @@ describe("Settings page edge cases", () => {
       const toast = await screen.findByRole("status")
       expect(toast).toHaveTextContent(enSettings.integrations.spotify.snackbar.connected)
       expect(toast).toHaveAttribute("aria-live", "off")
+      // The page anchors its toast bottom-right; the other anchors choose other classes.
       expect(toast.parentElement).toHaveClass("right-8", "md:bottom-8")
+      expect(toast.parentElement).not.toHaveClass("left-8", "top-1/2")
       await waitFor(() => {
         expect(router.state.location.searchStr).toBe("")
       })
