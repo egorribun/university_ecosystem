@@ -59,6 +59,7 @@ describe("notification store behaviour", () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     localStorage.removeItem(storageKey)
     vi.resetModules()
   })
@@ -79,5 +80,39 @@ describe("notification store behaviour", () => {
     expect(useNotificationStore.getState().toasts.map((toast) => toast.id)).not.toContain(first!.id)
     expect(useNotificationStore.getState().toasts).toHaveLength(19)
     expect(useNotificationStore.getState().toasts[0]).toEqual(second)
+  })
+
+  it("names the store and each of its actions for Redux DevTools", async () => {
+    const send = vi.fn()
+    const connect = vi.fn(() => ({
+      init: vi.fn(),
+      send,
+      subscribe: vi.fn(() => vi.fn()),
+      unsubscribe: vi.fn(),
+      error: vi.fn(),
+    }))
+    vi.stubGlobal("__REDUX_DEVTOOLS_EXTENSION__", { connect })
+
+    const { useNotificationStore } = await import("@/stores/notificationStore")
+    expect(connect).toHaveBeenCalledWith(expect.objectContaining({ name: "NotificationStore" }))
+
+    const store = useNotificationStore.getState()
+    store.setTopic("news.published", false)
+    store.setAllTopics({ ...store.topics })
+    store.setPermission("granted")
+    store.addToast("hello")
+    store.removeToast(useNotificationStore.getState().toasts[0]!.id)
+    store.clearToasts()
+    store.resetTopics()
+
+    expect(send.mock.calls.map(([action]) => (action as { type: string }).type)).toEqual([
+      "setTopic",
+      "setAllTopics",
+      "setPermission",
+      "addToast",
+      "removeToast",
+      "clearToasts",
+      "resetTopics",
+    ])
   })
 })
