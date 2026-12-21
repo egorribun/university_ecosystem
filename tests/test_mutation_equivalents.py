@@ -77,7 +77,7 @@ def test_every_conformance_case_has_a_distinct_name() -> None:
     assert len(names) >= 80
 
 
-def test_the_registry_is_capped_at_500_records() -> None:
+def test_the_registry_is_capped_at_1000_records() -> None:
     records = [
         _frontend(
             start={"line": index, "column": 0},
@@ -89,7 +89,7 @@ def test_the_registry_is_capped_at_500_records() -> None:
 
     errors = equivalents.validate_registry(_registry_of(*records), today=TODAY)
 
-    assert errors == ["equivalent_mutants must contain at most 500 records"]
+    assert errors == ["equivalent_mutants must contain at most 1000 records"]
     assert equivalents.validate_registry(_registry_of(*records[:-1]), today=TODAY) == []
 
 
@@ -294,6 +294,72 @@ def test_frontend_context_covers_every_line_of_a_multi_line_node() -> None:
     assert equivalents.frontend_context(FRONTEND_SOURCE, 1, 2) == (
         "  const seen = flag\n  return seen ? 1 : 2"
     )
+
+
+def test_the_cap_leaves_headroom_over_the_expected_frontend_candidates() -> None:
+    # ADR-061: about 570 strong frontend candidates are expected before tests
+    # kill some, so the cap must leave room for those and for the backend lane.
+    assert equivalents.MAX_RECORDS == 1000
+    assert equivalents.MAX_RECORDS >= 570 * 1.5
+
+
+@pytest.mark.parametrize(
+    "vector", CASES["frontend_contexts"], ids=lambda vector: vector["name"]
+)
+def test_frontend_context_follows_the_shared_line_model(vector: dict[str, Any]) -> None:
+    if "error" in vector:
+        with pytest.raises(equivalents.RegistryError, match=vector["error"]):
+            equivalents.frontend_context(
+                vector["source"], vector["start_line"], vector["end_line"]
+            )
+        return
+
+    assert (
+        equivalents.frontend_context(
+            vector["source"], vector["start_line"], vector["end_line"]
+        )
+        == vector["context"]
+    )
+
+
+def test_the_line_model_vectors_cover_every_terminator() -> None:
+    sources = "".join(vector["source"] for vector in CASES["frontend_contexts"])
+
+    for terminator in ("\r\n", "\r", "\n", "\u2028", "\u2029"):
+        assert terminator in sources
+    assert len(CASES["frontend_contexts"]) >= 15
+
+
+def test_a_lone_cr_or_a_separator_in_the_lines_changes_the_fingerprint() -> None:
+    identity = {**FRONTEND_IDENTITY, "start": {"line": 0, "column": 0}}
+    identity["end"] = {"line": 1, "column": 3}
+    plain = equivalents.frontend_fingerprint(source="a\nb\nc", **identity)
+
+    # Same lines, different characters between them: a template literal would
+    # hold a different value, so the record must stop matching.
+    assert equivalents.frontend_fingerprint(source="a\rb\nc", **identity) != plain
+    assert equivalents.frontend_fingerprint(source="a\u2028b\nc", **identity) != plain
+    # CRLF is only a line-ending convention of the checkout.
+    assert equivalents.frontend_fingerprint(source="a\r\nb\nc", **identity) == plain
+
+
+def test_reading_a_source_keeps_every_line_terminator(tmp_path: Path) -> None:
+    target = tmp_path / "source.ts"
+    target.write_bytes(b"a\rb\r\nc\xe2\x80\xa8d")
+
+    assert equivalents.read_source_text(target) == "a\rb\r\nc\u2028d"
+
+
+def test_frontend_context_of_a_file_with_a_lone_cr_matches_the_parser_line(
+    tmp_path: Path,
+) -> None:
+    # Path.read_text would turn the lone CR into LF; the byte reader must not.
+    target = tmp_path / "source.ts"
+    target.write_bytes(b"const a = 1\rconst b = a + 1\rconst c = b")
+    source = equivalents.read_source_text(target)
+
+    assert equivalents.frontend_context(source, 1, 1) == "const b = a + 1"
+    assert equivalents.frontend_context(source, 0, 2).count("\r") == 2
 
 
 def test_frontend_context_normalizes_windows_line_endings() -> None:
@@ -676,6 +742,278 @@ def test_installed_mutmut_version_reads_the_distribution(
 # ---------------------------------------------------------------------------
 # Source verification and the command line
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("terminator", ["\n", "\r\n", "\r"])
+def test_backend_function_source_counts_lines_like_the_python_tokenizer(
+    terminator: str,
+) -> None:
+    source = terminator.join(BACKEND_SOURCE.split("\n"))
+
+    assert equivalents.backend_function_source(
+        source, "app.services.example.x_compute__mutmut_1"
+    ) == ("def compute(value: int) -> int:\n    return value + 1")
+
+
+def test_backend_function_source_does_not_split_at_str_splitlines_separators() -> None:
+    source = 'def compute(value: int) -> int:\n    return "a\u2028b" + str(value)\n'
+
+    assert equivalents.backend_function_source(
+        source, "app.services.example.x_compute__mutmut_1"
+    ) == ('def compute(value: int) -> int:\n    return "a\u2028b" + str(value)')
+
+
+def test_a_partial_run_leaves_records_of_unselected_mutants_alone(
+    tmp_path: Path,
+) -> None:
+    _backend_tree(tmp_path)
+    record = _backend_record(tmp_path)
+    statuses = {"app.services.example.x_cached__mutmut_1": "killed"}
+
+    with pytest.raises(equivalents.RegistryError, match="not part of this run"):
+        _accept(tmp_path, [record], statuses)
+
+    assert (
+        equivalents.accept_backend_equivalents(
+            _registry_of(record),
+            statuses,
+            today=TODAY,
+            source_root=tmp_path,
+            mutmut_version="3.8.0",
+            partial=True,
+        )
+        == {}
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        ("killed", "the mutant is now killed"),
+        ("caught by type check", "the mutant is now caught by type check"),
+        ("timeout", "status timeout can never be registered as equivalent"),
+        ("suspicious", "status suspicious can never be registered as equivalent"),
+        ("no tests", "differs from the observed status no tests"),
+    ],
+)
+def test_a_partial_run_still_judges_the_records_of_the_mutants_it_selected(
+    tmp_path: Path, status: str, message: str
+) -> None:
+    _backend_tree(tmp_path)
+
+    with pytest.raises(equivalents.RegistryError, match=message):
+        equivalents.accept_backend_equivalents(
+            _registry_of(_backend_record(tmp_path)),
+            {MUTANT: status},
+            today=TODAY,
+            source_root=tmp_path,
+            mutmut_version="3.8.0",
+            partial=True,
+        )
+
+
+def test_a_partial_run_rejects_an_expired_or_mismatched_record(tmp_path: Path) -> None:
+    _backend_tree(tmp_path)
+    record = _backend_record(tmp_path)
+    expired = date.fromisoformat(record["expires_on"])
+
+    with pytest.raises(equivalents.RegistryError, match="must be after"):
+        equivalents.accept_backend_equivalents(
+            _registry_of(record),
+            {MUTANT: "survived"},
+            today=expired,
+            source_root=tmp_path,
+            mutmut_version="3.8.0",
+            partial=True,
+        )
+    with pytest.raises(equivalents.RegistryError, match="fingerprint mismatch"):
+        equivalents.accept_backend_equivalents(
+            _registry_of({**record, "fingerprint": "f" * 64}),
+            {MUTANT: "survived"},
+            today=TODAY,
+            source_root=tmp_path,
+            mutmut_version="3.8.0",
+            partial=True,
+        )
+
+
+def _write_lock(tmp_path: Path, *entries: tuple[str, str]) -> Path:
+    body = "".join(
+        f'[[package]]\nname = "{name}"\nversion = "{version}"\n\n'
+        for name, version in entries
+    )
+    (tmp_path / "uv.lock").write_text("version = 1\n\n" + body, encoding="utf-8")
+    return tmp_path
+
+
+def test_locked_mutmut_version_reads_the_pin_of_a_checkout(tmp_path: Path) -> None:
+    _write_lock(tmp_path, ("pytest", "9.0.0"), ("mutmut", "3.8.0"))
+
+    assert equivalents.locked_mutmut_version(tmp_path) == "3.8.0"
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        (("pytest", "9.0.0"),),
+        (("mutmut", "3.8.0"), ("mutmut", "3.9.0")),
+        (),
+    ],
+)
+def test_locked_mutmut_version_is_none_without_exactly_one_pin(
+    tmp_path: Path, entries: tuple[tuple[str, str], ...]
+) -> None:
+    _write_lock(tmp_path, *entries)
+
+    assert equivalents.locked_mutmut_version(tmp_path) is None
+
+
+def test_locked_mutmut_version_is_none_for_a_missing_or_broken_lock(
+    tmp_path: Path,
+) -> None:
+    assert equivalents.locked_mutmut_version(tmp_path) is None
+    (tmp_path / "uv.lock").write_text("not = [valid", encoding="utf-8")
+    assert equivalents.locked_mutmut_version(tmp_path) is None
+
+
+# ---------------------------------------------------------------------------
+# The Python frontend ledger (Stryker reports read outside the inventory)
+# ---------------------------------------------------------------------------
+
+
+def _ledger_mutant(**overrides: Any) -> dict[str, Any]:
+    mutant: dict[str, Any] = {
+        "label": "shard-000:1",
+        "path": FRONTEND_IDENTITY["path"],
+        "mutator": FRONTEND_IDENTITY["mutator"],
+        "replacement": FRONTEND_IDENTITY["replacement"],
+        "start": FRONTEND_IDENTITY["start"],
+        "end": FRONTEND_IDENTITY["end"],
+        "status": "Survived",
+        "source": lambda: FRONTEND_SOURCE,
+    }
+    mutant.update(overrides)
+    return mutant
+
+
+def _ledger(
+    *records: dict[str, Any], paths: set[str] | None = None, today: date = TODAY
+) -> equivalents.FrontendLedger:
+    return equivalents.FrontendLedger(_registry_of(*records), today=today, paths=paths)
+
+
+def _fingerprinted(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
+    record = _frontend_tree(tmp_path)
+    record.update({"status": "Survived", **overrides})
+    return record
+
+
+def test_the_ledger_accepts_an_exactly_matching_survivor(tmp_path: Path) -> None:
+    ledger = _ledger(_fingerprinted(tmp_path))
+
+    assert ledger.accept(**_ledger_mutant()) is True
+    assert ledger.accepted_count == 1
+    assert ledger.stale_records() == []
+
+
+def test_the_ledger_accepts_a_no_coverage_mutant_only_for_a_no_coverage_record(
+    tmp_path: Path,
+) -> None:
+    record = _fingerprinted(tmp_path, status="NoCoverage")
+    ledger = _ledger(record)
+
+    assert ledger.accept(**_ledger_mutant(status="NoCoverage")) is True
+    with pytest.raises(equivalents.RegistryError, match="is for status NoCoverage"):
+        _ledger(record).accept(**_ledger_mutant(status="Survived"))
+
+
+def test_the_ledger_never_reads_a_source_without_a_record_for_the_mutant() -> None:
+    def unreadable() -> str:
+        raise AssertionError("the source must not be read")
+
+    assert _ledger().accept(**_ledger_mutant(source=unreadable)) is False
+    assert (
+        _ledger(_frontend(**FRONTEND_IDENTITY)).accept(
+            **_ledger_mutant(start={"line": 9, "column": 9}, source=unreadable)
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize("status", ["Timeout", "RuntimeError"])
+def test_the_ledger_never_accepts_a_timeout_or_a_runtime_error(
+    tmp_path: Path, status: str
+) -> None:
+    ledger = _ledger(_fingerprinted(tmp_path))
+
+    with pytest.raises(
+        equivalents.RegistryError,
+        match=f"{status} can never be registered as equivalent",
+    ):
+        ledger.accept(**_ledger_mutant(status=status))
+
+
+@pytest.mark.parametrize("status", ["Killed", "CompileError", "Ignored"])
+def test_a_record_for_a_mutant_that_is_now_dead_is_stale(
+    tmp_path: Path, status: str
+) -> None:
+    ledger = _ledger(_fingerprinted(tmp_path))
+
+    assert ledger.accept(**_ledger_mutant(status=status)) is False
+    assert ledger.accepted_count == 0
+    [stale] = ledger.stale_records()
+    assert stale.endswith(f"(the mutant is now {status})")
+
+
+def test_a_record_that_no_mutant_used_is_stale(tmp_path: Path) -> None:
+    record = _fingerprinted(tmp_path)
+
+    [stale] = _ledger(record).stale_records()
+
+    assert stale == (
+        "frontend/src/utils/pick.ts:2:9 ConditionalExpression -> true "
+        "(no such mutant in this run)"
+    )
+
+
+def test_the_ledger_rejects_a_changed_source(tmp_path: Path) -> None:
+    ledger = _ledger(_fingerprinted(tmp_path))
+    changed = FRONTEND_SOURCE.replace("1 : 2", "1 : 3")
+
+    with pytest.raises(equivalents.RegistryError, match=r"fingerprint .* differs"):
+        ledger.accept(**_ledger_mutant(source=lambda: changed))
+
+
+def test_the_ledger_reports_an_unreadable_source(tmp_path: Path) -> None:
+    def unreadable() -> str:
+        raise FileNotFoundError("gone")
+
+    with pytest.raises(equivalents.RegistryError, match="cannot read the mutated"):
+        _ledger(_fingerprinted(tmp_path)).accept(**_ledger_mutant(source=unreadable))
+
+
+def test_the_ledger_rejects_an_expired_or_invalid_registry(tmp_path: Path) -> None:
+    record = _fingerprinted(tmp_path)
+    expired = date.fromisoformat(record["expires_on"])
+
+    with pytest.raises(equivalents.RegistryError, match="must be after"):
+        _ledger(record, today=expired)
+    with pytest.raises(equivalents.RegistryError, match="version must equal 2"):
+        equivalents.FrontendLedger({"version": 1}, today=TODAY)
+
+
+def test_a_partial_ledger_only_holds_the_records_of_its_files(tmp_path: Path) -> None:
+    record = _fingerprinted(tmp_path)
+
+    assert _ledger(record, paths={"frontend/src/other.ts"}).stale_records() == []
+    assert len(_ledger(record, paths={record["path"]}).stale_records()) == 1
+
+
+def test_backend_records_never_reach_the_frontend_ledger() -> None:
+    ledger = _ledger(_backend(mutant=MUTANT, status="survived"))
+
+    assert ledger.stale_records() == []
+    assert ledger.accept(**_ledger_mutant()) is False
 
 
 def _write_registry(tmp_path: Path, *records: dict[str, Any]) -> Path:

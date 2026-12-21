@@ -196,6 +196,16 @@ def _validate_shard(
     return names, counts, universe_digest, universe_count, statuses
 
 
+def shard_statuses(stats_path: Path) -> dict[str, str]:
+    """Validate one exact shard and return the terminal status of each mutant.
+
+    The manual incremental gate matches the equivalent registry (ADR-061) against
+    these statuses; the shard's evidence directory must sit next to the stats file.
+    """
+
+    return _validate_shard(stats_path)[4]
+
+
 def merge_stats(
     paths: list[Path],
     *,

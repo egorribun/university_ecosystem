@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+import runpy
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -463,3 +464,347 @@ def test_the_command_line_always_reads_the_registry(
     registry.write_text('{"version": 1}', encoding="utf-8")
     with pytest.raises(ValueError, match="version must equal 2"):
         merge_mutmut_cicd_stats.main()
+
+
+# ---------------------------------------------------------------------------
+# The manual incremental gate reads the registry too (ADR-061)
+# ---------------------------------------------------------------------------
+
+GATE = Path(__file__).resolve().parents[1] / "scripts" / "mutmut_ci_gate.py"
+
+
+class _FixedClock(datetime):
+    @classmethod
+    def now(cls, tz: Any = None) -> datetime:
+        return datetime(2026, 12, 20, 12, 0, tzinfo=tz or UTC)
+
+
+@pytest.fixture
+def manual_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path, list[str]]:
+    """A checkout, a registry file and the arguments of one shard check."""
+
+    root = _checkout(tmp_path)
+    registry = tmp_path / "registry.json"
+    registry.write_text(json.dumps(_registry()), encoding="utf-8")
+    monkeypatch.setattr(check_mutation_score, "datetime", _FixedClock)
+    monkeypatch.setattr(equivalents, "installed_mutmut_version", lambda: MUTMUT)
+    arguments = ["--registry", str(registry), "--source-root", str(root)]
+    return root, registry, arguments
+
+
+def _shard_in_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, statuses: list[str]
+) -> Path:
+    shard = _run(tmp_path, statuses)
+    monkeypatch.chdir(shard.parents[1])
+    return shard
+
+
+def _write_records(registry: Path, *records: dict[str, Any]) -> None:
+    registry.write_text(json.dumps(_registry(*records)), encoding="utf-8")
+
+
+def test_a_shard_survivor_with_a_matching_record_passes_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", "survived", "killed", "killed"])
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+
+    check_mutation_score.main(["--min-score", "100", *arguments])
+
+    output = capsys.readouterr().out
+    assert "Equivalent :      1" in output
+    assert "PASS" in output
+
+
+def test_a_shard_no_tests_mutant_with_a_matching_record_passes_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", "no tests", "killed", "killed"])
+    _write_records(registry, _record(root, NAMES[1], "no tests"))
+
+    check_mutation_score.main(["--min-score", "100", *arguments])
+
+    output = capsys.readouterr().out
+    assert "Equivalent :      1" in output
+    assert "PASS" in output
+
+
+def test_an_unregistered_shard_survivor_fails_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", "survived", "survived", "killed"])
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+
+
+def test_an_empty_registry_changes_nothing_for_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    _, _, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", "survived", "killed", "killed"])
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+
+
+def test_a_record_for_a_mutant_another_shard_selected_is_left_alone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed"] * 4)
+    other = "app.services.example.x_compute__mutmut_9"
+    _write_records(registry, _record(root, other, "survived"))
+
+    check_mutation_score.main(["--min-score", "100", *arguments])
+
+    output = capsys.readouterr().out
+    assert "Equivalent :      0" in output
+    assert "PASS" in output
+
+
+@pytest.mark.parametrize(
+    ("observed", "message"),
+    [
+        ("killed", "stale record, the mutant is now killed"),
+        ("timeout", "can never be registered as equivalent"),
+        ("no tests", "differs from the observed status no tests"),
+    ],
+)
+def test_a_record_that_no_longer_matches_its_mutant_fails_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+    observed: str,
+    message: str,
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", observed, "killed", "killed"])
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert message in capsys.readouterr().err
+
+
+def test_an_expired_record_fails_the_manual_gate_even_for_other_mutants(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed"] * 4)
+    other = "app.services.example.x_compute__mutmut_9"
+    _write_records(
+        registry,
+        _record(
+            root,
+            other,
+            "survived",
+            approved_on="2026-10-01",
+            expires_on="2026-12-20",
+        ),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert "expires_on must be after validation day" in capsys.readouterr().err
+
+
+def test_a_changed_function_fails_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", "survived", "killed", "killed"])
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+    (root / "app" / "services" / "example.py").write_text(
+        FUNCTION_SOURCE.replace("+ 1", "+ 2"), encoding="utf-8"
+    )
+
+    with pytest.raises(SystemExit):
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert "fingerprint mismatch" in capsys.readouterr().err
+
+
+def test_an_unreadable_registry_fails_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    _, registry, arguments = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed"] * 4)
+    registry.unlink()
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert "unable to read mutation registry" in capsys.readouterr().err
+
+
+def test_a_registry_without_backend_records_needs_no_evidence_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    _, _, arguments = manual_gate
+    shard = _shard_in_cwd(tmp_path, monkeypatch, ["killed"] * 4)
+    for evidence in (shard.parent / "mutmut-exact-evidence").iterdir():
+        evidence.unlink()
+
+    check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert "PASS" in capsys.readouterr().out
+
+
+def test_a_backend_record_needs_the_exact_evidence_next_to_the_stats(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    shard = _shard_in_cwd(
+        tmp_path, monkeypatch, ["killed", "survived", "killed", "killed"]
+    )
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+    for evidence in (shard.parent / "mutmut-exact-evidence").iterdir():
+        evidence.unlink()
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert "selected-mutants.json" in capsys.readouterr().err
+
+
+def test_merged_statistics_are_not_matched_a_second_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+    stats = tmp_path / "merged" / "mutants"
+    stats.mkdir(parents=True)
+    (stats / "mutmut-cicd-stats.json").write_text(
+        json.dumps(
+            {
+                "killed": 3,
+                "survived": 1,
+                "total": 4,
+                "equivalent_survived": 1,
+                "equivalent_mutants": [NAMES[1]],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(stats.parent)
+
+    def refuse(_: Path) -> dict[str, str]:
+        raise AssertionError("merged statistics must not be matched again")
+
+    monkeypatch.setattr(merge_mutmut_cicd_stats, "shard_statuses", refuse)
+
+    check_mutation_score.main(["--min-score", "100", *arguments])
+
+
+def test_the_manual_gate_script_reads_the_repository_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, _ = manual_gate
+    _shard_in_cwd(tmp_path, monkeypatch, ["killed", "survived", "killed", "killed"])
+    monkeypatch.setattr(equivalents, "DEFAULT_REGISTRY", registry)
+    monkeypatch.setattr(equivalents, "REPOSITORY_ROOT", root)
+
+    with pytest.raises(SystemExit) as failing:
+        runpy.run_path(str(GATE), run_name="__main__")
+    assert failing.value.code == 1
+
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+    runpy.run_path(str(GATE), run_name="__main__")
+
+
+def test_the_text_fallback_matches_the_registry_for_the_mutants_it_lists(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    monkeypatch.chdir(tmp_path)
+    output = "\n".join(
+        [
+            f"    {NAMES[0]}: killed",
+            f"    {NAMES[1]}: survived",
+            f"    {NAMES[2]}: killed",
+        ]
+    )
+    monkeypatch.setattr(check_mutation_score, "_run_mutmut", lambda: output)
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+
+    check_mutation_score.main(["--min-score", "100", *arguments])
+
+    _write_records(registry)
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+    assert error.value.code == 1
+
+
+def test_the_status_stream_is_read_into_mutant_statuses() -> None:
+    output = "\n".join(
+        [
+            f"    {NAMES[0]}: killed",
+            f"    {NAMES[1]}: Survived 🙁",
+            f"    {NAMES[2]}: no   tests",
+            f"    {NAMES[3]}: caught by type check",
+            "    app.services.example.x_compute__mutmut_5: timed out",
+            "    not a mutant: killed",
+            "",
+        ]
+    )
+
+    assert check_mutation_score._statuses_from_output(output) == {
+        NAMES[0]: "killed",
+        NAMES[1]: "survived",
+        NAMES[2]: "no tests",
+        NAMES[3]: "caught by type check",
+        "app.services.example.x_compute__mutmut_5": "timed out",
+    }

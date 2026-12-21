@@ -4,13 +4,18 @@ import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 
+import { Instrumenter } from "@stryker-mutator/instrumenter"
+
 import {
   PRESENTATION_IGNORE_REASON,
   PRESENTATION_IGNORER,
+  resolveInstrumenterOptions,
 } from "./stryker-presentation-ignorer.mjs"
 import {
+  MAX_REGISTRY_RECORDS,
   createEquivalentLedger,
   frontendCandidate,
+  frontendContext,
   frontendFingerprint,
   frontendPayload,
   loadEquivalentRegistry,
@@ -72,8 +77,12 @@ test("parses mutmut names exactly like the Python validator", () => {
   assert.equal(parseMutantName(7), null)
 })
 
-test("caps the registry at 500 records", () => {
-  const records = Array.from({ length: 501 }, (_, index) =>
+test("caps the registry at 1000 records, with headroom over the expected candidates", () => {
+  // ADR-061: about 570 strong frontend candidates are expected before tests kill
+  // some, so the cap leaves room for those and for the backend lane.
+  assert.equal(MAX_REGISTRY_RECORDS, 1000)
+  assert.ok(MAX_REGISTRY_RECORDS >= 570 * 1.5)
+  const records = Array.from({ length: 1001 }, (_, index) =>
     frontendRecord({
       start: { line: index, column: 0 },
       end: { line: index, column: 4 },
@@ -81,10 +90,10 @@ test("caps the registry at 500 records", () => {
     })
   )
   assert.deepEqual(validateEquivalentRegistry(registryOf(...records), { today: cases.today }), [
-    "equivalent_mutants must contain at most 500 records",
+    "equivalent_mutants must contain at most 1000 records",
   ])
   assert.deepEqual(
-    validateEquivalentRegistry(registryOf(...records.slice(0, 500)), { today: cases.today }),
+    validateEquivalentRegistry(registryOf(...records.slice(0, 1000)), { today: cases.today }),
     []
   )
 })
@@ -180,6 +189,146 @@ test("a fingerprint changes with every identity field and the mutated lines only
     () => frontendFingerprint({ ...identity, end: { line: 99, column: 0 }, source }),
     /outside the source file/u
   )
+})
+
+test("reads the lines of a mutated node exactly like the Python validator", () => {
+  assert.ok(cases.frontend_contexts.length >= 15)
+  for (const vector of cases.frontend_contexts) {
+    if ("error" in vector) {
+      assert.throws(
+        () => frontendContext(vector.source, vector.start_line, vector.end_line),
+        new RegExp(vector.error, "u"),
+        vector.name
+      )
+    } else {
+      assert.equal(
+        frontendContext(vector.source, vector.start_line, vector.end_line),
+        vector.context,
+        vector.name
+      )
+    }
+  }
+})
+
+test("a lone CR or a separator in the lines changes the fingerprint, CRLF does not", () => {
+  const identity = {
+    ...cases.frontend_vectors[0].identity,
+    start: { line: 0, column: 0 },
+    end: { line: 1, column: 3 },
+  }
+  const plain = frontendFingerprint({ ...identity, source: "a\nb\nc" })
+  assert.notEqual(frontendFingerprint({ ...identity, source: "a\rb\nc" }), plain)
+  assert.notEqual(frontendFingerprint({ ...identity, source: "a\u2028b\nc" }), plain)
+  assert.equal(frontendFingerprint({ ...identity, source: "a\r\nb\nc" }), plain)
+})
+
+const quietLogger = {
+  debug() {},
+  info() {},
+  isDebugEnabled() {
+    return false
+  },
+}
+
+// The very parser behind the inventory decides which line a mutant is on. Four
+// statements, each with a mutable binary expression, joined by every terminator
+// Babel knows (and by characters it does not treat as one).
+const lineModelStatements = [
+  "export const a = 1 + 1",
+  "export const b = a * 2",
+  "export const c = b - 3",
+  "export const d = c / 4",
+]
+const lineModelSeparators = [
+  ["LF", ["\n", "\n", "\n"]],
+  ["CRLF", ["\r\n", "\r\n", "\r\n"]],
+  ["lone CR", ["\r", "\r", "\r"]],
+  ["U+2028", ["\u2028", "\u2028", "\u2028"]],
+  ["U+2029", ["\u2029", "\u2029", "\u2029"]],
+  ["every kind at once", ["\r\n", "\r", "\u2028"]],
+  ["CR then CRLF are two breaks", ["\r", "\r\n", "\n"]],
+]
+
+async function strykerLines(source) {
+  const result = await new Instrumenter(quietLogger).instrument(
+    [{ name: "src/sample.ts", content: source, mutate: true }],
+    resolveInstrumenterOptions()
+  )
+  return result.mutants.map((mutant) => ({
+    startLine: mutant.location.start.line,
+    endLine: mutant.location.end.line,
+    text: frontendContext(source, mutant.location.start.line, mutant.location.end.line).slice(
+      mutant.location.start.column,
+      mutant.location.start.column + (mutant.location.end.column - mutant.location.start.column)
+    ),
+    mutator: mutant.mutatorName,
+  }))
+}
+
+test("counts lines the way Stryker's own parser does, whatever the terminator", async () => {
+  const expected = ["1 + 1", "a * 2", "b - 3", "c / 4"]
+  for (const [name, separators] of lineModelSeparators) {
+    const source = lineModelStatements
+      .map((statement, index) => statement + (separators[index] ?? ""))
+      .join("")
+    const mutants = await strykerLines(source)
+    const binary = mutants.filter((mutant) => mutant.mutator === "ArithmeticOperator")
+    assert.equal(binary.length, expected.length, name)
+    for (const [index, mutant] of binary.entries()) {
+      // Statement `index` is the `index`-th line for Stryker, so the mutated
+      // expression is found on exactly that line of the model.
+      assert.equal(mutant.startLine, index, `${name}: line of mutant ${index}`)
+      assert.equal(mutant.endLine, index, `${name}: end line of mutant ${index}`)
+      assert.equal(
+        mutant.text,
+        expected[index],
+        `${name}: the text at the Stryker location of mutant ${index}`
+      )
+    }
+  }
+})
+
+test("characters that are not line terminators stay on their line for Stryker too", async () => {
+  const source =
+    "export const a = 1 + 1;\u000bexport const b = a * 2;\u000cexport const c = b - 3\n" +
+    "export const d = c / 4"
+  const binary = (await strykerLines(source)).filter(
+    (mutant) => mutant.mutator === "ArithmeticOperator"
+  )
+  assert.deepEqual(
+    binary.map((mutant) => [mutant.startLine, mutant.text]),
+    [
+      [0, "1 + 1"],
+      [0, "a * 2"],
+      [0, "b - 3"],
+      [1, "c / 4"],
+    ]
+  )
+})
+
+test("a multi-line mutated node spans the lines Stryker reports for every terminator", async () => {
+  for (const terminator of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    const source = [
+      "export const f = (flag: boolean) => {",
+      "  return flag",
+      "    ? 1",
+      "    : 2",
+      "}",
+    ].join(terminator)
+    const mutants = await new Instrumenter(quietLogger).instrument(
+      [{ name: "src/sample.ts", content: source, mutate: true }],
+      resolveInstrumenterOptions()
+    )
+    const spans = mutants.mutants
+      .filter((mutant) => mutant.location.end.line > mutant.location.start.line)
+      .map((mutant) =>
+        frontendContext(source, mutant.location.start.line, mutant.location.end.line)
+      )
+    assert.ok(spans.length > 0, JSON.stringify(terminator))
+    for (const context of spans) {
+      assert.ok(context.includes("flag"), JSON.stringify(terminator))
+    }
+  }
 })
 
 // ---------------------------------------------------------------------------

@@ -1689,6 +1689,120 @@
       "payload": "{\"context\":\"const é = \\\"日本\\\"\\nconst t = `a\\\\b\\t😀\\u001f`\",\"end\":{\"column\":4,\"line\":1},\"mutator\":\"StringLiteral\",\"path\":\"frontend/src/components/(group)/[id]/view.tsx\",\"replacement\":\"\\\"\\\"\\\"\\\\\\n\\t\\u001f é 日本 😀\",\"start\":{\"column\":10,\"line\":0}}"
     }
   ],
+  "frontend_contexts": [
+    {
+      "name": "LF lines",
+      "source": "a\nb\nc",
+      "start_line": 1,
+      "end_line": 2,
+      "context": "b\nc"
+    },
+    {
+      "name": "CRLF is read as LF",
+      "source": "a\r\nb\r\nc",
+      "start_line": 1,
+      "end_line": 2,
+      "context": "b\nc"
+    },
+    {
+      "name": "a lone CR ends a line and stays in the context",
+      "source": "a\rb\rc",
+      "start_line": 0,
+      "end_line": 2,
+      "context": "a\rb\rc"
+    },
+    {
+      "name": "a lone CR line on its own",
+      "source": "a\rb\rc",
+      "start_line": 1,
+      "end_line": 1,
+      "context": "b"
+    },
+    {
+      "name": "U+2028 ends a line and stays in the context",
+      "source": "a\u2028b\u2028c",
+      "start_line": 1,
+      "end_line": 2,
+      "context": "b\u2028c"
+    },
+    {
+      "name": "U+2029 ends a line and stays in the context",
+      "source": "a\u2029b\u2029c",
+      "start_line": 0,
+      "end_line": 1,
+      "context": "a\u2029b"
+    },
+    {
+      "name": "CR followed by CRLF is two breaks",
+      "source": "a\r\r\nb",
+      "start_line": 2,
+      "end_line": 2,
+      "context": "b"
+    },
+    {
+      "name": "CR followed by CRLF keeps the lone CR",
+      "source": "a\r\r\nb",
+      "start_line": 0,
+      "end_line": 2,
+      "context": "a\r\nb"
+    },
+    {
+      "name": "mixed terminators count one line each",
+      "source": "a\nb\r\nc\rd\u2028e\u2029f",
+      "start_line": 5,
+      "end_line": 5,
+      "context": "f"
+    },
+    {
+      "name": "vertical tab, form feed, NEL and the separators of str.splitlines are not breaks",
+      "source": "a\u000bb\fc\u0085d\u001ce\u001df\u001eg\nh",
+      "start_line": 1,
+      "end_line": 1,
+      "context": "h"
+    },
+    {
+      "name": "the whole of a line with those characters stays one line",
+      "source": "a\u000bb\fc\u0085d\nh",
+      "start_line": 0,
+      "end_line": 0,
+      "context": "a\u000bb\fc\u0085d"
+    },
+    {
+      "name": "a trailing terminator adds an empty last line",
+      "source": "a\n",
+      "start_line": 1,
+      "end_line": 1,
+      "context": ""
+    },
+    {
+      "name": "a location past the last line is outside the source",
+      "source": "a\n",
+      "start_line": 2,
+      "end_line": 2,
+      "error": "mutant location is outside the source file"
+    },
+    {
+      "name": "a negative start is outside the source",
+      "source": "a\nb",
+      "start_line": -1,
+      "end_line": 0,
+      "error": "mutant location is outside the source file"
+    },
+    {
+      "name": "an end before the start is outside the source",
+      "source": "a\nb",
+      "start_line": 1,
+      "end_line": 0,
+      "error": "mutant location is outside the source file"
+    },
+    {
+      "name": "an empty source has one empty line",
+      "source": "",
+      "start_line": 0,
+      "end_line": 0,
+      "context": ""
+    }
+  ],
   "mutant_names": [
     {
       "name": "app.m.x_compute__mutmut_1",

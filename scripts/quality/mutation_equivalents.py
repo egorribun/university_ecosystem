@@ -33,7 +33,8 @@ import hashlib
 import json
 import re
 import sys
-from collections.abc import Mapping, Sequence
+import tomllib
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
 from importlib import metadata as importlib_metadata
 from pathlib import Path
@@ -44,9 +45,10 @@ DEFAULT_REGISTRY = REPOSITORY_ROOT / "quality" / "mutation-exclusions.json"
 
 SCHEMA_VERSION = 2
 RECORDS_KEY = "equivalent_mutants"
-# ADR-061: finite like the other quality registers.  Raising the cap needs an
-# ADR amendment and an owner decision.
-MAX_RECORDS = 500
+# ADR-061: finite like the other quality registers, sized with headroom over the
+# roughly 570 frontend candidates expected before tests kill some.  Raising the
+# cap needs an ADR amendment and an owner decision.
+MAX_RECORDS = 1000
 MAX_VALIDITY_DAYS = 90
 MAX_TEXT_LENGTH = 2_000
 MAX_APPROVER_LENGTH = 200
@@ -149,17 +151,58 @@ def _canonical_json(value: Mapping[str, object]) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def _normalize_newlines(text: str) -> str:
-    return text.replace("\r\n", "\n")
+def read_source_text(path: Path) -> str:
+    """Read a source file as UTF-8 text with every line terminator untouched.
+
+    ``Path.read_text`` would translate a lone CR into LF, but the frontend line
+    model below, like Stryker's parser, tells the terminators apart.
+    """
+
+    return path.read_bytes().decode("utf-8")
+
+
+# Babel, the parser behind every Stryker location, ends a line at CR LF, a lone
+# CR, LF, U+2028 and U+2029 and at nothing else (``@babel/parser`` tokenizer:
+# ``skipSpace``, ``skipBlockComment``, ``readTemplateToken``, ``readString``
+# and ``jsxReadNewLine``).  The mirrored JavaScript half uses the same set.
+_FRONTEND_LINE_BREAK = re.compile(r"\r\n|[\r\n\u2028\u2029]")
 
 
 def frontend_context(source: str, start_line: int, end_line: int) -> str:
-    """Return the full source lines (zero-based, inclusive) of a mutated node."""
+    """Return the full source lines (zero-based, inclusive) of a mutated node.
 
-    lines = _normalize_newlines(source).split("\n")
-    if start_line < 0 or end_line < start_line or end_line >= len(lines):
+    Lines are counted exactly as Stryker counts them.  Inside the returned text
+    only CR LF is read as LF, so that a checkout with other line endings of
+    the same lines keeps its fingerprint; a lone CR, U+2028 or U+2029 stays,
+    because it is a different character in a template or string literal.
+    """
+
+    starts = [0]
+    ends: list[int] = []
+    terminators: list[str] = []
+    for match in _FRONTEND_LINE_BREAK.finditer(source):
+        ends.append(match.start())
+        terminators.append("\n" if match.group() == "\r\n" else match.group())
+        starts.append(match.end())
+    ends.append(len(source))
+    if start_line < 0 or end_line < start_line or end_line >= len(starts):
         raise RegistryError("mutant location is outside the source file")
-    return "\n".join(lines[start_line : end_line + 1])
+    parts: list[str] = []
+    for line in range(start_line, end_line + 1):
+        parts.append(source[starts[line] : ends[line]])
+        if line < end_line:
+            parts.append(terminators[line])
+    return "".join(parts)
+
+
+def _python_lines(source: str) -> list[str]:
+    """Split Python source into lines the way the Python tokenizer counts them.
+
+    CR LF, a lone CR and LF end a line; U+2028 and the other separators that
+    ``str.splitlines`` knows do not.
+    """
+
+    return source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
 def frontend_payload(
@@ -295,7 +338,7 @@ def backend_function_source(source: str, mutant: str) -> str:
     function = functions[0]
     if function.end_lineno is None:
         raise RegistryError(f"function {function_name} has no end position")
-    lines = _normalize_newlines(source).split("\n")
+    lines = _python_lines(source)
     return "\n".join(lines[_definition_start(function) - 1 : function.end_lineno])
 
 
@@ -626,7 +669,7 @@ def _backend_record_errors(
             f"the installed mutmut {mutmut_version}"
         ]
     try:
-        source = (source_root / record["path"]).read_text(encoding="utf-8")
+        source = read_source_text(source_root / record["path"])
         function_source = backend_function_source(source, mutant)
     except (OSError, UnicodeError, RegistryError) as error:
         return [f"{mutant}: cannot read the mutated function ({error})"]
@@ -648,13 +691,20 @@ def accept_backend_equivalents(
     today: date,
     source_root: Path,
     mutmut_version: str | None,
+    partial: bool = False,
 ) -> dict[str, str]:
-    """Match every backend record with its mutant in a complete mutmut run.
+    """Match every backend record with its mutant in a mutmut run.
 
     ``statuses`` maps each mutmut mutant name of the run to its terminal status
     text.  The result maps each accepted equivalent to that status.  Any record
     that is expired, stale, mismatched or names a status that can never be
     registered raises ``RegistryError`` listing every problem.
+
+    A complete run (``partial`` false) must contain the mutant of every record:
+    a record whose mutant is absent is stale.  A partial run, such as the manual
+    incremental shard or a local check of a few mutants, leaves a record whose
+    mutant it did not select alone; a record whose mutant it did select is
+    judged exactly as in a complete run.
     """
 
     require_valid_registry(registry, today=today)
@@ -662,6 +712,8 @@ def accept_backend_equivalents(
     errors: list[str] = []
     for record in backend_records(registry):
         status = statuses.get(record["mutant"])
+        if status is None and partial:
+            continue
         record_errors = _backend_record_errors(
             record,
             status,
@@ -683,6 +735,161 @@ def installed_mutmut_version() -> str | None:
         return None
 
 
+def locked_mutmut_version(source_root: Path) -> str | None:
+    """The mutmut version that ``uv.lock`` of a checkout pins, or ``None``.
+
+    The nightly runs install exactly that version.  A job that judges the
+    evidence of an earlier run without installing mutmut reads it here, from the
+    checkout of the run's own commit.
+    """
+
+    try:
+        lock = tomllib.loads(read_source_text(source_root / "uv.lock"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return None
+    versions = {
+        entry["version"]
+        for entry in lock.get("package", [])
+        if isinstance(entry, dict)
+        and entry.get("name") == "mutmut"
+        and isinstance(entry.get("version"), str)
+    }
+    return versions.pop() if len(versions) == 1 else None
+
+
+# ---------------------------------------------------------------------------
+# Frontend gate for Python consumers
+# ---------------------------------------------------------------------------
+
+
+def _describe_frontend_record(record: Mapping[str, Any]) -> str:
+    return (
+        f"{record['path']}:{record['start']['line']}:{record['start']['column']} "
+        f"{record['mutator']} -> {record['replacement']}"
+    )
+
+
+class FrontendLedger:
+    """Match the Stryker mutants of a run with the frontend records (ADR-061).
+
+    This is the Python twin of ``createEquivalentLedger`` in
+    ``frontend/scripts/stryker-equivalent-registry.mjs`` for the consumers that
+    read a Stryker report without running the inventory, such as the nightly
+    score record.  ``accept`` is called once for every mutant of the run.  It
+    returns true when an unexpired record matches a ``Survived`` or
+    ``NoCoverage`` mutant exactly (identity, status and fingerprint), false when
+    no record names the mutant, and raises ``RegistryError`` when a record names
+    it but cannot apply.  ``stale_records`` lists the records no mutant used.
+
+    ``paths`` limits the ledger to the records of those files (repository
+    relative, ``frontend/...``) for a run that covers only part of the
+    denominator; ``None`` means a complete run.
+    """
+
+    def __init__(
+        self,
+        registry: Mapping[str, Any],
+        *,
+        today: date,
+        paths: Collection[str] | None = None,
+    ) -> None:
+        require_valid_registry(registry, today=today)
+        self._records = [
+            record
+            for record in registry[RECORDS_KEY]
+            if record["lane"] == "frontend"
+            and (paths is None or record["path"] in paths)
+        ]
+        self._by_identity = {identity_key(record): record for record in self._records}
+        self._accepted: set[tuple[Any, ...]] = set()
+        self._dead: dict[tuple[Any, ...], str] = {}
+
+    @property
+    def accepted_count(self) -> int:
+        return len(self._accepted)
+
+    def accept(
+        self,
+        *,
+        label: str,
+        path: str,
+        mutator: str,
+        replacement: str,
+        start: Mapping[str, int],
+        end: Mapping[str, int],
+        status: str,
+        source: Callable[[], str],
+    ) -> bool:
+        """Judge one mutant; ``source`` reads the file only when a record names it."""
+
+        if not self._by_identity:
+            return False
+        identity = {
+            "lane": "frontend",
+            "path": path,
+            "mutator": mutator,
+            "replacement": replacement,
+            "start": {"line": start["line"], "column": start["column"]},
+            "end": {"line": end["line"], "column": end["column"]},
+        }
+        key = identity_key(identity)
+        record = self._by_identity.get(key)
+        if record is None:
+            return False
+        if status not in FRONTEND_STATUSES:
+            if status in ("Timeout", "RuntimeError"):
+                raise RegistryError(
+                    f"Stryker mutant {label} has unacceptable status {status}: "
+                    f"{status} can never be registered as equivalent"
+                )
+            self._dead[key] = status
+            return False
+        if record["status"] != status:
+            raise RegistryError(
+                f"Stryker mutant {label} has unacceptable status {status}: "
+                f"its equivalent-registry record is for status {record['status']}"
+            )
+        try:
+            text = source()
+            expected = frontend_fingerprint(
+                path=path,
+                mutator=mutator,
+                replacement=replacement,
+                start=start,
+                end=end,
+                source=text,
+            )
+        except (OSError, UnicodeError) as error:
+            raise RegistryError(
+                f"Stryker mutant {label} has unacceptable status {status}: "
+                f"cannot read the mutated source ({error})"
+            ) from error
+        if expected != record["fingerprint"]:
+            raise RegistryError(
+                f"Stryker mutant {label} has unacceptable status {status}: the "
+                "fingerprint of its equivalent-registry record differs (the "
+                "source around the mutant changed)"
+            )
+        self._accepted.add(key)
+        return True
+
+    def stale_records(self) -> list[str]:
+        """Describe every record that no mutant of the run used."""
+
+        stale: list[str] = []
+        for record in self._records:
+            key = identity_key(record)
+            if key in self._accepted:
+                continue
+            reason = (
+                f"the mutant is now {self._dead[key]}"
+                if key in self._dead
+                else "no such mutant in this run"
+            )
+            stale.append(f"{_describe_frontend_record(record)} ({reason})")
+        return stale
+
+
 # ---------------------------------------------------------------------------
 # Source verification and command line
 # ---------------------------------------------------------------------------
@@ -695,7 +902,7 @@ def verify_sources(registry: Mapping[str, Any], *, source_root: Path) -> list[st
     for index, record in enumerate(registry[RECORDS_KEY]):
         field = f"{RECORDS_KEY}[{index}]"
         try:
-            source = (source_root / record["path"]).read_text(encoding="utf-8")
+            source = read_source_text(source_root / record["path"])
             if record["lane"] == "frontend":
                 expected = frontend_fingerprint(
                     path=record["path"],
@@ -776,7 +983,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise RegistryError("\n".join(problems))
             print("Mutation registry fingerprints match the sources.")
         elif arguments.command == "fingerprint-frontend":
-            source = (arguments.root / arguments.path).read_text(encoding="utf-8")
+            source = read_source_text(arguments.root / arguments.path)
             print(
                 frontend_fingerprint(
                     path=arguments.path,
@@ -791,7 +998,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             version = arguments.mutmut_version or installed_mutmut_version()
             if version is None:
                 raise RegistryError("mutmut is not installed; pass --mutmut-version")
-            source = (arguments.root / arguments.path).read_text(encoding="utf-8")
+            source = read_source_text(arguments.root / arguments.path)
             print(
                 backend_fingerprint(
                     path=arguments.path,

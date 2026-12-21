@@ -130,6 +130,39 @@ def test_checkout_keeps_no_credentials_and_runs_the_default_branch() -> None:
     assert "ref" not in checkout["with"]
 
 
+def test_the_nightly_sources_are_checked_out_as_data_for_the_registry() -> None:
+    name = "Check out the sources of that nightly run"
+    checkout = _step(name)
+
+    assert checkout["if"] == "${{ steps.pick.outputs.has_run == 'true' }}"
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {
+        "ref": "${{ steps.pick.outputs.nightly_head_sha }}",
+        "path": "nightly-source",
+        "persist-credentials": False,
+        "sparse-checkout": "app\nfrontend/src\nquality\n",
+    }
+    assert (
+        _index("Choose the finished nightly run without a record")
+        < _index(name)
+        < _index("Build the mutation score record")
+    )
+    build = _step("Build the mutation score record")["run"]
+    assert "--source-root nightly-source" in build
+    assert "--registry" not in build
+
+
+def test_nothing_from_the_nightly_checkout_is_executed() -> None:
+    execution = re.compile(
+        r"(?:\b(?:python3?|bash|sh|node|npm|npx|uv|source)\s+|\./|\bcd\s+)"
+        r"\S*nightly-source"
+    )
+
+    for step in _steps():
+        script = step.get("run", "")
+        assert execution.search(script) is None, step["name"]
+
+
 def test_overlapping_schedules_are_serialised_per_tool() -> None:
     job = _job()
 

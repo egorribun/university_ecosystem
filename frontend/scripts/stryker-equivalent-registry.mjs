@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url"
 export const EQUIVALENT_REGISTRY_FILE = "quality/mutation-exclusions.json"
 export const REGISTRY_SCHEMA_VERSION = 2
 export const REGISTRY_RECORDS_KEY = "equivalent_mutants"
-export const MAX_REGISTRY_RECORDS = 500
+export const MAX_REGISTRY_RECORDS = 1000
 export const MAX_VALIDITY_DAYS = 90
 export const FRONTEND_REGISTRABLE_STATUSES = Object.freeze(["NoCoverage", "Survived"])
 export const BACKEND_REGISTRABLE_STATUSES = Object.freeze(["no tests", "survived"])
@@ -398,17 +398,39 @@ export function validateEquivalentRegistry(value, { today }) {
   return errors
 }
 
-function normalizeNewlines(text) {
-  return text.replaceAll("\r\n", "\n")
-}
+// Babel, the parser behind every Stryker location, ends a line at CR LF, a lone
+// CR, LF, U+2028 and U+2029 and at nothing else (@babel/parser tokenizer:
+// skipSpace, skipBlockComment, readTemplateToken, readString and
+// jsxReadNewLine). The Python half uses the same set.
+const FRONTEND_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/gu
 
-/** The full source lines (zero-based, inclusive) of a mutated node. */
+/**
+ * The full source lines (zero-based, inclusive) of a mutated node.
+ *
+ * Lines are counted exactly as Stryker counts them. Inside the returned text
+ * only CR LF is read as LF, so that a checkout with other line endings of the
+ * same lines keeps its fingerprint; a lone CR, U+2028 or U+2029 stays, because
+ * it is a different character in a template or string literal.
+ */
 export function frontendContext(source, startLine, endLine) {
-  const lines = normalizeNewlines(source).split("\n")
-  if (startLine < 0 || endLine < startLine || endLine >= lines.length) {
+  const starts = [0]
+  const ends = []
+  const terminators = []
+  for (const match of source.matchAll(FRONTEND_LINE_BREAK)) {
+    ends.push(match.index)
+    terminators.push(match[0] === "\r\n" ? "\n" : match[0])
+    starts.push(match.index + match[0].length)
+  }
+  ends.push(source.length)
+  if (startLine < 0 || endLine < startLine || endLine >= starts.length) {
     throw new Error("mutant location is outside the source file")
   }
-  return lines.slice(startLine, endLine + 1).join("\n")
+  let context = ""
+  for (let line = startLine; line <= endLine; line += 1) {
+    context += source.slice(starts[line], ends[line])
+    if (line < endLine) context += terminators[line]
+  }
+  return context
 }
 
 /** Canonical JSON that a frontend fingerprint hashes (after its domain tag). */
