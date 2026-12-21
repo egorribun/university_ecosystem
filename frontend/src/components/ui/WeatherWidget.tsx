@@ -42,8 +42,7 @@ const CONDITION_ICONS = new Map<string, LucideIcon>([
   ["thunderstormHail", CloudLightning],
 ])
 
-const isFiniteNumber = (value: number | null | undefined): value is number =>
-  typeof value === "number" && Number.isFinite(value)
+const isFiniteNumber = (value: number | null | undefined): value is number => Number.isFinite(value)
 
 export default function WeatherWidget({ className }: WeatherWidgetProps) {
   const { data, isLoading } = useWeather()

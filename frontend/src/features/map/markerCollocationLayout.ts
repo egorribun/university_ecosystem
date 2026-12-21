@@ -59,10 +59,6 @@ export function layoutCollocatedMarkerOffsets(
     group.forEach((marker, slot) => {
       const column = slot % MAP_MARKER_SLOTS_PER_ROW
       const row = Math.floor(slot / MAP_MARKER_SLOTS_PER_ROW)
-      if (column === 0 && row === 0) {
-        offsets.set(marker.id, ZERO_OFFSET)
-        return
-      }
       // Columns 1, 2, 3, 4 sit one step right, one left, two right, two left.
       const side = column % 2 === 1 ? 1 : -1
       const x = column === 0 ? 0 : side * Math.ceil(column / 2) * columnStep

@@ -216,7 +216,7 @@ export function getCampusBuildings(locale?: string): CampusBuilding[] {
       floor: f.floor,
       rooms: f.rooms.map((r) => ({
         ...r,
-        name: localeData?.rooms?.[r.id]?.name,
+        name: localeData.rooms[r.id]?.name,
       })),
     }))
 
