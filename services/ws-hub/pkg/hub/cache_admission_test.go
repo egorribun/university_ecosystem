@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
@@ -117,6 +118,8 @@ type admissionResetClient struct {
 
 	mu   sync.Mutex
 	hold chan struct{}
+	// deadlines records, per reset call, whether its context carried a deadline.
+	deadlines []bool
 }
 
 func (c *admissionResetClient) CanJoinRoom(context.Context, string, string) bool { return false }
@@ -126,8 +129,10 @@ func (c *admissionResetClient) Invalidate(string, string) {}
 func (c *admissionResetClient) ResetAuthorizationCache(ctx context.Context) error {
 	c.attempts.Add(1)
 	c.events.add("reset")
+	_, bounded := ctx.Deadline()
 	c.mu.Lock()
 	hold := c.hold
+	c.deadlines = append(c.deadlines, bounded)
 	c.mu.Unlock()
 	if hold != nil {
 		select {
@@ -142,6 +147,12 @@ func (c *admissionResetClient) ResetAuthorizationCache(ctx context.Context) erro
 	}
 	c.resets.Add(1)
 	return nil
+}
+
+func (c *admissionResetClient) resetDeadlines() []bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]bool(nil), c.deadlines...)
 }
 
 func (c *admissionResetClient) setHold(hold chan struct{}) {
@@ -235,6 +246,51 @@ func TestStartupResetPrecedesFirstAdmission(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStartupResetIsBoundedWhileTheSharedCacheStalls pins the startup bound: a
+// first reset that never answers (a kept but blackholed L2 Redis) must not hold
+// SubscribeToNATS, and with it the listener bind. Admission stays closed, and the
+// watcher's retry, which runs off the startup path, is not cut short.
+func TestStartupResetIsBoundedWhileTheSharedCacheStalls(t *testing.T) {
+	events := &eventLog{}
+	recorder := &consumerRecorder{events: events}
+	client := &admissionResetClient{events: events}
+	stall := make(chan struct{})
+	client.setHold(stall)
+	h, _, ctx := admissionHub(t, recorder, client)
+	h.authCacheStartupResetTimeout = 25 * time.Millisecond
+
+	subscribed := make(chan error, 1)
+	go func() { subscribed <- h.SubscribeToNATS(ctx) }()
+	select {
+	case err := <-subscribed:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		close(stall)
+		t.Fatal("SubscribeToNATS waited on a stalled first reset")
+	}
+
+	require.True(t, h.AdmissionClosed(), "an unfinished startup reset keeps admission closed")
+	require.Eventually(t, func() bool { return client.attempts.Load() >= 2 }, 10*time.Second, 5*time.Millisecond,
+		"the watcher must retry the reset")
+	deadlines := client.resetDeadlines()
+	require.GreaterOrEqual(t, len(deadlines), 2)
+	assert.True(t, deadlines[0], "the startup reset carries the timeout")
+	assert.False(t, deadlines[1], "the watcher's retry is not bounded")
+
+	close(stall)
+	require.Eventually(t, func() bool { return !h.AdmissionClosed() }, 10*time.Second, 10*time.Millisecond,
+		"admission opens once a retried reset succeeds")
+}
+
+func TestStartupResetTimeoutDefaultsForNonPositiveValues(t *testing.T) {
+	h := &Hub{}
+	assert.Equal(t, defaultAuthCacheStartupResetTimeout, h.authCacheStartupResetTimeoutOrDefault())
+	h.authCacheStartupResetTimeout = -time.Second
+	assert.Equal(t, defaultAuthCacheStartupResetTimeout, h.authCacheStartupResetTimeoutOrDefault())
+	h.authCacheStartupResetTimeout = time.Second
+	assert.Equal(t, time.Second, h.authCacheStartupResetTimeoutOrDefault())
 }
 
 func indexOf(order []string, entry string) int {

@@ -126,12 +126,15 @@ func TestInitLogger(t *testing.T) {
 }
 
 func TestInitRedis_FailsGracefully(t *testing.T) {
+	gatedBootstrap(t) // the gate refuses every dial: Redis is unreachable
 	cfg := &config.Config{
-		RedisURL: "localhost:9999", // invalid/unreachable
+		RedisURL: unusedRedisAddr,
 	}
 	logger := initLogger()
 	rdb := initRedis(context.Background(), cfg, logger)
-	assert.Nil(t, rdb)
+	// An unreachable Redis keeps its client so that it can connect later.
+	require.NotNil(t, rdb)
+	require.NoError(t, rdb.Close())
 }
 
 func TestSetupHubAndHandlers_ProbesHealth(t *testing.T) {
