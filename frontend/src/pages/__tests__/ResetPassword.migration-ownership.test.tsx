@@ -364,12 +364,23 @@ describe("ResetPassword legacy migration ownership", () => {
   it("stops listening to history when a replacement completes without leaving the address", async () => {
     const token = `unchanged-${randomUUID()}`
     stubBreachLookup()
+    let settle = () => {}
     const { router, ownListeners } = await renderReset({
       initialEntries: [`/reset?token=${encodeURIComponent(token)}`],
-      handlers: [() => Promise.resolve()],
+      handlers: [
+        () =>
+          new Promise<void>((resolve) => {
+            settle = resolve
+          }),
+      ],
     })
 
     await screen.findByRole("button", { name: tAuth("reset.saveButton") })
+    expect(ownListeners[0]?.released).toBe(false)
+
+    await act(async () => {
+      settle()
+    })
     await waitFor(() => expect(ownListeners[0]?.released).toBe(true))
     expect(ownListeners).toHaveLength(1)
     expect(router.state.location.search).toHaveProperty("token", token)

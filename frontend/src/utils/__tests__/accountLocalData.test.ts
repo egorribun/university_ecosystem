@@ -63,6 +63,15 @@ describe("clearAccountLocalStorage", () => {
     expect(remainingKeys()).toEqual(["theme"])
   })
 
+  it("leaves an unrelated free-text key in place", () => {
+    seed("A")
+    localStorage.setItem("Stryker was here", "kept")
+
+    clearAccountLocalStorage(null)
+
+    expect(remainingKeys()).toEqual(["Stryker was here"])
+  })
+
   it("keeps only the staying account's data on a switch", () => {
     seed("A")
     seed("B")
