@@ -1477,6 +1477,9 @@ def test_reviewed_untestable_operation_has_no_database_access() -> None:
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module or "")
+    # mutmut inserts this import into every module it mutates; it is generated
+    # test infrastructure, not an import of the handler.
+    imported.discard("mutmut.mutation.trampoline")
     assert imported == {
         "__future__",
         "json",

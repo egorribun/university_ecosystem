@@ -339,6 +339,10 @@ def profile(frame, event, arg):
     if event != "call":
         return
     name = frame.f_code.co_name
+    # mutmut runs a mutated function's original body as x_<name>__mutmut_orig
+    # and each mutant as x_<name>__mutmut_<n>; report them under the real name.
+    if name.startswith("x_") and "__mutmut_" in name:
+        name = name[2:].rpartition("__mutmut_")[0]
     if name not in {
         "init_database", "_require_safe_database_reset",
         "_clear_mapped_database_rows", "clean_database"
@@ -411,6 +415,10 @@ def test_proof_real_autouse_graph_isolated_before_conftest_import(
     hostile_aliases: bool,
 ) -> None:
     pytester.makepyfile(owned_early_guard=_EARLY_GUARD_PLUGIN)
+    # mutmut's trampoline reads its configuration from the working directory of
+    # whichever process imports the mutated modules, including this child.
+    config = _ROOT / "pyproject.toml"
+    (pytester.path / config.name).write_bytes(config.read_bytes())
     # Pytester's supported launcher copies os.environ. Limit our overrides to
     # this synchronous child invocation and restore them before checking results.
     parent_fingerprint = hashlib.sha256(
