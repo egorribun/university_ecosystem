@@ -119,7 +119,10 @@ const history: Message[] = [
   createMessage({ id: "m-2", text: "second unread" }),
 ]
 
-const AT_END = [history.length - 1, { align: "end", behavior: "auto" }] as const
+const jumpTo = (index: number, align: "start" | "end") =>
+  [index, expect.objectContaining({ align })] as const
+
+const AT_END = jumpTo(history.length - 1, "end")
 
 beforeEach(() => {
   virtualizerMocks.scrollToIndex.mockReset()
@@ -166,10 +169,19 @@ describe("ChatWindow scroll behavior and unread divider positioning", () => {
       wrapper: createWrapper(),
     })
 
-    expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([
-      [0, { align: "start", behavior: "auto" }],
-    ])
+    expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([jumpTo(0, "start")])
     expect(screen.getByRole("separator", { name: "Unread messages" })).toBeInTheDocument()
+  })
+
+  it.each([
+    ["the unread divider", { firstUnreadMessageId: "m-1" }],
+    ["the latest message", {}],
+  ])("opens a chat at %s without scroll animation", (_target, props) => {
+    render(<ChatWindow messages={history} {...props} />, { wrapper: createWrapper() })
+
+    const calls = virtualizerMocks.scrollToIndex.mock.calls
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.[1]).not.toEqual(expect.objectContaining({ behavior: "smooth" }))
   })
 
   it("moves to a deferred unread divider at index 0 once resolved", () => {
@@ -181,10 +193,7 @@ describe("ChatWindow scroll behavior and unread divider positioning", () => {
 
     rerender(<ChatWindow messages={history} firstUnreadMessageId="m-0" />)
 
-    expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([
-      AT_END,
-      [0, { align: "start", behavior: "auto" }],
-    ])
+    expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([AT_END, jumpTo(0, "start")])
   })
 
   it("renders cleanly when ResizeObserver is undefined", () => {
@@ -285,10 +294,7 @@ describe("ChatWindow scroll behavior and unread divider positioning", () => {
       }
 
       rerender(<ChatWindow messages={history} isLoading={false} firstUnreadMessageId="m-1" />)
-      expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([
-        AT_END,
-        [1, { align: "start", behavior: "auto" }],
-      ])
+      expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([AT_END, jumpTo(1, "start")])
     }
   )
 

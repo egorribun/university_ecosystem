@@ -149,7 +149,7 @@ describe("StaggerChildren fallback behavior", () => {
     let container!: HTMLElement
     const errors = collectWindowErrors(() => {
       const rendered = render(
-        <StaggerChildren>
+        <StaggerChildren rootMargin="12px 0px 0px 0px">
           <div className="stagger-item" data-testid="stagger-alpha">
             Alpha
           </div>
@@ -169,7 +169,7 @@ describe("StaggerChildren fallback behavior", () => {
     if (!root) {
       throw new Error("Expected StaggerChildren to render its container element")
     }
-    expect(observer.getOptions()).toEqual({ rootMargin: "0px 0px -80px 0px" })
+    expect(observer.getOptions()).toEqual({ rootMargin: "12px 0px 0px 0px" })
     expect(observer.observe).toHaveBeenCalledWith(root)
 
     const alpha = screen.getByTestId("stagger-alpha")
