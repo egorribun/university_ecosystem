@@ -12,8 +12,8 @@ import * as campusData from "@/data/campusBuildings"
  * building are silently skipped.
  *
  * We mock useEventsListQuery so the hook receives controlled fixtures
- * and assert the mapping shape: building parsing → BUILDING_IDS gating
- * → geoCoords lookup from the campus building data.
+ * and assert the mapping shape: building parsing → lookup of the campus
+ * building by its letter → its geoCoords.
  */
 
 function newClient(): QueryClient {

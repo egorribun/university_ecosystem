@@ -64,6 +64,19 @@ describe("useStoryPlayback", () => {
     vi.useRealTimers()
   })
 
+  it("sleeps until the next progress step instead of polling", () => {
+    renderPlayback()
+    const startedAt = performance.now()
+
+    act(() => vi.advanceTimersToNextTimer())
+    expect(performance.now() - startedAt).toBe(STEP_MS)
+    expect(state().progress).toBe(4)
+
+    act(() => vi.advanceTimersToNextTimer())
+    expect(performance.now() - startedAt).toBe(STEP_MS * 2)
+    expect(state().progress).toBe(8)
+  })
+
   it("publishes one value per step and completes once at the full duration", () => {
     const { onComplete } = renderPlayback()
     expect(state()).toEqual({ progress: 0, runKey: "one#1:0", offset: 0 })

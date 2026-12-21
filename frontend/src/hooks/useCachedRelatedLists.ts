@@ -20,7 +20,7 @@ function createCachedRelatedListsStore<T>(queryClient: QueryClient, root: "news"
       next.length === snapshot.length &&
       next.every(([key, data], index) => {
         const previous = snapshot[index]
-        return previous?.[0] === key && previous?.[1] === data
+        return previous?.[0] === key && previous[1] === data
       })
     if (!unchanged) snapshot = next
     return snapshot

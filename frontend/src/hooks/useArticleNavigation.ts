@@ -28,18 +28,13 @@ function createArticleNavigationStore(queryClient: QueryClient, sessionIsCurrent
     const next = readQueries()
     const unchanged =
       next.length === snapshot.length &&
-      next.every(([key, data], index) => {
-        const previous = snapshot[index]
-        return previous?.[0] === key && previous?.[1] === data
-      })
+      next.every(([, data], index) => snapshot[index]?.[1] === data)
 
     if (!unchanged) snapshot = next
     return snapshot
   }
 
   const subscribe = (listener: () => void) => {
-    if (!sessionIsCurrent) return () => undefined
-
     return queryClient.getQueryCache().subscribe((event) => {
       const key = event.query.queryKey
       if (key[0] === "news" && key[1] === "list") listener()
@@ -52,7 +47,8 @@ function createArticleNavigationStore(queryClient: QueryClient, sessionIsCurrent
 export function useArticleNavigation(currentId: string): ArticleNav {
   const queryClient = useQueryClient()
   const [, , currentBrowserSession] = useSessionIdentity()
-  const sessionIsCurrent = typeof window === "undefined" || currentBrowserSession !== false
+  // The server snapshot reports `null`, so only a browser can see a stale session.
+  const sessionIsCurrent = currentBrowserSession !== false
 
   const store = useMemo(
     () => createArticleNavigationStore(queryClient, sessionIsCurrent),
@@ -63,7 +59,6 @@ export function useArticleNavigation(currentId: string): ArticleNav {
 
   return useMemo(() => {
     const fallback: ArticleNav = { prevId: null, nextId: null, prevTitle: null, nextTitle: null }
-    if (!sessionIsCurrent) return fallback
 
     const allItems: NewsItem[] = []
     for (const [, data] of queries) {
@@ -87,8 +82,10 @@ export function useArticleNavigation(currentId: string): ArticleNav {
     const currentIndex = ordered.findIndex((n) => n.id === currentId)
     if (currentIndex === -1) return fallback
 
-    const prev = currentIndex > 0 ? ordered[currentIndex - 1] : null
-    const next = currentIndex < ordered.length - 1 ? ordered[currentIndex + 1] : null
+    // Indexes outside the list read as undefined, so the first and last article
+    // simply have no previous or next neighbour.
+    const prev = ordered[currentIndex - 1]
+    const next = ordered[currentIndex + 1]
 
     return {
       prevId: prev?.id ?? null,
@@ -96,5 +93,5 @@ export function useArticleNavigation(currentId: string): ArticleNav {
       prevTitle: prev?.title ?? null,
       nextTitle: next?.title ?? null,
     }
-  }, [queries, currentId, sessionIsCurrent])
+  }, [queries, currentId])
 }

@@ -86,8 +86,11 @@ describe("NewsHeader edge behaviors", () => {
     const educationChip = screen.getByRole("button", { name: enNews.categories.education })
 
     expect(allChip).toHaveAttribute("aria-current", "page")
+    expect(allChip).toHaveAttribute("data-active", "true")
     expect(savedChip).not.toHaveAttribute("aria-current")
+    expect(savedChip).not.toHaveAttribute("data-active")
     expect(educationChip).not.toHaveAttribute("aria-current")
+    expect(educationChip).not.toHaveAttribute("data-active")
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -96,6 +99,8 @@ describe("NewsHeader edge behaviors", () => {
     )
 
     expect(savedChip).toHaveAttribute("aria-current", "page")
+    expect(savedChip).toHaveAttribute("data-active", "true")
     expect(allChip).not.toHaveAttribute("aria-current")
+    expect(allChip).not.toHaveAttribute("data-active")
   })
 })

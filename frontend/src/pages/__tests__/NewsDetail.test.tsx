@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   shareNotify: (_message: string): void => undefined,
   shareUrl: undefined as string | undefined,
   routeId: "news-1",
+  anonymous: false,
   relatedArticles: [] as unknown[],
   relatedCategory: "general",
   language: "en",
@@ -77,7 +78,7 @@ vi.mock("@/api/news", async (importOriginal) => ({
 
 vi.mock("@/api/hooks/news", () => ({
   newsDetailQueryOptions: vi.fn(() => ({ queryKey: ["news", "news-1"] })),
-  useAnonymousReadMode: () => ({ owner: "news-detail-test-user", anonymous: false }),
+  useAnonymousReadMode: () => ({ owner: "news-detail-test-user", anonymous: mocks.anonymous }),
 }))
 
 vi.mock("@/hooks/useNewsInteraction", () => ({
@@ -199,18 +200,22 @@ vi.mock("@/components/settings", async (importOriginal) => ({
     open,
     message,
     severity,
+    anchorOrigin,
   }: {
     children: ReactNode
     onClose?: () => void
     open: boolean
     message: string
     severity?: string
+    anchorOrigin?: { vertical: string; horizontal: string }
   }) => (
     <div
       data-testid="news-snackbar"
       data-open={String(open)}
       data-message={message}
       data-severity={severity}
+      data-anchor-vertical={anchorOrigin?.vertical}
+      data-anchor-horizontal={anchorOrigin?.horizontal}
     >
       {children}
       {onClose ? <button aria-label="snackbar-close" onClick={onClose} /> : null}
@@ -260,6 +265,7 @@ vi.mock("@/components/news/NewsDetailEditDialog", () => ({
 vi.mock("@/components/news/NewsDetailHeader", () => ({
   NewsDetailHeader: ({
     displayTitle,
+    isLiked,
     onToggleLike,
     onToggleBookmark,
     onShare,
@@ -267,6 +273,7 @@ vi.mock("@/components/news/NewsDetailHeader", () => ({
     onDeleteOpen,
   }: {
     displayTitle: string
+    isLiked: boolean
     onToggleLike: () => void
     onToggleBookmark: () => void
     onShare: () => void
@@ -275,7 +282,9 @@ vi.mock("@/components/news/NewsDetailHeader", () => ({
   }) => (
     <header>
       <h1>{displayTitle}</h1>
-      <button onClick={onToggleLike}>like</button>
+      <button aria-pressed={isLiked} onClick={onToggleLike}>
+        like
+      </button>
       <button onClick={onToggleBookmark}>bookmark</button>
       <button onClick={onShare}>share</button>
       <button onClick={onEditOpen}>edit</button>
@@ -304,6 +313,7 @@ describe("NewsDetail", () => {
       nextTitle: null,
     }
     mocks.relatedArticles = []
+    mocks.anonymous = false
     mocks.relatedCategory = "general"
     mocks.language = "en"
     mocks.swipe = {}
@@ -536,6 +546,99 @@ describe("NewsDetail", () => {
     scrollY.mockRestore()
   })
 
+  it("keeps the like state of the loaded article while the interactions are still loading", () => {
+    mocks.interactions = undefined
+    mocks.query = { isLoading: false, isError: false, data: { ...article, is_liked: true } }
+
+    render(<NewsDetail />)
+
+    expect(screen.getByRole("button", { name: "like" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("never shows an anonymous reader's like as set while the interactions are loading", () => {
+    mocks.anonymous = true
+    mocks.interactions = undefined
+    mocks.query = { isLoading: false, isError: false, data: { ...article, is_liked: true } }
+
+    render(<NewsDetail />)
+
+    expect(screen.getByRole("button", { name: "like" })).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("treats a cached article without a like flag as not liked", () => {
+    mocks.interactions = undefined
+    mocks.query = { isLoading: false, isError: false, data: { ...article, is_liked: undefined } }
+
+    render(<NewsDetail />)
+
+    expect(screen.getByRole("button", { name: "like" })).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("re-targets the list hero when the route moves to another article", () => {
+    const { rerender } = render(<NewsDetail />)
+    expect(mocks.setNewsHeroId).toHaveBeenLastCalledWith("news-1")
+
+    mocks.routeId = "news-2"
+    try {
+      rerender(<NewsDetail />)
+    } finally {
+      mocks.routeId = "news-1"
+    }
+
+    expect(mocks.setNewsHeroId).toHaveBeenLastCalledWith("news-2")
+  })
+
+  it.each([
+    ["exactly fits the viewport", { scrollHeight: 100, innerHeight: 100, scrollY: 0 }],
+    [
+      "fits the viewport and bounces on overscroll",
+      { scrollHeight: 100, innerHeight: 100, scrollY: 30 },
+    ],
+    [
+      "is shorter than the viewport and bounces",
+      { scrollHeight: 80, innerHeight: 100, scrollY: 30 },
+    ],
+  ])("keeps the reading progress at zero when the page %s", (_label, layout) => {
+    const animationFrames: FrameRequestCallback[] = []
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      animationFrames.push(callback)
+      return animationFrames.length
+    })
+    vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(layout.scrollHeight)
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(layout.innerHeight)
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(layout.scrollY)
+
+    render(<NewsDetail />)
+    const progress = document.querySelector<HTMLDivElement>(".news-reading-progress")
+    window.dispatchEvent(new Event("scroll"))
+    animationFrames[0]?.(0)
+
+    expect(progress?.style.transform).toBe("scaleX(0)")
+  })
+
+  it("follows every scroll of the page, not only the first", () => {
+    const animationFrames: FrameRequestCallback[] = []
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      animationFrames.push(callback)
+      return animationFrames.length
+    })
+    vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(1000)
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(100)
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockReturnValue(450)
+
+    render(<NewsDetail />)
+    const progress = document.querySelector<HTMLDivElement>(".news-reading-progress")
+    window.dispatchEvent(new Event("scroll"))
+    animationFrames[0]?.(0)
+    expect(progress?.style.transform).toBe("scaleX(0.5)")
+
+    scrollY.mockReturnValue(900)
+    window.dispatchEvent(new Event("scroll"))
+    expect(animationFrames).toHaveLength(2)
+    animationFrames[1]?.(0)
+    expect(progress?.style.transform).toBe("scaleX(1)")
+  })
+
   it("keeps the reading progress at zero when the document has no scrollable range", () => {
     const animationFrames: FrameRequestCallback[] = []
     const requestAnimationFrame = vi
@@ -593,6 +696,9 @@ describe("NewsDetail", () => {
     const snackbar = screen.getByTestId("news-snackbar")
     expect(snackbar).toHaveAttribute("data-open", "false")
     expect(snackbar).toHaveAttribute("data-message", "")
+    // Toasts rise from the bottom edge, centred on the page.
+    expect(snackbar).toHaveAttribute("data-anchor-vertical", "bottom")
+    expect(snackbar).toHaveAttribute("data-anchor-horizontal", "center")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     act(() => mocks.shareNotify("news:notifications.shareSuccess"))
