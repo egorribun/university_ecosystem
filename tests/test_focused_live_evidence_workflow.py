@@ -5,12 +5,57 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 pytest_plugins = ("pytester",)
+STEP_NAME = "Run each spec alone and require every case to pass"
+STORY_SPECS = (
+    "tests/e2e-live/story-viewer-keyboard.live.spec.ts",
+    "tests/e2e-live/story-viewer-memory.live.spec.ts",
+)
+
+
+def _workflow() -> dict[Any, Any]:
+    return yaml.safe_load(
+        (ROOT / ".github/workflows/focused-live-evidence.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+
+def _spec_step(workflow: dict[Any, Any]) -> dict[str, Any]:
+    return next(
+        step
+        for step in workflow["jobs"]["focused-live-evidence"]["steps"]
+        if step.get("name") == STEP_NAME
+    )
+
+
+def test_pull_requests_that_move_the_browser_tooling_run_the_story_specs() -> None:
+    """The pull-request smoke set has no Story specs, so this workflow covers them.
+
+    The path list is exact: an ordinary pull request must not start a live stand.
+    """
+    workflow = _workflow()
+    # PyYAML reads the bare `on` key as the boolean True.
+    assert workflow[True]["pull_request"] == {
+        "branches": ["main"],
+        "paths": [
+            ".github/workflows/focused-live-evidence.yml",
+            "frontend/package.json",
+            "frontend/package-lock.json",
+            "frontend/playwright.live.config.ts",
+            "frontend/tests/e2e-live/**",
+        ],
+    }
+    words = _spec_step(workflow)["run"].split()
+    for spec in STORY_SPECS:
+        assert spec in words
+        assert (ROOT / "frontend" / spec).is_file()
 
 
 @pytest.mark.parametrize(
@@ -36,16 +81,7 @@ def test_seed_cleanup_evidence_requires_successful_empty_inventory(
     record: bool,
     expected_status: int,
 ) -> None:
-    workflow = yaml.safe_load(
-        (ROOT / ".github/workflows/focused-live-evidence.yml").read_text(
-            encoding="utf-8"
-        )
-    )
-    step = next(
-        step
-        for step in workflow["jobs"]["focused-live-evidence"]["steps"]
-        if step.get("name") == "Run each spec alone and require every case to pass"
-    )
+    step = _spec_step(_workflow())
     state = tmp_path / "state"
     if record:
         (state / ".secrets").mkdir(parents=True)
