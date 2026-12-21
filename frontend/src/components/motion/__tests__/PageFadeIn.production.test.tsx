@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react"
+import { StrictMode } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 type MediaQueryHarness = Omit<MediaQueryList, "matches"> & {
@@ -220,5 +221,28 @@ describe("PageFadeIn — production scheduling and media-query fallbacks", () =>
     expect(screen.getByText("reduced from start").closest("[data-page-fade]")).not.toHaveAttribute(
       "data-effect"
     )
+  })
+
+  it("keeps following the motion preference after StrictMode remounts the component", () => {
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn(() => 51)
+    )
+    vi.stubGlobal("cancelAnimationFrame", vi.fn())
+    const query = createMediaQuery(false, "event")
+    vi.spyOn(window, "matchMedia").mockReturnValue(query)
+
+    render(
+      <StrictMode>
+        <PageFadeIn effect="soft-blur">strict content</PageFadeIn>
+      </StrictMode>
+    )
+    const root = screen.getByText("strict content").closest("[data-page-fade]")!
+    expect(root).toHaveAttribute("data-effect", "soft-blur")
+
+    query.matches = true
+    act(() => query.emitChange())
+
+    expect(root).not.toHaveAttribute("data-effect")
   })
 })

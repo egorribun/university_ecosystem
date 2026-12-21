@@ -132,6 +132,32 @@ describe("SEO Component", () => {
     )
   })
 
+  it("trims a supplied description and falls back for a blank one in every description tag", () => {
+    const { rerender } = render(<SEO title="Trim" description="  Padded description  " />)
+    for (const selector of [
+      'meta[name="description"]',
+      'meta[property="og:description"]',
+      'meta[name="twitter:description"]',
+    ]) {
+      expect(document.head.querySelector(selector)).toHaveAttribute("content", "Padded description")
+    }
+
+    rerender(<SEO title="Trim" description="   " />)
+    expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
+      "content",
+      i18n.t("navigation:brandDescription")
+    )
+    for (const selector of [
+      'meta[property="og:description"]',
+      'meta[name="twitter:description"]',
+    ]) {
+      expect(document.head.querySelector(selector)).toHaveAttribute(
+        "content",
+        i18n.t("navigation:socialDescription")
+      )
+    }
+  })
+
   it("defaults the Open Graph type to website", () => {
     render(<SEO title="Home" />)
 
@@ -182,7 +208,7 @@ describe("SEO readiness registry", () => {
       </SeoReadinessProvider>
     )
 
-    expect(screen.getByTestId("seo-readiness")).toHaveTextContent("ready")
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("ready")
 
     rerender(
       <SeoReadinessProvider>
@@ -190,6 +216,38 @@ describe("SEO readiness registry", () => {
       </SeoReadinessProvider>
     )
 
-    expect(screen.getByTestId("seo-readiness")).toHaveTextContent("not-ready")
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("not-ready")
+  })
+
+  it("reports no page SEO without a provider and before any instance mounts", () => {
+    const { unmount } = render(<SeoReadinessProbe />)
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("not-ready")
+    unmount()
+
+    render(
+      <SeoReadinessProvider>
+        <SeoReadinessProbe />
+      </SeoReadinessProvider>
+    )
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("not-ready")
+  })
+
+  it("stays ready until the last of several SEO instances unmounts", () => {
+    const view = (instances: number) => (
+      <SeoReadinessProvider>
+        <SeoReadinessProbe />
+        {Array.from({ length: instances }, (_, index) => (
+          <SEO key={index} title={`Page ${index}`} />
+        ))}
+      </SeoReadinessProvider>
+    )
+    const { rerender } = render(view(2))
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("ready")
+
+    rerender(view(1))
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("ready")
+
+    rerender(view(0))
+    expect(screen.getByTestId("seo-readiness").textContent).toBe("not-ready")
   })
 })

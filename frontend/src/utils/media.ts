@@ -34,7 +34,6 @@ export function resolveMediaUrl(
 ): string {
   if (!raw) return ""
   const trimmed = String(raw).trim()
-  if (!trimmed) return ""
   const compact = stripControlAndWhitespace(trimmed)
   if (!compact) return ""
 

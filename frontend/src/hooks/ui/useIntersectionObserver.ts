@@ -22,7 +22,7 @@ export function useIntersectionObserver({
   }
 
   useEffect(() => {
-    const node = ref?.current // DOM Ref
+    const node = ref.current // DOM Ref
     const hasIOSupport = !!window.IntersectionObserver
 
     if (!hasIOSupport || frozen || !node) return
