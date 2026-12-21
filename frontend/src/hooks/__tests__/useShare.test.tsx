@@ -423,26 +423,24 @@ describe("useShare", () => {
   })
 
   it("returns empty share and copy states when the current location is empty", async () => {
-    const originalLocation = window.location
+    const originalLocation = Object.getOwnPropertyDescriptor(window, "location")!
     Object.defineProperty(window, "location", {
       value: { href: "" },
       writable: true,
       configurable: true,
     })
 
-    const { result } = renderHook(() => useShare({ title: "Test" }))
-    expect(result.current.shareOptions).toEqual([])
-    await act(async () => {
-      await result.current.handleShare()
-      await result.current.handleCopyLink()
-    })
-    expect(navigator.share).not.toHaveBeenCalled()
-
-    Object.defineProperty(window, "location", {
-      value: originalLocation,
-      writable: true,
-      configurable: true,
-    })
+    try {
+      const { result } = renderHook(() => useShare({ title: "Test" }))
+      expect(result.current.shareOptions).toEqual([])
+      await act(async () => {
+        await result.current.handleShare()
+        await result.current.handleCopyLink()
+      })
+      expect(navigator.share).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, "location", originalLocation)
+    }
   })
 
   it("throws error in insecure context", async () => {

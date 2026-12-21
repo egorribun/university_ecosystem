@@ -10,7 +10,7 @@ import { useRouteContext } from "@tanstack/react-router"
 import { BrandBootLoader } from "@/components/feedback/BrandBootLoader"
 import { createI18nInstance } from "@/i18n/config"
 import { withExpectedConsole } from "@/tests/strictConsole"
-import type { ReactNode } from "react"
+import type { ComponentType, ReactNode } from "react"
 
 let Route: (typeof import("../__root"))["Route"]
 let ActivityRootSeoFallback: (typeof import("../__root"))["ActivityRootSeoFallback"]
@@ -104,6 +104,15 @@ vi.mock("@tanstack/react-query-persist-client", () => ({
 const renderDocumentShell = (Shell: any, children: ReactNode) =>
   render(<Shell>{children}</Shell>, { container: document, baseElement: document })
 
+// createRootRoute accepts `shellComponent`, but the route object's public option
+// type does not expose it; read it by narrowing instead of casting.
+const shellComponentOf = (options: object): ComponentType<{ children: ReactNode }> => {
+  if (!("shellComponent" in options) || typeof options.shellComponent !== "function") {
+    throw new Error("The root route must provide a shell component")
+  }
+  return options.shellComponent as ComponentType<{ children: ReactNode }>
+}
+
 const shellDocumentElement = (shellTree: any) =>
   shellTree?.type === "html" ? shellTree : shellTree?.props?.children
 
@@ -134,11 +143,12 @@ describe("__root.tsx components", () => {
   // is not its execution mechanism.
   beforeAll(async () => {
     const { Route: primedRoute } = await import("../__root")
+    const primedShell = shellComponentOf(primedRoute.options)
     const documentClass = document.documentElement.className
     const documentLang = document.documentElement.getAttribute("lang")
 
     await withExpectedConsole("error", isReactDocumentScriptWarning, () =>
-      renderDocumentShell((primedRoute.options as any).shellComponent, <div>Primed shell</div>)
+      renderDocumentShell(primedShell, <div>Primed shell</div>)
     )
 
     cleanup()
