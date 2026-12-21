@@ -822,9 +822,7 @@ export function useChatWebSocket({
       // does NOT accept cookie-only upgrades.
       let ticket: string
       // AbortController for cleanup on unmount;: 5s timeout
-      let ticketDeadlineExpired = false
       const ticketTimeout = setTimeout(() => {
-        ticketDeadlineExpired = true
         ticketController.abort()
       }, 5000)
       try {
@@ -839,13 +837,9 @@ export function useChatWebSocket({
         )
         ticket = resp.data.ticket
       } catch (e: unknown) {
-        // A disconnect (including unmount) aborts the request it supersedes.
-        if (
-          !ownsSession() ||
-          ticketRequestRef.current !== ticketController ||
-          (ticketController.signal.aborted && !ticketDeadlineExpired)
-        )
-          return
+        // A disconnect (including unmount) aborts the request it supersedes and
+        // releases it first; only the ticket timeout aborts the request it owns.
+        if (!ownsSession() || ticketRequestRef.current !== ticketController) return
         const axiosErr = e as { response?: { status: number } }
         const status = axiosErr?.response?.status
         if (status === 401 || status === 403) {

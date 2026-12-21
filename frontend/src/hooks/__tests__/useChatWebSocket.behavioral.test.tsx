@@ -1,6 +1,6 @@
 // Behavioral tests for useChatWebSocket transport, replay recovery, heartbeats, and room admission.
 import { act, cleanup, render, renderHook } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
 import { useLayoutEffect, useState, type ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -72,7 +72,11 @@ import {
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
 import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
-import { clearReplayCheckpoints, writeReplayCheckpoint } from "../chatReplayCheckpoints"
+import {
+  clearReplayCheckpoints,
+  peekReplayCheckpoint,
+  writeReplayCheckpoint,
+} from "../chatReplayCheckpoints"
 import {
   beginMessengerOperation,
   classifyMessengerServerEdit,
@@ -251,6 +255,32 @@ describe("pending send echo matching", () => {
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
     ).toStrictEqual(["self-2"])
+  })
+})
+
+describe("pending send without variables", () => {
+  it("still shows a self-authored echo, whatever the chat is called", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "user-a" })
+    const variableless = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () => new Promise(() => undefined),
+    })
+    void variableless.execute(undefined)
+    await flush()
+
+    for (const chatId of [CHAT, "undefined"]) {
+      const echo = makeMessage({
+        id: `echo-in-${chatId}`,
+        chat_id: chatId,
+        sender_id: "user-a",
+        content: "echo text",
+      })
+      act(() => socket.receive({ type: "new_message", chat_id: chatId, message: echo }))
+
+      expect(
+        queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items.map((m) => m.id)
+      ).toStrictEqual([echo.id])
+    }
   })
 })
 
@@ -1599,4 +1629,186 @@ describe("transport ownership, online recovery, and commit-time leave guards", (
       expect(oldSocket.send).not.toHaveBeenCalled()
     }
   )
+})
+
+describe("what a closed or reconnected socket leaves behind", () => {
+  it("leaves no timer behind when it unmounts while a recovery refresh is queued", async () => {
+    const { socket, unmount } = await connected({ currentUserId: "user-a" })
+    act(() =>
+      socket.receive({
+        type: "replay_checkpoint",
+        chat_id: UUID_ROOM,
+        refresh_required: true,
+      })
+    )
+
+    act(() => unmount())
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("stops following the tab once its socket is gone", async () => {
+    let reads = 0
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => {
+        reads += 1
+        return "visible"
+      },
+    })
+    // Other listeners of the page read the visibility too: that is the baseline.
+    const idle = setup({ enabled: false })
+    await flush()
+    reads = 0
+    document.dispatchEvent(new Event("visibilitychange"))
+    const baseline = reads
+    idle.unmount()
+
+    const session = await connected({ currentUserId: "user-a" })
+    reads = 0
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(reads).toBeGreaterThan(baseline)
+    session.unmount()
+    reads = 0
+    document.dispatchEvent(new Event("visibilitychange"))
+
+    expect(reads).toBe(baseline)
+    Reflect.deleteProperty(document, "visibilityState")
+  })
+
+  it("refreshes only the history that is on screen after a reconnect", async () => {
+    const session = await connected({ currentUserId: "user-a" })
+    const { queryClient } = session
+    const fetchHistory = vi.fn(async () => ({
+      items: [],
+      has_more: false,
+      next_cursor: null,
+    }))
+    await queryClient.prefetchQuery({
+      queryKey: ["messages", CHAT],
+      queryFn: fetchHistory,
+      staleTime: Infinity,
+    })
+    fetchHistory.mockClear()
+    act(() => session.result.current.sendJoin(CHAT))
+    act(() => session.socket.close(1006))
+    await flush()
+    act(() => lastSocket().onopen?.())
+    await flush()
+
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(true)
+    expect(fetchHistory).not.toHaveBeenCalled()
+  })
+})
+
+describe("an edit by someone else against a message whose own edit was just saved", () => {
+  async function saveOwnEdit(queryClient: QueryClient) {
+    const target = makeMessage({
+      id: "m-1",
+      content: "before",
+      edited_at: "2026-08-25T12:00:00.000Z",
+    })
+    const page = (message: Message): MessagesListResponse => ({
+      items: [message],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], page(target))
+    const op = beginMessengerOperation(queryClient, "me", CHAT, {
+      kind: "edit",
+      messageId: target.id,
+      content: "mine",
+    })
+    await runMessengerOperation(queryClient, op, async () => undefined)
+    finishMessengerOperation(queryClient, op, true)
+    // The response of the author's own request reached the cache.
+    queryClient.setQueryData<MessagesListResponse>(
+      ["messages", CHAT],
+      page({ ...target, content: "mine" })
+    )
+  }
+
+  const conflictingEdit = {
+    type: "message_edited",
+    chat_id: CHAT,
+    message_id: "m-1",
+    content: "someone else's text",
+    edited_at: "2026-08-25T12:01:00.000Z",
+  }
+
+  it("is settled against the server when the history is on screen", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    await saveOwnEdit(queryClient)
+    const fetchHistory = vi.fn(async () => ({
+      items: [makeMessage({ id: "m-1", content: "server truth" })],
+      has_more: false,
+      next_cursor: null,
+    }))
+    const screen = new QueryObserver(queryClient, {
+      queryKey: ["messages", CHAT],
+      queryFn: fetchHistory,
+      staleTime: Infinity,
+    })
+    const unsubscribe = screen.subscribe(() => undefined)
+
+    act(() => socket.receive(conflictingEdit))
+    await flush()
+
+    expect(fetchHistory).toHaveBeenCalledTimes(1)
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.content
+    ).toBe("server truth")
+    unsubscribe()
+  })
+
+  it("only marks a history that is not on screen as stale", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const fetchHistory = vi.fn(async () => ({
+      items: [makeMessage({ id: "m-1", content: "server truth" })],
+      has_more: false,
+      next_cursor: null,
+    }))
+    await queryClient.prefetchQuery({
+      queryKey: ["messages", CHAT],
+      queryFn: fetchHistory,
+      staleTime: Infinity,
+    })
+    await saveOwnEdit(queryClient)
+    fetchHistory.mockClear()
+
+    act(() => socket.receive(conflictingEdit))
+    await flush()
+
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(true)
+    expect(fetchHistory).not.toHaveBeenCalled()
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.content
+    ).toBe("mine")
+  })
+})
+
+describe("a resume token error that names no room", () => {
+  it("leaves cached history and the saved cursors alone", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "user-a" })
+    writeReplayCheckpoint("user-a", CHAT, 5, "cursor-5", CHAT)
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    act(() => socket.receive({ type: "error", code: "invalid_resume_token" }))
+
+    expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(false)
+    expect(peekReplayCheckpoint("user-a", CHAT)).toStrictEqual({
+      sequence: 5,
+      resumeToken: "cursor-5",
+    })
+  })
 })

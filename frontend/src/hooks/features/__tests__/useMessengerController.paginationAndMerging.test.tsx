@@ -401,6 +401,47 @@ describe("useMessengerController — message formatting and hydration merging", 
   })
 })
 
+describe("useMessengerController — live messages during the first history load", () => {
+  it("keeps a message that arrived while the very first history request was in flight", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    let resolveHistory!: (page: MessagesListResponse) => void
+    mocks.chatApi.getMessages.mockReturnValueOnce(
+      new Promise<MessagesListResponse>((resolve) => {
+        resolveHistory = resolve
+      })
+    )
+    const queryClient = createQueryClient()
+    const { HookWrapper } = createHarness(queryClient)
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+    await waitFor(() => expect(resolveHistory).toBeTypeOf("function"))
+
+    act(() => {
+      queryClient.setQueryData<MessagesListResponse>(["messages", "chat-1"], {
+        items: [makeMessage("m-live", { created_at: "2026-01-01T10:05:00Z" })],
+        has_more: false,
+        next_cursor: null,
+      })
+    })
+    await act(async () => {
+      resolveHistory({
+        items: [makeMessage("m-history", { created_at: "2026-01-01T10:00:00Z" })],
+        has_more: false,
+        next_cursor: null,
+      })
+    })
+
+    await waitFor(() =>
+      expect(result.current.messages.map((message) => message.id)).toEqual(["m-history", "m-live"])
+    )
+    expect(result.current.messagesError).toBe(false)
+  })
+})
+
 describe("useMessengerController — send retry identity and reply/edit scoping", () => {
   it("generates a new idempotency key when retrying with an extra attachment", async () => {
     mocks.paramsRef.current = { chatId: "chat-1" }
@@ -712,6 +753,115 @@ describe("useMessengerController — send retry identity and reply/edit scoping"
     await act(async () => {
       rejectStaleEdit(new Error("late failure"))
     })
+    expect(result.current.editingMessageId).toBeNull()
+    expect(result.current.editingMessageContent).toBe("")
+  })
+
+  it("counts nobody as having seen an own group message while the group has no read receipts", async () => {
+    mocks.paramsRef.current = { chatId: "group-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [
+        makeChat("group-1", {
+          chat_type: "group",
+          name: "Study Group",
+          participants: [
+            {
+              id: "user-1",
+              email: "a@example.com",
+              full_name: "User One",
+              avatar_url: null,
+              is_active: true,
+            },
+            {
+              id: "peer-1",
+              email: "b@example.com",
+              full_name: "Peer One",
+              avatar_url: null,
+              is_active: true,
+            },
+          ],
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    // The detail never arrives, so the listed chat (without read receipts) stays the active one.
+    mocks.chatApi.getChat.mockReturnValue(new Promise(() => undefined))
+    mocks.chatApi.getMessages.mockResolvedValue({
+      items: [makeMessage("m-own", { chat_id: "group-1", sender_id: "user-1" })],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    expect(result.current.messages[0]).toMatchObject({ seenByCount: 0, seenByTotal: 1 })
+  })
+
+  it("leaves the composer alone when a reply is cancelled that nobody started", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+    await waitFor(() => expect(result.current.selectedChatId).toBe("chat-1"))
+
+    act(() => {
+      result.current.handleCancelReply()
+    })
+
+    expect(result.current.replyingTo).toBeNull()
+  })
+
+  it("does not reopen the editor for a failed save once later edit actions closed it", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    let rejectEdit!: (error: Error) => void
+    mocks.chatApi.editMessage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectEdit = reject
+        })
+    )
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+    await waitFor(() => expect(result.current.selectedChatId).toBe("chat-1"))
+
+    act(() => {
+      result.current.handleEditMessage("m-1", "before")
+    })
+    act(() => {
+      result.current.setEditingMessageContent("first draft")
+    })
+    act(() => {
+      result.current.handleSaveEdit("m-1")
+    })
+    await waitFor(() => expect(rejectEdit).toBeTypeOf("function"))
+    // The author starts another edit and saves it blank, which closes the editor again.
+    act(() => {
+      result.current.handleEditMessage("m-1", "before")
+    })
+    act(() => {
+      result.current.setEditingMessageContent("   ")
+    })
+    act(() => {
+      result.current.handleSaveEdit("m-1")
+    })
+    expect(result.current.editingMessageId).toBeNull()
+
+    await act(async () => {
+      rejectEdit(new Error("late failure"))
+    })
+
     expect(result.current.editingMessageId).toBeNull()
     expect(result.current.editingMessageContent).toBe("")
   })
@@ -1048,6 +1198,47 @@ describe("useMessengerController — chat pagination, detail fetching, read rece
     })
     expect(result.current.isLoadingMoreChats).toBe(false)
     expect(result.current.contacts.map((chat) => chat.id)).toEqual(["chat-1", "chat-fresh"])
+  })
+
+  it("rejects a paginated chat page when the cached list was replaced in place meanwhile", async () => {
+    mocks.chatApi.getChats.mockResolvedValueOnce({
+      items: [makeChat("chat-1")],
+      has_more: true,
+      next_cursor: "cursor-2",
+    })
+    const queryClient = createQueryClient()
+    const { HookWrapper } = createHarness(queryClient)
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+    await waitFor(() => expect(result.current.hasMoreChats).toBe(true))
+
+    let resolvePage!: (value: ChatsListResponse) => void
+    mocks.chatApi.getChats.mockImplementationOnce(
+      () =>
+        new Promise<ChatsListResponse>((resolve) => {
+          resolvePage = resolve
+        })
+    )
+    let pageRequest!: Promise<void>
+    act(() => {
+      pageRequest = result.current.handleLoadMoreChats()
+    })
+    await waitFor(() => expect(resolvePage).toBeTypeOf("function"))
+
+    act(() => {
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: chatsQueryKey, exact: true })!
+        .setState({
+          data: { items: [makeChat("chat-restored")], has_more: true, next_cursor: "cursor-2" },
+        })
+    })
+    await act(async () => {
+      resolvePage({ items: [makeChat("chat-2")], has_more: false, next_cursor: null })
+      await pageRequest
+    })
+
+    expect(result.current.moreChatsError).toBe(true)
+    expect(result.current.contacts.map((chat) => chat.id)).toEqual(["chat-restored"])
   })
 
   it("rejects a paginated chat page when a chat list refetch starts while pagination is in flight", async () => {

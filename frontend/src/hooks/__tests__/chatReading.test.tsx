@@ -74,6 +74,29 @@ describe("the condition that decides a chat is being read", () => {
   })
 })
 
+describe("the tab visibility subscription", () => {
+  it("stops following the tab once its reader is gone", () => {
+    let reads = 0
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => {
+        reads += 1
+        return "visible"
+      },
+    })
+    // Other listeners of the page read the visibility too: that is the baseline.
+    document.dispatchEvent(new Event("visibilitychange"))
+    const baseline = reads
+
+    const reader = renderHook(() => useTabVisible())
+    reader.unmount()
+    reads = 0
+    document.dispatchEvent(new Event("visibilitychange"))
+
+    expect(reads).toBe(baseline)
+  })
+})
+
 describe("the chat being read", () => {
   it("is published, read by every subscriber and cleared with null", () => {
     const reading = renderHook(() => useReadingChatId())
@@ -112,6 +135,25 @@ describe("the chat being read", () => {
 
     expect(listener).toHaveBeenCalledTimes(renders)
     expect(result.current).toBe("chat-1")
+  })
+
+  it("keeps a failed mark-read and the entries already asked about when the same chat is published again", () => {
+    const uncounted = renderHook(() => useUncountedChatId())
+    const listener = vi.fn()
+    const stop = onChatReadRequested(listener)
+    act(() => publishReadingChat("chat-1"))
+    requestReadOfSeenEntries("chat-1", ["a"])
+    act(() => reportMarkReadFailed("chat-1"))
+    expect(uncounted.result.current).toBeNull()
+
+    act(() => publishReadingChat("chat-1"))
+
+    // Still failed: only leaving the chat forgets the failure.
+    expect(uncounted.result.current).toBeNull()
+    // Still remembered: the entry is not asked about a second time.
+    requestReadOfSeenEntries("chat-1", ["a"])
+    expect(listener).toHaveBeenCalledTimes(1)
+    stop()
   })
 
   it("shows the entries as unread again when its mark-read fails, until one succeeds", () => {

@@ -26,6 +26,7 @@ import {
   finishMessengerEditRefresh,
   finishMessengerOperation,
   getClearRefresh,
+  noteMessengerServerEdit,
   projectMessengerMessages,
   runMessengerOperation,
   useProjectedMessengerChats,
@@ -636,6 +637,33 @@ describe("cross-tab storage subscription lifecycle and retirement", () => {
     expect(isCurrentBrowserSession()).toBe(true)
     sub.unmount()
   })
+
+  it("clears confirmed edits on storage retirement so later projections do not re-check retired sessions", async () => {
+    enterAbsentFailedRotationLatch()
+    const target = makeMessage()
+    const client = makeClientWithMessages([target])
+    const sub = subscribeMessagesHook(client)
+    await act(async () => {
+      await acceptEdit(client, target.id, "accepted")
+    })
+    const canonical = canonicalMessages(client)
+
+    act(() => {
+      dispatchStorageEvent({
+        key: generationKey,
+        storageArea: window.localStorage,
+        newValue: "{}",
+      })
+    })
+
+    localStorage.setItem(generationKey, "corrupt")
+    projectMessengerMessages(client, accountId, primaryChat.id, canonical)
+    localStorage.removeItem(generationKey)
+
+    expect(hasStaleBrowserSessionBinding()).toBe(false)
+    expect(isCurrentBrowserSession()).toBe(true)
+    sub.unmount()
+  })
 })
 
 describe("failed chat refresh recovery and cache-event cleanup", () => {
@@ -828,6 +856,28 @@ describe("failed chat refresh recovery and cache-event cleanup", () => {
     expect(classifyMessengerServerEdit(client, primaryChat.id, target.id, "accepted")).toEqual({
       kind: "normal",
     })
+    // Nothing is left to project, so the canonical data is served as it is.
+    expect(projectMessengerMessages(client, accountId, primaryChat.id, canonical)).toBe(canonical)
+    hook.unmount()
+  })
+
+  it("does not republish projections when a successful fetch retires nothing", async () => {
+    const target = makeMessage()
+    const client = makeClientWithMessages([target])
+    await acceptEdit(client, target.id, "accepted")
+    const canonical = canonicalMessages(client)
+    const hook = subscribeMessagesHook(client, canonical, primaryChat.id)
+    const before = hook.result.current
+    expect(before?.items[0]?.edited_at).toBe("2026-10-22T12:05:00.000Z")
+
+    await act(async () => {
+      await client.fetchQuery({
+        queryKey: ["messages", primaryChat.id],
+        queryFn: async () => canonical,
+      })
+    })
+
+    expect(hook.result.current).toBe(before)
     hook.unmount()
   })
 
@@ -1095,6 +1145,22 @@ describe("reactions, clear projections, chat projections, and isolation", () => 
     ).toBe(decremented)
   })
 
+  it("adds an own reaction to a message without reactions and leaves unknown messages alone", () => {
+    const bare = makeMessage({ id: "bare-msg", reactions: undefined })
+    const data = makeMessagesPage([bare])
+
+    expect(
+      applyOwnReactionFrame(data, { message_id: bare.id, emoji: "👍", action: "added" })?.items[0]
+        ?.reactions
+    ).toEqual([{ emoji: "👍", count: 1, reacted_by_me: true }])
+    expect(
+      applyOwnReactionFrame(data, { message_id: "missing-msg", emoji: "👍", action: "added" })
+    ).toBe(data)
+    expect(
+      applyOwnReactionFrame(data, { message_id: bare.id, emoji: "👍", action: "removed" })
+    ).toBe(data)
+  })
+
   it("resets pagination flags when projecting a cleared message list", () => {
     const target = makeMessage()
     const client = makeClient()
@@ -1258,5 +1324,120 @@ describe("reactions, clear projections, chat projections, and isolation", () => 
     expect(
       projectMessengerMessages(client, otherAccountId, primaryChat.id, stalePage)?.items
     ).toEqual([target])
+  })
+})
+
+describe("projection updates that change nothing", () => {
+  it("does not republish projections when an edit of an unknown message is refused", async () => {
+    const target = makeMessage()
+    const client = makeClientWithMessages([target])
+    await acceptEdit(client, target.id, "accepted")
+    const hook = subscribeMessagesHook(client, canonicalMessages(client), primaryChat.id)
+    const before = hook.result.current
+
+    const token = beginMessengerOperation(client, accountId, primaryChat.id, {
+      kind: "edit",
+      messageId: "missing-msg",
+      content: "never applied",
+    })
+
+    expect(token).toBeUndefined()
+    expect(hook.result.current).toBe(before)
+    hook.unmount()
+  })
+
+  it("does not republish projections for a server edit that matches no pending edit", async () => {
+    const target = makeMessage()
+    const client = makeClientWithMessages([target])
+    await acceptEdit(client, target.id, "accepted")
+    const hook = subscribeMessagesHook(client, canonicalMessages(client), primaryChat.id)
+    const before = hook.result.current
+
+    noteMessengerServerEdit(client, primaryChat.id, "another-msg", {
+      content: "peer edit",
+      edited_at: "2026-10-22T12:01:00.000Z",
+    })
+
+    expect(hook.result.current).toBe(before)
+    hook.unmount()
+  })
+
+  it("answers a clear refresh without a token as not cleared", () => {
+    const client = makeClientWithMessages([makeMessage()])
+    const fetched = makeMessagesPage([makeMessage()])
+    commitClear(client)
+
+    expect(finishClearRefresh(client, primaryChat.id, undefined, fetched)).toEqual({
+      fetched,
+      cleared: false,
+    })
+  })
+
+  it("writes nothing to a deleted chat's messages cache before removing it", () => {
+    const client = makeClientWithMessages([makeMessage()])
+    client.setQueryData(["chats"], makeChatsPage([primaryChat]))
+    const messageEvents: string[] = []
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] === "messages") messageEvents.push(event.type)
+    })
+
+    const token = beginMessengerOperation(client, accountId, primaryChat.id, {
+      kind: "deleteChat",
+    })
+    expect(finishMessengerOperation(client, token, true)).toBe(true)
+    unsubscribe()
+
+    expect(messageEvents).toEqual(["removed"])
+  })
+})
+
+describe("clearing a chat whose messages were not loaded yet", () => {
+  it("hides every message up to the chat's last message once they load", () => {
+    const at = (second: number) => `2026-10-22T12:00:0${String(second)}.000Z`
+    const older = makeMessage({ id: "aaaa-1", created_at: at(1) })
+    const middle = makeMessage({ id: "aaaa-2", created_at: at(2) })
+    const last = makeMessage({ id: "aaaa-3", created_at: at(3) })
+    const newer = makeMessage({ id: "aaaa-4", created_at: at(4) })
+    const client = makeClient()
+    client.setQueryData(["chats"], makeChatsPage([{ ...primaryChat, last_message: last }]))
+    client.getQueryCache().build(client, { queryKey: ["messages", primaryChat.id] })
+
+    expect(commitClear(client)).toBeDefined()
+
+    const loaded = makeMessagesPage([older, middle, last, newer])
+    expect(
+      projectMessengerMessages(client, accountId, primaryChat.id, loaded)?.items.map(({ id }) => id)
+    ).toEqual([newer.id])
+  })
+})
+
+describe("committing an edit beside other pending work on the same message", () => {
+  it("keeps a pending reaction on the edited message", async () => {
+    const target = makeMessage()
+    const client = makeClientWithMessages([target])
+    const edit = beginMessengerOperation(client, accountId, primaryChat.id, {
+      kind: "edit",
+      messageId: target.id,
+      content: "accepted",
+    })
+    const reaction = beginMessengerOperation(client, accountId, primaryChat.id, {
+      kind: "reaction",
+      messageId: target.id,
+      emoji: "👍",
+      reacted: true,
+    })
+    await runMessengerOperation(client, edit, async () => undefined)
+
+    expect(finishMessengerOperation(client, edit, true)).toBe(true)
+
+    const projected = projectMessengerMessages(
+      client,
+      accountId,
+      primaryChat.id,
+      canonicalMessages(client)
+    )
+    expect(projected?.items[0]?.content).toBe("accepted")
+    expect(projected?.items[0]?.reactions).toEqual([{ emoji: "👍", count: 1, reacted_by_me: true }])
+    expect(finishMessengerOperation(client, reaction, false)).toBe(true)
   })
 })

@@ -17,6 +17,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -125,5 +126,77 @@ describe("RxDBContext closure", () => {
     expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 10_000)
     expect(clearTimeoutSpy).toHaveBeenCalledWith(timerHandle)
     expect(mockGetDatabase).not.toHaveBeenCalled()
+  })
+
+  it("does not open the database for a timer callback that arrives after unmounting", async () => {
+    mockGetDatabase.mockResolvedValue({ schedule: {} })
+    const { timerCallback } = captureInitializationTimer()
+    const view = render(
+      <RxDBProvider>
+        <Consumer />
+      </RxDBProvider>
+    )
+    view.unmount()
+
+    await act(async () => {
+      timerCallback()
+      await vi.dynamicImportSettled()
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve()
+    })
+
+    expect(mockGetDatabase).not.toHaveBeenCalled()
+  })
+
+  it("starts the deferred initialization when auto-initialization is switched on later", async () => {
+    vi.useFakeTimers()
+    mockGetDatabase.mockResolvedValue({ schedule: {} })
+    const view = render(
+      <RxDBProvider autoInitialize={false}>
+        <Consumer />
+      </RxDBProvider>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(mockGetDatabase).not.toHaveBeenCalled()
+
+    view.rerender(
+      <RxDBProvider autoInitialize>
+        <Consumer />
+      </RxDBProvider>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.dynamicImportSettled()
+    })
+
+    expect(mockGetDatabase).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("db-state")).toHaveTextContent("ready")
+  })
+
+  it("drops a pending deferred initialization when auto-initialization is switched off", async () => {
+    vi.useFakeTimers()
+    mockGetDatabase.mockResolvedValue({ schedule: {} })
+    const view = render(
+      <RxDBProvider autoInitialize>
+        <Consumer />
+      </RxDBProvider>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_000)
+    })
+
+    view.rerender(
+      <RxDBProvider autoInitialize={false}>
+        <Consumer />
+      </RxDBProvider>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+      await vi.dynamicImportSettled()
+    })
+
+    expect(mockGetDatabase).not.toHaveBeenCalled()
+    expect(screen.getByTestId("db-state")).toHaveTextContent("empty")
   })
 })

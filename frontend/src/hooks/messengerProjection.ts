@@ -347,7 +347,6 @@ export function projectMessengerMessages(
   return entries.reduce(
     (current, operation) =>
       current &&
-      operation.status !== "failed" &&
       operation.accountId === accountId &&
       operation.chatId === chatId &&
       ownsMessages(client, operation)
@@ -365,10 +364,7 @@ function projectMessengerChats(
 ) {
   return entries.reduce(
     (current, operation) =>
-      current &&
-      operation.status !== "failed" &&
-      operation.accountId === accountId &&
-      ownsChats(client, operation)
+      current && operation.accountId === accountId && ownsChats(client, operation)
         ? applyChats(current, operation)
         : current,
     data
