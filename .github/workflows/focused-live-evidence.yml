@@ -5,11 +5,20 @@ name: Focused live evidence
 # the same stack the full suite uses.
 # It is finding evidence, not a required check. Spec selection is diagnostic-only
 # in the stand runner, so this does not replace the full suite.
+#
+# A pull request starts it only when it changes frontend dependencies, the live
+# Playwright config, the live tests or this file. The pull-request smoke set has
+# no Story specs, so a browser tooling upgrade could otherwise break them unseen
+# until the scheduled full run.
 on:
   pull_request:
     branches: [main]
     paths:
       - ".github/workflows/focused-live-evidence.yml"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "frontend/playwright.live.config.ts"
+      - "frontend/tests/e2e-live/**"
   workflow_dispatch:
 
 permissions:
@@ -92,6 +101,7 @@ jobs:
             tests/e2e-live/register-double-submit.live.spec.ts \
             tests/e2e-live/messenger-membership-revocation.live.spec.ts \
             tests/e2e-live/story-viewer-keyboard.live.spec.ts \
+            tests/e2e-live/story-viewer-memory.live.spec.ts \
             tests/e2e-live/ssr-hydration-i18n.live.spec.ts
           do
             raw="$RUNNER_TEMP/focused-live-raw.txt"

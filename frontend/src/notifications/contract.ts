@@ -29,7 +29,6 @@ export const NOTIFICATION_TOPIC_LABEL_KEYS: Readonly<Record<NotificationTopic, s
 export function normalizeNotificationTopic(value: unknown): NotificationTopic | null {
   if (typeof value !== "string") return null
   const normalized = value.trim().toLowerCase()
-  if (!normalized) return null
   const migrated = LEGACY_TOPIC_ALIASES[normalized] ?? normalized
   return TOPIC_SET.has(migrated) ? (migrated as NotificationTopic) : null
 }

@@ -41,6 +41,7 @@ vi.mock("../ssrTheme", () => ({
   extractLangFromRequest: mocks.extractLangFromRequest,
 }))
 
+import { CSP_NONCE_PLACEHOLDER } from "../../scripts/server-csp.mjs"
 import serverEntry from "../server"
 
 type ServerGlobals = typeof globalThis & {
@@ -162,6 +163,55 @@ describe("server entrypoint", () => {
         process.env.TSS_PRERENDERING = originalPrerendering
       }
     }
+  })
+
+  it.each([
+    ["true", true],
+    ["false", false],
+    ["", false],
+    [undefined, false],
+  ])(
+    "keeps the nonce placeholder only while prerendering (TSS_PRERENDERING=%s)",
+    async (flag, isPlaceholder) => {
+      const originalPrerendering = process.env.TSS_PRERENDERING
+      if (flag === undefined) {
+        delete process.env.TSS_PRERENDERING
+      } else {
+        process.env.TSS_PRERENDERING = flag
+      }
+      try {
+        let nonce: string | undefined
+        mocks.handlerFetch.mockImplementation(async () => {
+          nonce = globals.__ssrNonceGetter__?.()
+          return new Response("shell")
+        })
+
+        await serverEntry.fetch(new Request("http://localhost:3000/"))
+
+        expect(nonce).toBeTruthy()
+        expect(nonce === CSP_NONCE_PLACEHOLDER).toBe(isPlaceholder)
+      } finally {
+        if (originalPrerendering === undefined) {
+          delete process.env.TSS_PRERENDERING
+        } else {
+          process.env.TSS_PRERENDERING = originalPrerendering
+        }
+      }
+    }
+  )
+
+  it("scopes empty fingerprint headers when the request carries no user agent or language", async () => {
+    mocks.handlerFetch.mockImplementation(async () => {
+      expect(globals.__ssrFingerprintHeadersGetter__?.()).toEqual({
+        userAgent: "",
+        acceptLanguage: "",
+      })
+      return new Response("anonymous")
+    })
+
+    const response = await serverEntry.fetch(new Request("https://app.example/news"))
+
+    await expect(response.text()).resolves.toBe("anonymous")
   })
 
   it("preserves Start request options and caller context while replacing the nonce", async () => {
@@ -469,8 +519,36 @@ describe("server entrypoint", () => {
 
     const login = await serverEntry.fetch(new Request("https://app.example/login?next=/dashboard"))
     const nearMiss = await serverEntry.fetch(new Request("https://app.example/reset-password-help"))
+    const nested = await serverEntry.fetch(
+      new Request("https://app.example/help/reset-password/steps")
+    )
 
     expect(login.headers.get("referrer-policy")).toBeNull()
     expect(nearMiss.headers.get("referrer-policy")).toBeNull()
+    expect(nested.headers.get("referrer-policy")).toBeNull()
   })
+
+  it.each([
+    ["a public host", "app.example", "https", true],
+    ["a public host that is told it was reached over plain http", "app.example", "http", true],
+    ["a loopback host reached over https", "localhost:3000", "https", true],
+    ["a loopback host reached over HTTP in capitals", "127.0.0.1:3000", "HTTP", false],
+    ["a loopback host with no forwarded protocol", "localhost:3000", null, false],
+    ["a loopback host reached over plain http", "localhost:3000", "http", false],
+  ])(
+    "serves HTML to %s with the matching upgrade-insecure-requests policy",
+    async (_label, host, forwardedProto, upgrades) => {
+      mocks.handlerFetch.mockResolvedValue(
+        new Response("<html></html>", { headers: { "content-type": "text/html; charset=utf-8" } })
+      )
+      const headers: Record<string, string> = { host }
+      if (forwardedProto) headers["x-forwarded-proto"] = forwardedProto
+
+      const response = await serverEntry.fetch(new Request("http://app.example/news", { headers }))
+
+      expect(
+        response.headers.get("content-security-policy")?.includes("upgrade-insecure-requests")
+      ).toBe(upgrades)
+    }
+  )
 })

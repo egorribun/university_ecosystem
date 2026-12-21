@@ -8,6 +8,7 @@ import {
 import { readFileSync } from "node:fs"
 import { isAbsolute, join } from "node:path"
 import { ownedSessionOrigin, test as liveTest } from "./fixtures"
+import { createStoryCdpTransport } from "./story-cdp-transport"
 
 type Size = { width: number; height: number }
 type StoryProjectUse = {
@@ -357,14 +358,17 @@ function profileDirectory(arguments_: string[]): string {
   throw new Error("Managed Chromium command line did not expose its temporary user-data-dir")
 }
 
-async function waitForDebuggingPort(profile: string): Promise<number> {
+async function waitForDebuggingEndpoint(profile: string): Promise<string> {
   if (!isAbsolute(profile)) throw new Error("Managed Chromium profile path must be absolute")
   const portFile = join(profile, "DevToolsActivePort")
   const deadline = Date.now() + 3_000
   while (Date.now() < deadline) {
     try {
-      const port = Number(readFileSync(portFile, "utf8").trim().split(/\r?\n/u)[0])
-      if (Number.isSafeInteger(port) && port > 0) return port
+      const [portLine, path] = readFileSync(portFile, "utf8").trim().split(/\r?\n/u)
+      const port = Number(portLine)
+      if (Number.isSafeInteger(port) && port > 0 && path?.startsWith("/devtools/browser/")) {
+        return `ws://127.0.0.1:${port}${path}`
+      }
     } catch {
       // The browser creates DevToolsActivePort after its process is ready.
     }
@@ -547,10 +551,13 @@ export const storyVisibilityTest = liveTest.extend<{ storyBrowser: Browser; page
         throw new Error("Managed Chromium command line response is invalid")
       }
       diagnosticStage = "debug-port"
-      const port = await waitForDebuggingPort(profileDirectory(commandLine.arguments as string[]))
+      const endpoint = await waitForDebuggingEndpoint(
+        profileDirectory(commandLine.arguments as string[])
+      )
       diagnosticStage = "cdp-attach"
-      attached = await playwright.chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
-        // Standard Playwright CDP defaults install visible-capture emulation that masks real tab hiding.
+      attached = await playwright.chromium.connectOverCDP(createStoryCdpTransport(endpoint), {
+        // Keeps downloads, fonts and media at the browser's settings. Focus emulation, which
+        // would mask real tab hiding, is turned off by the transport above.
         noDefaults: true,
         isLocal: true,
         timeout: 3_000,
