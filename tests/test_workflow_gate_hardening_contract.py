@@ -888,3 +888,44 @@ def test_weekly_duration_writer_authenticates_only_the_guarded_push(
     else:
         assert status != 0
         assert events == []
+
+
+def test_weekly_cleanup_stays_manual_until_the_first_deployment() -> None:
+    workflow = _load("weekly-cleanup.yml")
+    # Owner decision 2026-12-22: there is no deployed database to clean yet.
+    assert workflow.get("on", workflow.get(True)) == {"workflow_dispatch": None}
+    assert workflow["permissions"] == {"contents": "read"}
+    job = workflow["jobs"]["cleanup"]
+    assert job["if"] == "${{ github.ref == 'refs/heads/main' }}"
+    names = _names(job)
+    assert (
+        names.index("Verify trusted main source")
+        < names.index("Validate cleanup configuration")
+        < names.index("Run weekly cleanup")
+    )
+    assert not any("continue-on-error" in step for step in job["steps"])
+
+
+@pytest.mark.parametrize(
+    "has_url, has_key", [(True, True), (False, True), (True, False), (False, False)]
+)
+def test_weekly_cleanup_configuration_check_fails_closed(
+    pytester, monkeypatch: pytest.MonkeyPatch, has_url: bool, has_key: bool
+) -> None:
+    job = _load("weekly-cleanup.yml")["jobs"]["cleanup"]
+    script = _step(job, "Validate cleanup configuration")["run"]
+
+    git_bash = Path("C:/Program Files/Git/bin/bash.exe")
+    bash = (
+        str(git_bash) if os.name == "nt" and git_bash.exists() else shutil.which("bash")
+    )
+    assert bash, "Real Bash is required for the cleanup configuration contract"
+    monkeypatch.chdir(pytester.path)
+    monkeypatch.delenv("BASH_ENV", raising=False)
+    for name, present in (("DATABASE_URL", has_url), ("SECRET_KEY", has_key)):
+        monkeypatch.setenv(name, "configured" if present else "")
+    Path("validate.sh").write_text(script, encoding="utf-8", newline="\n")
+
+    result = pytester.run(bash, "--noprofile", "--norc", "validate.sh", timeout=20)
+
+    assert result.ret == (0 if has_url and has_key else 1)

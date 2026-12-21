@@ -1,8 +1,16 @@
 name: Weekly cleanup
 
+# Manual only until the first deployment (owner decision, 2026-12-22). There is
+# no deployed database yet, so every scheduled run stopped at the configuration
+# check below. At the first deployment:
+#   1. add the repository secrets DATABASE_URL and SECRET_KEY of that
+#      deployment;
+#   2. run this workflow by hand from main and read its log;
+#   3. restore the weekly trigger (`schedule:` with `cron: "0 3 * * 1"`),
+#      together with the event and the `nightly` profile of this workflow in
+#      quality/ci-check-catalog.json and its contract test.
+# See "Periodic cleanup schedule" in docs/DEPLOY.md and docs/DEPLOY.en.md.
 on:
-  schedule:
-    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 permissions:

@@ -5056,17 +5056,13 @@
       "owner": "@egorribun",
       "events": [
         {
-          "event": "schedule",
-          "guard": "[{\"cron\":\"0 3 * * 1\"}]"
-        },
-        {
           "event": "workflow_dispatch",
           "guard": "any"
         }
       ],
       "jobs": {
         "cleanup": {
-          "profile": "nightly",
+          "profile": "manual",
           "check_name_template": "cleanup",
           "expected_timeout_minutes": 30,
           "expected_duration_seconds": 1800,
