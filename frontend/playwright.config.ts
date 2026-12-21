@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test"
 import { fileURLToPath } from "node:url"
-import { dirname } from "node:path"
+import { dirname, join } from "node:path"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -29,6 +29,8 @@ const URL_STATE_BUILD_COMMAND = E2E_COVERAGE_MODE
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  // Firefox needs a display for WebGL on a Linux host without one.
+  globalSetup: join(__dirname, "tests/e2e/utils/virtualDisplay.ts"),
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
