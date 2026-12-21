@@ -33,6 +33,7 @@ _SECRET_NAMES = (
     "ue_migrator_db_password",
     "ue_spicedb_db_password",
     "ue_temporal_db_password",
+    "ue_backup_db_password",
     "mfa_totp_encryption_keys",
     "vapid_private_key",
     "spotify_client_secret",
@@ -153,9 +154,19 @@ _PRODUCTION_SERVICE_SECRETS = {
         "ue_migrator_db_password",
         "ue_spicedb_db_password",
         "ue_temporal_db_password",
+        "ue_backup_db_password",
     },
+    "db-backup": {"ue_backup_db_password"},
+    "backup-agent": {"storage_s3_access_key_id", "storage_s3_secret_access_key"},
 }
 _SERVICE_FILE_ENVIRONMENT = {
+    "db-backup": {"PGPASSWORD_FILE": "/run/secrets/ue_backup_db_password"},
+    "backup-agent": {
+        "STORAGE_S3_ACCESS_KEY_ID_FILE": "/run/secrets/storage_s3_access_key_id",
+        "STORAGE_S3_SECRET_ACCESS_KEY_FILE": (
+            "/run/secrets/storage_s3_secret_access_key"
+        ),
+    },
     "backend": {
         "SECRET_KEY_FILE": "/run/secrets/secret_key",
         "DATABASE_URL_FILE": "/run/secrets/database_url",

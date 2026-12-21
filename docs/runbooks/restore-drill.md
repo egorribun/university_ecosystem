@@ -146,8 +146,8 @@ empty, so give `--state-dir` a durable path when a run may outlive the session.
 
 ## Restore one Compose dump
 
-`restore-dump` is the drill for the dumps that the Compose `db-backup` service
-writes (see the [sidecar section](database-backup-restore.md#compose-database-backup-sidecar)
+`restore-dump` is the drill for the application dumps that the Compose `db-backup`
+service writes (see the [sidecar section](database-backup-restore.md#compose-database-backup-sidecar)
 of the backup runbook). It takes one dump file instead of a paired snapshot, so it
 starts no object store and no writer:
 
@@ -256,13 +256,18 @@ Attach the report and the commit to the release or audit record.
   `0 2,14 * * *` (02:00 and 14:00 in the cluster's cron time zone), but it writes
   a separate, simpler dump than the one the paired drill restores. The Compose
   `db-backup` sidecar dumps at 02:00 and 14:00 Moscow time and `restore-dump`
-  restores its files, but neither run proves that the sidecar is healthy on the
-  production host today: that is the container's health status and its log.
-  `snapshot` still requires the operator to quiesce writers. Freshness monitoring
-  is a separate item.
+  restores its application dumps, but neither run proves that backups work on the
+  production host today: that is the container health status, the logs and the
+  [backup metrics and alerts](database-backup-restore.md#metrics-and-alerts).
+  `snapshot` still requires the operator to quiesce writers.
 - That a `restore-dump` run restores production data. It restores the file it is
   given, on a throwaway server, without the real roles, grants, extensions
   other than those in the pinned image, object storage or the application.
+- That a whole Compose backup restores: the SpiceDB and Temporal dumps, the file
+  backup and the off-host copy are not covered by any drill command. Their restore
+  is the manual
+  [procedure of the backup runbook](database-backup-restore.md#restore-into-the-production-stack),
+  which should be rehearsed on a disposable copy.
 
 ## In a real incident
 
@@ -295,9 +300,12 @@ checklist to time:
 - **Compose backups (owner decision, 2026-12-20).** The production Compose stack
   runs a `pg_dump` sidecar (`db-backup`) at 02:00 and 14:00 Moscow time and keeps
   the newest 14 dumps (7 days) on a named volume, "verified through the restore
-  drill": `restore-dump` restores those files. The sidecar covers the database
-  only; copying dumps off the host is an operator duty. See the
+  drill": `restore-dump` restores the application dumps. See the
   [sidecar section](database-backup-restore.md#compose-database-backup-sidecar).
+- **Compose backup scope (owner decision, 2026-12-22).** The application, SpiceDB
+  and Temporal databases and the uploaded files are backed up, with a dedicated
+  read-only database login, metrics with an alert rule, and an off-host copy that
+  stays off until the operator configures it.
 
 ## Proposals awaiting an owner decision
 
@@ -307,8 +315,9 @@ These are proposals, not decisions.
   about 160 MiB) as the "documented dataset" for the 24-hour and 30-minute
   targets, until a representative production-sized dataset is agreed.
 - **Live snapshot mode.** `snapshot` requires an operator attestation that writers
-  are quiesced, which a scheduled backup cannot give. The Compose sidecar dumps
-  the database without quiescing, but it has no object-store counterpart. This
+  are quiesced, which a scheduled backup cannot give. The Compose services back
+  up the databases and then the files without quiescing, which gives no single
+  recovery point. This
   decides whether a paired database and object snapshot can run on the 12-hour
   cadence: a distinct, documented mode for append-ordered, non-quiesced snapshots
   would let it run without stopping writers twice a day and would make the

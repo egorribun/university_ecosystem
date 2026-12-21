@@ -95,6 +95,7 @@ def _run_roles_bootstrap(
     passwords: dict[str, str],
     *,
     bootstrap_user: str = "baseline_admin",
+    backup_password: str | None = None,
 ) -> BootstrapResult:
     """Run the production wrapper in the disposable server with safe diagnostics."""
     server._lease.verify(server)
@@ -108,6 +109,8 @@ def _run_roles_bootstrap(
             "bootstrap-from-environment.sql",
             "bootstrap-app-roles.sql",
             "bootstrap-service-roles.sql",
+            "bootstrap-backup-role.sql",
+            "bootstrap-backup-grants.sql",
             "run-bootstrap.sh",
         ):
             source = (_ROLES_DIR / filename).read_bytes()
@@ -133,6 +136,8 @@ def _run_roles_bootstrap(
     }
     for role, variable in _PASSWORD_VARIABLES.items():
         environment[variable] = passwords.get(role, uuid4().hex)
+    if backup_password is not None:
+        environment["UE_BACKUP_DB_PASSWORD"] = backup_password
     execution = _docker_call(
         lambda: client.exec_create(
             server.container_id,

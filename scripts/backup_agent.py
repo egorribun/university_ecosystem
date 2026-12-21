@@ -1,0 +1,1064 @@
+"""Uploaded-file backups, the off-host copy and backup metrics for Compose.
+
+The production Compose service ``backup-agent`` runs this module from the backend
+image. ``db-backup`` (``infrastructure/postgres-backup/backup.sh``) dumps the
+databases; this process
+
+* copies the objects of the uploads bucket into ``FILE_BACKUP_DIR`` as
+  content-addressed blobs plus one manifest per snapshot, after each new dump of
+  the application database, so a restored row never points at a file that the
+  snapshot missed because it was written later;
+* when an off-host store is configured, copies the dumps, blobs and manifests to
+  it over HTTPS and reads every uploaded object back;
+* serves the age and result of the latest backup of every part as Prometheus
+  metrics.
+
+Commands: ``run`` (default), ``once``, ``healthcheck``, ``restore-files`` and
+``fetch-offhost``. Credentials come only from files named by ``*_FILE`` variables.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import re
+import signal
+import sys
+import time
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import aioboto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+from prometheus_client import CollectorRegistry, start_http_server
+from prometheus_client.core import GaugeMetricFamily, Metric
+from prometheus_client.registry import Collector
+
+from scripts.backup_db import (
+    CHUNK_SIZE,
+    BackupArtifactError,
+    S3Settings,
+    _close_body,
+    _list_current_objects,
+    _read_body,
+    _upload_file_create_only,
+    _validate_object_key,
+    s3_client,
+    sha256_file,
+)
+
+FILES_PART = "files"
+OFFHOST_PART = "offhost"
+APPLICATION_PART = "app"
+MANIFEST_VERSION = 1
+_VERIFIED_RECORD = ".offhost-verified.json"
+MANIFEST_NAME = re.compile(r"^files-\d{8}T\d{6}Z\.json$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_DATABASE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+_TIME_OF_DAY = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+# Optional object headers that a restore puts back: manifest field, S3 name.
+_HEADERS = (
+    ("content_type", "ContentType"),
+    ("content_encoding", "ContentEncoding"),
+    ("cache_control", "CacheControl"),
+    ("content_disposition", "ContentDisposition"),
+)
+EXPECTED_ERRORS = (
+    BackupArtifactError,
+    BotoCoreError,
+    ClientError,
+    OSError,
+    ValueError,
+)
+
+
+class ConfigurationError(ValueError):
+    """The environment does not describe a backup that can run."""
+
+
+def log(message: str, *, error: bool = False) -> None:
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    level = "ERROR: " if error else ""
+    print(f"{stamp} [backup-agent] {level}{message}", flush=True)
+
+
+# ------------------------------------------------------------- configuration
+
+
+@dataclass(frozen=True)
+class OffHost:
+    """The off-host store. ``problem`` names a configuration fault, if any."""
+
+    endpoint_url: str
+    bucket: str
+    prefix: str
+    region: str
+    access_key_file: str
+    secret_key_file: str
+    ca_file: str | None
+    keep: int
+    problem: str | None
+
+
+@dataclass(frozen=True)
+class AgentConfig:
+    dump_dir: Path
+    file_dir: Path
+    # The application database first, like the dump order.
+    databases: tuple[str, ...]
+    slots: tuple[int, ...]
+    zone: ZoneInfo
+    max_age_seconds: int
+    keep: int
+    poll_seconds: int
+    retry_seconds: int
+    grace_seconds: int
+    metrics_host: str
+    metrics_port: int
+    bucket: str
+    endpoint_url: str
+    region: str
+    access_key_file: str
+    secret_key_file: str
+    offhost: OffHost | None
+
+    def part(self, database: str) -> str:
+        return APPLICATION_PART if database == self.databases[0] else database
+
+
+def _number(env: Mapping[str, str], name: str, default: int, low: int) -> int:
+    text = env.get(name, "").strip() or str(default)
+    if not text.isdigit() or int(text) < low:
+        raise ConfigurationError(f"{name} must be a whole number of at least {low}")
+    return int(text)
+
+
+def _slots(text: str) -> tuple[int, ...]:
+    slots = []
+    for item in text.split():
+        match = _TIME_OF_DAY.fullmatch(item)
+        if match is None:
+            raise ConfigurationError("DB_BACKUP_TIMES entries must look like 02:00")
+        slots.append(int(match[1]) * 3600 + int(match[2]) * 60)
+    if not slots:
+        raise ConfigurationError("DB_BACKUP_TIMES names no time")
+    return tuple(sorted(set(slots)))
+
+
+def longest_gap_seconds(slots: tuple[int, ...]) -> int:
+    """The longest wait between two slots, like ``backup.sh`` computes it."""
+    later = [*slots[1:], slots[0] + 86400]
+    return max(end - start for start, end in zip(slots, later, strict=True))
+
+
+def latest_slot(config: AgentConfig, now: float) -> float:
+    """Epoch time of the most recent scheduled slot at or before ``now``."""
+    today = datetime.fromtimestamp(now, config.zone).date()
+    candidates = [
+        (
+            datetime.combine(day, datetime.min.time(), config.zone)
+            + timedelta(seconds=slot)
+        ).timestamp()
+        for day in (today - timedelta(days=1), today)
+        for slot in config.slots
+    ]
+    return max(moment for moment in candidates if moment <= now)
+
+
+def _offhost(env: Mapping[str, str], keep: int) -> OffHost | None:
+    endpoint = env.get("BACKUP_OFFHOST_ENDPOINT_URL", "").strip()
+    bucket = env.get("BACKUP_OFFHOST_BUCKET", "").strip()
+    if not endpoint and not bucket:
+        return None
+    prefix = env.get("BACKUP_OFFHOST_PREFIX", "").strip().strip("/")
+    prefix = prefix or "university-backup"
+    access = env.get("BACKUP_OFFHOST_ACCESS_KEY_ID_FILE", "").strip()
+    secret = env.get("BACKUP_OFFHOST_SECRET_ACCESS_KEY_FILE", "").strip()
+    parsed = urlsplit(endpoint)
+    problem = None
+    if not endpoint or not bucket:
+        problem = "set both BACKUP_OFFHOST_ENDPOINT_URL and BACKUP_OFFHOST_BUCKET"
+    elif (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        problem = "BACKUP_OFFHOST_ENDPOINT_URL must be an https URL without credentials"
+    elif not access or not secret:
+        problem = "set both off-host credential files"
+    return OffHost(
+        endpoint_url=endpoint,
+        bucket=bucket,
+        prefix=prefix,
+        region=env.get("BACKUP_OFFHOST_REGION", "").strip() or "us-east-1",
+        access_key_file=access,
+        secret_key_file=secret,
+        ca_file=env.get("BACKUP_OFFHOST_CA_FILE", "").strip() or None,
+        keep=_number(env, "BACKUP_OFFHOST_KEEP", keep, 0),
+        problem=problem,
+    )
+
+
+def load_config(env: Mapping[str, str]) -> AgentConfig:
+    application = env.get("PGDATABASE", "").strip()
+    services = env.get(
+        "DB_BACKUP_SERVICE_DATABASES", "spicedb temporal temporal_visibility"
+    ).split()
+    databases = (application, *services)
+    if not all(_DATABASE_NAME.fullmatch(name) for name in databases):
+        raise ConfigurationError("PGDATABASE and the service databases must be names")
+    slots = _slots(env.get("DB_BACKUP_TIMES", "").strip() or "02:00 14:00")
+    zone_name = env.get("DB_BACKUP_TIMEZONE", "").strip() or "Europe/Moscow"
+    try:
+        zone = ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigurationError(f"unknown time zone {zone_name}") from None
+    keep = _number(env, "DB_BACKUP_KEEP", 14, 1)
+    return AgentConfig(
+        dump_dir=Path(env.get("DB_BACKUP_DIR", "").strip() or "/backups"),
+        file_dir=Path(env.get("FILE_BACKUP_DIR", "").strip() or "/file-backups"),
+        databases=databases,
+        slots=slots,
+        zone=zone,
+        max_age_seconds=_number(
+            env, "DB_BACKUP_MAX_AGE_SECONDS", longest_gap_seconds(slots) + 3600, 1
+        ),
+        keep=keep,
+        poll_seconds=_number(env, "BACKUP_AGENT_POLL_SECONDS", 60, 1),
+        retry_seconds=_number(env, "DB_BACKUP_RETRY_DELAY_SECONDS", 300, 1),
+        grace_seconds=_number(env, "BACKUP_AGENT_GRACE_SECONDS", 1800, 0),
+        metrics_host=env.get("BACKUP_METRICS_HOST", "").strip() or "127.0.0.1",
+        metrics_port=_number(env, "BACKUP_METRICS_PORT", 9103, 1),
+        bucket=env.get("STORAGE_S3_BUCKET", "").strip() or "uploads",
+        endpoint_url=env.get("STORAGE_S3_ENDPOINT_URL", "").strip()
+        or "http://minio:9000",
+        region=env.get("STORAGE_S3_REGION", "").strip() or "us-east-1",
+        access_key_file=env.get("STORAGE_S3_ACCESS_KEY_ID_FILE", "").strip(),
+        secret_key_file=env.get("STORAGE_S3_SECRET_ACCESS_KEY_FILE", "").strip(),
+        offhost=_offhost(env, keep),
+    )
+
+
+def _secret(path: str, label: str) -> str:
+    try:
+        value = Path(path).read_text(encoding="utf-8").strip() if path else ""
+    except OSError:
+        raise ConfigurationError(f"the {label} file is unreadable") from None
+    if not value:
+        raise ConfigurationError(f"the {label} file is missing or empty")
+    return value
+
+
+def source_settings(config: AgentConfig) -> S3Settings:
+    """The uploads bucket of the stack's own object store."""
+    return S3Settings(
+        endpoint_url=config.endpoint_url,
+        bucket=config.bucket,
+        prefix="",
+        region=config.region,
+        access_key_id=_secret(config.access_key_file, "object storage access key"),
+        secret_access_key=_secret(config.secret_key_file, "object storage secret key"),
+    )
+
+
+@asynccontextmanager
+async def offhost_client(offhost: OffHost) -> AsyncIterator[Any]:
+    if offhost.problem is not None:
+        raise ConfigurationError(offhost.problem)
+    access_key = _secret(offhost.access_key_file, "off-host access key")
+    secret_key = _secret(offhost.secret_key_file, "off-host secret key")
+    async with aioboto3.Session().client(
+        "s3",
+        endpoint_url=offhost.endpoint_url,
+        region_name=offhost.region,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        # Never the stack's internal CA bundle (AWS_CA_BUNDLE): the off-host
+        # store is verified against the public roots or its own CA file.
+        verify=offhost.ca_file or True,
+        # S3-compatible stores differ in checksum support; every upload is read
+        # back and compared by SHA-256 instead.
+        config=Config(
+            connect_timeout=20,
+            read_timeout=120,
+            retries={"max_attempts": 3, "mode": "standard"},
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
+    ) as client:
+        yield client
+
+
+# --------------------------------------------------------------- status files
+
+
+@dataclass(frozen=True)
+class Success:
+    epoch: int
+    name: str
+    # When the backup started; equal to ``epoch`` for database dumps.
+    started: int
+
+
+def _words(path: Path) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8").split()
+    except FileNotFoundError:
+        return []
+
+
+def read_success(directory: Path, part: str) -> Success | None:
+    words = _words(directory / f".last-success-{part}")
+    if len(words) < 2 or not words[0].isdigit():
+        return None
+    started = words[2] if len(words) > 2 and words[2].isdigit() else words[0]
+    return Success(int(words[0]), words[1], int(started))
+
+
+def read_result(directory: Path, part: str) -> bool | None:
+    words = _words(directory / f".last-result-{part}")
+    if len(words) != 2 or words[1] not in {"ok", "failed"}:
+        return None
+    return words[1] == "ok"
+
+
+def write_atomically(path: Path, text: str) -> None:
+    temporary = path.with_name(f".{path.name.lstrip('.')}.new")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
+def database_success(config: AgentConfig, database: str) -> Success | None:
+    return read_success(config.dump_dir, database)
+
+
+def part_states(config: AgentConfig) -> list[tuple[str, Success | None, bool | None]]:
+    states = [
+        (
+            config.part(database),
+            database_success(config, database),
+            read_result(config.dump_dir, database),
+        )
+        for database in config.databases
+    ]
+    parts = [FILES_PART, *([OFFHOST_PART] if config.offhost else [])]
+    states.extend(
+        (part, read_success(config.file_dir, part), read_result(config.file_dir, part))
+        for part in parts
+    )
+    return states
+
+
+def first_seen(config: AgentConfig) -> int:
+    """When this stack's backups were first watched; ages of new parts start here."""
+    words = _words(config.file_dir / ".since")
+    if words and words[0].isdigit():
+        return int(words[0])
+    now = int(time.time())
+    write_atomically(config.file_dir / ".since", f"{now}\n")
+    return now
+
+
+class BackupCollector(Collector):
+    """Read the status files at every scrape; no state of its own."""
+
+    def __init__(self, config: AgentConfig, since: int) -> None:
+        self._config = config
+        self._since = since
+
+    def collect(self) -> Iterable[Metric]:
+        timestamp = GaugeMetricFamily(
+            "ue_backup_last_success_timestamp_seconds",
+            "Unix time of the latest successful backup of a part, 0 if none.",
+            labels=["part"],
+        )
+        age = GaugeMetricFamily(
+            "ue_backup_last_success_age_seconds",
+            "Seconds since the latest successful backup of a part, or since the "
+            "backups were first watched if it never succeeded.",
+            labels=["part"],
+        )
+        result = GaugeMetricFamily(
+            "ue_backup_last_result",
+            "Result of the latest backup attempt of a part: 1 ok, 0 failed.",
+            labels=["part"],
+        )
+        now = time.time()
+        for part, success, outcome in part_states(self._config):
+            timestamp.add_metric([part], success.epoch if success else 0)
+            since = success.epoch if success else self._since
+            age.add_metric([part], max(0.0, now - since))
+            if outcome is not None:
+                result.add_metric([part], 1 if outcome else 0)
+        limit = GaugeMetricFamily(
+            "ue_backup_max_age_seconds",
+            "A backup older than this is stale: the longest gap between two "
+            "slots plus one hour.",
+            value=self._config.max_age_seconds,
+        )
+        return (timestamp, age, result, limit)
+
+
+# ------------------------------------------------------------- files snapshot
+
+
+@dataclass(frozen=True)
+class StoredObject:
+    key: str
+    size: int
+    sha256: str
+    etag: str
+    content_type: str | None = None
+    content_encoding: str | None = None
+    cache_control: str | None = None
+    content_disposition: str | None = None
+
+
+@dataclass(frozen=True)
+class FilesManifest:
+    created_at: str
+    bucket: str
+    # The newest dump of each database known when the snapshot started.
+    database_dumps: dict[str, str]
+    objects: tuple[StoredObject, ...]
+    version: int = MANIFEST_VERSION
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), indent=1, sort_keys=True) + "\n"
+
+
+def _stored_object(value: Any) -> StoredObject:
+    if not isinstance(value, dict):
+        raise BackupArtifactError("files manifest: an object entry is not a mapping")
+    try:
+        entry = StoredObject(**value)
+    except TypeError:
+        raise BackupArtifactError("files manifest: unexpected object fields") from None
+    _validate_object_key(entry.key)
+    if (
+        type(entry.size) is not int
+        or entry.size < 0
+        or not _SHA256.fullmatch(str(entry.sha256))
+        or not isinstance(entry.etag, str)
+        or any(
+            not isinstance(getattr(entry, field), str | None) for field, _ in _HEADERS
+        )
+    ):
+        raise BackupArtifactError("files manifest: an object entry is invalid")
+    return entry
+
+
+def parse_manifest(payload: str) -> FilesManifest:
+    try:
+        value = json.loads(payload)
+    except json.JSONDecodeError:
+        raise BackupArtifactError("files manifest is not JSON") from None
+    if (
+        not isinstance(value, dict)
+        or value.get("version") != MANIFEST_VERSION
+        or not isinstance(value.get("created_at"), str)
+        or not isinstance(value.get("bucket"), str)
+        or not isinstance(value.get("database_dumps"), dict)
+        or not isinstance(value.get("objects"), list)
+    ):
+        raise BackupArtifactError("files manifest has an unsupported layout")
+    return FilesManifest(
+        created_at=value["created_at"],
+        bucket=value["bucket"],
+        database_dumps={str(k): str(v) for k, v in value["database_dumps"].items()},
+        objects=tuple(_stored_object(item) for item in value["objects"]),
+    )
+
+
+def read_manifest(path: Path) -> FilesManifest:
+    return parse_manifest(path.read_text(encoding="utf-8"))
+
+
+def manifest_names(directory: Path) -> list[str]:
+    """Manifest file names, oldest first (the names are UTC timestamps)."""
+    if not directory.is_dir():
+        return []
+    return sorted(
+        item.name for item in directory.iterdir() if MANIFEST_NAME.fullmatch(item.name)
+    )
+
+
+def blob_path(files_root: Path, sha256: str) -> Path:
+    return files_root / "blobs" / sha256[:2] / sha256
+
+
+def _complete(files_root: Path, entry: StoredObject) -> bool:
+    path = blob_path(files_root, entry.sha256)
+    return path.is_file() and path.stat().st_size == entry.size
+
+
+async def _fetch_object(
+    client: Any, bucket: str, key: str, files_root: Path
+) -> StoredObject | None:
+    """Download one object into the blob store; None if it was deleted meanwhile."""
+    try:
+        response = await client.get_object(Bucket=bucket, Key=key)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"}:
+            return None
+        raise
+    body = response["Body"]
+    temporary = files_root / "blobs" / f".partial-{uuid.uuid4().hex}"
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with temporary.open("xb") as stream:
+            while chunk := await _read_body(body, CHUNK_SIZE):
+                stream.write(chunk)
+                digest.update(chunk)
+                size += len(chunk)
+        if size != response["ContentLength"]:
+            raise BackupArtifactError("an object was truncated while it was read")
+        sha256 = digest.hexdigest()
+        target = blob_path(files_root, sha256)
+        target.parent.mkdir(mode=0o750, exist_ok=True)
+        if not target.is_file() or target.stat().st_size != size:
+            temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+        await _close_body(body)
+    return StoredObject(
+        key=key,
+        size=size,
+        sha256=sha256,
+        etag=str(response["ETag"]),
+        content_type=response.get("ContentType"),
+        content_encoding=response.get("ContentEncoding"),
+        cache_control=response.get("CacheControl"),
+        content_disposition=response.get("ContentDisposition"),
+    )
+
+
+def prune_files(files_root: Path, keep: int) -> None:
+    """Keep the newest ``keep`` manifests and every blob that one of them names."""
+    manifests = files_root / "manifests"
+    names = manifest_names(manifests)
+    for name in names[:-keep]:
+        (manifests / name).unlink()
+    # An unreadable kept manifest stops here, before any blob is removed.
+    referenced = {
+        entry.sha256
+        for name in names[-keep:]
+        for entry in read_manifest(manifests / name).objects
+    }
+    for blob in (files_root / "blobs").glob("*/*"):
+        if _SHA256.fullmatch(blob.name) and blob.name not in referenced:
+            blob.unlink()
+    for leftover in (files_root / "blobs").glob(".partial-*"):
+        leftover.unlink()
+
+
+def _unchanged_candidates(
+    files_root: Path,
+) -> dict[tuple[str, str, int], StoredObject]:
+    """Objects of the newest snapshot, by key, ETag and size, whose blob is there.
+
+    A damaged newest manifest only costs a full download.
+    """
+    names = manifest_names(files_root / "manifests")
+    if not names:
+        return {}
+    try:
+        entries = read_manifest(files_root / "manifests" / names[-1]).objects
+    except (BackupArtifactError, OSError) as error:
+        log(f"ignoring the newest files manifest: {error}", error=True)
+        return {}
+    return {
+        (entry.key, entry.etag, entry.size): entry
+        for entry in entries
+        if _complete(files_root, entry)
+    }
+
+
+async def snapshot_files(config: AgentConfig) -> str:
+    """Write one manifest of the uploads bucket and the blobs it needs."""
+    started = int(time.time())
+    stamp = datetime.fromtimestamp(started, UTC).strftime("%Y%m%dT%H%M%SZ")
+    manifests = config.file_dir / "manifests"
+    manifests.mkdir(mode=0o750, exist_ok=True)
+    (config.file_dir / "blobs").mkdir(mode=0o750, exist_ok=True)
+    dumps = {
+        database: success.name
+        for database in config.databases
+        if (success := database_success(config, database))
+    }
+    known = _unchanged_candidates(config.file_dir)
+    settings = source_settings(config)
+    objects: list[StoredObject] = []
+    downloaded = 0
+    async with s3_client(settings) as client:
+        for listed in await _list_current_objects(client, settings.bucket):
+            key, etag, size = listed["Key"], listed["ETag"], listed["Size"]
+            stored = known.get((key, etag, size))
+            if stored is None:
+                stored = await _fetch_object(
+                    client, settings.bucket, key, config.file_dir
+                )
+                downloaded += stored is not None
+            if stored is not None:
+                objects.append(stored)
+    manifest = FilesManifest(
+        created_at=datetime.fromtimestamp(started, UTC).isoformat(),
+        bucket=settings.bucket,
+        database_dumps=dumps,
+        objects=tuple(objects),
+    )
+    name = f"files-{stamp}.json"
+    write_atomically(manifests / name, manifest.to_json())
+    write_atomically(
+        config.file_dir / f".last-success-{FILES_PART}",
+        f"{int(time.time())} {name} {started}\n",
+    )
+    prune_files(config.file_dir, config.keep)
+    total = sum(entry.size for entry in objects)
+    log(
+        f"files backup complete: {name}, {len(objects)} objects, {total} bytes, "
+        f"{downloaded} downloaded"
+    )
+    return name
+
+
+# ------------------------------------------------------------- off-host copy
+
+
+async def _list_prefix(client: Any, bucket: str, prefix: str) -> dict[str, int]:
+    """Key and size of every object under ``prefix/`` in the off-host bucket."""
+    found: dict[str, int] = {}
+    token: str | None = None
+    while True:
+        request: dict[str, Any] = {"Bucket": bucket, "Prefix": f"{prefix}/"}
+        if token is not None:
+            request["ContinuationToken"] = token
+        page = await client.list_objects_v2(**request)
+        for entry in page.get("Contents", []):
+            found[entry["Key"]] = entry["Size"]
+        if not page.get("IsTruncated"):
+            return found
+        token = page["NextContinuationToken"]
+
+
+async def _download(client: Any, bucket: str, key: str, target: Path | None) -> str:
+    """Stream an object, optionally into ``target``, and return its SHA-256."""
+    response = await client.get_object(Bucket=bucket, Key=key)
+    body = response["Body"]
+    digest = hashlib.sha256()
+    stream = target.open("wb") if target is not None else None
+    try:
+        while chunk := await _read_body(body, CHUNK_SIZE):
+            digest.update(chunk)
+            if stream is not None:
+                stream.write(chunk)
+    finally:
+        if stream is not None:
+            stream.close()
+        await _close_body(body)
+    return digest.hexdigest()
+
+
+def _store_identity(offhost: OffHost) -> str:
+    return f"{offhost.endpoint_url}/{offhost.bucket}/{offhost.prefix}"
+
+
+def _read_verified(config: AgentConfig, offhost: OffHost) -> dict[str, int]:
+    """Keys of this store that were read back and matched, with their sizes.
+
+    A missing or damaged record only costs another read back.
+    """
+    try:
+        value = json.loads(
+            (config.file_dir / _VERIFIED_RECORD).read_text(encoding="utf-8")
+        )
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+    if not isinstance(value, dict) or value.get("store") != _store_identity(offhost):
+        return {}
+    keys = value.get("keys")
+    if not isinstance(keys, dict):
+        return {}
+    return {str(key): size for key, size in keys.items() if type(size) is int}
+
+
+async def _publish(
+    client: Any,
+    offhost: OffHost,
+    key: str,
+    path: Path,
+    present: dict[str, int],
+    verified: dict[str, int],
+) -> bool:
+    """Upload ``path`` if the store lacks it and read it back; True if uploaded.
+
+    An object counts only once a read back matched, so one that failed it is never
+    taken for a good copy by a later run.
+    """
+    size = path.stat().st_size
+    if present.get(key) == size and verified.get(key) == size:
+        return False
+    expected = sha256_file(path)
+    upload = present.get(key) != size
+    if upload:
+        await _upload_file_create_only(client, offhost.bucket, key, path)
+    if await _download(client, offhost.bucket, key, None) != expected:
+        # Removed so that the next run uploads it again. A key that may not delete
+        # keeps failing here instead.
+        await client.delete_object(Bucket=offhost.bucket, Key=key)
+        raise BackupArtifactError(f"the off-host object {key} differs from its source")
+    present[key] = verified[key] = size
+    return upload
+
+
+def _dump_files(config: AgentConfig, database: str) -> list[Path]:
+    """The published dumps of one database, oldest first."""
+    pattern = re.compile(rf"^{re.escape(database)}-\d{{8}}T\d{{6}}Z\.dump$")
+    return sorted(
+        item for item in config.dump_dir.iterdir() if pattern.fullmatch(item.name)
+    )
+
+
+def _expired(keys: Iterable[str], keep: int) -> list[str]:
+    return sorted(keys)[:-keep] if keep else []
+
+
+async def _prune_offhost(
+    client: Any, config: AgentConfig, offhost: OffHost, present: dict[str, int]
+) -> None:
+    """Keep the newest dumps per database and manifests, and the blobs they name."""
+    if not offhost.keep:
+        return
+    doomed: list[str] = []
+    for database in config.databases:
+        pattern = re.compile(
+            rf"^{re.escape(offhost.prefix)}/databases/"
+            rf"{re.escape(database)}-\d{{8}}T\d{{6}}Z\.dump$"
+        )
+        for key in _expired(filter(pattern.fullmatch, present), offhost.keep):
+            doomed.extend(item for item in (key, f"{key}.sha256") if item in present)
+    base = f"{offhost.prefix}/files/manifests/"
+    manifests = sorted(
+        key
+        for key in present
+        if key.startswith(base) and MANIFEST_NAME.fullmatch(key[len(base) :])
+    )
+    referenced: set[str] = set()
+    for key in manifests[-offhost.keep :]:
+        response = await client.get_object(Bucket=offhost.bucket, Key=key)
+        payload = (await _read_body(response["Body"])).decode()
+        await _close_body(response["Body"])
+        referenced.update(entry.sha256 for entry in parse_manifest(payload).objects)
+    doomed.extend(_expired(manifests, offhost.keep))
+    blobs = f"{offhost.prefix}/files/blobs/"
+    doomed.extend(
+        key
+        for key in present
+        if key.startswith(blobs)
+        and _SHA256.fullmatch(key[len(blobs) :])
+        and key[len(blobs) :] not in referenced
+    )
+    for key in doomed:
+        await client.delete_object(Bucket=offhost.bucket, Key=key)
+        del present[key]
+
+
+async def copy_offhost(config: AgentConfig) -> str:
+    offhost = config.offhost
+    if offhost is None:
+        raise ConfigurationError("no off-host store is configured")
+    started = int(time.time())
+    uploaded = 0
+    # Older backups than the store retains are not uploaded again (0 keeps all).
+    newest = slice(-offhost.keep if offhost.keep else None, None)
+    verified = _read_verified(config, offhost)
+    async with offhost_client(offhost) as client:
+        present = await _list_prefix(client, offhost.bucket, offhost.prefix)
+        try:
+            for database in config.databases:
+                for dump in _dump_files(config, database)[newest]:
+                    checksum = dump.with_name(f"{dump.name}.sha256")
+                    expected = checksum.read_text(encoding="utf-8").split()[0]
+                    key = f"{offhost.prefix}/databases/{dump.name}"
+                    if verified.get(key) != dump.stat().st_size:
+                        if sha256_file(dump) != expected:
+                            raise BackupArtifactError(f"{dump.name} fails its checksum")
+                    await _publish(
+                        client, offhost, f"{key}.sha256", checksum, present, verified
+                    )
+                    uploaded += await _publish(
+                        client, offhost, key, dump, present, verified
+                    )
+            manifests = config.file_dir / "manifests"
+            for name in manifest_names(manifests)[newest]:
+                key = f"{offhost.prefix}/files/manifests/{name}"
+                if key in verified and key in present:
+                    continue
+                for entry in read_manifest(manifests / name).objects:
+                    uploaded += await _publish(
+                        client,
+                        offhost,
+                        f"{offhost.prefix}/files/blobs/{entry.sha256}",
+                        blob_path(config.file_dir, entry.sha256),
+                        present,
+                        verified,
+                    )
+                # Published after its blobs, so a listed manifest is complete.
+                uploaded += await _publish(
+                    client, offhost, key, manifests / name, present, verified
+                )
+            await _prune_offhost(client, config, offhost, present)
+        finally:
+            write_atomically(
+                config.file_dir / _VERIFIED_RECORD,
+                json.dumps(
+                    {
+                        "store": _store_identity(offhost),
+                        "keys": {
+                            key: size
+                            for key, size in verified.items()
+                            if key in present
+                        },
+                    }
+                ),
+            )
+    write_atomically(
+        config.file_dir / f".last-success-{OFFHOST_PART}",
+        f"{int(time.time())} {offhost.bucket} {started}\n",
+    )
+    log(f"off-host copy complete: {uploaded} new objects")
+    return offhost.bucket
+
+
+async def fetch_offhost(config: AgentConfig, destination: Path) -> None:
+    """Download the whole off-host prefix in the layout that a restore reads."""
+    offhost = config.offhost
+    if offhost is None:
+        raise ConfigurationError("no off-host store is configured")
+    async with offhost_client(offhost) as client:
+        present = await _list_prefix(client, offhost.bucket, offhost.prefix)
+        for key, size in sorted(present.items()):
+            relative = key.removeprefix(f"{offhost.prefix}/")
+            _validate_object_key(relative)
+            parts = relative.split("/")
+            if parts[:2] == ["files", "blobs"] and len(parts) == 3:
+                target = blob_path(destination / "files", parts[2])
+                expected: str | None = parts[2]
+            else:
+                target = destination.joinpath(*parts)
+                expected = None
+            if target.is_file() and target.stat().st_size == size:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(f".{target.name}.partial")
+            digest = await _download(client, offhost.bucket, key, temporary)
+            if expected is not None and digest != expected:
+                raise BackupArtifactError("a fetched blob fails its checksum")
+            temporary.replace(target)
+    for dump in sorted((destination / "databases").glob("*.dump")):
+        checksum = dump.with_name(f"{dump.name}.sha256")
+        if sha256_file(dump) != checksum.read_text(encoding="utf-8").split()[0]:
+            raise BackupArtifactError(f"{dump.name} fails its checksum")
+    log(f"fetched {len(present)} off-host objects into {destination}")
+
+
+async def restore_files(config: AgentConfig, source: Path, name: str | None) -> None:
+    """Upload the objects of one manifest into the empty uploads bucket."""
+    names = manifest_names(source / "manifests")
+    if name is None:
+        if not names:
+            raise BackupArtifactError("there is no files manifest to restore")
+        name = names[-1]
+    if name not in names:
+        raise BackupArtifactError("no such files manifest")
+    manifest = read_manifest(source / "manifests" / name)
+    # Verify every blob before the first upload, so nothing is restored partially
+    # because of a damaged backup.
+    for entry in manifest.objects:
+        path = blob_path(source, entry.sha256)
+        if not path.is_file() or sha256_file(path) != entry.sha256:
+            raise BackupArtifactError(f"the blob of {entry.key} is missing or damaged")
+    settings = source_settings(config)
+    async with s3_client(settings) as client:
+        if await _list_current_objects(client, settings.bucket):
+            raise BackupArtifactError("the uploads bucket is not empty")
+        for entry in manifest.objects:
+            headers = {
+                field: value
+                for field, _ in _HEADERS
+                if (value := getattr(entry, field)) is not None
+            }
+            await _upload_file_create_only(
+                client,
+                settings.bucket,
+                entry.key,
+                blob_path(source, entry.sha256),
+                **headers,
+            )
+    log(f"restored {len(manifest.objects)} objects from {name} into {settings.bucket}")
+
+
+# ----------------------------------------------------------------- schedule
+
+
+def files_due(config: AgentConfig, now: float, running_since: float) -> bool:
+    """After each new application dump; without one, at each slot after a grace."""
+    success = read_success(config.file_dir, FILES_PART)
+    application = database_success(config, config.databases[0])
+    if application is not None and (
+        success is None or success.started < application.epoch
+    ):
+        return True
+    slot = latest_slot(config, now)
+    if success is not None and success.started >= slot:
+        return False
+    return now >= max(slot, running_since) + config.grace_seconds
+
+
+def offhost_due(config: AgentConfig) -> bool:
+    """Whenever a local backup is newer than the latest complete off-host copy."""
+    if config.offhost is None:
+        return False
+    local = [
+        success.epoch
+        for part, success, _ in part_states(config)
+        if success is not None and part != OFFHOST_PART
+    ]
+    if not local:
+        return False
+    copied = read_success(config.file_dir, OFFHOST_PART)
+    return copied is None or copied.started <= max(local)
+
+
+async def attempt(
+    config: AgentConfig,
+    part: str,
+    action: Callable[[AgentConfig], Awaitable[str]],
+) -> bool:
+    """Run one backup and record its result, also when it fails unexpectedly."""
+    succeeded = False
+    try:
+        await action(config)
+        succeeded = True
+    except EXPECTED_ERRORS as error:
+        log(f"{part} backup failed: {type(error).__name__}: {error}", error=True)
+    finally:
+        outcome = "ok" if succeeded else "failed"
+        write_atomically(
+            config.file_dir / f".last-result-{part}",
+            f"{int(time.time())} {outcome}\n",
+        )
+    return succeeded
+
+
+async def run(config: AgentConfig) -> None:
+    since = first_seen(config)
+    registry = CollectorRegistry()
+    registry.register(BackupCollector(config, since))
+    start_http_server(config.metrics_port, addr=config.metrics_host, registry=registry)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    def request_stop(_signum: int, _frame: object) -> None:
+        loop.call_soon_threadsafe(stop.set)
+
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, request_stop)
+    offhost = "off" if config.offhost is None else config.offhost.bucket
+    log(
+        f"watching {', '.join(config.databases)} and the {config.bucket} bucket; "
+        f"off-host copy: {offhost}; metrics on port {config.metrics_port}"
+    )
+    running_since = time.time()
+    retry_at = {FILES_PART: 0.0, OFFHOST_PART: 0.0}
+    while not stop.is_set():
+        now = time.time()
+        if now >= retry_at[FILES_PART] and files_due(config, now, running_since):
+            if not await attempt(config, FILES_PART, snapshot_files):
+                retry_at[FILES_PART] = time.time() + config.retry_seconds
+        if now >= retry_at[OFFHOST_PART] and offhost_due(config):
+            if not await attempt(config, OFFHOST_PART, copy_offhost):
+                retry_at[OFFHOST_PART] = time.time() + config.retry_seconds
+        try:
+            await asyncio.wait_for(stop.wait(), config.poll_seconds)
+        except TimeoutError:
+            continue
+    log("stopping")
+
+
+async def once(config: AgentConfig) -> int:
+    succeeded = await attempt(config, FILES_PART, snapshot_files)
+    if config.offhost is not None:
+        succeeded = await attempt(config, OFFHOST_PART, copy_offhost) and succeeded
+    return 0 if succeeded else 1
+
+
+def healthcheck(config: AgentConfig) -> int:
+    """Unhealthy while the files backup or the off-host copy is stale."""
+    now = time.time()
+    healthy = True
+    for part, success, _ in part_states(config):
+        if part not in {FILES_PART, OFFHOST_PART}:
+            continue
+        if success is None:
+            print(f"no successful {part} backup recorded yet", file=sys.stderr)
+            healthy = False
+        elif now - success.epoch > config.max_age_seconds:
+            print(
+                f"the newest successful {part} backup is "
+                f"{int(now - success.epoch)} s old "
+                f"(limit {config.max_age_seconds} s)",
+                file=sys.stderr,
+            )
+            healthy = False
+    return 0 if healthy else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("run", help="back up files, copy off-host, serve metrics")
+    commands.add_parser("once", help="one files backup and off-host copy now")
+    commands.add_parser("healthcheck", help="exit 1 while a part is stale")
+    restore = commands.add_parser("restore-files", help="upload a files backup")
+    restore.add_argument("--source", type=Path, help="a files backup directory")
+    restore.add_argument("--manifest", help="manifest file name; default newest")
+    fetch = commands.add_parser("fetch-offhost", help="download the off-host copy")
+    fetch.add_argument("--destination", type=Path, required=True)
+    arguments = parser.parse_args(argv)
+    try:
+        config = load_config(os.environ)
+        if arguments.command == "once":
+            return asyncio.run(once(config))
+        if arguments.command == "healthcheck":
+            return healthcheck(config)
+        if arguments.command == "restore-files":
+            source = arguments.source or config.file_dir
+            asyncio.run(restore_files(config, source, arguments.manifest))
+        elif arguments.command == "fetch-offhost":
+            asyncio.run(fetch_offhost(config, arguments.destination))
+        else:
+            asyncio.run(run(config))
+    except EXPECTED_ERRORS as error:
+        log(f"{type(error).__name__}: {error}", error=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

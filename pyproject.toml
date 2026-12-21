@@ -674,6 +674,7 @@ also_copy = [
     "docker-compose.observability.yml",
     "docker-compose.prod.yml",
     "docker-compose.prod-tls.yml",
+    "docker-compose.backup-offhost.yml",
     "docker-compose.sandbox.yml",
     "docker-compose.test.yml",
     "docker-compose.live.yml",

@@ -164,6 +164,7 @@ put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
 put ue_app_db_password "$UE_APP_DB_PASSWORD"
 put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
 put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put ue_backup_db_password "$(rand 32)"  # логин бэкапа только на чтение
 put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
 put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
 put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
@@ -356,23 +357,31 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 
 ### Резервные копии базы данных
 
-Production-файл запускает сервис `db-backup` (решение владельца 2026-12-20): sidecar с
-`pg_dump` из того же закреплённого образа, что и `postgres`. Он делает дамп базы приложения
-каждые 12 часов, в 02:00 и 14:00 по московскому времени (как Helm CronJob), и хранит на томе
-`db-backups` 14 последних дампов (7 суток) вместе с файлами SHA-256. Cron на хосте, пакеты
-и дополнительный секрет не нужны: логин тот же, с которым инициализирован `postgres`, пароль
-читается из существующего файла `postgres_password`. Значения по умолчанию меняются через
-`DB_BACKUP_TIMES` (`02:00 14:00`), `DB_BACKUP_TIMEZONE` (`Europe/Moscow`) и `DB_BACKUP_KEEP` (`14`).
+Production-файл сам делает резервные копии каждые 12 часов, в 02:00 и 14:00 по московскому
+времени, с той же частотой, что и Helm CronJob (решения владельца 2026-12-20 и
+2026-12-22). Sidecar `db-backup` из того же закреплённого образа, что и `postgres`, делает
+дампы базы приложения, SpiceDB и обеих баз Temporal; `backup-agent` копирует загруженные
+файлы из `minio`. На сервере хранятся 14 последних копий (7 суток); cron на хосте и новые
+пакеты не нужны. Значения по умолчанию меняются через `DB_BACKUP_TIMES` (`02:00 14:00`),
+`DB_BACKUP_TIMEZONE` (`Europe/Moscow`) и `DB_BACKUP_KEEP` (`14`).
 
-`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup`
-показывает состояние. `unhealthy` значит, что 13 часов не было успешного дампа; причина — строка
-`ERROR:` в `logs db-backup`. Compose сам ничего не отправляет, поэтому состояние нужно проверять.
+Sidecar входит под `ue_backup` — ролью только на чтение, которую `postgres-roles-init`
+создаёт по файлу секрета `ue_backup_db_password` (`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`,
+обязателен). **На уже работающем сервере создайте этот файл и переменную до следующего
+`up`:** без них стек не рендерится. Используйте буквы и цифры, например
+`openssl rand -hex 24`.
 
-Том находится на том же хосте, что и база: копируйте дампы на другую машину
-(`docker compose cp`, вместе с файлом `.sha256`), потому что потеря хоста или `down -v`
-удаляют их. Дампы покрывают только базу приложения, но не загрузки в `minio`; парный snapshot
-базы и объектов остаётся процедурой оператора. Восстановление, срок хранения, копирование за
-пределы хоста и проверка через restore drill:
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
+показывает состояние. `unhealthy` значит, что какая-то часть не сохранялась 13 часов;
+причина — строка `ERROR:` в `logs db-backup backup-agent`. Возраст и результат каждой части
+отдаются метриками Prometheus с алертом `BackupStale`; его проверяет только
+`docker-compose.observability.yml`, а уведомления никуда не отправляются.
+
+Копии лежат на том же хосте, что и данные: потеря хоста или `down -v` уничтожает и то и
+другое. Чтобы копировать их наружу, добавьте `docker-compose.backup-offhost.yml` со своим
+S3-совместимым хранилищем (по умолчанию выключено) или копируйте вручную. Порядок
+восстановления, возможные расхождения между частями, хранение, внешняя копия и проверка
+restore drill:
 [runbook резервного копирования](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
 
 ## Локальный Docker: режимы ресурсов

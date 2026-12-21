@@ -1,0 +1,32 @@
+# Alert rules for the Compose backups (services db-backup and backup-agent).
+# Mounted into Prometheus via rule_files in prometheus.yml. There is no
+# Alertmanager: firing alerts show in Prometheus and Grafana.
+
+groups:
+  - name: backup.rules
+    rules:
+      # ue_backup_max_age_seconds is the healthcheck rule: the longest gap
+      # between two slots plus one hour (13 h at the default 02:00 and 14:00).
+      - alert: BackupStale
+        expr: |
+          ue_backup_last_success_age_seconds
+            > on (instance, job) group_left () ue_backup_max_age_seconds
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup of {{ $labels.part }} is stale"
+          description: "The newest successful backup of {{ $labels.part }} is {{ $value | humanizeDuration }} old. Check the db-backup and backup-agent logs."
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/database-backup-restore.md"
+
+      # Fires only where the metrics existed before: a stopped or crash-looping
+      # backup-agent, never a stack that runs without the backup services.
+      - alert: BackupMetricsMissing
+        expr: present_over_time(ue_backup_max_age_seconds[3d]) unless ue_backup_max_age_seconds
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The backup metrics disappeared"
+          description: "backup-agent stopped serving metrics, so backup failures are no longer visible."
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/database-backup-restore.md"

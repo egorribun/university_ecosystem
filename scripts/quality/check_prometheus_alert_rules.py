@@ -1,4 +1,4 @@
-"""Generate behavioral fixtures for the shipped Kubernetes alert rules."""
+"""Generate behavioral fixtures for the shipped Kubernetes and backup alert rules."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+# The alert rules of the Compose backups, loaded by the Compose Prometheus.
+BACKUP_RULES = "infrastructure/observability/alerts/backup.yaml"
 
 
 def image() -> str:
@@ -52,7 +54,10 @@ def rules() -> dict[str, object]:
     groups = manifest["spec"]["groups"]
     if not isinstance(groups, list) or not groups:
         raise ValueError("Expected nonempty Kubernetes alert groups")
-    return {"groups": groups}
+    backup = yaml.safe_load((ROOT / BACKUP_RULES).read_text(encoding="utf-8"))
+    if not isinstance(backup["groups"], list) or not backup["groups"]:
+        raise ValueError("Expected nonempty backup alert groups")
+    return {"groups": [*groups, *backup["groups"]]}
 
 
 def state_check(alert: str, state: str, time: str, expected: int) -> dict[str, object]:
@@ -63,6 +68,54 @@ def state_check(alert: str, state: str, time: str, expected: int) -> dict[str, o
         "eval_time": time,
         "exp_samples": [{"labels": "{}", "value": expected}],
     }
+
+
+def backup_cases() -> list[dict[str, object]]:
+    """A part older than the limit fires, and so do metrics that disappear."""
+    target = 'instance="10.0.0.2:9103",job="backup-agent"'
+    age = f'ue_backup_last_success_age_seconds{{{target},part="files"}}'
+    limit = f"ue_backup_max_age_seconds{{{target}}}"
+
+    def case(
+        name: str, series: dict[str, str], checks: list[tuple[str, str, int]]
+    ) -> dict[str, object]:
+        alert = name.rsplit("-", 1)[0]
+        return {
+            "name": name,
+            "interval": "30s",
+            "input_series": [
+                {"series": key, "values": values} for key, values in series.items()
+            ],
+            "promql_expr_test": [
+                state_check(alert, state, time, expected)
+                for time, state, expected in checks
+            ],
+        }
+
+    steady = {limit: "46800+0x120"}
+    return [
+        case(
+            "BackupStale-high",
+            {**steady, age: "46900+0x120"},
+            [("4m30s", "pending", 1), ("4m30s", "firing", 0), ("5m", "firing", 1)],
+        ),
+        case(
+            "BackupStale-low",
+            {**steady, age: "46700+0x120"},
+            [("10m", "pending", 0), ("10m", "firing", 0)],
+        ),
+        case(
+            "BackupMetricsMissing-high",
+            # Served for five minutes, then gone for good.
+            {limit: "46800+0x10 _x110"},
+            [("30m", "pending", 1), ("30m", "firing", 0), ("50m", "firing", 1)],
+        ),
+        case(
+            "BackupMetricsMissing-low",
+            steady,
+            [("50m", "pending", 0), ("50m", "firing", 0)],
+        ),
+    ]
 
 
 def fixture() -> dict[str, object]:
@@ -125,7 +178,7 @@ def fixture() -> dict[str, object]:
     return {
         "rule_files": ["rules.json"],
         "evaluation_interval": "30s",
-        "tests": tests,
+        "tests": [*tests, *backup_cases()],
     }
 
 

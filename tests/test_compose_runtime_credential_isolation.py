@@ -87,21 +87,15 @@ WORKER_EXCLUDED = APP_EXCLUDED | frozenset(
 
 # Services that bootstrap the database; they may name the superuser secret and every
 # role secret. The one-shot roles job is the only service that receives them all.
-# `db-backup` (owner decision 2026-12-20) is bootstrap-class because pg_dump has to
-# bypass row-level security: it logs in with the bootstrap login, but it may name no
-# credential variable at all. Its password arrives only as the `postgres_password`
-# secret file, and it is the only long-running service with that file.
 BOOTSTRAP_ALLOWED_REFS: dict[str, frozenset[str]] = {
     "postgres": frozenset({"POSTGRES_PASSWORD"}),
     "postgres-databases-init": frozenset({"POSTGRES_PASSWORD"}),
     "postgres-roles-init": frozenset({"POSTGRES_PASSWORD"}) | ROLE_PASSWORD_KEYS,
-    "db-backup": frozenset(),
 }
 
 # Variables whose value is the bootstrap superuser login or its password. A runtime
 # service that references one of them, or logs in as the superuser by name, is a
-# superuser runtime. No application runtime service may be one: the bootstrap-class
-# services in BOOTSTRAP_ALLOWED_REFS are the only exceptions.
+# superuser runtime. No runtime service may be one: the exception set is empty.
 SUPERUSER_VARIABLES = frozenset(
     {"POSTGRES_PASSWORD", "POSTGRES_PWD", "SQL_PASSWORD", "POSTGRES_USER"}
 )
@@ -291,29 +285,6 @@ def test_no_runtime_service_uses_the_bootstrap_superuser() -> None:
         assert _superuser_runtime_services(_load_compose(file_name)) == set(), file_name
 
 
-def test_the_backup_sidecar_is_the_only_long_running_bootstrap_login() -> None:
-    """The bootstrap-class services are the database, its one-shots and `db-backup`."""
-    services = _load_compose("docker-compose.prod.yml")["services"]
-    holders = {
-        name
-        for name, service in services.items()
-        if "postgres_password" in (service.get("secrets") or [])
-    }
-    assert holders == {
-        "postgres",
-        "postgres-databases-init",
-        "postgres-roles-init",
-        "db-backup",
-    }
-    backup = services["db-backup"]
-    assert _referenced_variables(backup) & CREDENTIAL_VARS == set()
-    # The login is the file, never an environment value of any password key.
-    environment = _environment_values(backup)
-    assert environment["PGPASSWORD_FILE"] == "/run/secrets/postgres_password"
-    assert not set(environment) & (SUPERUSER_KEYS | ROLE_PASSWORD_KEYS | ROLE_URL_KEYS)
-    assert "env_file" not in backup
-
-
 def test_runtime_services_use_role_scoped_env_files() -> None:
     for file_name in ("docker-compose.yml", "docker-compose.full.yml"):
         services = _load_compose(file_name)["services"]
@@ -389,25 +360,6 @@ def test_negative_control_detects_superuser_runtime_wiring() -> None:
         for v in violations
     )
     assert any(v.startswith("synthetic:temporal") for v in violations)
-
-
-def test_negative_control_the_sidecar_may_not_name_a_credential_variable() -> None:
-    """`db-backup` is bootstrap-class, but only the login name may be interpolated."""
-    document = copy.deepcopy(_load_compose("docker-compose.prod.yml"))
-    document["services"]["db-backup"]["environment"]["PGPASSWORD"] = (
-        "${POSTGRES_PASSWORD}"
-    )
-    assert _credential_violations("synthetic", document) == [
-        "synthetic:db-backup references ['POSTGRES_PASSWORD']"
-    ]
-    # The exception belongs to that service name, not to any service that logs in so.
-    document = copy.deepcopy(_load_compose("docker-compose.prod.yml"))
-    document["services"]["other-backup"] = document["services"].pop("db-backup")
-    assert "other-backup" in _superuser_runtime_services(document)
-    assert (
-        "synthetic:other-backup runs as the bootstrap superuser"
-        in _credential_violations("synthetic", document)
-    )
 
 
 def test_negative_control_detects_foreign_service_credential() -> None:

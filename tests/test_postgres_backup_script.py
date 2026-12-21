@@ -29,6 +29,9 @@ START_PROCESS = subprocess.Popen
 DUMP_NAME = re.compile(r"^university-\d{8}T\d{6}Z\.dump$")
 SECONDS_PER_HOUR = 3600
 DEFAULT_TIMES = "02:00 14:00"
+# The order of one round: the application database first, then the services.
+DATABASES = ("university", "spicedb", "temporal", "temporal_visibility")
+SERVICE_DATABASES = " ".join(DATABASES[1:])
 
 _PG_DUMP_STUB = """#!/bin/sh
 count_file="$STUB_STATE/pg_dump.count"
@@ -42,6 +45,10 @@ echo "$count" > "$count_file"
 } >> "$STUB_STATE/pg_dump.log"
 if [ "$count" -le "${STUB_PG_DUMP_FAIL_FIRST:-0}" ]; then
   echo "pg_dump: error: stub failure $count" >&2
+  exit 1
+fi
+if [ "$PGDATABASE" = "${STUB_PG_DUMP_FAIL_DATABASE-}" ]; then
+  echo "pg_dump: error: stub failure for $PGDATABASE" >&2
   exit 1
 fi
 for argument do
@@ -100,26 +107,30 @@ _RUN_TIMEOUT_SECONDS = 60
 # `/bin/sh -ec`; the stat/chown/chmod stubs below stand in for the volume.
 _SNIPPET_WRAPPER = 'PATH="$STUB_BIN:$PATH"; export PATH; set -e; eval "$1"'
 
-# The directory's "uid:gid:mode" lives in volume.state. The one-shot holds CHOWN only,
-# so a mode change is refused unless root owns the directory (no FOWNER).
+# Each directory's "uid:gid:mode" lives in <name>.state. The one-shot holds CHOWN
+# only, so a mode change is refused unless root owns the directory (no FOWNER).
 _STAT_STUB = """#!/bin/sh
 echo "stat $*" >> "$STUB_STATE/hand-over.log"
-cat "$STUB_STATE/volume.state"
+cat "$STUB_STATE/${3#/}.state"
 """
 _CHOWN_STUB = """#!/bin/sh
 echo "chown $*" >> "$STUB_STATE/hand-over.log"
-IFS=: read -r owner group mode < "$STUB_STATE/volume.state"
-echo "${1%%:*}:${1#*:}:$mode" > "$STUB_STATE/volume.state"
+state="$STUB_STATE/${2#/}.state"
+IFS=: read -r owner group mode < "$state"
+echo "${1%%:*}:${1#*:}:$mode" > "$state"
 """
 _CHMOD_STUB = """#!/bin/sh
 echo "chmod $*" >> "$STUB_STATE/hand-over.log"
-IFS=: read -r owner group mode < "$STUB_STATE/volume.state"
+state="$STUB_STATE/${2#/}.state"
+IFS=: read -r owner group mode < "$state"
 if [ "$owner" != 0 ]; then
   echo "chmod: changing permissions of '$2': Operation not permitted" >&2
   exit 1
 fi
-echo "$owner:$group:${1#0}" > "$STUB_STATE/volume.state"
+echo "$owner:$group:${1#0}" > "$state"
 """
+# The volumes of the one-shot and the owner each is handed to, mode 750.
+_VOLUMES = {"backups": "999:999", "file-backups": "10001:999"}
 
 
 def _posix_shell() -> str:
@@ -180,6 +191,9 @@ class Sandbox:
             "STUB_STATE": str(self.state),
             "PGUSER": "university",
             "PGDATABASE": "university",
+            # One database, so the mechanics tests count one dump per round; the
+            # tests of the whole set switch the service databases on.
+            "DB_BACKUP_SERVICE_DATABASES": "",
             "PGPASSWORD_FILE": str(self.password_file),
             "DB_BACKUP_DIR": str(self.backups),
             "DB_BACKUP_ZONEINFO_DIR": str(self.zoneinfo),
@@ -266,11 +280,25 @@ class Sandbox:
             "\n".join(values) + "\n", encoding="utf-8", newline="\n"
         )
 
-    def marker(self, age_seconds: int) -> None:
-        (self.backups / ".last-success").write_text(
-            f"{int(time.time()) - age_seconds} university-old.dump\n",
+    def marker(self, age_seconds: int, *, database: str = "university") -> None:
+        (self.backups / f".last-success-{database}").write_text(
+            f"{int(time.time()) - age_seconds} {database}-old.dump\n",
             encoding="utf-8",
         )
+
+    def result(self, database: str) -> str:
+        text = (self.backups / f".last-result-{database}").read_text(encoding="utf-8")
+        stamp, outcome = text.split()
+        assert abs(int(stamp) - time.time()) < 120
+        return outcome
+
+    def dumped_databases(self) -> list[str]:
+        """The databases pg_dump was asked for, in order."""
+        return [
+            line.rsplit("database=", 1)[1]
+            for line in self.lines("pg_dump.log")
+            if " database=" in line
+        ]
 
 
 @pytest.fixture
@@ -338,6 +366,14 @@ def test_a_slot_that_is_exactly_now_counts_as_passed(sandbox: Sandbox) -> None:
         ({"DB_BACKUP_ATTEMPTS": "0"}, "DB_BACKUP_ATTEMPTS must be between"),
         ({"PGDATABASE": "university; drop"}, "PGDATABASE"),
         ({"PGDATABASE": ""}, "PGDATABASE"),
+        (
+            {"DB_BACKUP_SERVICE_DATABASES": "spicedb temporal;x"},
+            "DB_BACKUP_SERVICE_DATABASES must list plain database names",
+        ),
+        (
+            {"DB_BACKUP_SERVICE_DATABASES": "spicedb university"},
+            "database university is listed twice",
+        ),
         ({"PGUSER": ""}, "PGUSER is required"),
         ({"PGPASSWORD_FILE": None}, "PGPASSWORD_FILE must name a readable file"),
         ({"PGPASSWORD_FILE": "/nonexistent/secret"}, "PGPASSWORD_FILE must name"),
@@ -393,11 +429,20 @@ def test_one_backup_publishes_a_verified_dump_a_checksum_and_a_marker(
     dump = sandbox.backups / dumps[0]
     checksum = (sandbox.backups / f"{dumps[0]}.sha256").read_text(encoding="utf-8")
     assert checksum == f"{hashlib.sha256(dump.read_bytes()).hexdigest()}  {dumps[0]}\n"
-    marker = (sandbox.backups / ".last-success").read_text(encoding="utf-8").split()
-    assert marker[1] == dumps[0]
-    assert abs(int(marker[0]) - time.time()) < 120
+    marker = (sandbox.backups / ".last-success-university").read_text(encoding="utf-8")
+    stamp, name = marker.split()
+    assert name == dumps[0]
+    assert abs(int(stamp) - time.time()) < 120
+    assert sandbox.result("university") == "ok"
     # Atomic publication: no temporary file survives, and the archive was read back.
-    assert sandbox.names() == sorted([dumps[0], f"{dumps[0]}.sha256", ".last-success"])
+    assert sandbox.names() == sorted(
+        [
+            dumps[0],
+            f"{dumps[0]}.sha256",
+            ".last-result-university",
+            ".last-success-university",
+        ]
+    )
     # The archive is read back while it still carries the temporary name, so a
     # corrupt dump is never published.
     (listed,) = sandbox.lines("pg_restore.log")
@@ -512,8 +557,10 @@ def test_a_failed_backup_deletes_nothing_publishes_nothing_and_says_so(
     assert f"ERROR: {message}" in result.stderr
     assert "backup failed after 2 attempt(s)" in result.stderr
     assert "attempt 1 of 2 failed; retrying in 7 s" in result.stderr
-    # Retention runs only after a success: all fourteen dumps are still there.
-    assert sandbox.names() == before
+    # Retention runs only after a success: all fourteen dumps are still there, and
+    # the only new file records the failure.
+    assert sandbox.names() == sorted([*before, ".last-result-university"])
+    assert sandbox.result("university") == "failed"
     assert "retention" not in result.stdout
 
 
@@ -536,16 +583,18 @@ def test_leftovers_of_a_killed_run_are_removed_before_a_new_backup(
     (sandbox.backups / ".university-20261201T020000Z.dump.partial.sha256").write_text(
         "x"
     )
-    (sandbox.backups / ".last-success.new").write_text("x")
+    (sandbox.backups / ".last-success-university.new").write_text("x")
+    (sandbox.backups / ".last-result-university.new").write_text("x")
     orphan = sandbox.backups / "university-20261201T020000Z.dump.sha256"
     orphan.write_text("sum", encoding="utf-8")
 
     sandbox.run("once")
 
-    # Only the published dump, its checksum and the marker are left: no hidden file
+    # Only the published dump, its checksum and the markers are left: no hidden file
     # of the killed run (`.partial` or `.partial.sha256`) survives.
     assert [name for name in sandbox.names() if name.startswith(".")] == [
-        ".last-success"
+        ".last-result-university",
+        ".last-success-university",
     ]
     assert orphan.name not in sandbox.names()
     assert len(sandbox.dumps()) == 1
@@ -740,8 +789,118 @@ def test_the_health_check_limit_can_be_overridden_and_a_garbled_marker_is_unheal
     sandbox.marker(age_seconds=90)
     assert sandbox.run("healthcheck", DB_BACKUP_MAX_AGE_SECONDS="60").returncode == 1
     assert sandbox.run("healthcheck", DB_BACKUP_MAX_AGE_SECONDS="120").returncode == 0
-    (sandbox.backups / ".last-success").write_text("garbage\n", encoding="utf-8")
+    (sandbox.backups / ".last-success-university").write_text(
+        "garbage\n", encoding="utf-8"
+    )
     assert sandbox.run("healthcheck").returncode == 1
+
+
+# ---------------------------------------------------------- the whole set
+
+
+def test_one_round_dumps_every_database_in_order_with_its_own_marker(
+    sandbox: Sandbox,
+) -> None:
+    result = sandbox.run("once", DB_BACKUP_SERVICE_DATABASES=None)
+
+    assert result.returncode == 0, result.stderr
+    assert sandbox.dumped_databases() == list(DATABASES)
+    assert [name.rsplit("-", 1)[0] for name in sandbox.dumps()] == sorted(DATABASES)
+    for database in DATABASES:
+        assert sandbox.result(database) == "ok"
+        marker = sandbox.backups / f".last-success-{database}"
+        _, name = marker.read_text(encoding="utf-8").split()
+        assert name.startswith(f"{database}-") and (sandbox.backups / name).is_file()
+
+
+def test_one_failing_database_does_not_stop_the_others_and_is_recorded(
+    sandbox: Sandbox,
+) -> None:
+    result = sandbox.run(
+        "once",
+        DB_BACKUP_SERVICE_DATABASES=SERVICE_DATABASES,
+        DB_BACKUP_ATTEMPTS="2",
+        STUB_PG_DUMP_FAIL_DATABASE="spicedb",
+    )
+
+    assert result.returncode == 1
+    assert "backup failed after 2 attempt(s): spicedb" in result.stderr
+    assert sandbox.dumped_databases() == [
+        "university",
+        "spicedb",
+        "spicedb",
+        "temporal",
+        "temporal_visibility",
+    ]
+    assert sandbox.result("spicedb") == "failed"
+    assert not (sandbox.backups / ".last-success-spicedb").exists()
+    for database in ("university", "temporal", "temporal_visibility"):
+        assert sandbox.result(database) == "ok"
+
+    health = sandbox.run("healthcheck", DB_BACKUP_SERVICE_DATABASES=SERVICE_DATABASES)
+
+    assert health.returncode == 1
+    assert "no successful backup recorded yet for spicedb" in health.stderr
+    assert "for university" not in health.stderr
+
+
+def test_the_health_check_names_the_stale_database(sandbox: Sandbox) -> None:
+    for database in DATABASES:
+        sandbox.marker(age_seconds=60, database=database)
+    healthy = sandbox.run("healthcheck", DB_BACKUP_SERVICE_DATABASES=None)
+    assert healthy.returncode == 0, healthy.stderr
+
+    sandbox.marker(age_seconds=14 * SECONDS_PER_HOUR, database="temporal")
+    stale = sandbox.run("healthcheck", DB_BACKUP_SERVICE_DATABASES=None)
+
+    assert stale.returncode == 1
+    assert "newest successful backup of temporal is" in stale.stderr
+    assert "of temporal_visibility" not in stale.stderr
+
+
+def test_a_new_application_dump_is_followed_by_new_dumps_of_the_others(
+    sandbox: Sandbox,
+) -> None:
+    # The services already have a dump for the latest slot; the application does not.
+    # SpiceDB must still be dumped again, so it is never older than the application.
+    sandbox.marker(age_seconds=5 * SECONDS_PER_HOUR)
+    for database in DATABASES[1:]:
+        sandbox.marker(age_seconds=600, database=database)
+    sandbox.clock("3 0 0")
+
+    result = sandbox.run("loop", STUB_SLEEP_LIMIT="1", DB_BACKUP_SERVICE_DATABASES=None)
+
+    assert result.returncode == 0, result.stderr
+    assert sandbox.dumped_databases() == list(DATABASES)
+
+
+def test_the_loop_dumps_only_the_databases_that_miss_the_slot(
+    sandbox: Sandbox,
+) -> None:
+    for database in DATABASES:
+        sandbox.marker(age_seconds=600, database=database)
+    sandbox.marker(age_seconds=5 * SECONDS_PER_HOUR, database="temporal")
+    sandbox.clock("3 0 0")
+
+    result = sandbox.run("loop", STUB_SLEEP_LIMIT="1", DB_BACKUP_SERVICE_DATABASES=None)
+
+    assert result.returncode == 0, result.stderr
+    assert sandbox.dumped_databases() == ["temporal"]
+
+
+def test_retention_counts_each_database_on_its_own(sandbox: Sandbox) -> None:
+    stamps = [f"202612{day:02d}T020000Z" for day in range(1, 4)]
+    for stamp in stamps:
+        for database in DATABASES:
+            sandbox.add_dump(stamp, name=database)
+
+    result = sandbox.run("once", DB_BACKUP_SERVICE_DATABASES=None, DB_BACKUP_KEEP="2")
+
+    assert result.returncode == 0, result.stderr
+    for database in DATABASES:
+        kept = [name for name in sandbox.dumps() if name.rsplit("-", 1)[0] == database]
+        assert len(kept) == 2, database
+        assert f"{database}-{stamps[2]}.dump" in kept
 
 
 # ------------------------------------------------------- the volume hand-over
@@ -765,38 +924,50 @@ def _install_volume_stubs(sandbox: Sandbox, state: str) -> None:
         stub = sandbox.bin / name
         stub.write_text(body, encoding="utf-8", newline="\n")
         stub.chmod(0o755)
-    (sandbox.state / "volume.state").write_text(state + "\n", encoding="utf-8")
+    for volume in _VOLUMES:
+        (sandbox.state / f"{volume}.state").write_text(state + "\n", encoding="utf-8")
 
 
-def _volume(sandbox: Sandbox) -> str:
-    return (sandbox.state / "volume.state").read_text(encoding="utf-8").strip()
+def _volume(sandbox: Sandbox, name: str) -> str:
+    return (sandbox.state / f"{name}.state").read_text(encoding="utf-8").strip()
+
+
+def _handed_over(sandbox: Sandbox) -> None:
+    for volume, owner in _VOLUMES.items():
+        assert _volume(sandbox, volume) == f"{owner}:750"
 
 
 def test_the_hand_over_succeeds_on_every_run_not_only_the_first(
     sandbox: Sandbox,
 ) -> None:
     _install_volume_stubs(sandbox, "0:0:755")  # a new named volume belongs to root
+    changes = [
+        line
+        for volume, owner in _VOLUMES.items()
+        for line in (
+            f"stat -c %u:%g:%a /{volume}",
+            f"chown 0:0 /{volume}",
+            f"chmod 0750 /{volume}",
+            f"chown {owner} /{volume}",
+        )
+    ]
+    looks = [f"stat -c %u:%g:%a /{volume}" for volume in _VOLUMES]
 
     first = sandbox.run_snippet(_hand_over_command())
     assert first.returncode == 0, first.stderr
-    assert _volume(sandbox) == "999:999:700"
-    assert sandbox.lines("hand-over.log") == [
-        "stat -c %u:%g:%a /backups",
-        "chown 0:0 /backups",
-        "chmod 0700 /backups",
-        "chown 999:999 /backups",
-    ]
+    _handed_over(sandbox)
+    assert sandbox.lines("hand-over.log") == changes
 
     for _ in range(2):
         again = sandbox.run_snippet(_hand_over_command())
         assert again.returncode == 0, again.stderr
-        assert _volume(sandbox) == "999:999:700"
+        _handed_over(sandbox)
     # Later runs only look: nothing is changed on a volume that is already handed over.
-    assert sandbox.lines("hand-over.log")[4:] == ["stat -c %u:%g:%a /backups"] * 2
+    assert sandbox.lines("hand-over.log")[len(changes) :] == looks * 2
 
 
 @pytest.mark.parametrize(
-    "state", ["999:999:755", "0:0:700", "0:0:755", "1000:1000:700"]
+    "state", ["999:999:700", "10001:999:755", "0:0:700", "0:0:755", "1000:1000:750"]
 )
 def test_the_hand_over_repairs_a_half_done_or_hand_edited_volume(
     sandbox: Sandbox, state: str
@@ -806,14 +977,14 @@ def test_the_hand_over_repairs_a_half_done_or_hand_edited_volume(
     result = sandbox.run_snippet(_hand_over_command())
 
     assert result.returncode == 0, result.stderr
-    assert _volume(sandbox) == "999:999:700"
+    _handed_over(sandbox)
 
 
 def test_negative_control_the_old_command_fails_on_the_second_run(
     sandbox: Sandbox,
 ) -> None:
     _install_volume_stubs(sandbox, "0:0:755")
-    old_command = "chmod 0700 /backups && chown 999:999 /backups"
+    old_command = "chmod 0750 /backups && chown 999:999 /backups"
 
     assert sandbox.run_snippet(old_command).returncode == 0
     second = sandbox.run_snippet(old_command)

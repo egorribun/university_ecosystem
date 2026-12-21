@@ -204,6 +204,14 @@ services:
       STORAGE_S3_ENDPOINT_URL: https://minio:9000
       AWS_CA_BUNDLE: /run/secrets/internal_tls_ca
 
+  # The backup agent reads the uploads through the same HTTPS endpoint.
+  backup-agent:
+    secrets:
+      - internal_tls_ca
+    environment:
+      STORAGE_S3_ENDPOINT_URL: https://minio:9000
+      AWS_CA_BUNDLE: /run/secrets/internal_tls_ca
+
   # Caddy proxies /storage/* to the object store and verifies it with the CA.
   caddy:
     secrets:

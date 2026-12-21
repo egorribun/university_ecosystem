@@ -3,7 +3,8 @@
 Two scheduled backups exist and they must agree. The Helm backup CronJob's default
 schedule runs twice a day, 12 hours apart. The production Compose stack runs the
 ``db-backup`` pg_dump sidecar (owner decision 2026-12-20) at the same two slots, 02:00
-and 14:00, and keeps 14 dumps, which is 7 days. The Job history limits and the
+and 14:00, and keeps 14 dumps, which is 7 days; since owner decision 2026-12-22 the
+``backup-agent`` service adds the uploaded files on the same slots. The Job history limits and the
 24-hour Job TTL are not part of the decision and stay as they were: the TTL bounds how
 long finished Jobs stay visible, and the long-term history lives in the Job logs and
 the bucket objects. These tests pin the chart, the sidecar's slots against the chart,
@@ -171,7 +172,19 @@ def test_only_the_production_compose_file_defines_a_backup_service() -> None:
             launch = " ".join(
                 str(service.get(key, "")) for key in ("command", "entrypoint")
             )
-            if compose_file == COMPOSE_FILE and name in {"db-backup", "db-backup-init"}:
+            if compose_file == COMPOSE_FILE and name in {
+                "db-backup",
+                "db-backup-init",
+                "backup-agent",
+            }:
+                continue
+            # Overlays only add settings to the agent: its TLS trust in the
+            # production TLS stack, and the off-host store.
+            if name == "backup-agent" and compose_file.name in {
+                "docker-compose.prod-tls.yml",
+                "docker-compose.backup-offhost.yml",
+            }:
+                assert "image" not in service and not launch.strip(), launch
                 continue
             assert "backup" not in name, f"{compose_file.name}: {name}"
             assert "pg_dump" not in launch, f"{compose_file.name}: {name}"
@@ -210,13 +223,15 @@ def test_backup_runbook_states_the_cadence_for_helm_and_compose() -> None:
     assert "same three days" not in cadence
     assert "sets no `timeZone`" in cadence
     # Compose: the sidecar of the 2026-12-20 decision, no longer an operator duty.
-    assert f"`db-backup` service (owner decision {COMPOSE_DECISION}" in cadence
+    assert "runs the `db-backup` and `backup-agent`" in cadence
+    assert f"(owner decisions {COMPOSE_DECISION} and 2026-12-22" in cadence
     assert "02:00 and 14:00 Moscow time" in cadence
-    assert f"newest {COMPOSE_KEEP} dumps (7 days)" in cadence
+    assert f"newest {COMPOSE_KEEP} rounds (7 days)" in cadence
     assert "#compose-database-backup-sidecar" in cadence
     assert "no scheduler and no scheduled backup service" not in cadence
     assert "at least every 12 hours" not in cadence
-    assert "covers the database only" in cadence
+    assert "back up the application, SpiceDB and Temporal databases" in cadence
+    assert "and the uploaded files" in cadence
 
 
 def test_backup_runbook_documents_the_sidecar_restore_retention_and_off_host_copy() -> (
@@ -236,7 +251,14 @@ def test_backup_runbook_documents_the_sidecar_restore_retention_and_off_host_cop
     assert "restore_drill restore-dump" in sidecar
     assert "Restore into the production stack" in sidecar
     assert "has not been rehearsed on the production" in sidecar
-    assert "postgres_password" in sidecar and "never from the environment" in sidecar
+    assert "`ue_backup_db_password`" in sidecar
+    assert "never from the environment" in sidecar
+    # What the 2026-12-22 decision added, and what an operator must not assume.
+    assert "`docker-compose.observability.yml`" not in sidecar
+    assert "-f docker-compose.observability.yml" in sidecar
+    assert "docker-compose.backup-offhost.yml" in sidecar
+    assert "What can be inconsistent" in sidecar
+    assert "datastore repair" in sidecar and "transaction-ids" in sidecar
     # The one-shot is idempotent, and a failed slot is retried until it succeeds.
     assert "every later `up` finds that done" in sidecar
     assert "no dump for the latest slot yet; trying again in N s" in sidecar

@@ -3,19 +3,31 @@
 #
 # The pinned PostgreSQL image already ships pg_dump, pg_restore and GNU coreutils, so
 # nothing is installed and no cron daemon runs: a small loop sleeps until the next
-# slot of DB_BACKUP_TIMES in DB_BACKUP_TIMEZONE, dumps the database and prunes old
+# slot of DB_BACKUP_TIMES in DB_BACKUP_TIMEZONE, dumps every database and prunes old
 # dumps. Dumps use the custom format with --no-owner --no-privileges, like the Helm
 # CronJob and scripts/backup_db.py, so every restore path is the same.
 #
+# The databases are PGDATABASE (the application) and then
+# DB_BACKUP_SERVICE_DATABASES (spicedb, temporal, temporal_visibility), one pg_dump
+# each. They are not one transaction. SpiceDB is dumped after the application
+# database, and again whenever the application database is, so restored
+# permissions are never older than the rows they protect.
+#
+# Uploaded files, the off-host copy and the metrics belong to the `backup-agent`
+# service (scripts/backup_agent.py), which reads this directory.
+#
 # Modes (first argument):
 #   loop         default: catch up when a slot was missed, then dump at every slot.
-#   once         take one dump now, with the configured retries; non-zero on failure.
-#   healthcheck  exit 0 while the newest successful dump is young enough.
+#   once         dump every database now, with the configured retries; non-zero
+#                when one of them fails.
+#   healthcheck  exit 0 while every database has a successful dump that is young
+#                enough.
 #   seconds-until-next SECONDS_OF_DAY, seconds-since-last SECONDS_OF_DAY
 #                print the schedule arithmetic for a local time of day.
 #
 # Environment (all but the credentials have defaults):
 #   PGHOST (postgres), PGPORT (5432), PGUSER, PGDATABASE, PGPASSWORD_FILE
+#   DB_BACKUP_SERVICE_DATABASES ("spicedb temporal temporal_visibility")
 #   DB_BACKUP_DIR (/backups)           DB_BACKUP_TIMES ("02:00 14:00", local HH:MM)
 #   DB_BACKUP_TIMEZONE (Europe/Moscow) DB_BACKUP_KEEP (14 newest dumps)
 #   DB_BACKUP_ATTEMPTS (3)             DB_BACKUP_RETRY_DELAY_SECONDS (300)
@@ -27,10 +39,12 @@
 # environment and is never logged. Files in DB_BACKUP_DIR:
 #   <database>-<UTC yyyymmddThhmmssZ>.dump          the dump, published by a rename
 #   <database>-<UTC yyyymmddThhmmssZ>.dump.sha256   its checksum, `sha256sum -c` format
-#   .last-success                                   "<epoch seconds> <dump name>"
+#   .last-success-<database>                        "<epoch seconds> <dump name>"
+#   .last-result-<database>                         "<epoch seconds> ok|failed"
 set -eu
 set +x
-umask 077
+# Group-readable: backup-agent reads the dumps and markers as a member of the group.
+umask 027
 LC_ALL=C
 export LC_ALL
 
@@ -87,7 +101,23 @@ load_schedule() {
     TIMES=${times# }
     DB_BACKUP_KEEP=$(whole_number DB_BACKUP_KEEP "${DB_BACKUP_KEEP:-14}" 1 9999)
     DB_BACKUP_POLL_SECONDS=$(whole_number DB_BACKUP_POLL_SECONDS "${DB_BACKUP_POLL_SECONDS:-300}" 1 3600)
-    marker=$DB_BACKUP_DIR/.last-success
+}
+
+# The application database first, then the service databases.
+load_databases() {
+    case ${PGDATABASE-} in
+        '' | *[!A-Za-z0-9_]*) die "PGDATABASE must be a plain database name" ;;
+    esac
+    DATABASES=$PGDATABASE
+    for database in ${DB_BACKUP_SERVICE_DATABASES-spicedb temporal temporal_visibility}; do
+        case $database in
+            *[!A-Za-z0-9_]*) die "DB_BACKUP_SERVICE_DATABASES must list plain database names" ;;
+        esac
+        case " $DATABASES " in
+            *" $database "*) die "database $database is listed twice" ;;
+        esac
+        DATABASES="$DATABASES $database"
+    done
 }
 
 # Longest gap between two slots, in seconds (a day for a single slot).
@@ -111,9 +141,7 @@ load_database() {
     PGPORT=${PGPORT:-5432}
     export PGHOST PGPORT
     [ -n "${PGUSER-}" ] || die "PGUSER is required"
-    case ${PGDATABASE-} in
-        '' | *[!A-Za-z0-9_]*) die "PGDATABASE must be a plain database name" ;;
-    esac
+    load_databases
     DB_BACKUP_ATTEMPTS=$(whole_number DB_BACKUP_ATTEMPTS "${DB_BACKUP_ATTEMPTS:-3}" 1 10)
     DB_BACKUP_RETRY_DELAY_SECONDS=$(whole_number DB_BACKUP_RETRY_DELAY_SECONDS "${DB_BACKUP_RETRY_DELAY_SECONDS:-300}" 0 3600)
     password_file=${PGPASSWORD_FILE-}
@@ -162,8 +190,9 @@ seconds_since_last() {
     printf '%s\n' "$best"
 }
 
-# Epoch seconds of the newest successful dump; fails when there is none.
+# Epoch seconds of the newest successful dump of database $1; fails when there is none.
 last_success() {
+    marker=$DB_BACKUP_DIR/.last-success-$1
     [ -f "$marker" ] || return 1
     last=
     read -r last _ < "$marker" || return 1
@@ -176,7 +205,7 @@ last_success() {
 # Remove what a killed run left behind. Only this service writes to the directory.
 remove_leftovers() {
     for leftover in "$DB_BACKUP_DIR"/.*.partial "$DB_BACKUP_DIR"/.*.partial.sha256 \
-        "$DB_BACKUP_DIR"/.last-success.new; do
+        "$DB_BACKUP_DIR"/.last-success-*.new "$DB_BACKUP_DIR"/.last-result-*.new; do
         [ -e "$leftover" ] || continue
         rm -f -- "${leftover:?}" || err "cannot remove $leftover"
     done
@@ -186,11 +215,11 @@ remove_leftovers() {
     done
 }
 
-# Keep the newest DB_BACKUP_KEEP dumps. Only names this script generates match; a
-# file an operator adds by hand is never touched. A failure here is reported but
-# does not undo the backup that was just published.
+# Keep the newest DB_BACKUP_KEEP dumps of database $1. Only names this script
+# generates match; a file an operator adds by hand is never touched. A failure here
+# is reported but does not undo the backup that was just published.
 prune_old_dumps() {
-    set -- "$DB_BACKUP_DIR/$PGDATABASE"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
+    set -- "$DB_BACKUP_DIR/$1"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
     [ -e "$1" ] || return 0
     while [ "$#" -gt "$DB_BACKUP_KEEP" ]; do
         if rm -f -- "${1:?}" "${1:?}.sha256"; then
@@ -204,17 +233,17 @@ prune_old_dumps() {
 
 take_backup() {
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
-    while [ -e "$DB_BACKUP_DIR/$PGDATABASE-$stamp.dump" ]; do
+    while [ -e "$DB_BACKUP_DIR/$1-$stamp.dump" ]; do
         sleep 1
         stamp=$(date -u +%Y%m%dT%H%M%SZ)
     done
-    name=$PGDATABASE-$stamp.dump
+    name=$1-$stamp.dump
     published=$DB_BACKUP_DIR/$name
     partial=$DB_BACKUP_DIR/.$name.partial
     started=$(date +%s)
     rm -f -- "${partial:?}" "${partial:?}.sha256"
-    log "dumping $PGDATABASE from $PGHOST:$PGPORT as $PGUSER into $name"
-    if ! PGPASSWORD=$password PGCONNECT_TIMEOUT=10 pg_dump --format=custom \
+    log "dumping $1 from $PGHOST:$PGPORT as $PGUSER into $name"
+    if ! PGDATABASE=$1 PGPASSWORD=$password PGCONNECT_TIMEOUT=10 pg_dump --format=custom \
         --no-owner --no-privileges --lock-wait-timeout=120s --file="$partial"; then
         rm -f -- "${partial:?}"
         err "pg_dump failed"
@@ -245,24 +274,35 @@ take_backup() {
         err "cannot publish $name"
         return 1
     fi
-    if ! printf '%s %s\n' "$(date +%s)" "$name" > "$DB_BACKUP_DIR/.last-success.new" ||
-        ! mv -f -- "$DB_BACKUP_DIR/.last-success.new" "$marker"; then
+    if ! write_marker ".last-success-$1" "$(date +%s) $name"; then
         err "cannot record the success of $name"
         return 1
     fi
     log "backup complete: $name $size bytes sha256=$digest in $(($(date +%s) - started)) s"
-    prune_old_dumps
+    prune_old_dumps "$1"
     return 0
 }
 
+# Replace a marker file atomically.
+write_marker() {
+    printf '%s\n' "$2" > "$DB_BACKUP_DIR/$1.new" && mv -f -- "$DB_BACKUP_DIR/$1.new" "$DB_BACKUP_DIR/$1"
+}
+
+record_result() {
+    write_marker ".last-result-$1" "$(date +%s) $2" || err "cannot record the result for $1"
+}
+
+# Dump database $1 with the configured retries.
 run_with_retries() {
     attempt=1
     while :; do
-        if take_backup; then
+        if take_backup "$1"; then
+            record_result "$1" ok
             return 0
         fi
         if [ "$attempt" -ge "$DB_BACKUP_ATTEMPTS" ]; then
-            err "backup failed after $attempt attempt(s)"
+            record_result "$1" failed
+            err "backup failed after $attempt attempt(s): $1"
             return 1
         fi
         err "attempt $attempt of $DB_BACKUP_ATTEMPTS failed; retrying in $DB_BACKUP_RETRY_DELAY_SECONDS s"
@@ -277,12 +317,46 @@ nap() {
     wait "$!"
 }
 
-# True when no dump finished since the most recent slot (or none exists at all):
+# True when database $1 has no dump since the most recent slot (or none at all):
 # after a restart, a host reboot or an outage, and again once a slot has come.
-# $1 is the local time of day in seconds.
+# $2 is the epoch time of that slot.
 slot_missed() {
-    last=$(last_success) || return 0
-    [ "$(($(date +%s) - last))" -gt "$(seconds_since_last "$1")" ]
+    last=$(last_success "$1") || return 0
+    [ "$last" -lt "$2" ]
+}
+
+any_slot_missed() {
+    for database in $DATABASES; do
+        ! slot_missed "$database" "$1" || return 0
+    done
+    return 1
+}
+
+# Dump every database that has no dump since the slot at epoch $1. After a new dump
+# of the application database, the others are dumped again, so they are newer.
+# One failure does not stop the other databases.
+run_round() {
+    round_failed=
+    redo=
+    for database in $DATABASES; do
+        if [ -z "$redo" ] && ! slot_missed "$database" "$1"; then
+            continue
+        fi
+        if run_with_retries "$database"; then
+            [ "$database" != "$PGDATABASE" ] || redo=1
+        else
+            round_failed=1
+        fi
+    done
+    [ -z "$round_failed" ]
+}
+
+run_all() {
+    round_failed=
+    for database in $DATABASES; do
+        run_with_retries "$database" || round_failed=1
+    done
+    [ -z "$round_failed" ]
 }
 
 # Wait before the next round for a slot that keeps failing: the retry delay times the
@@ -300,7 +374,7 @@ retry_backoff() {
 loop() {
     trap 'log "stopping"; exit 0' TERM INT
     remove_leftovers
-    log "backing up $PGDATABASE at $TIMES $DB_BACKUP_TIMEZONE, keeping the newest $DB_BACKUP_KEEP dumps in $DB_BACKUP_DIR"
+    log "backing up $DATABASES at $TIMES $DB_BACKUP_TIMEZONE, keeping the newest $DB_BACKUP_KEEP dumps of each in $DB_BACKUP_DIR"
     failed_rounds=0
     starting=1
     while :; do
@@ -309,7 +383,8 @@ loop() {
             nap 60
             continue
         fi
-        if slot_missed "$now"; then
+        slot_start=$(($(date +%s) - $(seconds_since_last "$now")))
+        if any_slot_missed "$slot_start"; then
             if [ "$failed_rounds" -gt 0 ]; then
                 log "retrying the dump that the latest slot is waiting for"
             elif [ -n "$starting" ]; then
@@ -318,7 +393,7 @@ loop() {
                 log "scheduled slot reached"
             fi
             starting=
-            if run_with_retries; then
+            if run_round "$slot_start"; then
                 failed_rounds=0
             else
                 failed_rounds=$((failed_rounds + 1))
@@ -336,17 +411,22 @@ loop() {
 }
 
 healthcheck() {
-    if ! last=$(last_success); then
-        printf 'no successful backup recorded yet\n' >&2
-        return 1
-    fi
     limit=${DB_BACKUP_MAX_AGE_SECONDS:-$(($(longest_gap_seconds) + 3600))}
     limit=$(whole_number DB_BACKUP_MAX_AGE_SECONDS "$limit" 1 8640000)
-    age=$(($(date +%s) - last))
-    if [ "$age" -gt "$limit" ]; then
-        printf 'the newest successful backup is %s s old (limit %s s)\n' "$age" "$limit" >&2
-        return 1
-    fi
+    healthy=0
+    for database in $DATABASES; do
+        if ! last=$(last_success "$database"); then
+            printf 'no successful backup recorded yet for %s\n' "$database" >&2
+            healthy=1
+            continue
+        fi
+        age=$(($(date +%s) - last))
+        if [ "$age" -gt "$limit" ]; then
+            printf 'the newest successful backup of %s is %s s old (limit %s s)\n' "$database" "$age" "$limit" >&2
+            healthy=1
+        fi
+    done
+    return "$healthy"
 }
 
 mode=${1:-loop}
@@ -360,10 +440,11 @@ case $mode in
         load_schedule
         load_database
         remove_leftovers
-        run_with_retries
+        run_all
         ;;
     healthcheck)
         load_schedule
+        load_databases
         healthcheck
         ;;
     seconds-until-next | seconds-since-last)

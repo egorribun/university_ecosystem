@@ -168,6 +168,7 @@ put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
 put ue_app_db_password "$UE_APP_DB_PASSWORD"
 put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
 put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put ue_backup_db_password "$(rand 32)"  # read-only backup login
 put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
 put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
 put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
@@ -361,24 +362,31 @@ no terminal.
 
 ### Database backups
 
-The production file runs the `db-backup` service (owner decision 2026-12-20): a
-`pg_dump` sidecar built from the same pinned image as `postgres`. It dumps the
-application database every 12 hours, at 02:00 and 14:00 Moscow time, the cadence of
-the Helm CronJob, and keeps the newest 14 dumps (7 days) with their SHA-256 files on
-the `db-backups` volume. It needs no cron on the host, no package and no extra secret:
-its login is the one `postgres` was initialised with, read from the existing
-`postgres_password` file. Change the defaults with `DB_BACKUP_TIMES` (`02:00 14:00`),
-`DB_BACKUP_TIMEZONE` (`Europe/Moscow`) and `DB_BACKUP_KEEP` (`14`).
+The production file backs itself up every 12 hours, at 02:00 and 14:00 Moscow time,
+the cadence of the Helm CronJob (owner decisions 2026-12-20 and 2026-12-22). The
+`db-backup` sidecar, built from the same pinned image as `postgres`, dumps the
+application, SpiceDB and both Temporal databases; `backup-agent` copies the uploaded
+files of `minio`. Both keep the newest 14 rounds (7 days) on the server, without cron
+on the host or any new package. Change the defaults with `DB_BACKUP_TIMES`
+(`02:00 14:00`), `DB_BACKUP_TIMEZONE` (`Europe/Moscow`) and `DB_BACKUP_KEEP` (`14`).
 
-`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup`
-shows the state. `unhealthy` means that no dump succeeded for 13 hours; the reason is
-an `ERROR:` line in `logs db-backup`. Compose sends no alert, so check it.
+The sidecar logs in as `ue_backup`, a read-only role that `postgres-roles-init`
+creates from the secret file `ue_backup_db_password`
+(`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`, required). **An existing server needs that file
+and variable before its next `up`:** the stack does not render without them. Use
+letters and digits, for example `openssl rand -hex 24`.
 
-The volume lives on the same host as the database: copy dumps to another machine
-(`docker compose cp`, with the `.sha256` file), because losing the host or running
-`down -v` removes them. The dumps cover the application database only, not the
-uploads in `minio`; a paired database and object snapshot remains an operator
-procedure. Restore, retention, off-host copy and the restore-drill check:
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
+shows the state. `unhealthy` means that no backup of some part succeeded for 13
+hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
+result of every part are Prometheus metrics with the alert `BackupStale`, which only
+`docker-compose.observability.yml` evaluates; nothing sends a notification.
+
+The backups live on the same host as the data: losing the host or running `down -v`
+removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible
+store to copy them elsewhere (off by default), or copy them by hand. Restore order,
+what can be inconsistent between the parts, retention, the off-host copy and the
+restore-drill check:
 [the backup runbook](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
 
 ## Local Docker resource modes

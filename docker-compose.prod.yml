@@ -16,6 +16,7 @@
 #   UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_migrator_db_password
 #   UE_SPICEDB_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_spicedb_db_password
 #   UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_temporal_db_password
+#   UE_BACKUP_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_backup_db_password
 #   POSTGRES_PASSWORD_SOURCE_FILE=/etc/university/secrets/postgres_password
 #   MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_totp_encryption_keys
 #   VAPID_PRIVATE_KEY_SOURCE_FILE=/etc/university/secrets/vapid_private_key
@@ -89,8 +90,10 @@
 # grant a read ACL to that mapped UID (and traverse ACLs on parent directories).
 # PgBouncer's pinned image runs as Alpine postgres UID:GID 70:70; pgvector uses
 # Debian postgres UID:GID 999:999. The pooler reads only app/worker
-# password files; roles-init reads all three role passwords and the bootstrap
-# password as UID 999. Grant role-file read ACLs to the required mapped identities.
+# password files; roles-init reads all role passwords and the bootstrap password
+# as UID 999, and db-backup reads ue_backup_db_password as UID 999. The
+# backup-agent reads the two STORAGE_S3_* files as UID 10001. Grant role-file
+# read ACLs to the required mapped identities.
 # A service-specific
 # Compose override can use separate source files if distinct ACLs are required. With
 # rootless Docker or user namespace remapping, grant access to the corresponding
@@ -146,6 +149,9 @@ secrets:
     file: ${UE_SPICEDB_DB_PASSWORD_SOURCE_FILE:?Set UE_SPICEDB_DB_PASSWORD_SOURCE_FILE for production}
   ue_temporal_db_password:
     file: ${UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE:?Set UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE for production}
+  # The read-only login of the database backups (ue_backup).
+  ue_backup_db_password:
+    file: ${UE_BACKUP_DB_PASSWORD_SOURCE_FILE:?Set UE_BACKUP_DB_PASSWORD_SOURCE_FILE for production}
   postgres_password:
     file: ${POSTGRES_PASSWORD_SOURCE_FILE:?Set POSTGRES_PASSWORD_SOURCE_FILE for production}
   mfa_totp_encryption_keys:
@@ -764,6 +770,7 @@ services:
       UE_SPICEDB_DB_PASSWORD_FILE: /run/secrets/ue_spicedb_db_password
       UE_TEMPORAL_DB_PASSWORD: !reset null
       UE_TEMPORAL_DB_PASSWORD_FILE: /run/secrets/ue_temporal_db_password
+      UE_BACKUP_DB_PASSWORD_FILE: /run/secrets/ue_backup_db_password
     secrets:
       - postgres_password
       - ue_migrator_db_password
@@ -771,37 +778,46 @@ services:
       - ue_worker_db_password
       - ue_spicedb_db_password
       - ue_temporal_db_password
+      - ue_backup_db_password
 
-  # Database backups every 12 hours (owner decision 2026-12-20, the cadence of the
-  # Helm CronJob `0 2,14 * * *`): a pg_dump sidecar built from the same pinned image
-  # as `postgres`, so the client matches the server major. It dumps the application
-  # database at 02:00 and 14:00 Moscow time (DB_BACKUP_TIMEZONE), writes custom-format
-  # dumps and a SHA-256 file to the `db-backups` volume, and keeps the newest 14
-  # (7 days); older dumps go only after a new one succeeded. There is no cron daemon:
-  # infrastructure/postgres-backup/backup.sh sleeps until the next slot and takes a
-  # catch-up dump after an outage. A failed dump is logged as ERROR, retried, and the
-  # container turns unhealthy once the newest dump is older than a slot plus an hour.
-  # The login is the bootstrap login of `postgres` (pg_dump needs a role that
-  # bypasses row-level security); its password comes only from the existing
-  # `postgres_password` secret file, which UID 999 can already read (see the header).
+  # Backups every 12 hours (owner decisions 2026-12-20 and 2026-12-22): at 02:00
+  # and 14:00 Moscow time (DB_BACKUP_TIMEZONE), like the Helm CronJob. Two services:
+  #   db-backup     pg_dump from the same pinned image as `postgres`, so the client
+  #                 matches the server major: the application, spicedb, temporal
+  #                 and temporal_visibility databases, custom-format dumps with a
+  #                 SHA-256 file each in `db-backups`, the newest 14 per database.
+  #                 No cron daemon: infrastructure/postgres-backup/backup.sh sleeps
+  #                 until the next slot and catches up after an outage.
+  #   backup-agent  scripts/backup_agent.py from the backend image: the uploads of
+  #                 the object store into `file-backups`, the optional off-host
+  #                 copy (docker-compose.backup-offhost.yml) and the Prometheus
+  #                 metrics of every part (port 9103, never published).
+  # The database login is ue_backup: read-only, not a superuser, provisioned by
+  # postgres-roles-init; its password comes only from the ue_backup_db_password
+  # secret file. A failed part is logged as ERROR and retried, and the container
+  # turns unhealthy once its newest success is older than a slot plus an hour.
   # Restore and copy-off-host steps: docs/runbooks/database-backup-restore.md.
   db-backup-init:
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
     profiles: ["prod"]
-    # A new named volume belongs to root; hand it to the non-root backup user. CHOWN is
-    # the only capability this one-shot keeps, and it has no network. Without FOWNER,
-    # root can change the mode only while root owns the directory, so the hand-over
-    # runs only when the volume is not already 999:999 with mode 0700 (every later
-    # `up` finds it done and changes nothing), and it takes a half-done or hand-edited
-    # volume back to root, sets the mode and gives it away last.
+    # A new named volume belongs to root; hand each to the non-root user that writes
+    # it, readable by group 999 (the agent reads the dumps). CHOWN is the only
+    # capability this one-shot keeps, and it has no network. Without FOWNER, root can
+    # change the mode only while root owns the directory, so the hand-over runs only
+    # when a volume is not already as wanted (every later `up` finds it done and
+    # changes nothing), and it takes a half-done or hand-edited volume back to root,
+    # sets the mode and gives it away last.
     user: "0:0"
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |-
-        [ "$$(stat -c %u:%g:%a /backups)" = 999:999:700 ] ||
-        { chown 0:0 /backups && chmod 0700 /backups && chown 999:999 /backups; }
+        [ "$$(stat -c %u:%g:%a /backups)" = 999:999:750 ] ||
+        { chown 0:0 /backups && chmod 0750 /backups && chown 999:999 /backups; }
+        [ "$$(stat -c %u:%g:%a /file-backups)" = 10001:999:750 ] ||
+        { chown 0:0 /file-backups && chmod 0750 /file-backups && chown 10001:999 /file-backups; }
     volumes:
       - db-backups:/backups
+      - file-backups:/file-backups
     network_mode: none
     read_only: true
     tmpfs:
@@ -829,24 +845,26 @@ services:
     environment:
       PGHOST: postgres
       PGPORT: "5432"
-      PGUSER: ${POSTGRES_USER:-university}
+      PGUSER: ue_backup
       PGDATABASE: ${POSTGRES_DB:-university}
-      PGPASSWORD_FILE: /run/secrets/postgres_password
+      PGPASSWORD_FILE: /run/secrets/ue_backup_db_password
       DB_BACKUP_DIR: /backups
       # Local times of the slots (HH:MM, space separated) in the time zone below.
       # Production runs on Moscow time, which has no daylight saving.
       DB_BACKUP_TIMES: ${DB_BACKUP_TIMES:-02:00 14:00}
       DB_BACKUP_TIMEZONE: ${DB_BACKUP_TIMEZONE:-Europe/Moscow}
-      # Number of dumps kept: 14 is 7 days at two dumps a day.
+      # Number of dumps kept per database: 14 is 7 days at two dumps a day.
       DB_BACKUP_KEEP: ${DB_BACKUP_KEEP:-14}
     secrets:
-      - postgres_password
+      - ue_backup_db_password
     volumes:
       - db-backups:/backups
       - ./infrastructure/postgres-backup:/backup-scripts:ro
     depends_on:
       postgres:
         condition: service_healthy
+      postgres-roles-init:
+        condition: service_completed_successfully
       db-backup-init:
         condition: service_completed_successfully
     networks:
@@ -878,6 +896,71 @@ services:
           # pg_dump streams and compresses; this bounds a dump of a large database.
           cpus: '0.50'
           memory: 256M
+  backup-agent:
+    profiles: ["prod"]
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+      target: runtime
+    command: ["python", "-m", "scripts.backup_agent", "run"]
+    # Group 999 reads the dumps of db-backup, mounted read-only.
+    user: "10001:999"
+    restart: unless-stopped
+    environment:
+      PGDATABASE: ${POSTGRES_DB:-university}
+      DB_BACKUP_DIR: /backups
+      FILE_BACKUP_DIR: /file-backups
+      DB_BACKUP_TIMES: ${DB_BACKUP_TIMES:-02:00 14:00}
+      DB_BACKUP_TIMEZONE: ${DB_BACKUP_TIMEZONE:-Europe/Moscow}
+      DB_BACKUP_KEEP: ${DB_BACKUP_KEEP:-14}
+      STORAGE_S3_ENDPOINT_URL: http://minio:9000
+      STORAGE_S3_BUCKET: uploads
+      STORAGE_S3_REGION: us-east-1
+      STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
+      STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
+      BACKUP_METRICS_HOST: 0.0.0.0
+      BACKUP_METRICS_PORT: "9103"
+    secrets:
+      - storage_s3_access_key_id
+      - storage_s3_secret_access_key
+    volumes:
+      - db-backups:/backups:ro
+      - file-backups:/file-backups
+      - ./scripts:/app/scripts:ro
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      db-backup-init:
+        condition: service_completed_successfully
+    networks:
+      # service_net reaches the object store; public reaches the off-host store and
+      # lets Prometheus scrape the metrics.
+      - service_net
+      - public
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=999,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.backup_agent", "healthcheck"]
+      interval: 5m
+      timeout: 60s
+      retries: 1
+      # The first files backup follows the first database dump, or after 30 minutes.
+      start_period: 45m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 512M
 
   # A host reboot, a Docker daemon restart or an out-of-memory kill must not leave
   # the stack half down: the base file gives these long-running services no restart
@@ -970,6 +1053,8 @@ services:
       retries: 5
 
 volumes:
-  # Dumps of the `db-backup` service. `docker compose down -v` removes it together
-  # with the database volume, so copy the dumps off the host as well (runbook).
+  # Dumps of `db-backup` and the files backups of `backup-agent`. `docker compose
+  # down -v` removes them together with the data, so copy them off the host
+  # (docker-compose.backup-offhost.yml or the runbook).
   db-backups:
+  file-backups:
