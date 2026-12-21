@@ -1013,6 +1013,26 @@ def test_unchanged_listed_migration_keeps_approved_no_decrease_baseline(
     assert errors == []
 
 
+def _git_work_tree() -> Path:
+    """Return the root of the Git work tree that holds this checkout.
+
+    git resolves paths against the current directory. mutmut runs this suite
+    from a mutants/ copy nested inside the checkout, so history is read from the
+    first enclosing directory with a ``.git`` entry, which is REPOSITORY_ROOT
+    itself in a regular checkout or worktree.
+    """
+    work_tree = next(
+        (
+            directory
+            for directory in (REPOSITORY_ROOT, *REPOSITORY_ROOT.parents)
+            if (directory / ".git").exists()
+        ),
+        None,
+    )
+    assert work_tree is not None, f"no .git entry at or above {REPOSITORY_ROOT}"
+    return work_tree
+
+
 def _prepare_historical_migration_sources(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1033,7 +1053,7 @@ def _prepare_historical_migration_sources(
             "--",
             "alembic/versions",
         ],
-        cwd=REPOSITORY_ROOT,
+        cwd=_git_work_tree(),
         check=True,
         capture_output=True,
         timeout=30,
@@ -1079,7 +1099,7 @@ def test_legacy_migration_exception_is_source_bound_to_approved_subset(
     _prepare_historical_migration_sources(monkeypatch, tmp_path, validator, contract)
 
     errors, unchanged_paths = validator._validate_legacy_migration_source_binding(
-        contract, REPOSITORY_ROOT
+        contract, _git_work_tree()
     )
 
     assert len(declared_paths) == 131
@@ -1098,13 +1118,13 @@ def test_legacy_migration_exception_treats_changed_blob_as_strict(
         monkeypatch, tmp_path, validator, contract
     )
     original_errors, original_unchanged = (
-        validator._validate_legacy_migration_source_binding(contract, REPOSITORY_ROOT)
+        validator._validate_legacy_migration_source_binding(contract, _git_work_tree())
     )
     assert original_errors == []
     changed_path = sorted(original_unchanged)[0]
     (source_root / changed_path).write_text("revision = 'changed'\n", encoding="utf-8")
     errors, unchanged_paths = validator._validate_legacy_migration_source_binding(
-        contract, REPOSITORY_ROOT
+        contract, _git_work_tree()
     )
 
     assert errors == []
@@ -1128,7 +1148,7 @@ def test_historical_migration_source_binding_rejects_a_missing_source(
     (source_root / missing_path).unlink()
 
     errors, unchanged_paths = validator._validate_legacy_migration_source_binding(
-        contract, REPOSITORY_ROOT
+        contract, _git_work_tree()
     )
 
     assert any(missing_path in error for error in errors)

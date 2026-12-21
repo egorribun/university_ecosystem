@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ast
 import inspect
+import re
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -247,11 +249,43 @@ async def test_edit_denial_never_runs_the_event_mutation(monkeypatch, name: str)
     assert request.subject.object.object_id == str(user_id)
 
 
+_GENERATED_SIBLING = re.compile(r"__mutmut_(?:\d+|orig)$")
+
+
+def _live_async_functions(source: str) -> list[ast.AsyncFunctionDef]:
+    """Return the async functions of a module that are product code.
+
+    mutmut keeps each mutated function in place with its original body and adds
+    an identical ``__mutmut_orig`` copy plus one sibling per mutant. The siblings
+    carry deliberately broken keywords, so a module that mutmut rewrote is read
+    without them. A module that mutmut did not rewrite is read in full, whatever
+    its functions are called.
+    """
+    tree = ast.parse(source)
+    instrumented = any(
+        isinstance(statement, ast.ImportFrom)
+        and statement.module == "mutmut.mutation.trampoline"
+        for statement in tree.body
+    )
+    functions: list[ast.AsyncFunctionDef] = []
+    pending: deque[ast.AST] = deque([tree])
+    while pending:
+        node = pending.popleft()
+        if (
+            instrumented
+            and isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and _GENERATED_SIBLING.search(node.name)
+        ):
+            continue  # also leaves out the nested functions of a sibling
+        if isinstance(node, ast.AsyncFunctionDef):
+            functions.append(node)
+        pending.extend(ast.iter_child_nodes(node))
+    return functions
+
+
 def _permission_checks(module: object) -> list[tuple[str, str, ast.Call]]:
     checks = []
-    for function in ast.walk(ast.parse(inspect.getsource(module))):
-        if not isinstance(function, ast.AsyncFunctionDef):
-            continue
+    for function in _live_async_functions(inspect.getsource(module)):
         for node in ast.walk(function):
             if (
                 isinstance(node, ast.Call)
@@ -271,9 +305,7 @@ def _permission_checks(module: object) -> list[tuple[str, str, ast.Call]]:
 
 def _helper_permission_calls(module: object) -> list[tuple[str, str]]:
     calls = []
-    for function in ast.walk(ast.parse(inspect.getsource(module))):
-        if not isinstance(function, ast.AsyncFunctionDef):
-            continue
+    for function in _live_async_functions(inspect.getsource(module)):
         for node in ast.walk(function):
             if (
                 isinstance(node, ast.Call)
@@ -289,6 +321,58 @@ def _helper_permission_calls(module: object) -> list[tuple[str, str]]:
                 )
                 calls.append((function.name, label))
     return calls
+
+
+_INSTRUMENTED_MODULE = (
+    "from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated\n"
+    "\n"
+    "@_mutmut_mutated(mutants_x_edit__mutmut)\n"
+    "async def edit():\n"
+    "    async def wrapper():\n"
+    "        pass\n"
+    '    await checker.check_permission(permission="edit")\n'
+    "\n"
+    "async def x_edit__mutmut_orig():\n"
+    "    async def wrapper():\n"
+    "        pass\n"
+    '    await checker.check_permission(permission="edit")\n'
+    "\n"
+    "async def x_edit__mutmut_1():\n"
+    "    async def wrapper():\n"
+    "        pass\n"
+    '    await checker.check_permission(permission="XXeditXX")\n'
+    "\n"
+    "class Route:\n"
+    "    async def update(self):\n"
+    "        pass\n"
+    "    async def xǁRouteǁupdate__mutmut_1(self):\n"
+    "        pass\n"
+)
+
+
+def test_generated_siblings_are_left_out_of_an_instrumented_module():
+    names = [function.name for function in _live_async_functions(_INSTRUMENTED_MODULE)]
+
+    assert sorted(names) == ["edit", "update", "wrapper"]
+
+
+def test_look_alike_names_are_kept_in_a_plain_module():
+    plain = _INSTRUMENTED_MODULE.replace(
+        "from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated\n",
+        "",
+    ).replace("@_mutmut_mutated(mutants_x_edit__mutmut)\n", "")
+    names = [function.name for function in _live_async_functions(plain)]
+
+    assert sorted(names) == [
+        "edit",
+        "update",
+        "wrapper",
+        "wrapper",
+        "wrapper",
+        "x_edit__mutmut_1",
+        "x_edit__mutmut_orig",
+        "xǁRouteǁupdate__mutmut_1",
+    ]
 
 
 def test_every_event_mutation_check_is_fully_consistent_and_reads_are_not():
