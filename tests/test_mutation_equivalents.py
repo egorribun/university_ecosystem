@@ -280,6 +280,107 @@ def test_the_schema_patterns_use_ascii_digit_classes() -> None:
     assert '"maximum": 9007199254740991' in schema
 
 
+@pytest.mark.parametrize(
+    ("path", "lane", "expected"),
+    [
+        ("frontend/src/utils/example.ts", "frontend", True),
+        ("frontend/src/pages/(app)/page+1.tsx", "frontend", True),
+        ("app/services/news.py", "backend", True),
+        ("app/services/news.py", "frontend", False),
+        ("frontend/src/utils/example.ts", "backend", False),
+        ("frontend/src/../../etc/passwd", "frontend", False),
+        ("frontend/src/./a.ts", "frontend", False),
+        ("app/services/*.py", "backend", False),
+        ("app/{a,b}.py", "backend", False),
+        ("/app/services/news.py", "backend", False),
+        ("app/services/news.py\n", "backend", False),
+        ("app/services/news.py", "other", False),
+        ("app/" + "a/" * 200 + "b.py", "backend", False),
+        (None, "backend", False),
+        (7, "frontend", False),
+    ],
+)
+def test_exact_repository_paths(path: object, lane: object, expected: bool) -> None:
+    assert equivalents.is_exact_repository_path(path, lane) is expected
+
+
+def test_record_source_paths_lists_each_exact_path_once_sorted() -> None:
+    registry = {
+        "version": 2,
+        "equivalent_mutants": [
+            {"lane": "frontend", "path": "frontend/src/b.ts"},
+            {"lane": "backend", "path": "app/services/news.py"},
+            {"lane": "backend", "path": "app/services/news.py"},
+            {"lane": "frontend", "path": "frontend/src/a.ts"},
+            {"lane": "frontend", "path": "frontend/src/../x.ts"},
+            {"lane": "backend", "path": "app/*.py"},
+            {"lane": "nowhere", "path": "app/x.py"},
+            {"lane": "backend"},
+            "not a record",
+        ],
+    }
+
+    assert equivalents.record_source_paths(registry) == [
+        "app/services/news.py",
+        "frontend/src/a.ts",
+        "frontend/src/b.ts",
+    ]
+
+
+@pytest.mark.parametrize(
+    "registry",
+    [
+        equivalents.LEGACY_EMPTY_REGISTRY,
+        {"version": 2, "equivalent_mutants": []},
+        {"version": 2},
+        {"version": 2, "equivalent_mutants": "x"},
+        {"version": 1, "exclusions": [{"path": "frontend/src/a.ts"}]},
+    ],
+)
+def test_record_source_paths_of_registries_without_records_is_empty(
+    registry: dict[str, Any],
+) -> None:
+    assert equivalents.record_source_paths(registry) == []
+
+
+def test_cli_record_paths_prints_one_path_per_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "registry.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "equivalent_mutants": [
+                    {"lane": "backend", "path": "app/services/news.py"},
+                    {"lane": "frontend", "path": "frontend/src/a.ts"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert equivalents.main(["record-paths", "--registry", str(path)]) == 0
+
+    assert capsys.readouterr().out.split() == [
+        "app/services/news.py",
+        "frontend/src/a.ts",
+    ]
+
+
+def test_cli_record_paths_rejects_an_unreadable_registry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "registry.json"
+    path.write_text('{"version": 2, "version": 2}', encoding="utf-8")
+
+    assert equivalents.main(["record-paths", "--registry", str(path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "duplicate JSON key" in captured.err
+    assert captured.out == ""
+
+
 def test_load_reports_an_unreadable_file(tmp_path: Path) -> None:
     with pytest.raises(equivalents.RegistryError, match="unable to read"):
         equivalents.load_registry(tmp_path / "missing.json")

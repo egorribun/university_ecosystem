@@ -151,16 +151,26 @@ to quarantine them. All three stay forbidden.
      timed out, wrong status or wrong mutmut version fails). A malformed or expired
      registry fails the check even when it holds no record for this run.
    - Nightly score records: `scripts/quality/mutation_regression.py build` reads the
-     registry and the sources of the commit the nightly run tested (`--source-root`;
-     the record workflow checks that commit out into `nightly-source` as data and
-     executes nothing from it). A frontend record is matched mutant by mutant by the
-     same rules as the inventory; for mutmut the merge of the exact shards does the
-     matching with the mutmut version `uv.lock` pins at that commit. A matched
-     mutant is tallied as `ignored`, outside the viable denominator, so it is never a
-     survivor in a record; the mutants stay in the universe digest. An expired,
-     fingerprint-mismatched, killed, timed-out or unmatched (stale) record makes the
-     night's record incomplete, which fails the recorder like any incomplete record.
-     The empty version 1 register of commits before this ADR reads as an empty
+     registry and the sources of the commit the nightly run tested (`--source-root`).
+     The record workflow is privileged (it holds a token and uploads artifacts), so it
+     never checks that commit out: the tree of a commit that the nightly tested could
+     carry anything a later step might run. It first requires the SHA to be a full
+     lowercase SHA and, through the compare API, an ancestor of `main` (or `main`
+     itself); the run was already chosen only if it belongs to this repository's
+     nightly workflow on `main`. Then it reads `quality/mutation-exclusions.json`,
+     `uv.lock` and exactly the source files that the registry's records name
+     (`mutation_equivalents.py record-paths` lists them, accepting only exact
+     repository paths) through the contents API as plain text into `nightly-source`.
+     Nothing there is executed, no cache or artifact is restored for it, a file that
+     does not exist at that commit is left for the record to report, and any other API
+     failure stops the step instead of becoming a record. A frontend record is matched
+     mutant by mutant by the same rules as the inventory; for mutmut the merge of the
+     exact shards does the matching with the mutmut version `uv.lock` pins at that
+     commit. A matched mutant is tallied as `ignored`, outside the viable denominator,
+     so it is never a survivor in a record; the mutants stay in the universe digest.
+     An expired, fingerprint-mismatched, killed, timed-out or unmatched (stale) record
+     makes the night's record incomplete, which fails the recorder like any incomplete
+     record. The empty version 1 register of commits before this ADR reads as an empty
      registry; a version 1 register with entries is invalid.
    - `scripts/quality/validate_quality_contract.py` keeps `--mutation-registry` and
      validates the file on every pull request with the same shared loader and

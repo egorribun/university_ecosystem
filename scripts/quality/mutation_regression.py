@@ -333,9 +333,6 @@ def _validated_run_identity(
         raise RecordError("source sha must be a 40-character lowercase hex digest")
 
 
-_LEGACY_EMPTY_REGISTRY: dict[str, Any] = {"version": 1, "exclusions": []}
-
-
 def load_record_registry(path: Path) -> dict[str, Any]:
     """Read the equivalent registry of the commit a run was built from (ADR-061).
 
@@ -348,7 +345,7 @@ def load_record_registry(path: Path) -> dict[str, Any]:
         registry = equivalents.load_registry(path)
     except equivalents.RegistryError as error:
         raise RecordError(str(error)) from error
-    if registry == _LEGACY_EMPTY_REGISTRY:
+    if registry == equivalents.LEGACY_EMPTY_REGISTRY:
         return {"version": equivalents.SCHEMA_VERSION, equivalents.RECORDS_KEY: []}
     return registry
 
