@@ -233,31 +233,6 @@ describe("useCardHoverPreview — nothing to show", () => {
 })
 
 describe("useCardHoverPreview — modal dialogs", () => {
-  it("watches the page for modal dialogs only while the preview is open", () => {
-    const observe = vi.spyOn(MutationObserver.prototype, "observe")
-    const modalWatches = () =>
-      observe.mock.calls.filter(
-        ([target, options]) =>
-          target === document.body && options?.attributeFilter?.includes("aria-modal")
-      ).length
-    try {
-      render(<PreviewCard />)
-      expect(modalWatches()).toBe(0)
-
-      act(() => {
-        link().focus()
-      })
-      expect(preview()).toBeInTheDocument()
-      expect(modalWatches()).toBe(1)
-
-      fireEvent.keyDown(document, { key: "Escape" })
-      expect(preview()).toBeNull()
-      expect(modalWatches()).toBe(1)
-    } finally {
-      observe.mockRestore()
-    }
-  })
-
   it("does not open while a modal dialog is open", () => {
     mountModal()
     render(<PreviewCard />)

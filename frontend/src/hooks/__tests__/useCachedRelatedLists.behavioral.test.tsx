@@ -4,11 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import {
-  acceptBrowserSessionGeneration,
-  invalidateSessionEpoch,
-  isCurrentBrowserSession,
-} from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, isCurrentBrowserSession } from "@/stores/sessionEpoch"
 import { useCachedRelatedLists } from "../useCachedRelatedLists"
 
 interface CachedListItem {
@@ -109,35 +105,8 @@ describe("useCachedRelatedLists behavioral guarantees", () => {
     }
   })
 
-  it("reads the cache again only for list events of its own root", () => {
-    const client = makeClient()
-    const view = render(
-      <QueryClientProvider client={client}>
-        <CachedTitlesProbe root="news" />
-      </QueryClientProvider>
-    )
-    const readQueries = vi.spyOn(client, "getQueriesData")
-    try {
-      act(() => {
-        client.setQueryData(["news", "detail", "n-1"], makePage("n-1", "Detail"))
-        client.setQueryData(["events", "list", "e-1"], makePage("e-1", "Event"))
-        client.setQueryData(["users", "me"], makePage("u-1", "Me"))
-      })
-      expect(readQueries).not.toHaveBeenCalled()
-      expect(screen.getByLabelText("Cached titles").textContent).toBe("")
-
-      act(() => {
-        client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
-      })
-      expect(readQueries).toHaveBeenCalled()
-      expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
-    } finally {
-      view.unmount()
-      client.clear()
-    }
-  })
-
-  it("stops following session changes once the component unmounts", async () => {
+  it("hides the cached lists while another tab owns the session and shows them again afterwards", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
     const client = makeClient()
     client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
     const view = render(
@@ -145,22 +114,50 @@ describe("useCachedRelatedLists behavioral guarantees", () => {
         <CachedTitlesProbe root="news" />
       </QueryClientProvider>
     )
-    const readQueries = vi.spyOn(client, "getQueriesData")
     try {
-      await act(async () => {
-        invalidateSessionEpoch()
-      })
-      expect(readQueries).toHaveBeenCalled()
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
 
-      view.unmount()
-      readQueries.mockClear()
+      const ownMarker = localStorage.getItem(generationKey)
+      localStorage.setItem(generationKey, JSON.stringify({ nonce: "other-tab", hash: "other" }))
       await act(async () => {
-        invalidateSessionEpoch()
+        window.dispatchEvent(new StorageEvent("storage", { key: generationKey }))
       })
-      expect(readQueries).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("")
+
+      if (ownMarker === null) localStorage.removeItem(generationKey)
+      else localStorage.setItem(generationKey, ownMarker)
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key: generationKey }))
+      })
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
     } finally {
+      view.unmount()
       client.clear()
     }
+  })
+
+  it("follows the lists of its own root and releases the cache subscription on unmount", () => {
+    const client = makeClient()
+    const cache = client.getQueryCache()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CachedTitlesProbe root="news" />
+      </QueryClientProvider>
+    )
+    expect(cache.hasListeners()).toBe(true)
+
+    act(() => {
+      client.setQueryData(["events", "list", "e-1"], makePage("e-1", "Event"))
+    })
+    expect(screen.getByLabelText("Cached titles").textContent).toBe("")
+    act(() => {
+      client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
+    })
+    expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
+
+    view.unmount()
+    expect(cache.hasListeners()).toBe(false)
+    client.clear()
   })
 
   it("rebinds the store when root or QueryClient provider changes", () => {

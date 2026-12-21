@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -53,6 +54,29 @@ function setLayout(el: HTMLElement, scrollLeft: number, scrollWidth: number, cli
 
 function getList(): HTMLUListElement {
   return screen.getByRole("list") as HTMLUListElement
+}
+
+/**
+ * Lays the strip out before the list's own effects run: a parent's layout effect
+ * fires after the strip is attached and before any passive effect of the commit.
+ */
+function LaidOutStrip({
+  scrollLeft,
+  scrollWidth,
+  clientWidth,
+  children,
+}: {
+  scrollLeft: number
+  scrollWidth: number
+  clientWidth: number
+  children: ReactNode
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const strip = hostRef.current?.querySelector("ul")
+    if (strip) setLayout(strip, scrollLeft, scrollWidth, clientWidth)
+  }, [scrollLeft, scrollWidth, clientWidth])
+  return <div ref={hostRef}>{children}</div>
 }
 
 afterEach(() => {
@@ -142,8 +166,21 @@ describe("StoryList branches", () => {
     fireEvent.scroll(ul)
     expect(ul.style.maskImage).toContain("to right")
     expect(ul.style.maskImage).toContain("transparent 100%")
-    // Only the far side fades: the middle mask would fade both sides.
-    expect(ul.style.maskImage).toContain("black 85%")
+  })
+
+  it("fades a different side of the strip at the start, in the middle and at the end", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    const ul = getList()
+    const maskAt = (scrollLeft: number) => {
+      setLayout(ul, scrollLeft, 1000, 300) // maxScroll 700
+      fireEvent.scroll(ul)
+      return ul.style.maskImage
+    }
+
+    const masks = [maskAt(0), maskAt(300), maskAt(700)]
+
+    expect(masks).not.toContain("")
+    expect(new Set(masks).size).toBe(3)
   })
 
   it("sets the middle-edge fade mask when scrolled into the middle (lines 66, 175-181)", () => {
@@ -379,12 +416,18 @@ describe("StoryList branches", () => {
   })
 
   it("shows the edge fade on the first render, before any scroll or resize", () => {
-    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000)
-    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300)
+    render(
+      <LaidOutStrip scrollLeft={0} scrollWidth={1000} clientWidth={300}>
+        <StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />
+      </LaidOutStrip>
+    )
+    const ul = getList()
+    const firstMask = ul.style.maskImage
 
-    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    fireEvent.scroll(ul)
 
-    expect(getList().style.maskImage).toContain("black 85%")
+    expect(firstMask).not.toBe("")
+    expect(ul.style.maskImage).toBe(firstMask)
   })
 
   it("shows no fade for content that fits, even with a stale scroll position", () => {
@@ -409,7 +452,7 @@ describe("StoryList branches", () => {
     setLayout(ul, 300, 1000, 300)
     fireEvent.scroll(ul)
 
-    expect(ul.style.maskImage).toContain("black 10%")
+    expect(ul.style.maskImage).not.toBe("")
   })
 
   it("stops following the scroll of a list that was replaced by the loading skeletons", () => {

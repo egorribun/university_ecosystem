@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLayoutEffect, type PropsWithChildren } from "react"
 
 import type { NewsItem } from "@/api/news"
-import * as sessionEpoch from "@/stores/sessionEpoch"
 import {
   acceptBrowserSessionGeneration,
   getSessionEpoch,
@@ -842,30 +841,21 @@ describe("news feed after another tab replaces the session marker", () => {
     }
   })
 
-  it("releases its storage and session subscriptions when the feed unmounts", () => {
-    const removeListener = vi.spyOn(window, "removeEventListener")
-    const subscribed: Array<() => void> = []
-    let released = 0
-    const subscribe = sessionEpoch.subscribeSessionIdentity
-    vi.spyOn(sessionEpoch, "subscribeSessionIdentity").mockImplementation((listener) => {
-      const unsubscribe = subscribe(listener)
-      subscribed.push(unsubscribe)
-      return () => {
-        released += 1
-        unsubscribe()
-      }
-    })
+  it("stops reading the session marker once the feed has unmounted", async () => {
     const client = makeClient()
     client.setQueryData(newsListQueryKey(filters), infinite(accountAItem))
     const { unmount } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
       wrapper: wrapperFor(client),
     })
-    expect(subscribed.length).toBeGreaterThan(0)
-
     unmount()
+    const storageRead = vi.spyOn(Storage.prototype, "getItem")
 
-    expect(released).toBe(subscribed.length)
-    expect(removeListener).toHaveBeenCalledWith("storage", expect.any(Function))
+    // Another tab replaces the marker: only a feed that is still mounted looks at it.
+    publishGeneration("generation-b", "hash-b")
+    await Promise.resolve()
+
+    expect(storageRead.mock.calls.filter(([key]) => key === generationStorageKey)).toEqual([])
+    storageRead.mockRestore()
   })
 
   it("does not store the feed of an account that another account replaced before the write", () => {
