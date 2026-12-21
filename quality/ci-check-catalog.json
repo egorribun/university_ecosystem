@@ -5554,6 +5554,62 @@
           }
         }
       }
+    },
+    {
+      "path": ".github/workflows/nightly-test-order.yml",
+      "name": "Nightly Test Order Check",
+      "owner": "@egorribun",
+      "events": [
+        {
+          "event": "schedule",
+          "guard": "[{\"cron\":\"40 6 * * *\"}]"
+        },
+        {
+          "event": "repository_dispatch",
+          "guard": "{\"types\":[\"run-nightly-test-order\"]}"
+        },
+        {
+          "event": "workflow_dispatch",
+          "guard": "{}"
+        }
+      ],
+      "jobs": {
+        "resolve-seed": {
+          "profile": "nightly",
+          "check_name_template": "Resolve shuffle seed",
+          "expected_timeout_minutes": 5,
+          "expected_duration_seconds": 300,
+          "guard": "${{ github.repository == 'egorribun/university_ecosystem' }}",
+          "needs": [],
+          "artifacts": [],
+          "retry_policy": {
+            "mode": "none",
+            "first_failure_preserved": true,
+            "classifier": "not_applicable",
+            "review_required": false
+          }
+        },
+        "shuffled-unit-tests": {
+          "profile": "nightly",
+          "matrix_governance": {
+            "max_parallel": 2
+          },
+          "check_name_template": "Shuffled unit tests (shard ${{ matrix.shard }}/4)",
+          "expected_timeout_minutes": 45,
+          "expected_duration_seconds": 2700,
+          "guard": "workflow trigger",
+          "needs": [
+            "resolve-seed"
+          ],
+          "artifacts": [],
+          "retry_policy": {
+            "mode": "none",
+            "first_failure_preserved": true,
+            "classifier": "not_applicable",
+            "review_required": false
+          }
+        }
+      }
     }
   ]
 }

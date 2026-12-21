@@ -1,0 +1,160 @@
+name: Nightly Test Order Check
+
+# The frontend unit suite normally runs in one fixed file and test order, so a
+# test that only passes because an earlier test left state behind (a module
+# cache, a mock, a global, a timer) stays invisible. This advisory lane runs the
+# same suite sharded exactly like the PR unit-test job, but with Vitest's file
+# and test order shuffled by one seed per run.
+#
+# - The seed is the UTC calendar date (YYYYMMDD) unless a manual repository
+#   dispatch supplies one, so a night explores a new order and a rerun of the
+#   same night replays the same order. It is resolved once and shared by every
+#   shard, printed in each log and recorded in the run summary.
+# - To reproduce a failure, run the command in the run summary: the seed and
+#   shard index fully determine the order, which is independent of the machine.
+# - Coverage is intentionally not collected here: the merged coverage gate stays
+#   in the PR unit-test job, and this lane only proves order independence.
+on:
+  schedule:
+    # Daily at 06:40 UTC. The other daily lanes start at 01:00 (nightly full
+    # gate), 02:30 (quality history), 03:00 (live acceptance), 03:17 (internal
+    # mTLS on kind), 04:30 (Go mutation diagnostic) and 05:20, 13:20 and 21:20
+    # (mutation score record); the Monday and Sunday lanes start by 05:00. No
+    # other lane uses this slot. The mutation shards of the full gate can still
+    # be running, which is why this lane caps itself at two concurrent runners.
+    - cron: "40 6 * * *"
+  # Checkov CKV_GHA_7 rejects any workflow_dispatch input, and this repository
+  # does not silence checks inline, so the seed cannot be a dispatch input.
+  # Manual replays use repository_dispatch, which also always resolves this
+  # workflow from the default branch: an optional `client_payload.seed` selects
+  # the order to replay, and without it the run uses the date seed. A plain
+  # workflow_dispatch also runs the date seed.
+  repository_dispatch:
+    types: [run-nightly-test-order]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  # GitHub keeps one running and one pending run per group. Keep this advisory
+  # lane in its own queue so it can never replace a pending required PR run or
+  # a nightly full gate run.
+  group: nightly-test-order-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  resolve-seed:
+    name: Resolve shuffle seed
+    if: ${{ github.repository == 'egorribun/university_ecosystem' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+    steps:
+      - name: Resolve and validate the seed
+        id: seed
+        shell: bash
+        env:
+          # Untrusted dispatch payload: it reaches the shell only as data in
+          # this variable and is accepted only as 1-10 ASCII digits, no leading zero.
+          REQUESTED_SEED: ${{ github.event.client_payload.seed }}
+        run: |
+          set -euo pipefail
+          seed="$REQUESTED_SEED"
+          if [[ -z "$seed" ]]; then
+            seed="$(date -u +%Y%m%d)"
+          fi
+          # No leading zero, so the number Vitest parses is exactly the text
+          # that is logged and replayed.
+          if [[ ! "$seed" =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo "::error::The shuffle seed must be 1-10 ASCII digits without a leading zero."
+            exit 1
+          fi
+          echo "seed=$seed" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Test order seed::$seed"
+          {
+            echo "## Nightly test order"
+            echo
+            echo "Shuffle seed: \`$seed\`"
+            echo
+            echo "Every shard runs \`vitest --sequence.shuffle --sequence.seed=$seed\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  shuffled-unit-tests:
+    name: Shuffled unit tests (shard ${{ matrix.shard }}/4)
+    needs: resolve-seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Same four logical shards as the PR unit-test job, with the same cap so
+      # this lane never monopolizes the shared runner pool.
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # The unit tests load the committed WASM packages. Refuse to run against
+      # bytes that do not match their source provenance.
+      - name: Verify committed WASM modules
+        run: node scripts/verify-wasm-artifacts.mjs
+
+      - name: Announce the shuffle seed
+        shell: bash
+        env:
+          SHUFFLE_SEED: ${{ needs.resolve-seed.outputs.seed }}
+          SHARD_ID: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          echo "::notice title=Test order seed (shard ${SHARD_ID}/4)::${SHUFFLE_SEED}"
+          echo "Test order seed: ${SHUFFLE_SEED} (shard ${SHARD_ID}/4)"
+          {
+            echo "### Shard ${SHARD_ID}/4, seed \`${SHUFFLE_SEED}\`"
+            echo
+            echo "Reproduce from \`frontend/\` after \`npm ci\`:"
+            echo
+            echo "\`\`\`"
+            echo "npm run test -- --shard=${SHARD_ID}/4 --sequence.shuffle --sequence.seed=${SHUFFLE_SEED}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the unit-test shard in shuffled order
+        run: >-
+          npm run test --
+          --shard="${SHARD_ID}/4"
+          --sequence.shuffle
+          --sequence.seed="${SHUFFLE_SEED}"
+          --maxWorkers=4
+        env:
+          CI: "true"
+          SHARD_ID: ${{ matrix.shard }}
+          SHUFFLE_SEED: ${{ needs.resolve-seed.outputs.seed }}
+
+      - name: Point at the failing order
+        if: ${{ failure() }}
+        shell: bash
+        env:
+          SHUFFLE_SEED: ${{ needs.resolve-seed.outputs.seed }}
+          SHARD_ID: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          echo "::error title=Order-dependent test::Shard ${SHARD_ID}/4 failed with shuffle seed ${SHUFFLE_SEED}. Reproduce with: npm run test -- --shard=${SHARD_ID}/4 --sequence.shuffle --sequence.seed=${SHUFFLE_SEED}"
