@@ -12,6 +12,7 @@
  * live Workbox runtime.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { deferred } from "@/tests/helpers/testHarness"
 
 // ─── Workbox mocks ────────────────────────────────────────────────────────────
 
@@ -215,6 +216,18 @@ describe("clearSessionCaches", () => {
     expect(deletedCaches).toContain("api-news-interactions")
     expect(deletedCaches).toContain("api-events-cache")
     expect(deletedCaches).not.toContain("fonts-cache")
+  })
+
+  it("purges the shared media cache but not its versioned successor", async () => {
+    const { mock: cachesMock, deletedCaches } = createCachesMock([
+      "media-public",
+      "media-public:v2",
+    ])
+    vi.stubGlobal("caches", cachesMock)
+
+    await mod.clearSessionCaches()
+
+    expect(deletedCaches).toEqual(["media-public"])
   })
 
   it("is a no-op when there are no matching caches", async () => {
@@ -456,6 +469,227 @@ describe("initApiCaching — route matching", () => {
     it("GET /api/events is still routed when navigator is offline", () => {
       vi.stubGlobal("navigator", { onLine: false })
       expect(isRouteMatched("/api/events")).toBe(true)
+    })
+  })
+
+  // ── Private route: session plugin, expiry policy and final ownership check ──
+
+  describe("private route session safeguards", () => {
+    type SessionPlugin = {
+      cacheWillUpdate(arg: { response: Response }): Promise<Response | null>
+      cachedResponseWillBeUsed(arg: { cachedResponse?: Response }): Promise<Response | null>
+      cacheDidUpdate(): Promise<void>
+      fetchDidSucceed(arg: { response: Response; request: Request }): Promise<Response>
+    }
+
+    let deletedCaches: string[]
+    let openedCaches: Array<{ name: string; deletedRequests: Request[] }>
+
+    beforeEach(() => {
+      deletedCaches = []
+      openedCaches = []
+      vi.stubGlobal("caches", {
+        keys: vi.fn(async () => []),
+        delete: vi.fn(async (name: string) => {
+          deletedCaches.push(name)
+          return true
+        }),
+        open: vi.fn(async (name: string) => {
+          const opened = { name, deletedRequests: [] as Request[] }
+          openedCaches.push(opened)
+          return { delete: vi.fn(async (request: Request) => opened.deletedRequests.push(request)) }
+        }),
+      })
+    })
+
+    async function startPrivateRequest(hash = "plugin-account") {
+      mod.setSessionHash(hash)
+      await privateRouteHandler()(privateRouteContext("/api/schedule"))
+      const options = networkFirstOptions.at(-1)
+      const plugins = options?.plugins as unknown[]
+      return {
+        plugin: plugins[0] as SessionPlugin,
+        expiration: plugins[1] as { opts: unknown },
+        cacheName: options?.cacheName as string,
+      }
+    }
+
+    it("stores and serves responses only while its own session is current", async () => {
+      const { plugin } = await startPrivateRequest()
+      const fresh = new Response("fresh", { status: 200 })
+      const cached = new Response("cached", { status: 200 })
+
+      await expect(plugin.cacheWillUpdate({ response: fresh })).resolves.toBe(fresh)
+      await expect(plugin.cachedResponseWillBeUsed({ cachedResponse: cached })).resolves.toBe(
+        cached
+      )
+
+      mod.setSessionHash("another-account")
+
+      await expect(plugin.cacheWillUpdate({ response: fresh })).resolves.toBeNull()
+      await expect(plugin.cachedResponseWillBeUsed({ cachedResponse: cached })).resolves.toBeNull()
+    })
+
+    it("does not take a later login that reuses its scope for its own session", async () => {
+      const { plugin } = await startPrivateRequest("same-account")
+      const scope = mod.getSessionCacheScope()!
+      const fresh = new Response("fresh", { status: 200 })
+      const cached = new Response("cached", { status: 200 })
+
+      await mod.clearSessionCaches()
+      mod.setSessionHash("same-account", scope)
+
+      expect(mod.getSessionCacheScope()).toBe(scope)
+      await expect(plugin.cacheWillUpdate({ response: fresh })).resolves.toBeNull()
+      await expect(plugin.cachedResponseWillBeUsed({ cachedResponse: cached })).resolves.toBeNull()
+    })
+
+    it.each([
+      [
+        "a response that forbids storage",
+        () => new Response("x", { status: 200, headers: { "Cache-Control": "no-store" } }),
+      ],
+      [
+        "a response that demands revalidation",
+        () =>
+          new Response("x", { status: 200, headers: { "Cache-Control": "max-age=0, no-cache" } }),
+      ],
+      ["a partial response", () => new Response("x", { status: 206 })],
+      ["a failure", () => new Response("x", { status: 404 })],
+    ])("neither stores nor serves %s", async (_label, makeResponse) => {
+      const { plugin } = await startPrivateRequest()
+
+      await expect(plugin.cacheWillUpdate({ response: makeResponse() })).resolves.toBeNull()
+      await expect(
+        plugin.cachedResponseWillBeUsed({ cachedResponse: makeResponse() })
+      ).resolves.toBeNull()
+    })
+
+    it("serves nothing when the cache holds no entry", async () => {
+      const { plugin } = await startPrivateRequest()
+
+      await expect(plugin.cachedResponseWillBeUsed({})).resolves.toBeNull()
+    })
+
+    it("keeps a finished write while its session is current and removes the namespace after a logout", async () => {
+      const { plugin, cacheName } = await startPrivateRequest()
+
+      await plugin.cacheDidUpdate()
+      expect(deletedCaches).toEqual([])
+
+      mod.setSessionHash(null)
+      await plugin.cacheDidUpdate()
+      expect(deletedCaches).toEqual([cacheName])
+    })
+
+    it("rejects a response that arrives after its session ended", async () => {
+      const { plugin } = await startPrivateRequest()
+      const request = new Request("http://localhost/api/schedule")
+      const response = new Response("late", { status: 200 })
+
+      mod.setSessionHash("another-account")
+      const outcome = await plugin.fetchDidSucceed({ response, request })
+
+      expect(outcome.type).toBe("error")
+      expect(openedCaches).toEqual([])
+    })
+
+    it("lets a storable response through without touching the cache", async () => {
+      const { plugin } = await startPrivateRequest()
+      const request = new Request("http://localhost/api/schedule")
+      const response = new Response("fresh", { status: 200 })
+
+      await expect(plugin.fetchDidSucceed({ response, request })).resolves.toBe(response)
+      expect(openedCaches).toEqual([])
+    })
+
+    it("drops the stored copy when a response forbids storage", async () => {
+      const { plugin, cacheName } = await startPrivateRequest()
+      const request = new Request("http://localhost/api/schedule")
+      const response = new Response("fresh", {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      })
+
+      await expect(plugin.fetchDidSucceed({ response, request })).resolves.toBe(response)
+      expect(openedCaches).toEqual([{ name: cacheName, deletedRequests: [request] }])
+    })
+
+    it("revokes the session when the server answers 401", async () => {
+      const { plugin } = await startPrivateRequest()
+      const request = new Request("http://localhost/api/schedule")
+      const response = new Response("denied", { status: 401 })
+
+      await expect(plugin.fetchDidSucceed({ response, request })).resolves.toBe(response)
+      expect(mod.getSessionHash()).toBeNull()
+      expect(openedCaches).toEqual([])
+    })
+
+    it("keeps private responses for an hour", async () => {
+      const { expiration } = await startPrivateRequest()
+
+      expect(expiration.opts).toEqual({ maxEntries: 100, maxAgeSeconds: 3_600 })
+    })
+
+    it("marks the synthetic timeout answer as uncacheable JSON", async () => {
+      vi.useFakeTimers()
+      mod.setSessionHash("session-timeout")
+      networkFirstHandleResult = new Promise<Response>(() => undefined)
+
+      const pending = privateRouteHandler()(privateRouteContext("/api/schedule"))
+      await vi.advanceTimersByTimeAsync(6_000)
+      const response = await pending
+
+      expect(response.status).toBe(504)
+      expect(response.headers.get("Content-Type")).toBe("application/json")
+      expect(response.headers.get("Cache-Control")).toBe("no-store")
+    })
+
+    it("leaves no timer behind once the strategy has answered", async () => {
+      vi.useFakeTimers()
+      mod.setSessionHash("session-timer")
+
+      const response = await privateRouteHandler()(privateRouteContext("/api/schedule"))
+
+      expect(response.status).toBe(200)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    describe("answer that outlives its session", () => {
+      async function answerAfter(change: () => void, status: number) {
+        const answer = deferred<Response>()
+        networkFirstHandleResult = answer.promise
+        mod.setSessionHash("slow-account")
+        const pending = privateRouteHandler()(privateRouteContext("/api/schedule"))
+        await vi.waitFor(() => expect(networkFirstOptions).toHaveLength(1))
+        change()
+        answer.resolve(new Response("slow", { status }))
+        return pending
+      }
+
+      it("is replaced by a network error after a logout", async () => {
+        const response = await answerAfter(() => mod.setSessionHash(null), 200)
+
+        expect(response.type).toBe("error")
+      })
+
+      it("is replaced by a network error after another account signs in", async () => {
+        const response = await answerAfter(() => mod.setSessionHash("other-account"), 200)
+
+        expect(response.type).toBe("error")
+      })
+
+      it("delivers the 401 that ended the session itself", async () => {
+        const response = await answerAfter(() => mod.setSessionHash(null), 401)
+
+        expect(response.status).toBe(401)
+      })
+
+      it("replaces a 401 meant for the previous account when another account has signed in", async () => {
+        const response = await answerAfter(() => mod.setSessionHash("other-account"), 401)
+
+        expect(response.type).toBe("error")
+      })
     })
   })
 })
