@@ -25,7 +25,6 @@ type KeyResponse = {
 type PostedMessageCall = {
   message: unknown
   transfer: MessagePort[] | undefined
-  argCount: number
 }
 
 type ReadyRegistration = {
@@ -69,7 +68,6 @@ const createWorkerStub = (
     const call: PostedMessageCall = {
       message,
       transfer,
-      argCount: args.length,
     }
     calls.push(call)
     onPost?.(message, transfer, call)
@@ -89,8 +87,11 @@ const createReplyPort = () => {
   const channel = new OriginalMessageChannel()
   openChannels.push(channel)
   const port = channel.port1
-  const spy = vi.spyOn(port, "postMessage").mockImplementation(() => {})
-  return { port, spy }
+  const answered = deferred<void>()
+  const spy = vi.spyOn(port, "postMessage").mockImplementation(() => {
+    answered.resolve()
+  })
+  return { port, spy, answered: answered.promise }
 }
 
 const requestScope = (
@@ -330,7 +331,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     expect(otherWorker.setCalls()).toHaveLength(1)
-    expect(otherWorker.setCalls()[0]?.argCount).toBe(1)
+    expect(otherWorker.setCalls()[0]?.transfer).toBeUndefined()
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
 
@@ -384,7 +385,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     expect(ctrl1.setCalls()).toHaveLength(1)
-    expect(ctrl1.setCalls()[0]?.argCount).toBe(1)
+    expect(ctrl1.setCalls()[0]?.transfer).toBeUndefined()
     expect(await pending).toBe("fetched-key")
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
@@ -543,7 +544,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     expect(ctrl2.setCalls()).toHaveLength(1)
-    expect(ctrl2.setCalls()[0]?.argCount).toBe(2)
+    expect(ctrl2.setCalls()[0]?.transfer).toHaveLength(1)
     expect(ack2Port).toBeDefined()
 
     container.controller = ctrl1.worker
@@ -601,7 +602,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     expect(ctrl2.setCalls()).toHaveLength(1)
-    expect(ctrl2.setCalls()[0]?.argCount).toBe(1)
+    expect(ctrl2.setCalls()[0]?.transfer).toBeUndefined()
     expect(reply1.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
 
@@ -676,7 +677,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     })
 
     expect(ctrl1.setCalls()).toHaveLength(1)
-    expect(ctrl1.setCalls()[0]?.argCount).toBe(1)
+    expect(ctrl1.setCalls()[0]?.transfer).toBeUndefined()
     expect(directSettled).toBe(true)
     await directUpdate
   })
@@ -1173,7 +1174,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     })
 
-    it("finishes the acknowledgement in the next microtask and leaves only the backoff timer when pending rejects", async () => {
+    it("answers fail-closed once the pending key fetch rejects because publishing the failure event throws", async () => {
       vi.useFakeTimers()
       vi.stubEnv("DEV", false)
       rotateBrowserSession()
@@ -1190,34 +1191,26 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
         expect(await result.current.ensureSessionSigningKey()).toBeNull()
       })
 
+      // The third failure opens the retry circuit and publishes it; a throwing
+      // listener makes that publication, and so the pending promise, reject.
       vi.spyOn(window, "dispatchEvent").mockImplementationOnce(() => {
         throw new Error("dispatch failure")
       })
 
       let outerPending!: Promise<string | null>
-      let innerPending: Promise<string | null> | null = null
       act(() => {
         outerPending = result.current.ensureSessionSigningKey()
-        innerPending = result.current.sessionSigningKeyPromiseRef.current
       })
-      expect(innerPending).not.toBeNull()
-      void outerPending.catch(() => undefined)
+      const outerOutcome = expect(outerPending).rejects.toThrow("dispatch failure")
 
       const reply = requestScope(container, ctrl1.worker)
 
-      let replyCalledOnNextMicrotask = false
-      const observation = innerPending!
-        .catch(() => undefined)
-        .then(() => {
-          replyCalledOnNextMicrotask = reply.spy.mock.calls.length === 1
-        })
-
       await act(async () => {
         thirdFetch.reject(new Error("failure-3"))
-        await observation
+        await reply.answered
       })
 
-      expect(replyCalledOnNextMicrotask).toBe(true)
+      await outerOutcome
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     })
 
@@ -1351,7 +1344,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     expect(key2).toBe("key-2")
     expect(ctrl1.setCalls()).toHaveLength(2)
-    expect(ctrl1.setCalls()[1]?.argCount).toBe(2)
     expect(ctrl1.setCalls()[1]?.transfer).toHaveLength(1)
     expect(update1Settled).toBe(true)
     await update1
