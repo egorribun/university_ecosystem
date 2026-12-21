@@ -77,7 +77,7 @@ import { MapFeature } from "@/features/map/MapFeature"
 
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)"
 
-/** A media query list whose "change" listeners can be fired. */
+/** A media query list (jsdom has none) whose "change" listeners can be fired and counted. */
 class ChangeableMediaQuery {
   private readonly listeners = new Map<string, Set<EventListenerOrEventListenerObject>>()
   readonly onchange = null
@@ -104,6 +104,13 @@ class ChangeableMediaQuery {
       else listener.handleEvent(event)
     }
     return true
+  }
+
+  /** Listeners still registered, whatever their type. */
+  get listenerCount(): number {
+    let count = 0
+    for (const bucket of this.listeners.values()) count += bucket.size
+    return count
   }
 }
 
@@ -167,6 +174,15 @@ describe("MapFeature colour theme subscription", () => {
     })
 
     expect(screen.getByLabelText("Map theme")).toHaveTextContent("dark")
+  })
+
+  it("removes the colour-scheme listener it added, with the same type and callback, on unmount", async () => {
+    const view = await renderMap()
+    expect(darkSchemeQuery().listenerCount).toBe(1)
+
+    view.unmount()
+
+    expect(darkSchemeQuery().listenerCount).toBe(0)
   })
 })
 

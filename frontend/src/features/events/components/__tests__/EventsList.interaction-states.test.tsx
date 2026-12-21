@@ -80,6 +80,23 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe("EventsList keyboard highlight", () => {
+  it("highlights no card until the keyboard position is known", () => {
+    const { container } = renderList(makeProps())
+
+    expect(screen.getAllByRole("article")).toHaveLength(2)
+    expect(container.querySelector(".ring-2")).toBeNull()
+  })
+
+  it("highlights only the card at the keyboard position", () => {
+    const { container } = renderList(makeProps({ activeKeyboardIndex: 1 }))
+
+    const highlighted = container.querySelectorAll(".ring-2")
+    expect(highlighted).toHaveLength(1)
+    expect(highlighted[0]).toContainElement(screen.getByRole("article", { name: "Closing Panel" }))
+  })
+})
+
 describe("EventsList refresh indicator", () => {
   it("appears only while the listed events refetch in the background", () => {
     const view = renderList(makeProps())

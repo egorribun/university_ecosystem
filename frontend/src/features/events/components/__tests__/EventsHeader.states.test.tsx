@@ -41,7 +41,7 @@ afterEach(() => {
 })
 
 describe("EventsHeader selection states", () => {
-  it("marks exactly the selected category chip as active", () => {
+  it("marks exactly the selected category chip as current and active", () => {
     const { rerender } = render(<EventsHeader {...makeProps({ activeCategory: "all" })} />)
     const toolbar = screen.getByRole("toolbar", { name: enEvents.aria.categoryFilter })
     const allChip = within(toolbar).getByRole("button", { name: enEvents.categories.all })
@@ -49,14 +49,20 @@ describe("EventsHeader selection states", () => {
     const seminarChip = within(toolbar).getByRole("button", { name: enEvents.categories.seminar })
 
     expect(allChip).toHaveAttribute("aria-current", "page")
-    expect(lectureChip).not.toHaveAttribute("aria-current")
-    expect(seminarChip).not.toHaveAttribute("aria-current")
+    expect(allChip).toHaveAttribute("data-active", "true")
+    for (const chip of [lectureChip, seminarChip]) {
+      expect(chip).not.toHaveAttribute("aria-current")
+      expect(chip).not.toHaveAttribute("data-active")
+    }
 
     rerender(<EventsHeader {...makeProps({ activeCategory: "lecture" })} />)
 
-    expect(allChip).not.toHaveAttribute("aria-current")
     expect(lectureChip).toHaveAttribute("aria-current", "page")
-    expect(seminarChip).not.toHaveAttribute("aria-current")
+    expect(lectureChip).toHaveAttribute("data-active", "true")
+    for (const chip of [allChip, seminarChip]) {
+      expect(chip).not.toHaveAttribute("aria-current")
+      expect(chip).not.toHaveAttribute("data-active")
+    }
   })
 
   it("adds the active-filter dot to the filter button only while a filter is applied", () => {

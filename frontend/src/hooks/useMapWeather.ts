@@ -164,15 +164,17 @@ async function fetchWeather(): Promise<MapWeatherData> {
   const hourlyTemps: number[] = json.hourly?.temperature_2m ?? []
   const hourlyCodes: number[] = json.hourly?.weather_code ?? []
 
-  hourlyTimes.slice(0, 12).forEach((time, i) => {
-    const hour = parseProviderWallHour(time)
-    if (hour === null) return
+  // Indexed like the provider's arrays; a non-array `time` has no usable length or entries.
+  const hourlyIndexes = Array.from({ length: Math.min(hourlyTimes.length, 12) }, (_, i) => i)
+  for (const i of hourlyIndexes) {
+    const hour = parseProviderWallHour(hourlyTimes[i])
+    if (hour === null) continue
     hourlyForecast.push({
       hour,
       temperature: Math.round(hourlyTemps[i] ?? 0),
       condition: wmoToCondition(hourlyCodes[i] ?? 0),
     })
-  })
+  }
 
   const data: MapWeatherData = {
     temperature: Math.round(current.temperature_2m),
