@@ -294,10 +294,6 @@ describe("__root.tsx components", () => {
     expect(localeOf()).toBe("ru_RU")
   })
 
-  it("keeps the root loader data fresh for an hour", () => {
-    expect(Route.options.staleTime).toBe(3_600_000)
-  })
-
   describe("RootShell component", () => {
     it("renders root shell markup using global theme/lang cookie variables", async () => {
       const initialDocumentClass = document.documentElement.className

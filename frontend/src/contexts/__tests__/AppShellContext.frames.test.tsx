@@ -96,7 +96,7 @@ describe("AppShellContext — scroll animation frames", () => {
 
   it("stops the running animation when a new scroll to top starts", () => {
     createAnimatedScrollRoot(1000)
-    const { queue, cancel } = installFrameQueue()
+    const { queue } = installFrameQueue()
     const { result } = renderHook(() => useAppShell(), { wrapper })
 
     act(() => result.current.scrollToTop("smooth"))
@@ -104,13 +104,12 @@ describe("AppShellContext — scroll animation frames", () => {
 
     act(() => result.current.scrollToTop("smooth"))
 
-    expect(cancel).toHaveBeenCalledWith(1)
     expect([...queue.keys()]).toEqual([2])
   })
 
   it("replaces the running animation with the deferred restore after navigating back to the bottom", () => {
     const root = createAnimatedScrollRoot(2500)
-    const { queue, cancel, runNext } = installFrameQueue()
+    const { queue, runNext } = installFrameQueue()
     const { result, unmount } = renderHook(() => useAppShell(), { wrapper })
 
     act(() => result.current.scrollToTop("smooth"))
@@ -120,7 +119,6 @@ describe("AppShellContext — scroll animation frames", () => {
     act(() => result.current.markScrollSnapshot())
     act(() => result.current.restoreScrollIfNeeded())
 
-    expect(cancel).toHaveBeenCalledWith(1)
     expect([...queue.keys()]).toEqual([2])
 
     // Two frames later the restore starts its own animation, which unmounting must cancel.

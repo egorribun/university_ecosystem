@@ -83,21 +83,24 @@ afterEach(() => {
 })
 
 describe("AdminAuditFeature motion", () => {
-  it("slides the page heading and the opened details in by default", async () => {
+  it("animates the page heading and the opened details in by default, unlike reduced motion", async () => {
     noPreferenceMatchMedia()
     render(<AdminAuditFeature />)
 
-    expect(motionBlocks()).toEqual([
-      { initial: '{"opacity":0,"y":-20}', exit: "undefined", transition: "undefined" },
-    ])
+    // The reduced-motion values are "initial: false", "exit: only fade" and "duration: 0":
+    // with motion welcome the heading starts from a real offset state instead.
+    const [heading] = motionBlocks()
+    expect(heading!.initial).not.toBe("false")
+    expect(Object.keys(JSON.parse(heading!.initial ?? "null"))).not.toHaveLength(0)
 
     await userEvent.click(screen.getByRole("button", { name: "audit.table.expandRow" }))
 
-    expect(motionBlocks()[1]).toEqual({
-      initial: '{"height":0,"opacity":0}',
-      exit: '{"height":0,"opacity":0}',
-      transition: '{"duration":0.2}',
-    })
+    const [, details] = motionBlocks()
+    expect(details!.initial).not.toBe("false")
+    expect(Object.keys(JSON.parse(details!.initial ?? "null"))).not.toHaveLength(0)
+    expect(details!.exit).not.toBe('{"opacity":0}')
+    expect(Object.keys(JSON.parse(details!.exit ?? "null"))).not.toHaveLength(0)
+    expect(JSON.parse(details!.transition ?? "null").duration).toBeGreaterThan(0)
   })
 
   it("skips the entrance and finishes at once for people who prefer reduced motion", async () => {

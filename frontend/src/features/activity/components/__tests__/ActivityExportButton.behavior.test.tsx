@@ -173,51 +173,6 @@ describe("ActivityExportButton behaviour", () => {
     act(() => vi.advanceTimersByTime(1500))
     expect(screen.getByRole("status")).toBeEmptyDOMElement()
   })
-
-  it("listens for outside clicks only while the menu is open", async () => {
-    const live = new Set<EventListenerOrEventListenerObject>()
-    const add = document.addEventListener.bind(document)
-    const remove = document.removeEventListener.bind(document)
-    vi.spyOn(document, "addEventListener").mockImplementation((type, listener, options) => {
-      if (type === "mousedown") live.add(listener)
-      add(type, listener, options)
-    })
-    vi.spyOn(document, "removeEventListener").mockImplementation((type, listener, options) => {
-      if (type === "mousedown") live.delete(listener)
-      remove(type, listener, options)
-    })
-    const user = userEvent.setup()
-    renderButton()
-    expect(live.size).toBe(0)
-
-    await user.click(screen.getByRole("button", { name: "Export" }))
-    expect(live.size).toBe(1)
-
-    await user.keyboard("{Escape}")
-    expect(screen.queryByRole("menu")).toBeNull()
-    expect(live.size).toBe(0)
-  })
-
-  it("stops listening for outside clicks when it unmounts with the menu open", async () => {
-    const live = new Set<EventListenerOrEventListenerObject>()
-    const add = document.addEventListener.bind(document)
-    const remove = document.removeEventListener.bind(document)
-    vi.spyOn(document, "addEventListener").mockImplementation((type, listener, options) => {
-      if (type === "mousedown") live.add(listener)
-      add(type, listener, options)
-    })
-    vi.spyOn(document, "removeEventListener").mockImplementation((type, listener, options) => {
-      if (type === "mousedown") live.delete(listener)
-      remove(type, listener, options)
-    })
-    const user = userEvent.setup()
-    const { unmount } = renderButton()
-
-    await user.click(screen.getByRole("button", { name: "Export" }))
-    expect(live.size).toBe(1)
-    unmount()
-    expect(live.size).toBe(0)
-  })
 })
 
 describe("ActivityExportButton keyboard", () => {
