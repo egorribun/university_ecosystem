@@ -204,6 +204,19 @@ function pause() {
   }
 }
 
+// Signing out queues the wipe of the account's offline data behind every pending
+// persistence write, and that wipe deletes whatever it then finds. Leave it
+// finished, witnessed by a lesson note it is known to erase, so it cannot run
+// during the next test and delete what that test stores.
+const WIPE_WITNESS_KEY = `schedule:notes:v2:${JSON.stringify(["wipe-witness", "lesson"])}`
+
+async function signOutAndSettle() {
+  const wipeQueued = getQueryCacheIdentity() !== null
+  if (wipeQueued) await set(WIPE_WITNESS_KEY, { text: "witness", updatedAt: 1 })
+  publishAccount(null)
+  if (wipeQueued) await vi.waitFor(async () => expect(await get(WIPE_WITNESS_KEY)).toBeUndefined())
+}
+
 beforeEach(async () => {
   io.afterKeys = undefined
   io.afterRead = undefined
@@ -214,6 +227,9 @@ beforeEach(async () => {
   rotateBrowserSession()
   publishAccount(null)
   await clear()
+  // The first publish of a file settles the signed-out visit and purges the
+  // offline database; that setup purge is not the one a test is counting.
+  vi.mocked(purgeOfflineDatabase).mockClear()
 })
 
 afterEach(async () => {
@@ -223,7 +239,7 @@ afterEach(async () => {
   io.beforeDelete = undefined
   io.readError = undefined
   io.writeError = undefined
-  publishAccount(null)
+  await signOutAndSettle()
   await clear()
 })
 

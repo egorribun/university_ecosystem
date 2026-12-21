@@ -107,18 +107,21 @@ const formatExpectedDate = (isoString: string, locale: string) =>
     timeZone: "Europe/Istanbul",
   }).format(new Date(isoString))
 
-describe("EventMarker", () => {
-  beforeEach(() => {
-    mocks.language = "en"
-    mocks.timeZone = "Europe/Istanbul"
-    mocks.popupOnClose = undefined
-    mocks.popupProps.length = 0
-    mocks.linkProps = undefined
-    mocks.translationCalls.length = 0
-    mocks.useTranslation.mockClear()
-    mocks.logError.mockReset()
-  })
+// File-level so every describe starts from the same mock state: the integration
+// tests read the first recorded translation call, which an earlier test's
+// renders would otherwise supply when the tests run in a different order.
+beforeEach(() => {
+  mocks.language = "en"
+  mocks.timeZone = "Europe/Istanbul"
+  mocks.popupOnClose = undefined
+  mocks.popupProps.length = 0
+  mocks.linkProps = undefined
+  mocks.translationCalls.length = 0
+  mocks.useTranslation.mockClear()
+  mocks.logError.mockReset()
+})
 
+describe("EventMarker", () => {
   it("opens its popup clear of the hovered pin, following the marker offset", () => {
     const { rerender } = render(<EventMarker {...baseProps} isPopupOpen />)
     // A 45px pin scaled 1.15 reaches 52px, plus a 2px gap.

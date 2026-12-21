@@ -775,8 +775,11 @@ describe(": replay mutations are fenced by the shared live lease", () => {
   })
 
   afterEach(() => {
-    vi.useRealTimers()
+    // Restore spies while the fake clock is still installed. A test here spies on
+    // window.setTimeout while it is faked, so restoring after useRealTimers() would put
+    // the dead fake back as the global setTimeout and hang every later real-timer test.
     vi.restoreAllMocks()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, "locks")
   })

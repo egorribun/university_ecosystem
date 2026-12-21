@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 
 type InteractionState = {
@@ -226,6 +226,15 @@ const baseProps = {
   is_liked: false,
   priority: true,
 }
+
+// NewsCard loads its view with React.lazy and the resolved module stays loaded
+// for the whole file. Resolve it once here, so that no test depends on being
+// run after another test to commit the card on its first render.
+beforeAll(async () => {
+  const warmCard = render(<NewsCard {...baseProps} />)
+  await screen.findByTestId("news-card-view")
+  warmCard.unmount()
+})
 
 beforeEach(() => {
   mocks.user = null

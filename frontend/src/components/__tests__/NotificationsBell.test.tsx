@@ -177,6 +177,12 @@ describe("NotificationsBell", () => {
     mediaQueryState.queries.length = 0
   })
 
+  afterEach(() => {
+    // Spies such as the HTMLElement.prototype.getBoundingClientRect stub must
+    // not outlive the test that installed them, whatever order the tests run in.
+    vi.restoreAllMocks()
+  })
+
   it.each([false, true])(
     "keeps directional tab order when a focused notification becomes read (reverse: %s)",
     async (reverse) => {

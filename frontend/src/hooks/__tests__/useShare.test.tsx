@@ -337,23 +337,23 @@ describe("useShare", () => {
   })
 
   it("uses window.location.href if url is not provided", () => {
-    const originalLocation = window.location.href
+    // Put back the browser's own Location descriptor, not a stand-in with only
+    // `href`: later tests (and resolveSiteShareUrl) read `window.location.origin`.
+    const originalLocation = Object.getOwnPropertyDescriptor(window, "location")!
     Object.defineProperty(window, "location", {
       value: { href: "https://test-location.com/current-page" },
       writable: true,
       configurable: true,
     })
 
-    const { result } = renderHook(() => useShare({ title: "Test" }))
-    expect(result.current.shareOptions[0]!.href).toContain(
-      "https%3A%2F%2Ftest-location.com%2Fcurrent-page"
-    )
-
-    Object.defineProperty(window, "location", {
-      value: { href: originalLocation },
-      writable: true,
-      configurable: true,
-    })
+    try {
+      const { result } = renderHook(() => useShare({ title: "Test" }))
+      expect(result.current.shareOptions[0]!.href).toContain(
+        "https%3A%2F%2Ftest-location.com%2Fcurrent-page"
+      )
+    } finally {
+      Object.defineProperty(window, "location", originalLocation)
+    }
   })
 
   it("throws error if clipboard API is not available", async () => {
@@ -423,26 +423,24 @@ describe("useShare", () => {
   })
 
   it("returns empty share and copy states when the current location is empty", async () => {
-    const originalLocation = window.location
+    const originalLocation = Object.getOwnPropertyDescriptor(window, "location")!
     Object.defineProperty(window, "location", {
       value: { href: "" },
       writable: true,
       configurable: true,
     })
 
-    const { result } = renderHook(() => useShare({ title: "Test" }))
-    expect(result.current.shareOptions).toEqual([])
-    await act(async () => {
-      await result.current.handleShare()
-      await result.current.handleCopyLink()
-    })
-    expect(navigator.share).not.toHaveBeenCalled()
-
-    Object.defineProperty(window, "location", {
-      value: originalLocation,
-      writable: true,
-      configurable: true,
-    })
+    try {
+      const { result } = renderHook(() => useShare({ title: "Test" }))
+      expect(result.current.shareOptions).toEqual([])
+      await act(async () => {
+        await result.current.handleShare()
+        await result.current.handleCopyLink()
+      })
+      expect(navigator.share).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, "location", originalLocation)
+    }
   })
 
   it("throws error in insecure context", async () => {
