@@ -61,6 +61,20 @@ describe("useHaptics — graceful degradation", () => {
     // Must NOT throw — even when navigator.vibrate is undefined.
     expect(() => result.current.trigger("error")).not.toThrow()
   })
+
+  it("is a no-op when navigator itself is undefined and vibrates again once it is back", () => {
+    // Graceful no-op in non-browser environments where navigator is unavailable.
+    const { result } = renderHook(() => useHaptics())
+    vi.stubGlobal("navigator", undefined)
+
+    expect(result.current.trigger("light")).toBeUndefined()
+    expect(vibrateMock).not.toHaveBeenCalled()
+
+    vi.stubGlobal("navigator", { vibrate: vibrateMock })
+    result.current.trigger("light")
+    expect(vibrateMock).toHaveBeenCalledTimes(1)
+    expect(vibrateMock).toHaveBeenCalledWith(10)
+  })
 })
 
 describe("useHaptics — function identity", () => {

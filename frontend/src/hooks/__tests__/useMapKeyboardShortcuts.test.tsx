@@ -297,4 +297,167 @@ describe("useMapKeyboardShortcuts hook", () => {
       vi.resetModules()
     }
   })
+
+  it.each(["textarea", "select"] as const)(
+    "ignores shortcuts when focus is inside a %s element",
+    (tagName) => {
+      const deps = {
+        onSelectBuilding: vi.fn(),
+        onToggleFullscreen: vi.fn(),
+        onFocusSearch: vi.fn(),
+        onToggleShortcuts: vi.fn(),
+      }
+      const { unmount } = renderHook(() => useMapKeyboardShortcuts(deps))
+      const element = document.createElement(tagName)
+      document.body.appendChild(element)
+      try {
+        for (const key of ["1", "f", "/", "?"]) {
+          const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+          element.dispatchEvent(event)
+          expect(event.defaultPrevented).toBe(false)
+        }
+        for (const callback of Object.values(deps)) expect(callback).not.toHaveBeenCalled()
+      } finally {
+        element.remove()
+        unmount()
+      }
+    }
+  )
+
+  it("selects the ninth building with key 9 and lets out-of-range numeric keys fall through", () => {
+    const deps = {
+      onSelectBuilding: vi.fn(),
+      onToggleFullscreen: vi.fn(),
+      onFocusSearch: vi.fn(),
+      onToggleShortcuts: vi.fn(),
+    }
+    const { unmount } = renderHook(() => useMapKeyboardShortcuts(deps))
+    try {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "9", bubbles: true, cancelable: true })
+      )
+      expect(deps.onSelectBuilding).toHaveBeenCalledExactlyOnceWith("ЦИТ")
+
+      // Numeric keys outside 1-9 should not consume code-based shortcuts.
+      const zeroWithKeyF = new KeyboardEvent("keydown", {
+        key: "0",
+        code: "KeyF",
+        bubbles: true,
+        cancelable: true,
+      })
+      document.body.dispatchEvent(zeroWithKeyF)
+      expect(zeroWithKeyF.defaultPrevented).toBe(true)
+
+      const tenWithKeyF = new KeyboardEvent("keydown", {
+        key: "10",
+        code: "KeyF",
+        bubbles: true,
+        cancelable: true,
+      })
+      document.body.dispatchEvent(tenWithKeyF)
+      expect(tenWithKeyF.defaultPrevented).toBe(true)
+
+      expect(deps.onToggleFullscreen).toHaveBeenCalledTimes(2)
+      expect(deps.onSelectBuilding).toHaveBeenCalledTimes(1)
+    } finally {
+      unmount()
+    }
+  })
+
+  it("handles non-Latin KeyF, uppercase F, slash prevention, and ignores unrelated keys", () => {
+    const deps = {
+      onSelectBuilding: vi.fn(),
+      onToggleFullscreen: vi.fn(),
+      onFocusSearch: vi.fn(),
+      onToggleShortcuts: vi.fn(),
+    }
+    const { unmount } = renderHook(() => useMapKeyboardShortcuts(deps))
+    try {
+      const cyrillicF = new KeyboardEvent("keydown", {
+        key: "а",
+        code: "KeyF",
+        bubbles: true,
+        cancelable: true,
+      })
+      document.body.dispatchEvent(cyrillicF)
+      expect(cyrillicF.defaultPrevented).toBe(true)
+
+      const uppercaseF = new KeyboardEvent("keydown", {
+        key: "F",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      document.body.dispatchEvent(uppercaseF)
+      expect(uppercaseF.defaultPrevented).toBe(true)
+      expect(deps.onToggleFullscreen).toHaveBeenCalledTimes(2)
+
+      const slash = new KeyboardEvent("keydown", {
+        key: "/",
+        bubbles: true,
+        cancelable: true,
+      })
+      document.body.dispatchEvent(slash)
+      expect(slash.defaultPrevented).toBe(true)
+      expect(deps.onFocusSearch).toHaveBeenCalledOnce()
+
+      for (const init of [
+        { key: "", shiftKey: false },
+        { key: "x", shiftKey: false },
+        { key: "A", shiftKey: true },
+      ]) {
+        const unrelated = new KeyboardEvent("keydown", {
+          ...init,
+          bubbles: true,
+          cancelable: true,
+        })
+        document.body.dispatchEvent(unrelated)
+        expect(unrelated.defaultPrevented).toBe(false)
+      }
+
+      expect(deps.onSelectBuilding).not.toHaveBeenCalled()
+      expect(deps.onToggleShortcuts).not.toHaveBeenCalled()
+      expect(deps.onToggleFullscreen).toHaveBeenCalledTimes(2)
+      expect(deps.onFocusSearch).toHaveBeenCalledOnce()
+    } finally {
+      unmount()
+    }
+  })
+
+  it("invokes updated callbacks after rerender", () => {
+    const initialDeps = {
+      onSelectBuilding: vi.fn(),
+      onToggleFullscreen: vi.fn(),
+      onFocusSearch: vi.fn(),
+      onToggleShortcuts: vi.fn(),
+    }
+    const updatedDeps = {
+      onSelectBuilding: vi.fn(),
+      onToggleFullscreen: vi.fn(),
+      onFocusSearch: vi.fn(),
+      onToggleShortcuts: vi.fn(),
+    }
+
+    const { rerender, unmount } = renderHook(
+      ({ deps }: { deps: typeof initialDeps }) => useMapKeyboardShortcuts(deps),
+      { initialProps: { deps: initialDeps } }
+    )
+    try {
+      rerender({ deps: updatedDeps })
+
+      for (const key of ["1", "f", "/", "?"]) {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        )
+      }
+
+      expect(updatedDeps.onSelectBuilding).toHaveBeenCalledExactlyOnceWith("ГУК")
+      expect(updatedDeps.onToggleFullscreen).toHaveBeenCalledOnce()
+      expect(updatedDeps.onFocusSearch).toHaveBeenCalledOnce()
+      expect(updatedDeps.onToggleShortcuts).toHaveBeenCalledOnce()
+      for (const callback of Object.values(initialDeps)) expect(callback).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+    }
+  })
 })

@@ -133,4 +133,21 @@ describe("useScrollRestoration", () => {
     expect(result.current.isSamePath("/news")).toBe(true)
     expect(result.current.isSamePath("/events")).toBe(false)
   })
+
+  it("strips multiple trailing slashes and only aliases root to /dashboard", () => {
+    const { result, rerender } = renderHook(
+      ({ path }: { path: string }) => useScrollRestoration(path),
+      {
+        initialProps: { path: "/" },
+        wrapper: ({ children }) => <AppShellProvider>{children}</AppShellProvider>,
+      }
+    )
+
+    expect(result.current.isSamePath("/news")).toBe(false)
+    expect(result.current.isSamePath("/dashboard")).toBe(true)
+
+    rerender({ path: "/news///" })
+    expect(result.current.isSamePath("/news")).toBe(true)
+    expect(result.current.isSamePath("/news//")).toBe(true)
+  })
 })

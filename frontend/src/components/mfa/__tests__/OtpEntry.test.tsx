@@ -1,3 +1,4 @@
+import { renderToString } from "react-dom/server"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -485,5 +486,84 @@ describe("OtpEntry", () => {
     expect(document.activeElement).toBe(inputs[0])
     expect(focusedTargets.length).toBeGreaterThan(0)
     expect(focusedTargets.every((target) => target === inputs[0])).toBe(true)
+  })
+
+  it("does not clear a server error on non-digit input or when clearing a digit", () => {
+    const onErrorClear = vi.fn()
+    render(<OtpEntry onSubmit={vi.fn()} onErrorClear={onErrorClear} />)
+    const inputs = screen.getAllByRole("textbox")
+
+    fireEvent.change(inputs[0]!, { target: { value: "letters-only" } })
+    expect(onErrorClear).not.toHaveBeenCalled()
+
+    fireEvent.change(inputs[0]!, { target: { value: "5" } })
+    expect(onErrorClear).toHaveBeenCalledOnce()
+    onErrorClear.mockClear()
+
+    fireEvent.change(inputs[0]!, { target: { value: "" } })
+    expect(onErrorClear).not.toHaveBeenCalled()
+  })
+
+  it("preserves all six fields and earlier digits when Backspace removes the previous digit", () => {
+    render(<OtpEntry onSubmit={vi.fn()} />)
+    const initialInputs = screen.getAllByRole("textbox")
+
+    fireEvent.change(initialInputs[0]!, { target: { value: "1" } })
+    fireEvent.change(initialInputs[1]!, { target: { value: "2" } })
+    fireEvent.change(initialInputs[2]!, { target: { value: "3" } })
+    expect(document.activeElement).toBe(initialInputs[3])
+
+    fireEvent.keyDown(initialInputs[3]!, { key: "Backspace" })
+
+    const updatedInputs = screen.getAllByRole("textbox")
+    expect(updatedInputs).toHaveLength(6)
+    expect(updatedInputs.map((input) => (input as HTMLInputElement).value)).toEqual([
+      "1",
+      "2",
+      "",
+      "",
+      "",
+      "",
+    ])
+    expect(document.activeElement).toBe(updatedInputs[2])
+  })
+
+  it("returns focus to the first digit on a server error even when initialFocus is disabled", async () => {
+    const { rerender } = render(<OtpEntry initialFocus={false} onSubmit={vi.fn()} />)
+    const inputs = screen.getAllByRole("textbox")
+
+    fireEvent.change(inputs[0]!, { target: { value: "1" } })
+    fireEvent.change(inputs[1]!, { target: { value: "2" } })
+    expect(document.activeElement).toBe(inputs[2])
+
+    rerender(<OtpEntry initialFocus={false} error="Invalid code" onSubmit={vi.fn()} />)
+
+    await waitFor(() => {
+      expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+      ])
+      expect(document.activeElement).toBe(inputs[0])
+    })
+  })
+
+  it("marks only the first digit with autofocus in server HTML when initialFocus is enabled", () => {
+    const parseInputs = (html: string) =>
+      Array.from(new DOMParser().parseFromString(html, "text/html").querySelectorAll("input"))
+
+    const defaultInputs = parseInputs(renderToString(<OtpEntry onSubmit={vi.fn()} />))
+    expect(defaultInputs).toHaveLength(6)
+    expect(defaultInputs[0]!.hasAttribute("autofocus")).toBe(true)
+    expect(defaultInputs.slice(1).every((input) => !input.hasAttribute("autofocus"))).toBe(true)
+
+    const deferredInputs = parseInputs(
+      renderToString(<OtpEntry initialFocus={false} onSubmit={vi.fn()} />)
+    )
+    expect(deferredInputs).toHaveLength(6)
+    expect(deferredInputs.every((input) => !input.hasAttribute("autofocus"))).toBe(true)
   })
 })

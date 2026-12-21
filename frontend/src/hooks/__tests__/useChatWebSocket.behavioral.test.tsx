@@ -1,0 +1,1602 @@
+// Behavioral tests for useChatWebSocket transport, replay recovery, heartbeats, and room admission.
+import { act, cleanup, render, renderHook } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useLayoutEffect, useState, type ReactNode } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  apiPost: vi.fn(),
+  logError: vi.fn(),
+  parseWsMessage: vi.fn(),
+  dbUpsert: vi.fn(),
+  dbLoad: vi.fn(),
+}))
+
+class ScriptedWebSocket {
+  static readonly OPEN = 1
+  static readonly CLOSED = 3
+  static instances: ScriptedWebSocket[] = []
+
+  readonly url: string
+  readyState = ScriptedWebSocket.OPEN
+  onopen: (() => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+  autoAcknowledgeHeartbeats = true
+  emitCloseEventOnClose = true
+
+  constructor(url: string) {
+    this.url = url
+    ScriptedWebSocket.instances.push(this)
+  }
+
+  send = vi.fn((payload: string) => {
+    const frame = JSON.parse(payload) as { type?: unknown; nonce?: unknown }
+    if (
+      this.autoAcknowledgeHeartbeats &&
+      frame.type === "heartbeat_ping" &&
+      typeof frame.nonce === "string"
+    ) {
+      const pong = { type: "heartbeat_pong", nonce: frame.nonce }
+      mocks.parseWsMessage.mockReturnValueOnce(pong)
+      this.onmessage?.({ data: JSON.stringify(pong) } as MessageEvent)
+    }
+  })
+
+  close = vi.fn((code = 1000, reason?: string) => {
+    this.readyState = ScriptedWebSocket.CLOSED
+    if (this.emitCloseEventOnClose) {
+      this.onclose?.({ code, reason } as CloseEvent)
+    }
+  })
+
+  receive(frame: unknown) {
+    mocks.parseWsMessage.mockReturnValueOnce(frame)
+    this.onmessage?.({ data: "frame" } as MessageEvent)
+  }
+}
+
+vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
+vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
+vi.mock("@/api/schemas/wsMessage", () => ({ parseWsMessage: mocks.parseWsMessage }))
+vi.mock("@/db/lazy", () => ({ getDatabaseLazily: mocks.dbLoad }))
+
+import {
+  chatApi,
+  type Chat,
+  type ChatsListResponse,
+  type Message,
+  type MessagesListResponse,
+} from "@/api/chat"
+import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
+import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { clearReplayCheckpoints, writeReplayCheckpoint } from "../chatReplayCheckpoints"
+import {
+  beginMessengerOperation,
+  classifyMessengerServerEdit,
+  finishMessengerOperation,
+  projectMessengerMessages,
+  runMessengerOperation,
+} from "../messengerProjection"
+import {
+  applyMessageEditedFrame,
+  useChatWebSocket,
+  WebSocketProvider,
+  type UseChatWebSocketOptions,
+} from "../useChatWebSocket"
+
+const CHAT = "chat-a"
+const OTHER_CHAT = "chat-b"
+const UUID_ROOM = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+const OTHER_UUID_ROOM = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+const TICKET = { data: { ticket: "ticket-1", expires_in: 15 } }
+
+type JoinFrame = {
+  type?: string
+  room?: string
+  resume_token?: string
+  payload?: { admission_nonce?: string }
+}
+
+const flush = () => act(() => vi.advanceTimersByTimeAsync(0))
+const sockets = () => ScriptedWebSocket.instances
+const lastSocket = () => sockets().at(-1)!
+
+const sentFrames = (socket: ScriptedWebSocket) =>
+  socket.send.mock.calls.map(([payload]) => JSON.parse(payload) as Record<string, unknown>)
+
+const sentJoins = (socket: ScriptedWebSocket): JoinFrame[] =>
+  socket.send.mock.calls
+    .map(([payload]) => JSON.parse(payload) as JoinFrame)
+    .filter((frame) => frame.type === "join")
+
+const sentHeartbeats = (socket: ScriptedWebSocket) =>
+  socket.send.mock.calls
+    .map(([payload]) => JSON.parse(payload) as { type?: string; nonce?: string })
+    .filter((frame) => frame.type === "heartbeat_ping")
+
+function makeMessage(overrides: Partial<Message> = {}): Message {
+  return {
+    id: "m-1",
+    chat_id: CHAT,
+    sender_id: "peer",
+    content: "hello",
+    created_at: "2026-08-25T12:00:00.000Z",
+    read_status: false,
+    attachments: [],
+    ...overrides,
+  }
+}
+
+function makeChat(overrides: Partial<Chat> = {}): Chat {
+  return {
+    id: CHAT,
+    chat_type: "dm",
+    participants: [],
+    last_message: undefined,
+    unread_count: 0,
+    created_at: "2026-08-25T10:00:00.000Z",
+    updated_at: "2026-08-25T12:00:00.000Z",
+    ...overrides,
+  }
+}
+
+function setup(initialProps: UseChatWebSocketOptions = {}) {
+  const queryClient = new QueryClient()
+  const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <WebSocketProvider>{children}</WebSocketProvider>
+    </QueryClientProvider>
+  )
+  const hook = renderHook((props: UseChatWebSocketOptions) => useChatWebSocket(props), {
+    wrapper,
+    initialProps: { enabled: true, ...initialProps },
+  })
+  return { ...hook, queryClient, invalidateQueries }
+}
+
+async function connected(initialProps: UseChatWebSocketOptions = {}) {
+  const session = setup(initialProps)
+  await flush()
+  const socket = lastSocket()
+  act(() => socket.onopen?.())
+  return { ...session, socket }
+}
+
+function withVisibilityState(state: DocumentVisibilityState, restore: () => void): () => void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state })
+  return restore
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 7, 25, 12) })
+  vi.clearAllMocks()
+  window.sessionStorage.clear()
+  clearReplayCheckpoints("me")
+  clearReplayCheckpoints("user-a")
+  clearReplayCheckpoints("user-b")
+  ScriptedWebSocket.instances = []
+  vi.stubGlobal("WebSocket", ScriptedWebSocket)
+  vi.spyOn(Math, "random").mockReturnValue(0)
+  mocks.apiPost.mockReset().mockResolvedValue(TICKET)
+  mocks.parseWsMessage.mockReset().mockReturnValue(null)
+  mocks.dbUpsert.mockReset().mockResolvedValue(undefined)
+  mocks.dbLoad.mockReset().mockResolvedValue({ messages: { upsert: mocks.dbUpsert } })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  clearReplayCheckpoints("me")
+  clearReplayCheckpoints("user-a")
+  clearReplayCheckpoints("user-b")
+  Object.defineProperty(window.navigator, "onLine", { configurable: true, value: true })
+})
+
+describe("pending send echo matching", () => {
+  it("accepts a self-authored echo when only a settled send or unrelated pending mutation matches", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "user-a" })
+
+    const settledSend = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: async () => "ok",
+    })
+    await act(async () => {
+      await settledSend.execute({ chatId: CHAT, content: "echo text" })
+    })
+
+    const unrelatedPending = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: ["unrelated-mutation"],
+      mutationFn: () => new Promise(() => undefined),
+    })
+    void unrelatedPending.execute({ chatId: CHAT, content: "echo text" })
+    await flush()
+
+    const incoming = makeMessage({
+      id: "self-1",
+      chat_id: CHAT,
+      sender_id: "user-a",
+      content: "echo text",
+    })
+    act(() => socket.receive({ type: "new_message", chat_id: CHAT, message: incoming }))
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
+    ).toStrictEqual(["self-1"])
+  })
+
+  it("accepts a self-authored echo when another chat has a pending send with the same text", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "user-a" })
+
+    const otherChatPending = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () => new Promise(() => undefined),
+    })
+    void otherChatPending.execute({ chatId: OTHER_CHAT, content: "shared text" })
+    await flush()
+
+    const incoming = makeMessage({
+      id: "self-2",
+      chat_id: CHAT,
+      sender_id: "user-a",
+      content: "shared text",
+    })
+    act(() => socket.receive({ type: "new_message", chat_id: CHAT, message: incoming }))
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
+    ).toStrictEqual(["self-2"])
+  })
+})
+
+describe("read receipts and edit timestamp ordering", () => {
+  it("marks DM messages read even when an earlier chat in the list is a group chat", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: OTHER_CHAT, chat_type: "group" }),
+        makeChat({ id: CHAT, chat_type: "dm" }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [makeMessage({ id: "mine-1", sender_id: "me", read_status: false })],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: CHAT,
+        user_id: "peer",
+        read_at: "2026-08-25T12:05:00.000Z",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]
+    ).toMatchObject({
+      id: "mine-1",
+      read_status: true,
+      read_at: "2026-08-25T12:05:00.000Z",
+    })
+  })
+
+  it("rejects an unreadable incoming edit timestamp even when the cached timestamp is also unreadable", () => {
+    const cached: MessagesListResponse = {
+      items: [makeMessage({ id: "m-1", content: "keep me", edited_at: "not-a-date" })],
+      has_more: false,
+      next_cursor: null,
+    }
+
+    const updated = applyMessageEditedFrame(cached, {
+      message_id: "m-1",
+      content: "corrupted",
+      edited_at: "also-not-a-date",
+    })
+
+    expect(updated?.items[0]).toMatchObject({
+      content: "keep me",
+      edited_at: "not-a-date",
+    })
+  })
+
+  it("applies an incoming edit whose timestamp equals the cached edit timestamp", () => {
+    const stamp = "2026-08-25T12:00:00.000Z"
+    const cached: MessagesListResponse = {
+      items: [makeMessage({ id: "m-1", content: "before", edited_at: stamp })],
+      has_more: false,
+      next_cursor: null,
+    }
+
+    const updated = applyMessageEditedFrame(cached, {
+      message_id: "m-1",
+      content: "after",
+      edited_at: stamp,
+    })
+
+    expect(updated?.items[0]).toMatchObject({
+      content: "after",
+      edited_at: stamp,
+    })
+  })
+})
+
+function AdmissionCommitProbe({
+  admittedRoom,
+  onCommit,
+}: {
+  admittedRoom: string | null
+  onCommit: (room: string | null) => void
+}) {
+  useLayoutEffect(() => {
+    onCommit(admittedRoom)
+  })
+  return <output>{admittedRoom ?? "none"}</output>
+}
+
+describe("room admission render gating and lifecycle", () => {
+  it("clears admittedRoom on the first commit when roomAdmission or enabled becomes false", async () => {
+    const queryClient = new QueryClient()
+    const committed: (string | null)[] = []
+    let sendJoinRef: ((room: string) => void) | null = null
+
+    function Host({ enabled, roomAdmission }: { enabled: boolean; roomAdmission: boolean }) {
+      const ws = useChatWebSocket({ enabled, roomAdmission, currentUserId: "user-a" })
+      useLayoutEffect(() => {
+        sendJoinRef = ws.sendJoin
+      })
+      return (
+        <AdmissionCommitProbe admittedRoom={ws.admittedRoom} onCommit={(r) => committed.push(r)} />
+      )
+    }
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={true} roomAdmission={true} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    await flush()
+    const socket1 = lastSocket()
+    act(() => socket1.onopen?.())
+    act(() => sendJoinRef?.(UUID_ROOM))
+    const join1 = sentJoins(socket1)[0]!
+    act(() =>
+      socket1.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: join1.payload!.admission_nonce,
+      })
+    )
+    expect(committed.at(-1)).toBe(UUID_ROOM)
+
+    committed.length = 0
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={true} roomAdmission={false} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    expect(committed.length).toBeGreaterThan(0)
+    expect(committed.every((room) => room === null)).toBe(true)
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={true} roomAdmission={true} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    act(() => sendJoinRef?.(UUID_ROOM))
+    const join2 = sentJoins(socket1)[1]!
+    act(() =>
+      socket1.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: join2.payload!.admission_nonce,
+      })
+    )
+    expect(committed.at(-1)).toBe(UUID_ROOM)
+
+    committed.length = 0
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={false} roomAdmission={true} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    expect(committed.length).toBeGreaterThan(0)
+    expect(committed.every((room) => room === null)).toBe(true)
+  })
+
+  it("clears admittedRoom immediately on account switch and does not revive it on a synchronous switch back", async () => {
+    const queryClient = new QueryClient()
+    const committed: { userId: string; room: string | null }[] = []
+    let sendJoinRef: ((room: string) => void) | null = null
+    let triggerBounce: (() => void) | null = null
+
+    function Host() {
+      const [userId, setUserId] = useState("user-a")
+      const [bouncing, setBouncing] = useState(false)
+      const ws = useChatWebSocket({ enabled: true, roomAdmission: true, currentUserId: userId })
+      useLayoutEffect(() => {
+        sendJoinRef = ws.sendJoin
+        triggerBounce = () => {
+          setBouncing(true)
+          setUserId("user-b")
+        }
+        if (bouncing && userId === "user-b") {
+          setBouncing(false)
+          setUserId("user-a")
+        }
+      }, [ws.sendJoin, bouncing, userId])
+      return (
+        <AdmissionCommitProbe
+          admittedRoom={ws.admittedRoom}
+          onCommit={(room) => committed.push({ userId, room })}
+        />
+      )
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    await flush()
+    const socket = lastSocket()
+    act(() => socket.onopen?.())
+    act(() => sendJoinRef?.(UUID_ROOM))
+    const join = sentJoins(socket)[0]!
+    act(() =>
+      socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: join.payload!.admission_nonce,
+      })
+    )
+    expect(committed.at(-1)).toStrictEqual({ userId: "user-a", room: UUID_ROOM })
+
+    committed.length = 0
+    act(() => triggerBounce?.())
+    expect(committed.some((entry) => entry.userId === "user-b")).toBe(true)
+    expect(committed.some((entry) => entry.userId === "user-a")).toBe(true)
+    expect(committed.every((entry) => entry.room === null)).toBe(true)
+  })
+
+  it("clears admittedRoom on manual disconnect and socket close", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const first = sentJoins(session.socket)[0]!
+    act(() =>
+      session.socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: first.payload!.admission_nonce,
+      })
+    )
+    expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
+
+    act(() => session.result.current.disconnect())
+    expect(session.result.current.admittedRoom).toBeNull()
+
+    act(() => session.result.current.reconnect())
+    await flush()
+    const secondSocket = lastSocket()
+    act(() => secondSocket.onopen?.())
+    const second = sentJoins(secondSocket)[0]!
+    act(() =>
+      secondSocket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: second.payload!.admission_nonce,
+      })
+    )
+    expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
+
+    act(() => secondSocket.close(1000))
+    expect(session.result.current.admittedRoom).toBeNull()
+  })
+
+  it("omits admission nonces for room identifiers with extra prefixes or suffixes around a UUID", async () => {
+    const { result, socket } = await connected({ roomAdmission: true, currentUserId: "user-a" })
+
+    act(() => {
+      result.current.sendJoin(`prefix-${UUID_ROOM}`)
+      result.current.sendJoin(`${UUID_ROOM}-suffix`)
+    })
+
+    expect(sentJoins(socket)).toStrictEqual([
+      { type: "join", room: `prefix-${UUID_ROOM}` },
+      { type: "join", room: `${UUID_ROOM}-suffix` },
+    ])
+  })
+
+  it("does not send a join if the active room is left during nonce generation", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementationOnce((array) => {
+      session.result.current.sendLeave(UUID_ROOM)
+      return array
+    })
+
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+
+    expect(sentJoins(session.socket)).toStrictEqual([])
+    expect(sentFrames(session.socket)).toStrictEqual([{ type: "leave", room: UUID_ROOM }])
+  })
+
+  it("ignores a room_admitted frame delivered synchronously during WebSocket.send before send completes", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    session.socket.send.mockImplementationOnce((payload: string) => {
+      const frame = JSON.parse(payload) as JoinFrame
+      session.socket.receive({
+        type: "room_admitted",
+        room: frame.room,
+        nonce: frame.payload!.admission_nonce,
+      })
+      throw new Error("socket send failed after re-entrant frame")
+    })
+
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+
+    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("keeps a replacement admission attempt created while an earlier send throws", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    session.socket.send.mockImplementationOnce(() => {
+      session.result.current.sendJoin(UUID_ROOM)
+      throw new Error("outer send failed")
+    })
+
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const joins = sentJoins(session.socket)
+    expect(joins).toHaveLength(2)
+    const replacementNonce = joins[1]!.payload!.admission_nonce
+
+    act(() =>
+      session.socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: replacementNonce,
+      })
+    )
+
+    expect(session.result.current.admittedRoom).toBe(UUID_ROOM)
+  })
+
+  it("rejects room_admitted on a replacement socket when the pending attempt belongs to an earlier closed socket", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const firstNonce = sentJoins(session.socket)[0]!.payload!.admission_nonce
+
+    session.socket.readyState = ScriptedWebSocket.CLOSED
+    act(() => session.result.current.reconnect())
+    await flush()
+    expect(sockets()).toHaveLength(2)
+    const replacement = lastSocket()
+
+    act(() =>
+      replacement.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce: firstNonce,
+      })
+    )
+
+    expect(session.result.current.admittedRoom).toBeNull()
+  })
+
+  it("rejects room_admitted when the active room changed while the socket was no longer open", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const nonce = sentJoins(session.socket)[0]!.payload!.admission_nonce
+
+    session.socket.readyState = ScriptedWebSocket.CLOSED
+    act(() => session.result.current.sendJoin(OTHER_UUID_ROOM))
+    act(() =>
+      session.socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce,
+      })
+    )
+
+    expect(session.result.current.admittedRoom).toBeNull()
+  })
+
+  it("rejects room_admitted and skips history resync if the session identity rotated before confirmation", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "user-a" })
+    session.queryClient.setQueryData<MessagesListResponse>(["messages", UUID_ROOM], {
+      items: [makeMessage({ id: "m-1", chat_id: UUID_ROOM })],
+      has_more: false,
+      next_cursor: null,
+    })
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    const nonce = sentJoins(session.socket)[0]!.payload!.admission_nonce
+
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
+    act(() =>
+      session.socket.receive({
+        type: "room_admitted",
+        room: UUID_ROOM,
+        nonce,
+      })
+    )
+
+    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.queryClient.getQueryState(["messages", UUID_ROOM])?.isInvalidated).toBe(false)
+  })
+})
+
+describe("replay REST recovery timers and cleanup", () => {
+  const triggerRefresh = (socket: ScriptedWebSocket) =>
+    act(() =>
+      socket.receive({
+        type: "replay_checkpoint",
+        chat_id: CHAT,
+        refresh_required: true,
+      })
+    )
+
+  it("removes idle room recovery state at cooldown expiry so a backwards clock shift does not delay the next refresh", async () => {
+    const startedAt = Date.now()
+    const session = await connected({ currentUserId: "user-a" })
+
+    triggerRefresh(session.socket)
+    await flush()
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(2)
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    vi.setSystemTime(startedAt)
+
+    triggerRefresh(session.socket)
+    await flush()
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(4)
+  })
+
+  it("waits for an in-flight recovery refresh to finish before scheduling a trailing refresh", async () => {
+    const session = await connected({ currentUserId: "user-a" })
+    let resolveRefresh!: () => void
+    session.invalidateQueries.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRefresh = resolve
+        })
+    )
+
+    triggerRefresh(session.socket)
+    await flush()
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(2)
+
+    triggerRefresh(session.socket)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      resolveRefresh()
+    })
+    await flush()
+    expect(session.invalidateQueries).toHaveBeenCalledTimes(4)
+  })
+
+  it("marks pending recovery stale without running active refreshes after unmount", async () => {
+    const session = await connected({ currentUserId: "user-a" })
+
+    triggerRefresh(session.socket)
+    await flush()
+    session.invalidateQueries.mockClear()
+    triggerRefresh(session.socket)
+
+    session.unmount()
+    expect(session.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+    expect(session.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "none",
+    })
+
+    session.invalidateQueries.mockClear()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(session.invalidateQueries).not.toHaveBeenCalled()
+  })
+})
+
+describe("account switch isolation and stale reconnect closures", () => {
+  it("resets outgoing typing rate limits when switching accounts", async () => {
+    const sendTyping = vi.spyOn(chatApi, "sendTyping").mockResolvedValue(undefined)
+    const session = await connected({ currentUserId: "user-a" })
+
+    act(() => session.result.current.sendTyping(CHAT))
+    expect(sendTyping).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(100)
+    session.rerender({ enabled: true, currentUserId: "user-b" })
+    await flush()
+
+    act(() => session.result.current.sendTyping(CHAT))
+    expect(sendTyping).toHaveBeenCalledTimes(2)
+  })
+
+  it("ignores a stale reconnect callback captured before an account switch", async () => {
+    const session = await connected({ currentUserId: "user-a" })
+    const staleReconnect = session.result.current.reconnect
+
+    session.rerender({ enabled: true, currentUserId: "user-b" })
+    await flush()
+    act(() => lastSocket().onopen?.())
+    act(() => session.result.current.disconnect())
+    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+
+    act(() => staleReconnect())
+    await flush()
+
+    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+    expect(sockets()).toHaveLength(2)
+  })
+})
+
+describe("ticket fetch failures and bounded exponential retry", () => {
+  it("stays silent and schedules no retry when a timed-out ticket rejects after disconnect", async () => {
+    let rejectTicket!: (reason: unknown) => void
+    mocks.apiPost.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectTicket = reject
+      })
+    )
+    const session = setup({ currentUserId: "user-a" })
+    await flush()
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    act(() => session.result.current.disconnect())
+    rejectTicket({ response: { status: 503 } })
+    await flush()
+
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+  })
+
+  it("treats a null ticket rejection as a transient error and retries", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    mocks.apiPost.mockRejectedValueOnce(null).mockResolvedValueOnce(TICKET)
+
+    setup({ currentUserId: "user-a" })
+    await flush()
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "[WebSocket] Ticket fetch failed; will retry.",
+      null
+    )
+    expect(sockets()).toHaveLength(0)
+
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(2)
+    expect(sockets()).toHaveLength(1)
+  })
+
+  it("backs off exponentially on transient ticket failures and stops cleanly at the retry limit", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    mocks.apiPost.mockRejectedValue({ response: { status: 503 } })
+
+    setup({ currentUserId: "user-a" })
+    await flush()
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+
+    const delays = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000]
+    for (const [index, delay] of delays.entries()) {
+      await act(() => vi.advanceTimersByTimeAsync(delay - 1))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(index + 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(mocks.apiPost).toHaveBeenCalledTimes(index + 2)
+    }
+
+    expect(mocks.logError).toHaveBeenLastCalledWith("[WebSocket] Ticket retry limit reached.", {
+      attempts: 10,
+    })
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(11)
+    expect(sockets()).toHaveLength(0)
+  })
+})
+
+describe("heartbeat timers, visibility pausing, and stability window", () => {
+  it("ignores visibility changes after disconnect", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    }
+    try {
+      const session = await connected()
+      act(() => session.result.current.disconnect())
+
+      withVisibilityState("visible", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(sentHeartbeats(session.socket)).toHaveLength(0)
+    } finally {
+      restore()
+    }
+  })
+
+  it("sends no heartbeats while opening in an already hidden document", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = withVisibilityState("hidden", () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    })
+    try {
+      const session = await connected()
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(sentHeartbeats(session.socket)).toHaveLength(0)
+    } finally {
+      restore()
+    }
+  })
+
+  it("defers starting the heartbeat interval until a socket opened while hidden becomes visible", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = withVisibilityState("hidden", () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    })
+    try {
+      const session = await connected()
+
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(sentHeartbeats(session.socket)).toHaveLength(0)
+
+      withVisibilityState("visible", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(sentHeartbeats(session.socket)).toHaveLength(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(sentHeartbeats(session.socket)).toHaveLength(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(sentHeartbeats(session.socket)).toHaveLength(2)
+    } finally {
+      restore()
+    }
+  })
+
+  it("pauses heartbeats when hidden without closing for missed ACK and sends a fresh ping upon quick resume", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    }
+    try {
+      const session = await connected()
+      session.socket.autoAcknowledgeHeartbeats = false
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(sentHeartbeats(session.socket)).toHaveLength(1)
+
+      withVisibilityState("hidden", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      expect(session.socket.close).not.toHaveBeenCalled()
+      expect(sentHeartbeats(session.socket)).toHaveLength(1)
+
+      withVisibilityState("visible", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(sentHeartbeats(session.socket)).toHaveLength(2)
+    } finally {
+      restore()
+    }
+  })
+
+  it("cancels an in-flight heartbeat immediately when hidden so a prompt return sends a fresh ping with a full ACK window", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    }
+    try {
+      const session = await connected()
+      session.socket.autoAcknowledgeHeartbeats = false
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(sentHeartbeats(session.socket)).toHaveLength(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      withVisibilityState("hidden", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      withVisibilityState("visible", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(sentHeartbeats(session.socket)).toHaveLength(2)
+
+      await act(() => vi.advanceTimersByTimeAsync(9_000))
+      expect(session.socket.close).not.toHaveBeenCalled()
+      expect(session.result.current.isConnected).toBe(true)
+
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(session.socket.close).toHaveBeenCalledExactlyOnceWith(4000, "heartbeat_timeout")
+    } finally {
+      restore()
+    }
+  })
+
+  it("keeps the connection open past the ACK window after receiving a matching heartbeat pong", async () => {
+    const session = await connected()
+    session.socket.autoAcknowledgeHeartbeats = false
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    const ping = sentHeartbeats(session.socket)[0]!
+
+    act(() => session.socket.receive({ type: "heartbeat_pong", nonce: ping.nonce }))
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+
+    expect(session.socket.close).not.toHaveBeenCalled()
+    expect(session.result.current.isConnected).toBe(true)
+  })
+
+  it("retires an acknowledged heartbeat's timeout so it cannot expire a subsequent heartbeat prematurely", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    }
+    try {
+      vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementation((array) => {
+        if (!(array instanceof Uint8Array)) throw new Error("unexpected typed array")
+        array.fill(0xaa)
+        return array
+      })
+      const session = await connected()
+      session.socket.autoAcknowledgeHeartbeats = false
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      const firstPing = sentHeartbeats(session.socket)[0]!
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      act(() => session.socket.receive({ type: "heartbeat_pong", nonce: firstPing.nonce }))
+
+      await act(() => vi.advanceTimersByTimeAsync(4_000))
+      withVisibilityState("hidden", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      withVisibilityState("visible", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(sentHeartbeats(session.socket)).toHaveLength(2)
+
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      expect(session.socket.close).not.toHaveBeenCalled()
+      expect(session.result.current.isConnected).toBe(true)
+
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      expect(session.socket.close).toHaveBeenCalledExactlyOnceWith(4000, "heartbeat_timeout")
+    } finally {
+      restore()
+    }
+  })
+
+  it("does not reset reconnect backoff when a matching pong arrives before the 30-second stability window", async () => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    const restore = () => {
+      if (original) Object.defineProperty(document, "visibilityState", original)
+      else Reflect.deleteProperty(document, "visibilityState")
+    }
+    try {
+      vi.spyOn(Math, "random").mockReturnValue(0.5)
+      const session = await connected({ currentUserId: "user-a" })
+
+      act(() => session.socket.close(1006))
+      await act(() => vi.advanceTimersByTimeAsync(500))
+      expect(sockets()).toHaveLength(2)
+
+      const secondSocket = lastSocket()
+      secondSocket.autoAcknowledgeHeartbeats = false
+      act(() => secondSocket.onopen?.())
+
+      await act(() => vi.advanceTimersByTimeAsync(29_999))
+      withVisibilityState("hidden", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+      withVisibilityState("visible", restore)
+      act(() => document.dispatchEvent(new Event("visibilitychange")))
+
+      const ping = sentHeartbeats(secondSocket)[0]!
+      act(() => secondSocket.receive({ type: "heartbeat_pong", nonce: ping.nonce }))
+
+      act(() => secondSocket.close(1006))
+      await act(() => vi.advanceTimersByTimeAsync(999))
+      expect(sockets()).toHaveLength(2)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(sockets()).toHaveLength(3)
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe("replay join retry, invalidation, and rejection debt", () => {
+  it("ignores rate-limited rejection for an inactive room even when that room has a stored checkpoint", async () => {
+    const { socket, result } = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 3, "t3", CHAT)
+    writeReplayCheckpoint("me", OTHER_CHAT, 5, "t5", CHAT)
+
+    act(() => result.current.sendJoin(CHAT))
+    act(() => socket.receive({ type: "error", code: "replay_join_rate_limited", room: CHAT }))
+    act(() => socket.receive({ type: "error", code: "replay_join_rate_limited", room: OTHER_CHAT }))
+
+    await act(() => vi.advanceTimersByTimeAsync(1_050))
+
+    expect(sentJoins(socket)).toStrictEqual([
+      { type: "join", room: CHAT, resume_token: "t3" },
+      { type: "join", room: CHAT, resume_token: "t3" },
+    ])
+  })
+
+  it("cancels an earlier room's pending replay retry timer when another room is rejected", async () => {
+    const { socket, result } = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 3, "t3", CHAT)
+    writeReplayCheckpoint("me", OTHER_CHAT, 5, "t5", CHAT)
+
+    act(() => result.current.sendJoin(CHAT))
+    act(() => socket.receive({ type: "error", code: "replay_join_rate_limited", room: CHAT }))
+
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    act(() => result.current.sendJoin(OTHER_CHAT))
+    act(() => socket.receive({ type: "error", code: "replay_join_rate_limited", room: OTHER_CHAT }))
+
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    act(() => result.current.sendJoin(CHAT))
+
+    await act(() => vi.advanceTimersByTimeAsync(450))
+    expect(sentJoins(socket)).toStrictEqual([
+      { type: "join", room: CHAT, resume_token: "t3" },
+      { type: "join", room: OTHER_CHAT, resume_token: "t5" },
+      { type: "join", room: CHAT, resume_token: "t3" },
+    ])
+  })
+
+  it("does not clear a newly admitted room when an earlier room's replay retry timer fires", async () => {
+    const session = await connected({ roomAdmission: true, currentUserId: "me" })
+    writeReplayCheckpoint("me", UUID_ROOM, 3, "t3", UUID_ROOM)
+
+    act(() => session.result.current.sendJoin(UUID_ROOM))
+    act(() =>
+      session.socket.receive({
+        type: "error",
+        code: "replay_join_rate_limited",
+        room: UUID_ROOM,
+      })
+    )
+
+    act(() => session.result.current.sendJoin(OTHER_UUID_ROOM))
+    const otherJoin = sentJoins(session.socket)[1]!
+    act(() =>
+      session.socket.receive({
+        type: "room_admitted",
+        room: OTHER_UUID_ROOM,
+        nonce: otherJoin.payload!.admission_nonce,
+      })
+    )
+    expect(session.result.current.admittedRoom).toBe(OTHER_UUID_ROOM)
+
+    await act(() => vi.advanceTimersByTimeAsync(1_050))
+    expect(session.result.current.admittedRoom).toBe(OTHER_UUID_ROOM)
+  })
+
+  it("skips a pending replay retry when the sequence advances with the same resume token", async () => {
+    const { socket, result } = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 3, "t3", CHAT)
+
+    act(() => result.current.sendJoin(CHAT))
+    act(() => socket.receive({ type: "error", code: "replay_join_rate_limited", room: CHAT }))
+    act(() =>
+      socket.receive({
+        type: "replay_checkpoint",
+        chat_id: CHAT,
+        stream_seq: 4,
+        resume_token: "t3",
+      })
+    )
+
+    await act(() => vi.advanceTimersByTimeAsync(1_050))
+    expect(sentJoins(socket)).toStrictEqual([{ type: "join", room: CHAT, resume_token: "t3" }])
+  })
+
+  it("ignores replay_unavailable for an inactive room even when that room has a stored checkpoint", async () => {
+    const { socket, result } = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 3, "t3", CHAT)
+    writeReplayCheckpoint("me", OTHER_CHAT, 5, "t5", CHAT)
+
+    act(() => result.current.sendJoin(CHAT))
+    act(() => socket.receive({ type: "error", code: "replay_unavailable", room: OTHER_CHAT }))
+
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(result.current.isConnected).toBe(true)
+  })
+
+  it("clears replay rejection debt on invalid_resume_token even if the same cursor later reappears", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    const session = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 12, "debt-cursor", CHAT)
+
+    act(() => session.result.current.sendJoin(CHAT))
+    act(() => session.socket.receive({ type: "error", code: "replay_unavailable", room: CHAT }))
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(sockets()).toHaveLength(2)
+
+    const replacement = lastSocket()
+    act(() => replacement.onopen?.())
+    act(() => replacement.receive({ type: "error", code: "invalid_resume_token", room: CHAT }))
+    act(() =>
+      replacement.receive({
+        type: "replay_checkpoint",
+        chat_id: CHAT,
+        stream_seq: 12,
+        resume_token: "debt-cursor",
+      })
+    )
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    act(() => replacement.close(1006))
+
+    await act(() => vi.advanceTimersByTimeAsync(499))
+    expect(sockets()).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(sockets()).toHaveLength(3)
+  })
+
+  it("preserves replay rejection debt when re-joining the same active room", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    const session = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 12, "debt-cursor", CHAT)
+
+    act(() => session.result.current.sendJoin(CHAT))
+    act(() => session.socket.receive({ type: "error", code: "replay_unavailable", room: CHAT }))
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(sockets()).toHaveLength(2)
+
+    const replacement = lastSocket()
+    act(() => replacement.onopen?.())
+    act(() => session.result.current.sendJoin(CHAT))
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    act(() => replacement.close(1006))
+
+    await act(() => vi.advanceTimersByTimeAsync(999))
+    expect(sockets()).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(sockets()).toHaveLength(3)
+  })
+})
+
+describe("reconnect, edit, and delete query invalidation scopes", () => {
+  it("invalidates only chats on reconnect without an active room and only active room plus chats with one", async () => {
+    const session = await connected({ currentUserId: "user-a" })
+    const { queryClient, invalidateQueries } = session
+
+    const seedQueries = () => {
+      queryClient.setQueryData(["chats"], { items: [], has_more: false, next_cursor: null })
+      queryClient.setQueryData(["messages", CHAT], {
+        items: [],
+        has_more: false,
+        next_cursor: null,
+      })
+      queryClient.setQueryData(["messages", OTHER_CHAT], {
+        items: [],
+        has_more: false,
+        next_cursor: null,
+      })
+      queryClient.setQueryData(["unrelated"], { value: 1 })
+    }
+
+    seedQueries()
+    invalidateQueries.mockClear()
+
+    act(() => session.socket.close(1006))
+    await flush()
+    const reconnectedWithoutRoom = lastSocket()
+    act(() => reconnectedWithoutRoom.onopen?.())
+
+    expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({
+      queryKey: ["chats"],
+      refetchType: "active",
+    })
+    expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["unrelated"])?.isInvalidated).toBe(false)
+
+    act(() => session.result.current.sendJoin(CHAT))
+    seedQueries()
+    invalidateQueries.mockClear()
+
+    act(() => reconnectedWithoutRoom.close(1006))
+    await flush()
+    const reconnectedWithRoom = lastSocket()
+    act(() => reconnectedWithRoom.onopen?.())
+
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["messages", OTHER_CHAT])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["unrelated"])?.isInvalidated).toBe(false)
+  })
+
+  it("matches the edited message by id and invalidates only that chat on a conflicting confirmed edit", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const deletedFirst = makeMessage({
+      id: "deleted-first",
+      deleted_at: "2026-08-25T11:00:00.000Z",
+    })
+    const targetSecond = makeMessage({
+      id: "target-second",
+      content: "initial",
+      edited_at: "2026-08-25T12:00:00.000Z",
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [deletedFirst, targetSecond],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    const op = beginMessengerOperation(queryClient, "me", CHAT, {
+      kind: "edit",
+      messageId: targetSecond.id,
+      content: "my confirmed edit",
+    })
+    await runMessengerOperation(queryClient, op, async () => undefined)
+    finishMessengerOperation(queryClient, op, true)
+
+    queryClient.setQueryData<MessagesListResponse>(["messages", OTHER_CHAT], {
+      items: [],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: targetSecond.id,
+        content: "conflicting server text",
+        edited_at: "2026-08-25T12:01:00.000Z",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[1]?.content
+    ).toBe("my confirmed edit")
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["messages", OTHER_CHAT])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(false)
+  })
+
+  it("ignores stale message_edited frames without rebasing a queued local edit", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [makeMessage({ id: "m-1", content: "v1", edited_at: "2026-08-25T12:05:00.000Z" })],
+      has_more: false,
+      next_cursor: null,
+    })
+    const queued = beginMessengerOperation(queryClient, "me", CHAT, {
+      kind: "edit",
+      messageId: "m-1",
+      content: "v2",
+    })
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: "m-1",
+        content: "stale text",
+        edited_at: "2026-08-25T12:00:00.000Z",
+      })
+    )
+
+    expect(finishMessengerOperation(queryClient, queued, true)).toBe(true)
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.content
+    ).toBe("v2")
+  })
+
+  it("does not retire a confirmed edit receipt when a stale message_edited frame arrives", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [makeMessage({ id: "m-1", content: "v1", edited_at: "2026-08-25T12:05:00.000Z" })],
+      has_more: false,
+      next_cursor: null,
+    })
+    const op = beginMessengerOperation(queryClient, "me", CHAT, {
+      kind: "edit",
+      messageId: "m-1",
+      content: "v2",
+    })
+    await runMessengerOperation(queryClient, op, async () => undefined)
+    finishMessengerOperation(queryClient, op, true)
+
+    const projectedBefore = projectMessengerMessages(
+      queryClient,
+      "me",
+      CHAT,
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])
+    )
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: "m-1",
+        content: "v2",
+        edited_at: "2026-08-25T12:00:00.000Z",
+      })
+    )
+
+    expect(classifyMessengerServerEdit(queryClient, CHAT, "m-1", "v2")).toStrictEqual({
+      kind: "confirmed",
+      before: { content: "v2", edited_at: "2026-08-25T12:05:00.000Z" },
+    })
+    expect(
+      projectMessengerMessages(
+        queryClient,
+        "me",
+        CHAT,
+        queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])
+      )?.items[0]?.edited_at
+    ).toBe(projectedBefore?.items[0]?.edited_at)
+  })
+
+  it("clears last_message only for the deleted message's chat and invalidates only notifications plus chat queries", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const preview = makeMessage({ id: "shared-id" })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: CHAT, last_message: preview }),
+        makeChat({ id: OTHER_CHAT, last_message: preview }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+    queryClient.setQueryData(["unrelated-cache"], { ok: true })
+
+    act(() =>
+      socket.receive({
+        type: "message_deleted",
+        chat_id: CHAT,
+        message_id: "shared-id",
+        deleted_at: "2026-08-25T12:01:00.000Z",
+      })
+    )
+
+    const chats = queryClient.getQueryData<ChatsListResponse>(["chats"])!.items
+    expect(chats[0]?.last_message).toBeUndefined()
+    expect(chats[1]?.last_message).toStrictEqual(preview)
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
+  })
+})
+
+describe("transport ownership, online recovery, and commit-time leave guards", () => {
+  it("ignores an onclose event fired after disabling before passive disconnect runs", async () => {
+    const queryClient = new QueryClient()
+    let activeSocket: ScriptedWebSocket | undefined
+
+    let closedBeforeLayoutOnClose = true
+    function Host({ enabled }: { enabled: boolean }) {
+      useChatWebSocket({ enabled, currentUserId: "user-a" })
+      useLayoutEffect(() => {
+        if (!enabled && activeSocket) {
+          closedBeforeLayoutOnClose = activeSocket.close.mock.calls.length > 0
+          const closing = activeSocket
+          activeSocket = undefined
+          closing.onclose?.({ code: 1006 } as CloseEvent)
+        }
+      }, [enabled])
+      return null
+    }
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={true} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    await flush()
+    const socket = lastSocket()
+    act(() => socket.onopen?.())
+    activeSocket = socket
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={false} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+
+    expect(closedBeforeLayoutOnClose).toBe(false)
+    expect(socket.close).toHaveBeenCalledExactlyOnceWith(1000)
+  })
+
+  it("ignores a heartbeat ACK timeout fired after disabling before passive disconnect runs", async () => {
+    const queryClient = new QueryClient()
+    let activeSocket: ScriptedWebSocket | undefined
+    let closedBeforeLayoutTimeout = true
+
+    function Host({ enabled }: { enabled: boolean }) {
+      useChatWebSocket({ enabled, currentUserId: "user-a" })
+      useLayoutEffect(() => {
+        if (!enabled && activeSocket) {
+          closedBeforeLayoutTimeout = activeSocket.close.mock.calls.length > 0
+          activeSocket = undefined
+          vi.advanceTimersByTime(1)
+        }
+      }, [enabled])
+      return null
+    }
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={true} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    await flush()
+    const socket = lastSocket()
+    socket.autoAcknowledgeHeartbeats = false
+    act(() => socket.onopen?.())
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(sentHeartbeats(socket)).toHaveLength(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(9_999))
+    activeSocket = socket
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host enabled={false} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+
+    expect(closedBeforeLayoutTimeout).toBe(false)
+    expect(socket.close).toHaveBeenCalledExactlyOnceWith(1000)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(sockets()).toHaveLength(1)
+  })
+
+  it("schedules bounded recovery on online when replay is rejected and the socket closed silently", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    const { socket, result } = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 12, "silent-close-cursor", CHAT)
+
+    act(() => result.current.sendJoin(CHAT))
+    act(() => socket.receive({ type: "rate_limit_exceeded" }))
+    socket.readyState = ScriptedWebSocket.CLOSED
+
+    act(() => window.dispatchEvent(new Event("online")))
+    await act(() => vi.advanceTimersByTimeAsync(499))
+    expect(sockets()).toHaveLength(1)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(sockets()).toHaveLength(2)
+  })
+
+  it("detaches the online listener when disabled so online events do not schedule replay retries", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    const session = await connected({ currentUserId: "me" })
+    writeReplayCheckpoint("me", CHAT, 12, "disabled-cursor", CHAT)
+
+    act(() => session.result.current.sendJoin(CHAT))
+    act(() => session.socket.receive({ type: "rate_limit_exceeded" }))
+
+    session.rerender({ enabled: false, currentUserId: "me" })
+    await flush()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    expect(sockets()).toHaveLength(1)
+
+    act(() => window.dispatchEvent(new Event("online")))
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    expect(sockets()).toHaveLength(1)
+
+    session.rerender({ enabled: true, currentUserId: "me" })
+    await flush()
+    expect(sockets()).toHaveLength(2)
+
+    const resumed = lastSocket()
+    act(() => resumed.onopen?.())
+    act(() => resumed.close(1006))
+
+    await act(() => vi.advanceTimersByTimeAsync(499))
+    expect(sockets()).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(sockets()).toHaveLength(3)
+  })
+
+  it.each(["disable", "account switch", "unmount"] as const)(
+    "does not send a leave frame on the old socket during %s commit",
+    async (transition) => {
+      const queryClient = new QueryClient()
+      let closedBeforeLeave = true
+
+      function Host({ enabled, currentUserId }: { enabled: boolean; currentUserId: string }) {
+        const { sendLeave } = useChatWebSocket({ enabled, currentUserId })
+        useLayoutEffect(() => {
+          if (transition === "disable" && !enabled) {
+            closedBeforeLeave = lastSocket().close.mock.calls.length > 0
+            sendLeave(CHAT)
+          }
+          if (transition === "account switch" && currentUserId === "user-b") {
+            closedBeforeLeave = lastSocket().close.mock.calls.length > 0
+            sendLeave(CHAT)
+          }
+          return () => {
+            if (transition === "unmount") {
+              closedBeforeLeave = lastSocket().close.mock.calls.length > 0
+              sendLeave(CHAT)
+            }
+          }
+        }, [enabled, currentUserId, sendLeave])
+        return null
+      }
+
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <WebSocketProvider>
+            <Host enabled={true} currentUserId="user-a" />
+          </WebSocketProvider>
+        </QueryClientProvider>
+      )
+      await flush()
+      const oldSocket = lastSocket()
+      act(() => oldSocket.onopen?.())
+
+      if (transition === "disable") {
+        view.rerender(
+          <QueryClientProvider client={queryClient}>
+            <WebSocketProvider>
+              <Host enabled={false} currentUserId="user-a" />
+            </WebSocketProvider>
+          </QueryClientProvider>
+        )
+      } else if (transition === "account switch") {
+        view.rerender(
+          <QueryClientProvider client={queryClient}>
+            <WebSocketProvider>
+              <Host enabled={true} currentUserId="user-b" />
+            </WebSocketProvider>
+          </QueryClientProvider>
+        )
+      } else {
+        view.unmount()
+      }
+
+      expect(closedBeforeLeave).toBe(false)
+      expect(oldSocket.send).not.toHaveBeenCalled()
+    }
+  )
+})

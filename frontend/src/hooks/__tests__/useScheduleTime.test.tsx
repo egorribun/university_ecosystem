@@ -287,4 +287,143 @@ describe("useScheduleTime", () => {
     expect(result.current.timeLeftShort).toBe("")
     expect(result.current.currentProgress).toBe(0)
   })
+
+  it("ignores zero-length lessons where start and end times are equal", () => {
+    vi.setSystemTime(new Date(2026, 3, 26, 9, 0))
+    const zeroLength: Lesson = {
+      ...mockLessons[0]!,
+      id: "zero-length",
+      start_time: "09:30",
+      end_time: "09:30",
+    }
+
+    const { result } = renderScheduleTime(() => useScheduleTime([zeroLength], true))
+
+    expect(result.current.currentLesson).toBeNull()
+    expect(result.current.nextLesson).toBeNull()
+  })
+
+  it("treats the exact end minute of a lesson as already ended", () => {
+    vi.setSystemTime(new Date(2026, 3, 26, 10, 30))
+
+    const { result } = renderScheduleTime(() => useScheduleTime(mockLessons, true))
+
+    expect(result.current.currentLesson).toBeNull()
+    expect(result.current.nextLesson?.subject).toBe("Physics")
+    expect(result.current.timeLeftShort).toBe("30m")
+    expect(result.current.timeLeftText).toBe("in 30m")
+  })
+
+  it("skips overlapping lessons starting before the current lesson ends when selecting nextLesson", () => {
+    vi.setSystemTime(new Date(2026, 3, 26, 9, 30))
+    const overlapping: Lesson[] = [
+      { ...mockLessons[0]!, id: "current", start_time: "09:00", end_time: "10:30" },
+      { ...mockLessons[1]!, id: "overlap", start_time: "10:00", end_time: "11:00" },
+      { ...mockLessons[1]!, id: "after", start_time: "11:00", end_time: "12:00" },
+    ]
+
+    const { result } = renderScheduleTime(() => useScheduleTime(overlapping, true))
+
+    expect(result.current.currentLesson?.id).toBe("current")
+    expect(result.current.nextLesson?.id).toBe("after")
+  })
+
+  it("formats full countdown text for hours-only, hours-and-minutes, and between-lesson short badges", () => {
+    const longLesson: Lesson = {
+      ...mockLessons[0]!,
+      id: "long",
+      start_time: "09:00",
+      end_time: "10:45",
+    }
+
+    const atStart = renderScheduleTime(() =>
+      useScheduleTime([longLesson, mockLessons[1]!], true, new Date(2026, 3, 26, 9, 0))
+    )
+    expect(atStart.result.current.timeLeftText).toBe("left 1h 45m")
+    expect(atStart.result.current.timeLeftShort).toBe("1h 45m")
+
+    const atExactHour = renderScheduleTime(() =>
+      useScheduleTime([longLesson, mockLessons[1]!], true, new Date(2026, 3, 26, 9, 45))
+    )
+    expect(atExactHour.result.current.timeLeftText).toBe("left 1h")
+    expect(atExactHour.result.current.timeLeftShort).toBe("1h")
+
+    const between = renderScheduleTime(() =>
+      useScheduleTime([longLesson, mockLessons[1]!], true, new Date(2026, 3, 26, 10, 45))
+    )
+    expect(between.result.current.currentLesson).toBeNull()
+    expect(between.result.current.nextLesson?.subject).toBe("Physics")
+    expect(between.result.current.timeLeftText).toBe("in 15m")
+    expect(between.result.current.timeLeftShort).toBe("15m")
+  })
+
+  it("updates countdown texts and progress when externalNow advances", () => {
+    const { result, rerender, unmount } = renderHook(
+      ({ now }: { now: Date }) => useScheduleTime(mockLessons, true, now),
+      {
+        initialProps: { now: new Date(2026, 3, 26, 9, 30) },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <CampusTimezoneProvider timeZone={localCampusTimezone}>{children}</CampusTimezoneProvider>
+        ),
+      }
+    )
+
+    expect(result.current.timeLeftText).toBe("left 1h")
+    expect(result.current.timeLeftShort).toBe("1h")
+    expect(result.current.currentProgress).toBe(33)
+
+    rerender({ now: new Date(2026, 3, 26, 9, 45) })
+
+    expect(result.current.timeLeftText).toBe("left 45m")
+    expect(result.current.timeLeftShort).toBe("45m")
+    expect(result.current.currentProgress).toBe(50)
+    unmount()
+  })
+
+  it("keeps the internal clock idle while externalNow is supplied so switching to live time in a hidden tab preserves the initial minute", () => {
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState")
+    let visibilityState: DocumentVisibilityState = "visible"
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibilityState,
+    })
+
+    const initialInstant = new Date("2026-04-26T09:00:00Z")
+    const shortLesson: Lesson = {
+      ...mockLessons[0]!,
+      id: "one-minute-lesson",
+      start_time: "09:00",
+      end_time: "09:01",
+    }
+
+    try {
+      vi.setSystemTime(initialInstant)
+      const { result, rerender, unmount } = renderHook(
+        ({ now }: { now?: Date }) => useScheduleTime([shortLesson], true, now),
+        {
+          initialProps: { now: initialInstant as Date | undefined },
+          wrapper: ({ children }: { children: ReactNode }) => (
+            <CampusTimezoneProvider timeZone="UTC">{children}</CampusTimezoneProvider>
+          ),
+        }
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+
+      visibilityState = "hidden"
+      rerender({ now: undefined })
+
+      expect(result.current.currentLesson?.id).toBe("one-minute-lesson")
+      expect(result.current.timeLeftShort).toBe("1m")
+      unmount()
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility)
+      } else {
+        Reflect.deleteProperty(document, "visibilityState")
+      }
+    }
+  })
 })
