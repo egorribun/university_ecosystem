@@ -259,6 +259,10 @@ exit 2
         encoding="utf-8",
         newline="\n",
     )
+    # Linux shells skip files without the execute bit while searching PATH,
+    # which would run the real gh and python3 instead of these stubs.
+    for executable in (stub / "gh", stub / "python3"):
+        executable.chmod(0o755)
     return stub
 
 
