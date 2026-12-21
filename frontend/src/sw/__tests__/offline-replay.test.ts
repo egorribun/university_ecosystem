@@ -1611,19 +1611,22 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     vi.mocked(Date.now).mockImplementation(() => clock.now)
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
-    // One request when the pass starts and one once the marker has expired; a third means the
-    // pass keeps looping instead of dispatching.
-    const keptLooping = replayGate<void>()
+    // One request when the pass starts and one once the marker has expired. A third request means
+    // the pass keeps looping at the expiry instead of dispatching, so end it there.
     let credentialRequests = 0
     first.credentialsSpy.mockImplementation(async () => {
       credentialRequests += 1
-      if (credentialRequests > 2) keptLooping.resolve(undefined)
+      if (credentialRequests > 2) {
+        throw new Error("The pass kept looping at the marker's expiry instead of dispatching")
+      }
       return first.proof
     })
     let pass: Promise<void> | undefined
 
     try {
       pass = first.worker.processOfflineQueues()
+      // A pass that fails is reported where the test awaits it below.
+      void pass.catch(() => undefined)
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 2)
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await observer.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toEqual(
@@ -1632,12 +1635,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
       clock.now = markerExpiresAt
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
-      await Promise.race([
-        pass,
-        keptLooping.promise.then(() => {
-          throw new Error("The pass kept looping at the marker's expiry instead of dispatching")
-        }),
-      ])
+      await pass
 
       expect(fetchMock).toHaveBeenCalledOnce()
       expect(fetchMock).toHaveBeenCalledWith(
@@ -1653,7 +1651,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       // fence, whether it is still waiting for the marker or looping.
       clock.now = markerExpiresAt + REPLAY_LEASE_TTL_MS
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
-      await pass
+      await pass?.catch(() => undefined)
       observer.close()
     }
   })
