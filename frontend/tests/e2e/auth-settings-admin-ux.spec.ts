@@ -24,6 +24,11 @@ type AxeResult = { violations: { id: string; nodes: { target: string[] }[] }[] }
 /**
  * Runs the given axe rules on the page, or only inside `include`, once the
  * route and tab fade-ins have finished: mid-fade text is measured as faded.
+ *
+ * The animations are those of the root element and of the body's subtree, which
+ * is every animation of the page's own elements. `document.getAnimations()`
+ * adds the root's view-transition pseudo-element animations that a client-side
+ * route change leaves behind, and listing those crashes WebKit's web process.
  */
 const axeViolations = (page: Page, rules: string[], include?: string) =>
   page.evaluate(
@@ -32,8 +37,10 @@ const axeViolations = (page: Page, rules: string[], include?: string) =>
         axe: { run: (context: unknown, options: object) => Promise<AxeResult> }
       }
       await Promise.all(
-        document
-          .getAnimations()
+        [
+          ...document.documentElement.getAnimations(),
+          ...document.body.getAnimations({ subtree: true }),
+        ]
           .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
           .map((animation) => animation.finished)
       )

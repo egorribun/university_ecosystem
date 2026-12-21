@@ -249,8 +249,39 @@ test("drawer frame evidence measures real intervals and rejects invalid samples"
   })
   assert.throws(() => summarizeDrawerFrames([]), /two frames/u)
   assert.throws(
-    () => summarizeDrawerFrames([frames[1], { timestamp: 116, left: 10, opening: 1 }]),
+    () => summarizeDrawerFrames([frames[1], { timestamp: 115, left: 10, opening: 1 }]),
     /not ordered/u
+  )
+  // Two callbacks of one rendering opportunity share its timestamp and are one
+  // frame, in which the later state stands; no zero-length interval is measured.
+  assert.deepEqual(
+    summarizeDrawerFrames([
+      frames[0],
+      { timestamp: 116, left: null, opening: null },
+      { timestamp: 116, left: 390, opening: 1 },
+      frames[2],
+    ]),
+    {
+      frameCount: 3,
+      drawerFrameCount: 2,
+      observedOpenings: 1,
+      medianMs: 16,
+      p95Ms: 16,
+      maxMs: 16,
+      drawerP95Ms: 16,
+      drawerMaxMs: 16,
+      travelPx: 150,
+    }
+  )
+  assert.throws(
+    () =>
+      summarizeDrawerFrames([
+        frames[0],
+        frames[1],
+        frames[2],
+        { timestamp: 132, left: null, opening: null },
+      ]),
+    /not observed/u
   )
   assert.throws(
     () => summarizeDrawerFrames([frames[1], { timestamp: Number.NaN, left: 10, opening: 1 }]),

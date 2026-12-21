@@ -201,9 +201,10 @@ def test_ignored_binaries_are_exact_and_have_authored_call_sites() -> None:
 
     # Knip 6.48 recognizes mkfifo as a global binary; retain its default
     # handling and keep explicit ignores exact so unknown binaries are reported.
-    assert knip["ignoreBinaries"] == ["taskkill.exe"]
+    assert knip["ignoreBinaries"] == ["taskkill.exe", "Xvfb"]
     assert knip.get("ignoreGlobalBinaries", True) is True
     assert 'spawn("taskkill.exe"' in _read_frontend("scripts/build-orchestrated.mjs")
+    assert '    "Xvfb",' in _read_frontend("tests/e2e/utils/virtualDisplay.ts")
     assert 'execFileSync("mkfifo"' in _read_frontend(
         "scripts/stryker-progress-monitor.test.mjs"
     )
