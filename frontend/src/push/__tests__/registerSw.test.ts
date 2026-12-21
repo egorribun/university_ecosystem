@@ -259,6 +259,10 @@ describe("registerServiceWorker", () => {
     installingSw.state = "installed"
     mockRegistration.waiting = installingSw
     stateChangeHandler()
+    expect(installingSw.removeEventListener).toHaveBeenCalledExactlyOnceWith(
+      "statechange",
+      stateChangeHandler
+    )
 
     // Verifies window.dispatchEvent was called with update details
     expect(window.dispatchEvent).toHaveBeenCalledWith(expect.any(CustomEvent))
@@ -907,7 +911,10 @@ describe("registerServiceWorker", () => {
   })
 
   describe("a first install that fails", () => {
-    const INSTALL_FAILURE = "Service worker registration failed"
+    const failedInstallDiagnostic = (args: readonly unknown[]) =>
+      args[0] === "Service worker registration failed" &&
+      args[1] instanceof Error &&
+      args[1].message === "Service worker installation failed"
 
     /** A registration whose worker is still installing; tests drive its state. */
     const installingRegistration = () => {
@@ -962,7 +969,7 @@ describe("registerServiceWorker", () => {
       }
       window.addEventListener(SERVICE_WORKER_BOOTSTRAP_EVENT, recordStatus)
 
-      await withExpectedConsole("error", INSTALL_FAILURE, async () => {
+      await withExpectedConsole("error", failedInstallDiagnostic, async () => {
         const first = registerServiceWorker("/install-fails.js")
         await failing.listening()
         failing.change("redundant")
@@ -1005,6 +1012,20 @@ describe("registerServiceWorker", () => {
       await installing.listening()
       installing.change("installed")
       installing.change("activating")
+      activate(installing.registration)
+
+      await expect(registering).resolves.toBe(installing.registration)
+    })
+
+    it("does not fail an install that is merely installed, whatever the registration lists", async () => {
+      const installing = installingRegistration()
+      const register = vi.fn().mockResolvedValue(installing.registration)
+      const { activate } = stubContainer(register)
+
+      const registering = registerServiceWorker("/installed-unlisted.js")
+      await installing.listening()
+      installing.registration.installing = null
+      installing.change("installed")
       activate(installing.registration)
 
       await expect(registering).resolves.toBe(installing.registration)

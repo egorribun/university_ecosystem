@@ -83,12 +83,7 @@ export function registerServiceWorker(path = "/sw.js"): Promise<ServiceWorkerReg
 
   const initialization = registerServiceWorkerOnce(path, serviceWorkerContainer)
   const sharedTask = initialization.then((registration) => {
-    if (!registration) {
-      tasksByPath.delete(path)
-      if (tasksByPath.size === 0) {
-        registrationTasksByContainer.delete(serviceWorkerContainer)
-      }
-    }
+    if (!registration) tasksByPath.delete(path)
     return registration
   })
   tasksByPath.set(path, sharedTask)

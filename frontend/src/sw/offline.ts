@@ -74,7 +74,7 @@ async function getDatabase() {
           autoIncrement: true,
         })
         // deduplication index for idempotent requests.
-        reportStore.createIndex("dedupeKey", "dedupeKey", { unique: false })
+        reportStore.createIndex("dedupeKey", "dedupeKey")
       } else {
         // Upgrade: add dedupeKey index using the active versionchange transaction.
         // db.transaction() cannot be called during onupgradeneeded — only the
@@ -83,7 +83,7 @@ async function getDatabase() {
         // older version.
         const store = transaction.objectStore(STORES.REPORT)
         if (!store.indexNames.contains("dedupeKey")) {
-          store.createIndex("dedupeKey", "dedupeKey", { unique: false })
+          store.createIndex("dedupeKey", "dedupeKey")
         }
       }
       if (!db.objectStoreNames.contains(STORES.NEWS_INTERACTION)) {
@@ -95,8 +95,8 @@ async function getDatabase() {
           autoIncrement: true,
         })
         mutationStore.createIndex("mutationId", "mutationId", { unique: true })
-        mutationStore.createIndex("category", "category", { unique: false })
-        mutationStore.createIndex("dedupeKey", "dedupeKey", { unique: false })
+        mutationStore.createIndex("category", "category")
+        mutationStore.createIndex("dedupeKey", "dedupeKey")
       }
       // Version 5: the lease row is added to an existing database without touching the queues.
       if (!db.objectStoreNames.contains(REPLAY_LEASE_STORE)) {

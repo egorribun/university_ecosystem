@@ -22,7 +22,7 @@ function isBoundedString(value: unknown, maxLength: number): value is string {
 }
 
 function parseCredentials(answer: unknown): OfflineReplayCredentials | null {
-  if (!answer || typeof answer !== "object") return null
+  if (!answer) return null
   const { csrfToken, sessionNonce } = answer as Partial<OfflineReplayCredentials>
   if (
     !isBoundedString(csrfToken, MAX_CSRF_TOKEN_LENGTH) ||
@@ -105,7 +105,6 @@ export async function requestRefreshedReplayCredentials(
         timer = setTimeout(() => resolve(null), REPLAY_REFRESH_RESPONSE_TIMEOUT_MS)
       }),
     ])
-    clearTimeout(timer)
     if (!clients) return null
     for (const client of clients) {
       const remaining = deadline - performance.now()

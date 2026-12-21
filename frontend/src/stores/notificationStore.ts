@@ -29,7 +29,7 @@ const DEFAULT_TOPICS: Record<NotificationTopicKey, boolean> = {
 const migratePersistedTopics = (
   persistedState: unknown
 ): Pick<NotificationState, "topics"> | Record<string, never> => {
-  if (!persistedState || typeof persistedState !== "object") return {}
+  if (!persistedState) return {}
   const persistedTopics = (persistedState as { topics?: unknown }).topics
   if (!persistedTopics || typeof persistedTopics !== "object") return {}
   const topics = { ...DEFAULT_TOPICS }
