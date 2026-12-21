@@ -140,7 +140,7 @@ const acceptsEventsResponseStatus = (status: number): boolean =>
   (status >= 200 && status < 300) || status === 304
 
 const mergeEventPages = (pages: unknown): Event[] => {
-  if (!Array.isArray(pages) || pages.length === 0) {
+  if (!Array.isArray(pages)) {
     return []
   }
 
@@ -304,7 +304,7 @@ export const useEventsListQuery = (
   // Explicit-order feeds use their exact persisted React Query pages instead.
   const placeholderData = useMemo(() => {
     if (normalized.order !== undefined) return undefined
-    if (!owner || !isCurrentSession() || getCurrentConfirmedUserId() !== owner) return undefined
+    if (!owner || !isCurrentSession()) return undefined
     const activity =
       normalized.is_active === null ? "all" : normalized.is_active ? "active" : "archive"
     // StorageItem#get is itself fail-closed (including blocked browser storage
@@ -366,7 +366,7 @@ export const useEventsListQuery = (
 
   const events = useMemo(() => mergeEventPages(query.data?.pages), [query.data])
   const pagination = lastEventPage(query.data)
-  const total = query.data?.pages?.[0]?.total ?? null
+  const total = query.data?.pages[0]?.total ?? null
 
   return {
     ...query,
@@ -463,7 +463,7 @@ export const useMyEventsQuery = (
   const effectiveEnabled = enabled && normalized.userId != null
 
   const placeholderData = useMemo(() => {
-    if (typeof window === "undefined" || normalized.userId == null) return undefined
+    if (normalized.userId == null) return undefined
     // StorageItem#get is itself fail-closed (including blocked browser storage
     // getters). Keeping this read path free of a second catch makes the
     // persistence contract single-owner and preserves the typed fallback.
@@ -829,30 +829,27 @@ function createEventNavigationStore(queryClient: QueryClient, sessionIsCurrent: 
     })
 
   let snapshot: ReturnType<typeof readQueries> = []
+  const dataOf = (entries: typeof snapshot) => entries.map(([, data]) => data)
 
   const getSnapshot = () => {
     if (!sessionIsCurrent) return snapshot
 
     const next = readQueries()
+    const nextData = dataOf(next)
+    const previousData = dataOf(snapshot)
     const unchanged =
-      next.length === snapshot.length &&
-      next.every(([key, data], index) => {
-        const previous = snapshot[index]
-        return previous?.[0] === key && previous?.[1] === data
-      })
+      nextData.length === previousData.length &&
+      nextData.every((data, index) => data === previousData[index])
 
     if (!unchanged) snapshot = next
     return snapshot
   }
 
-  const subscribe = (listener: () => void) => {
-    if (!sessionIsCurrent) return () => undefined
-
-    return queryClient.getQueryCache().subscribe((event) => {
+  const subscribe = (listener: () => void) =>
+    queryClient.getQueryCache().subscribe((event) => {
       const key = event.query.queryKey
       if (key[0] === "events" && key[1] === "list") listener()
     })
-  }
 
   return { getSnapshot, subscribe }
 }
@@ -860,7 +857,7 @@ function createEventNavigationStore(queryClient: QueryClient, sessionIsCurrent: 
 export function useEventNavigation(currentId: string): EventNav {
   const queryClient = useQueryClient()
   const [, , currentBrowserSession] = useSessionIdentity()
-  const sessionIsCurrent = typeof window === "undefined" || currentBrowserSession !== false
+  const sessionIsCurrent = currentBrowserSession !== false
 
   const store = useMemo(
     () => createEventNavigationStore(queryClient, sessionIsCurrent),
@@ -871,7 +868,6 @@ export function useEventNavigation(currentId: string): EventNav {
 
   return useMemo(() => {
     const fallback: EventNav = { prevId: null, nextId: null, prevTitle: null, nextTitle: null }
-    if (!sessionIsCurrent) return fallback
 
     const allItems: Event[] = queries.flatMap(
       ([, data]) =>
@@ -904,5 +900,5 @@ export function useEventNavigation(currentId: string): EventNav {
       prevTitle: prev?.title ?? null,
       nextTitle: next?.title ?? null,
     }
-  }, [queries, currentId, sessionIsCurrent])
+  }, [queries, currentId])
 }

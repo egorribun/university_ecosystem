@@ -73,12 +73,11 @@ export function useNewsKeyboardNav(items: NewsItem[]) {
           if (target.closest("button, a, [role='button'], [role='link']")) {
             return
           }
-          if (activeIndex >= 0 && activeIndex < items.length) {
-            const item = items[activeIndex]
-            if (item) {
-              e.preventDefault()
-              void navigate({ to: "/news/$id", params: { id: item.id } })
-            }
+          // No active card (-1) or a stale index reads as undefined.
+          const item = items[activeIndex]
+          if (item) {
+            e.preventDefault()
+            void navigate({ to: "/news/$id", params: { id: item.id } })
           }
           break
         }

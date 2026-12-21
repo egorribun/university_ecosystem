@@ -307,15 +307,15 @@ export const EventsFeature = () => {
     })
   const nextMyPage = () =>
     setMyPaging((current) => {
-      if (
-        current.scope !== myScope ||
-        current.cursor !== currentMyPaging.cursor ||
-        !hasNextMyPage ||
-        nextMyCursor === null
-      )
+      if (current.scope !== myScope || current.cursor !== currentMyPaging.cursor || !hasNextMyPage)
         return current
-      const previous = [...current.previous, current.cursor]
-      while (previous.filter((cursor) => cursor !== null).length > 19) previous.shift()
+      const stack = [...current.previous, current.cursor]
+      // Every step adds one cursor, so at most one non-null cursor is over the cap: drop
+      // the history up to and including the oldest one (a leading first-page null goes too).
+      const overCap = stack.filter((cursor) => cursor !== null).length > 19
+      const previous = overCap
+        ? stack.slice(stack.findIndex((cursor) => cursor !== null) + 1)
+        : stack
       return { ...current, cursor: nextMyCursor, previous }
     })
 

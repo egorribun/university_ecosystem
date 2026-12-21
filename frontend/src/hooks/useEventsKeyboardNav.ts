@@ -74,12 +74,10 @@ export function useEventsKeyboardNav(items: EventItem[]) {
           break
         }
         case "Enter": {
-          if (activeIndex >= 0 && activeIndex < items.length) {
-            const item = items[activeIndex]
-            if (item) {
-              e.preventDefault()
-              void navigate({ to: "/events/$id", params: { id: item.id } })
-            }
+          const item = items[activeIndex]
+          if (item) {
+            e.preventDefault()
+            void navigate({ to: "/events/$id", params: { id: item.id } })
           }
           break
         }

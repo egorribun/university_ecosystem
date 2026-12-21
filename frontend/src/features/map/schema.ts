@@ -46,7 +46,7 @@ const numericField = (min: number, max: number) =>
         ]),
         v.number(),
         // Reject NaN (Number.parseFloat returns NaN for non-numeric strings).
-        v.check((n) => Number.isFinite(n), "must be finite"),
+        v.check((n) => Number.isFinite(n)),
         v.minValue(min),
         v.maxValue(max)
       )

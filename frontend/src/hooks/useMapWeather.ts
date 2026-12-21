@@ -164,7 +164,9 @@ async function fetchWeather(): Promise<MapWeatherData> {
   const hourlyTemps: number[] = json.hourly?.temperature_2m ?? []
   const hourlyCodes: number[] = json.hourly?.weather_code ?? []
 
-  for (let i = 0; i < Math.min(hourlyTimes.length, 12); i++) {
+  // Indexed like the provider's arrays; a non-array `time` has no usable length or entries.
+  const hourlyIndexes = Array.from({ length: Math.min(hourlyTimes.length, 12) }, (_, i) => i)
+  for (const i of hourlyIndexes) {
     const hour = parseProviderWallHour(hourlyTimes[i])
     if (hour === null) continue
     hourlyForecast.push({
@@ -203,7 +205,7 @@ function parseProviderWallHour(value: unknown): number | null {
   // The exact-length guard above proves both entries exist; these assertions are type-only.
   const dateParts = dateTime[0]!.split("-")
   const timeParts = dateTime[1]!.split(":")
-  if (dateParts.length !== 3 || timeParts.length < 2 || timeParts.length > 3) return null
+  if (dateParts.length !== 3 || timeParts.length > 3) return null
 
   const yearText = dateParts[0]
   const monthText = dateParts[1]
@@ -251,16 +253,7 @@ function parseProviderWallHour(value: unknown): number | null {
   const daysInMonth = [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
   const maxDay = daysInMonth[month - 1]
 
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    maxDay === undefined ||
-    day > maxDay ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59
-  ) {
+  if (day < 1 || maxDay === undefined || day > maxDay || hour > 23 || minute > 59 || second > 59) {
     return null
   }
 

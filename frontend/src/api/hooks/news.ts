@@ -152,12 +152,10 @@ const ensurePaginatedResponse = (
 ): PaginatedResponse<NewsItem> | null => {
   if (!payload) return null
 
-  const rawItems = Array.isArray(payload.items) ? payload.items : null
-  if (!rawItems) return null
-
   let items: NewsItem[]
   try {
-    items = parseNewsList(rawItems)
+    // Anything but a valid item list, such as a hydrated non-array, is rejected here.
+    items = parseNewsList(payload.items)
   } catch {
     return null
   }
@@ -180,7 +178,7 @@ const readPersistedNewsPage = (
   limit: number,
   owner: string | null
 ): PaginatedResponse<NewsItem> | null => {
-  if (typeof window === "undefined" || !owner || getCurrentConfirmedUserId() !== owner) return null
+  if (!owner || getCurrentConfirmedUserId() !== owner) return null
   // Never adopt the legacy shared entry: its is_liked values have no owner.
   const persistedItems = new StorageItem<unknown>(newsListKey(owner, language)).get()
   if (!Array.isArray(persistedItems) || persistedItems.length === 0) return null
@@ -258,13 +256,13 @@ const createNewsListQueryFn =
     queryKey: NewsListQueryKey,
     owner: string | null,
     anonymous = false,
-    capturedSessionEpoch = typeof window === "undefined" ? null : getSessionEpoch()
+    capturedSessionEpoch = getSessionEpoch()
   ) =>
   async (queryContext: { pageParam?: string | null; signal?: AbortSignal }) => {
     const { pageParam } = queryContext
     if (anonymous) {
       const assertUnchangedLocalEpoch = () => {
-        if (capturedSessionEpoch !== null && getSessionEpoch() !== capturedSessionEpoch) {
+        if (getSessionEpoch() !== capturedSessionEpoch) {
           throw new DOMException("Session changed", "AbortError")
         }
       }
@@ -397,19 +395,17 @@ const subscribeToSessionGeneration = (onChange: () => void) => {
   }
 }
 
-const getStaleSessionSnapshot = () =>
-  typeof window !== "undefined" && hasStaleBrowserSessionBinding()
-
 /** Re-render on cross-tab generation changes, then read the shared fence live. */
 const useStaleBrowserSessionBinding = (): boolean =>
-  useSyncExternalStore(subscribeToSessionGeneration, getStaleSessionSnapshot, () => false)
+  useSyncExternalStore(subscribeToSessionGeneration, hasStaleBrowserSessionBinding, () => false)
 
 /** The marker this tab sees. Unlike useSessionIdentity, an epoch change alone does not re-render. */
 const useBrowserSessionGeneration = (): string | null =>
   useSyncExternalStore(subscribeSessionIdentity, getBrowserSessionGeneration, () => null)
 
 const subscribeToClientHydration = () => () => undefined
-const getClientHydrationSnapshot = () => typeof window !== "undefined"
+// The client snapshot is only read in the browser, where `window` always exists.
+const getClientHydrationSnapshot = () => true
 const getServerHydrationSnapshot = () => false
 
 /** Hold the server snapshot for the hydration render, then use the live browser state. */

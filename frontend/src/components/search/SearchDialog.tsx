@@ -64,21 +64,22 @@ const HIGHLIGHT_OPEN = "\u0000MARK_OPEN\u0000"
 const HIGHLIGHT_CLOSE = "\u0000MARK_CLOSE\u0000"
 
 function renderSearchSummary(summary: string): ReactNode {
-  const [prefix = "", ...segments] = summary.split(HIGHLIGHT_OPEN)
+  const [prefix, ...segments] = summary.split(HIGHLIGHT_OPEN) as [string, ...string[]]
   if (prefix.includes(HIGHLIGHT_CLOSE)) return summary
 
   const children: ReactNode[] = [prefix]
-  let offset = prefix.length
   for (const segment of segments) {
     const [matched, suffix, extra] = segment.split(HIGHLIGHT_CLOSE)
     if (suffix === undefined || extra !== undefined) return summary
     const mark = (
-      <mark key={offset} className="rounded-xs bg-brand-subtle px-0.5 text-brand-subtle-text">
+      <mark
+        key={children.length}
+        className="rounded-xs bg-brand-subtle px-0.5 text-brand-subtle-text"
+      >
         {matched}
       </mark>
     )
     children.push(mark, suffix)
-    offset += HIGHLIGHT_OPEN.length + segment.length
   }
   return children
 }
@@ -167,7 +168,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     ...(data?.results.events ?? []),
   ].sort((a, b) => b.score - a.score)
   const showResults = query.length >= 2 && query === debouncedQuery
-  const activeResult = showResults && !isLoading && !isError ? allResults[activeIndex] : undefined
+  const activeResult = allResults[activeIndex]
   let searchStatus = ""
   if (showResults && !isError) {
     if (isLoading) {
@@ -197,7 +198,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       } else if (e.key === "ArrowUp") {
         e.preventDefault()
         setActiveIndex((prev) => Math.max(prev - 1, -1))
-      } else if (e.key === "Enter" && activeIndex >= 0 && allResults[activeIndex]) {
+      } else if (e.key === "Enter" && allResults[activeIndex]) {
         e.preventDefault()
         handleSelect(allResults[activeIndex])
       }
@@ -207,10 +208,8 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
 
   // Scroll active item into view
   useEffect(() => {
-    if (activeIndex >= 0) {
-      const items = resultsRef.current?.querySelectorAll("[data-search-item]")
-      items?.[activeIndex]?.scrollIntoView({ block: "nearest" })
-    }
+    const items = resultsRef.current?.querySelectorAll("[data-search-item]")
+    items?.[activeIndex]?.scrollIntoView({ block: "nearest" })
   }, [activeIndex])
 
   const showRecent = !query && recentSearches.length > 0
