@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import type { CardHoverPreviewController } from "@/hooks/useCardHoverPreview"
 
 /** Panel surface of a card hover preview (shared with its Storybook fixtures). */
-export const CARD_HOVER_PREVIEW_PANEL_CLASS =
+export const cardHoverPreviewPanelClassName =
   "w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-border-subtle bg-surface p-4 text-left text-text-primary shadow-xs"
 
 interface CardHoverPreviewProps {
@@ -26,7 +26,7 @@ export function CardHoverPreview({ preview, children }: CardHoverPreviewProps) {
       <div
         {...preview.panelProps}
         data-testid="card-hover-preview"
-        className={`css-scale-in z-popover ${CARD_HOVER_PREVIEW_PANEL_CLASS}`}
+        className={`css-scale-in z-popover ${cardHoverPreviewPanelClassName}`}
       >
         {children}
       </div>

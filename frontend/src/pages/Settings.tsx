@@ -186,11 +186,7 @@ export default function Settings() {
               <SettingsNotifications setSnackbar={setSnackbar} />
             )}
             {tab === SETTINGS_TAB.SESSIONS && (
-              <SettingsSessions
-                setSnackbar={setSnackbar}
-                openStepUpFor={openStepUpFor}
-                isActive={tab === SETTINGS_TAB.SESSIONS}
-              />
+              <SettingsSessions setSnackbar={setSnackbar} openStepUpFor={openStepUpFor} isActive />
             )}
             {tab === SETTINGS_TAB.INTEGRATIONS && (
               <SettingsIntegrations setSnackbar={setSnackbar} />

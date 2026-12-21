@@ -40,7 +40,6 @@ export function Dialog({
   open,
   onClose,
   maxWidth = "md",
-  fullWidth: _fullWidth = false,
   children,
   ariaLabelledBy,
   ariaDescribedBy,
@@ -114,7 +113,7 @@ export function Dialog({
 
 export function DialogTitle({
   children,
-  className = "",
+  className,
   id,
 }: {
   children: React.ReactNode
@@ -137,7 +136,7 @@ export function DialogTitle({
 
 export function DialogContent({
   children,
-  className = "",
+  className,
   id,
 }: {
   children: React.ReactNode
@@ -154,7 +153,7 @@ export function DialogContent({
 
 export function DialogActions({
   children,
-  className = "",
+  className,
 }: {
   children: React.ReactNode
   className?: string

@@ -66,6 +66,11 @@ function TrapHarness({
   return <div ref={ref} tabIndex={tabIndex} />
 }
 
+function DefaultsHarness() {
+  const ref = useFocusTrap<HTMLDivElement>({ active: true })
+  return <div ref={ref} />
+}
+
 describe("useFocusTrap deterministic lifecycle", () => {
   it("does not create or activate a trap when mounted inactive", () => {
     mocks.options = undefined
@@ -173,5 +178,36 @@ describe("useFocusTrap deterministic lifecycle", () => {
 
     expect(onDeactivate).toBeTypeOf("function")
     expect(() => onDeactivate?.()).not.toThrow()
+  })
+
+  it("lets outside clicks through, restores focus and closes on Escape by default", () => {
+    render(<DefaultsHarness />)
+
+    expect(mocks.options?.allowOutsideClick).toBe(true)
+    expect(mocks.options?.returnFocusOnDeactivate).toBe(true)
+    expect(mocks.options?.escapeDeactivates).toBe(true)
+  })
+
+  it("makes a container without a tabindex programmatically focusable as the default fallback", () => {
+    const { container } = render(<DefaultsHarness />)
+    const root = container.firstElementChild as HTMLElement
+    expect(root).not.toHaveAttribute("tabindex")
+
+    const fallback = mocks.options?.fallbackFocus as () => HTMLElement
+
+    expect(fallback()).toBe(root)
+    expect(root).toHaveAttribute("tabindex", "-1")
+  })
+
+  it("does not deactivate a trap that failed to activate", () => {
+    mocks.activate.mockImplementationOnce(() => {
+      throw new Error("container is not focusable")
+    })
+    mocks.deactivate.mockClear()
+
+    const { unmount } = render(<DefaultsHarness />)
+    unmount()
+
+    expect(mocks.deactivate).not.toHaveBeenCalled()
   })
 })

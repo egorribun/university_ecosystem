@@ -263,4 +263,30 @@ describe("useProfileForm edge cases", () => {
 
     expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
   })
+
+  it.each([null, undefined, ""])(
+    "reports a copy error for the empty value %j without touching the clipboard",
+    async (value) => {
+      const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+      const { result } = renderHook(() => useProfileForm())
+
+      await act(() => result.current.copyContact(value))
+
+      expect(writeText).not.toHaveBeenCalled()
+      expect(result.current.snackbar).toEqual({ key: "error", severity: "error" })
+    }
+  )
+
+  it("closes the copy snackbar on request", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { result } = renderHook(() => useProfileForm())
+    await act(() => result.current.copyContact("ada@example.test"))
+    expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
+
+    act(() => result.current.closeSnackbar())
+
+    expect(result.current.snackbar).toBeNull()
+  })
 })

@@ -646,6 +646,23 @@ describe("Select — keyboard", () => {
     }
   })
 
+  it("leaves no type-ahead reset pending once the select unmounts", () => {
+    vi.useFakeTimers()
+    try {
+      const view = renderSelect()
+      const btn = trigger()
+      fireEvent.click(btn)
+      fireEvent.keyDown(btn, { key: "b" })
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+      view.unmount()
+
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("ignores type-ahead characters while the listbox is closed", () => {
     renderSelect()
     const btn = trigger()

@@ -57,7 +57,6 @@ export function resolveSettingsTab(value: unknown): SettingsTab {
       : typeof value === "string"
         ? Number.parseInt(value, 10)
         : Number.NaN
-  if (!Number.isInteger(index)) return DEFAULT_SETTINGS_TAB
   return LEGACY_TAB_BY_INDEX[index] ?? DEFAULT_SETTINGS_TAB
 }
 

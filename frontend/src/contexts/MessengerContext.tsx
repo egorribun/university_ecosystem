@@ -86,7 +86,8 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       // Refresh insertion order for bounded LRU eviction.
       wsPresenceSeqRef.current.delete(userId)
       wsPresenceSeqRef.current.set(userId, ++presenceSeqRef.current)
-      while (wsPresenceSeqRef.current.size > MAX_PRESENCE_ENTRIES) {
+      // The map held at most MAX entries before this event, which added one.
+      if (wsPresenceSeqRef.current.size > MAX_PRESENCE_ENTRIES) {
         const oldestKey = wsPresenceSeqRef.current.keys().next().value!
         wsPresenceSeqRef.current.delete(oldestKey)
       }
@@ -99,11 +100,9 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
         const next = Object.assign(createEmptyPresenceMap(), prev)
         delete next[userId]
         next[userId] = { active, last_seen_at: lastSeen }
-        const keys = Object.keys(next)
-        if (keys.length > MAX_PRESENCE_ENTRIES) {
-          for (let i = 0; i < keys.length - MAX_PRESENCE_ENTRIES; i++) {
-            delete next[keys[i]!]
-          }
+        // Drop the oldest peers beyond the cap (none when at or below it).
+        for (const oldest of Object.keys(next).slice(0, -MAX_PRESENCE_ENTRIES)) {
+          delete next[oldest]
         }
         return next
       })

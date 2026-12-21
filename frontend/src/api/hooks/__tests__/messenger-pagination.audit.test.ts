@@ -56,6 +56,61 @@ describe("authoritative loaded chat extent", () => {
     expect(client.getQueryData(["chats"])).toBe(before)
   })
 
+  it("keeps the first copy of a conversation that several pages return", async () => {
+    const client = loadedClient()
+    const first = { ...chat("shared"), unread_count: 1 }
+    const staleCopy = { ...chat("shared"), unread_count: 9 }
+    const filler = Array.from({ length: 19 }, (_, index) => chat("fresh-" + String(index)))
+    vi.spyOn(chatApi, "getChats")
+      .mockResolvedValueOnce(page([first, ...filler], true, "second"))
+      .mockResolvedValueOnce(page([staleCopy, chat("tail")]))
+
+    const result = await fetchLoadedChats(client)
+
+    expect(result.items.map(({ id }) => id)).toEqual([
+      "shared",
+      ...filler.map(({ id }) => id),
+      "tail",
+    ])
+    expect(result.items[0]).toBe(first)
+  })
+
+  it("follows its own chat list when other cached queries were stored first", async () => {
+    const client = new QueryClient()
+    clients.push(client)
+    client.setQueryData(["unrelated"], "other")
+    client.setQueryData(["chats", "archived"], page([chat("archived")]))
+    client.setQueryData(
+      ["chats"],
+      page(Array.from({ length: 21 }, (_, index) => chat("old-" + String(index))))
+    )
+    const fresh = Array.from({ length: 20 }, (_, index) => chat("fresh-" + String(index)))
+    const requests = vi
+      .spyOn(chatApi, "getChats")
+      .mockResolvedValueOnce(page(fresh, true, "second"))
+      .mockResolvedValueOnce(page([chat("tail")]))
+
+    const result = await fetchLoadedChats(client)
+
+    expect(requests).toHaveBeenCalledTimes(2)
+    expect(result.items).toHaveLength(21)
+  })
+
+  it("rejects a refresh that was cancelled while its last page was in flight", async () => {
+    const client = loadedClient()
+    const controller = new AbortController()
+    let resolve!: (value: ChatsListResponse) => void
+    const response = new Promise<ChatsListResponse>((done) => {
+      resolve = done
+    })
+    vi.spyOn(chatApi, "getChats").mockReturnValue(response)
+    const attempt = fetchLoadedChats(client, controller.signal)
+    controller.abort()
+    resolve(page([chat("fresh")]))
+
+    await expect(attempt).rejects.toThrow("Chat list request was cancelled")
+  })
+
   it("stops at fresh exhaustion even when the old cache contained more pages", async () => {
     const client = loadedClient(41)
     const requests = vi.spyOn(chatApi, "getChats").mockResolvedValue(page([]))

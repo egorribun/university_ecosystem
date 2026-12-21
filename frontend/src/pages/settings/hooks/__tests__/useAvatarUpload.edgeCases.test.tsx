@@ -317,4 +317,33 @@ describe("useAvatarUpload edge cases", () => {
     expect(img.getAttribute("src")).toContain("default_avatar")
     expect(onError).not.toHaveBeenCalled()
   })
+
+  it.each(["upload", "remove"] as const)(
+    "stays silent when the profile refresh after an avatar %s fails once the session has changed",
+    async (action) => {
+      const pendingRefresh = deferred<User>()
+      mocks.fetchCurrentUser.mockReturnValueOnce(pendingRefresh.promise)
+      const setSnackbar = vi.fn()
+      const syncI18n = await createSettingsI18n()
+      const { wrapper } = createHookWrapper(syncI18n)
+      const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+      let operation!: Promise<void>
+      act(() => {
+        operation =
+          action === "upload" ? result.current.upload(imageFile()) : result.current.remove()
+      })
+      await waitFor(() => expect(mocks.fetchCurrentUser).toHaveBeenCalledOnce())
+
+      rotateBrowserSession()
+      mocks.user = makeUser("user-2")
+      rerender()
+      await act(async () => {
+        pendingRefresh.reject(new Error("profile refresh failed"))
+        await operation
+      })
+
+      expect(setSnackbar).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { beginMessengerOperation } from "@/hooks/messengerProjection"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
-import { useMessenger } from "../MessengerContextCore"
+import { DEFAULT_MESSENGER_CONTEXT, useMessenger } from "../MessengerContextCore"
 
 interface MockAuthState {
   isAuth: boolean
@@ -299,6 +299,65 @@ describe("MessengerShellProvider edge contracts", () => {
     await flushIdleFetch(1_000)
     expect(mocks.getChats).toHaveBeenCalledTimes(1)
     expect(screen.getByRole("status", { name: "shell-unread" })).toHaveTextContent("4")
+    queryClient.clear()
+  })
+
+  it("schedules no idle work while signed out or during a Lighthouse audit", () => {
+    const requestIdleCallback = vi.fn(() => 7)
+    Object.assign(window, { requestIdleCallback, cancelIdleCallback: vi.fn() })
+    const queryClient = createTestClient()
+
+    mocks.useAuth.mockReturnValue({ isAuth: false, user: null })
+    renderWithClient(queryClient).unmount()
+    expect(requestIdleCallback).not.toHaveBeenCalled()
+
+    vi.stubEnv("VITE_LHCI", "true")
+    mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
+    renderWithClient(queryClient).unmount()
+    expect(requestIdleCallback).not.toHaveBeenCalled()
+
+    Reflect.deleteProperty(window, "requestIdleCallback")
+    renderWithClient(queryClient)
+    expect(vi.getTimerCount()).toBe(0)
+    vi.unstubAllEnvs()
+    mocks.useAuth.mockReturnValue({ isAuth: false, user: null })
+    renderWithClient(queryClient)
+    expect(vi.getTimerCount()).toBe(0)
+    queryClient.clear()
+  })
+
+  it("loads the badge after the idle delay even when the browser never reports idle", async () => {
+    const queryClient = createTestClient()
+    // A permanently busy page: an idle callback only runs once its deadline passes.
+    Object.assign(window, {
+      requestIdleCallback: (callback: () => void, options?: { timeout?: number }) =>
+        window.setTimeout(callback, options?.timeout ?? 3_600_000),
+      cancelIdleCallback: (handle: number) => window.clearTimeout(handle),
+    })
+
+    renderWithClient(queryClient)
+    await flushIdleFetch(1_500)
+
+    expect(mocks.getChats).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("status", { name: "shell-unread" })).toHaveTextContent("4")
+    queryClient.clear()
+  })
+
+  it("serves the shared default context while nothing is unread", async () => {
+    const queryClient = createTestClient()
+    const seen: unknown[] = []
+    function ContextProbe() {
+      seen.push(useMessenger())
+      return null
+    }
+    mocks.getChats.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
+
+    renderWithClient(queryClient, <ContextProbe />)
+    await flushIdleFetch(1_500)
+
+    expect(mocks.getChats).toHaveBeenCalledTimes(1)
+    expect(seen.length).toBeGreaterThan(0)
+    for (const value of seen) expect(value).toBe(DEFAULT_MESSENGER_CONTEXT)
     queryClient.clear()
   })
 })
