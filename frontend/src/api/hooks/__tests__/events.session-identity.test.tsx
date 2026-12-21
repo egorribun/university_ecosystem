@@ -115,6 +115,7 @@ describe("events list hooks follow the browser session identity", () => {
     // No rerender is requested by the test: the hook must observe the event itself.
     act(() => publishGenerationFromAnotherTab("b"))
     await waitFor(() => expect(result.current.events).toEqual([]))
+    expect(result.current.data).toEqual({ pages: [], pageParams: [] })
     client.clear()
   })
 

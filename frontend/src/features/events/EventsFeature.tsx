@@ -307,12 +307,7 @@ export const EventsFeature = () => {
     })
   const nextMyPage = () =>
     setMyPaging((current) => {
-      if (
-        current.scope !== myScope ||
-        current.cursor !== currentMyPaging.cursor ||
-        !hasNextMyPage ||
-        nextMyCursor === null
-      )
+      if (current.scope !== myScope || current.cursor !== currentMyPaging.cursor || !hasNextMyPage)
         return current
       const previous = [...current.previous, current.cursor]
       while (previous.filter((cursor) => cursor !== null).length > 19) previous.shift()

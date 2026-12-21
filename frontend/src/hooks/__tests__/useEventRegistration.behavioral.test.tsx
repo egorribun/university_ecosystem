@@ -1,6 +1,6 @@
 // Behavioral tests for event registration scoping, QR cleanup, i18n, and error recovery.
-import { Suspense, useLayoutEffect, type ReactNode } from "react"
-import { act, renderHook } from "@testing-library/react"
+import { Activity, Suspense, useLayoutEffect, type ReactNode } from "react"
+import { act, render, renderHook, screen } from "@testing-library/react"
 import { AxiosError, AxiosHeaders } from "axios"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -23,6 +23,7 @@ import { useEventRegistration } from "../useEventRegistration"
 import { deferred } from "@/tests/helpers/testHarness"
 
 type HookProps = Parameters<typeof useEventRegistration>[0]
+type RegistrationReturn = ReturnType<typeof useEventRegistration>
 
 const userA: User = {
   id: "user-1",
@@ -54,6 +55,22 @@ const createNonNumericStatusError = (detail: string) =>
       data: { detail },
     },
   })
+
+function RegistrationProbe({
+  onCapture,
+}: {
+  onCapture: (registration: RegistrationReturn) => void
+}) {
+  const registration = useEventRegistration({
+    eventId: "event-1",
+    user: userA,
+    initialRegistered: false,
+  })
+  useLayoutEffect(() => {
+    onCapture(registration)
+  })
+  return <output aria-label="loading">{String(registration.isLoading)}</output>
+}
 
 describe("useEventRegistration (behavioral)", () => {
   beforeEach(() => {
@@ -609,4 +626,37 @@ describe("useEventRegistration (behavioral)", () => {
 
     expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("other-card-qr")
   })
+
+  it.each([
+    ["registration", "post"],
+    ["unregistration", "delete"],
+  ] as const)(
+    "stops reporting a pending %s that settled while the card was hidden",
+    async (_operation, method) => {
+      const request = deferred<{ data: Record<string, never> }>()
+      ;(method === "post" ? mockPost : mockDelete).mockReturnValueOnce(request.promise)
+      let latest!: RegistrationReturn
+      const capture = (registration: RegistrationReturn) => (latest = registration)
+      const view = (mode: "visible" | "hidden") => (
+        <Activity mode={mode}>
+          <RegistrationProbe onCapture={capture} />
+        </Activity>
+      )
+      const { rerender } = render(view("visible"))
+
+      act(() => {
+        void (method === "post" ? latest.register() : latest.unregister())
+      })
+      expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+      rerender(view("hidden"))
+      await act(async () => {
+        request.resolve({ data: {} })
+        await request.promise
+      })
+      rerender(view("visible"))
+
+      expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+    }
+  )
 })

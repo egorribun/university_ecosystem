@@ -68,17 +68,18 @@ function renderSearchSummary(summary: string): ReactNode {
   if (prefix.includes(HIGHLIGHT_CLOSE)) return summary
 
   const children: ReactNode[] = [prefix]
-  let offset = prefix.length
   for (const segment of segments) {
     const [matched, suffix, extra] = segment.split(HIGHLIGHT_CLOSE)
     if (suffix === undefined || extra !== undefined) return summary
     const mark = (
-      <mark key={offset} className="rounded-xs bg-brand-subtle px-0.5 text-brand-subtle-text">
+      <mark
+        key={children.length}
+        className="rounded-xs bg-brand-subtle px-0.5 text-brand-subtle-text"
+      >
         {matched}
       </mark>
     )
     children.push(mark, suffix)
-    offset += HIGHLIGHT_OPEN.length + segment.length
   }
   return children
 }
@@ -167,7 +168,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     ...(data?.results.events ?? []),
   ].sort((a, b) => b.score - a.score)
   const showResults = query.length >= 2 && query === debouncedQuery
-  const activeResult = showResults && !isLoading && !isError ? allResults[activeIndex] : undefined
+  const activeResult = allResults[activeIndex]
   let searchStatus = ""
   if (showResults && !isError) {
     if (isLoading) {

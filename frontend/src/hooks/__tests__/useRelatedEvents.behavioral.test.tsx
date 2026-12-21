@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, isCurrentBrowserSession } from "@/stores/sessionEpoch"
 import type { Event } from "@/types/Event"
 import { useRelatedEvents } from "../useRelatedEvents"
 import { readRelatedWithPages, renderRelatedSsrIds } from "./relatedListTestHelpers"
@@ -51,6 +51,62 @@ describe("useRelatedEvents behavioral contracts", () => {
     )
 
     expect(html).toBe("<span>ssr-related-1,ssr-related-2</span>")
+  })
+
+  it("returns no related events while the cached lists belong to another browser session", () => {
+    const entries = [
+      {
+        key: ["events", "list", "en"],
+        pages: [
+          {
+            items: [
+              makeEvent("current", "lecture"),
+              makeEvent("lecture-1", "lecture"),
+              makeEvent("seminar-1", "seminar"),
+            ],
+          },
+        ],
+      },
+    ]
+    expect(
+      readRelatedWithPages(entries, () => useRelatedEvents("current", "lecture", 2)).map(
+        (item) => item.id
+      )
+    ).toEqual(["lecture-1", "seminar-1"])
+
+    localStorage.setItem(
+      "ecosystem.session.generation.v1",
+      JSON.stringify({ nonce: "other-tab-nonce", hash: "other-account-hash" })
+    )
+    expect(isCurrentBrowserSession()).toBe(false)
+
+    expect(readRelatedWithPages(entries, () => useRelatedEvents("current", "lecture", 2))).toEqual(
+      []
+    )
+  })
+
+  it("fills the remaining slots with other categories without repeating the same-category matches", () => {
+    const related = readRelatedWithPages(
+      [
+        {
+          key: ["events", "list", "en"],
+          pages: [
+            {
+              items: [
+                makeEvent("current", "lecture"),
+                makeEvent("lecture-1", "lecture"),
+                makeEvent("seminar-1", "seminar"),
+                makeEvent("seminar-2", "seminar"),
+                makeEvent("seminar-3", "seminar"),
+              ],
+            },
+          ],
+        },
+      ],
+      () => useRelatedEvents("current", "lecture", 3)
+    )
+
+    expect(related.map((item) => item.id)).toEqual(["lecture-1", "seminar-1", "seminar-2"])
   })
 
   it("deduplicates repeated event ids across cached queries and pages", () => {
