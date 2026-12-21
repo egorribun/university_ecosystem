@@ -191,6 +191,28 @@ describe("replayCredentials edge cases", () => {
     expect(tracked[0]?.port2Close).toHaveBeenCalledOnce()
   })
 
+  it("leaves no timer behind once a window has answered a legacy request", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.stubGlobal("clients", {
+      matchAll: vi.fn().mockResolvedValue([answeringClient(CREDENTIALS)]),
+    })
+
+    await expect(requestReplayCredentials()).resolves.toEqual(CREDENTIALS)
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("leaves no timer behind once a window has answered a refresh", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.stubGlobal("clients", {
+      matchAll: vi.fn().mockResolvedValue([answeringClient({ version: 2, ...CREDENTIALS })]),
+    })
+
+    await expect(requestRefreshedReplayCredentials("session-A")).resolves.toEqual(CREDENTIALS)
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("queries only window clients in both legacy and refreshed credential requests", async () => {
     const legacyMatchAll = vi.fn().mockResolvedValue([answeringClient(CREDENTIALS)])
     vi.stubGlobal("clients", { matchAll: legacyMatchAll })

@@ -141,13 +141,13 @@ const getNotificationOrigin = (): string =>
     ? self.location.origin
     : "https://notification.invalid"
 
+// `Object.prototype` owns `__proto__` itself, so only `prototype` needs its own check.
 const isSafeActionKey = (key: string): boolean =>
-  key !== "__proto__" && key !== "prototype" && !Object.hasOwn(Object.prototype, key)
+  key !== "prototype" && !Object.hasOwn(Object.prototype, key)
 
 const sanitizeNotificationUrlValue = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined
   const trimmed = value.trim()
-  if (!trimmed) return undefined
   return resolveOptionalSameOriginUrl(trimmed, getNotificationOrigin()) ? trimmed : undefined
 }
 

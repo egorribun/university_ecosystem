@@ -102,7 +102,6 @@ export async function ensureSessionIdentity(event?: Event): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(false), 1000)
     channel.port1.onmessage = ({ data }) => {
-      clearTimeout(timer)
       if (
         epoch === sessionEpoch &&
         data &&
@@ -119,7 +118,6 @@ export async function ensureSessionIdentity(event?: Event): Promise<boolean> {
         channel.port2,
       ])
     } catch {
-      clearTimeout(timer)
       resolve(false)
     }
   }).finally(() => {

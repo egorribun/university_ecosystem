@@ -49,3 +49,70 @@ describe("notification preference persistence", () => {
     expect(restoredStore.getState().toasts).toEqual([])
   })
 })
+
+describe("notification store behaviour", () => {
+  const storageKey = "notification-preferences"
+
+  beforeEach(() => {
+    localStorage.removeItem(storageKey)
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.removeItem(storageKey)
+    vi.resetModules()
+  })
+
+  it("keeps the 20 newest toasts and removes only the toast it is asked to remove", async () => {
+    const { useNotificationStore } = await import("@/stores/notificationStore")
+    const store = useNotificationStore.getState()
+
+    for (let index = 0; index < 25; index += 1) store.addToast(`toast ${index}`)
+
+    const toasts = useNotificationStore.getState().toasts
+    expect(toasts.map((toast) => toast.message)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `toast ${index + 5}`)
+    )
+
+    const [first, second] = toasts
+    store.removeToast(first!.id)
+    expect(useNotificationStore.getState().toasts.map((toast) => toast.id)).not.toContain(first!.id)
+    expect(useNotificationStore.getState().toasts).toHaveLength(19)
+    expect(useNotificationStore.getState().toasts[0]).toEqual(second)
+  })
+
+  it("names the store and each of its actions for Redux DevTools", async () => {
+    const send = vi.fn()
+    const connect = vi.fn(() => ({
+      init: vi.fn(),
+      send,
+      subscribe: vi.fn(() => vi.fn()),
+      unsubscribe: vi.fn(),
+      error: vi.fn(),
+    }))
+    vi.stubGlobal("__REDUX_DEVTOOLS_EXTENSION__", { connect })
+
+    const { useNotificationStore } = await import("@/stores/notificationStore")
+    expect(connect).toHaveBeenCalledWith(expect.objectContaining({ name: "NotificationStore" }))
+
+    const store = useNotificationStore.getState()
+    store.setTopic("news.published", false)
+    store.setAllTopics({ ...store.topics })
+    store.setPermission("granted")
+    store.addToast("hello")
+    store.removeToast(useNotificationStore.getState().toasts[0]!.id)
+    store.clearToasts()
+    store.resetTopics()
+
+    expect(send.mock.calls.map(([action]) => (action as { type: string }).type)).toEqual([
+      "setTopic",
+      "setAllTopics",
+      "setPermission",
+      "addToast",
+      "removeToast",
+      "clearToasts",
+      "resetTopics",
+    ])
+  })
+})
