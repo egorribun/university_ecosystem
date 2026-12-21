@@ -788,12 +788,18 @@ services:
   db-backup-init:
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
     profiles: ["prod"]
-    # A new named volume belongs to root; hand it to the non-root backup user once.
-    # CHOWN is the only capability this one-shot keeps, and it has no network.
+    # A new named volume belongs to root; hand it to the non-root backup user. CHOWN is
+    # the only capability this one-shot keeps, and it has no network. Without FOWNER,
+    # root can change the mode only while root owns the directory, so the hand-over
+    # runs only when the volume is not already 999:999 with mode 0700 (every later
+    # `up` finds it done and changes nothing), and it takes a half-done or hand-edited
+    # volume back to root, sets the mode and gives it away last.
     user: "0:0"
     entrypoint: ["/bin/sh", "-ec"]
     command:
-      - chmod 0700 /backups && chown 999:999 /backups
+      - |-
+        [ "$$(stat -c %u:%g:%a /backups)" = 999:999:700 ] ||
+        { chown 0:0 /backups && chmod 0700 /backups && chown 999:999 /backups; }
     volumes:
       - db-backups:/backups
     network_mode: none

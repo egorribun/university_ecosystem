@@ -20,9 +20,11 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "infrastructure" / "postgres-backup" / "backup.sh"
+COMPOSE_FILE = ROOT / "docker-compose.prod.yml"
 START_PROCESS = subprocess.Popen
 DUMP_NAME = re.compile(r"^university-\d{8}T\d{6}Z\.dump$")
 SECONDS_PER_HOUR = 3600
@@ -94,6 +96,30 @@ esac
 # that same shell, so nothing starts a second shell that could undo it.
 _WRAPPER = 'PATH="$STUB_BIN:$PATH"; export PATH; script=$1; shift; . "$script"'
 _RUN_TIMEOUT_SECONDS = 60
+# The init one-shot's command, run through the same shell with `set -e` like
+# `/bin/sh -ec`; the stat/chown/chmod stubs below stand in for the volume.
+_SNIPPET_WRAPPER = 'PATH="$STUB_BIN:$PATH"; export PATH; set -e; eval "$1"'
+
+# The directory's "uid:gid:mode" lives in volume.state. The one-shot holds CHOWN only,
+# so a mode change is refused unless root owns the directory (no FOWNER).
+_STAT_STUB = """#!/bin/sh
+echo "stat $*" >> "$STUB_STATE/hand-over.log"
+cat "$STUB_STATE/volume.state"
+"""
+_CHOWN_STUB = """#!/bin/sh
+echo "chown $*" >> "$STUB_STATE/hand-over.log"
+IFS=: read -r owner group mode < "$STUB_STATE/volume.state"
+echo "${1%%:*}:${1#*:}:$mode" > "$STUB_STATE/volume.state"
+"""
+_CHMOD_STUB = """#!/bin/sh
+echo "chmod $*" >> "$STUB_STATE/hand-over.log"
+IFS=: read -r owner group mode < "$STUB_STATE/volume.state"
+if [ "$owner" != 0 ]; then
+  echo "chmod: changing permissions of '$2': Operation not permitted" >&2
+  exit 1
+fi
+echo "$owner:$group:${1#0}" > "$STUB_STATE/volume.state"
+"""
 
 
 def _posix_shell() -> str:
@@ -172,6 +198,22 @@ class Sandbox:
                 environment.pop(name, None)
             else:
                 environment[name] = value
+        return self._execute(
+            [self.shell, "-c", _WRAPPER, "wrapper", str(SCRIPT), *arguments],
+            environment,
+        )
+
+    def run_snippet(self, snippet: str) -> subprocess.CompletedProcess[str]:
+        """Run shell text with the stub directory first on PATH, like `sh -ec`."""
+        environment = dict(self.environment)
+        environment["STUB_BIN"] = _posix_path(self.bin)
+        return self._execute(
+            [self.shell, "-c", _SNIPPET_WRAPPER, "wrapper", snippet], environment
+        )
+
+    def _execute(
+        self, command: list[str], environment: dict[str, str]
+    ) -> subprocess.CompletedProcess[str]:
         # Output goes to files, not pipes: a stray child that outlives a hung script
         # would otherwise keep a pipe open and block the test run forever.
         standard_output = self.root / "stdout.txt"
@@ -181,14 +223,7 @@ class Sandbox:
             standard_error.open("w", encoding="utf-8") as err,
         ):
             process = START_PROCESS(
-                [
-                    self.shell,
-                    "-c",
-                    _WRAPPER,
-                    "wrapper",
-                    str(SCRIPT),
-                    *arguments,
-                ],
+                command,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
@@ -507,9 +542,13 @@ def test_leftovers_of_a_killed_run_are_removed_before_a_new_backup(
 
     sandbox.run("once")
 
-    assert not any(name.endswith(".partial") for name in sandbox.names())
-    assert ".last-success.new" not in sandbox.names()
+    # Only the published dump, its checksum and the marker are left: no hidden file
+    # of the killed run (`.partial` or `.partial.sha256`) survives.
+    assert [name for name in sandbox.names() if name.startswith(".")] == [
+        ".last-success"
+    ]
     assert orphan.name not in sandbox.names()
+    assert len(sandbox.dumps()) == 1
 
 
 def test_two_backups_in_one_second_never_replace_each_other(sandbox: Sandbox) -> None:
@@ -522,32 +561,30 @@ def test_two_backups_in_one_second_never_replace_each_other(sandbox: Sandbox) ->
 def test_the_loop_takes_a_catch_up_dump_when_none_exists_then_waits_for_the_slot(
     sandbox: Sandbox,
 ) -> None:
-    sandbox.clock("1 59 50", "2 0 15")
+    sandbox.clock("1 59 50", "1 59 50", "2 0 15")
 
     result = sandbox.run("loop", STUB_SLEEP_LIMIT="2")
 
     assert result.returncode == 0, result.stderr
     assert "no dump since the last scheduled slot; taking one now" in result.stdout
     assert "stopping" in result.stdout
-    assert len(sandbox.dumps()) >= 1
+    assert len(sandbox.dumps()) == 1
     # 10 s to the 02:00 slot, then the next slot is 12 hours away: poll in chunks.
-    assert sandbox.lines("sleep.log")[0] == "10"
+    assert sandbox.lines("sleep.log") == ["10", "300"]
 
 
 def test_the_loop_dumps_at_the_slot_and_does_not_repeat_it(sandbox: Sandbox) -> None:
     sandbox.marker(age_seconds=600)
-    sandbox.clock("3 0 0", "1 59 50", "2 0 15")
+    sandbox.clock("1 59 50", "2 0 15")
 
-    result = sandbox.run("loop", STUB_SLEEP_LIMIT="3")
+    result = sandbox.run("loop", STUB_SLEEP_LIMIT="2")
 
     assert result.returncode == 0, result.stderr
     assert "taking one now" not in result.stdout
-    # The slot dump happens after the 10 s nap; at 02:00:15 the next slot is 12 h
-    # away (poll 300 s), so nothing else is dumped.
-    assert (
-        sandbox.lines("sleep.log")
-        == ["10", "300", "300"][: len(sandbox.lines("sleep.log"))]
-    )
+    assert "scheduled slot reached" in result.stdout
+    # The slot dump follows the 10 s nap; at 02:00:15 the next slot is 12 h away
+    # (poll 300 s), so nothing else is dumped.
+    assert sandbox.lines("sleep.log") == ["10", "300"]
     assert len(sandbox.dumps()) == 1
     assert len(sandbox.lines("pg_dump.log")) == 3
 
@@ -576,23 +613,84 @@ def test_the_loop_takes_a_catch_up_dump_after_a_missed_slot(sandbox: Sandbox) ->
     assert len(sandbox.dumps()) == 1
 
 
-def test_a_failed_slot_does_not_stop_the_loop_and_is_reported(
+def test_a_failed_slot_does_not_stop_the_loop_and_is_retried_with_a_longer_wait(
     sandbox: Sandbox,
 ) -> None:
     sandbox.marker(age_seconds=600)
-    sandbox.clock("3 0 0", "1 59 59", "2 0 5")
+    sandbox.clock("1 59 59", "2 0 5")
 
     result = sandbox.run(
         "loop",
-        STUB_SLEEP_LIMIT="4",
+        STUB_SLEEP_LIMIT="8",
         STUB_PG_DUMP_FAIL_FIRST="99",
         DB_BACKUP_ATTEMPTS="2",
     )
 
     assert result.returncode == 0, result.stderr
-    assert "backup failed after 2 attempt(s)" in result.stderr
+    # Each round is two attempts 7 s apart, then a wait of 7 s, 14 s, 21 s, ...
+    # after it: the nap to the slot, round one (7 s between attempts, 7 s wait),
+    # round two (7 s between attempts, 14 s wait), round three begins.
+    assert result.stderr.count("backup failed after 2 attempt(s)") >= 2
+    assert "no dump for the latest slot yet; trying again in 7 s" in result.stderr
+    assert "no dump for the latest slot yet; trying again in 14 s" in result.stderr
+    assert result.stdout.count("retrying the dump that the latest slot") >= 2
+    assert sandbox.lines("sleep.log")[:6] == ["1", "7", "7", "7", "14", "7"]
     assert sandbox.dumps() == []
     assert "stopping" in result.stdout
+
+
+def test_a_failing_slot_is_retried_until_a_dump_succeeds(sandbox: Sandbox) -> None:
+    sandbox.marker(age_seconds=600)
+    sandbox.clock("1 59 59", "2 0 5")
+
+    result = sandbox.run(
+        "loop",
+        STUB_SLEEP_LIMIT="6",
+        STUB_PG_DUMP_FAIL_FIRST="4",
+        DB_BACKUP_ATTEMPTS="2",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("backup failed after 2 attempt(s)") == 2
+    assert len(sandbox.dumps()) == 1
+    # One nap to the slot, two failed rounds with their waits, the success, and then
+    # the loop is back to polling for the next slot.
+    assert sandbox.lines("sleep.log") == ["1", "7", "7", "7", "14", "300"]
+    assert "backup complete" in result.stdout
+
+
+def test_the_wait_between_failed_rounds_is_at_most_an_hour(sandbox: Sandbox) -> None:
+    sandbox.marker(age_seconds=600)
+    sandbox.clock("2 0 5")
+
+    result = sandbox.run(
+        "loop",
+        STUB_SLEEP_LIMIT="4",
+        STUB_PG_DUMP_FAIL_FIRST="99",
+        DB_BACKUP_ATTEMPTS="1",
+        DB_BACKUP_RETRY_DELAY_SECONDS="2000",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert sandbox.lines("sleep.log") == ["2000", "3600", "3600", "3600"]
+    assert "trying again in 3600 s" in result.stderr
+
+
+def test_a_retry_delay_of_zero_still_waits_between_failed_rounds(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.marker(age_seconds=600)
+    sandbox.clock("2 0 5")
+
+    sandbox.run(
+        "loop",
+        STUB_SLEEP_LIMIT="3",
+        STUB_PG_DUMP_FAIL_FIRST="99",
+        DB_BACKUP_ATTEMPTS="1",
+        DB_BACKUP_RETRY_DELAY_SECONDS="0",
+    )
+
+    assert sandbox.lines("sleep.log") == ["1", "1", "1"]
 
 
 def test_the_loop_stops_cleanly_on_term(sandbox: Sandbox) -> None:
@@ -644,3 +742,83 @@ def test_the_health_check_limit_can_be_overridden_and_a_garbled_marker_is_unheal
     assert sandbox.run("healthcheck", DB_BACKUP_MAX_AGE_SECONDS="120").returncode == 0
     (sandbox.backups / ".last-success").write_text("garbage\n", encoding="utf-8")
     assert sandbox.run("healthcheck").returncode == 1
+
+
+# ------------------------------------------------------- the volume hand-over
+
+
+def _hand_over_command() -> str:
+    """The `db-backup-init` command as the container's shell receives it."""
+    source = COMPOSE_FILE.read_text(encoding="utf-8")
+    document = yaml.safe_load(source.replace("!reset", "").replace("!override", ""))
+    command = document["services"]["db-backup-init"]["command"]
+    assert isinstance(command, list) and len(command) == 1
+    return str(command[0]).replace("$$", "$")  # Compose writes a dollar as `$$`
+
+
+def _install_volume_stubs(sandbox: Sandbox, state: str) -> None:
+    for name, body in (
+        ("stat", _STAT_STUB),
+        ("chown", _CHOWN_STUB),
+        ("chmod", _CHMOD_STUB),
+    ):
+        stub = sandbox.bin / name
+        stub.write_text(body, encoding="utf-8", newline="\n")
+        stub.chmod(0o755)
+    (sandbox.state / "volume.state").write_text(state + "\n", encoding="utf-8")
+
+
+def _volume(sandbox: Sandbox) -> str:
+    return (sandbox.state / "volume.state").read_text(encoding="utf-8").strip()
+
+
+def test_the_hand_over_succeeds_on_every_run_not_only_the_first(
+    sandbox: Sandbox,
+) -> None:
+    _install_volume_stubs(sandbox, "0:0:755")  # a new named volume belongs to root
+
+    first = sandbox.run_snippet(_hand_over_command())
+    assert first.returncode == 0, first.stderr
+    assert _volume(sandbox) == "999:999:700"
+    assert sandbox.lines("hand-over.log") == [
+        "stat -c %u:%g:%a /backups",
+        "chown 0:0 /backups",
+        "chmod 0700 /backups",
+        "chown 999:999 /backups",
+    ]
+
+    for _ in range(2):
+        again = sandbox.run_snippet(_hand_over_command())
+        assert again.returncode == 0, again.stderr
+        assert _volume(sandbox) == "999:999:700"
+    # Later runs only look: nothing is changed on a volume that is already handed over.
+    assert sandbox.lines("hand-over.log")[4:] == ["stat -c %u:%g:%a /backups"] * 2
+
+
+@pytest.mark.parametrize(
+    "state", ["999:999:755", "0:0:700", "0:0:755", "1000:1000:700"]
+)
+def test_the_hand_over_repairs_a_half_done_or_hand_edited_volume(
+    sandbox: Sandbox, state: str
+) -> None:
+    _install_volume_stubs(sandbox, state)
+
+    result = sandbox.run_snippet(_hand_over_command())
+
+    assert result.returncode == 0, result.stderr
+    assert _volume(sandbox) == "999:999:700"
+
+
+def test_negative_control_the_old_command_fails_on_the_second_run(
+    sandbox: Sandbox,
+) -> None:
+    _install_volume_stubs(sandbox, "0:0:755")
+    old_command = "chmod 0700 /backups && chown 999:999 /backups"
+
+    assert sandbox.run_snippet(old_command).returncode == 0
+    second = sandbox.run_snippet(old_command)
+
+    # chmod on a directory another user owns needs FOWNER, which the one-shot lacks;
+    # with `service_completed_successfully` this aborted every later `up`.
+    assert second.returncode == 1
+    assert "Operation not permitted" in second.stderr

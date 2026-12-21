@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -137,7 +137,9 @@ class Setup:
             command
             for command in self.docker.commands
             if command[0] == "exec"
-            and any(tool in command for tool in ("pg_restore", "createdb"))
+            and any(
+                tool in command for tool in ("pg_restore", "createdb", "createuser")
+            )
         ]
 
     def started(self) -> list[list[str]]:
@@ -204,13 +206,25 @@ def test_the_restore_uses_the_flags_of_the_backup_cli_inside_the_server(
     setup.run("--dump", str(dump))
 
     tools = [
-        next(token for token in command if token in {"pg_restore", "createdb"})
+        next(
+            token
+            for token in command
+            if token in {"pg_restore", "createdb", "createuser"}
+        )
         for command in setup.exec_tools()
     ]
-    assert tools == ["pg_restore", "createdb", "pg_restore"]
-    listing, creation, restore = setup.exec_tools()
+    assert tools == ["pg_restore", "createdb", "createuser", "pg_restore"]
+    listing, creation, role, restore = setup.exec_tools()
     assert listing[listing.index("pg_restore") + 1] == "--list"
     assert creation[-1].startswith("restore_drill_")
+    # The restoring role exists before the restore and may create extensions.
+    assert role[role.index("createuser") :] == [
+        "createuser",
+        "--no-password",
+        "--no-login",
+        "--superuser",
+        "ue_migrator",
+    ]
     restore_arguments = restore[restore.index("pg_restore") :]
     assert restore_arguments[1:5] == [
         "--exit-on-error",
@@ -219,6 +233,8 @@ def test_the_restore_uses_the_flags_of_the_backup_cli_inside_the_server(
         "--dbname",
     ]
     assert restore_arguments[5] == creation[-1]
+    # The objects are owned by the migration role, as in production.
+    assert restore_arguments[6] == "--role=ue_migrator"
     # The dump is copied into the server first; the host path never reaches pg_restore.
     copies = [c for c in setup.docker.commands if c[0] == "cp"]
     assert copies and str(dump) in copies[0]
@@ -278,7 +294,7 @@ def test_the_checksum_of_a_binary_mode_line_is_accepted(setup: Setup) -> None:
     assert code == 0
 
 
-@pytest.mark.parametrize("tool", ["pg_restore", "createdb"])
+@pytest.mark.parametrize("tool", ["pg_restore", "createdb", "createuser"])
 def test_a_failing_restore_tool_fails_the_drill_and_cleans_up(
     setup: Setup, tool: str
 ) -> None:
@@ -404,10 +420,37 @@ def test_known_revisions_cover_the_whole_history_and_include_the_head() -> None:
     assert KNOWN == sorted(KNOWN)
 
 
+def _os_reason(path: Path, access: Callable[[Path], object]) -> str:
+    """The platform's own text for the failure of the same call the check makes."""
+    with pytest.raises(OSError) as raised:
+        access(path)
+    return str(raised.value.strerror)
+
+
 def test_an_unreadable_dump_file_fails_the_readable_check(tmp_path: Path) -> None:
-    results = dump_flow.check_dump_file(tmp_path / "missing" / "x.dump")
+    missing = tmp_path / "missing" / "x.dump"
+
+    results = dump_flow.check_dump_file(missing)
 
     assert [(r.name, r.passed) for r in results] == [("dump_file_readable", False)]
+    # The reason is kept (and the path is not): the operator can tell a typo from
+    # a permission problem. The text is the platform's, so take it from the error.
+    assert (
+        results[0].detail == f"cannot read the file: {_os_reason(missing, Path.stat)}"
+    )
+    assert "missing" not in results[0].detail
+
+
+def test_a_missing_checksum_file_names_the_reason_it_could_not_be_read(
+    tmp_path: Path,
+) -> None:
+    dump = write_dump(tmp_path, sidecar=None)
+
+    *_, checksum = dump_flow.check_dump_file(dump)
+
+    assert not checksum.passed
+    sidecar = dump.with_name(f"{dump.name}.sha256")
+    assert f"({_os_reason(sidecar, Path.read_text)})" in checksum.detail
 
 
 def test_an_empty_dump_file_fails_the_readable_check(tmp_path: Path) -> None:
@@ -444,12 +487,12 @@ def test_the_restored_checks_name_what_is_missing() -> None:
     assert not unknown.passed and "another version" in unknown.detail
 
 
-@pytest.mark.parametrize("failing", ["--list", "createdb", "restore"])
-def test_restore_dump_runs_three_steps_and_names_the_one_that_failed(
+@pytest.mark.parametrize("failing", ["--list", "createdb", "role", "restore"])
+def test_restore_dump_runs_four_steps_and_names_the_one_that_failed(
     tmp_path: Path, failing: str
 ) -> None:
     calls: list[list[str]] = []
-    position = {"--list": 1, "createdb": 2, "restore": 3}[failing]
+    position = {"--list": 1, "createdb": 2, "role": 3, "restore": 4}[failing]
 
     def runner(command: list[str], **_kwargs: Any) -> Any:
         calls.append(command)
@@ -461,6 +504,7 @@ def test_restore_dump_runs_three_steps_and_names_the_one_that_failed(
     expected = {
         "--list": "not a readable pg_dump archive",
         "createdb": "could not be created",
+        "role": "migration role could not be created",
         "restore": "pg_restore failed",
     }[failing]
     assert expected in str(caught.value)

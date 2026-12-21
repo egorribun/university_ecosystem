@@ -30,19 +30,24 @@ SCOPE = (
 )
 # The restore flags are those of ``scripts/backup_db.py restore``.
 RESTORE_FLAGS: tuple[str, ...] = ("--exit-on-error", "--no-owner", "--no-privileges")
+# The dump carries no owners. Production's schema belongs to the migration role
+# (infrastructure/postgres-roles), so the restore runs as that role and the restored
+# objects are owned by it, not by the bootstrap login of the disposable server.
+MIGRATOR_ROLE = "ue_migrator"
 _CHECKSUM_LINE = re.compile(r"(?P<digest>[0-9a-f]{64}) [ *](?P<name>[^\r\n/\\]+)")
 _MAX_SHOWN_TABLES = 5
 
 # What this command cannot show. ``restore_drill_checks.NOT_MEASURED`` describes the
 # paired drill (synthetic writer, object store); this is the list for one dump.
 NOT_MEASURED: tuple[str, ...] = (
-    "RPO: a dump records nothing about the writes made after it was taken, so the "
-    "age of the newest dump, plus the backup interval, is the data loss",
+    "RPO: a dump holds nothing written after it was taken, so the data lost in a "
+    "failure is the age of the newest dump at that moment (up to one backup "
+    "interval while backups succeed, more after a failed slot)",
     "that the file came from the production database: the drill restores any "
     "archive it is given",
     "uploaded files: they live in object storage, not in the database dump",
-    "application database roles, ownership and grants "
-    "(the dump is made with --no-owner --no-privileges)",
+    "application runtime roles and grants (the dump is made with --no-owner "
+    "--no-privileges; the objects are restored owned by the migration role)",
     "databases other than the one dumped (identity and workflow stores)",
     "application services start, DNS, ingress and TLS",
     "transfer time from a remote copy of the dump (the drill reads a local file)",
@@ -61,8 +66,12 @@ def check_dump_file(dump: Path) -> list[checks.CheckResult]:
     try:
         size = dump.stat().st_size
         digest = backup_db.sha256_file(dump)
-    except OSError:
-        return [checks.CheckResult("dump_file_readable", False, "cannot read the file")]
+    except OSError as error:
+        return [
+            checks.CheckResult(
+                "dump_file_readable", False, f"cannot read the file: {_reason(error)}"
+            )
+        ]
     results = [
         checks.CheckResult("dump_file_readable", size > 0, f"{size} bytes"),
     ]
@@ -70,16 +79,21 @@ def check_dump_file(dump: Path) -> list[checks.CheckResult]:
     return results
 
 
+def _reason(error: OSError) -> str:
+    """Why a file could not be read, without the path."""
+    return error.strerror or type(error).__name__
+
+
 def _compare_checksum(name: str, digest: str, sidecar: Path) -> checks.CheckResult:
     label = "dump_checksum_matches"
     try:
         text = sidecar.read_text(encoding="utf-8")
-    except OSError:
+    except OSError as error:
         return checks.CheckResult(
             label,
             False,
-            f"no readable {sidecar.name} beside the dump; copy it with the dump "
-            "(or create it with sha256sum) so the copy can be verified",
+            f"no readable {sidecar.name} beside the dump ({_reason(error)}); copy it "
+            "with the dump (or create it with sha256sum) so the copy can be verified",
         )
     match = _CHECKSUM_LINE.fullmatch(text.strip())
     if match is None:
@@ -101,7 +115,7 @@ def _compare_checksum(name: str, digest: str, sidecar: Path) -> checks.CheckResu
 
 
 def restore_dump(runner: Callable[..., Any], database: str, dump: Path) -> None:
-    """Read the archive back, create the target database and restore into it.
+    """Read the archive back, create the database and the role, and restore into it.
 
     ``runner`` is the drill's container tool runner: it runs the PostgreSQL client
     tools inside the disposable server, so the client matches the server version.
@@ -112,8 +126,22 @@ def restore_dump(runner: Callable[..., Any], database: str, dump: Path) -> None:
     created = runner(["createdb", database], env={"PGDATABASE": "postgres"})
     if created.returncode != 0:
         raise targets.DrillError("the restore database could not be created")
+    # The restoring role must exist and may create extensions, like production's.
+    role = runner(
+        ["createuser", "--no-password", "--no-login", "--superuser", MIGRATOR_ROLE],
+        env={"PGDATABASE": "postgres"},
+    )
+    if role.returncode != 0:
+        raise targets.DrillError("the migration role could not be created")
     restored = runner(
-        ["pg_restore", *RESTORE_FLAGS, "--dbname", database, str(dump)],
+        [
+            "pg_restore",
+            *RESTORE_FLAGS,
+            "--dbname",
+            database,
+            f"--role={MIGRATOR_ROLE}",
+            str(dump),
+        ],
         env={"PGDATABASE": database},
     )
     if restored.returncode != 0:

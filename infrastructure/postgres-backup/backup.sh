@@ -175,7 +175,8 @@ last_success() {
 
 # Remove what a killed run left behind. Only this service writes to the directory.
 remove_leftovers() {
-    for leftover in "$DB_BACKUP_DIR"/.*.partial "$DB_BACKUP_DIR"/.last-success.new; do
+    for leftover in "$DB_BACKUP_DIR"/.*.partial "$DB_BACKUP_DIR"/.*.partial.sha256 \
+        "$DB_BACKUP_DIR"/.last-success.new; do
         [ -e "$leftover" ] || continue
         rm -f -- "${leftover:?}" || err "cannot remove $leftover"
     done
@@ -261,7 +262,7 @@ run_with_retries() {
             return 0
         fi
         if [ "$attempt" -ge "$DB_BACKUP_ATTEMPTS" ]; then
-            err "backup failed after $attempt attempt(s); the next try is the next slot"
+            err "backup failed after $attempt attempt(s)"
             return 1
         fi
         err "attempt $attempt of $DB_BACKUP_ATTEMPTS failed; retrying in $DB_BACKUP_RETRY_DELAY_SECONDS s"
@@ -276,35 +277,61 @@ nap() {
     wait "$!"
 }
 
-# A restart or an outage may have skipped a slot: dump now when the newest dump is
-# older than the most recent slot.
-catch_up_needed() {
+# True when no dump finished since the most recent slot (or none exists at all):
+# after a restart, a host reboot or an outage, and again once a slot has come.
+# $1 is the local time of day in seconds.
+slot_missed() {
     last=$(last_success) || return 0
-    now=$(clock_seconds) || return 0
-    [ "$(($(date +%s) - last))" -gt "$(seconds_since_last "$now")" ]
+    [ "$(($(date +%s) - last))" -gt "$(seconds_since_last "$1")" ]
 }
 
+# Wait before the next round for a slot that keeps failing: the retry delay times the
+# number of failed rounds, between one second and one hour.
+retry_backoff() {
+    delay=$((DB_BACKUP_RETRY_DELAY_SECONDS * $1))
+    [ "$delay" -le 3600 ] || delay=3600
+    [ "$delay" -ge 1 ] || delay=1
+    printf '%s\n' "$delay"
+}
+
+# One pass per poll: dump when a slot has passed without a successful dump, and keep
+# trying (with a growing but bounded wait) until one succeeds; otherwise sleep until
+# the next slot, at most one poll at a time.
 loop() {
     trap 'log "stopping"; exit 0' TERM INT
     remove_leftovers
     log "backing up $PGDATABASE at $TIMES $DB_BACKUP_TIMEZONE, keeping the newest $DB_BACKUP_KEEP dumps in $DB_BACKUP_DIR"
-    if catch_up_needed; then
-        log "no dump since the last scheduled slot; taking one now"
-        run_with_retries || :
-    fi
+    failed_rounds=0
+    starting=1
     while :; do
         if ! now=$(clock_seconds); then
             err "cannot read the clock for $DB_BACKUP_TIMEZONE"
             nap 60
             continue
         fi
-        wait_for=$(seconds_until_next "$now")
-        if [ "$wait_for" -gt "$DB_BACKUP_POLL_SECONDS" ]; then
-            nap "$DB_BACKUP_POLL_SECONDS"
+        if slot_missed "$now"; then
+            if [ "$failed_rounds" -gt 0 ]; then
+                log "retrying the dump that the latest slot is waiting for"
+            elif [ -n "$starting" ]; then
+                log "no dump since the last scheduled slot; taking one now"
+            else
+                log "scheduled slot reached"
+            fi
+            starting=
+            if run_with_retries; then
+                failed_rounds=0
+            else
+                failed_rounds=$((failed_rounds + 1))
+                wait_for=$(retry_backoff "$failed_rounds")
+                err "no dump for the latest slot yet; trying again in $wait_for s"
+                nap "$wait_for"
+            fi
             continue
         fi
+        starting=
+        wait_for=$(seconds_until_next "$now")
+        [ "$wait_for" -le "$DB_BACKUP_POLL_SECONDS" ] || wait_for=$DB_BACKUP_POLL_SECONDS
         nap "$wait_for"
-        run_with_retries || :
     done
 }
 

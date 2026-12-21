@@ -33,6 +33,13 @@ POSTGRES_USER_ID = "999:999"
 LOGIN_FILE_NAME = "postgres_password"
 # A mount point inside the container, not a host temporary path.
 CONTAINER_TEMP = "/".join(("", "tmp"))
+# The one-shot has CHOWN and nothing else, so root cannot chmod a directory that
+# another user owns: it runs only when the hand-over is not done, and it sets the
+# mode while root still owns the directory.
+HAND_OVER = (
+    '[ "$(stat -c %u:%g:%a /backups)" = 999:999:700 ] ||\n'
+    "{ chown 0:0 /backups && chmod 0700 /backups && chown 999:999 /backups; }"
+)
 PASSWORD_ENVIRONMENT_KEYS = frozenset(
     {"PGPASSWORD", "POSTGRES_PASSWORD", "POSTGRES_PWD", "SQL_PASSWORD", "PASSWORD"}
 )
@@ -163,15 +170,30 @@ def test_the_one_shot_hands_the_volume_to_the_sidecar_user_with_one_capability(
     assert init["cap_drop"] == ["ALL"]
     assert init["cap_add"] == ["CHOWN"]
     assert init["security_opt"] == ["no-new-privileges:true"]
-    assert init["command"] == [
-        f"chmod 0700 /backups && chown {POSTGRES_USER_ID} /backups"
-    ]
+    # `docker compose config` writes a literal dollar sign as `$$`.
+    assert [command.replace("$$", "$") for command in init["command"]] == [HAND_OVER]
     assert init["entrypoint"] == ["/bin/sh", "-ec"]
     assert "ports" not in init and "secrets" not in init and "depends_on" not in init
     # It owns the volume for the user that the sidecar runs as, and touches no other.
     assert [mount["target"] for mount in init["volumes"]] == ["/backups"]
     assert init["volumes"][0]["source"] == "db-backups"
     assert POSTGRES_USER_ID in init["command"][0] and backup["user"] == POSTGRES_USER_ID
+
+
+def test_the_hand_over_is_skipped_when_done_and_never_needs_the_owner_capability(
+    init: dict[str, Any],
+) -> None:
+    command = init["command"][0].replace("$$", "$")
+    guard, action = command.split("||", maxsplit=1)
+    assert "stat -c %u:%g:%a /backups" in guard and "999:999:700" in guard
+    steps = [step.strip(" {};\n") for step in action.split("&&")]
+    # Root without FOWNER can change the mode only while root owns the directory.
+    assert steps == [
+        "chown 0:0 /backups",
+        "chmod 0700 /backups",
+        "chown 999:999 /backups",
+    ]
+    assert init["cap_add"] == ["CHOWN"]
 
 
 # -------------------------------------------------------------------- password

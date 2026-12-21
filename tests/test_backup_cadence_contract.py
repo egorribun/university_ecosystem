@@ -237,6 +237,14 @@ def test_backup_runbook_documents_the_sidecar_restore_retention_and_off_host_cop
     assert "Restore into the production stack" in sidecar
     assert "has not been rehearsed on the production" in sidecar
     assert "postgres_password" in sidecar and "never from the environment" in sidecar
+    # The one-shot is idempotent, and a failed slot is retried until it succeeds.
+    assert "every later `up` finds that done" in sidecar
+    assert "no dump for the latest slot yet; trying again in N s" in sidecar
+    assert "at most one hour" in sidecar
+    # The restore runs as the migration role; the RPO is not counted twice.
+    assert "--role=ue_migrator" in sidecar
+    assert "needs no new variable" not in sidecar
+    assert "plus the 12-hour interval" not in sidecar
 
 
 @pytest.mark.parametrize("guide", DEPLOY_GUIDES, ids=lambda path: path.name)

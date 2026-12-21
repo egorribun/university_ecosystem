@@ -236,12 +236,17 @@ preserved (see the [restore drill](restore-drill.md)).
 Owner decision (2026-12-20): the production Compose stack takes a database backup
 every 12 hours with a `pg_dump` sidecar and keeps 14 of them (7 days) locally. The
 Helm CronJob keeps its own schedule; both run at 02:00 and 14:00. The sidecar is
-defined in `docker-compose.prod.yml` and needs no new variable, secret or package.
+defined in `docker-compose.prod.yml` and needs no new secret or package. It adds
+three optional variables, `DB_BACKUP_TIMES`, `DB_BACKUP_TIMEZONE` and
+`DB_BACKUP_KEEP`, which all have defaults (see below).
 
 ### What runs
 
-- `db-backup-init` is a one-shot without a network. It gives the empty `db-backups`
-  volume to UID 999 with mode 0700 and exits.
+- `db-backup-init` is a one-shot without a network. When the `db-backups` volume is
+  not yet owned by UID 999 with mode 0700 it hands it over, and exits; every later
+  `up` finds that done, changes nothing and exits 0. (Its only capability is
+  `CHOWN`, which cannot change the mode of a directory another user owns, so it
+  must not repeat the hand-over.)
 - `db-backup` runs the same pinned `pgvector/pgvector:pg17` image as `postgres`, so
   `pg_dump` is the server's own major version, and starts once `postgres` is
   healthy. It runs as UID 999 with a read-only root filesystem, no capabilities and
@@ -282,9 +287,11 @@ Set them in the environment or the `.env` file that `docker compose` reads, then
 run the usual `up -d` command; they are not secrets.
 
 - A failed dump is retried up to 3 times, 5 minutes apart. Every failure is an
-  `ERROR:` line in `docker compose logs db-backup`. After the last attempt the loop
-  waits for the next slot; it never exits, so the container is not restarted into a
-  tight loop.
+  `ERROR:` line in `docker compose logs db-backup`. When all attempts fail, the
+  slot is not given up: the loop waits (5 minutes, then 10, 15 and so on, at most
+  one hour), logs `no dump for the latest slot yet; trying again in N s` and tries
+  again, until one dump succeeds. It never exits, so the container is not
+  restarted into a tight loop.
 - Old dumps are deleted only after a new dump succeeded, so a database that cannot
   be dumped never erodes the history. Only files named like the sidecar's own dumps
   are pruned; anything else an operator puts on the volume stays.
@@ -339,12 +346,13 @@ uv run python -m scripts.restore_drill restore-dump --dump ./university-<stamp>.
 ```
 
 It checks the file against its checksum, restores it with the options of
-`scripts/backup_db.py restore`, checks that the Alembic revision belongs to this
-repository and that tables and rows came back, and measures the time to a usable
-database against the 30-minute RTO target. It cannot measure RPO: the age of the
-newest dump plus the 12-hour interval is the data loss. A local run on 2026-12-20
-restored a dump with 1234 rows in about 17 seconds; that is a sample, not a
-measurement of production data.
+`scripts/backup_db.py restore` (as the migration role `ue_migrator`, so the restored
+objects are owned by it, as in production), checks that the Alembic revision
+belongs to this repository and that tables and rows came back, and measures the
+time to a usable database against the 30-minute RTO target. It cannot measure RPO:
+what a failure loses is the age of the newest dump at that moment, up to 12 hours
+while backups succeed. A local run on 2026-12-20 restored a dump with 1234 rows in
+about 17 seconds; that is a sample, not a measurement of production data.
 
 ### Restore into the production stack
 
@@ -362,8 +370,13 @@ Nothing is dropped.
    docker compose --profile prod $FILES exec -T postgres createdb -U university university_restored
    docker compose --profile prod $FILES exec -T db-backup cat /backups/university-<stamp>.dump \
      | docker compose --profile prod $FILES exec -T postgres pg_restore -U university \
-         --no-owner --no-privileges --exit-on-error --dbname university_restored
+         --no-owner --no-privileges --exit-on-error --role=ue_migrator \
+         --dbname university_restored
    ```
+
+   `--role=ue_migrator` makes the migration role (it exists once
+   `postgres-roles-init` has run) own the restored objects, as it owns the live
+   schema, instead of the bootstrap login.
 
 4. Compare `SELECT count(*)` of a few large tables and `alembic_version` in
    `university` and `university_restored`.

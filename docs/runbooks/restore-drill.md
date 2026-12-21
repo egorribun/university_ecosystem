@@ -166,7 +166,10 @@ target. One run:
 2. Starts a disposable PostgreSQL container (stage `provision_database`).
 3. Restores the archive (stage `restore_dump`) with the options of
    `scripts/backup_db.py restore`: `pg_restore --list`, `createdb restore_drill_<id>`,
-   `pg_restore --exit-on-error --no-owner --no-privileges`.
+   `pg_restore --exit-on-error --no-owner --no-privileges`. The disposable server
+   gets the role `ue_migrator` first (a `NOLOGIN` superuser, like production's
+   migration role) and the restore runs `--role=ue_migrator`, so the restored
+   objects belong to it and not to the bootstrap login.
 4. Reads the restored database (stage `usable_probe`): at least one table besides
    `alembic_version` must hold a row.
 5. Checks `alembic_revision_known` (every restored revision belongs to this
