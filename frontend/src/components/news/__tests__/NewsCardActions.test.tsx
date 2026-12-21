@@ -61,7 +61,8 @@ describe("NewsCardActions", () => {
       "aria-labelledby",
       "news-card-menu-article-7-button"
     )
-    expect(screen.getByRole("menu")).toHaveAttribute("data-news-card-menu")
+    expect(screen.getByRole("menu")).toHaveAttribute("data-news-card-menu", "true")
+    expect(trigger).toHaveAttribute("data-news-card-menu-button", "true")
     for (const item of screen.getAllByRole("menuitem")) {
       expect(item).toHaveClass("min-h-11")
     }

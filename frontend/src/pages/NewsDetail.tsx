@@ -433,7 +433,7 @@ function NewsDetailArticle({ id }: { id: string }) {
               </div>
             )}
 
-            {relatedArticles.length > 0 && <RelatedNews items={relatedArticles} />}
+            <RelatedNews items={relatedArticles} />
 
             <NewsDetailNavigation
               prevId={prevId}

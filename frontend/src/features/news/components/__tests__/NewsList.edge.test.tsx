@@ -285,4 +285,63 @@ describe("NewsList edge behaviors", () => {
     expect(screen.getByRole("img", { name: "Article Two" })).toHaveAttribute("loading", "lazy")
     expect(screen.getByRole("img", { name: "Article Three" })).toHaveAttribute("loading", "lazy")
   })
+
+  it("watches the sentinel 300px ahead and loads the next page when it nears the viewport", () => {
+    const i18n = createLazyI18n({ news: enNews, common: enCommon })
+    const fetchNextPage = vi.fn()
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NewsList {...makeProps({ hasNextPage: true, fetchNextPage })} />
+      </I18nextProvider>
+    )
+
+    const [observer] = TrackingIntersectionObserver.instances
+    expect(observer?.rootMargin).toBe("300px")
+    // The observer reports only elements it was asked to observe.
+    observer?.triggerAll(true)
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the refresh bar only while a background refresh is running", () => {
+    const i18n = createLazyI18n({ news: enNews, common: enCommon })
+    const renderList = (overrides: Partial<ListProps>) => (
+      <I18nextProvider i18n={i18n}>
+        <NewsList {...makeProps(overrides)} />
+      </I18nextProvider>
+    )
+    const { container, rerender } = render(renderList({}))
+    // The refresh bar is the decorative direct child of the feed region.
+    const refreshBar = () => container.querySelector('section > [aria-hidden="true"]')
+    expect(refreshBar()).toBeNull()
+
+    rerender(renderList({ isFetching: true }))
+    expect(refreshBar()).not.toBeNull()
+
+    // A next-page fetch has its own placeholders instead of the refresh bar.
+    rerender(renderList({ isFetching: true, isFetchingNextPage: true }))
+    expect(refreshBar()).toBeNull()
+    expect(container.querySelectorAll('article[aria-busy="true"]').length).toBeGreaterThan(0)
+  })
+
+  it("frames only the card the keyboard has reached", () => {
+    const i18n = createLazyI18n({ news: enNews, common: enCommon })
+    const renderList = (activeKeyboardIndex?: number) => (
+      <I18nextProvider i18n={i18n}>
+        <NewsList {...makeProps({ activeKeyboardIndex })} />
+      </I18nextProvider>
+    )
+    const frame = (title: string) =>
+      screen.getByRole("article", { name: title }).parentElement as HTMLElement
+
+    const { rerender } = render(renderList())
+    for (const title of ["Article One", "Article Two", "Article Three"]) {
+      expect(frame(title)).not.toHaveClass("ring-2")
+    }
+
+    rerender(renderList(1))
+    expect(frame("Article One")).not.toHaveClass("ring-2")
+    expect(frame("Article Two")).toHaveClass("ring-2")
+    expect(frame("Article Three")).not.toHaveClass("ring-2")
+  })
 })

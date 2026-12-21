@@ -22,10 +22,10 @@ import {
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
 
-const inputClass =
+const inputClassName =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"
-const textareaClass = cn(inputClass, "min-h-36 resize-y leading-relaxed")
-const errorClass = "text-error-text text-xs mt-1 font-medium"
+const textareaClassName = cn(inputClassName, "min-h-36 resize-y leading-relaxed")
+const errorClassName = "text-error-text text-xs mt-1 font-medium"
 
 type FieldProps = {
   label: React.ReactNode
@@ -45,7 +45,7 @@ function Field({ label, htmlFor, children, error, errorId, required = false }: F
       </label>
       {children}
       {error ? (
-        <p id={errorId ?? `${htmlFor}-error`} role="alert" className={errorClass}>
+        <p id={errorId ?? `${htmlFor}-error`} role="alert" className={errorClassName}>
           {error}
         </p>
       ) : null}
@@ -205,7 +205,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.title)}
                 aria-describedby={errors.title ? "news-title-error" : undefined}
-                className={cn(inputClass, errors.title && "border-error-text/50")}
+                className={cn(inputClassName, errors.title && "border-error-text/50")}
                 maxLength={NEWS_TITLE_MAX_LENGTH}
                 {...register("title")}
               />
@@ -222,7 +222,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.content)}
                 aria-describedby={errors.content ? "news-content-error" : undefined}
-                className={cn(textareaClass, errors.content && "border-error-text/50")}
+                className={cn(textareaClassName, errors.content && "border-error-text/50")}
                 maxLength={NEWS_CONTENT_MAX_LENGTH}
                 rows={6}
                 {...register("content")}
@@ -242,7 +242,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.title_en)}
                 aria-describedby={errors.title_en ? "news-title-en-error" : undefined}
-                className={cn(inputClass, errors.title_en && "border-error-text/50")}
+                className={cn(inputClassName, errors.title_en && "border-error-text/50")}
                 maxLength={NEWS_TITLE_MAX_LENGTH}
                 {...register("title_en")}
               />
@@ -258,7 +258,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 disabled={isSubmitting}
                 aria-invalid={Boolean(errors.content_en)}
                 aria-describedby={errors.content_en ? "news-content-en-error" : undefined}
-                className={cn(textareaClass, errors.content_en && "border-error-text/50")}
+                className={cn(textareaClassName, errors.content_en && "border-error-text/50")}
                 maxLength={NEWS_CONTENT_MAX_LENGTH}
                 rows={6}
                 {...register("content_en")}
@@ -325,7 +325,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                 ) : null}
               </div>
               {errors.image?.message ? (
-                <p id="news-image-error" role="alert" className={errorClass}>
+                <p id="news-image-error" role="alert" className={errorClassName}>
                   {t(errors.image.message)}
                 </p>
               ) : null}
