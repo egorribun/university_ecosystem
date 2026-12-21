@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import type { Lesson, WeekdayConfig } from "@/components/schedule/scheduleUtils"
 import { selectGoogleCalendarLesson } from "../scheduleCalendarExport"
@@ -126,6 +126,63 @@ describe("selectGoogleCalendarLesson edge cases", () => {
         })
       )
     ).toEqual({ status: "unavailable" })
+  })
+
+  it("reports a calendar year before 100 as unavailable instead of exporting a shifted date", () => {
+    // Monday 0099-12-14 is a valid key, but Date.UTC would read year 99 as 1999 when moving on from it.
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        now: new Date("0100-12-17T18:00:00Z"),
+        weekOffset: -52,
+        schedule: [makeLesson({ weekday: "monday" })],
+      })
+    )
+
+    expect(result).toEqual({ status: "unavailable" })
+  })
+
+  it("rejects hours past 23 and minutes past 59 as invalid times", () => {
+    for (const [start_time, end_time] of [
+      ["24:00", "24:30"],
+      ["09:60", "10:30"],
+      ["09:00", "10:75"],
+      ["09:00", "25:00"],
+    ] as const) {
+      const result = selectGoogleCalendarLesson(
+        makeInput({ schedule: [makeLesson({ start_time, end_time })] })
+      )
+      expect(result).toEqual({ status: "invalid-time" })
+    }
+  })
+
+  describe("when the host clock is west of the campus", () => {
+    let previousTimezone: string | undefined
+
+    beforeEach(() => {
+      previousTimezone = process.env.TZ
+      process.env.TZ = "America/Los_Angeles"
+    })
+
+    afterEach(() => {
+      if (previousTimezone === undefined) delete process.env.TZ
+      else process.env.TZ = previousTimezone
+    })
+
+    it("takes the week parity from the selected calendar Monday, not from the host's local date", () => {
+      // 2026-10-19 is ISO week 43 (odd). Midnight UTC that Monday is still Sunday evening in Los Angeles (week 42).
+      const result = selectGoogleCalendarLesson(
+        makeInput({
+          schedule: [
+            makeLesson({ id: "even-week", parity: "even", start_time: "08:00", end_time: "09:00" }),
+            makeLesson({ id: "odd-week", parity: "odd", start_time: "09:00", end_time: "10:00" }),
+          ],
+          now: new Date("2026-10-19T12:00:00Z"),
+          timeZone: "Europe/Moscow",
+        })
+      )
+
+      expect(result).toMatchObject({ status: "ready", lesson: { id: "odd-week" } })
+    })
   })
 
   it("orders candidates by weekday rank first, then start time, then stable lesson ID", () => {

@@ -132,6 +132,70 @@ describe("SchedulePageContext", () => {
       expect(result.current.selectedLesson).toBeNull()
       expect(result.current.addDay).toBeNull()
     })
+
+    it("keeps the lesson selection when another dialog opens without a lesson", () => {
+      const { result } = renderHook(() => useSchedulePage(), { wrapper })
+      const lesson = makeFakeLesson()
+
+      act(() => {
+        result.current.openDialog("details", lesson)
+      })
+      act(() => {
+        result.current.openDialog("add")
+      })
+
+      expect(result.current.activeDialog).toBe("add")
+      expect(result.current.selectedLesson).toEqual(lesson)
+
+      act(() => {
+        result.current.openDialog(null)
+      })
+
+      expect(result.current.activeDialog).toBeNull()
+      expect(result.current.selectedLesson).toEqual(lesson)
+    })
+  })
+
+  describe("dialog sessions", () => {
+    it("moves to a newer session each time a dialog opens", () => {
+      const { result } = renderHook(() => useSchedulePage(), { wrapper })
+      const initial = result.current.dialogSessionId
+      expect(result.current.isDialogSessionCurrent(initial)).toBe(true)
+
+      act(() => {
+        result.current.openDialog("details", makeFakeLesson())
+      })
+      const first = result.current.dialogSessionId
+      expect(first).toBeGreaterThan(initial)
+      expect(result.current.isDialogSessionCurrent(first)).toBe(true)
+      expect(result.current.isDialogSessionCurrent(initial)).toBe(false)
+
+      act(() => {
+        result.current.openDialog("edit", makeFakeLesson({ id: "lesson-2" }))
+      })
+      const second = result.current.dialogSessionId
+      expect(second).toBeGreaterThan(first)
+      expect(result.current.isDialogSessionCurrent(second)).toBe(true)
+      expect(result.current.isDialogSessionCurrent(first)).toBe(false)
+    })
+
+    it("moves to a newer session when the dialog closes, so pending work of the closed dialog is stale", () => {
+      const { result } = renderHook(() => useSchedulePage(), { wrapper })
+
+      act(() => {
+        result.current.openDialog("details", makeFakeLesson())
+      })
+      const open = result.current.dialogSessionId
+      expect(result.current.isDialogSessionCurrent(open)).toBe(true)
+
+      act(() => {
+        result.current.closeDialog()
+      })
+
+      expect(result.current.dialogSessionId).toBeGreaterThan(open)
+      expect(result.current.isDialogSessionCurrent(open)).toBe(false)
+      expect(result.current.isDialogSessionCurrent(result.current.dialogSessionId)).toBe(true)
+    })
   })
 
   describe("snackbar state", () => {

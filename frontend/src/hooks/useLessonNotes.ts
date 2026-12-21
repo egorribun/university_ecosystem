@@ -102,17 +102,12 @@ export function useLessonNotes(lessonId: string | null | undefined) {
       setState(pending.snapshot)
       lastSavedRef.current = null
       setLoadingKey(null)
-      return () => {
-        active = false
-      }
+      return
     }
     setState({ key, note: null })
     lastSavedRef.current = null
     setLoadingKey(key)
-    if (!key)
-      return () => {
-        active = false
-      }
+    if (!key) return
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
       const owns = () => ownsAccount() && sessionIsCurrent()

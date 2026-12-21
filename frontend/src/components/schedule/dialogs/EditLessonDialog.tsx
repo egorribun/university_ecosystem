@@ -155,9 +155,7 @@ export function createRollbackUpdater(
 ): (lessons: Lesson[]) => Lesson[] {
   return function rollback(lessons: Lesson[]): Lesson[] {
     if (!previousLesson) return lessons
-    const optimisticIndex = lessons.findIndex(
-      (lesson) => lesson.id === optimisticLesson.id && lesson === optimisticLesson
-    )
+    const optimisticIndex = lessons.indexOf(optimisticLesson)
     if (optimisticIndex < 0) return lessons
 
     const rolledBack = [...lessons]
@@ -189,7 +187,7 @@ export function EditLessonDialog({
     TIME_PATTERN.test(startTimeStr) && TIME_PATTERN.test(endTimeStr) && startTimeStr >= endTimeStr
 
   useEffect(() => {
-    if (isOpen && selectedLesson) {
+    if (isOpen) {
       setEditLesson(selectedLesson)
       setSaveError(null)
     }

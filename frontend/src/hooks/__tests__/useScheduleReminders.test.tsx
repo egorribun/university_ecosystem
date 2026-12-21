@@ -87,6 +87,20 @@ afterEach(() => {
 })
 
 describe("useScheduleReminders", () => {
+  it("waits for the exact time left until campus midnight before following the day", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-15T23:59:20.300Z"))
+    const timeout = vi.spyOn(globalThis, "setTimeout")
+
+    const { unmount } = renderHook(() => useScheduleReminders([]))
+    try {
+      expect(timeout).toHaveBeenCalledWith(expect.any(Function), 39_700)
+    } finally {
+      unmount()
+      timeout.mockRestore()
+    }
+  })
+
   it("defaults to 15-minutes-before and disabled when permission is default", async () => {
     const { result } = renderHook(() => useScheduleReminders([]))
     await flush()

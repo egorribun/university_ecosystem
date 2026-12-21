@@ -40,7 +40,7 @@ export function useScheduleTime(todayLessons: Lesson[], hasToday: boolean, exter
 
   const nextLesson = useMemo(() => {
     if (!hasToday || minutesNow === null) return null
-    if (currentLesson && minutesNow !== null) {
+    if (currentLesson) {
       const endM = getLessonBounds(currentLesson)!.end
       return (
         todayLessons.find((l) => {
@@ -99,7 +99,7 @@ export function useScheduleTime(todayLessons: Lesson[], hasToday: boolean, exter
       const start = getLessonBounds(nextLesson)!.start
       mins = Math.max(0, start - minutesNow)
     }
-    if (mins <= 0 && !currentLesson && !nextLesson) return ""
+    if (!currentLesson && !nextLesson) return ""
     const h = Math.floor(mins / 60)
     const m = mins % 60
     if (h > 0 && m > 0)

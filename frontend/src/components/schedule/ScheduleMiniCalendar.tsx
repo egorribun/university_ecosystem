@@ -73,9 +73,10 @@ export function ScheduleMiniCalendar({
     const firstDay = new Date(year, monthIdx, 1).getDay()
     const offset = firstDay === 0 ? 6 : firstDay - 1 // shift to Monday-start
 
-    const result: number[] = []
-    for (let d = 1; d <= daysInMonth; d++) result.push(d)
-    return { days: result, firstDayOffset: offset }
+    return {
+      days: Array.from({ length: daysInMonth }, (_, i) => i + 1),
+      firstDayOffset: offset,
+    }
   }, [year, monthIdx])
 
   const todayDate = today.getDate()
@@ -165,7 +166,7 @@ export function ScheduleMiniCalendar({
         target: nextDate,
         origin: new Date(year, monthIdx, day),
       }
-      if (nextDate.getFullYear() !== year || nextDate.getMonth() !== monthIdx) {
+      if (nextDate.getMonth() !== monthIdx) {
         const nextMonth = new Date(nextDate.getFullYear(), nextDate.getMonth(), 1)
         setInternalMonth(nextMonth)
         onMonthChange?.(nextMonth)
@@ -273,19 +274,18 @@ export function ScheduleMiniCalendar({
           : (() => {
               // Build flat cell array (offset + days), then chunk into weeks
               type Cell = { kind: "empty"; key: string } | { kind: "day"; day: number }
-              const cells: Cell[] = []
-              for (let i = 0; i < firstDayOffset; i++) {
-                cells.push({ kind: "empty", key: `offset-${i}` })
-              }
-              for (const day of days) {
-                cells.push({ kind: "day", day })
-              }
+              const cells: Cell[] = [
+                ...Array.from({ length: firstDayOffset }, (_, i): Cell => ({
+                  kind: "empty",
+                  key: `offset-${i}`,
+                })),
+                ...days.map((day): Cell => ({ kind: "day", day })),
+              ]
               // Chunk into weeks of 7 (last week may be partial; that's OK
               // per ARIA grid spec — rows can have variable cell counts).
-              const weeks: Cell[][] = []
-              for (let i = 0; i < cells.length; i += 7) {
-                weeks.push(cells.slice(i, i + 7))
-              }
+              const weeks = Array.from({ length: Math.ceil(cells.length / 7) }, (_, week) =>
+                cells.slice(week * 7, week * 7 + 7)
+              )
               return weeks.map((week, weekI) => (
                 <div
                   key={`week-${weekI}`}

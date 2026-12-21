@@ -80,6 +80,13 @@ describe("campus clock parts", () => {
     })
   })
 
+  it("zero-pads a single-digit month and day in the date key", () => {
+    expect(getCampusClockParts(new Date("2026-03-05T10:00:00Z"), "UTC")).toMatchObject({
+      dateKey: "2026-03-05",
+      weekday: 4,
+    })
+  })
+
   it("preserves quarter-hour timezone offsets", () => {
     expect(getCampusClockParts(instant, "Asia/Kathmandu")).toEqual({
       dateKey: "2026-10-19",

@@ -1,12 +1,19 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { QueryClient } from "@tanstack/react-query"
-import { useEffect, useReducer, type ComponentType, type ReactNode } from "react"
+import {
+  useEffect,
+  useReducer,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import Schedule from "@/pages/Schedule"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
+import { useScheduleURLSync } from "@/hooks/useScheduleURLSync"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
@@ -19,6 +26,9 @@ const {
   pageState,
   mediaState,
   keyboardState,
+  settingsPanelState,
+  snackbarState,
+  motionState,
   scrollToElement,
   baseLesson,
 } = vi.hoisted(() => {
@@ -66,10 +76,12 @@ const {
       nowTick: new Date("2024-03-25T08:00:00.000Z"),
       lessonDaysForMonth: (month: Date) => new Set<number>(month.getMonth() === 8 ? [7] : [1]),
       lessonTypeLabels: new Map([["lecture", "Lecture"]]),
-      todayLessons: [],
+      todayLessons: [] as Array<Record<string, unknown>>,
       currentProgress: 0,
       currentParity: "odd",
       setCurrentParity: vi.fn(),
+      selectedGroup: null as string | null,
+      weekdayConfigs: [] as Array<{ id: string; backend: string[]; long: string; short: string }>,
     },
     uiState: {
       weekOffset: 0,
@@ -94,6 +106,16 @@ const {
     keyboardState: {
       options: null as any,
     },
+    settingsPanelState: {
+      props: null as {
+        googleCalendarUrl: string | null
+        googleCalendarDisabledReason?: string
+      } | null,
+    },
+    snackbarState: {
+      props: null as { anchorOrigin?: { vertical: string; horizontal: string } } | null,
+    },
+    motionState: { real: false },
     scrollToElement: vi.fn(),
     baseLesson: lesson,
   }
@@ -215,12 +237,14 @@ vi.mock("@/components/schedule/ScheduleDesktopTable", () => ({
     schedule,
     onDeleteLesson,
     getLessonTypeLabel,
+    todayComplete,
   }: {
     schedule: Array<{ id: string }>
     onDeleteLesson: (id: string) => void
     getLessonTypeLabel: (value?: string | null) => string
+    todayComplete?: boolean
   }) => (
-    <div data-testid="desktop-view">
+    <div data-testid="desktop-view" data-today-complete={String(todayComplete)}>
       <span data-testid="visible-lesson-ids">{schedule.map((lesson) => lesson.id).join(",")}</span>
       <span data-testid="desktop-labels">
         {getLessonTypeLabel("lecture")}|{getLessonTypeLabel("missing")}|{getLessonTypeLabel(null)}
@@ -289,14 +313,24 @@ vi.mock("@/components/schedule/ScheduleMiniCalendar", () => ({
 }))
 
 vi.mock("@/components/schedule/ScheduleSettingsPanel", () => ({
-  ScheduleSettingsPanel: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
-    open ? (
+  ScheduleSettingsPanel: (props: {
+    open: boolean
+    onClose: () => void
+    googleCalendarUrl: string | null
+    googleCalendarDisabledReason?: string
+  }) => {
+    const { open, onClose } = props
+    useEffect(() => {
+      settingsPanelState.props = props
+    })
+    return open ? (
       <div data-testid="settings-panel">
         <button type="button" onClick={onClose}>
           Close settings
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/ui/ConfirmDialog", () => ({
@@ -322,7 +356,13 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
 }))
 
 vi.mock("@/components/settings", async () => {
-  const { Alert, Snackbar } = await import("@/components/settings/ui/Feedback")
+  const { Alert, Snackbar: RealSnackbar } = await import("@/components/settings/ui/Feedback")
+  const Snackbar = (props: ComponentProps<typeof RealSnackbar>) => {
+    useEffect(() => {
+      snackbarState.props = props
+    })
+    return <RealSnackbar {...props} />
+  }
   return { Alert, Snackbar }
 })
 
@@ -330,14 +370,19 @@ vi.mock("@/components/error/FeatureErrorBoundary", () => ({
   FeatureErrorBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
 
-vi.mock("framer-motion", () => ({
-  LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
-  domAnimation: {},
-  AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-  m: {
-    div: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  },
-}))
+vi.mock("framer-motion", async () => {
+  const actual = await vi.importActual<typeof import("framer-motion")>("framer-motion")
+  return {
+    LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
+    domAnimation: {},
+    AnimatePresence: (props: ComponentProps<typeof actual.AnimatePresence>) =>
+      motionState.real ? <actual.AnimatePresence {...props} /> : <>{props.children}</>,
+    m: {
+      div: (props: ComponentProps<typeof actual.m.div>) =>
+        motionState.real ? <actual.m.div {...props} /> : <div>{props.children as ReactNode}</div>,
+    },
+  }
+})
 
 async function renderSchedule(timeZone?: string, Page: ComponentType = Schedule) {
   const queryClient = new QueryClient({
@@ -402,6 +447,9 @@ describe("Schedule page behavior", () => {
     scheduleState.nextLesson = null
     scheduleState.nowTick = new Date("2024-03-25T08:00:00.000Z")
     scheduleState.currentParity = "odd"
+    scheduleState.todayLessons = []
+    scheduleState.selectedGroup = null
+    scheduleState.weekdayConfigs = []
     uiState.weekOffset = 0
     uiState.showPastLessons = true
     uiState.hiddenWeekdays = []
@@ -413,6 +461,9 @@ describe("Schedule page behavior", () => {
     pageState.snackbarMessage = null
     pageState.snackbarSeverity = "success"
     keyboardState.options = null
+    settingsPanelState.props = null
+    snackbarState.props = null
+    motionState.real = false
     scrollToElement.mockClear()
     apiMocks.delete.mockResolvedValue({})
     scheduleState.applyScheduleUpdate.mockImplementation(
@@ -998,5 +1049,75 @@ describe("Schedule page behavior", () => {
     act(() => keyboardState.options.onClear())
     act(() => keyboardState.options.onEdit())
     expect(pageState.openDialog).toHaveBeenCalledWith("edit", baseLesson)
+  })
+  it("keeps the week offset in the address bar", async () => {
+    await renderSchedule()
+
+    expect(useScheduleURLSync).toHaveBeenCalled()
+  })
+
+  it("passes no keyboard column for today when the campus day is unavailable", async () => {
+    scheduleState.hasToday = false
+    await renderSchedule()
+
+    expect(keyboardState.options.todayColIdx).toBe(-1)
+  })
+
+  it.each([
+    ["has no lessons today", [], false],
+    ["has lessons today and none is left", [baseLesson], true],
+  ])(
+    "tells the views whether a day that %s is complete",
+    async (_label, todayLessons, complete) => {
+      scheduleState.hasToday = true
+      scheduleState.currentLesson = null
+      scheduleState.nextLesson = null
+      scheduleState.todayLessons = todayLessons
+
+      await renderSchedule()
+
+      expect(screen.getByTestId("desktop-view")).toHaveAttribute(
+        "data-today-complete",
+        String(complete)
+      )
+    }
+  )
+
+  it("explains a disabled calendar export to the settings panel only when no lesson can be exported", async () => {
+    scheduleState.selectedGroup = "group-1"
+    scheduleState.weekdayConfigs = [
+      { id: "mon", backend: ["Monday"], long: "Monday", short: "Mon" },
+    ]
+    scheduleState.schedule = [{ ...baseLesson, parity: "both" }]
+    scheduleState.rawSchedule = [...scheduleState.schedule]
+
+    await renderSchedule("Europe/Istanbul")
+    expect(settingsPanelState.props?.googleCalendarUrl).toContain(
+      "https://calendar.google.com/calendar/r/eventedit"
+    )
+    expect(settingsPanelState.props?.googleCalendarDisabledReason).toBeUndefined()
+    cleanup()
+
+    scheduleState.schedule = []
+    scheduleState.rawSchedule = []
+    await renderSchedule("Europe/Istanbul")
+    expect(settingsPanelState.props?.googleCalendarUrl).toBeNull()
+    expect(settingsPanelState.props?.googleCalendarDisabledReason).toBe(
+      "No displayed lesson occurs in the selected week with the current filters."
+    )
+  })
+
+  it("anchors the toast at the bottom centre of the page", async () => {
+    await renderSchedule()
+
+    expect(snackbarState.props?.anchorOrigin).toEqual({ vertical: "bottom", horizontal: "center" })
+  })
+
+  it("shows the lesson view at full opacity on the first paint instead of fading it in", async () => {
+    motionState.real = true
+    await renderSchedule()
+
+    const view = screen.getByTestId("desktop-view").parentElement
+    expect(view).toHaveStyle({ opacity: "1" })
   })
 })

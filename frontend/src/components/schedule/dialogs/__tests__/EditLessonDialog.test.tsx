@@ -94,6 +94,46 @@ describe("EditLessonDialog", () => {
     expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeInTheDocument()
   })
 
+  it("renders no empty paragraph while there is no save error", () => {
+    renderDialog()
+
+    const dialog = screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })
+    const paragraphs = dialog.querySelectorAll("p")
+    expect(paragraphs.length).toBeGreaterThan(0)
+    for (const paragraph of paragraphs) expect(paragraph).not.toBeEmptyDOMElement()
+  })
+
+  it("starts from an empty form when reopened without a lesson after an earlier session", async () => {
+    const user = userEvent.setup()
+    function Controls() {
+      const { openDialog } = useSchedulePage()
+      return (
+        <>
+          <button type="button" onClick={() => openDialog("edit", SAMPLE)}>
+            open with lesson
+          </button>
+          <button type="button" onClick={() => openDialog("edit")}>
+            open without lesson
+          </button>
+        </>
+      )
+    }
+    render(
+      <SchedulePageProvider>
+        <Controls />
+        <EditLessonDialog {...baseProps} />
+      </SchedulePageProvider>
+    )
+
+    await user.click(screen.getByRole("button", { name: "open with lesson" }))
+    expect(screen.getByDisplayValue("Линейная алгебра")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    await user.click(screen.getByRole("button", { name: "open without lesson" }))
+
+    expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Линейная алгебра")).not.toBeInTheDocument()
+  })
+
   it("closes the dialog when cancel is clicked", async () => {
     const user = userEvent.setup()
     renderDialog()

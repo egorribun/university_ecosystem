@@ -56,7 +56,7 @@ export const ScheduleListView = memo(function ScheduleListView({
   currentProgress,
   notesMap,
 }: ScheduleListViewProps) {
-  const { t } = useTranslation(["schedule", "common"])
+  const { t } = useTranslation(["schedule"])
   const { openDialog, setAddDay } = useSchedulePage()
   const { compactMode } = useScheduleDisplayPreferences()
 
@@ -146,7 +146,7 @@ export const ScheduleListView = memo(function ScheduleListView({
               </h2>
               {isToday && (
                 <Badge size="xs" tone="primary">
-                  {t("schedule:toolbar.today", { defaultValue: "" })}
+                  {t("schedule:toolbar.today")}
                 </Badge>
               )}
               <Badge size="xs" variant="outline" className="font-medium opacity-70">
@@ -185,7 +185,7 @@ export const ScheduleListView = memo(function ScheduleListView({
                   return (
                     <div key={lesson.id}>
                       {/* ── Break connector ─────────────── */}
-                      {idx > 0 && gap > 0 && (
+                      {gap > 0 && (
                         <div className="mb-2.5 flex items-center gap-2 px-1">
                           <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
                           <div className="h-px flex-1 bg-border-subtle" />

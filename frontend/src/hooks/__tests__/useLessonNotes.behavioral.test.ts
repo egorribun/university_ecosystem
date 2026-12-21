@@ -769,6 +769,7 @@ describe("useLessonNotesMap scoping, RxDB queries, and staleness guards", () => 
   it("does not open storage when lessonIds is empty", async () => {
     const emptyHook = renderHook(() => useLessonNotesMap([]))
     try {
+      await flushMicrotasks()
       expect(database.open).not.toHaveBeenCalled()
       expect(idb.get).not.toHaveBeenCalled()
       expect(emptyHook.result.current.size).toBe(0)
@@ -783,6 +784,7 @@ describe("useLessonNotesMap scoping, RxDB queries, and staleness guards", () => 
     signOut()
     const anonHook = renderHook(() => useLessonNotesMap(["m1"]))
     try {
+      await flushMicrotasks()
       expect(database.open).not.toHaveBeenCalled()
       expect(idb.get).not.toHaveBeenCalled()
       expect(anonHook.result.current.size).toBe(0)
