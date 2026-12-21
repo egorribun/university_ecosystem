@@ -1174,7 +1174,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     })
 
-    it("answers fail-closed once the pending key fetch rejects because publishing the failure event throws", async () => {
+    it("answers fail-closed in the microtask after the pending key fetch rejects, even though publishing the failure event throws", async () => {
       vi.useFakeTimers()
       vi.stubEnv("DEV", false)
       rotateBrowserSession()
@@ -1198,19 +1198,33 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       })
 
       let outerPending!: Promise<string | null>
+      let innerPending: Promise<string | null> | null = null
       act(() => {
         outerPending = result.current.ensureSessionSigningKey()
+        innerPending = result.current.sessionSigningKeyPromiseRef.current
       })
+      expect(innerPending).not.toBeNull()
       const outerOutcome = expect(outerPending).rejects.toThrow("dispatch failure")
 
       const reply = requestScope(container, ctrl1.worker)
 
+      // The answer must not wait on the key a second time: it is already sent when the
+      // continuation queued right after the rejection runs.
+      let answeredByNextMicrotask = false
+      const observation = innerPending!
+        .catch(() => undefined)
+        .then(() => {
+          answeredByNextMicrotask = reply.spy.mock.calls.length === 1
+        })
+
       await act(async () => {
         thirdFetch.reject(new Error("failure-3"))
+        await observation
         await reply.answered
       })
 
       await outerOutcome
+      expect(answeredByNextMicrotask).toBe(true)
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     })
 
