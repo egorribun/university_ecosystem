@@ -12,11 +12,20 @@ export function createStoryCdpTransport(endpoint: string): ConnectOverCDPTranspo
   // Playwright sends its first command at once. Holding it until the socket opens keeps the
   // connection under the caller's connect timeout.
   const pending: string[] = []
+  // Deferred, so Playwright has registered the command it is sending before it learns that the
+  // connection is gone. A socket that failed before `onclose` was assigned is reported when the
+  // next command is sent.
+  const reportClosed = () => {
+    setImmediate(() =>
+      transport.onclose?.("The Story CDP socket to the managed Chromium is closed")
+    )
+  }
   const transport: ConnectOverCDPTransport = {
     send(message) {
       const payload = JSON.stringify(withoutFocusEmulation(message))
-      if (socket.readyState === WebSocket.CONNECTING) pending.push(payload)
-      else socket.send(payload)
+      if (socket.readyState === WebSocket.OPEN) socket.send(payload)
+      else if (socket.readyState === WebSocket.CONNECTING) pending.push(payload)
+      else reportClosed()
     },
     close() {
       socket.close()
@@ -29,9 +38,7 @@ export function createStoryCdpTransport(endpoint: string): ConnectOverCDPTranspo
   socket.addEventListener("message", (event) => {
     setImmediate(() => transport.onmessage?.(JSON.parse(String(event.data)) as object))
   })
-  socket.addEventListener("close", (event) => {
-    setImmediate(() => transport.onclose?.(event.reason))
-  })
+  socket.addEventListener("close", reportClosed)
   return transport
 }
 

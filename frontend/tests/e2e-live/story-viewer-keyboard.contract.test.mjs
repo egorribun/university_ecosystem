@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
+import { createServer } from "node:net"
 import { URL } from "node:url"
+import { chromium } from "@playwright/test"
 import test from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { createStoryCdpTransport } from "./story-cdp-transport.ts"
@@ -17,6 +19,7 @@ const focusTrapUrl = new URL("../../src/hooks/useFocusTrap.ts", import.meta.url)
 const swipeUrl = new URL("../../src/hooks/useSwipe.ts", import.meta.url)
 const appShellUrl = new URL("../../src/contexts/AppShellContext.tsx", import.meta.url)
 const visibilityFixtureUrl = new URL("./story-visibility-fixtures.ts", import.meta.url)
+const closedSocketReason = "The Story CDP socket to the managed Chromium is closed"
 
 function assertControlledVisibilityProof(spec, dashboardStories) {
   const controlledStart = spec.search(
@@ -326,6 +329,7 @@ test("the Story CDP transport never enables focus emulation on its attachment", 
   const sockets = []
   class FakeSocket extends EventTarget {
     static CONNECTING = 0
+    static OPEN = 1
     readyState = 0
     sent = []
     constructor(url) {
@@ -337,7 +341,8 @@ test("the Story CDP transport never enables focus emulation on its attachment", 
       this.sent.push(JSON.parse(data))
     }
     close() {
-      this.dispatchEvent(Object.assign(new Event("close"), { reason: "closed" }))
+      this.readyState = 3
+      this.dispatchEvent(new Event("close"))
     }
   }
   const focusEmulation = (enabled) => ({
@@ -382,8 +387,35 @@ test("the Story CDP transport never enables focus emulation on its attachment", 
     assert.deepEqual(received, [], "each message is delivered in its own task")
     await setImmediate()
     assert.deepEqual(received, [{ id: 1, result: {} }, { method: "Target.created" }])
-    assert.deepEqual(closeReasons, ["closed"])
+    assert.deepEqual(closeReasons, [closedSocketReason])
+
+    transport.send(otherCommand)
+    assert.equal(socket.sent.length, 3, "a closed socket receives nothing")
+    await setImmediate()
+    assert.deepEqual(closeReasons, [closedSocketReason, closedSocketReason])
   } finally {
     globalThis.WebSocket = RealWebSocket
   }
+})
+
+test("a refused or already closed Story CDP socket rejects the attachment with its reason", async () => {
+  // A port that was just released: nothing listens on it, so the connection is refused.
+  const server = createServer()
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const { port } = server.address()
+  await new Promise((resolve) => server.close(resolve))
+  const endpoint = `ws://127.0.0.1:${port}/devtools/browser/story`
+  const attach = (transport) =>
+    chromium.connectOverCDP(transport, { noDefaults: true, isLocal: true, timeout: 3_000 })
+  const rejection = new RegExp(closedSocketReason, "u")
+
+  await assert.rejects(attach(createStoryCdpTransport(endpoint)), rejection)
+
+  // The socket fails before Playwright assigns `onclose`: its first command must report it.
+  const closedTransport = createStoryCdpTransport(endpoint)
+  await new Promise((resolve) => {
+    closedTransport.onclose = resolve
+  })
+  closedTransport.onclose = undefined
+  await assert.rejects(attach(closedTransport), rejection)
 })
