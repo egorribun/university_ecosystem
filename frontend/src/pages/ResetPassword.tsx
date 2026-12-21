@@ -134,7 +134,6 @@ function scheduleLegacyResetTokenPruning() {
 
 function rememberLegacyResetToken(key: string, token: string, expiresAt: number) {
   const now = Date.now()
-  pruneLegacyResetTokens(now)
   legacyResetTokens.delete(key)
   legacyResetTokens.set(key, { token, expiresAt })
   pruneLegacyResetTokens(now)
