@@ -228,8 +228,7 @@ jobs:
               scripts/quality/semgrep_dispositions_gate.py|\
               scripts/quality/run_semgrep_gate.py|\
               scripts/quality/helm_rendered_target_overlay.py|\
-              scripts/quality/helm_semgrep_profile_registry.json|\
-              scripts/quality/validate_semgrep_sarif.py)
+              scripts/quality/helm_semgrep_profile_registry.json)
                 protected_paths+=("$path")
                 ;;
             esac

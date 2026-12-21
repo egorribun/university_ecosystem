@@ -146,7 +146,6 @@ def test_policy_integrity_protects_workflows_and_scanner_adapters() -> None:
         "security/*",
         "scripts/osv_batch_audit.py",
         "scripts/check_dependency_audit_report.py",
-        "scripts/quality/validate_semgrep_sarif.py",
         "scripts/quality/select_semgrep_rules.py",
         "scripts/quality/semgrep_dispositions_gate.py",
         "scripts/quality/run_semgrep_gate.py",

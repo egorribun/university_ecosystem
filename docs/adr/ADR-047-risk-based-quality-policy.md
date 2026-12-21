@@ -4195,3 +4195,46 @@ new date, and `package.json` and the lockfile do not change. Drop the override
 when a `workbox-build` release accepts glob 14.0.6 or later (or no longer uses
 glob) and Storybook accepts a docgen plugin release without the affected glob.
 This record is not scanner, hosted-check or release evidence.
+
+### Legacy Semgrep suppression ledger retired (owner approved 2026-12-05)
+
+The owner decided on 2026-12-05 to retire the legacy Semgrep SARIF suppression
+ledger, and scheduled it on 2026-12-22 together with the glob change.
+`security/semgrep-suppression-policy.json` (11 entries), its only reader
+`scripts/quality/validate_semgrep_sarif.py` and
+`tests/test_semgrep_sarif_validator.py` are deleted. The ledger had been dead
+since 0fc7af03b (2026-10-09), which removed the last workflow step that ran the
+validator. The required `Semgrep SAST` job uses `run_semgrep_gate.py`,
+`semgrep_dispositions_gate.py` and `quality/semgrep-dispositions.json` instead.
+Since 3df9e8f6d (2026-11-08) no tracked source carries an inline Semgrep
+suppression, and the validator admitted only results with an `inSource`
+suppression, so no entry could match a real scan. All 11 entries lapse on
+2026-12-31. From 2027-01-01 three tests that load the real ledger would have
+failed in a required backend lane, although nothing depends on the ledger.
+
+The approved retirement removes exactly the two deleted paths from the
+protected-path lists: the ledger from `.github/CODEOWNERS` and from both lists in
+`reusable-security-audit.yml`, and the validator from both lists in
+`reusable-security-audit.yml` and from the `security-policy-integrity.yml` case
+list. No other entry changes, and `security/*` still protects the rest of that
+directory. The contract tests drop the same entries, the inline suppression
+check no longer allows the deleted validator, and `quality/test-durations.json`
+drops the deleted test file. The CODEOWNERS comment above the Semgrep gate
+entries now names the active ledger.
+
+The deleted tests asserted that `app/workers/cdc_outbox.py`,
+`scripts/backup_db.py` and `services/ws-hub/pkg/hub/handlers.go` carry no
+Semgrep exception. `tests/test_semgrep_dispositions_gate.py` now asserts the same
+against the active ledger, which is the only Semgrep exception path: no row may
+name `cdc_outbox.py`, no row may pair `backup_db.py` with
+`sqlalchemy-execute-raw-query` or `handlers.go` with
+`websocket-missing-origin-check`, and none of the three sources may carry an
+inline suppression. These checks read the ledger without date logic.
+
+The audit workflow and `tests/test_security_hardening_workflow_contract.py` are
+bound sources. A newest `_sarifretire` layer in
+`tests/test_verify_secrets_baseline.py` puts back exactly the removed lines and
+requires the previous digests. No gate, threshold, required check or hook
+changes, and the active ledger is untouched. The inventory remains 242 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record is not scanner, hosted-check or release evidence.
