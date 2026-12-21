@@ -26,12 +26,18 @@ describe("campus event wall-time conversion", () => {
     })
   })
 
-  it.each(["2026-02-30T10:00", "2026-01-15T24:00", "2026-01-15 10:00"])(
-    "rejects invalid calendar or input value %s",
-    (value) => {
-      expect(resolveCampusWallTime(value, "America/New_York")).toEqual({ status: "invalid" })
-    }
-  )
+  it.each([
+    "2026-02-30T10:00",
+    "2026-01-15T24:00",
+    "2026-01-15 10:00",
+    "2026-00-15T10:00",
+    "2026-13-15T10:00",
+    "2026-01-00T10:00",
+    "2026-12-31T24:00",
+    "2026-01-15T99:00",
+  ])("rejects invalid calendar or input value %s", (value) => {
+    expect(resolveCampusWallTime(value, "America/New_York")).toEqual({ status: "invalid" })
+  })
 
   it("handles the UTC date crossing at a year boundary", () => {
     expect(resolveCampusWallTime("2026-01-01T00:30", "Pacific/Kiritimati")).toMatchObject({

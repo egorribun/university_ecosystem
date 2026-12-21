@@ -175,6 +175,18 @@ describe("My Events page ownership", () => {
     }
   })
 
+  it("refuses to send a page request for a query that belongs to no account", async () => {
+    setIdentity(null)
+    const spy = stubPageRequest({ status: 200, data: firstPage() })
+    const { client, wrapper } = makeWrapper()
+    renderHook(() => useMyEventsPageQuery(params, { enabled: false }), { wrapper })
+    const run = pageQueryFn(client)
+
+    await expect(run()).rejects.toMatchObject({ name: "AbortError", message: "Session changed" })
+    expect(spy).not.toHaveBeenCalled()
+    client.clear()
+  })
+
   it("reports a session change that happens while the request is in flight", async () => {
     let release!: (response: unknown) => void
     const response = new Promise<unknown>((resolve) => {

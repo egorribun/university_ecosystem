@@ -353,6 +353,34 @@ describe("useMapWeather — behavioral contracts", () => {
     }
   })
 
+  it("drops provider timestamps with a month outside 01-12 or without a minute field", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      jsonResponse({
+        current: BASE_CURRENT,
+        hourly: {
+          time: ["2026-00-15T07:00", "2026-13-15T08:00", "2026-05-15T09", "2026-05-15T10:00"],
+          temperature_2m: [1, 2, 3, 4],
+          weather_code: [0, 0, 0, 0],
+        },
+      })
+    )
+
+    const client = new QueryClient()
+    const { result, unmount } = renderHook(() => useMapWeather(), {
+      wrapper: createWrapper(client),
+    })
+
+    try {
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(result.current.data?.hourlyForecast).toEqual([
+        { hour: 10, temperature: 4, condition: "clear" },
+      ])
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
   it("ignores and preserves localStorage entries in LHCI mode while returning full deterministic data", async () => {
     vi.stubEnv("VITE_LHCI", "true")
     vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW)

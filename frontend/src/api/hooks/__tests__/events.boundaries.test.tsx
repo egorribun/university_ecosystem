@@ -278,8 +278,8 @@ describe("prefetchEventsListQuery", () => {
     queryClient.mount()
     const filters = { language: "en" }
     const queryKey = eventsListQueryKey(filters)
-    // Another list whose key merely extends this one must keep running.
-    const siblingKey = ["events", "list", { ...queryKey[2], search: "sibling" }] as const
+    // Another list whose key merely extends this one (an extra order filter) must keep running.
+    const siblingKey = ["events", "list", { ...queryKey[2], order: "starts_at" }] as const
     let finishSibling!: (value: string) => void
     const siblingPending = new Promise<string>((resolve) => {
       finishSibling = resolve

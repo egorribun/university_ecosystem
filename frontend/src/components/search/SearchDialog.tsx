@@ -64,7 +64,7 @@ const HIGHLIGHT_OPEN = "\u0000MARK_OPEN\u0000"
 const HIGHLIGHT_CLOSE = "\u0000MARK_CLOSE\u0000"
 
 function renderSearchSummary(summary: string): ReactNode {
-  const [prefix = "", ...segments] = summary.split(HIGHLIGHT_OPEN)
+  const [prefix, ...segments] = summary.split(HIGHLIGHT_OPEN) as [string, ...string[]]
   if (prefix.includes(HIGHLIGHT_CLOSE)) return summary
 
   const children: ReactNode[] = [prefix]
@@ -198,7 +198,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       } else if (e.key === "ArrowUp") {
         e.preventDefault()
         setActiveIndex((prev) => Math.max(prev - 1, -1))
-      } else if (e.key === "Enter" && activeIndex >= 0 && allResults[activeIndex]) {
+      } else if (e.key === "Enter" && allResults[activeIndex]) {
         e.preventDefault()
         handleSelect(allResults[activeIndex])
       }
@@ -208,10 +208,8 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
 
   // Scroll active item into view
   useEffect(() => {
-    if (activeIndex >= 0) {
-      const items = resultsRef.current?.querySelectorAll("[data-search-item]")
-      items?.[activeIndex]?.scrollIntoView({ block: "nearest" })
-    }
+    const items = resultsRef.current?.querySelectorAll("[data-search-item]")
+    items?.[activeIndex]?.scrollIntoView({ block: "nearest" })
   }, [activeIndex])
 
   const showRecent = !query && recentSearches.length > 0
