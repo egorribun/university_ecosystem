@@ -562,12 +562,12 @@ export function useNotifications() {
     retryMutationFailure,
     isMarkingAll:
       markAllMutation.isPending &&
-      markAllMutation.variables?.ownerId === ownerId &&
-      markAllMutation.variables?.ownerRevision === ownerRevision,
+      markAllMutation.variables.ownerId === ownerId &&
+      markAllMutation.variables.ownerRevision === ownerRevision,
     isClearing:
       clearMutation.isPending &&
-      clearMutation.variables?.ownerId === ownerId &&
-      clearMutation.variables?.ownerRevision === ownerRevision,
+      clearMutation.variables.ownerId === ownerId &&
+      clearMutation.variables.ownerRevision === ownerRevision,
     fetchMore,
     isFetchingMore: list.isFetchingNextPage,
     isFetchMoreError: list.isFetchNextPageError,

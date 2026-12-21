@@ -3305,6 +3305,24 @@ describe("subscribe", () => {
         expect(saveSubscription).not.toHaveBeenCalled()
       })
 
+      it("does nothing once the session is replaced while the server confirms who owns it", async () => {
+        const registration = makeReg(staleSubscription())
+        const { invalidateSessionEpoch } = await import("@/stores/sessionEpoch")
+        const verifiedIdentity = deferred<string>()
+        vi.mocked(fetchSessionUserId).mockReturnValueOnce(verifiedIdentity.promise)
+
+        const notice = mod.syncPushForConfirmedIdentity({ registration, subscriptionChange: true })
+        await flushMicrotasks()
+        expect(fetchSessionUserId).toHaveBeenCalledOnce()
+        invalidateSessionEpoch()
+        verifiedIdentity.resolve("owner-a")
+
+        await expect(notice).resolves.toBeNull()
+        expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
+        expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+        expect(saveSubscription).not.toHaveBeenCalled()
+      })
+
       it("settles quietly in an environment without browser globals", async () => {
         const registration = makeReg()
         vi.stubGlobal("window", undefined)
