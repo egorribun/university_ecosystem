@@ -1347,7 +1347,7 @@ class GhsaBoundedExceptionTests(unittest.TestCase):
         record = GHSA_EXCEPTIONS[0]
         self.assertEqual(record["ghsa"], CADDY_JOSE_GHSA)
         self.assertEqual(record["owner"], "egorribun")
-        self.assertEqual(record["expires"], date(2027, 1, 10))
+        self.assertEqual(record["expires"], date(2027, 3, 15))
         self.assertEqual(record["manifest"], "services/caddy/go.mod")
         self.assertEqual(record["ecosystem"], "gomod")
         self.assertEqual(record["name"], "github.com/go-jose/go-jose/v3")
@@ -1390,14 +1390,14 @@ class GhsaBoundedExceptionTests(unittest.TestCase):
                     verify_ghsa_exception_rows([row], today=date(2026, 11, 2))
 
     def test_exception_fails_on_and_after_expiry_date(self):
-        for day in (date(2027, 1, 10), date(2027, 2, 1)):
+        for day in (date(2027, 3, 15), date(2027, 4, 1)):
             with self.subTest(day=day.isoformat()):
                 with self.assertRaisesRegex(ValueError, "expired"):
                     verify_ghsa_exception_rows([CADDY_JOSE_ROW], today=day)
 
     def test_exception_still_passes_the_day_before_expiry(self):
         self.assertEqual(
-            verify_ghsa_exception_rows([CADDY_JOSE_ROW], today=date(2027, 1, 9)),
+            verify_ghsa_exception_rows([CADDY_JOSE_ROW], today=date(2027, 3, 14)),
             1,
         )
 
@@ -1422,7 +1422,7 @@ class GhsaBoundedExceptionTests(unittest.TestCase):
         malformed = {
             "missing owner": {k: v for k, v in base.items() if k != "owner"},
             "wildcard manifest": {**base, "manifest": "services/*/go.mod"},
-            "string expiry": {**base, "expires": "2027-01-10"},
+            "string expiry": {**base, "expires": "2027-03-15"},
             "invalid advisory id": {**base, "ghsa": "GHSA-short"},
             "unknown field": {**base, "global": True},
         }
@@ -1445,7 +1445,7 @@ class GhsaBoundedExceptionTests(unittest.TestCase):
         purls = ["pkg:npm/preserved", *PURL_ADDITIONS.keys()]
         with self.assertRaisesRegex(ValueError, "expired"):
             verify_policy_scope(
-                config(purls, ghsas=(CADDY_JOSE_GHSA,)), today=date(2027, 1, 10)
+                config(purls, ghsas=(CADDY_JOSE_GHSA,)), today=date(2027, 3, 15)
             )
 
     def test_policy_delta_allows_only_the_recorded_ghsa_addition(self):
@@ -2545,9 +2545,9 @@ class ExtendedCaddyJoseExceptionTests(unittest.TestCase):
                     record["ghsa"],
                 )
                 self.assertEqual(
-                    verify_ghsa_exception_rows([row], today=date(2027, 1, 9)), 1
+                    verify_ghsa_exception_rows([row], today=date(2027, 3, 14)), 1
                 )
-                for day in (date(2027, 1, 10), date(2027, 1, 11)):
+                for day in (date(2027, 3, 15), date(2027, 3, 16)):
                     with self.assertRaises(ValueError):
                         verify_ghsa_exception_rows([row], today=day)
                 for manifest, name, version in (
@@ -2561,7 +2561,7 @@ class ExtendedCaddyJoseExceptionTests(unittest.TestCase):
                 ):
                     wrong = _advisory_row(manifest, name, version, record["ghsa"])
                     with self.assertRaises(ValueError):
-                        verify_ghsa_exception_rows([wrong], today=date(2027, 1, 9))
+                        verify_ghsa_exception_rows([wrong], today=date(2027, 3, 14))
 
 
 REPO_ROOT = Path(__file__).parents[1]
@@ -2639,11 +2639,11 @@ class TrufflehogCiOnlyExceptionTests(unittest.TestCase):
         row = _trufflehog_row(self.pin)
         self.assertEqual(
             verify_dependency_changes(
-                [row], set(), trufflehog_pin=self.pin, today=date(2027, 1, 9)
+                [row], set(), trufflehog_pin=self.pin, today=date(2027, 3, 14)
             ),
             1,
         )
-        for day in (date(2027, 1, 10), date(2027, 1, 11)):
+        for day in (date(2027, 3, 15), date(2027, 3, 16)):
             with self.subTest(day=day), self.assertRaisesRegex(ValueError, "expired"):
                 verify_dependency_changes(
                     [row], set(), trufflehog_pin=self.pin, today=day
@@ -2752,7 +2752,7 @@ class TrufflehogCiOnlyExceptionTests(unittest.TestCase):
         verify_policy_scope(config([*base, TRUFFLEHOG_PURL]), today=TRUFFLEHOG_TODAY)
         with self.assertRaisesRegex(ValueError, "expired"):
             verify_policy_scope(
-                config([*base, TRUFFLEHOG_PURL]), today=date(2027, 1, 10)
+                config([*base, TRUFFLEHOG_PURL]), today=date(2027, 3, 15)
             )
         for bad in (
             f"{TRUFFLEHOG_PURL}@{self.pin}",
@@ -2822,8 +2822,8 @@ class TrufflehogObservedNullRowTests(unittest.TestCase):
         self.assertIsNone(self.row["license"])
 
     def test_observed_row_expiry_is_exclusive(self):
-        self.assertEqual(self.verify([self.row], today=date(2027, 1, 9)), 1)
-        for today in (date(2027, 1, 10), date(2027, 1, 11)):
+        self.assertEqual(self.verify([self.row], today=date(2027, 3, 14)), 1)
+        for today in (date(2027, 3, 15), date(2027, 3, 16)):
             with (
                 self.subTest(today=today),
                 self.assertRaisesRegex(ValueError, "expired"),
@@ -2960,7 +2960,7 @@ class TrufflehogObservedNullRowTests(unittest.TestCase):
                         )
                         # Expiry is enforced even when no dependency changed.
                         with self.assertRaisesRegex(ValueError, "expired"):
-                            preflight(root, "0" * 40, today=date(2027, 1, 10))
+                            preflight(root, "0" * 40, today=date(2027, 3, 15))
                     else:
                         with self.assertRaisesRegex(ValueError, "reviewed.*pin"):
                             preflight(root, "0" * 40, today=TRUFFLEHOG_TODAY)

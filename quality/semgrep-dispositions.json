@@ -1,7 +1,7 @@
 {
   "dispositions": [
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
       "companions": [
         {
@@ -26,14 +26,14 @@
         "sha256": "1370cc57056d623999ac8a9cdda6d77e20cdc1e6383ef5cef2e552e3d7f26ad9",
         "start_line": 62
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "5431da802588763aac696b377b47955cc12d9d4bb519803a1fa1825e1762208b",
       "owner": "egorribun",
       "path": "frontend/src/app/telemetry.ts",
       "reason": "Configured build-time origin is escaped before interpolation into an anchored trace-header propagation matcher; a private mutation control shows unescaped metacharacters admit an attacker origin."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "javascript.lang.security.audit.detect-non-literal-require.detect-non-literal-require",
       "companions": [
         {
@@ -62,14 +62,14 @@
         "sha256": "5547000243fa18b6010ec76bb8a236dfd5b14d3a794f085c1d3a1567e91b4a73",
         "start_line": 185
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "52f92c2cc59eba2990e2f0365c9a3d546f2bbc2632eea0aa41e14be71627972a",
       "owner": "egorribun",
       "path": ".github/actions/dependency-review-capture/capture.cjs",
       "reason": "Dynamic require receives only the runner-temporary dist/index.js returned after fixed-manifest Git blob checks of both staged source and copied bytes; source substitution is rejected before load."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "javascript.lang.security.audit.detect-redos.detect-redos",
       "companions": [
         {
@@ -82,14 +82,14 @@
         "sha256": "fd3d49beb9bbff46b0939d1c793abe118782fa4e7b9692abfecc2f07227ddf0a",
         "start_line": 423
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "9477c2d4f37e6464db63cf8e696046b90e180036dba0abffd4755923dd3d6ed4",
       "owner": "egorribun",
       "path": "frontend/scripts/authenticated-visual-audit.mjs",
       "reason": "Pathname is capped at 512 characters before a segment recognizer whose slash delimiters cannot occur inside repeated segments; malformed and boundary controls are covered."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "javascript.lang.security.audit.detect-redos.detect-redos",
       "companions": [
         {
@@ -102,14 +102,14 @@
         "sha256": "d92398022cdba9fb8f0a026616f57115533686b256d0448d45d0a2f9a98d618a",
         "start_line": 108
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "dbdec308af3257ae16eb65119149a32ef55646344b6626b8404f7691cc5cf5a2",
       "owner": "egorribun",
       "path": "frontend/scripts/check-bundle-budget.mjs",
       "reason": "Bundle asset path recognizer uses slash-separated non-overlapping segments and is reached only after a 1 MiB HTML input cap; actual analyzer probe exercised long positive and near-miss paths."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "javascript.lang.security.audit.detect-redos.detect-redos",
       "companions": [
         {
@@ -122,14 +122,14 @@
         "sha256": "2d0eb7a9fb8bdfecd87b5c15fde23bf7b4be7b6599bafa4f320306e914dd828a",
         "start_line": 561
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "6bc306bcf15c3c9bf8b22e4d824066db0ba56d05fbce8713c29dc965fa846d60",
       "owner": "egorribun",
       "path": "frontend/scripts/i18n-scanner.mjs",
       "reason": "Technical-literal matcher uses hyphen separators excluded from the repeated alphanumeric token class; actual AST scanner probe exercised long accepted and near-match literals."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "javascript.lang.security.audit.detect-redos.detect-redos",
       "companions": [
         {
@@ -142,14 +142,14 @@
         "sha256": "489123cea606bad6dfdfee7da0949ab56787477eb1f8b8de0ccf237ebdda03be",
         "start_line": 60
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "da28150b8458fe40dd743aaabab214405d36ee1bf2671352dadd244e245f5726",
       "owner": "egorribun",
       "path": "scripts/prepare-release-version.mjs",
       "reason": "SemVer token classes are separated by delimiters and validation occurs before target file reads or writes; actual CLI path rejected a long near-match and stopped a long valid value at the PEP 440 gate."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.django.security.injection.command.subprocess-injection.subprocess-injection",
       "companions": [
         {
@@ -209,7 +209,7 @@
           "sha256": "87f209b5856821e8163de6c5531e4bbc333b5d7067ef8033d0ae31ad39276c17"
         }
       ],
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "625777698bf380f7759a7c86a4f47dacee15f7544e5858f6d38958a5b0e74e31",
       "owner": "egorribun",
       "path": "scripts/owned_nats_process.py",
@@ -217,7 +217,7 @@
       "span_sha256": "2e263bd613cb1af50849ea69224e2a39ec2e73985f100762fe3f2cc11e0bf5e7"
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args",
       "companions": [
         {
@@ -238,14 +238,14 @@
         "sha256": "877b239a84c1a3e5fb1d3f99496def48b0bd44683ad1b30a5dfd677fe5c941e9",
         "start_line": 47
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "0469bd7f5d4d2d3728d0d1cf1a05826b81ecea8e02e6d5eb8d03f13d46dfee65",
       "owner": "egorribun",
       "path": ".github/scripts/validate_mfa_smoke_path.py",
       "reason": "The selected smoke path is resolved under a fixed directory, matched to deployed HEAD, and passed as one quoted argv value to fixed Git calls with shell=False."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args",
       "companions": [
         {
@@ -266,14 +266,14 @@
         "sha256": "805b039d9ef22c37b32d567c00fd49e5d19fc39ec06a059f41e6fc36a6d75095",
         "start_line": 55
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "9d62e8c97a2f3d493335bdf7047b060f9dca43b57c3cb2c8ea39805702112f52",
       "owner": "egorribun",
       "path": ".github/scripts/validate_mfa_smoke_path.py",
       "reason": "The revision argument is derived from the contained canonical path, uses HEAD:<repo-relative-path>, and is passed as a separate argv element to Git with shell=False."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args",
       "companions": [
         {
@@ -294,14 +294,14 @@
         "sha256": "b232719fde4d895733b8b35923b48807442748a090486cede5bc31da89bd65ac",
         "start_line": 61
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "53922c160a3714e8d526eeadb2abcb7385b361ebe52e11990a4ed23b4c3cf5b7",
       "owner": "egorribun",
       "path": ".github/scripts/validate_mfa_smoke_path.py",
       "reason": "The local file is hashed only after containment and HEAD/blob equality checks; the resolved path is passed as a separate argv element to Git with shell=False."
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.audit.regex-dos.regex_dos",
       "companions": [
         {
@@ -329,7 +329,7 @@
           "sha256": "4b2a7f173c78eddf51c160c3db9c91e3eb5a20bae61095f83875d052d393afa7"
         }
       ],
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "9a4679cd83237306f36e93c90deacc80874f78f4f0196e545e0e885b888b6d00",
       "owner": "egorribun",
       "path": "app/core/logging.py",
@@ -337,7 +337,7 @@
       "span_sha256": "232ba8845ba55c4731a6f8b4160db1ddecd7eba73e3bd060f83828cec05afd0d"
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.audit.regex-dos.regex_dos",
       "companions": [
         {
@@ -357,7 +357,7 @@
           "sha256": "4b45805c08c5cf66e3bb09b337168625e579d206e230508dc9b7ad1e6e57a501"
         }
       ],
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "18f2b5e4e288541e8d4d3812d2d0d24c2a55c304bdc849aef4deaa452ddd6c00",
       "owner": "egorribun",
       "path": "app/data/emoji/generate.py",
@@ -365,7 +365,7 @@
       "span_sha256": "84a367193c48a7fc576afd2be109518ae1f41a549cb7e726ba8b50ff4e0fda27"
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.audit.regex-dos.regex_dos",
       "companions": [
         {
@@ -378,10 +378,10 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "975506232a3c4dc756800cab38cdc258b72988866ad324f33f4902a73f46046d"
+          "sha256": "d4a13cd7446035ad8a5bf1d95e72f8a1588edbcf57bbeb12ba6e5897cd0fe7e5"
         }
       ],
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "97f622422daf1edcde8d7645add6898a4f03a1ceea5fc8c0887985d1d25f216e",
       "owner": "egorribun",
       "path": "scripts/quality/check_orphans_and_anti_patterns.py",
@@ -389,7 +389,7 @@
       "span_sha256": "2aed4c231347f8e477d31bb776f5dae5f513715c55802c046a99c470f0a82f77"
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1",
       "companions": [
         {
@@ -421,7 +421,7 @@
           "sha256": "41d049431f74f900c9fc7dd330f47b44da1c636938dc94b00b833e8c8be6ae5f"
         }
       ],
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "62e1478f5697d55e9e39c2f7f81f87c705b566d7b41ebf994c77ae543a1c37a2",
       "owner": "egorribun",
       "path": "app/auth/security.py",
@@ -429,7 +429,7 @@
       "span_sha256": "f08cf78728ddb4c4097e6fbfd8e442f44a1d2955e8658c3a72d7ca5805bbb87f"
     },
     {
-      "approved": "2026-11-05",
+      "approved": "2026-12-15",
       "check_id": "typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml",
       "companions": [
         {
@@ -492,7 +492,7 @@
         "sha256": "21c8feae4c46d864b50171ed250768654ec118342e853dcefdc5b010a788ebb2",
         "start_line": 70
       },
-      "expires": "2027-01-10",
+      "expires": "2027-03-15",
       "line_sha256": "f690e98db6a626b3837b0f4dec7ace7fa1fb2d0af98adff3d38cdb4cd2c2354c",
       "owner": "egorribun",
       "path": "frontend/src/components/ui/SafeHtml.tsx",

@@ -20,10 +20,12 @@ EXPECTED_FIXTURE_SHA256 = (
     "866376024f7d68dc94ffa11e3ad010f5edbcd610af7f61342c46f33b7400cd45"
 )
 EXPECTED_IGNORE_POLICY_SHA256 = (
-    "74478c32c93d5e07e56f8cc1b3cfdf6e9e4b619093c76cdad2e03033d24b1f2b"
+    "60b8ba1cc01aa7df81ea9dccb96610da1816ade9e6736a5e6dbc300b2817ee25"
 )
 # Owner decision 2026-11-04: every path-scoped KSV exception expires 2027-01-10.
-EXPECTED_IGNORE_EXPIRY = date(2027, 1, 10)
+# Owner decision 2026-12-06 (ADR-047): renewed once, for one 90-day cycle, to
+# the shared expiry 2027-03-15.
+EXPECTED_IGNORE_EXPIRY = date(2027, 3, 15)
 MAX_IGNORE_DAYS = 90
 EXPECTED_REPORT_TARGET = "host-access.yaml"
 

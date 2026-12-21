@@ -55,7 +55,9 @@ def _disposition(**overrides: Any) -> dict[str, Any]:
         "reason": "reviewed false positive for a fixed argv call",
         "owner": "egorribun",
         "approved": "2026-11-04",
-        "expires": "2027-01-10",
+        # The shared expiry of the 2026-12 renewal (ADR-047): the main() tests
+        # below run on the real clock.
+        "expires": "2027-03-15",
     }
     entry.update(overrides)
     return entry

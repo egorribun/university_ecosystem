@@ -1552,26 +1552,26 @@ _TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES = frozenset(
             "scripts/quality/validate_trivy_kyverno_fixture.py",
             "Hex High Entropy String",
             (
-                221,
-                126,
-                85,
-                246,
-                67,
+                103,
+                32,
+                199,
+                129,
+                27,
+                187,
+                108,
+                250,
+                65,
+                228,
+                152,
+                20,
+                190,
+                190,
+                164,
+                180,
+                10,
+                55,
                 54,
-                95,
-                198,
-                179,
-                52,
-                149,
-                226,
-                63,
-                113,
-                229,
-                121,
-                247,
-                217,
-                148,
-                5,
+                10,
             ),
         ),
     }
@@ -1877,26 +1877,26 @@ _TRIVY_KYVERNO_EXACT_EVIDENCE_MARKERS = {
         "scripts/quality/validate_trivy_kyverno_fixture.py",
         "Hex High Entropy String",
         (
-            221,
-            126,
-            85,
-            246,
-            67,
+            103,
+            32,
+            199,
+            129,
+            27,
+            187,
+            108,
+            250,
+            65,
+            228,
+            152,
+            20,
+            190,
+            190,
+            164,
+            180,
+            10,
+            55,
             54,
-            95,
-            198,
-            179,
-            52,
-            149,
-            226,
-            63,
-            113,
-            229,
-            121,
-            247,
-            217,
-            148,
-            5,
+            10,
         ),
     ): (
         "Public integrity checksum",
@@ -6324,6 +6324,14 @@ _FROZEN_RC_RESERVED_SLOT = 524
 _FROZEN_RC_MANIFEST_PATH = "quality/frozen-rc.json"
 _FROZEN_RC_CATEGORY = "public_integrity_digest"
 _FALSE_POSITIVE_EVIDENCE_LIMIT = 1000
+# ADR-047 "Expiry renewal 2026-12" (owner approved 2026-12-06): every dated
+# disposition that expired on 2027-01-09 or 2027-01-10 is renewed once, for one
+# 90-day cycle, to this shared expiry. A rule that pins an original review date
+# or caps the expiry at 2027-01-10 accepts either its original approval dates or
+# exactly the shared renewal review day and expiry, nothing in between.
+_DISPOSITION_RENEWAL_EXPIRY = date(2027, 3, 15)
+_DISPOSITION_RENEWAL_REVIEW = _DISPOSITION_RENEWAL_EXPIRY - timedelta(days=90)
+_DISPOSITION_ORIGINAL_EXPIRY = date(2027, 1, 10)
 _FALSE_POSITIVE_OWNER_LIMIT = 120
 _FALSE_POSITIVE_PLACEHOLDER_OWNERS = frozenset(
     {
@@ -6759,6 +6767,37 @@ def _is_frozen_rc_record(record: object, *, path_only: bool = False) -> bool:
     )
 
 
+def _is_disposition_renewal(record: dict[str, Any]) -> bool:
+    """Return whether ``record`` carries exactly the shared renewal dates."""
+
+    return (
+        record.get("reviewed_on") == _DISPOSITION_RENEWAL_REVIEW.isoformat()
+        and record.get("expires_on") == _DISPOSITION_RENEWAL_EXPIRY.isoformat()
+    )
+
+
+def _approval_dates_match(
+    record: dict[str, Any], reviewed_on: str, expires_on: str
+) -> bool:
+    """Return whether the exact original approval dates or the renewal apply."""
+
+    return (
+        record.get("reviewed_on") == reviewed_on
+        and record.get("expires_on") == expires_on
+    ) or _is_disposition_renewal(record)
+
+
+def _approval_expiry_within(
+    record: dict[str, Any], expires_on: date, reviewed_on: str | None = None
+) -> bool:
+    """Return whether the original expiry cap (and review day) or the renewal apply."""
+
+    return (
+        expires_on <= _DISPOSITION_ORIGINAL_EXPIRY
+        and (reviewed_on is None or record.get("reviewed_on") == reviewed_on)
+    ) or _is_disposition_renewal(record)
+
+
 def validate_false_positive_dispositions(
     document: object, *, today: date | None = None
 ) -> set[FindingIdentity]:
@@ -6852,8 +6891,7 @@ def validate_false_positive_dispositions(
             or category != "public_integrity_digest"
             or record.get("evidence") != wasm_cli_evidence
             or record.get("owner") != "egorribun"
-            or record.get("reviewed_on") != "2026-11-09"
-            or record.get("expires_on") != "2027-01-10"
+            or not _approval_dates_match(record, "2026-11-09", "2027-01-10")
             or record.get("approval_status") != "approved"
         ):
             raise BaselineArtifactError(
@@ -6872,8 +6910,7 @@ def validate_false_positive_dispositions(
             or category != "public_integrity_digest"
             or record.get("evidence") != apk_evidence
             or record.get("owner") != "egorribun"
-            or record.get("reviewed_on") != "2026-11-06"
-            or record.get("expires_on") != "2027-01-10"
+            or not _approval_dates_match(record, "2026-11-06", "2027-01-10")
             or record.get("approval_status") != "approved"
         ):
             raise BaselineArtifactError(
@@ -6887,8 +6924,7 @@ def validate_false_positive_dispositions(
             or category != "external_kubernetes_secret_reference"
             or record.get("evidence") != chart_evidence
             or record.get("owner") != "egorribun"
-            or record.get("reviewed_on") != "2026-11-02"
-            or record.get("expires_on") != "2027-01-09"
+            or not _approval_dates_match(record, "2026-11-02", "2027-01-09")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: November-2 chart reference identity or approval changed"
@@ -6899,8 +6935,7 @@ def validate_false_positive_dispositions(
             or category != "public_integrity_digest"
             or record.get("evidence") != _NOV2_WORKFLOW_BINDING_EVIDENCE
             or record.get("owner") != "egorribun"
-            or record.get("reviewed_on") != "2026-11-02"
-            or record.get("expires_on") != "2027-01-09"
+            or not _approval_dates_match(record, "2026-11-02", "2027-01-09")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: November-2 workflow binding identity or approval changed"
@@ -6914,8 +6949,7 @@ def validate_false_positive_dispositions(
             or category != "public_integrity_digest"
             or record.get("evidence") != nov2_evidence
             or record.get("owner") != "egorribun"
-            or record.get("reviewed_on") != "2026-11-02"
-            or record.get("expires_on") != "2027-01-09"
+            or not _approval_dates_match(record, "2026-11-02", "2027-01-09")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: November-2 integrity identity or approval changed"
@@ -6958,8 +6992,7 @@ def validate_false_positive_dispositions(
                 "migration-risk waiver."
             )
             and record.get("owner") == "egorribun"
-            and record.get("reviewed_on") == "2026-10-30"
-            and record.get("expires_on") == "2027-01-10"
+            and _approval_dates_match(record, "2026-10-30", "2027-01-10")
             and record.get("approval_status") == "approved"
         )
         if (
@@ -7313,8 +7346,7 @@ def validate_false_positive_dispositions(
 
         if nov1_v4_details is not None and (
             owner != "egorribun"
-            or raw_reviewed != "2026-11-01"
-            or raw_expires != "2027-01-10"
+            or not _approval_dates_match(record, "2026-11-01", "2027-01-10")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: November-1 v4 binding approval metadata changed"
@@ -7322,8 +7354,7 @@ def validate_false_positive_dispositions(
 
         if ci_allocation_evidence is not None and (
             owner != "egorribun"
-            or raw_reviewed != "2026-10-31"
-            or raw_expires != "2027-01-10"
+            or not _approval_dates_match(record, "2026-10-31", "2027-01-10")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-447 CI allocation approval metadata changed"
@@ -7331,8 +7362,7 @@ def validate_false_positive_dispositions(
 
         if historical148_identity and (
             owner != "egorribun"
-            or raw_reviewed != "2026-10-29"
-            or raw_expires != "2027-01-10"
+            or not _approval_dates_match(record, "2026-10-29", "2027-01-10")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: historical-148 integrity approval metadata changed"
@@ -7340,8 +7370,7 @@ def validate_false_positive_dispositions(
 
         if metadata_category is not None and (
             owner != "egorribun"
-            or raw_reviewed != "2026-10-24"
-            or expires_on > date(2027, 1, 10)
+            or not _approval_expiry_within(record, expires_on, "2026-10-24")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: public source metadata approval changed"
@@ -7349,17 +7378,17 @@ def validate_false_positive_dispositions(
 
         if exact_source_identity in _PUBLIC_GIT_BLOB_IDENTITIES and (
             owner != "egorribun"
-            or raw_reviewed
-            != (
+            or not _approval_expiry_within(
+                record,
+                expires_on,
                 "2026-10-25"
                 if exact_source_identity
                 == _PUBLIC_GIT_BLOB_SOURCEBINDING_REBIND_IDENTITY
                 else "2026-10-26"
                 if exact_source_identity
                 == _PUBLIC_GIT_BLOB_ORCHESTRATOR_SOURCE_REBIND_IDENTITY
-                else "2026-10-24"
+                else "2026-10-24",
             )
-            or expires_on > date(2027, 1, 10)
         ):
             raise BaselineArtifactError(
                 f"{artifact}: public Git blob approval metadata changed"
@@ -7367,8 +7396,7 @@ def validate_false_positive_dispositions(
 
         if oct24_category is not None and (
             owner != "egorribun"
-            or raw_reviewed != "2026-10-24"
-            or expires_on > date(2027, 1, 10)
+            or not _approval_expiry_within(record, expires_on, "2026-10-24")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: October 24 public digest approval metadata changed"
@@ -7376,8 +7404,7 @@ def validate_false_positive_dispositions(
 
         if exact_source_identity == _SQUAWK_PUBLIC_CHECKSUM_IDENTITY and (
             owner != "egorribun"
-            or raw_reviewed != "2026-10-26"
-            or expires_on > date(2027, 1, 10)
+            or not _approval_expiry_within(record, expires_on, "2026-10-26")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-247 Squawk checksum approval metadata changed"
@@ -7388,42 +7415,44 @@ def validate_false_positive_dispositions(
             in _NODE_REACT_COMPILER_PUBLIC_METADATA_CATEGORY_BY_IDENTITY
             and (
                 owner != "egorribun"
-                or raw_reviewed != "2026-10-25"
-                or expires_on > date(2027, 1, 10)
+                or not _approval_expiry_within(record, expires_on, "2026-10-25")
             )
         ):
             raise BaselineArtifactError(
                 f"{artifact}: Node React Compiler approval metadata changed"
             )
 
-        if category == "public_compose_inspection_test_sentinel" and expires_on > date(
-            2027, 1, 10
-        ):
+        if category == (
+            "public_compose_inspection_test_sentinel"
+        ) and not _approval_expiry_within(record, expires_on):
             raise BaselineArtifactError(
                 f"{artifact}: public Compose sentinel exceeds approved expiry"
             )
 
-        if category == "synthetic_achievement_url_test_fixture" and expires_on > date(
-            2027, 1, 10
-        ):
+        if category == (
+            "synthetic_achievement_url_test_fixture"
+        ) and not _approval_expiry_within(record, expires_on):
             raise BaselineArtifactError(
                 f"{artifact}: synthetic achievement URL fixture exceeds approved expiry"
             )
 
-        if category == "auth_validation_ui_copy" and expires_on > date(2027, 1, 10):
+        if category == "auth_validation_ui_copy" and not _approval_expiry_within(
+            record, expires_on
+        ):
             raise BaselineArtifactError(
                 f"{artifact}: auth validation UI copy exceeds approved expiry"
             )
 
-        if category == "aud253_private_env_mode_test_fixture" and expires_on > date(
-            2027, 1, 10
-        ):
+        if category == (
+            "aud253_private_env_mode_test_fixture"
+        ) and not _approval_expiry_within(record, expires_on):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-253 private env fixture exceeds approved expiry"
             )
 
-        if category == _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY and expires_on > date(
-            2027, 1, 10
+        if (
+            category == _CACHE_KEY_REDACTION_TEST_FIXTURE_CATEGORY
+            and not _approval_expiry_within(record, expires_on)
         ):
             raise BaselineArtifactError(
                 f"{artifact}: AUD-495 cache-key fixture exceeds proposed expiry cap"
@@ -7431,18 +7460,22 @@ def validate_false_positive_dispositions(
 
         if (
             exact_source_identity in _PUBLIC_IMMUTABLE_315_POLICY_PREFIX_IDENTITIES
-            and expires_on > date(2027, 1, 10)
+            and not _approval_expiry_within(record, expires_on)
         ):
             raise BaselineArtifactError(
                 f"{artifact}: immutable policy-prefix digest exceeds proposed expiry"
             )
 
         if exact_source_identity in _TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES and (
-            expires_on > date(2027, 1, 10)
-            or (
-                expires_on > date(2026, 11, 22)
-                and (owner != "egorribun" or reviewed_on != date(2026, 11, 4))
+            (
+                not _approval_expiry_within(record, expires_on)
+                or (
+                    expires_on > date(2026, 11, 22)
+                    and not _is_disposition_renewal(record)
+                    and reviewed_on != date(2026, 11, 4)
+                )
             )
+            or (expires_on > date(2026, 11, 22) and owner != "egorribun")
         ):
             raise BaselineArtifactError(
                 f"{artifact}: Trivy Kyverno checksum renewal exceeds approval"
@@ -7451,7 +7484,7 @@ def validate_false_positive_dispositions(
         if (
             category == "source_contract_identifier"
             and exact_source_identity in _PAGE_TITLE_ROUTE_IDENTIFIER_IDENTITIES
-            and expires_on > date(2027, 1, 10)
+            and not _approval_expiry_within(record, expires_on)
         ):
             raise BaselineArtifactError(
                 f"{artifact}: page title route identifier exceeds approved expiry"

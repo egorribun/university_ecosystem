@@ -3,10 +3,11 @@ misconfigurations:
   # exact manifests it was observed on, with a reason and an expiry. Trivy
   # ignore files match file paths only, so a new manifest that triggers the same
   # rule is not suppressed. Rules that no longer fire are removed (ADR-047 addendum).
+  # Renewed once to 2027-03-15 (owner decision 2026-12-06, ADR-047).
   - id: KSV-0012
     paths:
       - k8s/spire/spire-agent.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       SPIRE node attestation requires host-network, host-PID, hostPath-backed
       sockets, and the associated node privileges in the node-agent DaemonSet.
@@ -31,14 +32,14 @@ misconfigurations:
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-nats-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-redis-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-repository-redis-pod.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       Kyverno negative-test fixture intentionally violates this rule to verify
       policy enforcement; no other manifest is covered.
   - id: KSV-0023
     paths:
       - k8s/spire/spire-agent.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       SPIRE node attestation requires the documented privileged node-agent
       execution model in the node-agent DaemonSet.
@@ -63,7 +64,7 @@ misconfigurations:
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-nats-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-redis-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-repository-redis-pod.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       Kyverno negative-test fixture intentionally violates this rule to verify
       policy enforcement; no other manifest is covered.
@@ -87,7 +88,7 @@ misconfigurations:
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-nats-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-redis-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-repository-redis-pod.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       Kyverno negative-test fixture intentionally violates this rule to verify
       policy enforcement; no other manifest is covered.
@@ -112,7 +113,7 @@ misconfigurations:
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-nats-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-digest-redis-pod.yaml
       - k8s/kyverno/tests/restrict-image-registries/wrong-repository-redis-pod.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       Kyverno negative-test fixture intentionally violates this rule to verify
       policy enforcement; no other manifest is covered.
@@ -121,7 +122,7 @@ misconfigurations:
       - k8s/spire/spire-agent.yaml
       - k8s/kyverno/tests/disallow-host-access/host-access.yaml
       - k8s/kyverno/tests/ephemeral-container-subresource/resources.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       SPIRE node-agent security context required by the documented node
       attestation (k8s/spire/spire-agent.yaml), and Kyverno negative-test
@@ -131,7 +132,7 @@ misconfigurations:
     paths:
       - k8s/spire/spire-agent.yaml
       - k8s/kyverno/tests/disallow-host-access/host-access.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       SPIRE node-agent security context required by the documented node
       attestation (k8s/spire/spire-agent.yaml), and Kyverno negative-test
@@ -140,14 +141,14 @@ misconfigurations:
   - id: KSV-0008
     paths:
       - k8s/kyverno/tests/disallow-host-access/host-access.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       Kyverno negative-test fixture intentionally triggers a host-access
       violation to verify policy enforcement.
   - id: KSV-0024
     paths:
       - k8s/kyverno/tests/disallow-host-access/host-access.yaml
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       Kyverno negative-test fixture intentionally triggers a host-access
       violation to verify policy enforcement.
@@ -155,39 +156,40 @@ misconfigurations:
 # AUD-480: unfixed Trivy filesystem findings are reported by the pull-request
 # gate (ignore-unfixed is disabled for that scan). Only the owner-approved
 # go-jose/v3 exception is accepted here, scoped to its single manifest and to
-# the same expiry as scripts/quality/verify_dependency_review_scope.py. The
-# finding has no patched release; it is pulled in through services/caddy only.
+# the same expiry as scripts/quality/verify_dependency_review_scope.py (renewed
+# once to 2027-03-15, owner decision 2026-12-06, ADR-047). The finding has no
+# patched release; it is pulled in through services/caddy only.
 vulnerabilities:
   - id: CVE-2026-116587
     paths:
       - services/caddy/go.mod
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       GHSA-mgcc-cww5-fp2q in github.com/go-jose/go-jose/v3 v3.0.5 has no patched
       release and is reachable only through the isolated Caddy build graph.
-      Owner-approved exception (expiry 2027-01-10); re-evaluate when a patched
+      Owner-approved exception (expiry 2027-03-15); re-evaluate when a patched
       go-jose/v3 or a Caddy build without it is available.
   - id: CVE-2026-116585
     paths:
       - services/caddy/go.mod
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       GHSA-4w3g-jfj2-cw2q in github.com/go-jose/go-jose/v3 v3.0.5 (same
-      owner-approved go-jose/v3 exception, expiry 2027-01-10, Caddy build graph
+      owner-approved go-jose/v3 exception, expiry 2027-03-15, Caddy build graph
       only; MEDIUM, reported by Trivy outside the CRITICAL/HIGH gate).
   - id: CVE-2026-116586
     paths:
       - services/caddy/go.mod
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       GHSA-vvm8-gf78-28g4 in github.com/go-jose/go-jose/v3 v3.0.5 (same
-      owner-approved go-jose/v3 exception, expiry 2027-01-10, Caddy build graph
+      owner-approved go-jose/v3 exception, expiry 2027-03-15, Caddy build graph
       only; MEDIUM, reported by Trivy outside the CRITICAL/HIGH gate).
   - id: GHSA-6mp9-8xrw-74r4
     paths:
       - services/caddy/go.mod
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       GO-2026-6813 (no CVE alias) in github.com/go-jose/go-jose/v3 v3.0.5 (same
-      owner-approved go-jose/v3 exception, added 2026-12-11, expiry 2027-01-10,
+      owner-approved go-jose/v3 exception, added 2026-12-11, expiry 2027-03-15,
       Caddy build graph only); no patched v3 release exists.
