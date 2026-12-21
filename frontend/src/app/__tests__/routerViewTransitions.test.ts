@@ -6,41 +6,22 @@ import { deferred } from "@/tests/helpers/testHarness"
 type NativeUpdate = (() => Promise<void>) | { update: () => Promise<void>; types: string[] }
 
 function installNativeViewTransitions() {
-  const records: Array<{
-    ready: ReturnType<typeof deferred<void>>
-    getObservedReady: () => Promise<unknown>
-  }> = []
+  const records: Array<{ ready: ReturnType<typeof deferred<void>> }> = []
 
   const start = vi.fn((options: NativeUpdate) => {
     const ready = deferred<void>()
     const updateDone = deferred<void>()
     const update = typeof options === "function" ? options : options.update
-    let observed: Promise<unknown> | undefined
-    const originalCatch = ready.promise.catch.bind(ready.promise)
-
-    vi.spyOn(ready.promise, "catch").mockImplementation((onRejected) => {
-      const next = originalCatch(onRejected)
-      observed = next
-      return next
-    })
 
     void Promise.resolve()
       .then(update)
       .then(updateDone.resolve, (error: unknown) => {
-        void originalCatch(() => undefined)
+        void ready.promise.catch(() => undefined)
         updateDone.reject(error)
         ready.reject(error)
       })
 
-    records.push({
-      ready,
-      getObservedReady: () => {
-        if (!observed) {
-          throw new Error("Expected view transition readiness promise to be observed")
-        }
-        return observed
-      },
-    })
+    records.push({ ready })
 
     return {
       ready: ready.promise,
@@ -54,6 +35,28 @@ function installNativeViewTransitions() {
   })
 
   return { start, records }
+}
+
+/**
+ * Runs the action while this test alone listens for unhandled promise rejections, then lets
+ * pending rejection tracking settle. The runner's own listeners are put back afterwards.
+ */
+async function collectUnhandledRejections(action: () => Promise<void>): Promise<unknown[]> {
+  const reasons: unknown[] = []
+  const runnerListeners = process.listeners("unhandledRejection")
+  process.removeAllListeners("unhandledRejection")
+  const onUnhandled = (reason: unknown) => {
+    reasons.push(reason)
+  }
+  process.on("unhandledRejection", onUnhandled)
+  try {
+    await action()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  } finally {
+    process.off("unhandledRejection", onUnhandled)
+    for (const listener of runnerListeners) process.on("unhandledRejection", listener)
+  }
+  return reasons
 }
 
 function createConfiguredRouter() {
@@ -91,30 +94,29 @@ describe("configureRouterViewTransitions", () => {
     records[0]!.ready.resolve()
   })
 
-  it("keeps an undefined readiness rejection observable when the update callback succeeds", async () => {
+  it("reports a readiness rejection that is not a cancellation, even when the update succeeds", async () => {
     const { records } = installNativeViewTransitions()
     const router = createConfiguredRouter()
-
     await router.startViewTransition(async () => undefined)
 
-    const record = records[0]!
-    const observed = record.getObservedReady()
-    const rejected = expect(observed).rejects.toBeUndefined()
-    record.ready.reject(undefined)
-    await rejected
+    const unhandled = await collectUnhandledRejections(async () => {
+      records[0]!.ready.reject(undefined)
+      await Promise.resolve()
+    })
+
+    expect(unhandled).toEqual([undefined])
   })
 
-  it("settles the observed readiness promise when the browser aborts the animation", async () => {
+  it("settles quietly when the browser aborts the animation of a superseded navigation", async () => {
     const { records } = installNativeViewTransitions()
     const router = createConfiguredRouter()
-
     const updatePromise = router.startViewTransition(async () => undefined)
-    const record = records[0]!
-    const observed = record.getObservedReady()
 
-    record.ready.reject(new DOMException("Superseding navigation", "AbortError"))
+    const unhandled = await collectUnhandledRejections(async () => {
+      records[0]!.ready.reject(new DOMException("Superseding navigation", "AbortError"))
+      await updatePromise
+    })
 
-    await expect(observed).resolves.toBeUndefined()
-    await updatePromise
+    expect(unhandled).toEqual([])
   })
 })
