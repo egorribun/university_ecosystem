@@ -43,9 +43,9 @@ const COMMON_KEYS = [
 const FRONTEND_KEYS = [...COMMON_KEYS, "mutator", "replacement", "start", "end"]
 const BACKEND_KEYS = [...COMMON_KEYS, "mutant", "mutmut_version"]
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u
+const DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u
 const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/u
-const VERSION_PATTERN = /^\d+\.\d+\.\d+$/u
+const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+$/u
 const FRONTEND_PATH_PATTERN =
   /^frontend(?:\/[A-Za-z0-9._@$()+-]+)+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u
 const BACKEND_PATH_PATTERN = /^app(?:\/[A-Za-z0-9._-]+)+\.py$/u
@@ -559,10 +559,156 @@ export function createEquivalentLedger({
   }
 }
 
+const JSON_WHITESPACE = /[ \t\n\r]*/uy
+const JSON_NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/uy
+const JSON_LITERALS = new Map([
+  ["true", true],
+  ["false", false],
+  ["null", null],
+])
+const MAX_JSON_DEPTH = 200
+
+class RegistryTextError extends Error {}
+
+/**
+ * Parse registry JSON strictly, like `parse_registry_text` in
+ * `scripts/quality/mutation_equivalents.py`: duplicate keys, numbers that are not
+ * written as plain integers (`2.0`, `1e2`) and integers beyond the safe range are
+ * rejected, so both loaders accept exactly the same texts. (`JSON.parse` keeps the
+ * last of two equal keys, reads `2.0` as 2 and rounds a huge integer.)
+ */
+export function parseEquivalentRegistryText(text) {
+  let position = 0
+  const fail = (message) => {
+    throw new RegistryTextError(message)
+  }
+  const sticky = (pattern) => {
+    pattern.lastIndex = position
+    const match = pattern.exec(text)
+    if (match === null) return null
+    position = pattern.lastIndex
+    return match[0]
+  }
+  const skip = () => {
+    sticky(JSON_WHITESPACE)
+  }
+  const expect = (character) => {
+    skip()
+    if (text[position] !== character) fail(`expected '${character}' at position ${position}`)
+    position += 1
+  }
+  const readString = () => {
+    skip()
+    const start = position
+    if (text[start] !== '"') fail(`expected a string at position ${start}`)
+    position += 1
+    while (position < text.length && text[position] !== '"') {
+      if (text.charCodeAt(position) < 0x20)
+        fail(`control character in a string at position ${position}`)
+      position += text[position] === "\\" ? 2 : 1
+    }
+    if (position >= text.length) fail(`unterminated string at position ${start}`)
+    position += 1
+    try {
+      // The token is delimited; JSON.parse checks the escapes and decodes it.
+      return JSON.parse(text.slice(start, position))
+    } catch (error) {
+      throw new RegistryTextError(`invalid string at position ${start}`, { cause: error })
+    }
+  }
+  const readNumber = () => {
+    const token = sticky(JSON_NUMBER)
+    if (token === null) return fail(`unexpected character at position ${position}`)
+    if (/[.eE]/u.test(token)) fail(`numbers must be integers: ${token}`)
+    const digits = token.replace(/^-/u, "")
+    if (BigInt(digits) > BigInt(Number.MAX_SAFE_INTEGER)) fail(`integer out of range: ${token}`)
+    // `+ 0` turns -0 into 0, as an integer is read by the Python loader.
+    return Number(token) + 0
+  }
+  const readValue = (depth) => {
+    if (depth > MAX_JSON_DEPTH) fail("nesting exceeds supported depth")
+    skip()
+    const character = text[position]
+    if (character === "{") return readObject(depth)
+    if (character === "[") return readArray(depth)
+    if (character === '"') return readString()
+    if (character === "-" || (character >= "0" && character <= "9")) return readNumber()
+    for (const [literal, value] of JSON_LITERALS) {
+      if (text.startsWith(literal, position)) {
+        position += literal.length
+        return value
+      }
+    }
+    return fail(`unexpected character at position ${position}`)
+  }
+  const readObject = (depth) => {
+    position += 1
+    const result = {}
+    skip()
+    if (text[position] === "}") {
+      position += 1
+      return result
+    }
+    for (;;) {
+      const key = readString()
+      expect(":")
+      const value = readValue(depth + 1)
+      // As in Python's object hook, the first duplicate found is reported once its
+      // own value has been read, so nested duplicates are reported first.
+      if (Object.hasOwn(result, key)) fail(`duplicate JSON key: ${key}`)
+      // Define the property so that a key such as `__proto__` stays an own key.
+      Object.defineProperty(result, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+      skip()
+      if (text[position] === "}") {
+        position += 1
+        return result
+      }
+      expect(",")
+    }
+  }
+  const readArray = (depth) => {
+    position += 1
+    const result = []
+    skip()
+    if (text[position] === "]") {
+      position += 1
+      return result
+    }
+    for (;;) {
+      result.push(readValue(depth + 1))
+      skip()
+      if (text[position] === "]") {
+        position += 1
+        return result
+      }
+      expect(",")
+    }
+  }
+
+  let value
+  try {
+    value = readValue(0)
+    skip()
+    if (position !== text.length) fail(`unexpected data at position ${position}`)
+  } catch (error) {
+    if (error instanceof RegistryTextError) {
+      throw new Error(`invalid mutation registry: ${error.message}`, { cause: error })
+    }
+    throw error
+  }
+  if (!isRecord(value)) throw new Error("mutation registry must be an object")
+  return value
+}
+
 /** Read the registry file; validation happens where the registry is used. */
 export async function loadEquivalentRegistry(root = repositoryRoot) {
   const text = await readFile(path.join(root, EQUIVALENT_REGISTRY_FILE), "utf8")
-  return JSON.parse(text)
+  return parseEquivalentRegistryText(text)
 }
 
 /** The validation day of a run: the UTC date of its timestamp. */

@@ -4,7 +4,7 @@ import importlib
 import json
 import os
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -660,3 +660,104 @@ def test_brace_glob_preserves_picomatch_exact_path_match(
 
     assert validator._is_production_source(path, "frontend", loaded) is expected
     assert producer._tracked_source_is_coverable("frontend", path) is expected
+
+
+# ---------------------------------------------------------------------------
+# The mutation registry is read strictly and validated on the UTC day (ADR-061)
+# ---------------------------------------------------------------------------
+
+
+def _registry_record(**overrides: object) -> dict[str, object]:
+    record: dict[str, object] = {
+        "lane": "frontend",
+        "path": "frontend/src/utils/example.ts",
+        "status": "Survived",
+        "mutator": "BooleanLiteral",
+        "replacement": "false",
+        "start": {"line": 3, "column": 4},
+        "end": {"line": 3, "column": 8},
+        "fingerprint": f"{3:064x}",
+        "reason": "mutant changes a flag that is overwritten before it is read",
+        "evidence": "tests/test_example_contract.py",
+        "approved_by": "@egorribun",
+        "approved_on": "2026-12-20",
+        "expires_on": "2027-02-01",
+    }
+    record.update(overrides)
+    return record
+
+
+def _validate_registry_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    *,
+    now: datetime,
+) -> int:
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> FixedClock:
+            assert tz is UTC, "the registry day must be the UTC day"
+            return cls.fromtimestamp(now.timestamp(), UTC)
+
+    registry = tmp_path / "mutation-exclusions.json"
+    registry.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(validator, "datetime", FixedClock)
+    return validator.main(["--mutation-registry", str(registry)])
+
+
+def test_the_registry_day_is_the_utc_day_not_the_host_day(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    text = json.dumps({"version": 2, "equivalent_mutants": [_registry_record()]})
+
+    before_midnight = _validate_registry_file(
+        tmp_path, monkeypatch, text, now=datetime(2026, 12, 19, 23, 30, tzinfo=UTC)
+    )
+    errors = capsys.readouterr().err
+    after_midnight = _validate_registry_file(
+        tmp_path, monkeypatch, text, now=datetime(2026, 12, 20, 0, 30, tzinfo=UTC)
+    )
+
+    assert before_midnight == 1
+    assert "approved_on must not be after validation day" in errors
+    assert after_midnight == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            '{"version": 2, "version": 2, "equivalent_mutants": []}',
+            "invalid mutation registry: duplicate JSON key: version",
+        ),
+        (
+            '{"version": 2.0, "equivalent_mutants": []}',
+            "invalid mutation registry: numbers must be integers: 2.0",
+        ),
+        (
+            '{"version": 2, "equivalent_mutants": [{"start": {"line": 1e2}}]}',
+            "invalid mutation registry: numbers must be integers: 1e2",
+        ),
+        (
+            '{"version": 2, "equivalent_mutants": [{"start": {"line": 9007199254740993}}]}',
+            "invalid mutation registry: integer out of range: 9007199254740993",
+        ),
+        ("[]", "mutation registry must be an object"),
+    ],
+)
+def test_the_contract_validator_reads_the_registry_with_the_shared_strict_loader(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    text: str,
+    message: str,
+) -> None:
+    code = _validate_registry_file(
+        tmp_path, monkeypatch, text, now=datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    )
+
+    assert code == 1
+    assert message in capsys.readouterr().err

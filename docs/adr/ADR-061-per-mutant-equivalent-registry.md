@@ -44,7 +44,14 @@ to quarantine them. All three stay forbidden.
    `scripts/quality/mutation_equivalents.py` and
    `frontend/scripts/stryker-equivalent-registry.mjs`. A shared set of conformance
    cases (`tests/fixtures/mutation_equivalents/cases.json`) holds both to the same
-   verdicts, error texts and fingerprints.
+   verdicts, error texts and fingerprints. Both also read the file text the same way:
+   a duplicate key in any object, a number written with a fraction or an exponent
+   (`2.0`, `1e2`) and an integer beyond JavaScript's safe range (±9007199254740991)
+   are invalid, which `JSON.parse` alone would not reject (it keeps the last
+   duplicate, reads `2.0` as `2` and rounds a huge integer). The JavaScript side has
+   its own small strict parser for this, and text-level vectors in the shared cases
+   hold it to the Python loader. Dates and versions are matched with ASCII digits
+   only.
 
 2. **Identity.** A record names exactly one mutant of one lane.
 
@@ -112,18 +119,31 @@ to quarantine them. All three stay forbidden.
      stale too, except in a local focused run. The aggregate step of the nightly run
      (`run-stryker.mjs`) and the evidence verifier (`verify-stryker-evidence.mjs`)
      both go through this function; the verifier judges expiry on the UTC day of the
-     evidence, so evidence stays reproducible after a record expires.
+     evidence, so evidence stays reproducible after a record expires. That day is the
+     UTC day of the aggregate inventory's `generatedAt`, a value only as trustworthy
+     as the aggregate job that wrote it (the inventory is hash-bound to the marker,
+     not signed). The verifier therefore checks its plausibility: the timestamp must
+     be canonical (`YYYY-MM-DDTHH:MM:SS.mmmZ`, round-tripping through `Date`), must
+     not lie more than five minutes in the verifier's future, and must not precede the
+     `generatedAt` of any shard's producer evidence by more than five minutes (every
+     one canonical and not in the future as well). Back-dating the day to revive an
+     expired record would need every shard's evidence to be forged too; forging the
+     inventory's own contents is outside what this gate can detect.
    - Backend: `scripts/merge_mutmut_cicd_stats.py` always reads the registry and
      matches each backend record with its mutant in the complete merged run. It
      writes `equivalent_survived`, `equivalent_no_tests` and the sorted
      `equivalent_mutants` into the merged statistics, and `check_mutation_score.py`
-     leaves exactly those mutants out of the score. An expired, unmatched,
+     leaves exactly those mutants out of the score. The checker accepts equivalent
+     counts only together with the names: a statistics file that counts equivalents
+     without `equivalent_mutants`, repeats a name, names a mutant that is not a
+     backend record of the (validated, unexpired) registry, or counts the names
+     differently from the recorded statuses of those records is rejected. An expired, unmatched,
      fingerprint-mismatched or stale record, or one whose mutant timed out, makes
      the merge fail.
    - Manual incremental flow: `scripts/mutmut_ci_gate.py` calls
      `check_mutation_score.py`, which reads the registry on every run. Statistics that
-     the merge step already matched (they carry `equivalent_mutants`) are used as they
-     are. The statistics of one exact shard, and the text fallback of a local run, are
+     the merge step already matched (they carry `equivalent_mutants`) are used once
+     the names have been checked against the registry as above. The statistics of one exact shard, and the text fallback of a local run, are
      matched there as a partial run against the mutants that run selected (from the
      exact evidence next to the statistics, or the `mutmut results --all` stream): a
      record whose mutant the run did not select is left alone, every other record is
@@ -143,7 +163,8 @@ to quarantine them. All three stay forbidden.
      The empty version 1 register of commits before this ADR reads as an empty
      registry; a version 1 register with entries is invalid.
    - `scripts/quality/validate_quality_contract.py` keeps `--mutation-registry` and
-     validates the file on every pull request with the same shared validator.
+     validates the file on every pull request with the same shared loader and
+     validator, on the UTC day like every other gate.
 
 6. **Approval.** A record is added only for a mutant proven equivalent, with the
    proof in `evidence`. The orchestrator approves strictly proven cases; a doubtful

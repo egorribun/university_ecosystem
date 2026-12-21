@@ -207,6 +207,79 @@ def test_parse_rejects_duplicate_keys_constants_and_non_objects() -> None:
         equivalents.parse_registry_text("{")
 
 
+@pytest.mark.parametrize(
+    "vector", CASES["registry_texts"], ids=lambda vector: vector["name"]
+)
+def test_registry_texts_match_the_shared_vectors(vector: dict[str, Any]) -> None:
+    if "error" in vector:
+        with pytest.raises(equivalents.RegistryError) as raised:
+            equivalents.parse_registry_text(vector["text"])
+        assert vector["error"] in str(raised.value)
+    else:
+        assert equivalents.parse_registry_text(vector["text"]) == vector["parsed"]
+
+
+def test_the_shared_text_vectors_cover_every_strictness_rule() -> None:
+    errors = {
+        vector["error"].split(":")[0]
+        for vector in CASES["registry_texts"]
+        if "error" in vector
+    }
+
+    assert len(CASES["registry_texts"]) >= 40
+    assert {
+        "duplicate JSON key",
+        "numbers must be integers",
+        "integer out of range",
+        "mutation registry must be an object",
+    } <= errors
+
+
+def test_an_integer_with_a_huge_digit_count_is_rejected_without_converting_it() -> None:
+    text = '{"line": ' + "9" * 100_000 + "}"
+
+    with pytest.raises(equivalents.RegistryError, match="integer out of range"):
+        equivalents.parse_registry_text(text)
+
+
+def test_integers_outside_the_shared_range_are_not_plain_integers() -> None:
+    limit = equivalents.MAX_SAFE_INTEGER
+
+    assert limit == 2**53 - 1
+    assert equivalents._is_plain_int(limit)
+    assert equivalents._is_plain_int(-limit)
+    assert not equivalents._is_plain_int(limit + 1)
+    assert not equivalents._is_plain_int(True)
+    assert not equivalents._is_plain_int(2.0)
+
+
+@pytest.mark.parametrize("digit", ["\u0663", "\uff12", "\u09e8"])
+def test_dates_and_versions_accept_ascii_digits_only(digit: str) -> None:
+    record = {
+        **CASES["bases"]["backend"],
+        "approved_on": f"2026-12-1{digit}",
+        "expires_on": "2027-01-0" + digit,
+        "mutmut_version": f"3.{digit}.0",
+    }
+
+    errors = equivalents.validate_registry(
+        {"version": 2, "equivalent_mutants": [record]}, today=date(2026, 12, 20)
+    )
+
+    assert "equivalent_mutants[0].approved_on must be an ISO date" in errors
+    assert "equivalent_mutants[0].expires_on must be an ISO date" in errors
+    assert any(error.endswith("must be a version such as 3.8.0") for error in errors)
+
+
+def test_the_schema_patterns_use_ascii_digit_classes() -> None:
+    schema = (ROOT / "quality" / "mutation-exclusions.schema.json").read_text(
+        encoding="utf-8"
+    )
+
+    assert "\\d" not in schema
+    assert '"maximum": 9007199254740991' in schema
+
+
 def test_load_reports_an_unreadable_file(tmp_path: Path) -> None:
     with pytest.raises(equivalents.RegistryError, match="unable to read"):
         equivalents.load_registry(tmp_path / "missing.json")

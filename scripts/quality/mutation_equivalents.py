@@ -38,7 +38,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
 from importlib import metadata as importlib_metadata
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_REGISTRY = REPOSITORY_ROOT / "quality" / "mutation-exclusions.json"
@@ -50,6 +50,8 @@ RECORDS_KEY = "equivalent_mutants"
 # cap needs an ADR amendment and an owner decision.
 MAX_RECORDS = 1000
 MAX_VALIDITY_DAYS = 90
+# The largest integer both validators accept (JavaScript's Number.MAX_SAFE_INTEGER).
+MAX_SAFE_INTEGER = 2**53 - 1
 MAX_TEXT_LENGTH = 2_000
 MAX_APPROVER_LENGTH = 200
 MAX_MUTATOR_LENGTH = 64
@@ -80,9 +82,9 @@ COMMON_KEYS = frozenset(
 FRONTEND_KEYS = COMMON_KEYS | {"mutator", "replacement", "start", "end"}
 BACKEND_KEYS = COMMON_KEYS | {"mutant", "mutmut_version"}
 
-DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 FINGERPRINT_PATTERN = re.compile(r"[0-9a-f]{64}")
-VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+")
+VERSION_PATTERN = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 FRONTEND_PATH_PATTERN = re.compile(
     r"frontend(?:/[A-Za-z0-9._@$()+-]+)+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)"
 )
@@ -116,14 +118,32 @@ def _reject_json_constant(value: str) -> NoReturn:
     raise ValueError(f"invalid JSON value: {value}")
 
 
+def _reject_json_float(token: str) -> NoReturn:
+    raise ValueError(f"numbers must be integers: {token}")
+
+
+def _bounded_json_int(token: str) -> int:
+    digits = token.lstrip("-")
+    if len(digits) > len(str(MAX_SAFE_INTEGER)) or abs(int(token)) > MAX_SAFE_INTEGER:
+        raise ValueError(f"integer out of range: {token}")
+    return int(token)
+
+
 def parse_registry_text(text: str) -> dict[str, Any]:
-    """Parse registry JSON, rejecting duplicate keys and non-finite numbers."""
+    """Parse registry JSON strictly.
+
+    Duplicate keys, non-finite numbers, numbers that are not written as plain
+    integers (``2.0``, ``1e2``) and integers beyond JavaScript's safe range are
+    rejected, so this loader and the JavaScript one accept exactly the same texts.
+    """
 
     try:
         parsed = json.loads(
             text,
             object_pairs_hook=_duplicate_key_object,
             parse_constant=_reject_json_constant,
+            parse_float=_reject_json_float,
+            parse_int=_bounded_json_int,
         )
     except (_DuplicateKeyError, RecursionError, ValueError) as error:
         raise RegistryError(f"invalid mutation registry: {error}") from error
@@ -379,7 +399,17 @@ def backend_fingerprint(
 
 
 def _is_plain_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    """An integer in the range both validators share (not a bool, not a float)."""
+
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and abs(value) <= MAX_SAFE_INTEGER
+    )
+
+
+def _non_negative_int(value: object) -> int | None:
+    return value if _is_plain_int(value) and value >= 0 else None
 
 
 def _parse_iso_date(value: object) -> date | None:
@@ -414,18 +444,20 @@ def _validate_keys(
 def _validate_position(
     value: Mapping[str, object], field: str
 ) -> tuple[list[str], tuple[int, int] | None]:
+    line = _non_negative_int(value.get("line"))
+    column = _non_negative_int(value.get("column"))
     errors = [
         f"{field}.{key} must be a non-negative integer"
-        for key in ("line", "column")
-        if not _is_plain_int(value.get(key)) or cast(int, value[key]) < 0
+        for key, number in (("line", line), ("column", column))
+        if number is None
     ]
     errors.extend(
         f"{field} contains unsupported key: {key}"
         for key in sorted(set(value) - {"line", "column"})
     )
-    if errors:
+    if errors or line is None or column is None:
         return errors, None
-    return errors, (cast(int, value["line"]), cast(int, value["column"]))
+    return errors, (line, column)
 
 
 def _validate_frontend_identity(record: Mapping[str, object], field: str) -> list[str]:
@@ -469,8 +501,10 @@ def _validate_backend_identity(
         parsed = parse_mutant_name(record["mutant"])
         if parsed is None:
             errors.append(f"{field}.mutant must be an exact mutmut mutant name")
-        elif path_is_valid and parsed[0] != backend_expected_module(
-            cast(str, record["path"])
+        elif (
+            path_is_valid
+            and isinstance(record["path"], str)
+            and parsed[0] != backend_expected_module(record["path"])
         ):
             errors.append(f"{field}.mutant does not belong to {field}.path")
     version = record.get("mutmut_version")

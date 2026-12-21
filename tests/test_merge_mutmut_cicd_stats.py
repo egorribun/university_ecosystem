@@ -415,7 +415,13 @@ def test_the_checker_reports_registered_equivalents(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     summary = check_mutation_score._parse_cicd_stats(
-        {"killed": 3, "survived": 1, "total": 4, "equivalent_survived": 1}
+        {
+            "killed": 3,
+            "survived": 1,
+            "total": 4,
+            "equivalent_survived": 1,
+            "equivalent_mutants": [NAMES[1]],
+        }
     )
 
     check_mutation_score._print_report(summary, 100.0)
@@ -423,6 +429,168 @@ def test_the_checker_reports_registered_equivalents(
     output = capsys.readouterr().out
     assert "Equivalent :      1  (registered, left out of the score)" in output
     assert "PASS" in output
+
+
+@pytest.mark.parametrize(
+    "stats",
+    [
+        {"killed": 3, "survived": 1, "total": 4, "equivalent_survived": 1},
+        {"killed": 3, "no_tests": 1, "total": 4, "equivalent_no_tests": 1},
+        {
+            "killed": 3,
+            "survived": 1,
+            "total": 4,
+            "equivalent_survived": 1,
+            "equivalent_mutants": None,
+        },
+    ],
+)
+def test_equivalent_counts_without_the_names_are_rejected(
+    stats: dict[str, Any],
+) -> None:
+    with pytest.raises(ValueError, match="without naming them"):
+        check_mutation_score._parse_cicd_stats(stats)
+
+
+def test_a_name_listed_twice_does_not_count_twice() -> None:
+    with pytest.raises(ValueError, match="does not match the equivalent counts"):
+        check_mutation_score._parse_cicd_stats(
+            {
+                "killed": 2,
+                "survived": 2,
+                "total": 4,
+                "equivalent_survived": 2,
+                "equivalent_mutants": [NAMES[1], NAMES[1]],
+            }
+        )
+
+
+def _stats_in_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stats: dict[str, Any]
+) -> None:
+    mutants = tmp_path / "merged" / "mutants"
+    mutants.mkdir(parents=True)
+    (mutants / "mutmut-cicd-stats.json").write_text(json.dumps(stats), encoding="utf-8")
+    monkeypatch.chdir(mutants.parent)
+
+
+def test_an_unnamed_equivalent_count_cannot_pass_the_manual_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    _, _, arguments = manual_gate
+    _stats_in_cwd(
+        tmp_path,
+        monkeypatch,
+        {"killed": 3, "survived": 1, "total": 4, "equivalent_survived": 1},
+    )
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert "without naming them" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("stats", "message"),
+    [
+        (
+            {
+                "killed": 3,
+                "survived": 1,
+                "total": 4,
+                "equivalent_survived": 1,
+                "equivalent_mutants": [NAMES[1]],
+            },
+            "that the registry does not record: " + NAMES[1],
+        ),
+        (
+            {
+                "killed": 3,
+                "no_tests": 1,
+                "total": 4,
+                "equivalent_no_tests": 1,
+                "equivalent_mutants": [NAMES[1]],
+            },
+            "differently from the statuses of their registry records",
+        ),
+    ],
+)
+def test_named_equivalents_must_be_records_of_the_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+    stats: dict[str, Any],
+    message: str,
+) -> None:
+    root, registry, arguments = manual_gate
+    _stats_in_cwd(tmp_path, monkeypatch, stats)
+    if "differently" in message:
+        _write_records(registry, _record(root, NAMES[1], "survived"))
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert message in capsys.readouterr().err
+
+
+def test_merged_statistics_with_an_expired_registry_still_fail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, arguments = manual_gate
+    _write_records(
+        registry,
+        _record(
+            root,
+            NAMES[1],
+            "survived",
+            approved_on="2026-09-20",
+            expires_on="2026-12-20",
+        ),
+    )
+    _stats_in_cwd(
+        tmp_path,
+        monkeypatch,
+        {
+            "killed": 3,
+            "survived": 1,
+            "total": 4,
+            "equivalent_survived": 1,
+            "equivalent_mutants": [NAMES[1]],
+        },
+    )
+
+    with pytest.raises(SystemExit) as error:
+        check_mutation_score.main(["--min-score", "100", *arguments])
+
+    assert error.value.code == 1
+    assert "expires_on must be after" in capsys.readouterr().err
+
+
+def test_matching_that_finds_more_equivalents_than_survivors_is_rejected(
+    manual_gate: tuple[Path, Path, list[str]],
+) -> None:
+    root, registry, _ = manual_gate
+    _write_records(registry, _record(root, NAMES[1], "survived"))
+    summary = check_mutation_score._parse_cicd_stats(
+        {"killed": 4, "survived": 0, "total": 4}
+    )
+
+    with pytest.raises(ValueError, match="more equivalent mutants than survivors"):
+        check_mutation_score._match_registry(
+            summary,
+            lambda: {NAMES[1]: "survived"},
+            registry_path=registry,
+            source_root=root,
+        )
 
 
 def test_the_command_line_always_reads_the_registry(

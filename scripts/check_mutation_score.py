@@ -33,7 +33,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -253,9 +253,18 @@ def _parse_cicd_stats(payload: str | bytes | dict[str, Any]) -> MutationSummary:
             "untested mutants"
         )
     equivalent_names = data.get("equivalent_mutants")
-    if equivalent_names is not None and (
+    if equivalent_names is None:
+        # Only the merge step writes equivalent counts, and it always names the
+        # mutants.  A count nobody can check against the registry is not evidence.
+        if equivalent_survived or equivalent_no_tests:
+            raise ValueError(
+                "mutmut CI stats count equivalent mutants without naming them in "
+                "equivalent_mutants"
+            )
+    elif (
         not isinstance(equivalent_names, list)
         or any(not isinstance(name, str) for name in equivalent_names)
+        or len(set(equivalent_names)) != len(equivalent_names)
         or len(equivalent_names) != equivalent_survived + equivalent_no_tests
     ):
         raise ValueError(
@@ -344,6 +353,46 @@ def _statuses_from_output(output: str) -> dict[str, str]:
     return statuses
 
 
+def _require_plausible_equivalents(summary: MutationSummary) -> None:
+    """Registered equivalents are survivors and untested mutants, never more."""
+
+    if (
+        summary.equivalent_survived > summary.survived
+        or summary.equivalent_no_tests > summary.no_tests
+    ):
+        raise ValueError(
+            "mutmut statistics list more equivalent mutants than survivors or "
+            "untested mutants"
+        )
+
+
+def _require_registered_names(
+    summary: MutationSummary, records: Mapping[str, str]
+) -> None:
+    """Check that statistics which name their equivalents name registry records.
+
+    ``records`` maps the mutant of each backend record to its recorded status.
+    """
+
+    names = summary.equivalent_mutants or ()
+    unknown = sorted(name for name in names if name not in records)
+    if unknown:
+        raise ValueError(
+            "mutmut statistics name equivalent mutants that the registry does not "
+            f"record: {', '.join(unknown)}"
+        )
+    survived = sum(1 for name in names if records[name] == "survived")
+    no_tests = sum(1 for name in names if records[name] == "no tests")
+    if (survived, no_tests) != (
+        summary.equivalent_survived,
+        summary.equivalent_no_tests,
+    ):
+        raise ValueError(
+            "mutmut statistics count the equivalent mutants differently from the "
+            "statuses of their registry records"
+        )
+
+
 def _match_registry(
     summary: MutationSummary,
     load_statuses: Callable[[], dict[str, str]],
@@ -353,20 +402,25 @@ def _match_registry(
 ) -> MutationSummary:
     """Leave registered equivalent mutants out of the score.
 
-    The merged statistics of a complete run were matched by
-    ``merge_mutmut_cicd_stats`` and are returned as they are.  Anything else
-    (the statistics of one exact shard, the text fallback) is matched here as a
-    partial run: a record whose mutant this run did not select is left alone,
-    every other record must match its mutant exactly.  The registry file is read
-    and validated every time, so an expired record fails here too.
+    The registry file is read and validated every time, so an expired record
+    fails here too.  The merged statistics of a complete run were matched by
+    ``merge_mutmut_cicd_stats``; they are accepted only as far as the mutants
+    they name are records of the registry with the counted statuses.  Anything
+    else (the statistics of one exact shard, the text fallback) is matched here
+    as a partial run: a record whose mutant this run did not select is left
+    alone, every other record must match its mutant exactly.
     """
 
-    if summary.equivalent_mutants is not None:
-        return summary
     today = datetime.now(UTC).date()
     registry = mutation_equivalents.load_registry(registry_path)
     mutation_equivalents.require_valid_registry(registry, today=today)
-    if not mutation_equivalents.backend_records(registry):
+    records = mutation_equivalents.backend_records(registry)
+    if summary.equivalent_mutants is not None:
+        _require_registered_names(
+            summary, {record["mutant"]: record["status"] for record in records}
+        )
+        return summary
+    if not records:
         return summary
     accepted = mutation_equivalents.accept_backend_equivalents(
         registry,
@@ -376,7 +430,7 @@ def _match_registry(
         mutmut_version=mutation_equivalents.installed_mutmut_version(),
         partial=True,
     )
-    return dataclasses.replace(
+    matched = dataclasses.replace(
         summary,
         equivalent_survived=sum(
             1 for status in accepted.values() if status == "survived"
@@ -386,6 +440,8 @@ def _match_registry(
         ),
         equivalent_mutants=tuple(sorted(accepted)),
     )
+    _require_plausible_equivalents(matched)
+    return matched
 
 
 # ---------------------------------------------------------------------------

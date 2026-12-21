@@ -14,7 +14,7 @@ import sys
 import tarfile
 import unicodedata
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, NoReturn, cast
@@ -1248,9 +1248,8 @@ def _validate_mutation_registry(
     ``mutation_equivalents`` so the frontend and backend gates enforce the very
     same contract.
     """
-    return cast(
-        list[str], _mutation_equivalents().validate_registry(value, today=today)
-    )
+    errors: list[str] = _mutation_equivalents().validate_registry(value, today=today)
+    return errors
 
 
 def _duplicate_key_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -2829,27 +2828,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         mutation_registry_text = arguments.mutation_registry.read_text(encoding="utf-8")
         _reject_excessive_json_nesting(mutation_registry_text)
-        mutation_registry = json.loads(
-            mutation_registry_text,
-            object_pairs_hook=_duplicate_key_object,
-            parse_constant=_reject_json_constant,
+        # The shared strict loader: duplicate keys, non-integer numbers and
+        # integers outside the range both validators share are invalid.
+        mutation_registry = _mutation_equivalents().parse_registry_text(
+            mutation_registry_text
         )
-    except _DuplicateKeyError as error:
-        _print_error(f"invalid mutation registry: {error}")
-        return 1
     except RecursionError:
         _print_error("invalid mutation registry: nesting exceeds supported depth")
         return 1
     except (OSError, UnicodeDecodeError) as error:
         _print_error(f"unable to read mutation registry: {error}")
         return 2
-    except (json.JSONDecodeError, ValueError) as error:
-        _print_error(f"invalid mutation registry: {error}")
+    except ValueError as error:
+        _print_error(str(error))
         return 1
 
+    # The registry is validated on the UTC day, like every other gate (ADR-061).
     registry_errors = _validate_mutation_registry(
         mutation_registry,
-        today=date.today(),
+        today=datetime.now(UTC).date(),
     )
     if registry_errors:
         for violation in registry_errors:

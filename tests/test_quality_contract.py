@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tarfile
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -129,6 +129,12 @@ def _quarantine(
     }
 
 
+def _utc_today() -> date:
+    """The registry is validated on the UTC day, whatever the host time zone."""
+
+    return datetime.now(UTC).date()
+
+
 def _mutation_record(*, line: int = 3) -> dict[str, object]:
     return {
         "lane": "frontend",
@@ -142,8 +148,8 @@ def _mutation_record(*, line: int = 3) -> dict[str, object]:
         "reason": "mutant changes a flag that is overwritten before it is read",
         "evidence": "tests/test_example_contract.py",
         "approved_by": "@egorribun",
-        "approved_on": date.today().isoformat(),
-        "expires_on": (date.today() + timedelta(days=89)).isoformat(),
+        "approved_on": _utc_today().isoformat(),
+        "expires_on": (_utc_today() + timedelta(days=89)).isoformat(),
     }
 
 
@@ -186,7 +192,7 @@ def test_mutation_registry_rejects_expired_or_incomplete_record(
     registry_path = tmp_path / "mutation-exclusions.json"
     record = _mutation_record()
     record["approved_by"] = ""
-    record["expires_on"] = (date.today() - timedelta(days=1)).isoformat()
+    record["expires_on"] = (_utc_today() - timedelta(days=1)).isoformat()
     registry_path.write_text(
         json.dumps({"version": 2, "equivalent_mutants": [record]}),
         encoding="utf-8",

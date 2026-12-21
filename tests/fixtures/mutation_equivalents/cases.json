@@ -1803,6 +1803,251 @@
       "context": ""
     }
   ],
+  "registry_texts": [
+    {
+      "name": "a plain registry",
+      "text": "{\"version\": 2, \"equivalent_mutants\": []}",
+      "parsed": {
+        "version": 2,
+        "equivalent_mutants": []
+      }
+    },
+    {
+      "name": "whitespace around the document and between tokens",
+      "text": " \t\r\n{ \"a\" : [ 1 , 2 , null , true , false ] }\n ",
+      "parsed": {
+        "a": [
+          1,
+          2,
+          null,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "name": "negative zero reads as zero",
+      "text": "{\"line\": -0}",
+      "parsed": {
+        "line": 0
+      }
+    },
+    {
+      "name": "the largest safe integer",
+      "text": "{\"n\": 9007199254740991}",
+      "parsed": {
+        "n": 9007199254740991
+      }
+    },
+    {
+      "name": "the smallest safe integer",
+      "text": "{\"n\": -9007199254740991}",
+      "parsed": {
+        "n": -9007199254740991
+      }
+    },
+    {
+      "name": "escapes in strings",
+      "text": "{\"s\": \"a\\u00e9\\n\\\"\\\\\\/\"}",
+      "parsed": {
+        "s": "a\u00e9\n\"\\/"
+      }
+    },
+    {
+      "name": "a key named __proto__ is an ordinary key",
+      "text": "{\"__proto__\": 1}",
+      "parsed": {
+        "__proto__": 1
+      }
+    },
+    {
+      "name": "equal keys in different objects",
+      "text": "{\"a\": {\"b\": 1}, \"c\": {\"b\": 2}}",
+      "parsed": {
+        "a": {
+          "b": 1
+        },
+        "c": {
+          "b": 2
+        }
+      }
+    },
+    {
+      "name": "a duplicate key at the top",
+      "text": "{\"version\": 2, \"version\": 2, \"equivalent_mutants\": []}",
+      "error": "duplicate JSON key: version"
+    },
+    {
+      "name": "a duplicate key in a nested object",
+      "text": "{\"a\": {\"b\": 1, \"b\": 2}}",
+      "error": "duplicate JSON key: b"
+    },
+    {
+      "name": "a duplicate key in an array element",
+      "text": "{\"a\": [{\"b\": 1, \"b\": 1}]}",
+      "error": "duplicate JSON key: b"
+    },
+    {
+      "name": "a duplicate key whose escaped spelling is the same",
+      "text": "{\"a\": 1, \"\\u0061\": 2}",
+      "error": "duplicate JSON key: a"
+    },
+    {
+      "name": "a version written as 2.0",
+      "text": "{\"version\": 2.0, \"equivalent_mutants\": []}",
+      "error": "numbers must be integers: 2.0"
+    },
+    {
+      "name": "a line written as 5.0",
+      "text": "{\"line\": 5.0}",
+      "error": "numbers must be integers: 5.0"
+    },
+    {
+      "name": "an integer in exponent form",
+      "text": "{\"line\": 1e2}",
+      "error": "numbers must be integers: 1e2"
+    },
+    {
+      "name": "an integer in upper-case exponent form",
+      "text": "{\"line\": 1E2}",
+      "error": "numbers must be integers: 1E2"
+    },
+    {
+      "name": "a fraction",
+      "text": "{\"line\": 0.5}",
+      "error": "numbers must be integers: 0.5"
+    },
+    {
+      "name": "a negative fraction",
+      "text": "{\"line\": -1.5}",
+      "error": "numbers must be integers: -1.5"
+    },
+    {
+      "name": "a number that overflows a double",
+      "text": "{\"line\": 1e400}",
+      "error": "numbers must be integers: 1e400"
+    },
+    {
+      "name": "the first integer above the safe range",
+      "text": "{\"line\": 9007199254740992}",
+      "error": "integer out of range: 9007199254740992"
+    },
+    {
+      "name": "the first integer below the safe range",
+      "text": "{\"line\": -9007199254740992}",
+      "error": "integer out of range: -9007199254740992"
+    },
+    {
+      "name": "an integer that rounds to a safe one",
+      "text": "{\"line\": 9007199254740993}",
+      "error": "integer out of range: 9007199254740993"
+    },
+    {
+      "name": "a very long integer",
+      "text": "{\"line\": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}",
+      "error": "integer out of range: 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
+    },
+    {
+      "name": "NaN",
+      "text": "{\"line\": NaN}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "Infinity",
+      "text": "{\"line\": Infinity}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "negative Infinity",
+      "text": "{\"line\": -Infinity}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a leading zero",
+      "text": "{\"line\": 01}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a plus sign",
+      "text": "{\"line\": +1}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a trailing comma in an object",
+      "text": "{\"a\": 1,}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a trailing comma in an array",
+      "text": "{\"a\": [1,]}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a missing value",
+      "text": "{\"a\": }",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "an unterminated object",
+      "text": "{\"a\": 1",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "an unterminated string",
+      "text": "{\"a\": \"b",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a raw control character in a string",
+      "text": "{\"a\": \"b\tc\"}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "an unknown escape",
+      "text": "{\"a\": \"\\x41\"}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a single quoted string",
+      "text": "{'a': 1}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "data after the document",
+      "text": "{\"a\": 1} 2",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "an empty text",
+      "text": "",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "a byte order mark",
+      "text": "\ufeff{\"a\": 1}",
+      "error": "invalid mutation registry"
+    },
+    {
+      "name": "an array instead of an object",
+      "text": "[]",
+      "error": "mutation registry must be an object"
+    },
+    {
+      "name": "a number instead of an object",
+      "text": "2",
+      "error": "mutation registry must be an object"
+    },
+    {
+      "name": "a string instead of an object",
+      "text": "\"x\"",
+      "error": "mutation registry must be an object"
+    },
+    {
+      "name": "null instead of an object",
+      "text": "null",
+      "error": "mutation registry must be an object"
+    }
+  ],
   "mutant_names": [
     {
       "name": "app.m.x_compute__mutmut_1",

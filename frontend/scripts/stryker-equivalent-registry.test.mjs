@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { readFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 
@@ -12,6 +14,7 @@ import {
   resolveInstrumenterOptions,
 } from "./stryker-presentation-ignorer.mjs"
 import {
+  EQUIVALENT_REGISTRY_FILE,
   MAX_REGISTRY_RECORDS,
   createEquivalentLedger,
   frontendCandidate,
@@ -19,6 +22,7 @@ import {
   frontendFingerprint,
   frontendPayload,
   loadEquivalentRegistry,
+  parseEquivalentRegistryText,
   parseIsoDate,
   parseMutantName,
   utcDay,
@@ -189,6 +193,52 @@ test("a fingerprint changes with every identity field and the mutated lines only
     () => frontendFingerprint({ ...identity, end: { line: 99, column: 0 }, source }),
     /outside the source file/u
   )
+})
+
+test("reads registry texts exactly like the Python loader", () => {
+  assert.ok(cases.registry_texts.length >= 40)
+  for (const vector of cases.registry_texts) {
+    if ("error" in vector) {
+      assert.throws(
+        () => parseEquivalentRegistryText(vector.text),
+        (error) => error instanceof Error && error.message.includes(vector.error),
+        vector.name
+      )
+    } else {
+      assert.deepEqual(parseEquivalentRegistryText(vector.text), vector.parsed, vector.name)
+    }
+  }
+})
+
+test("a parsed registry keeps a __proto__ key as an own key and normalises -0", () => {
+  const parsed = parseEquivalentRegistryText('{"__proto__": {"x": 1}, "line": -0}')
+  assert.deepEqual(Object.keys(parsed), ["__proto__", "line"])
+  assert.equal(Object.getPrototypeOf(parsed), Object.prototype)
+  assert.ok(Object.is(parsed.line, 0))
+})
+
+test("reports a nested duplicate key before an outer one, like Python", () => {
+  assert.throws(
+    () => parseEquivalentRegistryText('{"a": 1, "a": {"b": 1, "b": 2}}'),
+    /duplicate JSON key: b/u
+  )
+  assert.throws(() => parseEquivalentRegistryText("[".repeat(500)), /nesting exceeds/u)
+})
+
+test("the loader of the committed file is the strict one", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "equivalent-registry-"))
+  try {
+    await mkdir(path.join(root, "quality"))
+    const file = path.join(root, EQUIVALENT_REGISTRY_FILE)
+    await writeFile(file, '{"version": 2, "version": 2, "equivalent_mutants": []}')
+    await assert.rejects(loadEquivalentRegistry(root), /duplicate JSON key: version/u)
+    await writeFile(file, '{"version": 2.0, "equivalent_mutants": []}')
+    await assert.rejects(loadEquivalentRegistry(root), /numbers must be integers: 2\.0/u)
+    await writeFile(file, '{"version": 2, "equivalent_mutants": []}')
+    assert.deepEqual(await loadEquivalentRegistry(root), { version: 2, equivalent_mutants: [] })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test("reads the lines of a mutated node exactly like the Python validator", () => {
@@ -707,5 +757,5 @@ test("the aggregate gate and the verifier both read the committed registry", asy
     "utf8"
   )
   assert.match(verifier, /equivalentRegistry: await loadEquivalentRegistry\(\)/u)
-  assert.match(verifier, /utcDay\(inventory\.generatedAt\)/u)
+  assert.match(verifier, /evidenceValidationDay\(\{\s+generatedAt: inventory\.generatedAt/u)
 })
