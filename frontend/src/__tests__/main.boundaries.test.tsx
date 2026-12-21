@@ -42,8 +42,6 @@ vi.mock("../push/subscribe", () => ({
   syncPushForConfirmedIdentity: mocks.syncPushForConfirmedIdentity,
 }))
 
-let loadListeners: Array<{ listener: EventListenerOrEventListenerObject }> = []
-
 const setReadyState = (readyState: DocumentReadyState) => {
   Object.defineProperty(document, "readyState", {
     configurable: true,
@@ -69,12 +67,6 @@ beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset())
   vi.useRealTimers()
   delete window.__APP_HYDRATED
-  loadListeners = []
-  const addWindowListener = window.addEventListener.bind(window)
-  vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
-    if (String(type) === "load") loadListeners.push({ listener })
-    addWindowListener(type, listener, options)
-  })
 
   document.documentElement.innerHTML =
     '<head></head><body><div id="lhci-marker">audit</div><div id="root"></div></body>'
@@ -95,8 +87,6 @@ afterEach(async () => {
   } finally {
     vi.useRealTimers()
     vi.unstubAllEnvs()
-    for (const { listener } of loadListeners) window.removeEventListener("load", listener)
-    loadListeners = []
     Reflect.deleteProperty(window, "requestIdleCallback")
     delete window.__APP_HYDRATED
     vi.restoreAllMocks()
@@ -142,9 +132,12 @@ describe("Lighthouse audit hydration timing", () => {
     await importMain()
     expect(mocks.hydrateRoot).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.hydrateRoot).toHaveBeenCalledOnce()
+
+    dispatchLoad()
+    await vi.advanceTimersByTimeAsync(1_000)
 
     expect(mocks.hydrateRoot).toHaveBeenCalledOnce()
-    expect(loadListeners).toHaveLength(0)
   })
 })
 

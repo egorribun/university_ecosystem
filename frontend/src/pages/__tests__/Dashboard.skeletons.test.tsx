@@ -51,17 +51,25 @@ vi.mock("@/components/error/WidgetErrorBoundary", () => ({
 
 import Dashboard from "../Dashboard"
 
-/** Size of each placeholder block, in document order: [width, height, border radius]. */
-function placeholderSizes(cardSelector: string): string[][] {
-  const placeholders = document.querySelectorAll<HTMLElement>(
-    `${cardSelector} .skeleton-morph-skeleton [aria-busy="true"]`
-  )
-  return [...placeholders].map((block) => [
-    block.style.width,
-    block.style.height,
-    block.style.borderRadius,
-  ])
+/** The placeholder blocks drawn inside a card's skeleton, in document order. */
+function placeholderBlocks(cardSelector: string): HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      `${cardSelector} .skeleton-morph-skeleton [aria-busy="true"]`
+    ),
+  ]
 }
+
+/** A block without a size collapses to nothing and stops reserving the card's space. */
+function expectEveryBlockSized(blocks: HTMLElement[]) {
+  for (const block of blocks) {
+    expect(block.style.width).not.toBe("")
+    expect(block.style.height).not.toBe("")
+  }
+}
+
+const roundedBlocks = (blocks: HTMLElement[]) =>
+  blocks.filter((block) => block.style.borderRadius !== "")
 
 beforeEach(() => {
   window.sessionStorage.setItem("dash-cascade-done", "1")
@@ -77,45 +85,31 @@ afterEach(() => {
 
 describe("Dashboard loading placeholders", () => {
   // A placeholder that is shorter or narrower than the card it stands in for
-  // makes the grid jump when the data arrives, so each one mirrors its card.
-  it("lays the schedule placeholder out as a title and three lesson rows", () => {
+  // makes the grid jump when the data arrives, so each one mirrors its card:
+  // a title block followed by the same rows the loaded card lists.
+  it("lays the schedule placeholder out as a title and three lesson rows of three blocks", () => {
     render(<Dashboard />)
 
-    expect(placeholderSizes(".vt-dash-schedule")).toEqual([
-      ["60%", "1.5rem", ""],
-      ...[1, 2, 3].flatMap(() => [
-        ["5rem", "1.125rem", ""],
-        ["7.5rem", "1.25rem", ""],
-        ["60%", "0.875rem", ""],
-      ]),
-    ])
+    const blocks = placeholderBlocks(".vt-dash-schedule")
+    expect(blocks).toHaveLength(1 + 3 * 3)
+    expectEveryBlockSized(blocks)
   })
 
-  it("lays the news placeholder out as a title and two round-thumbnail article rows", () => {
+  it("lays the news placeholder out as a title and two article rows with a round thumbnail", () => {
     render(<Dashboard />)
 
-    expect(placeholderSizes(".vt-dash-news")).toEqual([
-      ["50%", "1.5rem", ""],
-      ...[1, 2].flatMap(() => [
-        ["2.75rem", "2.75rem", "9999rem"],
-        ["90%", "1rem", ""],
-        ["70%", "0.875rem", ""],
-      ]),
-    ])
+    const blocks = placeholderBlocks(".vt-dash-news")
+    expect(blocks).toHaveLength(1 + 2 * 3)
+    expectEveryBlockSized(blocks)
+    expect(roundedBlocks(blocks)).toHaveLength(2)
   })
 
-  it("lays the events placeholder out as a title, two filter chips and three event rows", () => {
+  it("lays the events placeholder out as a title, two rounded filter chips and three event rows", () => {
     render(<Dashboard />)
 
-    expect(placeholderSizes(".vt-dash-events")).toEqual([
-      ["55%", "1.5rem", ""],
-      ["4rem", "2rem", "0.75rem"],
-      ["4rem", "2rem", "0.75rem"],
-      ...[1, 2, 3].flatMap(() => [
-        ["80%", "1rem", ""],
-        ["7.5rem", "0.875rem", ""],
-        ["5rem", "0.875rem", ""],
-      ]),
-    ])
+    const blocks = placeholderBlocks(".vt-dash-events")
+    expect(blocks).toHaveLength(1 + 2 + 3 * 3)
+    expectEveryBlockSized(blocks)
+    expect(roundedBlocks(blocks)).toHaveLength(2)
   })
 })

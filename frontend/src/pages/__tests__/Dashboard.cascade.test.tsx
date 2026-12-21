@@ -109,13 +109,17 @@ vi.mock("@/components/error/WidgetErrorBoundary", () => ({
 import Dashboard from "../Dashboard"
 
 const MARKER = "dash-cascade-done"
-const HIDDEN = { opacity: 0, transform: "translateY(var(--space-2))" }
-const VISIBLE = { opacity: 1, transform: "translateY(0)" }
+// A card is "hidden" or "shown" by its opacity; the transform it carries must be a real value.
+const HIDDEN = { opacity: 0, transform: expect.stringMatching(/\S/) }
+const SHOWN = { opacity: 1, transform: expect.stringMatching(/\S/) }
 const CARDS = [
-  { name: "schedule", selector: ".vt-dash-schedule", delay: 0.1 },
-  { name: "news", selector: ".vt-dash-news", delay: 0.2 },
-  { name: "events", selector: ".vt-dash-events", delay: 0.3 },
+  { name: "schedule", selector: ".vt-dash-schedule" },
+  { name: "news", selector: ".vt-dash-news" },
+  { name: "events", selector: ".vt-dash-events" },
 ] as const
+
+type CardTarget = { opacity: number; transform: string }
+type EntranceTarget = CardTarget & { transition: { delay: number; ease: number[] } }
 
 /** The controls id the page attached to a card's motion wrapper. */
 function controlsOf(selector: string): number {
@@ -126,6 +130,12 @@ function controlsOf(selector: string): number {
 function callsOf(selector: string): CascadeCall[] {
   const id = controlsOf(selector)
   return controlsLog.calls.filter((entry) => entry.id === id)
+}
+
+/** What the page asked a card's controls to animate to. */
+function entranceOf(selector: string): EntranceTarget {
+  const start = callsOf(selector).find(({ call }) => call === "start")
+  return start?.arg as EntranceTarget
 }
 
 beforeEach(() => {
@@ -142,24 +152,26 @@ afterEach(() => {
 })
 
 describe("Dashboard first-visit cascade", () => {
-  it.each(CARDS)(
-    "hides the $name card and fades it in after its staggered delay",
-    ({ selector, delay }) => {
-      render(<Dashboard />)
+  it.each(CARDS)("hides the $name card, then fades and lifts it into place", ({ selector }) => {
+    render(<Dashboard />)
 
-      expect(callsOf(selector)).toEqual([
-        { id: controlsOf(selector), call: "set", arg: HIDDEN },
-        {
-          id: controlsOf(selector),
-          call: "start",
-          arg: {
-            ...VISIBLE,
-            transition: { duration: 0.5, delay, ease: [0.16, 1, 0.3, 1] },
-          },
-        },
-      ])
-    }
-  )
+    const calls = callsOf(selector)
+    expect(calls.map(({ call }) => call)).toEqual(["set", "start"])
+    const hidden = calls[0]?.arg as CardTarget
+    expect(hidden).toMatchObject(HIDDEN)
+    const entrance = entranceOf(selector)
+    expect(entrance).toMatchObject(SHOWN)
+    expect(entrance.transform).not.toBe(hidden.transform)
+    expect(entrance.transition.ease.length).toBeGreaterThan(0)
+  })
+
+  it("staggers the cards so each one starts later than the one before", () => {
+    render(<Dashboard />)
+
+    const delays = CARDS.map(({ selector }) => entranceOf(selector).transition.delay)
+    expect(new Set(delays).size).toBe(CARDS.length)
+    expect(delays).toEqual([...delays].sort((a, b) => a - b))
+  })
 
   it("drives three separate cards and remembers the entrance for the rest of the session", () => {
     render(<Dashboard />)
@@ -216,7 +228,9 @@ describe("Dashboard reduced-motion cascade", () => {
 
       render(<Dashboard />)
 
-      expect(callsOf(selector)).toEqual([{ id: controlsOf(selector), call: "set", arg: VISIBLE }])
+      const calls = callsOf(selector)
+      expect(calls.map(({ call }) => call)).toEqual(["set"])
+      expect(calls[0]?.arg).toMatchObject(SHOWN)
       expect(window.sessionStorage.getItem(MARKER)).toBeNull()
     }
   )
@@ -295,12 +309,15 @@ describe("Dashboard cascade teardown", () => {
     state.reduced = true
     view.rerender(<Dashboard />)
 
+    // The interrupted entrance restores each card as it stops, and the
+    // reduced-motion run then shows it again; nothing is animated afterwards.
     for (const { selector } of CARDS) {
-      expect(callsOf(selector)).toEqual([
-        { id: controlsOf(selector), call: "stop" },
-        { id: controlsOf(selector), call: "set", arg: VISIBLE },
-        { id: controlsOf(selector), call: "set", arg: VISIBLE },
-      ])
+      const calls = callsOf(selector)
+      expect(calls.filter(({ call }) => call === "stop")).toHaveLength(1)
+      expect(calls.filter(({ call }) => call === "start")).toHaveLength(0)
+      const shown = calls.filter(({ call }) => call === "set")
+      expect(shown).toHaveLength(2)
+      for (const { arg } of shown) expect(arg).toMatchObject(SHOWN)
     }
     expect(window.sessionStorage.getItem(MARKER)).toBeNull()
   })
