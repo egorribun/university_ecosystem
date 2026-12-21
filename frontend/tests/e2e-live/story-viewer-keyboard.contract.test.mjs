@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { URL } from "node:url"
 import test from "node:test"
+import { setImmediate } from "node:timers/promises"
+import { createStoryCdpTransport } from "./story-cdp-transport.ts"
 
 const specUrl = new URL("./story-viewer-keyboard.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
@@ -213,6 +215,8 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
     /await page\.goto\(new URL\(["']\/dashboard["'],\s*ownedSessionOrigin\(\)\)\.toString\(\)\)/u
   )
   assert.match(visibilityFixture, /connectOverCDP[\s\S]*?noDefaults:\s*true/u)
+  // Playwright's own attachment enables focus emulation, which keeps every tab visible.
+  assert.match(visibilityFixture, /connectOverCDP\(createStoryCdpTransport\(endpoint\),\s*\{/u)
   assert.match(
     visibilityFixture,
     /const contexts = attached\.contexts\(\)\s*if \(contexts\.length !== 1\)/u
@@ -314,5 +318,72 @@ test("clock-controlled visibility contract rejects removed pause and resume orac
       { name: "AssertionError" },
       `${label} mutation must be rejected`
     )
+  }
+})
+
+test("the Story CDP transport never enables focus emulation on its attachment", async () => {
+  const { Event, EventTarget, MessageEvent } = globalThis
+  const sockets = []
+  class FakeSocket extends EventTarget {
+    static CONNECTING = 0
+    readyState = 0
+    sent = []
+    constructor(url) {
+      super()
+      this.url = url
+      sockets.push(this)
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data))
+    }
+    close() {
+      this.dispatchEvent(Object.assign(new Event("close"), { reason: "closed" }))
+    }
+  }
+  const focusEmulation = (enabled) => ({
+    id: 2,
+    sessionId: "story-page",
+    method: "Emulation.setFocusEmulationEnabled",
+    params: { enabled },
+  })
+  const otherCommand = {
+    id: 3,
+    sessionId: "story-page",
+    method: "Emulation.setTouchEmulationEnabled",
+    params: { enabled: true },
+  }
+  const RealWebSocket = globalThis.WebSocket
+  globalThis.WebSocket = FakeSocket
+  try {
+    const endpoint = "ws://127.0.0.1:1/devtools/browser/story"
+    const transport = createStoryCdpTransport(endpoint)
+    const received = []
+    const closeReasons = []
+    transport.onmessage = (message) => received.push(message)
+    transport.onclose = (reason) => closeReasons.push(reason)
+    const [socket] = sockets
+    assert.equal(socket.url, endpoint)
+
+    transport.send({ id: 1, method: "Browser.getVersion" })
+    assert.deepEqual(socket.sent, [], "a command waits for the socket to open")
+    socket.readyState = 1
+    socket.dispatchEvent(new Event("open"))
+    transport.send(focusEmulation(true))
+    transport.send(otherCommand)
+    assert.deepEqual(socket.sent, [
+      { id: 1, method: "Browser.getVersion" },
+      focusEmulation(false),
+      otherCommand,
+    ])
+
+    socket.dispatchEvent(new MessageEvent("message", { data: '{"id":1,"result":{}}' }))
+    socket.dispatchEvent(new MessageEvent("message", { data: '{"method":"Target.created"}' }))
+    transport.close()
+    assert.deepEqual(received, [], "each message is delivered in its own task")
+    await setImmediate()
+    assert.deepEqual(received, [{ id: 1, result: {} }, { method: "Target.created" }])
+    assert.deepEqual(closeReasons, ["closed"])
+  } finally {
+    globalThis.WebSocket = RealWebSocket
   }
 })
