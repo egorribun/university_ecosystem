@@ -232,9 +232,17 @@ describe("ticket exchange", () => {
     const networkError = new Error("network down")
     mocks.apiPost.mockRejectedValueOnce(networkError)
     mocks.apiPost.mockRejectedValue({ response: { status: 503 } })
+    // Every backoff is half its ceiling, so a retry past the limit would still be a
+    // timer away instead of an immediate one.
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
 
     setup()
-    for (let step = 0; step < 30; step += 1) await act(() => vi.advanceTimersByTimeAsync(100))
+    // The ten waits add up to 90.5 s; the loop runs well past them and watches that
+    // no request beyond the eleventh is ever made.
+    for (let second = 0; second < 120; second += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(mocks.apiPost.mock.calls.length).toBeLessThanOrEqual(11)
+    }
 
     expect(mocks.apiPost).toHaveBeenCalledTimes(11)
     expect(mocks.logError).toHaveBeenCalledWith(

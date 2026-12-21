@@ -1643,33 +1643,31 @@ describe("what a closed or reconnected socket leaves behind", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it("stops following the tab once its socket is gone", async () => {
-    let reads = 0
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => {
-        reads += 1
-        return "visible"
-      },
-    })
-    // Other listeners of the page read the visibility too: that is the baseline.
-    const idle = setup({ enabled: false })
+  it.each([
+    ["the hook unmounts", (session: Awaited<ReturnType<typeof connected>>) => session.unmount()],
+    [
+      "the connection drops",
+      (session: Awaited<ReturnType<typeof connected>>) => act(() => session.socket.close(1006)),
+    ],
+  ])("releases its tab visibility listener when %s", async (_event, leave) => {
+    const session = setup({ currentUserId: "user-a" })
     await flush()
-    reads = 0
-    document.dispatchEvent(new Event("visibilitychange"))
-    const baseline = reads
-    idle.unmount()
+    const socket = lastSocket()
+    const added = vi.spyOn(document, "addEventListener")
+    const removed = vi.spyOn(document, "removeEventListener")
+    act(() => socket.onopen?.())
+    const listeners = added.mock.calls
+      .filter(([type]) => type === "visibilitychange")
+      .map(([, listener]) => listener)
+    expect(listeners).toHaveLength(1)
 
-    const session = await connected({ currentUserId: "user-a" })
-    reads = 0
-    document.dispatchEvent(new Event("visibilitychange"))
-    expect(reads).toBeGreaterThan(baseline)
-    session.unmount()
-    reads = 0
-    document.dispatchEvent(new Event("visibilitychange"))
+    leave({ ...session, socket })
 
-    expect(reads).toBe(baseline)
-    Reflect.deleteProperty(document, "visibilityState")
+    expect(
+      removed.mock.calls
+        .filter(([type]) => type === "visibilitychange")
+        .map(([, listener]) => listener)
+    ).toContain(listeners[0])
   })
 
   it("refreshes only the history that is on screen after a reconnect", async () => {
