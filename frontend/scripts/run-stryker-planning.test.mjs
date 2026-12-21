@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 
 const runnerUrl = new URL("./run-stryker.mjs", import.meta.url)
 test("stages the canonical coverage policy beside every Stryker sandbox", async (t) => {
@@ -1942,8 +1944,9 @@ test("plans 96 nightly shards without collapsing the static reload hotspots", as
   assert.ok(regularLanes.length >= Math.ceil(56_000 / 1_280) - 1)
 })
 
-// The v1.1 tuning (1,280-mutant regular lanes and five extra static hotspots) is sized
-// for 96 logical shards. A plan for fewer shards must stay what it was before v1.1:
+// The v1.1 tuning (1,280-mutant regular lanes, extra static hotspots and the static
+// reload table) is sized for 96 logical shards. A plan for fewer shards must stay what it
+// was before v1.1:
 // at 64 shards the 31 dedicated ranges leave one expensive lane, and the extra hotspots
 // would be routed into it (shard 27/64 of nightly run 49791420658 held 5,628 mutants).
 //
@@ -2067,13 +2070,13 @@ const V11_PLAN_SHAPE_96 = {
   loads: [
     24, 38, 38, 38, 38, 8, 38, 38, 38, 6, 38, 38, 14, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
     19, 19, 13, 19, 19, 19, 19, 19, 19, 19, 19, 6, 38, 38, 38, 38, 38, 38, 11, 111, 136, 122, 132,
-    152, 210, 187, 177, 198, 188, 2567, 2580, 2554, 2572, 1115, 1143, 1118, 1125, 1120, 1142, 1142,
+    152, 138, 202, 224, 198, 198, 2567, 2580, 2554, 2572, 1115, 1143, 1118, 1125, 1120, 1142, 1142,
     1128, 1123, 1113, 1119, 1123, 1128, 1119, 1141, 1113, 1119, 1123, 1130, 1142, 1133, 1121, 1120,
     1138, 1134, 1139, 1130, 1134, 1103, 1131, 1139, 1127, 1106, 1105, 1118, 1126, 1113, 1130, 1133,
   ],
   ranges: [
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 4, 4, 4, 4, 13, 11, 11, 13, 10, 76, 79, 81, 77, 36, 33, 33,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 4, 4, 4, 4, 9, 12, 13, 12, 12, 76, 79, 81, 77, 36, 33, 33,
     35, 37, 33, 34, 34, 32, 33, 36, 35, 34, 34, 37, 32, 34, 35, 35, 33, 34, 36, 32, 34, 33, 32, 34,
     34, 31, 35, 35, 35, 34, 32, 36, 33, 36, 34, 36,
   ],
@@ -2144,4 +2147,267 @@ test("plans 96 shards with the v1.1 tuning for the same inventory", async () => 
       `${shard.id} mixes a static hotspot with regular sources`
     )
   }
+})
+
+// Nightly run 50587831615 (main 0f5aa45e5) planned 96 lanes by mutant count. Lane 48/96
+// held the 41 whole-suite static mutants of db/schemas/schedule.ts and the ranges of
+// db/index.ts beside hydration.ts, SEO.tsx and Snackbar.tsx, and hit the 255-minute
+// deadline at 190 of 192 mutants; lane 87/96 packed the 41 of i18n/config.ts with 1,100
+// ordinary mutants. The static lanes are now filled by reloads: the static mutants of a
+// source, weighted by how much of the suite vitest relates to it (see the ADR-039 amendment
+// of 2026-12-20).
+//
+// A source here is the list of its unsplittable blocks: one enclosing mutant and what it
+// holds, sized as the planner of that run emitted them (the sizes of the ranges of
+// shards 44 to 54).
+const NIGHTLY_STATIC_BLOCKS = [
+  ["src/db/schemas/messages.ts", [46]],
+  ["src/db/schemas/schedule.ts", [41]],
+  ["src/db/schemas/notes.ts", [22]],
+  ["src/db/purge.ts", [24, 23]],
+  ["src/db/index.ts", [38, 16]],
+  ["src/i18n/config.ts", [33, 8]],
+  ["src/stores/sessionEpoch.ts", [333, 46, 45, 40, 38, 36, 35, 32, 28, 24, 22, 15]],
+  ["src/app/hydration.ts", [26, 18]],
+  ["src/components/ui/SEO.tsx", [46]],
+  ["src/components/ui/Snackbar.tsx", [23]],
+  ["src/app/queryClient.ts", [28, 29, 60, 38, 32, 27, 85, 104, 50, 79, 39, 25, 30, 45, 60, 34, 22]],
+  ["src/utils/accountLocalData.ts", [22, 32, 24, 20]],
+]
+
+function nightlyStaticInventory() {
+  const flatMutants = (file, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      fileName: file,
+      mutatorName: "BooleanLiteral",
+      replacement: index % 2 === 0 ? "true" : "false",
+      location: {
+        start: { line: index * 3, column: 0 },
+        end: { line: index * 3, column: 4 },
+      },
+    }))
+  const blockMutants = (file, blocks) => {
+    let line = 1
+    return blocks.flatMap((size) => {
+      const start = line
+      line += size + 2
+      return [
+        {
+          fileName: file,
+          mutatorName: "ObjectLiteral",
+          replacement: "{}",
+          location: { start: { line: start, column: 0 }, end: { line: start + size, column: 1 } },
+        },
+        ...Array.from({ length: size - 1 }, (_, index) => ({
+          fileName: file,
+          mutatorName: "BooleanLiteral",
+          replacement: index % 2 === 0 ? "true" : "false",
+          location: {
+            start: { line: start + 1 + index, column: 2 },
+            end: { line: start + 1 + index, column: 8 },
+          },
+        })),
+      ]
+    })
+  }
+  const flatSources = [
+    // Dedicated lanes, then the cost-aware API lanes: together the 44 lanes ahead of the
+    // static ones, as in the nightly plan.
+    ["src/api/backendOrigin.ts", 20],
+    ["src/api/client.ts", 456],
+    ["src/hooks/auth/useProfileSync.ts", 120],
+    ["src/hooks/auth/useSessionCrypto.ts", 60],
+    ["src/components/ui/Select.tsx", 80],
+    ["src/components/stories/StoryViewer.tsx", 80],
+    ["src/api/interceptors/etagCache.ts", 239],
+    ["src/api/hooks/events.ts", 301],
+    ["src/api/hooks/news.ts", 170],
+    ["src/api/hooks/users.ts", 8],
+    ["src/api/weather.ts", 174],
+    ["src/api/mfa.ts", 40],
+    ["src/api/offlineMutationQueue.ts", 38],
+    ...Array.from({ length: 66 }, (_, index) => [
+      `src/regular/file-${String(index).padStart(2, "0")}.ts`,
+      800,
+    ]),
+  ]
+  return new Map([
+    ...flatSources.map(([file, count]) => [file, { mutants: flatMutants(file, count) }]),
+    ...NIGHTLY_STATIC_BLOCKS.map(([file, blocks]) => [
+      file,
+      { mutants: blockMutants(file, blocks) },
+    ]),
+  ])
+}
+
+test("estimates the static reloads of a range from the measured sources only", async () => {
+  const { estimateStaticReloads } = await import(runnerUrl)
+  const inventory = nightlyStaticInventory()
+  const close = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} differs from ${expected}`)
+
+  // A source whose graph is the whole suite counts every static mutant; a source with a
+  // few thousand related tests counts 30% of them; an unmeasured source counts none.
+  close(estimateStaticReloads(["src/db/schemas/schedule.ts"], inventory), 41)
+  close(estimateStaticReloads(["src/app/queryClient.ts"], inventory), 53 * 0.3)
+  close(estimateStaticReloads(["src/components/ui/SEO.tsx"], inventory), 0)
+  close(estimateStaticReloads(["src/regular/file-00.ts"], inventory), 0)
+  close(estimateStaticReloads(["src/not/in/the/inventory.ts"], inventory), 0)
+  // Ranges share the reloads of their source by the mutants they cover.
+  const ranges = ["src/db/index.ts:2:0-40:1", "src/db/index.ts:42:0-58:1"]
+  close(estimateStaticReloads([ranges[0]], inventory), (6 * 38) / 54)
+  close(estimateStaticReloads([ranges[1]], inventory), (6 * 16) / 54)
+  close(estimateStaticReloads(ranges, inventory), 6)
+  close(estimateStaticReloads([], inventory), 0)
+})
+
+test("keeps every 96-shard lane within the whole-suite reload budget the nightly can finish", async () => {
+  const {
+    estimateStaticReloads,
+    mutationPatternCoversMutant,
+    parseMutationPattern,
+    planMutationShards,
+  } = await import(runnerUrl)
+  const inventory = nightlyStaticInventory()
+  const plan = planMutationShards(inventory, 750, 96)
+  const sourceOf = (pattern) => pattern.split(":", 1)[0]
+  assert.equal(plan.length, 96)
+  assert.ok(plan.every((shard) => shard.files.length > 0))
+  assert.equal(
+    plan.reduce((total, shard) => total + shard.mutantCount, 0),
+    [...inventory.values()].reduce((total, entry) => total + entry.mutants.length, 0)
+  )
+  // Placement only: every mutant sits in exactly one range of the plan.
+  for (const [file, entry] of inventory) {
+    const patterns = plan
+      .flatMap((shard) => shard.files)
+      .filter((pattern) => sourceOf(pattern) === file)
+    for (const mutant of entry.mutants) {
+      assert.equal(
+        patterns.filter((pattern) => mutationPatternCoversMutant(pattern, mutant, file)).length,
+        1,
+        `${file} mutant is not covered exactly once`
+      )
+    }
+    for (const pattern of patterns) assert.ok(parseMutationPattern(pattern).sourcePath === file)
+  }
+
+  const reloads = plan.map((shard) => estimateStaticReloads(shard.files, inventory))
+  const wholeSource = estimateStaticReloads([...inventory.keys()], inventory)
+  assert.ok(Math.abs(reloads.reduce((total, value) => total + value, 0) - wholeSource) < 1e-6)
+
+  // No lane may plan more than 40 reloads (about 200 minutes beside the initial test run,
+  // which leaves the 255-minute deadline a margin), unless one unsplittable range of a
+  // single source is larger on its own: the 46 mutants of db/schemas/messages.ts and
+  // the 41 of db/schemas/schedule.ts are enclosed in one mutant each.
+  const budget = 40
+  for (const [index, shard] of plan.entries()) {
+    assert.ok(
+      reloads[index] <= budget || shard.files.length === 1,
+      `${shard.id} plans ${reloads[index].toFixed(1)} reloads in ${shard.files.length} ranges`
+    )
+  }
+  assert.ok(Math.max(...reloads) <= 46)
+  const lanesOf = (file) =>
+    new Set(
+      plan.flatMap((shard, index) => (shard.files.some((p) => sourceOf(p) === file) ? [index] : []))
+    )
+  const overBudget = plan.flatMap((shard, index) => (reloads[index] > budget ? [index] : []))
+  assert.deepEqual(overBudget.map((index) => sourceOf(plan[index].files[0])).sort(), [
+    "src/db/schemas/messages.ts",
+    "src/db/schemas/schedule.ts",
+  ])
+
+  // Lane 48/96 of the nightly: schedule.ts shared a lane with db/index.ts, hydration.ts,
+  // SEO.tsx and Snackbar.tsx. Its enclosed range and the ranges of db/index.ts now sit in
+  // different lanes, and none of the neighbours joins the 41 reloads.
+  const scheduleLane = [...lanesOf("src/db/schemas/schedule.ts")]
+  assert.equal(scheduleLane.length, 1)
+  assert.equal(plan[scheduleLane[0]].files.length, 1)
+  assert.ok(lanesOf("src/db/index.ts").size >= 2, "the two db/index.ts ranges share no lane")
+  assert.ok(![...lanesOf("src/db/index.ts")].some((index) => index === scheduleLane[0]))
+  // The 33-mutant range of i18n/config.ts and the 8-mutant one are no longer one lane,
+  // and neither sits among the ordinary modules (lane 87/96). Every measured source of this
+  // fixture is a static hotspot or a dedicated source; in the real inventory measured sources
+  // that are neither (utils/media.ts, stores/authIdentity.ts, notifications/contract.ts) do
+  // share regular lanes, each of them below 17 reloads in the replay of main 0f5aa45e5.
+  assert.equal(lanesOf("src/i18n/config.ts").size, 2)
+  const regularLanes = plan.filter((shard) => shard.files.some((p) => p.startsWith("src/regular/")))
+  assert.equal(regularLanes.length, 42)
+  for (const shard of regularLanes) {
+    assert.equal(
+      estimateStaticReloads(shard.files, inventory),
+      0,
+      `${shard.id} mixes a static hotspot with regular work`
+    )
+  }
+})
+
+test("reports the static reload estimate of a plan for the preflight log", async () => {
+  const { describeStaticReloadBudget, planMutationShards } = await import(runnerUrl)
+  const inventory = nightlyStaticInventory()
+  const summary =
+    /^Static reload estimate: at most (\d+\.\d) per lane \(shard-\d{3}\) of 96 lanes, reference 40$/u
+  const unnumbered = (line) => line.replace(/shard-\d{3}/gu, "shard")
+
+  // The nightly shape: the two enclosed ranges are named, nothing else is.
+  const lines = describeStaticReloadBudget(planMutationShards(inventory, 750, 96), inventory)
+  assert.equal(lines[0].match(summary)?.[1], "46.0")
+  assert.deepEqual(lines.slice(1).map(unnumbered).sort(), [
+    "WARNING: shard plans 41.0 static reloads, above 40: one enclosed range that cannot be split",
+    "WARNING: shard plans 46.0 static reloads, above 40: one enclosed range that cannot be split",
+  ])
+
+  // The cliff: with a third more regular work the regular reserve takes the static lanes
+  // and ranges of several sources pile into the few that are left.
+  const flatMutants = (file) =>
+    Array.from({ length: 800 }, (_, index) => ({
+      fileName: file,
+      mutatorName: "BooleanLiteral",
+      replacement: index % 2 === 0 ? "true" : "false",
+      location: { start: { line: index * 3, column: 0 }, end: { line: index * 3, column: 4 } },
+    }))
+  const grown = nightlyStaticInventory()
+  for (let index = 0; index < 24; index += 1) {
+    const file = `src/regular/more-${String(index).padStart(2, "0")}.ts`
+    grown.set(file, { mutants: flatMutants(file) })
+  }
+  const grownLines = describeStaticReloadBudget(planMutationShards(grown, 750, 96), grown)
+  assert.ok(Number(grownLines[0].match(summary)?.[1]) > 60, grownLines[0])
+  assert.ok(grownLines.some((line) => line.includes("the static lanes have run short")))
+  assert.ok(grownLines.every((line, index) => index === 0 || line.startsWith("WARNING: ")))
+
+  // Plans below 96 shards do not use the table: nothing to report.
+  assert.deepEqual(
+    describeStaticReloadBudget(planMutationShards(inventory, 750, 95), inventory),
+    []
+  )
+})
+
+test("keeps every source of the v1.1 static model on disk", async () => {
+  const { staticReloadModelSources } = await import(runnerUrl)
+  const frontendRoot = fileURLToPath(new URL("../", import.meta.url))
+  const { measured, hotspots, weighted } = staticReloadModelSources()
+  assert.ok(measured.length > 0 && hotspots.length > 0 && weighted.length > 0)
+  assert.equal(new Set(measured).size, measured.length)
+  for (const source of [...measured, ...hotspots, ...weighted]) {
+    assert.ok(source.startsWith("src/"), `${source} is not a frontend source path`)
+    assert.ok(
+      existsSync(path.join(frontendRoot, source)),
+      `${source} is gone: refresh the static reload table (ADR-039, amendment of 2026-12-20)`
+    )
+  }
+  // A hotspot needs a weight above one to be routed into a static lane.
+  for (const source of hotspots) {
+    assert.ok(weighted.includes(source), `${source} is a hotspot without a cost weight`)
+  }
+})
+
+test("plans the 96-shard static lanes from the numbers alone, whatever the input order", async () => {
+  const { planMutationShards } = await import(runnerUrl)
+  const inventory = nightlyStaticInventory()
+  const reversed = new Map([...inventory.entries()].reverse())
+  const plan = planMutationShards(inventory, 750, 96)
+  assert.deepEqual(planMutationShards(reversed, 750, 96), plan)
+  assert.deepEqual(planMutationShards(inventory, 750, 96), plan)
 })
