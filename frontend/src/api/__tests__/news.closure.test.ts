@@ -117,6 +117,9 @@ describe("api/news closure", () => {
 
     getNews.mockResolvedValueOnce({ status: 304, data: "cached" })
     await expect(fetchNewsItem("news-304")).resolves.toEqual({ status: 304, data: "cached" })
+    expect(getNews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: { id: "news-304" }, headers: undefined })
+    )
   })
 
   it("validates create/update payloads and exposes delete responses", async () => {

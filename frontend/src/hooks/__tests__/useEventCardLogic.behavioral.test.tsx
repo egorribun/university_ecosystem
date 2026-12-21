@@ -90,6 +90,16 @@ function LogicActivityProbe({
   )
 }
 
+function renderActivityProbe(mode: "visible" | "hidden", onCapture: (logic: LogicReturn) => void) {
+  return (
+    <CampusWrapper>
+      <Activity mode={mode}>
+        <LogicActivityProbe props={baseProps} onCapture={onCapture} />
+      </Activity>
+    </CampusWrapper>
+  )
+}
+
 function PreMountInvokeProbe({ props, action }: { props: LogicProps; action: "delete" | "edit" }) {
   const logic = useEventCardLogic(props)
   const invokedRef = useRef(false)
@@ -412,5 +422,139 @@ describe("useEventCardLogic behavioral contracts", () => {
 
     expect(screen.getByLabelText("edit-open")).toHaveTextContent("true")
     expect(screen.getByLabelText("snackbar")).toHaveTextContent("")
+  })
+
+  it("clears the busy flag when a delete settles while the card is hidden", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    let latest!: LogicReturn
+    const capture = (logic: LogicReturn) => (latest = logic)
+    const { rerender } = render(renderActivityProbe("visible", capture))
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = latest.handleDelete()
+    })
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+    rerender(renderActivityProbe("hidden", capture))
+    await act(async () => {
+      pending.resolve({ data: {} })
+      await deletePromise
+    })
+    rerender(renderActivityProbe("visible", capture))
+
+    expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+  })
+
+  it("reports a delete failure that settles while the card is hidden once it is shown again", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    let latest!: LogicReturn
+    const capture = (logic: LogicReturn) => (latest = logic)
+    const { rerender } = render(renderActivityProbe("visible", capture))
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = latest.handleDelete()
+    })
+
+    rerender(renderActivityProbe("hidden", capture))
+    await act(async () => {
+      pending.reject(new Error("offline"))
+      await deletePromise
+    })
+    rerender(renderActivityProbe("visible", capture))
+
+    expect(screen.getByLabelText("snackbar")).toHaveTextContent("Couldn't delete the event")
+    expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+  })
+
+  it("clears the busy flags when a save settles while the card is hidden", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    let latest!: LogicReturn
+    const capture = (logic: LogicReturn) => (latest = logic)
+    const { rerender } = render(renderActivityProbe("visible", capture))
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = latest.handleEdit()
+    })
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+    rerender(renderActivityProbe("hidden", capture))
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+    rerender(renderActivityProbe("visible", capture))
+
+    expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("false")
+  })
+
+  it("stops the image-upload indicator when the upload finishes while the card is hidden", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    let latest!: LogicReturn
+    const capture = (logic: LogicReturn) => (latest = logic)
+    const { rerender } = render(renderActivityProbe("visible", capture))
+
+    act(() => {
+      latest.setNewImage(new File(["img"], "cover.png", { type: "image/png" }))
+    })
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = latest.handleEdit()
+    })
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("true")
+
+    rerender(renderActivityProbe("hidden", capture))
+    await act(async () => {
+      upload.resolve({ data: { url: "/media/cover.png" } })
+      await upload.promise
+    })
+    rerender(renderActivityProbe("visible", capture))
+
+    expect(mocks.patch).toHaveBeenCalledOnce()
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("false")
+    expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+    expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+  })
+
+  it("stops the image-upload indicator when the upload fails while the card is hidden", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    let latest!: LogicReturn
+    const capture = (logic: LogicReturn) => (latest = logic)
+    const { rerender } = render(renderActivityProbe("visible", capture))
+
+    act(() => {
+      latest.setNewImage(new File(["img"], "cover.png", { type: "image/png" }))
+    })
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = latest.handleEdit()
+    })
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("true")
+
+    rerender(renderActivityProbe("hidden", capture))
+    await act(async () => {
+      upload.reject(new Error("upload failed"))
+      await savePromise
+    })
+    rerender(renderActivityProbe("visible", capture))
+
+    expect(mocks.patch).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("image-loading")).toHaveTextContent("false")
+    expect(screen.getByLabelText("loading")).toHaveTextContent("false")
   })
 })

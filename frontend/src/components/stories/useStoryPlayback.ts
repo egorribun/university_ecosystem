@@ -79,17 +79,12 @@ export function useStoryPlayback({
     const readElapsed = () => Math.min(durationMs, offsetMs + performance.now() - startedAt)
     let timer: ReturnType<typeof setTimeout> | undefined
 
-    const record = (elapsedMs: number) => {
-      clockRef.current = { clockKey, elapsedMs, runs: run }
-    }
     const publish = (elapsedMs: number) => {
-      record(elapsedMs)
       setSnapshot({ clockKey, run, offsetMs, progress: storyProgressStep(elapsedMs, durationMs) })
     }
     const handleStep = () => {
       const elapsedMs = readElapsed()
       if (elapsedMs >= durationMs) {
-        record(elapsedMs)
         onCompleteRef.current()
         return
       }
@@ -105,7 +100,8 @@ export function useStoryPlayback({
     waitForNextStep(offsetMs)
     return () => {
       clearTimeout(timer)
-      record(readElapsed())
+      // The clock the next run resumes from is whatever has elapsed when this one stops.
+      clockRef.current = { clockKey, elapsedMs: readElapsed(), runs: run }
     }
   }, [clockKey, durationMs, paused])
 
