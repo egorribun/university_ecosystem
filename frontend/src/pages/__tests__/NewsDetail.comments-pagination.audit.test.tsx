@@ -17,6 +17,9 @@ const fixture = vi.hoisted(() => ({
   user: null as { id: string; full_name: string; role: "student" } | null,
 }))
 
+// The API client allows 90 GETs a minute per process; this file makes more.
+vi.hoisted(() => vi.stubEnv("VITE_API_RATE_LIMIT_PER_MINUTE", "1000"))
+
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: fixture.newsId }),
@@ -542,4 +545,269 @@ describe("NewsDetail comment pagination", () => {
       client.clear()
     }
   })
+})
+
+const MORE_LABEL = "news:actions.loadMoreComments"
+const NEW_TEXT = "Fresh comment"
+const AUTHOR_ID = "019961d3-bb00-7000-8000-000000000010"
+// Ids grow with the index, so comparing them is the server's (created_at, id) keyset order.
+const commentRow = (index: number): NewsComment => ({
+  id: `019961d3-bb00-7000-8000-${String(index).padStart(12, "0")}`,
+  user_id: AUTHOR_ID,
+  user_name: "Comment Author",
+  content: `Comment number ${index}`,
+  created_at: "2026-10-01T12:00:00Z",
+})
+
+type Paging = "cursor" | "offset"
+
+/**
+ * An article whose writes stay pending until the test answers them. "cursor" is the
+ * current backend: every full page gets a cursor, even the last one. "offset" is a
+ * server without cursors, where the comment count decides whether more remain.
+ */
+async function openArticle(paging: Paging, count: number) {
+  fixture.user = { id: AUTHOR_ID, full_name: "Comment Author", role: "student" }
+  useAuthStore.setState({ user: fixture.user as UserState, loading: false })
+  const rows = Array.from({ length: count }, (_, index) => commentRow(index))
+  const writes: ((accepted: boolean) => void)[] = []
+  const heldReads: (() => void)[] = []
+  const gate = { holdReads: false }
+  let created = 0
+  const answer = () => new Promise<boolean>((resolve) => writes.push(resolve))
+  const rejected = () => HttpResponse.json({ detail: "Rejected" }, { status: 500 })
+
+  server.use(
+    http.get(`*/news/${fixture.newsId}`, () =>
+      HttpResponse.json({
+        id: fixture.newsId,
+        title: "Article",
+        content: "Body",
+        created_at: "2026-10-01T12:00:00Z",
+        image_url_optimized: null,
+        likes_count: 0,
+        is_liked: false,
+        comments_count: rows.length,
+      })
+    ),
+    http.get(`*/news/${fixture.newsId}/interactions`, async ({ request }) => {
+      if (gate.holdReads) await new Promise<void>((resolve) => heldReads.push(resolve))
+      const params = new URL(request.url).searchParams
+      const limit = Number(params.get("limit"))
+      const cursor = params.get("cursor")
+      const offset = Number(params.get("offset"))
+      const page =
+        paging === "cursor" && cursor !== "start"
+          ? rows.filter((row) => row.id > cursor!).slice(0, limit)
+          : rows.slice(offset, offset + limit)
+      return HttpResponse.json({
+        likes_count: 0,
+        is_liked: false,
+        comments: page,
+        comments_count: rows.length,
+        ...(paging === "cursor"
+          ? { next_cursor: page.length === limit ? page.at(-1)!.id : null }
+          : {}),
+      })
+    }),
+    http.post(`*/news/${fixture.newsId}/comment`, async () => {
+      if (!(await answer())) return rejected()
+      const row = { ...commentRow(count + created++), content: NEW_TEXT }
+      rows.push(row)
+      return HttpResponse.json(row)
+    }),
+    http.delete("*/news/comments/:commentId", async ({ params }) => {
+      if (!(await answer())) return rejected()
+      rows.splice(
+        rows.findIndex((row) => row.id === params["commentId"]),
+        1
+      )
+      return HttpResponse.json({ ok: true })
+    })
+  )
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  const user = userEvent.setup()
+  const view = render(
+    <QueryClientProvider client={client}>
+      <NewsDetail />
+    </QueryClientProvider>
+  )
+  const section = await screen.findByRole("region", { name: "news:sections.comments" })
+  await within(section).findByText(count > 0 ? "Comment number 0" : "news:states.noComments")
+
+  const shown = () => screen.queryByText(MORE_LABEL) !== null
+  // Every value the control takes from here on, including ones it holds only briefly.
+  const history: boolean[] = [shown()]
+  const observer = new MutationObserver(() => {
+    if (history.at(-1) !== shown()) history.push(shown())
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+
+  const idle = () => waitFor(() => expect(client.isMutating() + client.isFetching()).toBe(0))
+  return {
+    history,
+    shown,
+    idle,
+    gate,
+    async loadMore() {
+      await user.click(screen.getByRole("button", { name: MORE_LABEL }))
+      await idle()
+      history.splice(0, history.length, shown())
+    },
+    async post() {
+      const sent = writes.length
+      const draft = screen.getByRole("textbox", { name: "news:form.commentAriaLabel" })
+      await user.clear(draft)
+      await user.type(draft, NEW_TEXT)
+      await user.click(screen.getByRole("button", { name: "news:actions.postComment" }))
+      await waitFor(() => expect(writes).toHaveLength(sent + 1))
+    },
+    async remove(content: string) {
+      const sent = writes.length
+      const row = within(section).getByText(content).parentElement!
+      await user.click(within(row).getByRole("button", { name: "news:actions.deleteComment" }))
+      await user.click(screen.getByRole("button", { name: "common:buttons.delete" }))
+      await waitFor(() => expect(writes).toHaveLength(sent + 1))
+      await waitFor(() => expect(within(section).queryByText(content)).toBeNull())
+    },
+    async respond(index: number, accepted = true) {
+      await act(async () => writes[index]!(accepted))
+    },
+    async releaseReads() {
+      gate.holdReads = false
+      await act(async () => heldReads.splice(0).forEach((release) => release()))
+    },
+    async close() {
+      observer.disconnect()
+      gate.holdReads = false
+      await act(async () => {
+        heldReads.splice(0).forEach((release) => release())
+        writes.forEach((respond) => respond(true))
+      })
+      await idle()
+      view.unmount()
+      client.clear()
+    },
+  }
+}
+
+describe("NewsDetail comment pagination control", () => {
+  it.each([
+    // paging, comments before, pages loaded, post accepted, values the control takes
+    ["cursor", 0, 1, true, [false]],
+    ["cursor", 19, 1, true, [false]],
+    ["cursor", 19, 1, false, [false]],
+    ["cursor", 20, 1, true, [false, true]],
+    ["cursor", 20, 1, false, [false]],
+    ["cursor", 23, 1, true, [true]],
+    ["cursor", 23, 1, false, [true]],
+    ["cursor", 23, 2, true, [false]],
+    ["offset", 0, 1, true, [false]],
+    ["offset", 5, 1, true, [false]],
+    ["offset", 5, 1, false, [false]],
+    ["offset", 20, 1, true, [false, true]],
+    ["offset", 23, 1, true, [true]],
+    ["offset", 23, 2, true, [false]],
+    ["offset", 23, 2, false, [false]],
+  ] as const)(
+    "%s paging, %i comments, %i pages loaded, post accepted %s: the control changes only with the server",
+    async (paging, count, pages, accepted, expected) => {
+      const article = await openArticle(paging, count)
+      try {
+        if (pages === 2) await article.loadMore()
+        const before = article.shown()
+        expect(before).toBe(expected[0])
+
+        await article.post()
+        await screen.findByText(NEW_TEXT, { selector: "p" })
+        expect(article.shown()).toBe(before)
+
+        await article.respond(0, accepted)
+        await article.idle()
+        expect(article.history).toEqual(expected)
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each([
+    ["cursor", 18],
+    ["offset", 5],
+  ] as const)(
+    "%s paging, %i comments: stays hidden across a second post sent during the first refresh",
+    async (paging, count) => {
+      const article = await openArticle(paging, count)
+      try {
+        await article.post()
+        expect(article.shown()).toBe(false)
+        article.gate.holdReads = true
+        await article.respond(0)
+        await waitFor(() =>
+          expect(screen.getByRole("textbox", { name: "news:form.commentAriaLabel" })).toHaveValue(
+            ""
+          )
+        )
+
+        await article.post()
+        expect(article.shown()).toBe(false)
+        await article.releaseReads()
+        await article.respond(1)
+        await article.idle()
+        expect(article.history).toEqual([false])
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each([
+    // paging, comments before, delete accepted, values the control takes
+    ["cursor", 21, true, [true, false]],
+    ["cursor", 21, false, [true]],
+    ["offset", 21, true, [true, false]],
+    ["offset", 21, false, [true]],
+  ] as const)(
+    "%s paging, %i comments, delete accepted %s: the control waits for the server",
+    async (paging, count, accepted, expected) => {
+      const article = await openArticle(paging, count)
+      try {
+        await article.remove("Comment number 0")
+        expect(article.shown()).toBe(true)
+
+        await article.respond(0, accepted)
+        await article.idle()
+        expect(article.history).toEqual(expected)
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each([
+    // paging, comments before, delete accepted, values the control takes
+    ["cursor", 23, true, [true]],
+    ["offset", 6, true, [false]],
+    ["offset", 6, false, [false]],
+  ] as const)(
+    "%s paging, %i comments, delete accepted %s: a deletion during a pending post keeps the control",
+    async (paging, count, accepted, expected) => {
+      const article = await openArticle(paging, count)
+      try {
+        await article.post()
+        await article.remove("Comment number 0")
+        expect(article.shown()).toBe(expected[0])
+
+        await article.respond(1, accepted)
+        await article.respond(0)
+        await article.idle()
+        expect(article.history).toEqual(expected)
+      } finally {
+        await article.close()
+      }
+    }
+  )
 })

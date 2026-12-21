@@ -34,11 +34,12 @@ export type NewsInteractions = {
 }
 
 type NewsInteractionSummary = Pick<NewsInteractions, "likes_count" | "is_liked" | "comments_count">
-// Optimistic inserts and deletes change the visible array, not the number of
-// rows the server returned for this page. Keep that length with the page so
-// a later request advances from the server offset rather than the UI count.
+// Optimistic inserts and deletes change the visible array and count, not what
+// the server returned for this page. Keep the server's numbers with the page so
+// paging (the next offset, and whether more remain) never follows the UI.
 type InteractionPage = NewsInteractions & {
   serverCommentsLength?: number
+  serverCommentsCount?: number
   isSummarySeed?: boolean
 }
 type CommentPageParam = number | { cursor: string; requiresCursor: boolean }
@@ -65,8 +66,14 @@ function nextCommentsPage(
   _allPages: InteractionPage[],
   lastPageParam: CommentPageParam
 ): CommentPageParam | undefined {
+  const serverCount = lastPage.serverCommentsCount ?? lastPage.comments_count
   if (Object.hasOwn(lastPage, "next_cursor")) {
-    return lastPage.next_cursor ? { cursor: lastPage.next_cursor, requiresCursor: true } : undefined
+    // A full page gets a cursor even when it is the last one. If it holds every
+    // comment the server counted, there is no next page to offer.
+    const holdsEveryComment = lastPage.serverCommentsLength === serverCount
+    return lastPage.next_cursor && !holdsEveryComment
+      ? { cursor: lastPage.next_cursor, requiresCursor: true }
+      : undefined
   }
   // Only the initial probe may fall back when an older server omits cursors.
   // Numeric page parameters also preserve already-loaded legacy cache entries.
@@ -76,7 +83,7 @@ function nextCommentsPage(
     lastPage.comments.filter((comment) => !comment.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX))
       .length
   const loaded = lastOffset + serverLength
-  const total = lastPage.comments_count ?? loaded
+  const total = serverCount ?? loaded
   return serverLength > 0 && loaded < total ? loaded : undefined
 }
 
@@ -154,6 +161,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       return {
         ...interactions,
         serverCommentsLength: interactions.comments.length,
+        serverCommentsCount: interactions.comments_count,
         isSummarySeed: false,
       }
     },
