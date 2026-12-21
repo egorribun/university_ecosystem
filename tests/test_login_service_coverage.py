@@ -39,7 +39,7 @@ def mock_lockout_service():
     # Default: no active lockout, 0 cleared attempts
     service.get_active_lockout.return_value = None
     service.clear_failed_attempts.return_value = 0
-    service.register_failed_attempt.return_value = (None, False, 1)
+    service.register_failed_attempt.return_value = (None, False, 1, False)
 
     # Synchronous methods
     service.get_lockout_message = MagicMock()

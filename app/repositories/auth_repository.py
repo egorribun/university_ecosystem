@@ -2,15 +2,23 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
-from sqlalchemy import select, update
+from sqlalchemy import case, func, select, update
 
 import app.models as models
 from app.core.config import settings
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
 from app.schemas.dtos import EmailChangeTokenDTO, PasswordResetTokenDTO
+
+
+class FailedAttemptSummary(NamedTuple):
+    """One email's retained login failures across all client sources."""
+
+    counted: int
+    sources_at_threshold: int
+    newest_at: datetime | None
 
 
 class AuthRepository(
@@ -305,17 +313,43 @@ class AuthRepository(
     # Lockout Methods
 
     async def get_failed_attempts(
-        self, email: str, limit: int
+        self, email: str, limit: int, *, source: str | None = None
     ) -> list[models.FailedLoginAttempt]:
-        """Fetch recent failed login attempts."""
+        """Fetch recent failed logins of an email, optionally of one source."""
         stmt = (
             select(models.FailedLoginAttempt)
             .where(models.FailedLoginAttempt.email == email)
             .order_by(models.FailedLoginAttempt.attempted_at.desc())
             .limit(limit)
         )
+        if source is not None:
+            stmt = stmt.where(models.FailedLoginAttempt.ip_address == source)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    async def summarize_failed_attempts(
+        self, email: str, *, source_cap: int, source_threshold: int
+    ) -> FailedAttemptSummary:
+        """Count an email's failures, each source adding at most ``source_cap``."""
+        per_source = (
+            select(
+                func.count().label("failures"),
+                func.max(models.FailedLoginAttempt.attempted_at).label("newest_at"),
+            )
+            .where(models.FailedLoginAttempt.email == email)
+            .group_by(models.FailedLoginAttempt.ip_address)
+            .subquery()
+        )
+        failures = per_source.c.failures
+        stmt = select(
+            func.sum(case((failures > source_cap, source_cap), else_=failures)),
+            func.sum(case((failures >= source_threshold, 1), else_=0)),
+            func.max(per_source.c.newest_at),
+        )
+        counted, at_threshold, newest_at = (await self.db.execute(stmt)).one()
+        return FailedAttemptSummary(
+            int(counted or 0), int(at_threshold or 0), newest_at
+        )
 
     async def prune_stale_failed_attempts(self, email: str, cutoff: datetime) -> None:
         """Delete stale failed login attempts."""
@@ -334,14 +368,17 @@ class AuthRepository(
         await self.db.flush()
         return record
 
-    async def clear_failed_attempts(self, email: str) -> int:
-        """Clear all failed login attempts for an email."""
+    async def clear_failed_attempts(
+        self, email: str, *, source: str | None = None
+    ) -> int:
+        """Delete an email's failed logins, optionally only those of one source."""
 
         from sqlalchemy import delete
 
-        result = await self.db.execute(
-            delete(models.FailedLoginAttempt).where(
-                models.FailedLoginAttempt.email == email
-            )
+        stmt = delete(models.FailedLoginAttempt).where(
+            models.FailedLoginAttempt.email == email
         )
+        if source is not None:
+            stmt = stmt.where(models.FailedLoginAttempt.ip_address == source)
+        result = await self.db.execute(stmt)
         return int(getattr(result, "rowcount", 0) or 0)

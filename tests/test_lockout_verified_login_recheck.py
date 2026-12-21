@@ -86,7 +86,7 @@ async def test_concurrent_failures_lock_out_a_verified_password(
             FailedLoginAttempt(
                 email=email,
                 user_id=user.id,
-                ip_address="192.0.2.1",
+                ip_address="192.0.2.10",
                 attempted_at=frozen_lockout_clock.current - timedelta(seconds=10 - i),
             )
             for i in range(4)
@@ -112,10 +112,10 @@ async def test_concurrent_failures_lock_out_a_verified_password(
         await asyncio.wait_for(failures_recorded.wait(), _GATE_TIMEOUT_SECONDS)
         return True, None
 
-    async def counting_register(self, attempt_email, user_id):
+    async def counting_register(self, attempt_email, user_id, client_ip):
         nonlocal recorded
         try:
-            return await real_register(self, attempt_email, user_id)
+            return await real_register(self, attempt_email, user_id, client_ip)
         finally:
             recorded += 1
             if recorded == 2:
@@ -141,8 +141,10 @@ async def test_concurrent_failures_lock_out_a_verified_password(
 
     assert all(isinstance(outcome, HTTPException) for outcome in outcomes), outcomes
     failed, verified = outcomes[:2], outcomes[2]
-    assert sorted(outcome.status_code for outcome in failed) == [
-        status.HTTP_401_UNAUTHORIZED,
+    # The failure that finds the lock already active answers like the one that
+    # triggered it, so parallel guesses cannot be told apart (ADR-063).
+    assert [outcome.status_code for outcome in failed] == [
+        status.HTTP_423_LOCKED,
         status.HTTP_423_LOCKED,
     ]
     assert verified.status_code == status.HTTP_423_LOCKED
@@ -172,8 +174,10 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
     audit = MagicMock()
     uow = MagicMock()
     uow.commit = AsyncMock()
+    session_manager = MagicMock()
+    session_manager.extract_client_info.return_value = ("192.0.2.10", "pytest")
     validator = CredentialValidator(
-        uow, MagicMock(), profiles, lockout_service, audit, MagicMock()
+        uow, MagicMock(), profiles, lockout_service, audit, session_manager
     )
 
     with patch.object(
@@ -193,7 +197,9 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
     assert rejected.value.status_code == status.HTTP_423_LOCKED
     assert rejected.value.headers == {"Retry-After": "30"}
     assert lockout_service.get_active_lockout.await_count == 2
-    lockout_service.get_active_lockout.assert_awaited_with("user@example.test")
+    lockout_service.get_active_lockout.assert_awaited_with(
+        "user@example.test", "192.0.2.10"
+    )
     lockout_service.clear_failed_attempts.assert_not_awaited()
     audit.log.assert_called_once()
     assert audit.log.call_args.kwargs["reason"] == "locked"
@@ -202,6 +208,7 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
 
 async def test_lockout_read_takes_the_email_lock_before_pruning(monkeypatch) -> None:
     monkeypatch.setattr(settings, "auth_lockout_thresholds", "5:30")
+    monkeypatch.setattr(settings, "auth_lockout_account_thresholds", "")
     events: list[tuple[str, object]] = []
     db = AsyncMock()
     db.execute.side_effect = lambda statement, parameters=None: events.append(
@@ -214,7 +221,7 @@ async def test_lockout_read_takes_the_email_lock_before_pruning(monkeypatch) -> 
     )
     service._fetch_recent_attempts = AsyncMock(return_value=[])
 
-    assert await service.get_active_lockout("lock@example.test") is None
+    assert await service.get_active_lockout("lock@example.test", "192.0.2.10") is None
 
     assert len(events) == 2
     assert "pg_advisory_xact_lock" in str(events[0][0])

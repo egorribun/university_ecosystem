@@ -96,7 +96,7 @@ def test_no_new_wildcard_expansion_or_not_acceptable_response(
     ("status", "expected"),
     (
         (401, "Could not validate credentials"),
-        (423, "Too many failed attempts. Your account is temporarily locked."),
+        (423, "Too many failed attempts. Sign-in is temporarily limited."),
     ),
 )
 @pytest.mark.parametrize("header", ("ru;q=0", "ru;q=NaN,en;q=1"))

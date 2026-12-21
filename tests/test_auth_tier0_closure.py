@@ -74,15 +74,21 @@ async def test_lockout_zero_limits_and_disabled_rules_return_safely(monkeypatch)
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings, "auth_lockout_thresholds", [])
+    monkeypatch.setattr(settings, "auth_lockout_account_thresholds", [])
     monkeypatch.setattr(settings, "auth_lockout_history_minutes", 0)
     service = LockoutService(AsyncMock())
     service.repo.get_failed_attempts = AsyncMock(return_value=[])
 
     assert service._max_lockout_threshold() == 0
     await service._prune_stale_attempts("user@example.com")
-    assert await service._fetch_recent_attempts("user@example.com", 0) == []
-    assert await service.get_active_lockout("user@example.com") is None
-    service.repo.get_failed_attempts.assert_awaited_once_with("user@example.com", 1)
+    assert (
+        await service._fetch_recent_attempts("user@example.com", 0, source="192.0.2.1")
+        == []
+    )
+    assert await service.get_active_lockout("user@example.com", "192.0.2.1") is None
+    service.repo.get_failed_attempts.assert_awaited_once_with(
+        "user@example.com", 1, source="192.0.2.1"
+    )
 
 
 @pytest.mark.asyncio
@@ -91,6 +97,7 @@ async def test_lockout_register_uses_postgres_advisory_lock(monkeypatch):
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings, "auth_lockout_thresholds", "1:60")
+    monkeypatch.setattr(settings, "auth_lockout_account_thresholds", "")
     monkeypatch.setattr(settings, "auth_lockout_history_minutes", 0)
     db = AsyncMock()
     service = LockoutService(db)
@@ -100,8 +107,8 @@ async def test_lockout_register_uses_postgres_advisory_lock(monkeypatch):
     attempt = SimpleNamespace(attempted_at=datetime.now(UTC))
     service.repo.create_failed_attempt = AsyncMock(return_value=attempt)
 
-    lock_until, triggered, count = await service.register_failed_attempt(
-        "user@example.com", None
+    lock_until, triggered, count, _ = await service.register_failed_attempt(
+        "user@example.com", None, "192.0.2.1"
     )
 
     assert lock_until is not None
@@ -109,7 +116,7 @@ async def test_lockout_register_uses_postgres_advisory_lock(monkeypatch):
     assert count == 1
     db.execute.assert_awaited_once()
     service.repo.create_failed_attempt.assert_awaited_once_with(
-        email="user@example.com", user_id=None
+        email="user@example.com", user_id=None, ip_address="192.0.2.1"
     )
 
 

@@ -12,13 +12,15 @@ def mocks():
     lockout_service = AsyncMock()
     lockout_service.get_lockout_message = MagicMock()
     lockout_service.format_duration = MagicMock()
+    session_manager = MagicMock()
+    session_manager.extract_client_info.return_value = ("192.0.2.1", "UA")
     return {
         "uow": AsyncMock(),
         "user_repo": AsyncMock(),
         "profile_service": AsyncMock(),
         "lockout_service": lockout_service,
         "audit": MagicMock(),
-        "session_manager": MagicMock(),
+        "session_manager": session_manager,
         "request": AsyncMock(spec=Request),
         "bg_tasks": MagicMock(spec=BackgroundTasks),
     }
@@ -66,6 +68,7 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
         lock_until,
         True,
         5,
+        True,
     )
     mocks["lockout_service"].get_lockout_message.return_value = ("locked", 300)
     mocks["lockout_service"].format_duration.return_value = "5 minutes"
@@ -80,7 +83,7 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
 
         assert exc.value.status_code == 423
         mocks["lockout_service"].register_failed_attempt.assert_awaited_once_with(
-            "test@example.com", None
+            "test@example.com", None, "192.0.2.1"
         )
         mock_kick.assert_not_awaited()
 
@@ -89,7 +92,12 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
 async def test_validate_credentials_invalid_user_no_lockout(validator, mocks):
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = None
-    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
+    mocks["lockout_service"].register_failed_attempt.return_value = (
+        None,
+        False,
+        1,
+        False,
+    )
 
     mocks["session_manager"].extract_client_info.return_value = ("1.2.3.4", "UA")
 
@@ -120,6 +128,7 @@ async def test_validate_credentials_invalid_password_triggers_lockout(
         lock_until,
         True,
         5,
+        True,
     )
     mocks["lockout_service"].get_lockout_message.return_value = ("locked", 300)
     mocks["lockout_service"].format_duration.return_value = "5 minutes"
@@ -148,7 +157,12 @@ async def test_validate_credentials_invalid_password_no_lockout(
     user = MagicMock(id="123", full_name="John Doe", hashed_password="hash")
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = user
-    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
+    mocks["lockout_service"].register_failed_attempt.return_value = (
+        None,
+        False,
+        1,
+        False,
+    )
 
     mocks["session_manager"].extract_client_info.return_value = ("1.2.3.4", "UA")
 
@@ -218,7 +232,12 @@ async def test_unknown_account_dummy_argon2_check_uses_submitted_password(
     attempted = uuid4().hex
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = None
-    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
+    mocks["lockout_service"].register_failed_attempt.return_value = (
+        None,
+        False,
+        1,
+        False,
+    )
     mocks["session_manager"].extract_client_info.return_value = (
         "127.0.0.1",
         "test-agent",
@@ -305,7 +324,12 @@ async def test_lookup_transaction_is_released_before_any_password_hashing(
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = user
     mocks["lockout_service"].clear_failed_attempts.return_value = 0
-    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
+    mocks["lockout_service"].register_failed_attempt.return_value = (
+        None,
+        False,
+        1,
+        False,
+    )
     mocks["session_manager"].extract_client_info.return_value = ("127.0.0.1", "ua")
     mocks["uow"].commit.side_effect = lambda: events.append("commit")
 

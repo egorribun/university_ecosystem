@@ -182,10 +182,12 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
         def __init__(self, session: AsyncDatabaseSession) -> None:
             self.db = session
 
-        async def get_active_lockout(self, email: str) -> datetime | None:
+        async def get_active_lockout(
+            self, email: str, client_ip: str | None
+        ) -> datetime | None:
             return None
 
-        async def clear_failed_attempts(self, email: str) -> int:
+        async def clear_failed_attempts(self, email: str, client_ip: str | None) -> int:
             return 0
 
     redis_service = RedisSessionService()
@@ -326,19 +328,23 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
         def __init__(self, session: AsyncDatabaseSession) -> None:
             self.db = session
 
-        async def get_active_lockout(self, email: str) -> datetime | None:
+        async def get_active_lockout(
+            self, email: str, client_ip: str | None
+        ) -> datetime | None:
             return None
 
-        async def clear_failed_attempts(self, email: str) -> int:
+        async def clear_failed_attempts(self, email: str, client_ip: str | None) -> int:
             return 0
 
+    session_manager = MagicMock()
+    session_manager.extract_client_info.return_value = ("192.0.2.1", "pytest")
     validator = CredentialValidator(
         uow,
         repo,
         _RepositoryProfileService(repo),
         _NoLockoutService(db_session),
         MagicMock(),
-        MagicMock(),
+        session_manager,
     )
     request = Request(
         {

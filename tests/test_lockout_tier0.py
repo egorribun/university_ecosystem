@@ -11,6 +11,8 @@ import pytest
 
 from tests.helpers.async_events import wait_for_task_event
 
+_CLIENT_IP = "192.0.2.1"
+
 
 def _attempt(attempted_at: datetime) -> SimpleNamespace:
     return SimpleNamespace(attempted_at=attempted_at)
@@ -155,15 +157,21 @@ async def test_fetch_recent_attempts_clamps_limit_and_reverses_db_order(
     second = _attempt(datetime.now(UTC) - timedelta(seconds=1))
     service.repo.get_failed_attempts = AsyncMock(return_value=[first, second])
 
-    attempts = await service._fetch_recent_attempts("ordered@example.com", 0)
+    attempts = await service._fetch_recent_attempts(
+        "ordered@example.com", 0, source=_CLIENT_IP
+    )
 
     assert attempts == [second, first]
-    service.repo.get_failed_attempts.assert_awaited_once_with("ordered@example.com", 1)
+    service.repo.get_failed_attempts.assert_awaited_once_with(
+        "ordered@example.com", 1, source=_CLIENT_IP
+    )
     service.repo.get_failed_attempts.reset_mock()
 
-    await service._fetch_recent_attempts("ordered@example.com", 2)
+    await service._fetch_recent_attempts("ordered@example.com", 2, source=_CLIENT_IP)
 
-    service.repo.get_failed_attempts.assert_awaited_once_with("ordered@example.com", 2)
+    service.repo.get_failed_attempts.assert_awaited_once_with(
+        "ordered@example.com", 2, source=_CLIENT_IP
+    )
 
 
 @pytest.mark.asyncio
@@ -187,17 +195,20 @@ async def test_get_active_lockout_prunes_and_reads_recent_attempts(monkeypatch) 
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "1:10")
+    monkeypatch.setattr(settings.security, "auth_lockout_account_thresholds", "")
     service = LockoutService(AsyncMock())
     service._prune_stale_attempts = AsyncMock()
     service._fetch_recent_attempts = AsyncMock(
         return_value=[_attempt(datetime.now(UTC))]
     )
 
-    lock_until = await service.get_active_lockout("active@example.com")
+    lock_until = await service.get_active_lockout("active@example.com", _CLIENT_IP)
 
     assert lock_until is not None
     service._prune_stale_attempts.assert_awaited_once_with("active@example.com")
-    service._fetch_recent_attempts.assert_awaited_once_with("active@example.com", 1)
+    service._fetch_recent_attempts.assert_awaited_once_with(
+        "active@example.com", 1, source=_CLIENT_IP
+    )
 
 
 @pytest.mark.asyncio
@@ -208,10 +219,11 @@ async def test_get_active_lockout_without_rules_does_not_query_repository(
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "invalid")
+    monkeypatch.setattr(settings.security, "auth_lockout_account_thresholds", "")
     service = LockoutService(AsyncMock())
     service.repo.get_failed_attempts = AsyncMock()
 
-    assert await service.get_active_lockout("no-rules@example.com") is None
+    assert await service.get_active_lockout("no-rules@example.com", _CLIENT_IP) is None
     assert service._max_lockout_threshold() == 0
     service.repo.get_failed_attempts.assert_not_awaited()
 
@@ -295,6 +307,7 @@ async def test_register_failed_attempt_uses_postgres_advisory_lock(monkeypatch) 
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "1:30")
+    monkeypatch.setattr(settings.security, "auth_lockout_account_thresholds", "")
     db = AsyncMock()
     service = LockoutService(db)
     service._is_postgresql = True
@@ -304,7 +317,9 @@ async def test_register_failed_attempt_uses_postgres_advisory_lock(monkeypatch) 
     service.repo.create_failed_attempt = AsyncMock(return_value=attempt)
 
     email = "postgres@example.com"
-    lock_until, triggered, count = await service.register_failed_attempt(email, None)
+    lock_until, triggered, count, _ = await service.register_failed_attempt(
+        email, None, _CLIENT_IP
+    )
 
     assert lock_until is not None
     assert triggered is True
@@ -330,6 +345,7 @@ async def test_register_failed_attempt_skips_postgres_lock_for_sqlite(
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "1:30")
+    monkeypatch.setattr(settings.security, "auth_lockout_account_thresholds", "")
     db = AsyncMock()
     service = LockoutService(db)
     service._is_postgresql = False
@@ -339,7 +355,7 @@ async def test_register_failed_attempt_skips_postgres_lock_for_sqlite(
         return_value=_attempt(datetime.now(UTC))
     )
 
-    await service.register_failed_attempt("sqlite@example.com", None)
+    await service.register_failed_attempt("sqlite@example.com", None, _CLIENT_IP)
 
     db.execute.assert_not_awaited()
     db.flush.assert_awaited_once()
@@ -356,10 +372,12 @@ async def test_clear_failed_attempts_commits_and_returns_count(monkeypatch) -> N
     service = LockoutService(db)
     service.repo.clear_failed_attempts = AsyncMock(return_value=4)
 
-    count = await service.clear_failed_attempts("clear@example.com")
+    count = await service.clear_failed_attempts("clear@example.com", _CLIENT_IP)
 
     assert count == 4
-    service.repo.clear_failed_attempts.assert_awaited_once_with("clear@example.com")
+    service.repo.clear_failed_attempts.assert_awaited_once_with(
+        "clear@example.com", source=_CLIENT_IP
+    )
     db.commit.assert_awaited_once()
 
 
@@ -392,18 +410,22 @@ class _InterleavedLockoutRepository:
     async def prune_stale_failed_attempts(self, _email, _cutoff) -> None:
         return None
 
-    async def get_failed_attempts(self, email: str, limit: int):
+    async def get_failed_attempts(self, email: str, limit: int, *, source: str):
+        assert source == _CLIENT_IP
         matches = [attempt for row_email, attempt in self.rows if row_email == email]
         return sorted(matches, key=lambda item: item.attempted_at, reverse=True)[:limit]
 
-    async def create_failed_attempt(self, *, email: str, user_id) -> SimpleNamespace:
+    async def create_failed_attempt(
+        self, *, email: str, user_id, ip_address: str
+    ) -> SimpleNamespace:
         self.insert_started.set()
         await self.allow_insert.wait()
         attempt = _attempt(datetime.now(UTC))
         self.rows.append((email, attempt))
         return attempt
 
-    async def clear_failed_attempts(self, email: str) -> int:
+    async def clear_failed_attempts(self, email: str, *, source: str) -> int:
+        assert source == _CLIENT_IP
         self.clear_started.set()
         before = len(self.rows)
         self.rows = [
@@ -421,6 +443,7 @@ async def test_successful_clear_serializes_after_inflight_failed_attempt(
     from app.services.auth.lockout import LockoutService
 
     monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "1:30")
+    monkeypatch.setattr(settings.security, "auth_lockout_account_thresholds", "")
     monkeypatch.setattr(settings.security, "auth_lockout_history_minutes", 0)
     advisory_lock = asyncio.Lock()
     repository = _InterleavedLockoutRepository()
@@ -434,12 +457,12 @@ async def test_successful_clear_serializes_after_inflight_failed_attempt(
 
     async with asyncio.TaskGroup() as tasks:
         failed_attempt = tasks.create_task(
-            failed_service.register_failed_attempt("race@example.com", None)
+            failed_service.register_failed_attempt("race@example.com", None, _CLIENT_IP)
         )
         try:
             await wait_for_task_event(failed_attempt, repository.insert_started)
             successful_clear = tasks.create_task(
-                clear_service.clear_failed_attempts("race@example.com")
+                clear_service.clear_failed_attempts("race@example.com", _CLIENT_IP)
             )
             await asyncio.sleep(0)
             assert repository.clear_started.is_set() is False
