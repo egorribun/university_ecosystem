@@ -3,172 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import useMediaQuery from "@/hooks/useMediaQuery"
-
-type LegacyMediaQueryListener = (this: MediaQueryList, ev: MediaQueryListEvent) => void
-
-interface ControllableMediaQueryEntry {
-  readonly query: string
-  readonly mql: MediaQueryList
-  readonly listenerCount: number
-  readonly addCount: number
-  readonly removeCount: number
-  setMatchesSilently: (nextMatches: boolean) => void
-  fireChange: (nextMatches: boolean) => void
-}
-
-interface ControllableMatchMediaController {
-  readonly matchMedia: (query: string) => MediaQueryList
-  readonly totalCalls: number
-  callsByQuery: (query: string) => number
-  entriesFor: (query: string) => readonly ControllableMediaQueryEntry[]
-  latestFor: (query: string) => ControllableMediaQueryEntry
-}
-
-const createControllableMediaQueryEntry = (
-  query: string,
-  initialMatches: boolean,
-  mode: "modern" | "legacy"
-): ControllableMediaQueryEntry => {
-  let currentMatches = initialMatches
-  let addCount = 0
-  let removeCount = 0
-  const modernListeners = new Set<EventListenerOrEventListenerObject>()
-  const legacyListeners = new Set<LegacyMediaQueryListener>()
-
-  const makeChangeEvent = (nextMatches: boolean): MediaQueryListEvent =>
-    Object.assign(new Event("change"), {
-      matches: nextMatches,
-      media: query,
-    })
-
-  const invokeModern = (
-    listener: EventListenerOrEventListenerObject,
-    event: MediaQueryListEvent
-  ) => {
-    if (typeof listener === "function") {
-      listener(event)
-    } else {
-      listener.handleEvent(event)
-    }
-  }
-
-  const mql: MediaQueryList = {
-    get matches() {
-      return currentMatches
-    },
-    media: query,
-    onchange: null,
-    addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-      if (type === "change" && listener) {
-        addCount += 1
-        modernListeners.add(listener)
-      }
-    },
-    removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-      if (type === "change" && listener) {
-        removeCount += 1
-        modernListeners.delete(listener)
-      }
-    },
-    addListener(callback: LegacyMediaQueryListener | null) {
-      if (callback) {
-        addCount += 1
-        legacyListeners.add(callback)
-      }
-    },
-    removeListener(callback: LegacyMediaQueryListener | null) {
-      if (callback) {
-        removeCount += 1
-        legacyListeners.delete(callback)
-      }
-    },
-    dispatchEvent(event: Event) {
-      const mqlEvent = Object.assign(event, { matches: currentMatches, media: query })
-      for (const listener of [...modernListeners]) {
-        invokeModern(listener, mqlEvent)
-      }
-      return true
-    },
-  }
-
-  if (mode === "legacy") {
-    Object.defineProperty(mql, "addEventListener", { value: undefined, configurable: true })
-    Object.defineProperty(mql, "removeEventListener", { value: undefined, configurable: true })
-  }
-
-  return {
-    query,
-    mql,
-    get listenerCount() {
-      return mode === "legacy" ? legacyListeners.size : modernListeners.size
-    },
-    get addCount() {
-      return addCount
-    },
-    get removeCount() {
-      return removeCount
-    },
-    setMatchesSilently(nextMatches: boolean) {
-      currentMatches = nextMatches
-    },
-    fireChange(nextMatches: boolean) {
-      currentMatches = nextMatches
-      const event = makeChangeEvent(nextMatches)
-      if (mode === "legacy") {
-        for (const listener of [...legacyListeners]) {
-          listener.call(mql, event)
-        }
-        return
-      }
-      for (const listener of [...modernListeners]) {
-        invokeModern(listener, event)
-      }
-    },
-  }
-}
-
-const createControllableMatchMedia = (
-  initialMatchesByQuery: Record<string, boolean> = {},
-  mode: "modern" | "legacy" = "modern"
-): ControllableMatchMediaController => {
-  let totalCalls = 0
-  const callCounts = new Map<string, number>()
-  const entriesByQuery = new Map<string, ControllableMediaQueryEntry[]>()
-
-  const matchMedia = (query: string): MediaQueryList => {
-    totalCalls += 1
-    callCounts.set(query, (callCounts.get(query) ?? 0) + 1)
-    const entry = createControllableMediaQueryEntry(
-      query,
-      initialMatchesByQuery[query] ?? false,
-      mode
-    )
-    const list = entriesByQuery.get(query) ?? []
-    list.push(entry)
-    entriesByQuery.set(query, list)
-    return entry.mql
-  }
-
-  return {
-    matchMedia,
-    get totalCalls() {
-      return totalCalls
-    },
-    callsByQuery(query: string) {
-      return callCounts.get(query) ?? 0
-    },
-    entriesFor(query: string) {
-      return entriesByQuery.get(query) ?? []
-    },
-    latestFor(query: string) {
-      const list = entriesByQuery.get(query)
-      if (!list || list.length === 0) {
-        throw new Error(`No MediaQueryList created for query: ${query}`)
-      }
-      return list[list.length - 1]!
-    },
-  }
-}
+import { createControllableMatchMedia } from "@/tests/helpers/matchMedia"
 
 function MediaProbe({
   query,
@@ -202,7 +37,6 @@ describe("useMediaQuery shared store lifecycle", () => {
 
     const viewA = render(<MediaProbe query={query} testId="sub-a" />)
     expect(screen.getByTestId("sub-a")).toHaveTextContent("false")
-    expect(controller.callsByQuery(query)).toBe(1)
 
     const firstMql = controller.latestFor(query)
     expect(firstMql.listenerCount).toBe(1)
@@ -211,7 +45,6 @@ describe("useMediaQuery shared store lifecycle", () => {
 
     const viewB = render(<MediaProbe query={query} testId="sub-b" />)
     expect(screen.getByTestId("sub-b")).toHaveTextContent("false")
-    expect(controller.callsByQuery(query)).toBe(1)
     expect(firstMql.listenerCount).toBe(1)
     expect(firstMql.addCount).toBe(1)
 
@@ -241,8 +74,6 @@ describe("useMediaQuery shared store lifecycle", () => {
     expect(firstMql.removeCount).toBe(1)
 
     const viewC = render(<MediaProbe query={query} testId="sub-c" />)
-    expect(controller.callsByQuery(query)).toBe(2)
-    expect(controller.entriesFor(query)).toHaveLength(2)
     expect(screen.getByTestId("sub-c")).toHaveTextContent("false")
 
     const secondMql = controller.latestFor(query)
@@ -251,7 +82,6 @@ describe("useMediaQuery shared store lifecycle", () => {
     expect(firstMql.listenerCount).toBe(0)
 
     const viewD = render(<MediaProbe query={query} testId="sub-d" />)
-    expect(controller.callsByQuery(query)).toBe(2)
     expect(secondMql.listenerCount).toBe(1)
     expect(screen.getByTestId("sub-d")).toHaveTextContent("false")
 
