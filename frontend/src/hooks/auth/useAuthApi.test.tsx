@@ -20,6 +20,7 @@ import {
 import { API_UNAUTHORIZED_EVENT } from "@/api/client"
 import { SPOTIFY_REAUTH_EVENT } from "@/hooks/useNowPlaying"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import { deferred } from "@/tests/helpers/testHarness"
 
 // ---------------------------------------------------------------------------
 // Module mocks. The api layer is fully mocked — never hits MSW (a contract
@@ -1766,13 +1767,8 @@ describe("logout", () => {
 
   it("keeps logout uncertainty when a second unconfirmed caller joins a failing sign-out", async () => {
     const w = makeWires({ user: fullUser() })
-    let fail!: () => void
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          fail = () => reject(new Error("logout unavailable"))
-        })
-    )
+    const logoutResponse = deferred<never>()
+    mocks.apiPost.mockImplementationOnce(() => logoutResponse.promise)
     const { result } = renderApi(w)
     let first!: Promise<boolean>
     let joined!: Promise<boolean>
@@ -1787,7 +1783,7 @@ describe("logout", () => {
     expect(joined).toBe(first)
 
     await act(async () => {
-      fail()
+      logoutResponse.reject(new Error("logout unavailable"))
       await first
     })
 
@@ -1797,21 +1793,11 @@ describe("logout", () => {
   })
 
   it("keeps joining account B's active sign-out after account A's superseded sign-out settles", async () => {
-    let resolveA!: (value: { status: number; data: object }) => void
-    let resolveB!: (value: { status: number; data: object }) => void
+    const accountAResponse = deferred<{ status: number; data: object }>()
+    const accountBResponse = deferred<{ status: number; data: object }>()
     mocks.apiPost
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveA = resolve
-          })
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveB = resolve
-          })
-      )
+      .mockImplementationOnce(() => accountAResponse.promise)
+      .mockImplementationOnce(() => accountBResponse.promise)
     const w = makeWires({ user: fullUser({ id: "account-a" }) })
     const { result, rerender } = renderApi(w)
     let flightA!: Promise<boolean>
@@ -1832,7 +1818,7 @@ describe("logout", () => {
     await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledTimes(2))
 
     await act(async () => {
-      resolveA({ status: 200, data: {} })
+      accountAResponse.resolve({ status: 200, data: {} })
       await flightA
     })
     await expect(flightA).resolves.toBe(false)
@@ -1844,7 +1830,7 @@ describe("logout", () => {
     expect(mocks.apiPost).toHaveBeenCalledTimes(2)
 
     await act(async () => {
-      resolveB({ status: 200, data: {} })
+      accountBResponse.resolve({ status: 200, data: {} })
       await Promise.all([flightB, joinedB])
     })
     await expect(joinedB).resolves.toBe(true)
@@ -3125,13 +3111,8 @@ describe("authenticated MFA step-up", () => {
   })
 
   it("ignores an authenticated step-up verification when the session epoch changes mid-flight", async () => {
-    let resolveVerify!: (value: { status: number; data: { user: User } }) => void
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveVerify = resolve
-        })
-    )
+    const verifyResponse = deferred<{ status: number; data: { user: User } }>()
+    mocks.apiPost.mockImplementationOnce(() => verifyResponse.promise)
     const currentUser = fullUser()
     const w = makeWires({
       user: currentUser,
@@ -3151,7 +3132,7 @@ describe("authenticated MFA step-up", () => {
 
     let accepted: boolean | undefined
     await act(async () => {
-      resolveVerify({ status: 200, data: { user: currentUser } })
+      verifyResponse.resolve({ status: 200, data: { user: currentUser } })
       accepted = await pending
     })
 
@@ -3229,19 +3210,14 @@ describe("authentication cancellation boundaries", () => {
   })
 
   it("does not clear a newer session when logout settles after unmount", async () => {
-    let resolve!: (value: { status: number; data: object }) => void
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done
-        })
-    )
+    const logoutResponse = deferred<{ status: number; data: object }>()
+    mocks.apiPost.mockImplementationOnce(() => logoutResponse.promise)
     const w = makeWires({ user: fullUser() })
     const { result, unmount } = renderApi(w)
     const pending = result.current.logout()
     await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout"))
     unmount()
-    resolve({ status: 200, data: {} })
+    logoutResponse.resolve({ status: 200, data: {} })
     await pending
     expect(w.handleUnauthorized).not.toHaveBeenCalled()
   })
@@ -3305,19 +3281,14 @@ describe("authentication cancellation boundaries", () => {
   })
 
   it("resolves false when logout finishes after unmount", async () => {
-    let resolve!: (value: { status: number; data: object }) => void
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done
-        })
-    )
+    const Response = deferred<{ status: number; data: object }>()
+    mocks.apiPost.mockImplementationOnce(() => Response.promise)
     const w = makeWires({ user: fullUser() })
     const { result, unmount } = renderApi(w)
     const pending = result.current.logout()
     await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout"))
     unmount()
-    resolve({ status: 200, data: {} })
+    Response.resolve({ status: 200, data: {} })
 
     await expect(pending).resolves.toBe(false)
     expect(w.handleUnauthorized).not.toHaveBeenCalled()
@@ -3335,28 +3306,13 @@ describe("authentication cancellation boundaries", () => {
 
 describe("overlapping auth operations", () => {
   it("keeps authOperation active when an earlier refresh settles while login is still in flight", async () => {
-    let resolveFirstRefresh!: (value: User) => void
-    let resolveSecondRefresh!: (value: User) => void
-    let resolveLogin!: (value: { status: number; data: { user: User } }) => void
+    const firstRefreshResponse = deferred<User>()
+    const secondRefreshResponse = deferred<User>()
+    const loginResponse = deferred<{ status: number; data: { user: User } }>()
     mocks.fetchCurrentUser
-      .mockImplementationOnce(
-        () =>
-          new Promise<User>((resolve) => {
-            resolveFirstRefresh = resolve
-          })
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise<User>((resolve) => {
-            resolveSecondRefresh = resolve
-          })
-      )
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveLogin = resolve
-        })
-    )
+      .mockImplementationOnce(() => firstRefreshResponse.promise)
+      .mockImplementationOnce(() => secondRefreshResponse.promise)
+    mocks.apiPost.mockImplementationOnce(() => loginResponse.promise)
 
     const w = makeWires()
     const { result } = renderApi(w)
@@ -3371,47 +3327,32 @@ describe("overlapping auth operations", () => {
     })
 
     await act(async () => {
-      resolveFirstRefresh(fullUser({ id: "r1" }))
+      firstRefreshResponse.resolve(fullUser({ id: "r1" }))
       await firstRefresh
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveSecondRefresh(fullUser({ id: "r2" }))
+      secondRefreshResponse.resolve(fullUser({ id: "r2" }))
       await secondRefresh
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveLogin({ status: 200, data: { user: fullUser({ id: "logged-in" }) } })
+      loginResponse.resolve({ status: 200, data: { user: fullUser({ id: "logged-in" }) } })
       await pendingLogin
     })
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
 
   it("keeps authOperation active when an earlier refresh settles while MFA verification is still in flight", async () => {
-    let resolveFirstRefresh!: (value: User) => void
-    let resolveSecondRefresh!: (value: User) => void
-    let resolveVerify!: (value: { status: number; data: { user: User } }) => void
+    const firstRefreshResponse = deferred<User>()
+    const secondRefreshResponse = deferred<User>()
+    const verifyResponse = deferred<{ status: number; data: { user: User } }>()
     mocks.fetchCurrentUser
-      .mockImplementationOnce(
-        () =>
-          new Promise<User>((resolve) => {
-            resolveFirstRefresh = resolve
-          })
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise<User>((resolve) => {
-            resolveSecondRefresh = resolve
-          })
-      )
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveVerify = resolve
-        })
-    )
+      .mockImplementationOnce(() => firstRefreshResponse.promise)
+      .mockImplementationOnce(() => secondRefreshResponse.promise)
+    mocks.apiPost.mockImplementationOnce(() => verifyResponse.promise)
 
     const w = makeWires()
     const { result } = renderApi(w)
@@ -3426,47 +3367,32 @@ describe("overlapping auth operations", () => {
     })
 
     await act(async () => {
-      resolveFirstRefresh(fullUser({ id: "r1" }))
+      firstRefreshResponse.resolve(fullUser({ id: "r1" }))
       await firstRefresh
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveSecondRefresh(fullUser({ id: "r2" }))
+      secondRefreshResponse.resolve(fullUser({ id: "r2" }))
       await secondRefresh
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveVerify({ status: 200, data: { user: fullUser({ id: "mfa-done" }) } })
+      verifyResponse.resolve({ status: 200, data: { user: fullUser({ id: "mfa-done" }) } })
       await pendingMfa
     })
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
 
   it("keeps authOperation active when an earlier login settles while a newer refresh is still in flight", async () => {
-    let resolveFirstLogin!: (value: { status: number; data: { user: User } }) => void
-    let resolveSecondLogin!: (value: { status: number; data: { user: User } }) => void
-    let resolveRefresh!: (value: User) => void
+    const firstLoginResponse = deferred<{ status: number; data: { user: User } }>()
+    const secondLoginResponse = deferred<{ status: number; data: { user: User } }>()
+    const refreshResponse = deferred<User>()
     mocks.apiPost
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveFirstLogin = resolve
-          })
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveSecondLogin = resolve
-          })
-      )
-    mocks.fetchCurrentUser.mockImplementationOnce(
-      () =>
-        new Promise<User>((resolve) => {
-          resolveRefresh = resolve
-        })
-    )
+      .mockImplementationOnce(() => firstLoginResponse.promise)
+      .mockImplementationOnce(() => secondLoginResponse.promise)
+    mocks.fetchCurrentUser.mockImplementationOnce(() => refreshResponse.promise)
 
     const w = makeWires()
     const { result } = renderApi(w)
@@ -3481,39 +3407,29 @@ describe("overlapping auth operations", () => {
     })
 
     await act(async () => {
-      resolveFirstLogin({ status: 200, data: { user: fullUser({ id: "l1" }) } })
+      firstLoginResponse.resolve({ status: 200, data: { user: fullUser({ id: "l1" }) } })
       await firstLogin
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveSecondLogin({ status: 200, data: { user: fullUser({ id: "l2" }) } })
+      secondLoginResponse.resolve({ status: 200, data: { user: fullUser({ id: "l2" }) } })
       await secondLogin
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveRefresh(fullUser({ id: "refreshed" }))
+      refreshResponse.resolve(fullUser({ id: "refreshed" }))
       await pendingRefresh
     })
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
 
   it("keeps authOperation active when an earlier MFA verification settles while a newer refresh is still in flight", async () => {
-    let resolveVerify!: (value: { status: number; data: { user: User } }) => void
-    let resolveRefresh!: (value: User) => void
-    mocks.apiPost.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveVerify = resolve
-        })
-    )
-    mocks.fetchCurrentUser.mockImplementationOnce(
-      () =>
-        new Promise<User>((resolve) => {
-          resolveRefresh = resolve
-        })
-    )
+    const verifyResponse = deferred<{ status: number; data: { user: User } }>()
+    const refreshResponse = deferred<User>()
+    mocks.apiPost.mockImplementationOnce(() => verifyResponse.promise)
+    mocks.fetchCurrentUser.mockImplementationOnce(() => refreshResponse.promise)
 
     const w = makeWires()
     const { result } = renderApi(w)
@@ -3526,13 +3442,13 @@ describe("overlapping auth operations", () => {
     })
 
     await act(async () => {
-      resolveVerify({ status: 200, data: { user: fullUser({ id: "mfa-1" }) } })
+      verifyResponse.resolve({ status: 200, data: { user: fullUser({ id: "mfa-1" }) } })
       await pendingVerify
     })
     expect(w.setAuthOperation).not.toHaveBeenCalledWith(false)
 
     await act(async () => {
-      resolveRefresh(fullUser({ id: "refreshed" }))
+      refreshResponse.resolve(fullUser({ id: "refreshed" }))
       await pendingRefresh
     })
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)

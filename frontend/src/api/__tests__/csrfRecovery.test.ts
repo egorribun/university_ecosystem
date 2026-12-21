@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { forceRefreshCsrfCookie } from "../csrfRecovery"
+import { deferred } from "@/tests/helpers/testHarness"
 
 describe("forceRefreshCsrfCookie", () => {
   beforeEach(() => {
@@ -43,13 +44,10 @@ describe("forceRefreshCsrfCookie", () => {
   it("aborts the in-flight recovery fetch when the caller signal aborts", async () => {
     const caller = new AbortController()
     let capturedSignal: AbortSignal | null | undefined
-    let finishFetch!: (response: Response) => void
-    const fetchPromise = new Promise<Response>((resolve) => {
-      finishFetch = resolve
-    })
+    const fetchResponse = deferred<Response>()
     const fetchSpy = vi.fn<typeof fetch>((_input, init) => {
       capturedSignal = init?.signal
-      return fetchPromise
+      return fetchResponse.promise
     })
     vi.stubGlobal("fetch", fetchSpy)
 
@@ -61,7 +59,7 @@ describe("forceRefreshCsrfCookie", () => {
       caller.abort()
       expect(capturedSignal?.aborted).toBe(true)
     } finally {
-      finishFetch(new Response(null, { status: 204 }))
+      fetchResponse.resolve(new Response(null, { status: 204 }))
     }
 
     await expect(pending).resolves.toBe(false)

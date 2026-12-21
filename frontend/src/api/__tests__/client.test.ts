@@ -3,6 +3,7 @@ import { AxiosError, AxiosHeaders, isCancel } from "axios"
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios"
 
 import type { ApiRequestConfig } from "@/api/client"
+import { deferred } from "@/tests/helpers/testHarness"
 
 type Client = (typeof import("@/api/client"))["default"]
 
@@ -614,13 +615,8 @@ describe("api/client — method replay, SSR preservation, dedupe broadcasts, and
   })
 
   it("rejects with CanceledError rather than 403 when the session changes during a failed CSRF refresh", async () => {
-    let finishRefresh!: (response: Response) => void
-    const fetchSpy = vi.fn(
-      () =>
-        new Promise<Response>((resolve) => {
-          finishRefresh = resolve
-        })
-    )
+    const refreshResponse = deferred<Response>()
+    const fetchSpy = vi.fn(() => refreshResponse.promise)
     vi.stubGlobal("fetch", fetchSpy)
     const { default: client } = await import("@/api/client")
     const { invalidateSessionEpoch } = await import("@/stores/sessionEpoch")
@@ -635,7 +631,7 @@ describe("api/client — method replay, SSR preservation, dedupe broadcasts, and
       .catch((reason: unknown) => reason)
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce())
     invalidateSessionEpoch()
-    finishRefresh(new Response(null, { status: 503 }))
+    refreshResponse.resolve(new Response(null, { status: 503 }))
 
     const result = await pending
     expect(isCancel(result)).toBe(true)
@@ -754,15 +750,12 @@ describe("api/client — rate-limit retry session fences", () => {
       throw make429(config, { "retry-after": "1" })
     })
 
-    let resolveSecond!: (response: AxiosResponse) => void
+    const secondResponse = deferred<AxiosResponse>()
     let secondConfig: InternalAxiosRequestConfig | undefined
-    const adapter2 = vi.fn(
-      (config: InternalAxiosRequestConfig) =>
-        new Promise<AxiosResponse>((resolve) => {
-          secondConfig = config
-          resolveSecond = resolve
-        })
-    )
+    const adapter2 = vi.fn((config: InternalAxiosRequestConfig) => {
+      secondConfig = config
+      return secondResponse.promise
+    })
     const adapter3 = vi.fn(async (config: InternalAxiosRequestConfig) => responseFor(config))
 
     const request1 = client
@@ -798,7 +791,7 @@ describe("api/client — rate-limit retry session fences", () => {
       expect(adapter3).not.toHaveBeenCalled()
     } finally {
       if (secondConfig) {
-        resolveSecond(responseFor(secondConfig))
+        secondResponse.resolve(responseFor(secondConfig))
         await request2
       }
       await vi.advanceTimersByTimeAsync(1_000)

@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react"
 import { renderToString } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NewsDetailBody } from "@/components/news/NewsDetailBody"
+import { deferred } from "@/tests/helpers/testHarness"
 
 const { ensureWasmSanitizerInitialized, sanitizeArticleFragment, sanitizerState } = vi.hoisted(
   () => ({
@@ -194,11 +195,8 @@ describe("NewsDetailBody raw inline HTML handling", () => {
   })
 
   it("recovers and upgrades raw HTML after an initial sanitization error once WASM initializes", async () => {
-    let finishInitialization: ((ready: boolean) => void) | undefined
-    const initialization = new Promise<boolean>((resolve) => {
-      finishInitialization = resolve
-    })
-    ensureWasmSanitizerInitialized.mockReturnValue(initialization)
+    const initialization = deferred<boolean>()
+    ensureWasmSanitizerInitialized.mockReturnValue(initialization.promise)
     sanitizeArticleFragment.mockImplementationOnce(() => {
       throw new Error("sanitizer unavailable")
     })
@@ -209,8 +207,8 @@ describe("NewsDetailBody raw inline HTML handling", () => {
     expect(screen.getByText("Docs")).toBeInTheDocument()
 
     await act(async () => {
-      finishInitialization?.(true)
-      await initialization
+      initialization.resolve(true)
+      await initialization.promise
     })
 
     expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
@@ -220,11 +218,8 @@ describe("NewsDetailBody raw inline HTML handling", () => {
   })
 
   it("keeps plain-text fallback without retrying when WASM initialization reports false", async () => {
-    let finishInitialization: ((ready: boolean) => void) | undefined
-    const initialization = new Promise<boolean>((resolve) => {
-      finishInitialization = resolve
-    })
-    ensureWasmSanitizerInitialized.mockReturnValue(initialization)
+    const initialization = deferred<boolean>()
+    ensureWasmSanitizerInitialized.mockReturnValue(initialization.promise)
     sanitizeArticleFragment.mockImplementationOnce(() => null)
 
     render(<NewsDetailBody content={'# Heading\n\n<a href="https://example.edu">Docs</a>'} />)
@@ -233,8 +228,8 @@ describe("NewsDetailBody raw inline HTML handling", () => {
     expect(screen.getByText("Docs")).toBeInTheDocument()
 
     await act(async () => {
-      finishInitialization?.(false)
-      await initialization
+      initialization.resolve(false)
+      await initialization.promise
     })
 
     expect(screen.queryByRole("link", { name: "Docs" })).not.toBeInTheDocument()

@@ -12,6 +12,7 @@ import { ENCRYPTED_CACHE_PLACEHOLDER_USER_ID } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
+import { deferred } from "@/tests/helpers/testHarness"
 import { withExpectedConsole } from "@/tests/strictConsole"
 import {
   PROFILE_CACHE_SCHEMA_VERSION,
@@ -92,28 +93,22 @@ const drainContinuations = () =>
   })
 
 const createSubtleGate = <T,>(operation: (...args: unknown[]) => Promise<T>) => {
-  let signalStarted!: () => void
-  let release!: () => void
-  const started = new Promise<void>((resolve) => {
-    signalStarted = resolve
-  })
-  const released = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const started = deferred<void>()
+  const released = deferred<void>()
   let completion: Promise<T> | undefined
   return {
-    started,
+    started: started.promise,
     implementation: (...args: unknown[]) => {
       completion = (async () => {
         const result = await operation(...args)
-        signalStarted()
-        await released
+        started.resolve()
+        await released.promise
         return result
       })()
       return completion
     },
     finish: async () => {
-      release()
+      released.resolve()
       await completion
     },
   }
@@ -338,10 +333,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
     const signingKeyRef: MutableRefObject<string | null> = { current: signingKey }
     const promiseRef: MutableRefObject<Promise<string | null> | null> = { current: null }
     let blockNullProfile = false
-    let resumeTransition!: () => void
-    const suspendedTransition = new Promise<void>((resolve) => {
-      resumeTransition = resolve
-    })
+    const suspendedTransition = deferred<void>()
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>
         <Suspense fallback={<div>Suspending profile clear</div>}>{children}</Suspense>
@@ -358,7 +350,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
           async () => signingKeyRef.current
         )
         if (blockNullProfile && profile.user === null) {
-          throw suspendedTransition
+          throw suspendedTransition.promise
         }
         return profile
       },
@@ -392,7 +384,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
       await act(async () => {
         blockNullProfile = false
         view.unmount()
-        resumeTransition()
+        suspendedTransition.resolve()
         await suspendedTransition
       })
       queryClient.clear()
@@ -700,10 +692,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
     const currentUser = { ...testUser, id: "rev-initial-owner", full_name: "Initial Owner" }
     const nextProfile = { ...currentUser, full_name: "Committed Transition Owner" }
     let blockPendingProfile = false
-    let resumeTransition!: () => void
-    const suspendedTransition = new Promise<void>((resolve) => {
-      resumeTransition = resolve
-    })
+    const suspendedTransition = deferred<void>()
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>
         <Suspense fallback={<div>Suspending revision update</div>}>{children}</Suspense>
@@ -718,7 +707,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
           ensureSessionSigningKey
         )
         if (blockPendingProfile && profile.user?.full_name === nextProfile.full_name) {
-          throw suspendedTransition
+          throw suspendedTransition.promise
         }
         return profile
       },
@@ -765,7 +754,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
 
       await act(async () => {
         blockPendingProfile = false
-        resumeTransition()
+        suspendedTransition.resolve()
         await suspendedTransition
       })
       expect(view.result.current.user).toEqual(nextProfile)
@@ -807,7 +796,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
       await act(async () => {
         blockPendingProfile = false
         view.unmount()
-        resumeTransition()
+        suspendedTransition.resolve()
         await suspendedTransition
       })
       queryClient.clear()
