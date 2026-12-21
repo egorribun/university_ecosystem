@@ -2,6 +2,7 @@ import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tans
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLayoutEffect, type PropsWithChildren } from "react"
+import { createRoot } from "react-dom/client"
 
 import type { NewsItem } from "@/api/news"
 import {
@@ -12,6 +13,7 @@ import {
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { isReleased } from "@/tests/helpers/garbageCollection"
 import type { UserState } from "@/types/Auth"
 import type { PaginatedResponse } from "@/types/Pagination"
 
@@ -111,6 +113,27 @@ const makeClient = () =>
   new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   })
+
+// A bare root: Testing Library keeps its mounted roots until the test ends, which
+// would hold the client whether or not the feed let go of it.
+function mountAndUnmountFeed(): WeakRef<object> {
+  const client = makeClient()
+  client.setQueryData(newsListQueryKey(filters), infinite(accountAItem))
+  const root = createRoot(document.createElement("div"))
+  function Feed() {
+    useNewsListQuery(filters, { enabled: false })
+    return null
+  }
+  act(() => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <Feed />
+      </QueryClientProvider>
+    )
+  })
+  act(() => root.unmount())
+  return new WeakRef(client)
+}
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -841,21 +864,8 @@ describe("news feed after another tab replaces the session marker", () => {
     }
   })
 
-  it("stops reading the session marker once the feed has unmounted", async () => {
-    const client = makeClient()
-    client.setQueryData(newsListQueryKey(filters), infinite(accountAItem))
-    const { unmount } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
-      wrapper: wrapperFor(client),
-    })
-    unmount()
-    const storageRead = vi.spyOn(Storage.prototype, "getItem")
-
-    // Another tab replaces the marker: only a feed that is still mounted looks at it.
-    publishGeneration("generation-b", "hash-b")
-    await Promise.resolve()
-
-    expect(storageRead.mock.calls.filter(([key]) => key === generationStorageKey)).toEqual([])
-    storageRead.mockRestore()
+  it("lets go of the QueryClient once the feed has unmounted", async () => {
+    expect(await isReleased(mountAndUnmountFeed())).toBe(true)
   })
 
   it("does not store the feed of an account that another account replaced before the write", () => {
