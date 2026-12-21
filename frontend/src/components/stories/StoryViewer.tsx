@@ -17,7 +17,7 @@ import { StoryProgressSegments, type StoryRun } from "./StoryProgressSegments"
 const STORY_VIEWER_OVERLAY_ID = "story-viewer"
 
 /** Round scrim buttons in the viewer header: pause or play, and close. */
-const STORY_HEADER_BUTTON_CLASS =
+const storyHeaderButtonClassName =
   "inline-flex h-(--space-11) w-(--space-11) items-center justify-center rounded-full bg-cover-scrim text-white transition-colors duration-fast ease-out hover:bg-black focus-visible:outline focus-visible:ring-2 focus-visible:ring-white"
 
 interface StoryViewerProps {
@@ -49,8 +49,8 @@ const getClientReadySnapshot = Boolean.bind(null, true) as () => boolean
 const getServerReadySnapshot = Boolean.bind(null, false) as () => boolean
 
 const hasControlChar = (value: string): boolean => {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i)
+  for (const char of value) {
+    const code = char.charCodeAt(0)
     if (code <= 0x1f || code === 0x7f) return true
   }
   return false
@@ -309,7 +309,7 @@ export const StoryViewer = ({
               aria-label={
                 pausedByUser ? t("stories.viewer.aria.play") : t("stories.viewer.aria.pause")
               }
-              className={STORY_HEADER_BUTTON_CLASS}
+              className={storyHeaderButtonClassName}
             >
               {pausedByUser ? (
                 <Play size={20} aria-hidden="true" />
@@ -322,7 +322,7 @@ export const StoryViewer = ({
               type="button"
               onClick={onClose}
               aria-label={t("stories.viewer.aria.close")}
-              className={STORY_HEADER_BUTTON_CLASS}
+              className={storyHeaderButtonClassName}
             >
               <X size={20} aria-hidden="true" />
             </button>

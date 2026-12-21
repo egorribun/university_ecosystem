@@ -759,6 +759,34 @@ describe("EventsFeature My Events pagination, scope resets, and error guards", (
     expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
   })
 
+  it("stays on the oldest remembered page instead of jumping to page 1 once the capped back history is used up", () => {
+    routerState.search = { tab: "my" }
+    myQuery.data = makeMyPage([makeEvent({ id: "p0" })], null, "cursor-1", true)
+
+    const { rerender } = render(<EventsFeature />)
+
+    for (let step = 1; step <= 21; step += 1) {
+      fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
+      myQuery.data = makeMyPage(
+        [makeEvent({ id: `p${step}` })],
+        `cursor-${step}`,
+        `cursor-${step + 1}`,
+        true
+      )
+      rerender(<EventsFeature />)
+    }
+    for (let back = 0; back < 19; back += 1) {
+      fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.prevPage }))
+    }
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-2" })
+    expect(screen.getByRole("button", { name: enCommon.pagination.prevPage })).toBeDisabled()
+
+    act(() => paginationCapture.current?.onPrevious())
+
+    expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: "cursor-2" })
+    expect(screen.getByRole("button", { name: enCommon.pagination.firstPage })).toBeEnabled()
+  })
+
   it("ignores a stale next-page callback captured before the browser session scope changed", () => {
     routerState.search = { tab: "my" }
     myQuery.data = makeMyPage([makeEvent({ id: "p0" })], null, "cursor-1", true)

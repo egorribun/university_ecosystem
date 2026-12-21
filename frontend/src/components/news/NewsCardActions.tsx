@@ -14,10 +14,10 @@ interface NewsCardActionsProps {
   id: string
 }
 
-const iconButtonClass =
+const iconButtonClassName =
   "border border-border-subtle bg-surface text-brand shadow-xs transition-colors hover:bg-surface-hover focus-ring-premium"
 
-const menuPanelClass =
+const menuPanelClassName =
   "absolute right-0 top-12 z-dropdown min-w-(--min-w-field) overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-xs"
 
 export const NewsCardActions: FC<NewsCardActionsProps> = ({ onEdit, onDelete, isDisabled, id }) => {
@@ -38,8 +38,8 @@ export const NewsCardActions: FC<NewsCardActionsProps> = ({ onEdit, onDelete, is
         disabled={isDisabled}
         autoFocusFirstItem
         trigger={<MoreVertIcon size={20} />}
-        triggerClassName={iconButtonClass}
-        menuClassName={menuPanelClass}
+        triggerClassName={iconButtonClassName}
+        menuClassName={menuPanelClassName}
         triggerDataAttributes={{ "data-news-card-menu-button": "true" }}
         menuDataAttributes={{ "data-news-card-menu": "true" }}
         items={[

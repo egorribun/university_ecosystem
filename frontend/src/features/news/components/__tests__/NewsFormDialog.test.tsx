@@ -259,6 +259,23 @@ describe("NewsFormDialog", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("asks the browser to focus the cover input when the cover is the only invalid field on submit", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Campus news")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Body text")
+    const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(imageInput, new File(["gif"], "cover.gif", { type: "image/gif" }))
+    await screen.findByText(/Only \.jpg, \.jpeg, \.png and \.webp formats are supported/i)
+
+    const focus = vi.spyOn(imageInput, "focus")
+    fireEvent.submit(document.getElementById("news-form") as HTMLFormElement)
+
+    // The picker is visually hidden, so the browser may decline; the form still asks.
+    await waitFor(() => expect(focus).toHaveBeenCalledTimes(1))
+    expect(defaultProps.onClose).not.toHaveBeenCalled()
+  })
+
   it("outlines each invalid text field and the photo button in the error tone, and only while invalid", async () => {
     const user = userEvent.setup()
     renderWithProviders(<NewsFormDialog {...defaultProps} />)

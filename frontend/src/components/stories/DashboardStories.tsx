@@ -53,7 +53,7 @@ export default function DashboardStories({
   const [playbackRun, setPlaybackRun] = useState(0)
   const activeStoryIndex =
     activeStoryId === null ? null : displayStories.findIndex((story) => story.id === activeStoryId)
-  const isActiveStoryMissing = activeStoryId !== null && activeStoryIndex === -1
+  const isActiveStoryMissing = activeStoryIndex === -1
   const openIndex = isActiveStoryMissing ? null : activeStoryIndex
   // Each pause owner is tracked separately, so releasing one (a pointer)
   // cannot resume playback that another (a hidden tab, a dialog, the user's
