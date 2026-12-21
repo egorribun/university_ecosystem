@@ -14,10 +14,10 @@ import sys
 import tarfile
 import unicodedata
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import NoReturn, cast
+from typing import Any, NoReturn, cast
 
 from jsonschema import Draft202012Validator
 
@@ -102,7 +102,7 @@ EXCLUSION_FIELDS = frozenset(
     }
 )
 QUARANTINE_FIELDS = EXCLUSION_FIELDS | {"test"}
-MUTATION_REGISTRY_FIELDS = frozenset({"version", "exclusions"})
+MUTATION_EQUIVALENTS_MODULE = "scripts.quality.mutation_equivalents"
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 WILDCARD_CHARACTERS = "*?[]"
 MAX_JSON_NESTING_DEPTH = 1_024
@@ -923,7 +923,7 @@ def _validate_register(
         path = _validate_repository_path(
             record.get("path"), f"{record_field}.path", errors
         )
-        if path is not None and register_name in {"exclusions", "mutation_exclusions"}:
+        if path is not None and register_name == "exclusions":
             previous_path = seen_paths.get(path)
             if previous_path is None:
                 seen_paths[path] = index
@@ -1213,39 +1213,42 @@ def validate_contract(contract: dict[str, object], *, today: date) -> list[str]:
     return errors
 
 
+def _mutation_equivalents() -> Any:
+    """Load the shared per-mutant registry module (ADR-061) from this directory.
+
+    The validator runs as a script from any directory and is also imported as
+    ``scripts.quality.validate_quality_contract``, so the sibling module is loaded
+    by path and registered under its package name.
+    """
+    import importlib.util
+
+    module = sys.modules.get(MUTATION_EQUIVALENTS_MODULE)
+    if module is not None:
+        return module
+    path = Path(__file__).resolve().parent / "mutation_equivalents.py"
+    spec = importlib.util.spec_from_file_location(MUTATION_EQUIVALENTS_MODULE, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"unable to load {path}")
+    loaded = importlib.util.module_from_spec(spec)
+    sys.modules[MUTATION_EQUIVALENTS_MODULE] = loaded
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
 def _validate_mutation_registry(
     value: object,
     *,
     today: date,
 ) -> list[str]:
-    """Validate the separate equivalent-mutant register.
+    """Validate the separate per-mutant equivalent registry (ADR-061).
 
-    Mutation exclusions are deliberately kept outside the quality contract so
-    adding an equivalent mutant cannot alter coverage policy metadata.  They
-    still use the same short-lived, evidence-backed register discipline as
-    contract exclusions and quarantines.
+    Mutation equivalents are deliberately kept outside the quality contract so
+    adding an equivalent mutant cannot alter coverage policy metadata.  The
+    schema, the 90-day expiry and the record cap live in
+    ``mutation_equivalents`` so the frontend and backend gates enforce the very
+    same contract.
     """
-    errors: list[str] = []
-    registry = _require_object(value, "mutation registry", errors)
-    if registry is None:
-        return errors
-
-    _validate_exact_keys(
-        registry,
-        "mutation registry",
-        MUTATION_REGISTRY_FIELDS,
-        errors,
-    )
-    version = registry.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version != 1:
-        errors.append("mutation registry.version must equal 1")
-
-    _validate_register(
-        registry.get("exclusions"),
-        "mutation_exclusions",
-        today=today,
-        errors=errors,
-    )
+    errors: list[str] = _mutation_equivalents().validate_registry(value, today=today)
     return errors
 
 
@@ -2825,27 +2828,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         mutation_registry_text = arguments.mutation_registry.read_text(encoding="utf-8")
         _reject_excessive_json_nesting(mutation_registry_text)
-        mutation_registry = json.loads(
-            mutation_registry_text,
-            object_pairs_hook=_duplicate_key_object,
-            parse_constant=_reject_json_constant,
+        # The shared strict loader: duplicate keys, non-integer numbers and
+        # integers outside the range both validators share are invalid.
+        mutation_registry = _mutation_equivalents().parse_registry_text(
+            mutation_registry_text
         )
-    except _DuplicateKeyError as error:
-        _print_error(f"invalid mutation registry: {error}")
-        return 1
     except RecursionError:
         _print_error("invalid mutation registry: nesting exceeds supported depth")
         return 1
     except (OSError, UnicodeDecodeError) as error:
         _print_error(f"unable to read mutation registry: {error}")
         return 2
-    except (json.JSONDecodeError, ValueError) as error:
-        _print_error(f"invalid mutation registry: {error}")
+    except ValueError as error:
+        _print_error(str(error))
         return 1
 
+    # The registry is validated on the UTC day, like every other gate (ADR-061).
     registry_errors = _validate_mutation_registry(
         mutation_registry,
-        today=date.today(),
+        today=datetime.now(UTC).date(),
     )
     if registry_errors:
         for violation in registry_errors:

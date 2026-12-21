@@ -117,13 +117,17 @@ const expectedScope = (key: string) => ({
 })
 
 beforeEach(() => {
+  // A rotation that failed in an earlier test latches the module-level session
+  // state, and accepting a generation never releases that latch. A landed
+  // rotation does, so every test starts from the same unbound, unlatched tab.
+  rotateBrowserSession()
+  localStorage.clear()
+  sessionStorage.clear()
+  acceptBrowserSessionGeneration()
   local = snapshot(localStorage)
   session = snapshot(sessionStorage)
   originalWorker = Object.getOwnPropertyDescriptor(navigator, "serviceWorker")
   originalPbkdf2 = vi.mocked(cryptoWorker.pbkdf2).getMockImplementation()
-  localStorage.clear()
-  sessionStorage.clear()
-  acceptBrowserSessionGeneration()
   releases = []
   operations = []
   disposal = undefined

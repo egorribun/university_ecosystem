@@ -105,6 +105,22 @@ jobs:
           run-id: ${{ steps.pick.outputs.nightly_run_id }}
           github-token: ${{ github.token }}
 
+      # The equivalent-mutant registry (ADR-061) and the sources its fingerprints
+      # cover are those of the commit the nightly run tested, not those of the
+      # default branch tip that runs this recorder. The checkout is data for the
+      # record builder; nothing in it is executed.
+      - name: Check out the sources of that nightly run
+        if: ${{ steps.pick.outputs.has_run == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pick.outputs.nightly_head_sha }}
+          path: nightly-source
+          persist-credentials: false
+          sparse-checkout: |
+            app
+            frontend/src
+            quality
+
       - name: Build the mutation score record
         if: ${{ steps.pick.outputs.has_run == 'true' }}
         env:
@@ -120,6 +136,7 @@ jobs:
             --workflow-run-id "$NIGHTLY_RUN_ID" \
             --run-attempt "$NIGHTLY_RUN_ATTEMPT" \
             --source-sha "$NIGHTLY_HEAD_SHA" \
+            --source-root nightly-source \
             --output mutation-record/mutation-score-record.json
 
       # Publish the record before judging it: an incomplete or regressed run is

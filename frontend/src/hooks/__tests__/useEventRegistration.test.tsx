@@ -56,7 +56,9 @@ describe("useEventRegistration", () => {
 
     await waitFor(() => expect(result.current.isRegistered).toBe(true))
     expect(result.current.participantCount).toBe(11)
-    expect(result.current.qrToken).toBe("mock-qr-token")
+    // The optimistic flag above flips before the server answers; the QR token
+    // only arrives with that answer, so wait for it rather than race the request.
+    await waitFor(() => expect(result.current.qrToken).toBe("mock-qr-token"))
     expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("mock-qr-token")
   })
 

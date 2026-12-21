@@ -21,6 +21,7 @@ import {
   assertCanonicalTypeScriptCheckerConfig,
   canonicalTypeScriptCheckerConfig,
 } from "./stryker-checker-config.mjs"
+import { loadEquivalentRegistry, utcDay } from "./stryker-equivalent-registry.mjs"
 import {
   buildWorkflowEvidenceIdentity,
   mutationPatternCoversMutant,
@@ -623,6 +624,57 @@ function verifyShardProducerEvidence({
       throw new Error(`Mutation shard producer evidence index mismatch: ${reportEntry.shardId}`)
     }
   }
+  return [...producerByShard.values()].map(({ evidence }) => evidence.generatedAt)
+}
+
+// The aggregate job and the verifier may run on different machines.
+const EVIDENCE_CLOCK_SKEW_MS = 5 * 60 * 1000
+const EVIDENCE_TIMESTAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/u
+
+function parseEvidenceTimestamp(value, label) {
+  const instant = typeof value === "string" ? new Date(value) : undefined
+  if (
+    instant === undefined ||
+    !EVIDENCE_TIMESTAMP.test(value) ||
+    Number.isNaN(instant.getTime()) ||
+    instant.toISOString() !== value
+  ) {
+    throw new Error(`${label} must be a canonical UTC timestamp`)
+  }
+  return instant.getTime()
+}
+
+/**
+ * The day on which the equivalent registry is judged for a piece of evidence: the
+ * UTC day of the aggregate inventory's `generatedAt` (ADR-061), so evidence stays
+ * reproducible after a record expires. The inventory is hash-bound to the marker
+ * and written by the aggregate job, so its timestamp is only as trustworthy as that
+ * job; what is checked is plausibility. The timestamp must be canonical, must not lie
+ * in the verifier's future, and must not precede the producer evidence of any shard
+ * (each hash-bound to the inventory): back-dating the day therefore needs every
+ * shard's evidence to be forged as well.
+ */
+export function evidenceValidationDay({ generatedAt, producerTimestamps, now = new Date() }) {
+  const aggregate = parseEvidenceTimestamp(generatedAt, "Mutation inventory generatedAt")
+  const latestAllowed = now.getTime() + EVIDENCE_CLOCK_SKEW_MS
+  if (aggregate > latestAllowed) {
+    throw new Error("Mutation inventory generatedAt is in the future")
+  }
+  for (const producerTimestamp of producerTimestamps) {
+    const producer = parseEvidenceTimestamp(
+      producerTimestamp,
+      "Mutation shard producer evidence generatedAt"
+    )
+    if (producer > latestAllowed) {
+      throw new Error("Mutation shard producer evidence generatedAt is in the future")
+    }
+    if (aggregate + EVIDENCE_CLOCK_SKEW_MS < producer) {
+      throw new Error(
+        "Mutation inventory generatedAt precedes the shard producer evidence it aggregates"
+      )
+    }
+  }
+  return utcDay(generatedAt)
 }
 
 function reconstructMergedReport({ inventory, reportTexts, preflightByFile, expectedPatterns }) {
@@ -798,6 +850,8 @@ export async function verifyEvidenceDocuments({
   sourceFiles,
   expectedPatterns,
   toolchain,
+  equivalentRegistry,
+  now = new Date(),
 }) {
   const expectedIdentity = expectedEvidenceIdentity({
     expectedSha,
@@ -938,7 +992,7 @@ export async function verifyEvidenceDocuments({
     serializePreflight(preflightByFile),
     "Mutation instrumenter preflight"
   )
-  verifyShardProducerEvidence({
+  const producerTimestamps = verifyShardProducerEvidence({
     inventory,
     preflight,
     reportTexts,
@@ -966,6 +1020,17 @@ export async function verifyEvidenceDocuments({
     expectedPatterns,
     preflightByFile,
     toolchain: inventory.provenance.tools,
+    // ADR-061: judge the registry on the day the evidence was produced, so
+    // evidence stays reproducible after a record expires.
+    equivalentRegistry,
+    today:
+      equivalentRegistry === undefined
+        ? undefined
+        : evidenceValidationDay({
+            generatedAt: inventory.generatedAt,
+            producerTimestamps,
+            now,
+          }),
   })
   assertEqualEvidence(inventory.files, derived.files, "Mutation file inventory")
   assertEqualEvidence(inventory.summary, derived.summary, "Mutation summary")
@@ -1148,6 +1213,7 @@ async function main() {
     sourceFiles,
     expectedPatterns,
     toolchain,
+    equivalentRegistry: await loadEquivalentRegistry(),
   })
   process.stdout.write(
     `Verified release mutation evidence ${result.runId} at ${result.revision} (${result.sourceFileCount} sources, ${result.reportCount} reports)\n`

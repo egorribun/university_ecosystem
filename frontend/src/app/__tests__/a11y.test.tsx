@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import { QueryClient } from "@tanstack/react-query"
 import { describe, it, beforeEach, afterEach, expect, vi } from "vitest"
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios"
@@ -186,6 +186,13 @@ describe("Accessibility checks", () => {
 
     try {
       await waitFor(() => expect(screen.getByRole("navigation")).toBeInTheDocument())
+      // Navbar reads the scroll position in an animation frame right after it
+      // mounts. Let that frame run inside act: left to axe's own async work, a
+      // warm run (the file's other tests already ran) lands it outside any act
+      // scope.
+      await act(async () => {
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+      })
 
       await checkA11y(container)
     } finally {

@@ -1,7 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import initializeWasmSanitizer, { sanitize_rich_text, strip_html } from "wasm-sanitizer"
-import { logWarning } from "@/app/logger"
-import { sanitizeNewsHtml, sanitizeNewsText } from "../sanitize"
 
 // This file mocks the wasm-sanitizer package per-file (vi.mock is hoisted) so we
 // can drive the regex fallback + Trusted Types policy-failure branches
@@ -24,7 +21,26 @@ type TrustedTypesWindow = Window & {
 const win = window as unknown as TrustedTypesWindow
 const originalTrustedTypes = win.trustedTypes
 
-beforeEach(() => {
+// ensureWasmSanitizerInitialized memoizes a successful initialization for the
+// life of its module, so every test loads fresh copies of the sanitizer and of
+// the mocked packages it drives. Which test runs first then cannot decide
+// whether a rejected initialization is observed.
+let initializeWasmSanitizer: (typeof import("wasm-sanitizer"))["default"]
+let sanitize_rich_text: (typeof import("wasm-sanitizer"))["sanitize_rich_text"]
+let strip_html: (typeof import("wasm-sanitizer"))["strip_html"]
+let logWarning: (typeof import("@/app/logger"))["logWarning"]
+let sanitizeNewsHtml: (typeof import("../sanitize"))["sanitizeNewsHtml"]
+let sanitizeNewsText: (typeof import("../sanitize"))["sanitizeNewsText"]
+
+beforeEach(async () => {
+  vi.resetModules()
+  ;({
+    default: initializeWasmSanitizer,
+    sanitize_rich_text,
+    strip_html,
+  } = await import("wasm-sanitizer"))
+  ;({ logWarning } = await import("@/app/logger"))
+  ;({ sanitizeNewsHtml, sanitizeNewsText } = await import("../sanitize"))
   vi.clearAllMocks()
   delete win.__dompurifyNewsPolicy
   // Default: no Trusted Types support, so sanitizeNewsHtml uses the direct

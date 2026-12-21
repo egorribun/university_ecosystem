@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url"
 import { Instrumenter } from "@stryker-mutator/instrumenter"
 
 import {
+  createEquivalentLedger,
+  frontendCandidate,
+  loadEquivalentRegistry,
+  utcDay,
+} from "./stryker-equivalent-registry.mjs"
+import {
   canonicalInstrumenterConfig,
   isGovernedIgnoredMutant,
   resolveInstrumenterOptions,
@@ -24,6 +30,19 @@ export {
 } from "./stryker-checker-config.mjs"
 
 const frontendRoot = fileURLToPath(new URL("..", import.meta.url))
+
+/**
+ * The equivalent-registry inputs of one aggregate run (ADR-061): the registry
+ * file, the UTC day it is judged on, and whether the run covers only part of
+ * the source denominator (a local focused run).
+ */
+export async function equivalentRegistryContext({ partialDenominator = false, now } = {}) {
+  return {
+    equivalentRegistry: await loadEquivalentRegistry(),
+    today: utcDay(now ?? new Date()),
+    partialDenominator,
+  }
+}
 
 export function buildCanonicalCheckerToolchain({
   packageManifest,
@@ -228,6 +247,22 @@ export async function generateInstrumenterPreflight({
   return preflightByFile
 }
 
+function unacceptableStatusMessage({ file, mutant, source }) {
+  const base = `Stryker mutant ${mutant.id} has unacceptable status ${mutant.status}`
+  if (mutant.status === "Timeout" || mutant.status === "RuntimeError") {
+    return `${base}: ${mutant.status} can never be registered as equivalent`
+  }
+  if (mutant.status === "Survived" || mutant.status === "NoCoverage") {
+    try {
+      const candidate = JSON.stringify(frontendCandidate({ file, mutant, source }))
+      return `${base}: no unexpired equivalent-registry record matches it; a record for it names ${candidate}`
+    } catch (error) {
+      return `${base}: no equivalent-registry record can name it (${error.message})`
+    }
+  }
+  return base
+}
+
 export function buildMutationInventory({
   sourceFiles,
   sourceByFile,
@@ -235,6 +270,9 @@ export function buildMutationInventory({
   expectedPatterns,
   preflightByFile,
   toolchain,
+  equivalentRegistry,
+  today,
+  partialDenominator = false,
 }) {
   assertStringArray(sourceFiles, "Source denominator")
   assertStringArray(expectedPatterns, "Expected mutation patterns")
@@ -313,6 +351,14 @@ export function buildMutationInventory({
   let ignoredMutants = 0
   let checkerToolchainValidated = false
   const mutantIds = new Set()
+  // ADR-061: a Survived or NoCoverage mutant is accepted only through an
+  // unexpired registry record that matches its exact identity and fingerprint.
+  const equivalents = createEquivalentLedger({
+    registry: equivalentRegistry,
+    today,
+    sourceFiles: normalizedSources,
+    partialDenominator,
+  })
   const files = normalizedSources.map((file) => {
     const currentSource = sourceByFile.get(file)
     if (typeof currentSource !== "string") {
@@ -378,6 +424,7 @@ export function buildMutationInventory({
       }
       mutantIds.add(mutant.id)
       totalMutants += 1
+      if (equivalents.accept({ file, mutant, source: currentSource })) continue
       if (mutant.status === "Killed") {
         killedMutants += 1
         continue
@@ -397,7 +444,7 @@ export function buildMutationInventory({
         ignoredMutants += 1
         continue
       }
-      throw new Error(`Stryker mutant ${mutant.id} has unacceptable status ${mutant.status}`)
+      throw new Error(unacceptableStatusMessage({ file, mutant, source: currentSource }))
     }
 
     return {
@@ -408,10 +455,12 @@ export function buildMutationInventory({
     }
   })
 
+  equivalents.assertNoStaleRecords()
+  const equivalentMutants = equivalents.acceptedCount
   if (killedMutants === 0) {
     throw new Error("Stryker report contains no viable mutants")
   }
-  const viableMutants = totalMutants - nonViableMutants - ignoredMutants
+  const viableMutants = totalMutants - nonViableMutants - ignoredMutants - equivalentMutants
   const viableMutantScore = (killedMutants / viableMutants) * 100
   if (viableMutantScore !== 100) {
     throw new Error(`Stryker viable mutation score is ${viableMutantScore}, expected 100`)
@@ -428,6 +477,7 @@ export function buildMutationInventory({
       killedMutants,
       nonViableMutants,
       ignoredMutants,
+      equivalentMutants,
       viableMutantScore,
     },
   }

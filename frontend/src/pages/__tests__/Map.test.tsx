@@ -1,7 +1,6 @@
 import type { ReactNode } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
-import MapPage from "../Map"
 
 vi.mock("@/components/Layout", () => ({
   default: ({ children }: { children: ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -22,9 +21,23 @@ vi.mock("@/features/map/MapFeature", () => ({
   MapFeature: () => <div data-testid="map-feature">interactive map</div>,
 }))
 
+/**
+ * MapPage lazy-loads MapFeature, and React keeps a resolved lazy component for
+ * the life of its module. Each test imports a fresh page module so the loading
+ * state is observable, and the loaded state reachable, in any order.
+ */
+async function renderFreshMapPage() {
+  const { default: MapPage } = await import("../Map")
+  return render(<MapPage />)
+}
+
 describe("MapPage", () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
   it("holds MapFeature's layout while the feature loads, so the page does not shift", async () => {
-    render(<MapPage />)
+    await renderFreshMapPage()
 
     // The real page header, not a differently sized stand-in.
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument()
@@ -43,7 +56,7 @@ describe("MapPage", () => {
   })
 
   it("loads the map feature inside the page layout and its error boundary", async () => {
-    render(<MapPage />)
+    await renderFreshMapPage()
 
     expect(await screen.findByTestId("map-feature")).toHaveTextContent("interactive map")
     expect(screen.getByTestId("layout")).toBeInTheDocument()
