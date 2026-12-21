@@ -68,9 +68,9 @@ behind.
   `npm run test -- --shard=<n>/4 --sequence.shuffle --sequence.seed=<seed>`.
 - **Failure kinds.** `Shuffled unit tests failed` means a test failed under the
   seed; if it passes in the default order it depends on order. `Shard setup
-  failed` means checkout, Node setup or `npm ci` (whose `preinstall` hook also
-  verifies the committed WASM packages) failed before any test ran; it is not an
-  order finding, so rerun the failed job.
+  failed` means checkout, Node setup, `npm ci` (whose `preinstall` hook also
+  verifies the committed WASM packages) or the seed announcement failed before
+  any test ran; it is not an order finding, so rerun the failed job.
 - **Fix the cause.** Make the failing test own its state (reset modules, restore
   spies and globals, wait for the observable event). Do not add retries, widen a
   timeout or skip the test; see the reliability rules in
