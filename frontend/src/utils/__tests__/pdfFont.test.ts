@@ -25,7 +25,7 @@ describe("registerPdfFont", () => {
   }
 
   it("registers the downloaded font file, base64 encoded in full, before selecting it", async () => {
-    // Three and a bit 16 KiB chunks, so a dropped, repeated or reordered chunk changes the text.
+    // Every byte value, repeatedly and in a scrambled order: a dropped, repeated or reordered byte changes the text.
     const bytes = Uint8Array.from({ length: 0x4000 * 3 + 5 }, (_, index) => (index * 31 + 7) % 256)
     const fetchMock = vi.fn(async () => new Response(bytes))
     vi.stubGlobal("fetch", fetchMock)
@@ -48,7 +48,7 @@ describe("registerPdfFont", () => {
     ])
   })
 
-  it("encodes a font that is shorter than one chunk and one that is empty", async () => {
+  it("encodes a font of a few bytes and an empty one", async () => {
     for (const bytes of [Uint8Array.of(0xff, 0x00, 0x7f), new Uint8Array(0)]) {
       vi.stubGlobal(
         "fetch",
@@ -79,6 +79,38 @@ describe("registerPdfFont", () => {
     expect(mocks.addFileToVFS).not.toHaveBeenCalled()
     expect(mocks.addFont).not.toHaveBeenCalled()
     expect(mocks.setFont).not.toHaveBeenCalled()
+  })
+
+  it("names the activity document when no document name is given", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("missing", { status: 404 }))
+    )
+    const { pdf } = recordingPdf()
+
+    await expect(registerPdfFont(pdf)).rejects.toThrow("Activity PDF font could not be loaded")
+  })
+
+  it.each([
+    ["has loaded", () => new Response(Uint8Array.of(1, 2, 3))],
+    ["has failed to load", () => new Response("missing", { status: 404 })],
+  ])("never aborts the request after the font %s", async (_outcome, makeResponse) => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.signal) signals.push(init.signal)
+        return makeResponse()
+      })
+    )
+    const { pdf } = recordingPdf()
+
+    await registerPdfFont(pdf, "Activity").catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(signals).toHaveLength(1)
+    expect(signals[0]?.aborted).toBe(false)
   })
 
   it("does not read a font response whose headers arrive after the deadline", async () => {

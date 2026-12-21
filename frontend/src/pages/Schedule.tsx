@@ -220,9 +220,9 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     () => buildTable(displaySchedule, visibleWeekdayBackend),
     [displaySchedule, visibleWeekdayBackend]
   )
-  const todayVisibleColIdx = hasToday
-    ? visibleWeekdayBackend.indexOf(weekdayBackend[todayIdx] ?? "")
-    : -1
+  const todayBackendDay = weekdayBackend[todayIdx]
+  const todayVisibleColIdx =
+    hasToday && todayBackendDay !== undefined ? visibleWeekdayBackend.indexOf(todayBackendDay) : -1
 
   const keyboardTargetLesson = focusedCell
     ? (keyboardRows[focusedCell.row]?.[focusedCell.col] ?? null)

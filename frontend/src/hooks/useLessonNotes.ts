@@ -110,7 +110,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     if (!key) return
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
-      const owns = () => ownsAccount() && sessionIsCurrent()
+      const owns: () => boolean = () => ownsAccount() && sessionIsCurrent()
       const restartIfStale = () => {
         if (owns()) return false
         if (ownsAccount()) {
@@ -139,7 +139,8 @@ export function useLessonNotes(lessonId: string | null | undefined) {
         /* fall back to IndexedDB */
       }
       if (restartIfStale()) return
-      if (!loaded) loaded = (await get<LessonNote>(lessonNoteKey(key!)).catch(() => null)) ?? null
+      if (!loaded)
+        loaded = (await get<LessonNote>(lessonNoteKey(key!)).catch(() => undefined)) ?? null
       if (restartIfStale()) return
       if (editRevisionRef.current !== editRevisionAtStart) {
         setLoadingKey(null)
@@ -242,10 +243,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
 export function useLessonNotesMap(lessonIds: string[]) {
   const owner = useAuthStore(selectOwner)
   const depKey = JSON.stringify(lessonIds)
-  const [state, setState] = useState<{ scope: string; map: Map<string, boolean> }>({
-    scope: "",
-    map: new Map(),
-  })
+  const [state, setState] = useState<{ scope: string; map: Map<string, boolean> } | null>(null)
   const scope = JSON.stringify([owner, depKey])
   useEffect(() => {
     if (!owner || lessonIds.length === 0) return
@@ -253,7 +251,7 @@ export function useLessonNotesMap(lessonIds: string[]) {
     const ownsAccount = () => active && selectOwner(useAuthStore.getState()) === owner
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
-      const owns = () => ownsAccount() && sessionIsCurrent()
+      const owns: () => boolean = () => ownsAccount() && sessionIsCurrent()
       const restartIfStale = () => {
         if (owns()) return false
         if (ownsAccount()) void load()
@@ -276,7 +274,7 @@ export function useLessonNotesMap(lessonIds: string[]) {
         lessonIds.map(async (id) => {
           if (!map.has(id)) {
             const stored = await get<LessonNote>(lessonNoteKey(noteId(owner!, id))).catch(
-              () => null
+              () => undefined
             )
             map.set(id, !!stored?.text.trim())
           }
@@ -290,5 +288,5 @@ export function useLessonNotesMap(lessonIds: string[]) {
       active = false
     }
   }, [depKey, owner, scope]) // eslint-disable-line react-hooks/exhaustive-deps -- stable serialized lesson IDs
-  return state.scope === scope ? state.map : new Map<string, boolean>()
+  return state?.scope === scope ? state.map : new Map<string, boolean>()
 }

@@ -136,7 +136,7 @@ export function useScheduleKeyboardNav({
           break
         case "t":
         case "T":
-          if (!e.ctrlKey && !e.metaKey && todayColIdx >= 0) {
+          if (todayColIdx >= 0) {
             e.preventDefault()
             moveTo(pos.row, todayColIdx)
           }
@@ -168,10 +168,9 @@ export function useScheduleKeyboardNav({
   )
 
   useEffect(() => {
-    if (!enabled) return
     document.addEventListener("keydown", handleKeyDown)
     return () => document.removeEventListener("keydown", handleKeyDown)
-  }, [enabled, handleKeyDown])
+  }, [handleKeyDown])
 
   return {
     activeCell,

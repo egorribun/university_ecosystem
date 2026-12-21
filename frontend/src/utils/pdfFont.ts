@@ -4,17 +4,9 @@ import i18n from "@/i18n/config"
 const PDF_FONT_LOAD_TIMEOUT_MS = 10_000
 const PDF_FONT_FILE = "onest-latin-cyrillic-400.ttf"
 const PDF_FONT_FAMILY = "OnestLatinCyrillic"
-const BASE64_CHUNK_SIZE = 0x4000
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer)
-  const chunks = Array.from({ length: Math.ceil(bytes.length / BASE64_CHUNK_SIZE) }, (_, chunk) =>
-    String.fromCharCode(
-      ...bytes.subarray(chunk * BASE64_CHUNK_SIZE, (chunk + 1) * BASE64_CHUNK_SIZE)
-    )
-  )
-
-  return btoa(chunks.join(""))
+  return btoa(Array.from(new Uint8Array(buffer), (byte) => String.fromCharCode(byte)).join(""))
 }
 
 async function loadPdfFont(fontUrl: string, label: string): Promise<ArrayBuffer> {

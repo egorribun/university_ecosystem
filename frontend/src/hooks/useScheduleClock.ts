@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 const TICKER_INTERVAL_MS = 30_000
 const subscribeToHydration = () => () => undefined
 const getClientSnapshot = () => true
-const getServerSnapshot = () => false
+const getServerSnapshot: () => boolean = () => false
 
 /**
  * Share an actual minute-granular instant without creating a second active ticker.

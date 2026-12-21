@@ -29,13 +29,14 @@ interface EditLessonDialogProps {
 
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
+const hasWellFormedTimes = (lesson: Pick<Lesson, "start_time" | "end_time">): boolean =>
+  TIME_PATTERN.test(getTimeStr(lesson)) && TIME_PATTERN.test(getEndTimeStr(lesson))
+
 export function isEditLessonFormValid(
   lesson: Pick<Lesson, "subject" | "start_time" | "end_time"> | null
 ): boolean {
   if (!lesson?.subject?.trim()) return false
-  const start = getTimeStr(lesson)
-  const end = getEndTimeStr(lesson)
-  return TIME_PATTERN.test(start) && TIME_PATTERN.test(end) && start < end
+  return hasWellFormedTimes(lesson) && getTimeStr(lesson) < getEndTimeStr(lesson)
 }
 
 export function getLessonDatePart(value: string | null | undefined, now: Date): string {
@@ -181,17 +182,17 @@ export function EditLessonDialog({
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const isFormValid = isEditLessonFormValid(editLesson)
-  const startTimeStr = editLesson ? getTimeStr(editLesson) : ""
-  const endTimeStr = editLesson ? getEndTimeStr(editLesson) : ""
   const isTimeRangeInvalid =
-    TIME_PATTERN.test(startTimeStr) && TIME_PATTERN.test(endTimeStr) && startTimeStr >= endTimeStr
+    editLesson !== null &&
+    hasWellFormedTimes(editLesson) &&
+    getTimeStr(editLesson) >= getEndTimeStr(editLesson)
 
+  // Every open and close of a dialog goes through the page context, which clears or
+  // replaces the selected lesson, so the form starts fresh from it each time.
   useEffect(() => {
-    if (isOpen) {
-      setEditLesson(selectedLesson)
-      setSaveError(null)
-    }
-  }, [isOpen, selectedLesson])
+    setEditLesson(selectedLesson)
+    setSaveError(null)
+  }, [selectedLesson])
 
   const handleSave = async (lesson: Lesson) => {
     const optimisticId = lesson.id
@@ -381,7 +382,7 @@ export function EditLessonDialog({
                   <Input
                     id="edit-lesson-end-time"
                     type="time"
-                    value={endTimeStr}
+                    value={getEndTimeStr(editLesson)}
                     onChange={handleEndTimeChange}
                     fullWidth
                   />

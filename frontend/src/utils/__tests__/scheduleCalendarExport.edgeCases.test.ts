@@ -219,4 +219,48 @@ describe("selectGoogleCalendarLesson edge cases", () => {
     )
     expect(byId).toMatchObject({ status: "ready", lesson: { id: "a-id" } })
   })
+
+  it.each([
+    [
+      "weekday rank",
+      [
+        makeLesson({ id: "z-mon", weekday: "monday", start_time: "14:00", end_time: "15:00" }),
+        makeLesson({ id: "a-tue", weekday: "tuesday", start_time: "08:00", end_time: "09:00" }),
+      ],
+      "z-mon",
+    ],
+    [
+      "start time",
+      [
+        makeLesson({ id: "z-early", start_time: "08:00", end_time: "09:00" }),
+        makeLesson({ id: "a-late", start_time: "14:00", end_time: "15:00" }),
+      ],
+      "z-early",
+    ],
+    [
+      "lesson ID",
+      [
+        makeLesson({ id: "b-id", start_time: "09:00" }),
+        makeLesson({ id: "a-id", start_time: "09:00" }),
+      ],
+      "a-id",
+    ],
+  ])("keeps the best candidate by %s when it arrives first", (_rule, lessons, id) => {
+    const result = selectGoogleCalendarLesson(makeInput({ schedule: lessons }))
+
+    expect(result).toMatchObject({ status: "ready", lesson: { id } })
+  })
+
+  it("keeps the first of two otherwise identical lessons", () => {
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        schedule: [
+          makeLesson({ id: "same", room: "first-room" }),
+          makeLesson({ id: "same", room: "second-room" }),
+        ],
+      })
+    )
+
+    expect(result).toMatchObject({ status: "ready", lesson: { room: "first-room" } })
+  })
 })
