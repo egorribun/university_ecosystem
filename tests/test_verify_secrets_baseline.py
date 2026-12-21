@@ -45,6 +45,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_HELM_TENANT_PINS") or {}),
         **(globals().get("_SERVICELINKS_PINS") or {}),
         **(globals().get("_KIND_PROBE_HOST_PINS") or {}),
+        **(globals().get("_PWGLOB_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -60233,6 +60234,8 @@ _KIND_PROBE_HOST_FIRST_LINE_BELOW = {
 
 
 def _kind_probe_host_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Playwright and glob layer restores its exact predecessor first.
+    actual = _pwglob_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path not in _KIND_PROBE_HOST_PINS:
         return actual
     previous, current = _KIND_PROBE_HOST_PINS[path]
@@ -60250,6 +60253,8 @@ def _kind_probe_host_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _kind_probe_host_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Playwright and glob layer restores its exact predecessor first.
+    actual = _pwglob_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _KIND_PROBE_HOST_PINS
@@ -60260,7 +60265,8 @@ def _kind_probe_host_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kind_probe_host_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer Playwright and glob layer restores its predecessor first.
+    return _pwglob_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_kind_probe_host_rebind_restores_exact_predecessors() -> None:
@@ -60443,3 +60449,312 @@ def test_kind_probe_host_rejects_unrecognized_source(path: str) -> None:
             _servicelinks_source_predecessor(path, actual)
         else:
             _live_e2e_historical_source_bytes(path, actual)
+
+
+# Playwright 1.66.0 and glob 15.0.2 (2026-12-20): the owner approved the two updates
+# that dependency batch 3 held back. Two bound sources change. frontend/package.json
+# moves four version strings: `@playwright/test` and `playwright` from 1.65.1 to
+# 1.66.0, and the glob devDependency and the glob override from 14.0.7 to 15.0.2. The
+# frontend quality contract test names the glob release twice in one assertion block
+# and once in a message. Every edit replaces text inside a line, so no line is added or
+# removed and every line reference stays valid. This newest layer reverses exactly
+# those fragments and must reproduce the previous digests before any older layer
+# judges its own generation. It is newer than the kind probe Host layer and runs ahead
+# of it. The npm manifest and lockfile projections of the SafeHtml companion row are
+# byte-identical, so that row needs no rebind. No identity is added: 524/242/27/15.
+_PWGLOB_MANIFEST = "frontend/package.json"
+_PWGLOB_CONTRACT = "frontend/scripts/frontend-quality-contract.test.mjs"
+# path -> (exact predecessor digest, exact current digest)
+_PWGLOB_PINS = {
+    _PWGLOB_MANIFEST: (
+        bytes.fromhex(
+            "c8 c7 80 d8 43 35 3f df 0e 83 62 76 b3 d6 8d 4c"
+            " ca 10 ba 88 62 76 c5 44 17 97 7f c1 53 6d f3 65"
+        ),
+        bytes.fromhex(
+            "5d 8c 26 95 76 ac 25 cf 0b fc b9 ad 6d af e9 b0"
+            " b6 20 75 0e 78 58 9b 1e c2 b9 3f 9a f6 be 7b 37"
+        ),
+    ),
+    _PWGLOB_CONTRACT: (
+        bytes.fromhex(
+            "63 8e 22 78 5a a7 a4 b8 1b 0e e0 69 bf e7 a2 60"
+            " f5 75 71 26 d4 ff aa 74 80 e2 2c 18 2e 3e 2b b4"
+        ),
+        bytes.fromhex(
+            "ec aa f4 33 a3 d8 96 b4 d0 c3 04 91 08 53 92 f0"
+            " 4e 4a eb d3 34 36 70 a6 2e 9e f3 79 a2 b6 4e 18"
+        ),
+    ),
+}
+# Source edits per path, current text first. Each fragment occurs once in its source.
+_PWGLOB_REVERSALS = {
+    _PWGLOB_MANIFEST: (
+        (
+            b'    "@playwright/test": "1.66.0",\n',
+            b'    "@playwright/test": "1.65.1",\n',
+        ),
+        (
+            b'    "playwright": "1.66.0",\n',
+            b'    "playwright": "1.65.1",\n',
+        ),
+        (
+            b'    "fast-check": "^4.11.0",\n    "glob": "15.0.2",\n',
+            b'    "fast-check": "^4.11.0",\n    "glob": "14.0.7",\n',
+        ),
+        (
+            b'    "tmp": "^0.2.4",\n    "glob": "15.0.2",\n',
+            b'    "tmp": "^0.2.4",\n    "glob": "14.0.7",\n',
+        ),
+    ),
+    _PWGLOB_CONTRACT: (
+        (
+            b'  assert.equal(packageJson.overrides.glob, "15.0.2")\n'
+            b"  assert.deepEqual(installedGlobEntries,"
+            b' [{ packagePath: "node_modules/glob", version: "15.0.2" }])\n',
+            b'  assert.equal(packageJson.overrides.glob, "14.0.7")\n'
+            b"  assert.deepEqual(installedGlobEntries,"
+            b' [{ packagePath: "node_modules/glob", version: "14.0.7" }])\n',
+        ),
+        (
+            b'incompatible with glob@15"',
+            b'incompatible with glob@14"',
+        ),
+    ),
+}
+
+
+def _pwglob_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PWGLOB_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _PWGLOB_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pwglob_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PWGLOB_PINS
+        and hashlib.sha256(actual).digest() == _PWGLOB_PINS[path][1]
+    ):
+        return _pwglob_source_predecessor(path, actual)
+    return actual
+
+
+def _pwglob_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_pwglob_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _PWGLOB_PINS.items():
+        live = _pwglob_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _pwglob_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert b"1.66.0" not in restored
+        assert b"15.0.2" not in restored
+        assert _pwglob_source_predecessor(path, restored) == restored
+        assert _pwglob_source_if_current(path, live) == restored
+        assert _pwglob_source_if_current(path, restored) == restored
+    assert _pwglob_source_predecessor("unrelated", b"same") == b"same"
+    assert _pwglob_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_pwglob_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _PWGLOB_PINS.items():
+        live = _pwglob_live_bytes(path)
+        restored = _pwglob_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _kind_probe_host_source_if_current,
+            _kind_probe_host_source_predecessor,
+            _servicelinks_source_if_current,
+            _servicelinks_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+            _backup12_source_if_current,
+            _backup12_source_predecessor,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _alpine_mirror_source_predecessor,
+            _stryker_timeout_source_if_current,
+            _apk_tools_3013_source_if_current,
+            _apk_tools_3013_source_predecessor,
+            _busybox_r35_source_if_current,
+            _busybox_r35_source_predecessor,
+            _semver_redos_source_if_current,
+            _semver_redos_source_predecessor,
+            _busybox_r34_source_if_current,
+            _busybox_r34_source_predecessor,
+            _caddy_mount_order_source_if_current,
+            _caddy_mount_order_source_predecessor,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        # The disk readers of the layers below hand out the generation before the
+        # edits, and the layers that pin the same file restore it further.
+        assert _kind_probe_host_live_bytes(path) == restored
+        assert _servicelinks_live_bytes(path) == restored
+        for reader in (
+            _deps3_live_bytes,
+            _nightly96_live_bytes,
+            _backup12_live_bytes,
+            _helm_tenant_live_bytes,
+            _caddy_mount_order_live_bytes,
+            _alpine_mirror_live_bytes,
+        ):
+            assert b"1.66.0" not in reader(path)
+            assert b"15.0.2" not in reader(path)
+
+
+def test_pwglob_bound_source_reader_maps_the_two_files() -> None:
+    for path in _PWGLOB_PINS:
+        live = _pwglob_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+        assert b"1.66.0" not in Path(_CLEANUP1212_ROOT / path).read_bytes()
+        assert b"15.0.2" not in Path(_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_pwglob_edit_moves_only_the_reviewed_versions() -> None:
+    for path, reversals in _PWGLOB_REVERSALS.items():
+        live = _pwglob_live_bytes(path)
+        restored = _pwglob_source_predecessor(path, live)
+        live_lines = live.split(b"\n")
+        old_lines = restored.split(b"\n")
+        # No line was added or removed, so every line reference stays valid.
+        assert len(live_lines) == len(old_lines)
+        changed = [
+            number
+            for number, (now, before) in enumerate(
+                zip(live_lines, old_lines, strict=True), start=1
+            )
+            if now != before
+        ]
+        assert len(changed) == (4 if path == _PWGLOB_MANIFEST else 3)
+        rebuilt = restored
+        for current_fragment, predecessor_fragment in reversals:
+            assert rebuilt.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(predecessor_fragment, current_fragment, 1)
+        assert rebuilt == live
+
+
+def test_pwglob_manifest_edit_moves_only_the_listed_versions() -> None:
+    live_bytes = _pwglob_live_bytes(_PWGLOB_MANIFEST)
+    live = json.loads(live_bytes)
+    old = json.loads(_pwglob_source_predecessor(_PWGLOB_MANIFEST, live_bytes))
+    moved = {
+        ("devDependencies", "@playwright/test"): ("1.66.0", "1.65.1"),
+        ("devDependencies", "playwright"): ("1.66.0", "1.65.1"),
+        ("devDependencies", "glob"): ("15.0.2", "14.0.7"),
+        ("overrides", "glob"): ("15.0.2", "14.0.7"),
+    }
+    for (section, name), (current, previous) in moved.items():
+        assert live[section][name] == current
+        assert old[section][name] == previous
+        old[section][name] = current
+    # Every other field is unchanged, including the bound overrides and scripts.
+    assert old == live
+
+
+def test_pwglob_manifest_projection_stays_byte_identical() -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    projection = "npm-manifest-sanitizer/v1"
+    live = _pwglob_live_bytes(_PWGLOB_MANIFEST)
+    restored = _pwglob_source_predecessor(_PWGLOB_MANIFEST, live)
+    # The SafeHtml companion row binds the projection, which is byte-identical.
+    assert gate.projected_companion_digest(
+        projection, live
+    ) == gate.projected_companion_digest(projection, restored)
+
+
+def test_pwglob_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_PWGLOB_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "reverted"])
+def test_pwglob_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _pwglob_live_bytes(path)
+    current_fragment, predecessor_fragment = _PWGLOB_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pwglob_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_PWGLOB_REVERSALS)
+        for index in range(len(_PWGLOB_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reverted"])
+def test_pwglob_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _pwglob_live_bytes(path)
+    current_fragment, predecessor_fragment = _PWGLOB_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+    previous, _ = _PWGLOB_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PWGLOB_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pwglob_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_PWGLOB_PINS))
+def test_pwglob_rejects_unrecognized_source(path: str) -> None:
+    actual = _pwglob_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _pwglob_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        if path == _PWGLOB_MANIFEST:
+            _deps3_source_predecessor(path, actual)
+        else:
+            _stryker_timeout_source_predecessor(path, actual)
