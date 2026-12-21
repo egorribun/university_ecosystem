@@ -1,5 +1,5 @@
 type _MockedModuleType1 = typeof import("react-dom/client")
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
@@ -118,6 +118,17 @@ const isReactDocumentScriptWarning = (args: readonly unknown[]) =>
 
 const stubRootLoaderData = () =>
   vi.spyOn(Route, "useLoaderData").mockReturnValue({ campusTimezone: "Europe/Moscow" })
+
+// ReactDOM has a module-global warn-once flag for the inert client-rendered script. Whichever
+// test renders the document shell first would trip it, so the exact dev diagnostic is consumed
+// once here, before any test runs, in whatever order they are shuffled; all other console
+// output stays strict. The source SPA shell runs parser-owned prepaint code before its module
+// entry, so this script is not its execution mechanism.
+beforeAll(async () => {
+  await withExpectedConsole("error", isReactDocumentScriptWarning, () => {
+    render(<script />).unmount()
+  })
+})
 
 describe("__root.tsx components", () => {
   let originalSSR: any
@@ -297,13 +308,7 @@ describe("__root.tsx components", () => {
       const Shell = (Route.options as any).shellComponent
       expect(Shell).toBeDefined()
 
-      // ReactDOM has a module-global warn-once flag for the inert client-rendered
-      // script. Scope its exact dev diagnostic to this first render; keep all other
-      // console output strict. The source SPA shell runs parser-owned prepaint code
-      // before its module entry, so this script is not its execution mechanism.
-      const serverRender = await withExpectedConsole("error", isReactDocumentScriptWarning, () =>
-        renderDocumentShell(Shell, <div>Test Child</div>)
-      )
+      const serverRender = renderDocumentShell(Shell, <div>Test Child</div>)
 
       // Check document root directly for JSDOM synchronization
       expect(document.documentElement.getAttribute("lang")).toBe("en")
