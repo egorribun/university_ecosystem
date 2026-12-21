@@ -48,19 +48,29 @@ collects no coverage, is not a required check and does not change the PR gate.
 Its job is to catch a test that only passes because an earlier test left state
 behind.
 
-- **Seed.** The seed is the UTC date (`YYYYMMDD`), resolved once by the
-  `Resolve shuffle seed` job and shared by every shard, so a rerun of the same
-  night replays the same order. It is printed in each shard log, annotated on the
-  run and written to the run summary together with the exact reproduction command.
-- **Replay a seed.** Send a `repository_dispatch` of type
+- **Seed.** The seed is derived from the run id (`(run id mod 999999999) + 1`)
+  and resolved once by the `Resolve shuffle seed` job, so every night explores a
+  new order and every shard shares one seed. Both "Re-run failed jobs" and
+  "Re-run all jobs" keep the run id and the commit, so any rerun of a run replays
+  the same order. The seed and the commit (`github.sha`) are printed in each shard
+  log, annotated on the run and written to the run summary with the exact
+  reproduction commands.
+- **Replay or pin a seed.** Send a `repository_dispatch` of type
   `run-nightly-test-order` with an optional `client_payload.seed` of 1-10 digits
   without a leading zero (other values are rejected before any test runs):
   `gh api repos/egorribun/university_ecosystem/dispatches -f event_type=run-nightly-test-order -f 'client_payload[seed]=20261221'`.
-  There is no `workflow_dispatch` input because Checkov `CKV_GHA_7` forbids one;
-  a plain `workflow_dispatch` runs the date seed.
-- **Reproduce locally.** From `frontend/` after `npm ci`, run
-  `npm run test -- --shard=<n>/4 --sequence.shuffle --sequence.seed=<seed>`. The
-  file and test order is fixed by the seed and the shard.
+  The run uses the default-branch head. There is no `workflow_dispatch` trigger
+  (as in the other scheduled lanes), and no seed input because Checkov
+  `CKV_GHA_7` forbids one.
+- **Reproduce locally.** The order is fixed by the seed and the shard only for
+  the same commit, so first check out the `Commit` from the run summary, then
+  run, from `frontend/` after `npm ci`,
+  `npm run test -- --shard=<n>/4 --sequence.shuffle --sequence.seed=<seed>`.
+- **Failure kinds.** `Shuffled unit tests failed` means a test failed under the
+  seed; if it passes in the default order it depends on order. `Shard setup
+  failed` means checkout, Node setup or `npm ci` (whose `preinstall` hook also
+  verifies the committed WASM packages) failed before any test ran; it is not an
+  order finding, so rerun the failed job.
 - **Fix the cause.** Make the failing test own its state (reset modules, restore
   spies and globals, wait for the observable event). Do not add retries, widen a
   timeout or skip the test; see the reliability rules in
