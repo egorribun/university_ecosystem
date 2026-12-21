@@ -302,6 +302,45 @@ describe("describeAuthSubmitError", () => {
       form: "The service is temporarily unavailable. Try again later.",
     })
   })
+
+  it.each([
+    ["59", "Too many attempts. Try again in 59 seconds."],
+    ["60", "Too many attempts. Try again in 1 minute."],
+    ["3599", "Too many attempts. Try again in 60 minutes."],
+    ["3600", "Too many attempts. Try again in 1 hour."],
+  ])("switches Retry-After units at minute and hour boundaries (%s s)", (retryAfter, expected) => {
+    const error = responseError(429, null, { "Retry-After": retryAfter })
+
+    expect(failureOf(error)).toEqual({ fields: {}, form: expected })
+  })
+
+  it("ignores a 422 field name reported outside the request body", () => {
+    expect(failureOf(validationError({ loc: ["query", "email"], type: "value_error" }))).toEqual({
+      fields: {},
+      form: "Check the entered data.",
+    })
+  })
+
+  it.each([
+    [
+      "on the registration form",
+      "register" as const,
+      { loc: ["body", "token"], type: "string_type" },
+    ],
+    [
+      "outside the password-reset body",
+      "password-reset" as const,
+      { loc: ["query", "token"], type: "string_type" },
+    ],
+  ])(
+    "does not treat a token validation issue %s as an invalid reset link",
+    (_label, form, rawIssue) => {
+      expect(failureOf(validationError(rawIssue), form)).toEqual({
+        fields: {},
+        form: "Check the entered data.",
+      })
+    }
+  )
 })
 
 describe("describePasswordRejection", () => {

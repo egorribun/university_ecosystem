@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tarfile
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -129,20 +129,27 @@ def _quarantine(
     }
 
 
-def _mutation_exclusion(
-    *,
-    exclusion_id: str = "equivalent-log-message",
-    path: str = "app/core/logging.py",
-) -> dict[str, str]:
+def _utc_today() -> date:
+    """The registry is validated on the UTC day, whatever the host time zone."""
+
+    return datetime.now(UTC).date()
+
+
+def _mutation_record(*, line: int = 3) -> dict[str, object]:
     return {
-        "id": exclusion_id,
-        "path": path,
-        "reason": "mutant changes log text without changing observable behavior",
-        "owner": "@egorribun",
-        "issue": "QUALITY-2",
-        "created_on": date.today().isoformat(),
-        "expires_on": (date.today() + timedelta(days=29)).isoformat(),
-        "evidence": "tests/test_logging_contract.py",
+        "lane": "frontend",
+        "path": "frontend/src/utils/example.ts",
+        "status": "Survived",
+        "mutator": "BooleanLiteral",
+        "replacement": "false",
+        "start": {"line": line, "column": 4},
+        "end": {"line": line, "column": 8},
+        "fingerprint": f"{line:064x}",
+        "reason": "mutant changes a flag that is overwritten before it is read",
+        "evidence": "tests/test_example_contract.py",
+        "approved_by": "@egorribun",
+        "approved_on": _utc_today().isoformat(),
+        "expires_on": (_utc_today() + timedelta(days=89)).isoformat(),
     }
 
 
@@ -170,7 +177,7 @@ def test_quality_contract_declares_v3_manifest_semantics(tmp_path: Path) -> None
 def test_mutation_registry_is_validated_by_default(tmp_path: Path) -> None:
     registry_path = tmp_path / "mutation-exclusions.json"
     registry_path.write_text(
-        json.dumps({"version": 1, "exclusions": [_mutation_exclusion()]}),
+        json.dumps({"version": 2, "equivalent_mutants": [_mutation_record()]}),
         encoding="utf-8",
     )
 
@@ -179,38 +186,36 @@ def test_mutation_registry_is_validated_by_default(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_mutation_registry_rejects_expired_or_incomplete_exclusion(
+def test_mutation_registry_rejects_expired_or_incomplete_record(
     tmp_path: Path,
 ) -> None:
     registry_path = tmp_path / "mutation-exclusions.json"
-    exclusion = _mutation_exclusion()
-    exclusion["owner"] = ""
-    exclusion["expires_on"] = (date.today() - timedelta(days=1)).isoformat()
+    record = _mutation_record()
+    record["approved_by"] = ""
+    record["expires_on"] = (_utc_today() - timedelta(days=1)).isoformat()
     registry_path.write_text(
-        json.dumps({"version": 1, "exclusions": [exclusion]}),
+        json.dumps({"version": 2, "equivalent_mutants": [record]}),
         encoding="utf-8",
     )
 
     result = _run_validator(tmp_path, mutation_registry=registry_path)
 
     assert result.returncode == 1
-    assert "mutation_exclusions[0].owner must be a non-empty string" in result.stderr
     assert (
-        "mutation_exclusions[0].expires_on must be after validation day"
-        in result.stderr
+        "equivalent_mutants[0].approved_by must be a non-empty string" in result.stderr
+    )
+    assert (
+        "equivalent_mutants[0].expires_on must be after validation day" in result.stderr
     )
 
 
-def test_mutation_registry_rejects_duplicate_paths(tmp_path: Path) -> None:
+def test_mutation_registry_rejects_duplicate_mutants(tmp_path: Path) -> None:
     registry_path = tmp_path / "mutation-exclusions.json"
     registry_path.write_text(
         json.dumps(
             {
-                "version": 1,
-                "exclusions": [
-                    _mutation_exclusion(),
-                    _mutation_exclusion(exclusion_id="equivalent-log-call"),
-                ],
+                "version": 2,
+                "equivalent_mutants": [_mutation_record(), _mutation_record()],
             }
         ),
         encoding="utf-8",
@@ -220,8 +225,28 @@ def test_mutation_registry_rejects_duplicate_paths(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert (
-        "mutation_exclusions[1].path duplicates mutation_exclusions[0].path"
+        "equivalent_mutants[1] duplicates the mutant of equivalent_mutants[0]"
         in result.stderr
+    )
+    assert (
+        "equivalent_mutants[1].fingerprint duplicates "
+        "equivalent_mutants[0].fingerprint" in result.stderr
+    )
+
+
+def test_mutation_registry_rejects_the_path_level_v1_format(tmp_path: Path) -> None:
+    registry_path = tmp_path / "mutation-exclusions.json"
+    registry_path.write_text(
+        json.dumps({"version": 1, "exclusions": []}), encoding="utf-8"
+    )
+
+    result = _run_validator(tmp_path, mutation_registry=registry_path)
+
+    assert result.returncode == 1
+    assert "mutation registry.version must equal 2" in result.stderr
+    assert "mutation registry contains unsupported key: exclusions" in result.stderr
+    assert (
+        "mutation registry is missing required key: equivalent_mutants" in result.stderr
     )
 
 
@@ -1013,6 +1038,26 @@ def test_unchanged_listed_migration_keeps_approved_no_decrease_baseline(
     assert errors == []
 
 
+def _git_work_tree() -> Path:
+    """Return the root of the Git work tree that holds this checkout.
+
+    git resolves paths against the current directory. mutmut runs this suite
+    from a mutants/ copy nested inside the checkout, so history is read from the
+    first enclosing directory with a ``.git`` entry, which is REPOSITORY_ROOT
+    itself in a regular checkout or worktree.
+    """
+    work_tree = next(
+        (
+            directory
+            for directory in (REPOSITORY_ROOT, *REPOSITORY_ROOT.parents)
+            if (directory / ".git").exists()
+        ),
+        None,
+    )
+    assert work_tree is not None, f"no .git entry at or above {REPOSITORY_ROOT}"
+    return work_tree
+
+
 def _prepare_historical_migration_sources(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1033,7 +1078,7 @@ def _prepare_historical_migration_sources(
             "--",
             "alembic/versions",
         ],
-        cwd=REPOSITORY_ROOT,
+        cwd=_git_work_tree(),
         check=True,
         capture_output=True,
         timeout=30,
@@ -1079,7 +1124,7 @@ def test_legacy_migration_exception_is_source_bound_to_approved_subset(
     _prepare_historical_migration_sources(monkeypatch, tmp_path, validator, contract)
 
     errors, unchanged_paths = validator._validate_legacy_migration_source_binding(
-        contract, REPOSITORY_ROOT
+        contract, _git_work_tree()
     )
 
     assert len(declared_paths) == 131
@@ -1098,13 +1143,13 @@ def test_legacy_migration_exception_treats_changed_blob_as_strict(
         monkeypatch, tmp_path, validator, contract
     )
     original_errors, original_unchanged = (
-        validator._validate_legacy_migration_source_binding(contract, REPOSITORY_ROOT)
+        validator._validate_legacy_migration_source_binding(contract, _git_work_tree())
     )
     assert original_errors == []
     changed_path = sorted(original_unchanged)[0]
     (source_root / changed_path).write_text("revision = 'changed'\n", encoding="utf-8")
     errors, unchanged_paths = validator._validate_legacy_migration_source_binding(
-        contract, REPOSITORY_ROOT
+        contract, _git_work_tree()
     )
 
     assert errors == []
@@ -1128,7 +1173,7 @@ def test_historical_migration_source_binding_rejects_a_missing_source(
     (source_root / missing_path).unlink()
 
     errors, unchanged_paths = validator._validate_legacy_migration_source_binding(
-        contract, REPOSITORY_ROOT
+        contract, _git_work_tree()
     )
 
     assert any(missing_path in error for error in errors)

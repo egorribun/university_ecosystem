@@ -17,4 +17,10 @@ describe("scheduleSearchSchema", () => {
       expect(v.parse(scheduleSearchSchema, { w: invalidValue })).toEqual({ w: undefined })
     }
   )
+
+  it("accepts multi-digit positive and negative integer strings", () => {
+    expect(v.parse(scheduleSearchSchema, { w: "12" })).toEqual({ w: 12 })
+    expect(v.parse(scheduleSearchSchema, { w: "-10" })).toEqual({ w: -10 })
+    expect(v.parse(scheduleSearchSchema, { w: "100" })).toEqual({ w: 100 })
+  })
 })

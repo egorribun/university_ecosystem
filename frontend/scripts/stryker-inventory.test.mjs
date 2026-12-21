@@ -273,6 +273,7 @@ test("accounts for a missing report file only after a zero-mutant instrumenter p
     killedMutants: 1,
     nonViableMutants: 0,
     ignoredMutants: 0,
+    equivalentMutants: 0,
     viableMutantScore: 100,
   })
 })
@@ -489,6 +490,7 @@ test("accounts for explained compile errors as non-viable only with checker prov
     killedMutants: 1,
     nonViableMutants: 1,
     ignoredMutants: 0,
+    equivalentMutants: 0,
     viableMutantScore: 100,
   })
 })
@@ -523,6 +525,7 @@ test("excludes ADR-040 presentation mutants from the viable denominator", async 
     killedMutants: 1,
     nonViableMutants: 0,
     ignoredMutants: 1,
+    equivalentMutants: 0,
     viableMutantScore: 100,
   })
 })
@@ -643,3 +646,7 @@ test("allows the governed presentation policy during instrumenter preflight", as
   assert.equal(ignored.length, 1)
   assert.equal(ignored[0].statusReason, PRESENTATION_IGNORE_REASON)
 })
+
+// ADR-061: the per-mutant equivalent registry has its own test file; it is imported
+// here so the existing `test:wasm` entry runs it.
+import "./stryker-equivalent-registry.test.mjs"

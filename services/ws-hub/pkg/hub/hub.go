@@ -314,6 +314,9 @@ type Hub struct {
 	// before draining NATS subscriptions or closing Redis/NATS clients.
 	admissionWatchCancel context.CancelFunc
 	admissionWatchWG     sync.WaitGroup
+	// authCacheStartupResetTimeout bounds the first authorization-cache reset;
+	// non-positive means the default.
+	authCacheStartupResetTimeout time.Duration
 	// sessionRevocationSubscribeTimeout bounds security-listener bootstrap.
 	// A listener that cannot establish within this interval fails closed rather
 	// than entering a degraded running state.
@@ -749,6 +752,7 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		redisClient:                       rdb,
 		revocationRedisClient:             revocationRedisClient,
 		sessionRevocationSubscribeTimeout: defaultSessionRevocationSubscribeTimeout,
+		authCacheStartupResetTimeout:      defaultAuthCacheStartupResetTimeout,
 		limiterCleanupInterval:            5 * time.Minute,
 		js:                                js,
 		dedupCache:                        dedupCache,

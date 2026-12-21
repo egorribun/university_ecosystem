@@ -62,12 +62,15 @@ const checkScheduleSuccess = {
   error: undefined,
 }
 
+// Reset (not just clear) every SDK mock: a persistent `mockRejectedValue` or
+// `mockResolvedValue` from one test must not answer a later test's request, so
+// each test runs in any order against freshly stubbed wrappers.
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 afterEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 describe("fetchNotificationsList", () => {

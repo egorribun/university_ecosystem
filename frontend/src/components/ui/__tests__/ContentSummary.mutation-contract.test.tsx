@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import type { ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const translation = vi.hoisted(() => ({
   useTranslation: vi.fn((namespaces?: string | string[]) => ({
@@ -27,11 +27,16 @@ vi.mock("framer-motion", () => ({
 }))
 
 import { ContentSummary } from "@/components/ui/ContentSummary"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 describe("ContentSummary mutation contracts", () => {
   beforeEach(() => {
     translation.useTranslation.mockClear()
     translation.motion.props = undefined
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it("renders children directly when no summary is available and not loading", () => {
@@ -123,5 +128,22 @@ describe("ContentSummary mutation contracts", () => {
       "aria-expanded",
       "false"
     )
+  })
+
+  it("expands without height or opacity animation when the user prefers reduced motion", () => {
+    mockReducedMotionMatchMedia()
+    render(
+      <ContentSummary summary="A concise summary">
+        <span>full content</span>
+      </ContentSummary>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "common:ai.readMore" }))
+
+    expect(translation.motion.props).toMatchObject({
+      initial: false,
+      exit: { opacity: 0 },
+      transition: { duration: 0 },
+    })
   })
 })

@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError, AxiosHeaders } from "axios"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -1108,5 +1108,229 @@ describe("StepUpDialog factors", () => {
 
     expect(await screen.findByTestId("otp-entry")).toHaveAttribute("data-method", "totp")
     expect(screen.queryByLabelText("mfa.recovery.inputLabel")).toBeNull()
+  })
+
+  it("resets a rotated email challenge after closing and reopening the dialog", async () => {
+    const user = userEvent.setup()
+    const freshEmail = {
+      ...email,
+      challenge_token: "fresh-email-token",
+      resend_available_at: "2020-01-01T00:00:00Z",
+    }
+    auth.value.requireMfa.mockResolvedValueOnce(both("email_otp")).mockResolvedValueOnce({
+      ...makePending(),
+      default_method: "email_otp",
+      methods: [totp, freshEmail],
+    })
+    auth.value.submitMfaChallenge.mockResolvedValue(true)
+    mfaApi.resendEmailMfaChallenge.mockResolvedValueOnce({
+      ...email,
+      challenge_token: "email-token-rotated",
+      resend_available_at: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    expect(await screen.findByRole("button", { name: /mfa\.email\.resendIn/ })).toBeDisabled()
+
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    expect(await screen.findByRole("button", { name: "mfa.email.resend" })).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+
+    await waitFor(() =>
+      expect(auth.value.submitMfaChallenge).toHaveBeenCalledWith({
+        method: "email_otp",
+        code: "123456",
+        challengeToken: "fresh-email-token",
+      })
+    )
+  })
+
+  it("disables email resend while verification is in flight", async () => {
+    const user = userEvent.setup()
+    const verification = deferred<boolean>()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    auth.value.submitMfaChallenge.mockReturnValueOnce(verification.promise)
+    renderDialog()
+
+    const resend = await screen.findByRole("button", { name: "mfa.email.resend" })
+    expect(resend).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "otp-submit" }))
+    expect(resend).toBeDisabled()
+
+    await act(async () => {
+      verification.resolve(true)
+      await verification.promise
+    })
+  })
+
+  it("keeps resend disabled for an active resend even when a superseded resend finishes", async () => {
+    const user = userEvent.setup()
+    const firstResend = deferred<typeof email>()
+    const secondResend = deferred<typeof email>()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    mfaApi.resendEmailMfaChallenge
+      .mockReturnValueOnce(firstResend.promise)
+      .mockReturnValueOnce(secondResend.promise)
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    expect(screen.getByRole("button", { name: "mfa.email.resend" })).toBeDisabled()
+
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    const activeResend = await screen.findByRole("button", { name: "mfa.email.resend" })
+    await user.click(activeResend)
+    expect(activeResend).toBeDisabled()
+
+    await act(async () => {
+      firstResend.resolve({ ...email, challenge_token: "superseded-token" })
+      await firstResend.promise
+    })
+    expect(activeResend).toBeDisabled()
+
+    await act(async () => {
+      secondResend.resolve({ ...email, challenge_token: "active-token" })
+      await secondResend.promise
+    })
+    expect(activeResend).toBeEnabled()
+  })
+
+  it("clears an active verification error when starting an email resend", async () => {
+    const user = userEvent.setup()
+    const pendingResend = deferred<typeof email>()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    auth.value.submitMfaChallenge.mockResolvedValueOnce(false)
+    mfaApi.resendEmailMfaChallenge.mockReturnValueOnce(pendingResend.promise)
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "mfa.email.resend" }))
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).toBeNull()
+
+    await act(async () => {
+      pendingResend.resolve({ ...email, challenge_token: "email-token-rotated" })
+      await pendingResend.promise
+    })
+  })
+
+  it("ignores a superseded resend failure that rejects after the reopened dialog loads", async () => {
+    const user = userEvent.setup()
+    const pendingResend = deferred<typeof email>()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    mfaApi.resendEmailMfaChallenge.mockReturnValueOnce(pendingResend.promise)
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.email.resend" }))
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+    await screen.findByTestId("otp-entry")
+
+    await act(async () => {
+      pendingResend.reject(httpError(400, {}))
+      await pendingResend.promise.catch(() => undefined)
+    })
+
+    expect(screen.queryByText("mfa.errors.generic")).toBeNull()
+  })
+
+  it("clears recovery input and validation error when closing and reopening the dialog", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    const view = renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    await user.type(screen.getByLabelText("mfa.recovery.inputLabel"), "OLD-CODE")
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(screen.getByLabelText("mfa.recovery.inputLabel")).toHaveValue("")
+
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.submit" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("mfa.recovery.required")
+    view.rerender(<StepUpDialog open={false} onClose={vi.fn()} />)
+    view.rerender(<StepUpDialog open onClose={vi.fn()} />)
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(screen.getByLabelText("mfa.recovery.inputLabel")).toHaveValue("")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("prevents native form submission when submitting a recovery code", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    auth.value.submitMfaChallenge.mockResolvedValueOnce(true)
+    renderDialog({ onClose })
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    const input = screen.getByLabelText("mfa.recovery.inputLabel")
+    await user.type(input, "RECOV-1234")
+
+    expect(fireEvent.submit(input.closest("form")!)).toBe(false)
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    await act(async () => {
+      await Promise.resolve()
+    })
+  })
+
+  it("clears a factor verification error when opening recovery or switching factors", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    auth.value.submitMfaChallenge.mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useOtp" }))
+    await user.click(await screen.findByRole("button", { name: "otp-submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "mfa.otp.methods.email_otp" }))
+    expect(screen.getByTestId("otp-entry")).toHaveAttribute("data-method", "email_otp")
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).toBeNull()
+  })
+
+  it("clears recovery server and validation errors when returning to code entry", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    auth.value.submitMfaChallenge.mockResolvedValueOnce(false)
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    await user.type(screen.getByLabelText("mfa.recovery.inputLabel"), "WRONG")
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.submit" }))
+    expect(await screen.findByText("mfa.stepUp.verifyFailed")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useOtp" }))
+    expect(await screen.findByTestId("otp-entry")).toBeInTheDocument()
+    expect(screen.queryByText("mfa.stepUp.verifyFailed")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useRecovery" }))
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.submit" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("mfa.recovery.required")
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useOtp" }))
+    await screen.findByTestId("otp-entry")
+    await user.click(screen.getByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("renders the recovery heading and instructions inside the recovery form", async () => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("totp"))
+    renderDialog()
+
+    await user.click(await screen.findByRole("button", { name: "mfa.recovery.useRecovery" }))
+    expect(
+      screen.getByRole("heading", { level: 3, name: "mfa.recovery.heading" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("mfa.recovery.description")).toBeInTheDocument()
   })
 })

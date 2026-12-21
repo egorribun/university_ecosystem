@@ -185,9 +185,6 @@ export function usePasswordChange({
             if (detail === t("settings:security.password.errors.currentInvalid")) {
               setCurrentPasswordError(detail)
               handled = true
-            } else if (detail === t("settings:security.password.errors.same")) {
-              setPasswordError(detail)
-              handled = true
             } else {
               setPasswordError(detail)
               handled = true

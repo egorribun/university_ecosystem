@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { axe } from "jest-axe"
+import { I18nextProvider } from "react-i18next"
+import { createStrictI18n } from "@/tests/helpers/lazyI18n"
 import { DataTableColumnHeader } from "./DataTableColumnHeader"
 import type { DataTableColumn } from "./dataTableFeatures"
 
@@ -65,6 +67,32 @@ describe("DataTableColumnHeader — sortable column", () => {
   it("announces 'sorted descending' when isSorted is 'desc'", () => {
     render(<DataTableColumnHeader column={makeColumn({ isSorted: "desc" })} title="Created" />)
     expect(screen.getByRole("button", { name: /sorted descending/i })).toBeInTheDocument()
+  })
+
+  it("takes the sort announcement from the common namespace", () => {
+    const { i18n } = createStrictI18n({
+      en: {
+        common: {
+          tableSort: { ascending: "A to Z", descending: "Z to A", none: "unordered" },
+        },
+      },
+    })
+    const names = (isSorted: false | "asc" | "desc") => {
+      const view = render(
+        <I18nextProvider i18n={i18n}>
+          <DataTableColumnHeader column={makeColumn({ isSorted })} title="Created" />
+        </I18nextProvider>
+      )
+      const name = screen.getByRole("button").getAttribute("aria-label")
+      view.unmount()
+      return name
+    }
+
+    expect([names(false), names("asc"), names("desc")]).toEqual([
+      "Created, unordered",
+      "Created, A to Z",
+      "Created, Z to A",
+    ])
   })
 
   it("calls toggleSorting on click — false when not asc, true when asc", async () => {

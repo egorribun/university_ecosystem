@@ -106,8 +106,8 @@ function pruneLegacyResetTokens(now = Date.now()) {
       changed = true
     }
   }
-  while (legacyResetTokens.size > MAX_LEGACY_RESET_TOKEN_ENTRIES) {
-    const oldestKey = legacyResetTokens.keys().next().value!
+  for (const oldestKey of legacyResetTokens.keys()) {
+    if (legacyResetTokens.size <= MAX_LEGACY_RESET_TOKEN_ENTRIES) break
     legacyResetTokens.delete(oldestKey)
     changed = true
   }

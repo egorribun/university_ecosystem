@@ -86,9 +86,11 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [ADR-058 production-mode Go services and internal TLS](adr/ADR-058-production-internal-tls.md)
   - [ADR-059 verified copies of the exact Alpine package pins](adr/ADR-059-alpine-apk-mirror.md)
   - [ADR-060 Envoy Gateway and Gateway API for the v1.1 kind deployment (proposed)](adr/ADR-060-envoy-gateway-kind-deployment.md)
+  - [ADR-061 per-mutant equivalent registry](adr/ADR-061-per-mutant-equivalent-registry.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)
+  - [nightly test-order check](testing/ci-check-catalog-runbook.md#nightly-test-order-check)
   - [i18n gate](testing/i18n-gate.md)
   - [flaky-test audit runbook](testing/flaky-test-audit-runbook.md)
   - [performance regression baseline](testing/performance-regression-baseline.md)

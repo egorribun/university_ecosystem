@@ -86,7 +86,8 @@ export function reportMarkReadSucceeded(chatId: string): void {
   setState({ chatId, markReadFailed: false })
 }
 
-function subscribeToReading(onChange: () => void): () => void {
+/** Calls `onChange` whenever the chat being read, or its mark-read result, changes. */
+export function subscribeToReading(onChange: () => void): () => void {
   stateListeners.add(onChange)
   return () => {
     stateListeners.delete(onChange)

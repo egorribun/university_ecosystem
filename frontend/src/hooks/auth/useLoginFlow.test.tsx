@@ -157,6 +157,42 @@ describe("resolveAuthErrorMessage", () => {
   it("uses the fallback for an Error without a message", () => {
     expect(resolveAuthErrorMessage(new Error(""), "fallback")).toBe("fallback")
   })
+
+  it("falls back when an Axios error sends an empty detail string", () => {
+    const error = new AxiosError(
+      "Request failed with status code 400",
+      undefined,
+      undefined,
+      undefined,
+      {
+        status: 400,
+        headers: {},
+        data: { detail: "" },
+        statusText: "Bad Request",
+        config: { headers: new AxiosHeaders() },
+      }
+    )
+
+    expect(resolveAuthErrorMessage(error, "fallback", "unavailable")).toBe("fallback")
+  })
+
+  it("treats an exact 500 Axios error without a detail as service unavailable", () => {
+    const error = new AxiosError(
+      "Request failed with status code 500",
+      undefined,
+      undefined,
+      undefined,
+      {
+        status: 500,
+        headers: {},
+        data: {},
+        statusText: "Internal Server Error",
+        config: { headers: new AxiosHeaders() },
+      }
+    )
+
+    expect(resolveAuthErrorMessage(error, "fallback", "unavailable")).toBe("unavailable")
+  })
 })
 
 describe("useMfaFlow post-login redirect", () => {

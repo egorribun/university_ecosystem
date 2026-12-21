@@ -1,0 +1,175 @@
+import { fireEvent, render, screen } from "@testing-library/react"
+import { I18nextProvider } from "react-i18next"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import enCommon from "@/i18n/locales/en/common.json"
+import enSchedule from "@/i18n/locales/en/schedule.json"
+import { createLazyI18n } from "@/tests/helpers/lazyI18n"
+
+vi.mock("framer-motion", async () =>
+  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+)
+
+import { ScheduleHeader } from "@/components/schedule/ScheduleHeader"
+import type { Lesson } from "@/components/schedule/scheduleUtils"
+import type { User } from "@/types/User"
+
+const I18N_RESOURCES = {
+  en: {
+    schedule: enSchedule,
+    common: enCommon,
+  },
+}
+
+function makeUser(role: User["role"]): User {
+  return {
+    id: "u1",
+    email: "user@university.edu",
+    full_name: "Test User",
+    is_active: true,
+    role,
+  }
+}
+
+function makeLesson(overrides: Partial<Lesson> = {}): Lesson {
+  return {
+    id: "l1",
+    weekday: "monday",
+    parity: "both",
+    start_time: "09:00",
+    end_time: "10:30",
+    subject: "Linear Algebra",
+    teacher: "Dr. Ivanova",
+    room: "A-101",
+    lesson_type: "lecture",
+    ...overrides,
+  }
+}
+
+const baseProps = {
+  user: makeUser("student"),
+  groups: [{ id: "g1", name: "CS-2024" }],
+  selectedGroup: "g1" as string | null,
+  setSelectedGroup: vi.fn(),
+  currentLesson: null as Lesson | null,
+  nextLesson: null as Lesson | null,
+  timeLeftText: "",
+  timeLeftShort: "",
+  currentProgress: 0,
+  todayLessons: [makeLesson()],
+  nowTick: new Date("2026-06-15T10:00:00"),
+  onOpenSettings: vi.fn(),
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe("ScheduleHeader edge behaviors", () => {
+  it("loads the schedule namespace lazily and renders localized heading and status labels", () => {
+    const i18n = createLazyI18n(I18N_RESOURCES)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleHeader
+          {...baseProps}
+          currentLesson={makeLesson({ subject: "Algorithms" })}
+          currentProgress={50}
+        />
+      </I18nextProvider>
+    )
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My schedule")
+    expect(screen.getByText("Group CS-2024")).toBeInTheDocument()
+    expect(screen.getByText("Now")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
+  })
+
+  it("shows teacher and room details for current and next lessons only when present", () => {
+    const i18n = createLazyI18n(I18N_RESOURCES)
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleHeader
+          {...baseProps}
+          currentLesson={makeLesson({ teacher: "Dr. Ivanova", room: "A-101" })}
+          currentProgress={50}
+        />
+      </I18nextProvider>
+    )
+
+    expect(screen.getByText("Dr. Ivanova")).toBeInTheDocument()
+    expect(screen.getByText("A-101")).toBeInTheDocument()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleHeader
+          {...baseProps}
+          currentLesson={makeLesson({ teacher: "", room: "" })}
+          currentProgress={125}
+        />
+      </I18nextProvider>
+    )
+
+    expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
+    expect(screen.queryByText("A-101")).not.toBeInTheDocument()
+    expect(screen.getByText("0%")).toBeInTheDocument()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleHeader
+          {...baseProps}
+          nextLesson={makeLesson({
+            start_time: "15:00",
+            end_time: "16:30",
+            teacher: "Prof. Smirnov",
+            room: "B-202",
+          })}
+        />
+      </I18nextProvider>
+    )
+
+    expect(screen.getByText("Prof. Smirnov")).toBeInTheDocument()
+    expect(screen.getByText("B-202")).toBeInTheDocument()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleHeader
+          {...baseProps}
+          nextLesson={makeLesson({
+            start_time: "15:00",
+            end_time: "16:30",
+            teacher: "",
+            room: "",
+          })}
+        />
+      </I18nextProvider>
+    )
+
+    expect(screen.queryByText("Prof. Smirnov")).not.toBeInTheDocument()
+    expect(screen.queryByText("B-202")).not.toBeInTheDocument()
+  })
+
+  it("matches an empty-id group option when selectedGroup is null", () => {
+    const i18n = createLazyI18n(I18N_RESOURCES)
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleHeader
+          {...baseProps}
+          user={makeUser("teacher")}
+          groups={[
+            { id: "", name: "All groups" },
+            { id: "g1", name: "CS-2024" },
+          ]}
+          selectedGroup={null}
+        />
+      </I18nextProvider>
+    )
+
+    const combobox = screen.getByRole("combobox")
+    expect(combobox).toHaveTextContent("All groups")
+
+    fireEvent.click(combobox)
+    expect(screen.getByRole("option", { name: "All groups" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+  })
+})

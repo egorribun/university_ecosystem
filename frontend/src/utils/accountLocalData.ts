@@ -79,8 +79,8 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
 export function clearAccountLocalStorage(keepOwner: string | null): void {
   try {
     const stale: string[] = []
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index)
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+    for (const key of keys) {
       if (key === null) continue
       const family = LOCAL_STORAGE_FAMILIES.find(({ prefix }) => key.startsWith(prefix))
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)

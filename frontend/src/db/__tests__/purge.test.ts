@@ -84,6 +84,15 @@ beforeEach(async () => {
 })
 
 describe("purging the offline RxDB data", () => {
+  it("stops reporting a purge once it has finished", async () => {
+    const purging = purgeOfflineDatabase()
+    expect(pendingOfflineDatabasePurge()).toBe(purging)
+
+    await purging
+
+    expect(pendingOfflineDatabasePurge()).toBeNull()
+  })
+
   it("removes the stored message text that removing the documents leaves behind", async () => {
     const db = await openOfflineDatabase()
     await db.messages.insert(privateMessage)
@@ -132,6 +141,9 @@ describe("purging the offline RxDB data", () => {
 
     const first = purgeOfflineDatabase()
     const second = purgeOfflineDatabase()
+    expect(pendingOfflineDatabasePurge()).toBe(second)
+    await first
+    // The earlier purge finishing must not hide the one still running behind it.
     expect(pendingOfflineDatabasePurge()).toBe(second)
     await second
 

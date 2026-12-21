@@ -405,4 +405,13 @@ describe("ProfileSection closure", () => {
     await user.click(backdrop!)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
+
+  it("stops listening for picker cancellation when the section unmounts", () => {
+    const { container, unmount } = render(view())
+    const removeListener = vi.spyOn(avatarInput(container), "removeEventListener")
+
+    unmount()
+
+    expect(removeListener).toHaveBeenCalledWith("cancel", expect.any(Function))
+  })
 })

@@ -588,7 +588,7 @@ test("live Playwright collection has a closed source inventory", async (t) => {
     const testPackage = JSON.parse(
       await readFile(require.resolve("@playwright/test/package.json"), "utf8")
     )
-    requireCollection(playwrightPackage.version === "1.65.1" && testPackage.version === "1.65.1")
+    requireCollection(playwrightPackage.version === "1.66.0" && testPackage.version === "1.66.0")
     const cli = path.join(path.dirname(packagePath), "cli.js")
 
     phase = "inventory"

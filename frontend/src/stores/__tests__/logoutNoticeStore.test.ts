@@ -1,6 +1,15 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { markSignedOut, useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
+import {
+  clearLogoutNotice,
+  clearLogoutStateForSignIn,
+  markLogoutFailed,
+  markLogoutUnconfirmed,
+  markOfflineChangesDiscarded,
+  markSignedOut,
+  setLogoutPending,
+  useLogoutNoticeStore,
+} from "@/stores/logoutNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
 
@@ -37,5 +46,60 @@ describe("chosen sign-out", () => {
     useAuthStore.setState({ user: { ...testUser, full_name: "Renamed" } })
 
     expect(signedOut()).toBe(true)
+  })
+})
+
+describe("logout feedback state", () => {
+  afterEach(() => {
+    vi.resetModules()
+    clearLogoutStateForSignIn()
+    setLogoutPending(false)
+  })
+
+  it("starts a fresh page load without any logout feedback", async () => {
+    vi.resetModules()
+    const { useLogoutNoticeStore: fresh } = await import("@/stores/logoutNoticeStore")
+
+    expect(fresh.getState()).toMatchObject({
+      notice: null,
+      offlineChangesDiscarded: false,
+      signedOut: false,
+      pending: false,
+      failed: false,
+    })
+  })
+
+  it("keeps the discarded offline changes notice when the sign-out uncertainty ends", () => {
+    markLogoutUnconfirmed()
+    markSignedOut()
+    markLogoutFailed()
+    markOfflineChangesDiscarded()
+
+    clearLogoutNotice()
+
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: null,
+      signedOut: false,
+      failed: false,
+      offlineChangesDiscarded: true,
+    })
+  })
+
+  it("leaves nothing of a previous sign-out behind for a new sign-in", () => {
+    markLogoutUnconfirmed()
+    markSignedOut()
+    markLogoutFailed()
+    markOfflineChangesDiscarded()
+    setLogoutPending(true)
+
+    clearLogoutStateForSignIn()
+
+    expect(useLogoutNoticeStore.getState()).toMatchObject({
+      notice: null,
+      signedOut: false,
+      failed: false,
+      offlineChangesDiscarded: false,
+      pending: true,
+    })
   })
 })

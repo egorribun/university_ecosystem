@@ -1,6 +1,7 @@
 import userEvent from "@testing-library/user-event"
 import { renderHook, act } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useLayoutEffect } from "react"
 
 // ---------------------------------------------------------------------------
 // Mock TanStack Router BEFORE importing the hook.
@@ -409,5 +410,97 @@ describe("useNewsKeyboardNav", () => {
 
     dispatchKey("j", svg)
     expect(result.current.activeIndex).toBe(0)
+  })
+})
+
+describe("useNewsKeyboardNav — interaction contracts", () => {
+  beforeEach(() => {
+    mockNavigate.mockReturnValue(mockNavigateFn)
+    mockNavigateFn.mockReset()
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = ""
+  })
+
+  function dispatchCancelableKey(key: string, target: EventTarget = document.body): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+    act(() => {
+      target.dispatchEvent(event)
+    })
+    return event
+  }
+
+  it("initializes activeIndex to -1 on the very first commit before effects run", () => {
+    const observed: number[] = []
+    renderHook(() => {
+      const nav = useNewsKeyboardNav(ITEMS)
+      useLayoutEffect(() => {
+        observed.push(nav.activeIndex)
+      }, [nav.activeIndex])
+      return nav
+    })
+
+    expect(observed).toEqual([-1])
+  })
+
+  it("leaves j and k events untouched and keeps activeIndex at -1 when items is empty", () => {
+    const { result } = renderHook(() => useNewsKeyboardNav([]))
+
+    const jEvent = dispatchCancelableKey("j")
+    const kEvent = dispatchCancelableKey("k")
+
+    expect(jEvent.defaultPrevented).toBe(false)
+    expect(kEvent.defaultPrevented).toBe(false)
+    expect(result.current.activeIndex).toBe(-1)
+  })
+
+  it("ignores j navigation keys when focus is on a <select> element", () => {
+    const { result } = renderHook(() => useNewsKeyboardNav(ITEMS))
+    const select = document.createElement("select")
+    document.body.appendChild(select)
+
+    const event = dispatchCancelableKey("j", select)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(result.current.activeIndex).toBe(-1)
+  })
+
+  it("prevents default browser handling when pressing j, k, and Enter on an active card", () => {
+    const { result } = renderHook(() => useNewsKeyboardNav(ITEMS))
+    const first = document.createElement("div")
+    const second = document.createElement("div")
+    const firstScroll = vi.fn()
+    const secondScroll = vi.fn()
+    first.scrollIntoView = firstScroll
+    second.scrollIntoView = secondScroll
+
+    act(() => {
+      result.current.registerRef(0, first)
+      result.current.registerRef(1, second)
+    })
+
+    const firstJ = dispatchCancelableKey("j")
+    expect(firstJ.defaultPrevented).toBe(true)
+    expect(result.current.activeIndex).toBe(0)
+
+    const secondJ = dispatchCancelableKey("j")
+    expect(secondJ.defaultPrevented).toBe(true)
+    expect(result.current.activeIndex).toBe(1)
+
+    firstScroll.mockClear()
+    const moveUp = dispatchCancelableKey("k")
+    expect(moveUp.defaultPrevented).toBe(true)
+    expect(result.current.activeIndex).toBe(0)
+    expect(firstScroll).toHaveBeenCalledOnce()
+    expect(firstScroll).toHaveBeenCalledWith({ behavior: "smooth", block: "center" })
+
+    const openEvent = dispatchCancelableKey("Enter")
+    expect(openEvent.defaultPrevented).toBe(true)
+    expect(mockNavigateFn).toHaveBeenCalledWith({
+      to: "/news/$id",
+      params: { id: "a" },
+    })
   })
 })

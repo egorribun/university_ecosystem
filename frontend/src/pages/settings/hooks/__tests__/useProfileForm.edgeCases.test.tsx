@@ -1,0 +1,292 @@
+import { act, render, renderHook } from "@testing-library/react"
+import { useLayoutEffect, useRef } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { rotateBrowserSession } from "@/stores/sessionEpoch"
+import type { User } from "@/types/User"
+
+const mocks = vi.hoisted(() => ({
+  user: null as User | null,
+  loading: false,
+  setUser: vi.fn(),
+  put: vi.fn(),
+}))
+
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: mocks.user, loading: mocks.loading, setUser: mocks.setUser }),
+}))
+
+vi.mock("@/api/client", () => ({
+  default: { put: mocks.put },
+}))
+
+import { useProfileForm } from "../useProfileForm"
+import { deferred } from "@/tests/helpers/testHarness"
+
+const fullUser = (id: string): User => ({
+  id,
+  email: `${id}@example.test`,
+  is_active: true,
+  full_name: "Ada Lovelace",
+  profile_detail: {
+    about: "Analyst",
+    status: "Studying",
+    telegram: "@ada",
+    achievements: "First program",
+    department: "Computing",
+    position: "Researcher",
+  },
+  education_path: {
+    record_book_number: "RB-42",
+    institute: "Engines",
+    course: "3",
+    education_level: "Bachelor",
+    track: "Algorithms",
+    program: "Mathematics",
+  },
+})
+
+const emptyFieldsUser = (id: string): User => ({
+  id,
+  email: "",
+  is_active: true,
+  full_name: "",
+  profile_detail: null,
+  education_path: null,
+})
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  rotateBrowserSession()
+  mocks.user = fullUser("user-1")
+  mocks.loading = false
+  mocks.put.mockReset().mockResolvedValue({ data: fullUser("user-1") })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe("useProfileForm edge cases", () => {
+  it("commits the save control enabled before passive effects run", () => {
+    let initialDisabled: boolean | undefined
+
+    function ProfileHarness() {
+      const { saving } = useProfileForm({ editRequested: true })
+      const buttonRef = useRef<HTMLButtonElement>(null)
+      const capturedRef = useRef(false)
+
+      useLayoutEffect(() => {
+        if (!capturedRef.current && buttonRef.current) {
+          capturedRef.current = true
+          initialDisabled = buttonRef.current.disabled
+        }
+      }, [])
+
+      return (
+        <button ref={buttonRef} type="button" disabled={saving}>
+          Save
+        </button>
+      )
+    }
+
+    render(<ProfileHarness />)
+
+    expect(initialDisabled).toBe(false)
+  })
+
+  it("resets every draft field to an empty string when profile and education details are absent", () => {
+    const { result, rerender } = renderHook(() => useProfileForm())
+
+    expect(result.current.fields.fullName).toBe("Ada Lovelace")
+    expect(result.current.fields.recordBookNumber).toBe("RB-42")
+
+    rotateBrowserSession()
+    mocks.user = emptyFieldsUser("user-2")
+    rerender()
+
+    expect(result.current.fields).toMatchObject({
+      fullName: "",
+      email: "",
+      about: "",
+      recordBookNumber: "",
+      status: "",
+      institute: "",
+      course: "",
+      educationLevel: "",
+      track: "",
+      program: "",
+      telegram: "",
+      achievements: "",
+      department: "",
+      position: "",
+    })
+
+    rotateBrowserSession()
+    mocks.user = null
+    rerender()
+
+    expect(result.current.fields).toMatchObject({
+      fullName: "",
+      email: "",
+      about: "",
+      recordBookNumber: "",
+      status: "",
+      institute: "",
+      course: "",
+      educationLevel: "",
+      track: "",
+      program: "",
+      telegram: "",
+      achievements: "",
+      department: "",
+      position: "",
+    })
+  })
+
+  it("clears an active snackbar when switching accounts", async () => {
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+
+    await act(() => result.current.handleSave())
+    expect(result.current.snackbar).toEqual({ key: "profileUpdated", severity: "success" })
+
+    rotateBrowserSession()
+    mocks.user = fullUser("user-2")
+    rerender()
+
+    expect(result.current.snackbar).toBeNull()
+  })
+
+  it.each([
+    ["null rejection", null],
+    ["error object with undefined response", { response: undefined }],
+    ["error response without data", { response: {} }],
+  ] as const)(
+    "reports the generic error snackbar when save rejects with %s",
+    async (_label, rejection) => {
+      mocks.put.mockRejectedValueOnce(rejection)
+      const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+
+      await act(() => result.current.handleSave())
+
+      expect(result.current.saving).toBe(false)
+      expect(result.current.snackbar).toEqual({
+        key: "error",
+        message: undefined,
+        severity: "error",
+      })
+    }
+  )
+
+  it("filters empty validation detail items without leaving blank separators", async () => {
+    mocks.put.mockRejectedValueOnce({
+      response: {
+        data: {
+          detail: [{ msg: "First" }, {}, { message: "Second" }],
+        },
+      },
+    })
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+
+    await act(() => result.current.handleSave())
+
+    expect(result.current.snackbar).toEqual({
+      key: undefined,
+      message: "First; Second",
+      severity: "error",
+    })
+  })
+
+  it("keeps the active account saving when a stale account save settles", async () => {
+    const pendingSaveA = deferred<{ data: User }>()
+    const pendingSaveB = deferred<{ data: User }>()
+    mocks.put.mockReturnValueOnce(pendingSaveA.promise).mockReturnValueOnce(pendingSaveB.promise)
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+
+    let saveA!: Promise<void>
+    act(() => {
+      saveA = result.current.handleSave()
+    })
+    expect(result.current.saving).toBe(true)
+
+    rotateBrowserSession()
+    mocks.user = fullUser("user-2")
+    rerender()
+    expect(result.current.saving).toBe(false)
+
+    let saveB!: Promise<void>
+    act(() => {
+      saveB = result.current.handleSave()
+    })
+    expect(result.current.saving).toBe(true)
+
+    try {
+      await act(async () => {
+        pendingSaveA.resolve({ data: fullUser("user-1") })
+        await saveA
+      })
+
+      expect(result.current.saving).toBe(true)
+    } finally {
+      await act(async () => {
+        pendingSaveB.resolve({ data: fullUser("user-2") })
+        await saveB
+      })
+    }
+
+    expect(result.current.saving).toBe(false)
+  })
+
+  it("clears the previous snackbar while a new clipboard write is in progress", async () => {
+    const pendingWrite = deferred<void>()
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(pendingWrite.promise)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+
+    const { result } = renderHook(() => useProfileForm())
+
+    await act(() => result.current.copyContact("first@example.test"))
+    expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
+
+    let secondCopy!: Promise<void>
+    act(() => {
+      secondCopy = result.current.copyContact("second@example.test")
+    })
+    expect(result.current.snackbar).toBeNull()
+
+    await act(async () => {
+      pendingWrite.resolve()
+      await secondCopy
+    })
+
+    expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
+  })
+
+  it.each([null, undefined, ""])(
+    "reports a copy error for the empty value %j without touching the clipboard",
+    async (value) => {
+      const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+      const { result } = renderHook(() => useProfileForm())
+
+      await act(() => result.current.copyContact(value))
+
+      expect(writeText).not.toHaveBeenCalled()
+      expect(result.current.snackbar).toEqual({ key: "error", severity: "error" })
+    }
+  )
+
+  it("closes the copy snackbar on request", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { result } = renderHook(() => useProfileForm())
+    await act(() => result.current.copyContact("ada@example.test"))
+    expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
+
+    act(() => result.current.closeSnackbar())
+
+    expect(result.current.snackbar).toBeNull()
+  })
+})

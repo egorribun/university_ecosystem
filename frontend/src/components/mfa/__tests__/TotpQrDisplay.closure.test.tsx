@@ -387,6 +387,42 @@ it("ignores a clipboard rejection that settles after unmount", async () => {
   }
 })
 
+it("does not announce a clipboard failure that settles after the display is gone", async () => {
+  const { LiveRegionProvider } = await import("@/components/ui/LiveRegionProvider")
+  let failCopy!: (error: Error) => void
+  const writeText = vi.fn(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        failCopy = reject
+      })
+  )
+  vi.stubGlobal("navigator", { clipboard: { writeText } })
+  const Host = ({ show }: { show: boolean }) => (
+    <LiveRegionProvider>
+      {show ? <TotpQrDisplay otpauthUrl="otpauth://totp/Gone" secret={String(123)} /> : null}
+    </LiveRegionProvider>
+  )
+  const { rerender } = render(<Host show />)
+  await screen.findByTestId("qr-code")
+  fireEvent.click(screen.getByRole("button", { name: "mfa.totp.copySecret" }))
+  expect(writeText).toHaveBeenCalledOnce()
+  rerender(<Host show={false} />)
+
+  await act(async () => {
+    failCopy(new Error("clipboard denied"))
+    await Promise.resolve()
+  })
+
+  expect(screen.getByRole("status").textContent).toBe("")
+})
+
+it("shows no copy failure before the first copy attempt", async () => {
+  render(<TotpQrDisplay otpauthUrl="otpauth://totp/Fresh" secret={String(123)} />)
+  await screen.findByTestId("qr-code")
+
+  expect(screen.queryByText("mfa.totp.copyFailed")).not.toBeInTheDocument()
+})
+
 it("shows a manual-copy fallback when the clipboard is unavailable", async () => {
   vi.stubGlobal("navigator", {})
   render(<TotpQrDisplay otpauthUrl="otpauth://totp/Fallback" secret={String(123)} />)
@@ -397,4 +433,41 @@ it("shows a manual-copy fallback when the clipboard is unavailable", async () =>
 
   expect(screen.getByText("mfa.totp.copyFailed")).toBeVisible()
   expect(screen.getByLabelText("mfa.totp.manualHeading")).toHaveValue(String(123))
+})
+
+it("does not show a copy failure message before a copy attempt", async () => {
+  render(<TotpQrDisplay otpauthUrl="otpauth://totp/Initial" secret={String(123)} />)
+  await screen.findByTestId("qr-code")
+
+  expect(screen.queryByText("mfa.totp.copyFailed")).not.toBeInTheDocument()
+})
+
+it("does not announce a copy failure to the live region after unmount", async () => {
+  const { LiveRegionProvider } = await import("@/components/ui/LiveRegionProvider")
+  let failCopy!: (error: Error) => void
+  const writeText = vi.fn(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        failCopy = reject
+      })
+  )
+  vi.stubGlobal("navigator", { clipboard: { writeText } })
+  const { rerender } = render(
+    <LiveRegionProvider>
+      <TotpQrDisplay otpauthUrl="otpauth://totp/AnnounceGuard" secret={String(123)} />
+    </LiveRegionProvider>
+  )
+  await screen.findByTestId("qr-code")
+  fireEvent.click(screen.getByRole("button", { name: "mfa.totp.copySecret" }))
+  expect(writeText).toHaveBeenCalledOnce()
+
+  rerender(<LiveRegionProvider>{null}</LiveRegionProvider>)
+
+  await act(async () => {
+    failCopy(new Error("clipboard denied"))
+    await Promise.resolve()
+  })
+
+  expect(screen.getByRole("status").textContent).toBe("")
+  expect(screen.queryByText("mfa.totp.copyFailed")).not.toBeInTheDocument()
 })

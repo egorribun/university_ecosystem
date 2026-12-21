@@ -26,7 +26,7 @@ export function Alert({
   severity = "info",
   children,
   onClose,
-  className = "",
+  className,
 }: {
   severity?: AlertSeverity
   children: React.ReactNode
@@ -107,7 +107,7 @@ export function StatusMessage({
 export function Chip({
   label,
   color = "default",
-  className = "",
+  className,
   ...props
 }: {
   label: string
@@ -144,7 +144,7 @@ export function Avatar({
   src,
   alt,
   imgProps,
-  className = "",
+  className,
 }: {
   src: string
   alt: string
@@ -173,7 +173,7 @@ export function Skeleton({
   variant,
   width,
   height,
-  className = "",
+  className,
   style,
 }: {
   variant?: "circular" | "rectangular" | "rounded" | "text"
@@ -206,7 +206,7 @@ export function Skeleton({
 export function CircularProgress({
   size = 24,
   color,
-  className = "",
+  className,
 }: {
   size?: number
   color?: string
@@ -234,7 +234,7 @@ export function Snackbar({
   message,
   severity = "info",
   children,
-  className = "",
+  className,
 }: {
   open: boolean
   onClose: () => void

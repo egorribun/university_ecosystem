@@ -128,6 +128,11 @@ describe("AuthProvider caching", () => {
     await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
     postMessage.mockClear()
     if (transition === "failed logout") {
+      // The signed profile envelope is persisted asynchronously after the user
+      // loads. Let that write settle, then drop it, so the logout below meets a
+      // fixture without a stored envelope however quickly the write completed.
+      await waitFor(() => expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).not.toBeNull())
+      localStorage.removeItem(PROFILE_CACHE_STORAGE_KEY)
       vi.mocked(api.post).mockRejectedValueOnce(new Error("network unavailable"))
       vi.spyOn(logger, "logError").mockImplementation(() => undefined)
       const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)

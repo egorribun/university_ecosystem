@@ -1,8 +1,10 @@
 import { renderHook } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const languageState = vi.hoisted(() => ({ language: "en" }))
 
 vi.mock("@/contexts/LanguageContext", () => ({
-  useLanguage: () => ({ language: "en" }),
+  useLanguage: () => ({ language: languageState.language }),
 }))
 
 import {
@@ -14,6 +16,10 @@ import {
 } from "@/i18n/formatters"
 
 describe("locale formatters", () => {
+  afterEach(() => {
+    languageState.language = "en"
+  })
+
   it("formats numbers with the selected locale and options", () => {
     expect(formatNumber("en", 1234.5, { minimumFractionDigits: 2 })).toBe("1,234.50")
     expect(formatNumber("ru", 1234.5, { minimumFractionDigits: 2 })).toContain("1")
@@ -47,5 +53,40 @@ describe("locale formatters", () => {
     expect(result.current.formatCurrency(12.5, "USD")).toContain("12.50")
     expect(result.current.formatDate("2024-06-15")).toContain("Jun")
     expect(result.current.getPlural(1)).toBe("one")
+  })
+
+  it("re-resolves every formatter when the selected language changes", () => {
+    const { result, rerender } = renderHook(() => useLocaleFormatters())
+    expect(result.current.localeCode).toBe("en-US")
+    expect(result.current.formatNumber(1234.5)).toBe("1,234.5")
+    expect(result.current.getPlural(2)).toBe("other")
+
+    languageState.language = "ru"
+    rerender()
+
+    expect(result.current.localeCode).toBe("ru-RU")
+    expect(result.current.formatNumber(1234.5)).toContain(",5")
+    expect(result.current.getPlural(2)).toBe("few")
+  })
+
+  it("formats a date given as a string, a timestamp or a Date identically", () => {
+    const instant = new Date("2024-06-15T12:30:00.000Z")
+    const expected = formatDate("en", instant, { timeZone: "UTC", preset: "datetime" })
+
+    expect(formatDate("en", instant.toISOString(), { timeZone: "UTC", preset: "datetime" })).toBe(
+      expected
+    )
+    expect(formatDate("en", instant.getTime(), { timeZone: "UTC", preset: "datetime" })).toBe(
+      expected
+    )
+  })
+
+  it("includes the formatted time in the datetime preset unlike the date preset", () => {
+    const value = new Date("2024-06-15T14:30:00.000Z")
+    const dateOnly = formatDate("en", value, { preset: "date", timeZone: "UTC" })
+    const dateTime = formatDate("en", value, { preset: "datetime", timeZone: "UTC" })
+
+    expect(dateTime).not.toBe(dateOnly)
+    expect(dateTime).toMatch(/2:30|14:30/)
   })
 })

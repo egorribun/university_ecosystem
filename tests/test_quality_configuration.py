@@ -332,8 +332,10 @@ def test_governance_quality_configuration_matches_contract() -> None:
     assert checkov_with.get("soft_fail") is not True
     assert checkov["jobs"]["checkov"]["timeout-minutes"] == 60
 
+    # ADR-061: the per-mutant equivalent registry ships with no record; a
+    # record is added only with a proven equivalent mutant and an approver.
     mutation_exclusions = json.loads(_read_text("quality/mutation-exclusions.json"))
-    assert mutation_exclusions == {"version": 1, "exclusions": []}
+    assert mutation_exclusions == {"version": 2, "equivalent_mutants": []}
 
 
 def test_bandit_scope_is_explicitly_production_code_only() -> None:
@@ -498,8 +500,17 @@ def test_mutmut_uses_the_unit_population_instead_of_a_single_probe_file() -> Non
         "tests/",
     ]
     assert "tests/test_tenant_rls.py" not in mutation_config["pytest_add_cli_args"]
+    # The secrets ledger binds repository files to pinned digests that the
+    # instrumented mutants/ bytes can never match, so it cannot pass mutmut's
+    # clean and stats runs; it imports no application code, so mutmut must not
+    # select it and loses no mutation signal by that.
+    assert (
+        "--ignore=tests/test_verify_secrets_baseline.py"
+        in mutation_config["pytest_add_cli_args"]
+    )
     required_contract_inputs = {
         ".github",
+        "trivy.yaml",
         ".gitignore",
         ".dockerignore",
         "quality",

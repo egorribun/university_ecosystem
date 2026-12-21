@@ -101,8 +101,7 @@ export function SessionsSection({
                 : isRevoked
                   ? t("settings:sessions.status.revoked")
                   : t("settings:sessions.status.active")
-              const disableRevoke =
-                session.is_current || isRevoked || revokeSessionPending || identityPending
+              const disableRevoke = revokeSessionPending || identityPending
 
               return (
                 <SessionItem key={session.id} revoked={isRevoked}>
@@ -133,7 +132,6 @@ export function SessionsSection({
                   </div>
                   <div className="flex flex-row flex-wrap items-center justify-start gap-2 gap-y-1.5 sm:justify-end">
                     <Chip
-                      key={isRevoked ? "revoked" : "active"}
                       data-testid={`session-status-${session.id}`}
                       label={statusLabel}
                       color={session.is_current ? "primary" : "default"}

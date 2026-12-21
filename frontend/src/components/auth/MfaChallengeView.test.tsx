@@ -1,5 +1,6 @@
+import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { axe } from "jest-axe"
 
@@ -290,6 +291,61 @@ describe("MfaChallengeView — recovery interaction", () => {
     })
     expect(handleRecoveryVerify).not.toHaveBeenCalled()
   })
+
+  it("clears a recovery validation error when switching back to regular verification", async () => {
+    const user = userEvent.setup()
+    const otpChallenge = {
+      method: "totp" as const,
+      challenge_token: "abc",
+      challenge_expires_at: "2099-01-01T00:00:00Z",
+    }
+
+    function ToggleHarness() {
+      const [showRecoveryInput, setShowRecoveryInput] = useState(true)
+      return (
+        <MfaChallengeView
+          {...props}
+          mfa={{ ...baseMfa, otpChallenge, showRecoveryInput, setShowRecoveryInput }}
+        />
+      )
+    }
+
+    render(<ToggleHarness />)
+    await user.click(screen.getByRole("button", { name: /Подтвердить|verify/i }))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /enter a recovery code|введите резервный код/i
+    )
+
+    await user.click(screen.getByRole("button", { name: /обычный код|regular verification/i }))
+    await user.click(screen.getByRole("button", { name: /use a recovery code/i }))
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Recovery code" })).not.toHaveAttribute(
+      "aria-invalid",
+      "true"
+    )
+  })
+
+  it("clears a stale recovery validation error when resubmitting a non-empty code", () => {
+    const handleRecoveryVerify = vi.fn()
+    render(<MfaChallengeView {...props} mfa={{ ...recoveryMfa, handleRecoveryVerify }} />)
+    const input = screen.getByRole("textbox", { name: "Recovery code" })
+    const form = input.closest("form")!
+
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.change(input, { target: { value: "ABC-123" } })
+    })
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a recovery code")
+    expect(input).toHaveValue("ABC-123")
+    expect(handleRecoveryVerify).not.toHaveBeenCalled()
+
+    fireEvent.submit(form)
+
+    expect(handleRecoveryVerify).toHaveBeenCalledExactlyOnceWith("ABC-123")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
 })
 
 describe("MfaChallengeView — start over", () => {
@@ -494,6 +550,77 @@ describe("MfaChallengeView — error display", () => {
     expect(setMfaError).toHaveBeenCalledWith(null)
     expect(setMfaErrorSource).toHaveBeenCalledWith(null)
   })
+
+  it.each([
+    ["a TOTP error", "Invalid authenticator code", "totp" as const],
+    ["no active email error", null, "email_otp" as const],
+  ])(
+    "does not clear %s when typing into the email OTP entry",
+    async (_label, mfaError, mfaErrorSource) => {
+      const user = userEvent.setup()
+      const setMfaError = vi.fn()
+      const setMfaErrorSource = vi.fn()
+      const emailChallenge = {
+        method: "email_otp" as const,
+        challenge_token: "abc",
+        challenge_expires_at: "2099-01-01T00:00:00Z",
+        delivery_hint: "u***@example.com",
+      }
+      render(
+        <MfaChallengeView
+          {...props}
+          mfa={{
+            ...baseMfa,
+            emailChallenge,
+            mfaError,
+            mfaErrorSource,
+            setMfaError,
+            setMfaErrorSource,
+          }}
+        />
+      )
+
+      await user.type(screen.getAllByRole("textbox")[0]!, "4")
+
+      expect(setMfaError).not.toHaveBeenCalled()
+      expect(setMfaErrorSource).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ["an email OTP error", "Invalid email code", "email_otp" as const],
+    ["no active TOTP error", null, "totp" as const],
+  ])(
+    "does not clear %s when typing into the TOTP entry",
+    async (_label, mfaError, mfaErrorSource) => {
+      const user = userEvent.setup()
+      const setMfaError = vi.fn()
+      const setMfaErrorSource = vi.fn()
+      const otpChallenge = {
+        method: "totp" as const,
+        challenge_token: "abc",
+        challenge_expires_at: "2099-01-01T00:00:00Z",
+      }
+      render(
+        <MfaChallengeView
+          {...props}
+          mfa={{
+            ...baseMfa,
+            otpChallenge,
+            mfaError,
+            mfaErrorSource,
+            setMfaError,
+            setMfaErrorSource,
+          }}
+        />
+      )
+
+      await user.type(screen.getAllByRole("textbox")[0]!, "7")
+
+      expect(setMfaError).not.toHaveBeenCalled()
+      expect(setMfaErrorSource).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe("MfaChallengeView — accessibility", () => {

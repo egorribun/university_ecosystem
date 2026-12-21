@@ -27,19 +27,31 @@ Fail-closed rules enforced here:
 Counters: ``killed`` is the numerator.  ``viable`` is ``killed + survived +
 timeout + no_coverage + runtime_error``.  ``compile_error`` and ``ignored``
 mutants are outside the denominator and reported separately.
+
+Registered equivalent mutants (ADR-061, ``quality/mutation-exclusions.json``) are
+never counted as survivors: a surviving or untested mutant that an unexpired,
+fingerprint-matching record names is tallied as ``ignored``, outside the viable
+denominator, exactly as the frontend inventory and the backend merge leave it out
+of their scores.  Matching is as strict as in those gates: an expired or
+fingerprint-mismatched record, a record naming a mutant that now timed out or
+was killed, and a record that matches nothing make the record *incomplete*.  The
+registry and the sources are read from the checkout of the commit the run was
+built from (``--registry``, ``--source-root``), not from the checkout that runs
+this script.
 """
 
 from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import hashlib
 import json
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -49,6 +61,7 @@ if not __package__:
 
 from scripts.check_mutation_score import MutationSummary, _parse_cicd_stats
 from scripts.merge_mutmut_cicd_stats import merge_stats
+from scripts.quality import mutation_equivalents as equivalents
 
 SCHEMA_VERSION = 1
 TOOLS = ("stryker", "mutmut")
@@ -320,6 +333,36 @@ def _validated_run_identity(
         raise RecordError("source sha must be a 40-character lowercase hex digest")
 
 
+def load_record_registry(path: Path) -> dict[str, Any]:
+    """Read the equivalent registry of the commit a run was built from (ADR-061).
+
+    A commit from before the per-mutant registry carries the empty register of
+    version 1.  It names no mutant, so it excuses nothing and reads as an empty
+    version 2 registry; every other content is validated where it is used.
+    """
+
+    try:
+        registry = equivalents.load_registry(path)
+    except equivalents.RegistryError as error:
+        raise RecordError(str(error)) from error
+    if registry == equivalents.LEGACY_EMPTY_REGISTRY:
+        return {"version": equivalents.SCHEMA_VERSION, equivalents.RECORDS_KEY: []}
+    return registry
+
+
+def _record_day(generated_at: str) -> date:
+    """The validation day of a record: the UTC date of its timestamp."""
+
+    try:
+        return date.fromisoformat(generated_at[:10])
+    except ValueError as error:
+        raise RecordError("generated_at must start with an ISO date") from error
+
+
+def _registry_reasons(error: equivalents.RegistryError) -> list[str]:
+    return [f"equivalent registry: {line}" for line in str(error).splitlines()]
+
+
 def _stryker_mutant_key(path: str, mutant: Mapping[str, Any]) -> str:
     location = mutant.get("location")
     if (
@@ -404,11 +447,50 @@ def _load_stryker_shard(
     return _StrykerShard(int(match.group(1)), int(attempt_text), evidence, report)
 
 
+def _zero_based(point: Mapping[str, int]) -> dict[str, int]:
+    """A Stryker report point (one-based) in the zero-based inventory coordinates."""
+
+    return {"line": point["line"] - 1, "column": point["column"] - 1}
+
+
+def _is_registered_equivalent(
+    ledger: equivalents.FrontendLedger,
+    *,
+    label: str,
+    path: str,
+    mutant: Mapping[str, Any],
+    status: str,
+    read_source: Callable[[], str],
+    reasons: list[str],
+) -> bool:
+    """Whether the registry accepts this mutant; a failure is an incomplete reason."""
+
+    location = mutant["location"]
+    try:
+        return ledger.accept(
+            label=label,
+            path=path,
+            mutator=mutant["mutatorName"],
+            replacement=mutant["replacement"],
+            start=_zero_based(location["start"]),
+            end=_zero_based(location["end"]),
+            status=status,
+            source=read_source,
+        )
+    except equivalents.RegistryError as error:
+        reasons.append(f"equivalent registry: {error}")
+        return False
+
+
 def _tally_stryker_shard(
     shard: _StrykerShard,
     tallies: dict[str, _FileTally],
     seen_keys: set[str],
     reasons: list[str],
+    *,
+    ledger: equivalents.FrontendLedger | None = None,
+    source_root: Path | None = None,
+    path_prefix: str = "frontend/",
 ) -> None:
     label = f"shard-{shard.index:03d}"
     mutants_seen = 0
@@ -417,6 +499,7 @@ def _tally_stryker_shard(
         if not isinstance(path, str) or not isinstance(mutants, list):
             raise RecordError(f"{label} report has a malformed file entry")
         tally = tallies.setdefault(path, _FileTally())
+        repository_path = f"{path_prefix}{path}"
         for mutant in mutants:
             if not isinstance(mutant, dict):
                 raise RecordError(f"{label} report has a malformed mutant")
@@ -428,6 +511,19 @@ def _tally_stryker_shard(
             if counter is None:
                 reasons.append(f"{label}: mutant status {status!r} is not terminal")
                 continue
+            if ledger is not None and _is_registered_equivalent(
+                ledger,
+                label=f"{label}:{mutant.get('id')}",
+                path=repository_path,
+                mutant=mutant,
+                status=status,
+                read_source=functools.partial(
+                    equivalents.read_source_text,
+                    (source_root or Path()) / repository_path,
+                ),
+                reasons=reasons,
+            ):
+                counter = "ignored"
             if key in seen_keys:
                 reasons.append(f"{label}: mutant {key} is assigned to two shards")
                 continue
@@ -452,8 +548,15 @@ def build_stryker_record(
     classifier: Classifier,
     generated_at: str,
     path_prefix: str = "frontend/",
+    registry: Mapping[str, Any] | None = None,
+    source_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Build a record from the per-shard Stryker evidence of one workflow run."""
+    """Build a record from the per-shard Stryker evidence of one workflow run.
+
+    With a ``registry`` (ADR-061) every frontend record must match a surviving or
+    untested mutant of the run exactly, read against the sources under
+    ``source_root``; matched mutants are tallied as ``ignored``.
+    """
 
     _validated_run_identity(workflow_run_id, run_attempt, source_sha)
     if not _is_count(expected_shards) or expected_shards < 1:
@@ -484,11 +587,32 @@ def build_stryker_record(
         )
     tallies: dict[str, _FileTally] = {}
     seen_keys: set[str] = set()
+    ledger: equivalents.FrontendLedger | None = None
+    if registry is not None:
+        try:
+            ledger = equivalents.FrontendLedger(
+                registry, today=_record_day(generated_at)
+            )
+        except equivalents.RegistryError as error:
+            reasons.extend(_registry_reasons(error))
     for shard in best.values():
         try:
-            _tally_stryker_shard(shard, tallies, seen_keys, reasons)
+            _tally_stryker_shard(
+                shard,
+                tallies,
+                seen_keys,
+                reasons,
+                ledger=ledger,
+                source_root=source_root,
+                path_prefix=path_prefix,
+            )
         except RecordError as error:
             reasons.append(str(error))
+    if ledger is not None and not reasons:
+        reasons.extend(
+            f"equivalent registry: stale record {description}"
+            for description in ledger.stale_records()
+        )
     for field_name in ("preflightDigest", "sourceHeadSha", "revision"):
         values = {shard.evidence.get(field_name) for shard in best.values()}
         if len(values) > 1:
@@ -529,8 +653,17 @@ def build_mutmut_record(
     source_sha: str | None,
     classifier: Classifier,
     generated_at: str,
+    registry: Mapping[str, Any] | None = None,
+    source_root: Path | None = None,
+    mutmut_version: str | None = None,
 ) -> dict[str, Any]:
-    """Build a record from the exact mutmut execution shards of one run."""
+    """Build a record from the exact mutmut execution shards of one run.
+
+    With a ``registry`` (ADR-061) every backend record must match a surviving or
+    untested mutant of the complete run exactly, read against the sources under
+    ``source_root`` and the mutmut version that produced the run; matched mutants
+    are tallied as ``ignored``.
+    """
 
     _validated_run_identity(workflow_run_id, run_attempt, source_sha)
     run = {
@@ -541,9 +674,25 @@ def build_mutmut_record(
         "shards_present": [],
     }
     stats_paths = sorted(root.rglob("mutmut-cicd-stats.json"))
+    today = _record_day(generated_at)
     try:
-        totals = merge_stats(stats_paths, expected_shards=expected_shards)
+        totals = merge_stats(
+            stats_paths,
+            expected_shards=expected_shards,
+            registry=registry,
+            today=today,
+            source_root=source_root,
+            mutmut_version=mutmut_version,
+        )
         summary: MutationSummary = _parse_cicd_stats(dict(totals))
+    except equivalents.RegistryError as error:
+        return _finish_record(
+            tool="mutmut",
+            generated_at=generated_at,
+            run=run,
+            reasons=_registry_reasons(error),
+            files={},
+        )
     except ValueError as error:
         return _finish_record(
             tool="mutmut",
@@ -560,6 +709,7 @@ def build_mutmut_record(
         )
         reasons.append(f"incomplete mutmut statuses: {statuses}")
     tallies: dict[str, _FileTally] = {}
+    equivalent_names = frozenset(summary.equivalent_mutants or ())
     for stats_path in stats_paths:
         results_path = stats_path.parent / "mutmut-exact-evidence/selected-results.json"
         try:
@@ -572,7 +722,11 @@ def build_mutmut_record(
             reasons.append(f"{stats_path.parent.name}: {error}")
             continue
         for record in results["selected_results"]:
-            counter = _MUTMUT_STATUS_FIELDS.get(record["status"])
+            counter = (
+                "ignored"
+                if record["mutant_name"] in equivalent_names
+                else _MUTMUT_STATUS_FIELDS.get(record["status"])
+            )
             if counter is None:
                 continue
             tally = tallies.setdefault(
@@ -585,7 +739,8 @@ def build_mutmut_record(
     }
     if (
         tallied["killed"] != summary.accepted_kills
-        or tallied["survived"] != summary.survived
+        or tallied["survived"] != summary.unexplained_survivors
+        or tallied["ignored"] != len(equivalent_names)
     ):
         reasons.append("per-module results disagree with the merged statistics")
     return _finish_record(
@@ -991,6 +1146,26 @@ def _build_parser() -> argparse.ArgumentParser:
     build.add_argument("--run-attempt", type=int, required=True)
     build.add_argument("--source-sha")
     build.add_argument("--repository-root", type=Path, default=Path.cwd())
+    build.add_argument(
+        "--registry",
+        type=Path,
+        default=None,
+        help="equivalent registry (ADR-061) of the commit the run was built from; "
+        "default quality/mutation-exclusions.json under --source-root",
+    )
+    build.add_argument(
+        "--source-root",
+        type=Path,
+        default=None,
+        help="checkout of the commit the run was built from; default the "
+        "--repository-root",
+    )
+    build.add_argument(
+        "--mutmut-version",
+        default=None,
+        help="mutmut version of the run; default the one uv.lock pins under "
+        "--source-root",
+    )
     build.add_argument("--generated-at", default=None)
     build.add_argument("--output", type=Path, required=True)
     compare = commands.add_parser("compare", help="apply the regression rule")
@@ -1011,6 +1186,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _run_build(options: argparse.Namespace) -> int:
     classifier = load_classifier(options.repository_root)
+    source_root: Path = options.source_root or options.repository_root
+    registry_path: Path = (
+        options.registry or source_root / "quality" / "mutation-exclusions.json"
+    )
     common: dict[str, Any] = {
         "expected_shards": options.expected_shards,
         "workflow_run_id": options.workflow_run_id,
@@ -1018,11 +1197,19 @@ def _run_build(options: argparse.Namespace) -> int:
         "source_sha": options.source_sha,
         "classifier": classifier,
         "generated_at": options.generated_at or _now(),
+        "registry": load_record_registry(registry_path),
+        "source_root": source_root,
     }
     if options.tool == "stryker":
         record = build_stryker_record(options.input_root, **common)
     else:
-        record = build_mutmut_record(options.input_root, **common)
+        record = build_mutmut_record(
+            options.input_root,
+            mutmut_version=options.mutmut_version
+            or equivalents.locked_mutmut_version(source_root)
+            or equivalents.installed_mutmut_version(),
+            **common,
+        )
     verify_record(record)
     _write_text(options.output, json.dumps(record, indent=2, sort_keys=True) + "\n")
     state = "complete" if record["complete"] else "INCOMPLETE"

@@ -25,6 +25,7 @@ from scripts.mutmut_universe_artifact import (
     ArtifactSelection,
     ArtifactValidationError,
     create_artifact_manifest,
+    restore_executable_modes,
     select_artifact_manifest_candidates,
     validate_artifact_manifest,
 )
@@ -479,6 +480,9 @@ def _copy(
             output_path.open("xb") as output_stream,
         ):
             shutil.copyfileobj(input_stream, output_stream)
+        # ``open("xb")`` creates the copy with the default 0666 & ~umask mode;
+        # keep the source permission bits (an executable hook stays executable).
+        shutil.copymode(input_path, output_path)
     except OSError as error:
         raise RetryArtifactError(f"unable to copy {label}") from error
 
@@ -729,6 +733,13 @@ def _copy_universe(
         if not isinstance(relative, str):
             raise RetryArtifactError("selected universe manifest has an invalid path")
         _copy(candidate, destination, relative, relative, "selected universe output")
+    # actions/download-artifact extracts every member with the default file
+    # mode, so ``candidate`` has already lost the execute bits the producer
+    # saw.  The producer recorded them in the manifest; apply them to the copy.
+    try:
+        restore_executable_modes(root=destination, manifest=manifest)
+    except ArtifactValidationError as error:
+        raise RetryArtifactError(str(error)) from error
     _copy(
         candidate,
         destination,
