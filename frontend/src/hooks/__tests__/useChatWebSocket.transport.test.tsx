@@ -237,8 +237,9 @@ describe("ticket exchange", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5)
 
     setup()
-    // The ten waits add up to 90.5 s; the loop runs well past them and watches that
-    // no request beyond the eleventh is ever made.
+    // At half their ceilings (1 s doubling up to 30 s) the ten waits add up to 90.5 s;
+    // the loop runs well past them and watches that no request beyond the eleventh is
+    // ever made.
     for (let second = 0; second < 120; second += 1) {
       await act(() => vi.advanceTimersByTimeAsync(1_000))
       expect(mocks.apiPost.mock.calls.length).toBeLessThanOrEqual(11)
