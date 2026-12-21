@@ -67,20 +67,24 @@ describe("parseWsMessage — application heartbeat frames", () => {
     })
   })
 
-  it.each([`${nonce}A`, nonce.slice(0, -3), `${nonce.slice(0, -1)}g`, nonce.toUpperCase()])(
-    "rejects a heartbeat pong with invalid nonce %s",
-    (invalidNonce) => {
-      expect(
-        v.safeParse(WsClientHeartbeatPingSchema, {
-          type: "heartbeat_ping",
-          nonce: invalidNonce,
-        }).success
-      ).toBe(false)
-      expect(
-        parseWsMessage(JSON.stringify({ type: "heartbeat_pong", nonce: invalidNonce }))
-      ).toBeNull()
-    }
-  )
+  it.each([
+    `${nonce}A`,
+    `x${nonce}`,
+    `${nonce}${nonce}`,
+    nonce.slice(0, -3),
+    `${nonce.slice(0, -1)}g`,
+    nonce.toUpperCase(),
+  ])("rejects a heartbeat pong with invalid nonce %s", (invalidNonce) => {
+    expect(
+      v.safeParse(WsClientHeartbeatPingSchema, {
+        type: "heartbeat_ping",
+        nonce: invalidNonce,
+      }).success
+    ).toBe(false)
+    expect(
+      parseWsMessage(JSON.stringify({ type: "heartbeat_pong", nonce: invalidNonce }))
+    ).toBeNull()
+  })
 
   it.each([
     ["missing", { type: "heartbeat_ping" }],

@@ -148,7 +148,8 @@ function getStore(client: QueryClient): ProjectionStore {
           if (recovered) {
             store!.failedChatRefreshes.delete(event.query)
           } else {
-            if (!event.action.manual) recovery.fetchUpdateCount = undefined
+            // The count of a fetch that did not recover is never matched again:
+            // data update counts only grow, and a new fetch records its own.
             // Query.invalidate() already ignores a query that is still invalidated.
             event.query.invalidate()
           }
@@ -347,7 +348,6 @@ export function projectMessengerMessages(
   return entries.reduce(
     (current, operation) =>
       current &&
-      operation.status !== "failed" &&
       operation.accountId === accountId &&
       operation.chatId === chatId &&
       ownsMessages(client, operation)
@@ -365,10 +365,7 @@ function projectMessengerChats(
 ) {
   return entries.reduce(
     (current, operation) =>
-      current &&
-      operation.status !== "failed" &&
-      operation.accountId === accountId &&
-      ownsChats(client, operation)
+      current && operation.accountId === accountId && ownsChats(client, operation)
         ? applyChats(current, operation)
         : current,
     data
@@ -713,27 +710,28 @@ export function finishClearRefresh(
 
 const CHAT_REFRESH_QUIET_MS = 100
 
-// The caller checks ownership synchronously before waiting; cache events and the
-// quiet timer re-check it while the wait is pending.
+// Settles when chats stay quiet for a while or are no longer owned; the caller
+// checks ownership again afterwards. Cache events end the wait as soon as
+// ownership is lost, so neither the timer nor the listener outlives it.
 function waitForQuietChatsAfterClear(
   client: QueryClient,
   operation: Extract<Operation, { kind: "clear" }>
-): Promise<boolean> {
+): Promise<void> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     // Detaching the listener and clearing the timer let this promise settle once.
-    const finish = (current: boolean) => {
+    const finish = () => {
       clearTimeout(timer)
       detach()
-      resolve(current)
+      resolve()
     }
     const restartQuietPeriod = () => {
       clearTimeout(timer)
-      timer = setTimeout(() => finish(ownsChats(client, operation)), CHAT_REFRESH_QUIET_MS)
+      timer = setTimeout(finish, CHAT_REFRESH_QUIET_MS)
     }
     const detach = client.getQueryCache().subscribe((event) => {
       if (!ownsChats(client, operation)) {
-        finish(false)
+        finish()
         return
       }
       if (
@@ -757,7 +755,7 @@ async function reconcileChatsAfterClear(
   // into one quiet-period attempt instead of dropping the pending correction.
   let collisions = 0
   while (ownsChats(client, operation)) {
-    if (collisions >= 3 && !(await waitForQuietChatsAfterClear(client, operation))) return
+    if (collisions >= 3) await waitForQuietChatsAfterClear(client, operation)
     if (!ownsChats(client, operation)) return
     const before = client.getQueryData<ChatsListResponse>(["chats"])
     if (!before) return
@@ -945,8 +943,9 @@ export function finishMessengerOperation(
   )
   // Publish conflicting operations in invocation order, independently of
   // MutationCache retention and HTTP completion order. Unrelated messages can
-  // retire while an earlier request remains pending.
-  while (true) {
+  // retire while an earlier request remains pending. Each round retires one
+  // entry, so one round per entry is the most there can be.
+  for (const _round of entries) {
     const index = entries.findIndex(
       (item, position) =>
         item.status !== "pending" &&

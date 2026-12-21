@@ -578,6 +578,59 @@ describe("useMessengerController — active chat matching and message formatting
     ])
   })
 
+  it("keeps the seen marker on the latest of several read messages while a newer one is still unread", () => {
+    const listedDm = makeChat("chat-1")
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [listedDm],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    const seededMessages: MessagesListResponse = {
+      items: [
+        makeMessage("m-read-first", {
+          sender_id: "user-1",
+          created_at: "2026-01-01T10:00:00Z",
+          read_status: true,
+          read_at: "2026-01-01T10:01:00Z",
+        }),
+        makeMessage("m-read-second", {
+          sender_id: "user-1",
+          created_at: "2026-01-01T10:02:00Z",
+          read_status: true,
+          read_at: "2026-01-01T10:03:00Z",
+        }),
+        makeMessage("m-unread-newest", {
+          sender_id: "user-1",
+          created_at: "2026-01-01T10:04:00Z",
+          read_status: false,
+          read_at: null,
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    }
+    mocks.chatApi.getMessages.mockResolvedValue(seededMessages)
+
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(chatsQueryKey, {
+      items: [listedDm],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(["messages", "chat-1"], seededMessages)
+
+    const { HookWrapper } = createHarness(queryClient)
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    expect(result.current.messages.map((message) => [message.id, message.isLastRead])).toEqual([
+      ["m-read-first", false],
+      ["m-read-second", true],
+      ["m-unread-newest", false],
+    ])
+  })
+
   it("starts a new group across calendar days within five minutes and keeps exact five-minute gaps grouped", async () => {
     const listedDm = makeChat("chat-1")
     mocks.paramsRef.current = { chatId: "chat-1" }

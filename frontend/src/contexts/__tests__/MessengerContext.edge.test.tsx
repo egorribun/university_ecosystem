@@ -233,6 +233,79 @@ describe("MessengerContext edge contracts", () => {
       queryClient.clear()
     })
 
+    it("skips fetched presence whose last seen time is missing or not text", async () => {
+      const queryClient = createNoShareClient()
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>{children}</MessengerProvider>
+        </QueryClientProvider>
+      )
+      mocks.getChats.mockResolvedValue({
+        items: [
+          {
+            id: "c-odd-presence",
+            participants: [{ id: "peer-ok" }],
+            unread_count: 0,
+            presence: {
+              neverSeen: { active: true },
+              listSeen: { active: true, last_seen_at: [] },
+              textSeen: { active: false, last_seen_at: "2026-08-01T10:00:00Z" },
+            },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+
+      await waitFor(() =>
+        expect(result.current.presenceMap.textSeen).toEqual({
+          active: false,
+          last_seen_at: "2026-08-01T10:00:00Z",
+        })
+      )
+      expect(result.current.presenceMap.neverSeen).toBeUndefined()
+      expect(result.current.presenceMap.listSeen).toBeUndefined()
+
+      queryClient.clear()
+    })
+
+    it("ignores a read time that is not text", () => {
+      const pendingChats = deferred<RawChatsList>()
+      mocks.getChats.mockReturnValue(pendingChats.promise)
+      const queryClient = createNoShareClient()
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>{children}</MessengerProvider>
+        </QueryClientProvider>
+      )
+      queryClient.setQueryData(["chats", "chat-1"], {
+        id: "chat-1",
+        participants: [],
+        unread_count: 0,
+        read_receipts: [],
+      })
+      queryClient.setQueryData(["chats"], {
+        items: [{ id: "chat-1", participants: [], unread_count: 0, read_receipts: [] }],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      renderHook(() => useMessenger(), { wrapper })
+
+      act(() => {
+        invokeReadRaw("chat-1", "user-b", 1_700_000_000)
+        invokeReadRaw("chat-1", "user-b", { length: 3 })
+      })
+
+      expect(queryClient.getQueryData<RawChat>(["chats", "chat-1"])?.read_receipts).toEqual([])
+      const list = queryClient.getQueryData<RawChatsList>(["chats"])
+      expect(getChatAt(list, 0)?.read_receipts).toEqual([])
+
+      queryClient.clear()
+    })
+
     it("rejects unsafe chatId, unsafe userId, and 64-char readAt in onRead while accepting 63-char values", () => {
       const pendingChats = deferred<RawChatsList>()
       mocks.getChats.mockReturnValue(pendingChats.promise)
@@ -532,6 +605,30 @@ describe("MessengerContext edge contracts", () => {
         active: true,
         last_seen_at: null,
       })
+
+      queryClient.clear()
+    })
+
+    it("keeps only the newest 500 peers after a long run of distinct presence events", () => {
+      const queryClient = createNoShareClient()
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <MessengerProvider>{children}</MessengerProvider>
+        </QueryClientProvider>
+      )
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+
+      act(() => {
+        for (let i = 0; i < 800; i += 1) {
+          invokePresenceRaw(`bulk-${i}`, true, null)
+        }
+      })
+
+      const peers = Object.keys(result.current.presenceMap)
+      expect(peers).toHaveLength(500)
+      expect(peers[0]).toBe("bulk-300")
+      expect(peers.at(-1)).toBe("bulk-799")
+      expect(result.current.presenceMap["bulk-299"]).toBeUndefined()
 
       queryClient.clear()
     })
