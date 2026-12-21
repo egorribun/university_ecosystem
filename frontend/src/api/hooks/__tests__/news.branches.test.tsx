@@ -348,6 +348,9 @@ describe("useNewsListQuery queryFn branches", () => {
 
     await waitFor(() => expect(result.current.isFetching).toBe(false))
     expect(result.current.news).toHaveLength(2)
+    // The refresh is a success that reuses the cached page, not a failure.
+    expect(result.current.isError).toBe(false)
+    expect(result.current.data?.pages[0]?.items).toEqual(cachedItems)
   })
 
   it("304 response restores the persisted page when the query cache is cold", async () => {
@@ -366,6 +369,10 @@ describe("useNewsListQuery queryFn branches", () => {
     await waitFor(() => expect(newsListMock).toHaveBeenCalledOnce())
     await waitFor(() => expect(result.current.isFetching).toBe(false))
     expect(result.current.news).toEqual(persistedItems)
+    // The snapshot is served as the real result of the request, not as an error fallback.
+    expect(result.current.isSuccess).toBe(true)
+    expect(result.current.isError).toBe(false)
+    expect(result.current.data?.pages[0]?.items).toEqual(persistedItems)
   })
 
   it("rejects a bodyless 304 instead of publishing a successful empty news page", async () => {
@@ -380,6 +387,9 @@ describe("useNewsListQuery queryFn branches", () => {
       await waitFor(() => expect(result.current.isError).toBe(true))
       expect(result.current.isSuccess).toBe(false)
       expect(result.current.error).toBeInstanceOf(Error)
+      expect(result.current.error?.message).toBe(
+        "News response was not modified without an available cached page"
+      )
       expect(result.current.data).toBeUndefined()
       expect(result.current.news).toEqual([])
       expect(result.current.pagination).toBeNull()
@@ -406,6 +416,9 @@ describe("useNewsListQuery queryFn branches", () => {
       await waitFor(() => expect(result.current.isError).toBe(true))
       expect(result.current.isSuccess).toBe(false)
       expect(result.current.error).toBeInstanceOf(Error)
+      expect(result.current.error?.message).toBe(
+        "News response was not modified without an available cached page"
+      )
       expect(result.current.data).toBeUndefined()
       expect(result.current.news).toEqual([])
       expect(result.current.pagination).toBeNull()

@@ -99,7 +99,45 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const hydratedPage = {
+  items: [persistedItem],
+  total: 1,
+  limit: 12,
+  cursor: "cursor-1",
+  next_cursor: "cursor-2",
+  has_more: true,
+}
+
 describe("news list response validation", () => {
+  it("names the endpoint when the page envelope is invalid", async () => {
+    apiRequests.authenticated.mockResolvedValue({
+      status: 200,
+      data: { items: [], has_more: "yes" },
+    })
+
+    const client = makeClient()
+    const { result } = renderHook(() => useNewsListQuery(filters), {
+      wrapper: wrapperFor(client),
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+
+    expect(result.current.error).toBeInstanceOf(ApiResponseValidationError)
+    expect(result.current.error?.message).toMatch(/^Invalid API response for GET \/api\/v1\/news: /)
+  })
+
+  it("keeps the cursor of a hydrated page", () => {
+    const key = newsListQueryKey(filters)
+    const client = makeClient()
+    hydrateNewsPage(client, key, hydratedPage)
+
+    const { result } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
+      wrapper: wrapperFor(client),
+    })
+
+    expect(result.current.pagination).toMatchObject({ cursor: "cursor-1", next_cursor: "cursor-2" })
+  })
+
   it("rejects malformed authenticated news items and preserves the persisted snapshot", async () => {
     const key = "news:list:account:feed-test-user:en"
     const snapshot = [persistedItem]
@@ -215,7 +253,47 @@ describe("news list response validation", () => {
     expect(result.current.news).toEqual(snapshot)
     expect(result.current.pagination?.items).toEqual(snapshot)
     expect(window.localStorage.getItem(storageKey)).toBe(JSON.stringify(snapshot))
+    // The snapshot replaces the unusable collection as one page of a first-page cursor chain.
+    expect(result.current.data).toEqual({
+      pages: [expect.objectContaining({ items: snapshot })],
+      pageParams: [null],
+    })
   })
+
+  it("falls back to an empty feed for a hydrated entry with an unusable page", () => {
+    const key = newsListQueryKey(filters)
+    const client = makeClient()
+    hydrateNewsData(client, key, { pages: [{ items: "malformed" }], pageParams: [null] })
+
+    const { result } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
+      wrapper: wrapperFor(client),
+    })
+
+    expect(result.current.isError).toBe(false)
+    expect(result.current.data).toEqual({ pages: [], pageParams: [] })
+    expect(result.current.news).toEqual([])
+  })
+
+  it("accepts only a real array as the hydrated page collection", () => {
+    const key = newsListQueryKey(filters)
+    const snapshot = [persistedItem]
+    window.localStorage.setItem("news:list:account:feed-test-user:en", JSON.stringify(snapshot))
+    const client = makeClient()
+    const otherItem = { ...persistedItem, id: "00000000-0000-4000-8000-000000000009" }
+    // An array-like object holds a usable page but is not a page list.
+    hydrateNewsData(client, key, {
+      pages: { length: 1, 0: { ...hydratedPage, items: [otherItem] } },
+      pageParams: [null],
+    })
+
+    const { result } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
+      wrapper: wrapperFor(client),
+    })
+
+    expect(result.current.isError).toBe(false)
+    expect(result.current.pagination?.items).toEqual(snapshot)
+  })
+
   it("keeps the validated offline snapshot when a malformed hydrated page gets a 304", async () => {
     const key = newsListQueryKey(filters)
     const snapshot = [persistedItem]
