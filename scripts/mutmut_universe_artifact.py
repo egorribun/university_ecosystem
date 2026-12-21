@@ -18,13 +18,21 @@ import hashlib
 import json
 import os
 import re
+import stat
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-ARTIFACT_MANIFEST_SCHEMA_VERSION = 1
+# Version 2 made ``executable_files`` mandatory; a version 1 manifest comes from
+# a generator that did not record it and is rejected as a schema mismatch.
+ARTIFACT_MANIFEST_SCHEMA_VERSION = 2
 MUTMUT_UNIVERSE_MANIFEST_SCHEMA_VERSION = 2
+# GitHub's artifact transport extracts every member with the default file mode,
+# so the execute bit that mutmut copied into ``mutants/`` (for example
+# ``.husky/pre-commit``) never reaches a consumer.  The producer therefore
+# records it next to the content hashes and consumers re-apply it.
+EXECUTABLE_FILES_KEY = "executable_files"
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 _POSITIVE_INTEGER_PATTERN = re.compile(r"^[1-9][0-9]*$")
@@ -372,6 +380,78 @@ def _file_inventory(root: Path, members: Iterable[str]) -> dict[str, str]:
     return inventory
 
 
+def _is_executable(path: Path) -> bool:
+    """Report the owner execute bit, the mode git and the repository tests track."""
+
+    try:
+        return bool(stat.S_IMODE(path.stat().st_mode) & stat.S_IXUSR)
+    except OSError as exc:
+        raise ArtifactValidationError(
+            f"unable to inspect artifact file mode: {path}"
+        ) from exc
+
+
+def _executable_inventory(root: Path, members: Iterable[str]) -> list[str]:
+    return sorted(
+        member for member in members if _is_executable(_safe_target(root, member))
+    )
+
+
+def _validate_executable_files(
+    payload: Mapping[str, Any], files: Mapping[str, str]
+) -> list[str]:
+    raw = payload.get(EXECUTABLE_FILES_KEY)
+    if not isinstance(raw, list) or any(not isinstance(path, str) for path in raw):
+        raise ArtifactValidationError(
+            f"artifact {EXECUTABLE_FILES_KEY} inventory is invalid"
+        )
+    executable = cast(list[str], raw)
+    if executable != sorted(set(executable)) or any(
+        _normalize_relative_path(path) != path for path in executable
+    ):
+        raise ArtifactValidationError(
+            f"artifact {EXECUTABLE_FILES_KEY} inventory must be sorted, unique "
+            "and normalized"
+        )
+    unknown = [path for path in executable if path not in files]
+    if unknown:
+        raise ArtifactValidationError(
+            f"artifact {EXECUTABLE_FILES_KEY} names files outside the inventory: "
+            f"{', '.join(unknown)}"
+        )
+    return executable
+
+
+def restore_executable_modes(*, root: Path, manifest: Mapping[str, Any]) -> list[str]:
+    """Re-apply the execute bits recorded by the artifact producer.
+
+    Every file listed in ``executable_files`` must exist below ``root`` as a
+    regular file reached without a symlink or junction (``_safe_target``); it
+    gains an execute bit wherever it already has the matching read bit
+    (``chmod +x``).  The restored paths are returned.
+    """
+
+    files = manifest.get("files")
+    if not isinstance(files, Mapping):
+        raise ArtifactValidationError("artifact files inventory is invalid or empty")
+    restored = _validate_executable_files(manifest, files)
+    for relative in restored:
+        target = _safe_target(root, relative)
+        if not target.is_file():
+            raise ArtifactValidationError(
+                "artifact executable member is missing or not a regular file: "
+                f"{relative}"
+            )
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode)
+            target.chmod(mode | ((mode & 0o444) >> 2))
+        except OSError as exc:
+            raise ArtifactValidationError(
+                f"unable to restore executable mode: {relative}"
+            ) from exc
+    return restored
+
+
 def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -555,6 +635,7 @@ def create_artifact_manifest(
         "producer": identity,
         "files": files,
         "files_sha256": _digest(files),
+        EXECUTABLE_FILES_KEY: _executable_inventory(root, files),
         "required_files": required_sorted,
     }
     if retry_provenance is not None:
@@ -708,6 +789,7 @@ def validate_artifact_manifest(
         )
     if payload.get("files_sha256") != _digest(files):
         raise ArtifactValidationError("artifact files inventory digest mismatch")
+    _validate_executable_files(payload, files)
 
     required = payload.get("required_files")
     if not isinstance(required, list) or any(
