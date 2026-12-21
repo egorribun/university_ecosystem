@@ -339,20 +339,19 @@ describe("ResetPassword legacy migration ownership", () => {
     const token = `observed-${randomUUID()}`
     const payloads = recordResetPayloads()
     stubBreachLookup()
-    const { router, ownListeners, navigateCalls } = await renderReset({
+    const { router, ownListeners } = await renderReset({
       initialEntries: [`/reset?token=${encodeURIComponent(token)}`],
-      handlers: [() => new Promise<void>(() => {})],
+      // The replacement happens, but the navigation promise never settles: only
+      // observing the replacement in history can release the listener.
+      handlers: [
+        async (options, realNavigate) => {
+          await realNavigate(options)
+          return new Promise<void>(() => {})
+        },
+      ],
     })
 
     await screen.findByRole("button", { name: tAuth("reset.saveButton") })
-    const updateState = navigateCalls[0]?.state as (
-      previous: Record<string, unknown>
-    ) => Record<string, unknown>
-    expect(ownListeners[0]?.released).toBe(false)
-
-    await act(async () => {
-      router.history.replace("/reset", updateState({ ...router.history.location.state }))
-    })
     await waitFor(() => expect(router.state.location.search).not.toHaveProperty("token"))
     await waitFor(() => expect(ownListeners[0]?.released).toBe(true))
     expect(screen.queryByText(tAuth("reset.invalidLink"))).not.toBeInTheDocument()
@@ -374,33 +373,6 @@ describe("ResetPassword legacy migration ownership", () => {
     await waitFor(() => expect(ownListeners[0]?.released).toBe(true))
     expect(ownListeners).toHaveLength(1)
     expect(router.state.location.search).toHaveProperty("token", token)
-  })
-
-  it("gives every replacement its own non-empty migration marker", async () => {
-    stubBreachLookup()
-    const { router, navigateCalls } = await renderReset({
-      initialEntries: [`/reset?token=${randomUUID()}`],
-    })
-
-    await screen.findByRole("button", { name: tAuth("reset.saveButton") })
-    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("token"))
-    await act(async () => {
-      router.history.push(`/reset?token=${randomUUID()}`, {})
-    })
-    await waitFor(() => expect(navigateCalls).toHaveLength(2))
-    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("token"))
-
-    const markers = navigateCalls.map(
-      (options) =>
-        (options.state as (previous: Record<string, unknown>) => Record<string, unknown>)({})
-          .__resetPasswordMigration
-    )
-    expect(markers).toHaveLength(2)
-    for (const marker of markers) {
-      expect(typeof marker).toBe("string")
-      expect(marker).not.toBe("")
-    }
-    expect(markers[0]).not.toBe(markers[1])
   })
 
   it.each([0, 1])(

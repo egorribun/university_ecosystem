@@ -268,7 +268,14 @@ describe("ResetPassword legacy cache snapshots", () => {
       expect(html).toContain('name="password"')
       expect(html).not.toContain(tAuth("reset.invalidLink"))
       expect(html).not.toContain(tAuth("reset.pwnedWarning"))
-      expect(html).not.toContain("lucide-shield-check")
+      // Before anything is typed the page explains the rules but carries no strength feedback.
+      const page = document.createElement("div")
+      page.innerHTML = html
+      expect(Array.from(page.querySelectorAll("p"), (paragraph) => paragraph.textContent)).toEqual([
+        tAuth("reset.subtitle"),
+        i18n.t("auth:register.policyHint"),
+        tAuth("reset.linkHelp"),
+      ])
     } finally {
       router.history.destroy()
       queryClient.clear()
