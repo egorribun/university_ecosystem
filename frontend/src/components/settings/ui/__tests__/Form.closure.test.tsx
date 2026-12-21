@@ -101,11 +101,13 @@ describe("settings Form compatibility wrappers", () => {
     const solidError = screen.getByRole("button", { name: "Delete account" })
 
     expect(outlineError).not.toHaveAttribute("color")
-    expect(outlineError).toHaveClass("text-error-text", "hover:bg-error-bg")
+    expect(outlineError).toHaveClass("text-error-text", "hover:bg-error-bg", "border-error-text/30")
     expect(ghostError).not.toHaveAttribute("color")
     expect(ghostError).toHaveClass("text-error-text", "hover:bg-error-bg")
+    expect(ghostError).not.toHaveClass("border-error-text/30")
     expect(solidError).not.toHaveAttribute("color")
     expect(solidError).toHaveClass("bg-error-text", "text-on-brand")
+    expect(solidError).not.toHaveClass("border-error-text/30")
   })
 
   it("forwards SwitchControl toggles to onChange with checked state", () => {
