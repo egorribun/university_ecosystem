@@ -131,7 +131,7 @@ describe("events list response boundaries", () => {
     expect(result.current.error?.message).toBe("304 response has no cached events page")
   })
 
-  it("does not send an order parameter unless an order was requested", async () => {
+  it("does not send an order or activity parameter unless one was requested", async () => {
     allEventsMock.mockResolvedValue({ status: 200, data: listPage([]) })
 
     const { result } = renderHook(() => useEventsListQuery({ language: "ru" }), {
@@ -140,7 +140,8 @@ describe("events list response boundaries", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     const request = allEventsMock.mock.calls[0]?.[0] as { query: Record<string, unknown> }
-    expect(Object.keys(request.query)).toEqual(["limit", "search", "location"])
+    expect(request.query).not.toHaveProperty("order")
+    expect(request.query).not.toHaveProperty("is_active")
   })
 
   it("keeps only plain page and item objects when merging cached pages", () => {

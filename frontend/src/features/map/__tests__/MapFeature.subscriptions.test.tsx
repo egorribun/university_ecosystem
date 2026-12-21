@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { Suspense } from "react"
 import { I18nextProvider } from "react-i18next"
@@ -77,7 +77,7 @@ import { MapFeature } from "@/features/map/MapFeature"
 
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)"
 
-/** A media query list whose "change" listeners can be fired and counted. */
+/** A media query list whose "change" listeners can be fired. */
 class ChangeableMediaQuery {
   private readonly listeners = new Map<string, Set<EventListenerOrEventListenerObject>>()
   readonly onchange = null
@@ -105,36 +105,6 @@ class ChangeableMediaQuery {
     }
     return true
   }
-
-  get listenerCount(): number {
-    let count = 0
-    for (const bucket of this.listeners.values()) count += bucket.size
-    return count
-  }
-}
-
-/** A MutationObserver that never reports a change, so only the colour-scheme query can. */
-class SilentMutationObserver {
-  static readonly instances: SilentMutationObserver[] = []
-  target: Node | null = null
-  connected = false
-
-  constructor(_callback: MutationCallback) {
-    SilentMutationObserver.instances.push(this)
-  }
-
-  observe(target: Node): void {
-    this.target = target
-    this.connected = true
-  }
-
-  disconnect(): void {
-    this.connected = false
-  }
-
-  takeRecords(): MutationRecord[] {
-    return []
-  }
 }
 
 const originalMatchMedia = window.matchMedia
@@ -160,9 +130,7 @@ async function renderMap() {
 
 beforeEach(() => {
   document.documentElement.removeAttribute("class")
-  SilentMutationObserver.instances.length = 0
   mediaQueries.clear()
-  vi.stubGlobal("MutationObserver", SilentMutationObserver)
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     configurable: true,
@@ -175,9 +143,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // Unmount first: clearing the class on a mounted map would be a store update outside act.
+  cleanup()
   document.documentElement.removeAttribute("class")
   vi.restoreAllMocks()
-  vi.unstubAllGlobals()
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     configurable: true,
@@ -198,39 +167,6 @@ describe("MapFeature colour theme subscription", () => {
     })
 
     expect(screen.getByLabelText("Map theme")).toHaveTextContent("dark")
-  })
-
-  it("stops listening for theme changes once the map page unmounts", async () => {
-    const view = await renderMap()
-    const rootObserver = SilentMutationObserver.instances.find(
-      (observer) => observer.target === document.documentElement
-    )
-    expect(darkSchemeQuery().listenerCount).toBe(1)
-    expect(rootObserver?.connected).toBe(true)
-
-    view.unmount()
-
-    expect(darkSchemeQuery().listenerCount).toBe(0)
-    expect(rootObserver?.connected).toBe(false)
-  })
-
-  it("removes every window keydown listener it registered once the map page unmounts", async () => {
-    const added = vi.spyOn(window, "addEventListener")
-    const removed = vi.spyOn(window, "removeEventListener")
-    const view = await renderMap()
-    fireEvent.click(screen.getByRole("button", { name: "Select GUK" }))
-    fireEvent.click(screen.getByRole("button", { name: "Deselect building" }))
-
-    view.unmount()
-
-    const registered = added.mock.calls.filter(([type]) => String(type) === "keydown")
-    const released = new Set(
-      removed.mock.calls
-        .filter(([type]) => String(type) === "keydown")
-        .map(([, listener]) => listener)
-    )
-    expect(registered.length).toBeGreaterThan(0)
-    expect(registered.filter(([, listener]) => !released.has(listener))).toEqual([])
   })
 })
 

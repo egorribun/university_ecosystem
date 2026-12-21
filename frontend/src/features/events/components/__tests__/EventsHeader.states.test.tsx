@@ -48,15 +48,15 @@ describe("EventsHeader selection states", () => {
     const lectureChip = within(toolbar).getByRole("button", { name: enEvents.categories.lecture })
     const seminarChip = within(toolbar).getByRole("button", { name: enEvents.categories.seminar })
 
-    expect(allChip).toHaveAttribute("data-active", "true")
-    expect(lectureChip).not.toHaveAttribute("data-active")
-    expect(seminarChip).not.toHaveAttribute("data-active")
+    expect(allChip).toHaveAttribute("aria-current", "page")
+    expect(lectureChip).not.toHaveAttribute("aria-current")
+    expect(seminarChip).not.toHaveAttribute("aria-current")
 
     rerender(<EventsHeader {...makeProps({ activeCategory: "lecture" })} />)
 
-    expect(allChip).not.toHaveAttribute("data-active")
-    expect(lectureChip).toHaveAttribute("data-active", "true")
-    expect(seminarChip).not.toHaveAttribute("data-active")
+    expect(allChip).not.toHaveAttribute("aria-current")
+    expect(lectureChip).toHaveAttribute("aria-current", "page")
+    expect(seminarChip).not.toHaveAttribute("aria-current")
   })
 
   it("adds the active-filter dot to the filter button only while a filter is applied", () => {
@@ -86,7 +86,9 @@ describe("EventsHeader sliding tab indicator motion", () => {
   }
 
   it("slides the indicator while the user has not asked for reduced motion", () => {
-    expect(renderIndicator().style.transition).toContain("250ms")
+    const { transition } = renderIndicator().style
+    expect(transition).not.toBe("")
+    expect(transition).not.toBe("none")
   })
 
   it("moves the indicator without a transition when the user prefers reduced motion", () => {

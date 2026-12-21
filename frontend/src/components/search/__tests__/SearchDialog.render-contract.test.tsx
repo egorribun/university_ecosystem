@@ -78,12 +78,11 @@ describe("SearchDialog render contract", () => {
     expect(screen.queryByText(enCommon.search.recent)).not.toBeInTheDocument()
   })
 
-  it("renders only the empty-state message in the results area when nothing matches", async () => {
+  it("shows the no-results message without the search hint when nothing matches", async () => {
     renderSearchDialog()
     fireEvent.change(openSearch(), { target: { value: "nothing" } })
 
-    const message = await screen.findByText(enCommon.search.noResults)
-
-    expect(message.parentElement?.parentElement?.children).toHaveLength(1)
+    expect(await screen.findByText(enCommon.search.noResults)).toBeInTheDocument()
+    expect(screen.queryByText(enCommon.search.hint)).not.toBeInTheDocument()
   })
 })

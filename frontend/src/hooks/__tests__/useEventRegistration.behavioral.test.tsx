@@ -1,5 +1,5 @@
 // Behavioral tests for event registration scoping, QR cleanup, i18n, and error recovery.
-import { Activity, Suspense, useLayoutEffect, type ReactNode } from "react"
+import { Activity, Suspense, use, useLayoutEffect, type ReactNode } from "react"
 import { act, render, renderHook, screen } from "@testing-library/react"
 import { AxiosError, AxiosHeaders } from "axios"
 import { I18nextProvider } from "react-i18next"
@@ -656,6 +656,52 @@ describe("useEventRegistration (behavioral)", () => {
       })
       rerender(view("visible"))
 
+      expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+    }
+  )
+
+  it.each([
+    ["registration", "post"],
+    ["unregistration", "delete"],
+  ] as const)(
+    "does not leave a card loading after a Suspense boundary re-suspended around a pending %s",
+    async (_operation, method) => {
+      const request = deferred<{ data: Record<string, never> }>()
+      ;(method === "post" ? mockPost : mockDelete).mockReturnValueOnce(request.promise)
+      let latest!: RegistrationReturn
+      const capture = (registration: RegistrationReturn) => (latest = registration)
+      function Gate({ ready }: { ready: Promise<void> | null }) {
+        if (ready) use(ready)
+        return null
+      }
+      const view = (ready: Promise<void> | null) => (
+        <Suspense fallback={<p>refreshing</p>}>
+          <RegistrationProbe onCapture={capture} />
+          <Gate ready={ready} />
+        </Suspense>
+      )
+      const { rerender } = render(view(null))
+
+      act(() => {
+        void (method === "post" ? latest.register() : latest.unregister())
+      })
+      expect(screen.getByLabelText("loading")).toHaveTextContent("true")
+
+      const reveal = deferred<void>()
+      await act(async () => {
+        rerender(view(reveal.promise))
+      })
+      expect(screen.getByText("refreshing")).toBeInTheDocument()
+      await act(async () => {
+        request.resolve({ data: {} })
+        await request.promise
+      })
+      await act(async () => {
+        reveal.resolve()
+        await reveal.promise
+      })
+
+      expect(screen.queryByText("refreshing")).not.toBeInTheDocument()
       expect(screen.getByLabelText("loading")).toHaveTextContent("false")
     }
   )

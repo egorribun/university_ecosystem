@@ -61,6 +61,8 @@ const INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
 const HAS_EXPLICIT_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/i
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000
 const OFFSET_SEARCH_RADIUS_MS = 36 * 60 * 60 * 1000
+// One sample every three hours from 36 hours before to 36 hours after the typed time.
+const OFFSET_SAMPLE_COUNT = 25
 
 function createFormatter(timeZone: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat("en-US", {
@@ -159,11 +161,11 @@ export function resolveCampusWallTime(value: string, timeZone: string): CampusWa
   }
 
   const offsets = new Set<number>()
-  for (
-    let sample = parsed.scalar - OFFSET_SEARCH_RADIUS_MS;
-    sample <= parsed.scalar + OFFSET_SEARCH_RADIUS_MS;
-    sample += THREE_HOURS_MS
-  ) {
+  const samples = Array.from(
+    { length: OFFSET_SAMPLE_COUNT },
+    (_, step) => parsed.scalar - OFFSET_SEARCH_RADIUS_MS + step * THREE_HOURS_MS
+  )
+  for (const sample of samples) {
     const local = readParts(formatter, sample)
     const localScalar = wallPartsToScalar(local)
     if (localScalar !== null) offsets.add(localScalar - sample)
