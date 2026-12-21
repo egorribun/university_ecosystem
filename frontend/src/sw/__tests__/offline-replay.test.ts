@@ -1451,6 +1451,15 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     const successorClaimed = replayGate<void>()
     const markerWaitStarted = replayGate<void>()
     const successorRequestStarted = replayGate<void>()
+    // The successor asks a window for credentials once when its pass starts. A second request
+    // means it stopped waiting for the live marker.
+    const successorAskedAgain = replayGate<void>()
+    let successorCredentialRequests = 0
+    second.credentialsSpy.mockImplementation(async () => {
+      successorCredentialRequests += 1
+      if (successorCredentialRequests > 1) successorAskedAgain.resolve(undefined)
+      return second.proof
+    })
     let activeRequests = 0
     let maxActiveRequests = 0
     const trackRequest = async (request: Promise<Response>) => {
@@ -1524,7 +1533,13 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       expect(claimSpy).toHaveBeenCalled()
       const successorLease = await observer.get(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)
       expect(successorLease?.owner).not.toBe(active.owner)
-      await markerWaitStarted.promise
+      expect(
+        await Promise.race([
+          markerWaitStarted.promise.then(() => "waiting for the marker"),
+          successorRequestStarted.promise.then(() => "dispatched while the marker was live"),
+          successorAskedAgain.promise.then(() => "asked a window again while the marker was live"),
+        ])
+      ).toBe("waiting for the marker")
       expect(fetchMock).toHaveBeenCalledOnce()
       expect(activeRequests).toBe(1)
       expect(maxActiveRequests).toBe(1)
@@ -1596,6 +1611,15 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     vi.mocked(Date.now).mockImplementation(() => clock.now)
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
+    // One request when the pass starts and one once the marker has expired; a third means the
+    // pass keeps looping instead of dispatching.
+    const keptLooping = replayGate<void>()
+    let credentialRequests = 0
+    first.credentialsSpy.mockImplementation(async () => {
+      credentialRequests += 1
+      if (credentialRequests > 2) keptLooping.resolve(undefined)
+      return first.proof
+    })
     let pass: Promise<void> | undefined
 
     try {
@@ -1608,7 +1632,12 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
       clock.now = markerExpiresAt
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
-      await pass
+      await Promise.race([
+        pass,
+        keptLooping.promise.then(() => {
+          throw new Error("The pass kept looping at the marker's expiry instead of dispatching")
+        }),
+      ])
 
       expect(fetchMock).toHaveBeenCalledOnce()
       expect(fetchMock).toHaveBeenCalledWith(
@@ -1620,8 +1649,9 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       expect(await first.worker.readPendingMutations()).toEqual([])
       expect(await observer.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toBeUndefined()
     } finally {
-      // If an assertion failed before expiry, advance the waiting pass to its recovery point.
-      clock.now = markerExpiresAt
+      // If an assertion failed, end the pass: with the owner lease expired it stops at its next
+      // fence, whether it is still waiting for the marker or looping.
+      clock.now = markerExpiresAt + REPLAY_LEASE_TTL_MS
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
       await pass
       observer.close()
