@@ -8,6 +8,11 @@ viable mutation score:
 Only a killed mutant or a mutant caught by a configured type checker is an
 accepted kill. Any incomplete or unclassified mutmut status fails the gate.
 
+A surviving or untested mutant is left out of the score only when the merged
+CI/CD statistics list it as an accepted equivalent: ``merge_mutmut_cicd_stats``
+admits a mutant to that list only through an unexpired, exactly matching record
+of ``quality/mutation-exclusions.json`` (ADR-061).
+
 Usage:
     python scripts/check_mutation_score.py [--min-score FLOAT]
 
@@ -46,6 +51,9 @@ class MutationSummary:
     interrupted: int = 0
     segfault: int = 0
     caught_by_type_check: int = 0
+    # Survivors and untested mutants that matched a registered equivalent.
+    equivalent_survived: int = 0
+    equivalent_no_tests: int = 0
 
     @property
     def accepted_kills(self) -> int:
@@ -53,9 +61,14 @@ class MutationSummary:
         return self.killed + self.caught_by_type_check
 
     @property
+    def unexplained_survivors(self) -> int:
+        """Survivors that are not registered equivalents."""
+        return self.survived - self.equivalent_survived
+
+    @property
     def total_meaningful(self) -> int:
-        """Accepted kills + survivors — the viable-score denominator."""
-        return self.accepted_kills + self.survived
+        """Accepted kills + unexplained survivors — the viable-score denominator."""
+        return self.accepted_kills + self.unexplained_survivors
 
     @property
     def incomplete_statuses(self) -> dict[str, int]:
@@ -65,7 +78,7 @@ class MutationSummary:
             for name, count in (
                 ("timeout", self.timeout),
                 ("suspicious", self.suspicious),
-                ("no_tests", self.no_tests),
+                ("no_tests", self.no_tests - self.equivalent_no_tests),
                 ("not_checked", self.not_checked),
                 ("skipped", self.skipped),
                 ("interrupted", self.interrupted),
@@ -214,6 +227,21 @@ def _parse_cicd_stats(payload: str | bytes | dict[str, Any]) -> MutationSummary:
     survived = _count("survived")
     total = _count("total")
     no_tests = _count("no_tests")
+    equivalent_survived = _count("equivalent_survived")
+    equivalent_no_tests = _count("equivalent_no_tests")
+    if equivalent_survived > survived or equivalent_no_tests > no_tests:
+        raise ValueError(
+            "mutmut CI stats list more equivalent mutants than survivors or "
+            "untested mutants"
+        )
+    equivalent_names = data.get("equivalent_mutants")
+    if equivalent_names is not None and (
+        not isinstance(equivalent_names, list)
+        or len(equivalent_names) != equivalent_survived + equivalent_no_tests
+    ):
+        raise ValueError(
+            "mutmut CI stats equivalent_mutants does not match the equivalent counts"
+        )
     skipped = _count("skipped")
     suspicious = _count("suspicious")
     timeout = _count("timeout")
@@ -248,6 +276,8 @@ def _parse_cicd_stats(payload: str | bytes | dict[str, Any]) -> MutationSummary:
         interrupted=interrupted,
         segfault=segfault,
         caught_by_type_check=caught_by_type_check,
+        equivalent_survived=equivalent_survived,
+        equivalent_no_tests=equivalent_no_tests,
     )
 
 
@@ -337,6 +367,10 @@ def _print_report(summary: MutationSummary, min_score: float) -> None:
     print(f"  Killed     : {summary.killed:>6}")
     print(f"  Type check : {summary.caught_by_type_check:>6}")
     print(f"  Survived   : {summary.survived:>6}")
+    print(
+        f"  Equivalent : {summary.equivalent_survived + summary.equivalent_no_tests:>6}"
+        "  (registered, left out of the score)"
+    )
     print(f"  Timed out  : {summary.timeout:>6}")
     print(f"  Suspicious : {summary.suspicious:>6}")
     print(f"  No tests   : {summary.no_tests:>6}")

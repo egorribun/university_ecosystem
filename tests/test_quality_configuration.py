@@ -332,8 +332,10 @@ def test_governance_quality_configuration_matches_contract() -> None:
     assert checkov_with.get("soft_fail") is not True
     assert checkov["jobs"]["checkov"]["timeout-minutes"] == 60
 
+    # ADR-061: the per-mutant equivalent registry ships with no record; a
+    # record is added only with a proven equivalent mutant and an approver.
     mutation_exclusions = json.loads(_read_text("quality/mutation-exclusions.json"))
-    assert mutation_exclusions == {"version": 1, "exclusions": []}
+    assert mutation_exclusions == {"version": 2, "equivalent_mutants": []}
 
 
 def test_bandit_scope_is_explicitly_production_code_only() -> None:

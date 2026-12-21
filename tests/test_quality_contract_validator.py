@@ -86,54 +86,68 @@ def test_checkout_inventory_reuses_only_the_real_git_index(
         _inventory_checkout_root(nested)
 
 
-def _mutation_registry(created: date, expires: date) -> dict[str, object]:
+def _mutation_registry(approved: date, expires: date) -> dict[str, object]:
     return {
-        "version": 1,
-        "exclusions": [
+        "version": 2,
+        "equivalent_mutants": [
             {
-                "id": "equivalent-example",
+                "lane": "backend",
                 "path": "app/example.py",
+                "status": "survived",
+                "mutant": "app.example.x_compute__mutmut_1",
+                "mutmut_version": "3.8.0",
+                "fingerprint": "1" * 64,
                 "reason": "The mutant has equivalent behavior",
-                "owner": "quality-owner",
-                "issue": "QUALITY-1",
-                "created_on": created.isoformat(),
-                "expires_on": expires.isoformat(),
                 "evidence": "tests/test_example.py",
+                "approved_by": "quality-owner",
+                "approved_on": approved.isoformat(),
+                "expires_on": expires.isoformat(),
             }
         ],
     }
 
 
-def test_rejects_future_creation_even_with_a_short_expiry() -> None:
+def test_rejects_future_approval_even_with_a_short_expiry() -> None:
     registry = _mutation_registry(TODAY + timedelta(days=1), TODAY + timedelta(days=2))
 
     errors = validator._validate_mutation_registry(registry, today=TODAY)
 
     assert (
-        "mutation_exclusions[0].created_on must not be after validation day" in errors
+        "equivalent_mutants[0].approved_on must not be after validation day" in errors
     )
 
 
 @pytest.mark.parametrize(
-    ("created", "expires", "expected_error"),
+    ("approved", "expires", "expected_error"),
     [
-        (TODAY, TODAY + timedelta(days=30), None),
-        (TODAY, TODAY + timedelta(days=31), "at most 30 days after created_on"),
-        (TODAY, date(2099, 1, 1), "at most 30 days after created_on"),
+        (TODAY, TODAY + timedelta(days=90), None),
+        (TODAY, TODAY + timedelta(days=91), "at most 90 days after approved_on"),
+        (TODAY, date(2099, 1, 1), "at most 90 days after approved_on"),
         (TODAY - timedelta(days=30), TODAY, "after validation day"),
     ],
 )
 def test_mutation_expiry_is_bounded_and_future(
-    created: date, expires: date, expected_error: str | None
+    approved: date, expires: date, expected_error: str | None
 ) -> None:
     errors = validator._validate_mutation_registry(
-        _mutation_registry(created, expires), today=TODAY
+        _mutation_registry(approved, expires), today=TODAY
     )
 
     if expected_error is None:
         assert errors == []
     else:
         assert any(expected_error in error for error in errors)
+
+
+def test_the_validator_shares_one_registry_contract_with_the_gates() -> None:
+    equivalents = validator._mutation_equivalents()
+    registry = _mutation_registry(TODAY, TODAY + timedelta(days=30))
+
+    assert equivalents.__name__ == "scripts.quality.mutation_equivalents"
+    assert validator._validate_mutation_registry(
+        registry, today=TODAY
+    ) == equivalents.validate_registry(registry, today=TODAY)
+    assert validator._mutation_equivalents() is equivalents
 
 
 @pytest.fixture

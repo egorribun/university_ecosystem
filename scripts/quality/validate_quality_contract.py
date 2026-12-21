@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import NoReturn, cast
+from typing import Any, NoReturn, cast
 
 from jsonschema import Draft202012Validator
 
@@ -102,7 +102,7 @@ EXCLUSION_FIELDS = frozenset(
     }
 )
 QUARANTINE_FIELDS = EXCLUSION_FIELDS | {"test"}
-MUTATION_REGISTRY_FIELDS = frozenset({"version", "exclusions"})
+MUTATION_EQUIVALENTS_MODULE = "scripts.quality.mutation_equivalents"
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 WILDCARD_CHARACTERS = "*?[]"
 MAX_JSON_NESTING_DEPTH = 1_024
@@ -923,7 +923,7 @@ def _validate_register(
         path = _validate_repository_path(
             record.get("path"), f"{record_field}.path", errors
         )
-        if path is not None and register_name in {"exclusions", "mutation_exclusions"}:
+        if path is not None and register_name == "exclusions":
             previous_path = seen_paths.get(path)
             if previous_path is None:
                 seen_paths[path] = index
@@ -1213,40 +1213,44 @@ def validate_contract(contract: dict[str, object], *, today: date) -> list[str]:
     return errors
 
 
+def _mutation_equivalents() -> Any:
+    """Load the shared per-mutant registry module (ADR-061) from this directory.
+
+    The validator runs as a script from any directory and is also imported as
+    ``scripts.quality.validate_quality_contract``, so the sibling module is loaded
+    by path and registered under its package name.
+    """
+    import importlib.util
+
+    module = sys.modules.get(MUTATION_EQUIVALENTS_MODULE)
+    if module is not None:
+        return module
+    path = Path(__file__).resolve().parent / "mutation_equivalents.py"
+    spec = importlib.util.spec_from_file_location(MUTATION_EQUIVALENTS_MODULE, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"unable to load {path}")
+    loaded = importlib.util.module_from_spec(spec)
+    sys.modules[MUTATION_EQUIVALENTS_MODULE] = loaded
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
 def _validate_mutation_registry(
     value: object,
     *,
     today: date,
 ) -> list[str]:
-    """Validate the separate equivalent-mutant register.
+    """Validate the separate per-mutant equivalent registry (ADR-061).
 
-    Mutation exclusions are deliberately kept outside the quality contract so
-    adding an equivalent mutant cannot alter coverage policy metadata.  They
-    still use the same short-lived, evidence-backed register discipline as
-    contract exclusions and quarantines.
+    Mutation equivalents are deliberately kept outside the quality contract so
+    adding an equivalent mutant cannot alter coverage policy metadata.  The
+    schema, the 90-day expiry and the record cap live in
+    ``mutation_equivalents`` so the frontend and backend gates enforce the very
+    same contract.
     """
-    errors: list[str] = []
-    registry = _require_object(value, "mutation registry", errors)
-    if registry is None:
-        return errors
-
-    _validate_exact_keys(
-        registry,
-        "mutation registry",
-        MUTATION_REGISTRY_FIELDS,
-        errors,
+    return cast(
+        list[str], _mutation_equivalents().validate_registry(value, today=today)
     )
-    version = registry.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version != 1:
-        errors.append("mutation registry.version must equal 1")
-
-    _validate_register(
-        registry.get("exclusions"),
-        "mutation_exclusions",
-        today=today,
-        errors=errors,
-    )
-    return errors
 
 
 def _duplicate_key_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

@@ -129,20 +129,21 @@ def _quarantine(
     }
 
 
-def _mutation_exclusion(
-    *,
-    exclusion_id: str = "equivalent-log-message",
-    path: str = "app/core/logging.py",
-) -> dict[str, str]:
+def _mutation_record(*, line: int = 3) -> dict[str, object]:
     return {
-        "id": exclusion_id,
-        "path": path,
-        "reason": "mutant changes log text without changing observable behavior",
-        "owner": "@egorribun",
-        "issue": "QUALITY-2",
-        "created_on": date.today().isoformat(),
-        "expires_on": (date.today() + timedelta(days=29)).isoformat(),
-        "evidence": "tests/test_logging_contract.py",
+        "lane": "frontend",
+        "path": "frontend/src/utils/example.ts",
+        "status": "Survived",
+        "mutator": "BooleanLiteral",
+        "replacement": "false",
+        "start": {"line": line, "column": 4},
+        "end": {"line": line, "column": 8},
+        "fingerprint": f"{line:064x}",
+        "reason": "mutant changes a flag that is overwritten before it is read",
+        "evidence": "tests/test_example_contract.py",
+        "approved_by": "@egorribun",
+        "approved_on": date.today().isoformat(),
+        "expires_on": (date.today() + timedelta(days=89)).isoformat(),
     }
 
 
@@ -170,7 +171,7 @@ def test_quality_contract_declares_v3_manifest_semantics(tmp_path: Path) -> None
 def test_mutation_registry_is_validated_by_default(tmp_path: Path) -> None:
     registry_path = tmp_path / "mutation-exclusions.json"
     registry_path.write_text(
-        json.dumps({"version": 1, "exclusions": [_mutation_exclusion()]}),
+        json.dumps({"version": 2, "equivalent_mutants": [_mutation_record()]}),
         encoding="utf-8",
     )
 
@@ -179,38 +180,36 @@ def test_mutation_registry_is_validated_by_default(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_mutation_registry_rejects_expired_or_incomplete_exclusion(
+def test_mutation_registry_rejects_expired_or_incomplete_record(
     tmp_path: Path,
 ) -> None:
     registry_path = tmp_path / "mutation-exclusions.json"
-    exclusion = _mutation_exclusion()
-    exclusion["owner"] = ""
-    exclusion["expires_on"] = (date.today() - timedelta(days=1)).isoformat()
+    record = _mutation_record()
+    record["approved_by"] = ""
+    record["expires_on"] = (date.today() - timedelta(days=1)).isoformat()
     registry_path.write_text(
-        json.dumps({"version": 1, "exclusions": [exclusion]}),
+        json.dumps({"version": 2, "equivalent_mutants": [record]}),
         encoding="utf-8",
     )
 
     result = _run_validator(tmp_path, mutation_registry=registry_path)
 
     assert result.returncode == 1
-    assert "mutation_exclusions[0].owner must be a non-empty string" in result.stderr
     assert (
-        "mutation_exclusions[0].expires_on must be after validation day"
-        in result.stderr
+        "equivalent_mutants[0].approved_by must be a non-empty string" in result.stderr
+    )
+    assert (
+        "equivalent_mutants[0].expires_on must be after validation day" in result.stderr
     )
 
 
-def test_mutation_registry_rejects_duplicate_paths(tmp_path: Path) -> None:
+def test_mutation_registry_rejects_duplicate_mutants(tmp_path: Path) -> None:
     registry_path = tmp_path / "mutation-exclusions.json"
     registry_path.write_text(
         json.dumps(
             {
-                "version": 1,
-                "exclusions": [
-                    _mutation_exclusion(),
-                    _mutation_exclusion(exclusion_id="equivalent-log-call"),
-                ],
+                "version": 2,
+                "equivalent_mutants": [_mutation_record(), _mutation_record()],
             }
         ),
         encoding="utf-8",
@@ -220,8 +219,28 @@ def test_mutation_registry_rejects_duplicate_paths(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert (
-        "mutation_exclusions[1].path duplicates mutation_exclusions[0].path"
+        "equivalent_mutants[1] duplicates the mutant of equivalent_mutants[0]"
         in result.stderr
+    )
+    assert (
+        "equivalent_mutants[1].fingerprint duplicates "
+        "equivalent_mutants[0].fingerprint" in result.stderr
+    )
+
+
+def test_mutation_registry_rejects_the_path_level_v1_format(tmp_path: Path) -> None:
+    registry_path = tmp_path / "mutation-exclusions.json"
+    registry_path.write_text(
+        json.dumps({"version": 1, "exclusions": []}), encoding="utf-8"
+    )
+
+    result = _run_validator(tmp_path, mutation_registry=registry_path)
+
+    assert result.returncode == 1
+    assert "mutation registry.version must equal 2" in result.stderr
+    assert "mutation registry contains unsupported key: exclusions" in result.stderr
+    assert (
+        "mutation registry is missing required key: equivalent_mutants" in result.stderr
     )
 
 

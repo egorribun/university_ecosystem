@@ -1,0 +1,1802 @@
+{
+  "description": "Conformance cases and fingerprint vectors for the per-mutant equivalent registry validators (ADR-061). The Python and the JavaScript validator must return exactly these errors for each registry on the validation day below. A record may be written as {\"$base\": name, \"set\": {...}, \"drop\": [...]} over a base record; {\"$repeat\": [text, count]} stands for a long string and \"@x\" (one hex digit) for a 64-digit fingerprint.",
+  "today": "2026-12-20",
+  "bases": {
+    "frontend": {
+      "lane": "frontend",
+      "path": "frontend/src/utils/example.ts",
+      "status": "Survived",
+      "mutator": "BooleanLiteral",
+      "replacement": "false",
+      "start": {
+        "line": 10,
+        "column": 4
+      },
+      "end": {
+        "line": 10,
+        "column": 8
+      },
+      "fingerprint": "@a",
+      "reason": "The flag is overwritten before it is read, so both values behave alike.",
+      "evidence": "docs/adr/ADR-061-per-mutant-equivalent-registry.md",
+      "approved_by": "claude-orchestrator",
+      "approved_on": "2026-12-19",
+      "expires_on": "2027-03-01"
+    },
+    "backend": {
+      "lane": "backend",
+      "path": "app/services/example.py",
+      "status": "survived",
+      "mutant": "app.services.example.x_compute__mutmut_3",
+      "mutmut_version": "3.8.0",
+      "fingerprint": "@b",
+      "reason": "The default is replaced by the caller on every path.",
+      "evidence": "tests/test_example.py::test_default_is_unobservable",
+      "approved_by": "claude-orchestrator",
+      "approved_on": "2026-12-19",
+      "expires_on": "2027-03-01"
+    }
+  },
+  "cases": [
+    {
+      "name": "empty registry is valid",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": []
+      },
+      "errors": []
+    },
+    {
+      "name": "one record per lane, sorted by lane, is valid",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend"
+          },
+          {
+            "$base": "frontend"
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "lanes out of order",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend"
+          },
+          {
+            "$base": "backend"
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1] is out of order after equivalent_mutants[0]"
+      ]
+    },
+    {
+      "name": "registry must be an object",
+      "registry": [],
+      "errors": [
+        "mutation registry must be an object"
+      ]
+    },
+    {
+      "name": "records key is required",
+      "registry": {
+        "version": 2
+      },
+      "errors": [
+        "mutation registry is missing required key: equivalent_mutants"
+      ]
+    },
+    {
+      "name": "unsupported top-level key",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [],
+        "extra": 1
+      },
+      "errors": [
+        "mutation registry contains unsupported key: extra"
+      ]
+    },
+    {
+      "name": "old version is rejected",
+      "registry": {
+        "version": 1,
+        "equivalent_mutants": []
+      },
+      "errors": [
+        "mutation registry.version must equal 2"
+      ]
+    },
+    {
+      "name": "boolean version is rejected",
+      "registry": {
+        "version": true,
+        "equivalent_mutants": []
+      },
+      "errors": [
+        "mutation registry.version must equal 2"
+      ]
+    },
+    {
+      "name": "records must be a list",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": {}
+      },
+      "errors": [
+        "equivalent_mutants must be a list"
+      ]
+    },
+    {
+      "name": "a record must be an object",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          "text"
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0] must be an object"
+      ]
+    },
+    {
+      "name": "lane is checked first",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "lane": "go"
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].lane must be one of: backend, frontend"
+      ]
+    },
+    {
+      "name": "frontend record needs its identity keys",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "drop": [
+              "mutator",
+              "end"
+            ]
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0] is missing required key: end",
+        "equivalent_mutants[0] is missing required key: mutator"
+      ]
+    },
+    {
+      "name": "frontend record rejects backend keys",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "mutant": "x",
+              "mutmut_version": "3.8.0"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0] contains unsupported key: mutant",
+        "equivalent_mutants[0] contains unsupported key: mutmut_version"
+      ]
+    },
+    {
+      "name": "backend record rejects frontend keys",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutator": "x"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0] contains unsupported key: mutator"
+      ]
+    },
+    {
+      "name": "frontend path rejects wildcard",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/**/*.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects directory",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/utils"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects parent traversal",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/../secret.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects dot segment",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/./a.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects wrong root",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "app/services/example.py"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects absolute",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "/frontend/src/a.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects backslash",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend\\src\\a.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects brace expansion",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/{a,b}.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "frontend path rejects non-string",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": 7
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the frontend lane"
+      ]
+    },
+    {
+      "name": "backend path rejects wildcard",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "path": "app/services/*.py"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the backend lane"
+      ]
+    },
+    {
+      "name": "backend path rejects wrong root",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "path": "frontend/src/a.ts"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the backend lane"
+      ]
+    },
+    {
+      "name": "backend path rejects wrong suffix",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "path": "app/services/example.txt"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the backend lane"
+      ]
+    },
+    {
+      "name": "backend path rejects parent traversal",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "path": "app/../x.py"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].path must be an exact repository file path for the backend lane"
+      ]
+    },
+    {
+      "name": "frontend status 'Killed' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "status": "Killed"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: NoCoverage, Survived"
+      ]
+    },
+    {
+      "name": "frontend status 'Timeout' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "status": "Timeout"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: NoCoverage, Survived"
+      ]
+    },
+    {
+      "name": "frontend status 'RuntimeError' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "status": "RuntimeError"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: NoCoverage, Survived"
+      ]
+    },
+    {
+      "name": "frontend status 'survived' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "status": "survived"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: NoCoverage, Survived"
+      ]
+    },
+    {
+      "name": "frontend status '' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "status": ""
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: NoCoverage, Survived"
+      ]
+    },
+    {
+      "name": "frontend NoCoverage is registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "status": "NoCoverage"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "backend status 'killed' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "status": "killed"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: no tests, survived"
+      ]
+    },
+    {
+      "name": "backend status 'timeout' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "status": "timeout"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: no tests, survived"
+      ]
+    },
+    {
+      "name": "backend status 'Survived' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "status": "Survived"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: no tests, survived"
+      ]
+    },
+    {
+      "name": "backend status 'segfault' is not registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "status": "segfault"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].status must be one of: no tests, survived"
+      ]
+    },
+    {
+      "name": "backend 'no tests' is registrable",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "status": "no tests"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "mutator must be a short non-empty string",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "mutator": "  "
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutator must be a non-empty string of at most 64 characters"
+      ]
+    },
+    {
+      "name": "mutator is length limited",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "mutator": {
+                "$repeat": [
+                  "M",
+                  65
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutator must be a non-empty string of at most 64 characters"
+      ]
+    },
+    {
+      "name": "replacement may be empty",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "replacement": ""
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "replacement must be a string",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "replacement": null
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].replacement must be a string of at most 4096 characters"
+      ]
+    },
+    {
+      "name": "replacement is length limited",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "replacement": {
+                "$repeat": [
+                  "r",
+                  4097
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].replacement must be a string of at most 4096 characters"
+      ]
+    },
+    {
+      "name": "start must be an object",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "start": 3
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].start must be an object"
+      ]
+    },
+    {
+      "name": "positions are non-negative integers",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": -1,
+                "column": "2"
+              },
+              "end": {
+                "line": 10,
+                "column": 8.5
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].start.line must be a non-negative integer",
+        "equivalent_mutants[0].start.column must be a non-negative integer",
+        "equivalent_mutants[0].end.column must be a non-negative integer"
+      ]
+    },
+    {
+      "name": "positions reject extra keys",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 1,
+                "column": 2,
+                "offset": 3
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].start contains unsupported key: offset"
+      ]
+    },
+    {
+      "name": "end must not precede start",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 10,
+                "column": 9
+              },
+              "end": {
+                "line": 10,
+                "column": 8
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].end must not precede equivalent_mutants[0].start"
+      ]
+    },
+    {
+      "name": "a multi-line span is valid",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 10,
+                "column": 20
+              },
+              "end": {
+                "line": 12,
+                "column": 1
+              }
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "backend mutant rejects not a mutmut name",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "compute"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutant must be an exact mutmut mutant name"
+      ]
+    },
+    {
+      "name": "backend mutant rejects no number",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.x_compute"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutant must be an exact mutmut mutant name"
+      ]
+    },
+    {
+      "name": "backend mutant rejects zero number",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.x_compute__mutmut_0"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutant must be an exact mutmut mutant name"
+      ]
+    },
+    {
+      "name": "backend mutant rejects no module",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "x_compute__mutmut_1"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutant must be an exact mutmut mutant name"
+      ]
+    },
+    {
+      "name": "backend mutant rejects non-string",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": 4
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutant must be an exact mutmut mutant name"
+      ]
+    },
+    {
+      "name": "backend method mutants are valid",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.xǁExampleServiceǁcompute__mutmut_12"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "backend mutant must belong to the path module",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.other.x_compute__mutmut_3"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutant does not belong to equivalent_mutants[0].path"
+      ]
+    },
+    {
+      "name": "package init modules drop the __init__ segment",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "path": "app/services/__init__.py",
+              "mutant": "app.services.x_compute__mutmut_3"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "mutmut version '3.8' is rejected",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutmut_version": "3.8"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutmut_version must be a version such as 3.8.0"
+      ]
+    },
+    {
+      "name": "mutmut version 'v3.8.0' is rejected",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutmut_version": "v3.8.0"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutmut_version must be a version such as 3.8.0"
+      ]
+    },
+    {
+      "name": "mutmut version '3.8.0rc1' is rejected",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutmut_version": "3.8.0rc1"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutmut_version must be a version such as 3.8.0"
+      ]
+    },
+    {
+      "name": "mutmut version 3 is rejected",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutmut_version": 3
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].mutmut_version must be a version such as 3.8.0"
+      ]
+    },
+    {
+      "name": "fingerprint rejects uppercase",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": {
+                "$repeat": [
+                  "A",
+                  64
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].fingerprint must be 64 lowercase hexadecimal characters"
+      ]
+    },
+    {
+      "name": "fingerprint rejects short",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": {
+                "$repeat": [
+                  "a",
+                  63
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].fingerprint must be 64 lowercase hexadecimal characters"
+      ]
+    },
+    {
+      "name": "fingerprint rejects long",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": {
+                "$repeat": [
+                  "a",
+                  65
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].fingerprint must be 64 lowercase hexadecimal characters"
+      ]
+    },
+    {
+      "name": "fingerprint rejects non-hex",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": {
+                "$repeat": [
+                  "g",
+                  64
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].fingerprint must be 64 lowercase hexadecimal characters"
+      ]
+    },
+    {
+      "name": "fingerprint rejects non-string",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": 1
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].fingerprint must be 64 lowercase hexadecimal characters"
+      ]
+    },
+    {
+      "name": "reason must not be blank",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "reason": " \t\n"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].reason must be a non-empty string of at most 2000 characters"
+      ]
+    },
+    {
+      "name": "reason is length limited",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "reason": {
+                "$repeat": [
+                  "x",
+                  2001
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].reason must be a non-empty string of at most 2000 characters"
+      ]
+    },
+    {
+      "name": "evidence must not be blank",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "evidence": " \t\n"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].evidence must be a non-empty string of at most 2000 characters"
+      ]
+    },
+    {
+      "name": "evidence is length limited",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "evidence": {
+                "$repeat": [
+                  "x",
+                  2001
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].evidence must be a non-empty string of at most 2000 characters"
+      ]
+    },
+    {
+      "name": "approver must not be blank",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_by": ""
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].approved_by must be a non-empty string of at most 200 characters"
+      ]
+    },
+    {
+      "name": "approver is length limited",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_by": {
+                "$repeat": [
+                  "x",
+                  201
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].approved_by must be a non-empty string of at most 200 characters"
+      ]
+    },
+    {
+      "name": "dates must be ISO dates",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "19-12-2026",
+              "expires_on": "2027-02-30"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].approved_on must be an ISO date",
+        "equivalent_mutants[0].expires_on must be an ISO date"
+      ]
+    },
+    {
+      "name": "year zero is not a date",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "0000-01-01"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].approved_on must be an ISO date"
+      ]
+    },
+    {
+      "name": "approval must not be in the future",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "2026-12-21"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].approved_on must not be after validation day"
+      ]
+    },
+    {
+      "name": "approval today is valid",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "2026-12-20"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "an expired record is rejected",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "2026-10-01",
+              "expires_on": "2026-12-20"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].expires_on must be after validation day"
+      ]
+    },
+    {
+      "name": "expiry must follow approval",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "2026-12-19",
+              "expires_on": "2026-12-19"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].expires_on must be after validation day",
+        "equivalent_mutants[0].expires_on must be after approved_on"
+      ]
+    },
+    {
+      "name": "ninety days is the longest validity",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "2026-12-19",
+              "expires_on": "2027-03-19"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "ninety-one days is too long",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "approved_on": "2026-12-19",
+              "expires_on": "2027-03-20"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[0].expires_on must be at most 90 days after approved_on"
+      ]
+    },
+    {
+      "name": "same mutant twice with different fingerprints",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend"
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": "@c"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1] duplicates the mutant of equivalent_mutants[0]"
+      ]
+    },
+    {
+      "name": "same fingerprint for two mutants",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend"
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 11,
+                "column": 4
+              },
+              "end": {
+                "line": 11,
+                "column": 8
+              }
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1].fingerprint duplicates equivalent_mutants[0].fingerprint"
+      ]
+    },
+    {
+      "name": "same mutant and same fingerprint reports both",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend"
+          },
+          {
+            "$base": "frontend"
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1].fingerprint duplicates equivalent_mutants[0].fingerprint",
+        "equivalent_mutants[1] duplicates the mutant of equivalent_mutants[0]"
+      ]
+    },
+    {
+      "name": "replacement and mutator distinguish mutants at one location",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "mutator": "BooleanLiteral",
+              "replacement": "false",
+              "fingerprint": "@1"
+            }
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "mutator": "BooleanLiteral",
+              "replacement": "true",
+              "fingerprint": "@2"
+            }
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "mutator": "ConditionalExpression",
+              "replacement": "false",
+              "fingerprint": "@3"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "frontend records are ordered by path",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/utils/b.ts",
+              "fingerprint": "@1"
+            }
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/utils/a.ts",
+              "fingerprint": "@2"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1] is out of order after equivalent_mutants[0]"
+      ]
+    },
+    {
+      "name": "frontend records are ordered by line before column",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 9,
+                "column": 40
+              },
+              "end": {
+                "line": 9,
+                "column": 44
+              },
+              "fingerprint": "@2"
+            }
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 10,
+                "column": 4
+              },
+              "end": {
+                "line": 10,
+                "column": 8
+              },
+              "fingerprint": "@1"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "a later position before an earlier one is out of order",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "fingerprint": "@1"
+            }
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "start": {
+                "line": 9,
+                "column": 40
+              },
+              "end": {
+                "line": 9,
+                "column": 44
+              },
+              "fingerprint": "@2"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1] is out of order after equivalent_mutants[0]"
+      ]
+    },
+    {
+      "name": "backend records are ordered by mutant name as text",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.x_compute__mutmut_10",
+              "fingerprint": "@1"
+            }
+          },
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.x_compute__mutmut_5",
+              "fingerprint": "@2"
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "backend records out of text order",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.x_compute__mutmut_5",
+              "fingerprint": "@1"
+            }
+          },
+          {
+            "$base": "backend",
+            "set": {
+              "mutant": "app.services.example.x_compute__mutmut_10",
+              "fingerprint": "@2"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1] is out of order after equivalent_mutants[0]"
+      ]
+    },
+    {
+      "name": "a malformed record is not compared for order or identity",
+      "registry": {
+        "version": 2,
+        "equivalent_mutants": [
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/utils/b.ts",
+              "fingerprint": "@1"
+            }
+          },
+          {
+            "$base": "frontend",
+            "set": {
+              "path": "frontend/src/utils/a.ts",
+              "fingerprint": "@2",
+              "status": "Killed"
+            }
+          }
+        ]
+      },
+      "errors": [
+        "equivalent_mutants[1].status must be one of: NoCoverage, Survived"
+      ]
+    }
+  ],
+  "frontend_vectors": [
+    {
+      "name": "single line",
+      "source": "export function pick(flag: boolean) {\n  const seen = flag\n  return seen ? 1 : 2\n}\n",
+      "identity": {
+        "path": "frontend/src/utils/pick.ts",
+        "mutator": "ConditionalExpression",
+        "replacement": "true",
+        "start": {
+          "line": 2,
+          "column": 9
+        },
+        "end": {
+          "line": 2,
+          "column": 13
+        }
+      },
+      "payload": "{\"context\":\"  return seen ? 1 : 2\",\"end\":{\"column\":13,\"line\":2},\"mutator\":\"ConditionalExpression\",\"path\":\"frontend/src/utils/pick.ts\",\"replacement\":\"true\",\"start\":{\"column\":9,\"line\":2}}"
+    },
+    {
+      "name": "multi-line span with CRLF, quotes, backslash, tab, control characters and non-ASCII text",
+      "source": "const é = \"日本\"\r\nconst t = `a\\b\t😀\u001f`\r\nexport default t\r\n",
+      "identity": {
+        "path": "frontend/src/components/(group)/[id]/view.tsx",
+        "mutator": "StringLiteral",
+        "replacement": "\"\"\"\\\n\t\u001f é 日本 😀",
+        "start": {
+          "line": 0,
+          "column": 10
+        },
+        "end": {
+          "line": 1,
+          "column": 4
+        }
+      },
+      "payload": "{\"context\":\"const é = \\\"日本\\\"\\nconst t = `a\\\\b\\t😀\\u001f`\",\"end\":{\"column\":4,\"line\":1},\"mutator\":\"StringLiteral\",\"path\":\"frontend/src/components/(group)/[id]/view.tsx\",\"replacement\":\"\\\"\\\"\\\"\\\\\\n\\t\\u001f é 日本 😀\",\"start\":{\"column\":10,\"line\":0}}"
+    }
+  ],
+  "mutant_names": [
+    {
+      "name": "app.m.x_compute__mutmut_1",
+      "parsed": [
+        "app.m",
+        null,
+        "compute"
+      ]
+    },
+    {
+      "name": "app.m.x__private__mutmut_12",
+      "parsed": [
+        "app.m",
+        null,
+        "_private"
+      ]
+    },
+    {
+      "name": "app.m.x_a__mutmut_1__mutmut_2",
+      "parsed": [
+        "app.m",
+        null,
+        "a__mutmut_1"
+      ]
+    },
+    {
+      "name": "app.m.xǁServiceǁrun__mutmut_3",
+      "parsed": [
+        "app.m",
+        "Service",
+        "run"
+      ]
+    },
+    {
+      "name": "a.x_f__mutmut_9",
+      "parsed": [
+        "a",
+        null,
+        "f"
+      ]
+    },
+    {
+      "name": "app.m.x_compute__mutmut_0",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_compute__mutmut_01",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_compute__mutmut_",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_compute__mutmut_1a",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_compute__mutmut_١",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_compute",
+      "parsed": null
+    },
+    {
+      "name": "x_compute__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app..x_compute__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.1m.x_compute__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_1compute__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.x_é__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.y_compute__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.xǁA__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.xǁAǁbǁc__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.yǁAǁb__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "app.m.xǁǁb__mutmut_1",
+      "parsed": null
+    },
+    {
+      "name": "",
+      "parsed": null
+    }
+  ]
+}

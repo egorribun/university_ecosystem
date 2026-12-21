@@ -1,39 +1,109 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Equivalent mutant exclusion register",
+  "title": "Per-mutant equivalent registry (ADR-061)",
+  "description": "One record per mutant that was proven equivalent. Structure only: records must also be sorted by (lane, path, position or mutant), unique by mutant and fingerprint, approved on a past day, expire after the validation day and at most 90 days after approval, and the file holds at most 500 records. scripts/quality/mutation_equivalents.py and frontend/scripts/stryker-equivalent-registry.mjs enforce all of it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "exclusions"],
+  "required": ["version", "equivalent_mutants"],
   "properties": {
-    "version": {"const": 1},
-    "exclusions": {
+    "version": {"const": 2},
+    "equivalent_mutants": {
       "type": "array",
-      "items": {"$ref": "#/$defs/exclusion"}
+      "maxItems": 500,
+      "items": {
+        "oneOf": [
+          {"$ref": "#/$defs/frontend_record"},
+          {"$ref": "#/$defs/backend_record"}
+        ]
+      }
     }
   },
   "$defs": {
-    "exclusion": {
+    "text": {"type": "string", "maxLength": 2000, "pattern": "[^ \\t\\r\\n]"},
+    "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "column"],
+      "properties": {
+        "line": {"type": "integer", "minimum": 0},
+        "column": {"type": "integer", "minimum": 0}
+      }
+    },
+    "frontend_record": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id",
+        "lane",
         "path",
+        "status",
+        "mutator",
+        "replacement",
+        "start",
+        "end",
+        "fingerprint",
         "reason",
-        "owner",
-        "issue",
-        "created_on",
-        "expires_on",
-        "evidence"
+        "evidence",
+        "approved_by",
+        "approved_on",
+        "expires_on"
       ],
       "properties": {
-        "id": {"type": "string", "minLength": 1},
-        "path": {"type": "string", "minLength": 1},
-        "reason": {"type": "string", "minLength": 1},
-        "owner": {"type": "string", "minLength": 1},
-        "issue": {"type": "string", "minLength": 1},
-        "created_on": {"type": "string", "format": "date"},
-        "expires_on": {"type": "string", "format": "date"},
-        "evidence": {"type": "string", "minLength": 1}
+        "lane": {"const": "frontend"},
+        "path": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^frontend(/[A-Za-z0-9._@$()+-]+)+\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"
+        },
+        "status": {"enum": ["NoCoverage", "Survived"]},
+        "mutator": {"type": "string", "maxLength": 64, "pattern": "[^ \\t\\r\\n]"},
+        "replacement": {"type": "string", "maxLength": 4096},
+        "start": {"$ref": "#/$defs/position"},
+        "end": {"$ref": "#/$defs/position"},
+        "fingerprint": {"$ref": "#/$defs/fingerprint"},
+        "reason": {"$ref": "#/$defs/text"},
+        "evidence": {"$ref": "#/$defs/text"},
+        "approved_by": {"type": "string", "maxLength": 200, "pattern": "[^ \\t\\r\\n]"},
+        "approved_on": {"$ref": "#/$defs/date"},
+        "expires_on": {"$ref": "#/$defs/date"}
+      }
+    },
+    "backend_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lane",
+        "path",
+        "status",
+        "mutant",
+        "mutmut_version",
+        "fingerprint",
+        "reason",
+        "evidence",
+        "approved_by",
+        "approved_on",
+        "expires_on"
+      ],
+      "properties": {
+        "lane": {"const": "backend"},
+        "path": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^app(/[A-Za-z0-9._-]+)+\\.py$"
+        },
+        "status": {"enum": ["no tests", "survived"]},
+        "mutant": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*\\.(x_[A-Za-z_][A-Za-z0-9_]*|x\u01c1[A-Za-z_][A-Za-z0-9_]*\u01c1[A-Za-z_][A-Za-z0-9_]*)__mutmut_[1-9][0-9]*$"
+        },
+        "mutmut_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+        "fingerprint": {"$ref": "#/$defs/fingerprint"},
+        "reason": {"$ref": "#/$defs/text"},
+        "evidence": {"$ref": "#/$defs/text"},
+        "approved_by": {"type": "string", "maxLength": 200, "pattern": "[^ \\t\\r\\n]"},
+        "approved_on": {"$ref": "#/$defs/date"},
+        "expires_on": {"$ref": "#/$defs/date"}
       }
     }
   }

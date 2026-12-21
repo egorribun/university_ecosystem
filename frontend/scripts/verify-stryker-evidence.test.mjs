@@ -15,6 +15,7 @@ import {
   canonicalTypeScriptCheckerConfig,
   canonicalTypeScriptCheckerToolchain,
 } from "./stryker-checker-config.mjs"
+import { frontendCandidate } from "./stryker-equivalent-registry.mjs"
 import {
   resolveEvidencePath,
   selectValidatedEvidenceCandidate,
@@ -864,5 +865,70 @@ test("rejects malformed, foreign, future, and tampered validated artifact candid
   await assert.rejects(
     () => selectValidatedEvidenceCandidate(candidateSelectionOptions(evidence, extraDirectoryRoot)),
     /unexpected contents/u
+  )
+})
+
+test("accepts a Survived mutant only through an equivalent-registry record valid on the evidence day", async () => {
+  const evidence = await fixture()
+  mutateReports(evidence, (mutants) => {
+    mutants[0].status = "Survived"
+  })
+  const report = JSON.parse(evidence.reportTexts.get(evidence.mergedPath))
+  const record = {
+    ...frontendCandidate({
+      file: "src/a.ts",
+      mutant: report.files["src/a.ts"].mutants[0],
+      source: evidence.sourceByFile.get("src/a.ts"),
+    }),
+    reason: "Both branches of the conditional are unobservable for the callers.",
+    evidence: "docs/adr/ADR-061-per-mutant-equivalent-registry.md",
+    approved_by: "claude-orchestrator",
+    approved_on: "2026-12-19",
+    expires_on: "2027-03-01",
+  }
+  const registry = { version: 2, equivalent_mutants: [record] }
+  const derived = buildMutationInventory({
+    sourceFiles: evidence.sourceFiles,
+    sourceByFile: evidence.sourceByFile,
+    report,
+    expectedPatterns: evidence.expectedPatterns,
+    preflightByFile: evidence.preflightByFile,
+    toolchain: evidence.toolchain.tools,
+    equivalentRegistry: registry,
+    today: "2026-12-20",
+  })
+  evidence.inventory.generatedAt = "2026-12-20T10:00:00.000Z"
+  evidence.inventory.files = derived.files
+  evidence.inventory.summary = derived.summary
+  reseal(evidence)
+
+  assert.equal(derived.summary.equivalentMutants, 1)
+  await assert.rejects(verifyEvidenceDocuments(evidence), /unacceptable status Survived/u)
+  assert.equal(
+    (await verifyEvidenceDocuments({ ...evidence, equivalentRegistry: registry })).runId,
+    "run-a"
+  )
+  await assert.rejects(
+    verifyEvidenceDocuments({
+      ...evidence,
+      equivalentRegistry: {
+        version: 2,
+        equivalent_mutants: [{ ...record, approved_on: "2026-11-01", expires_on: "2026-12-20" }],
+      },
+    }),
+    /expires_on must be after validation day/u
+  )
+  await assert.rejects(
+    verifyEvidenceDocuments({
+      ...evidence,
+      equivalentRegistry: { version: 2, equivalent_mutants: [] },
+    }),
+    /unacceptable status Survived/u
+  )
+  evidence.inventory.generatedAt = undefined
+  reseal(evidence)
+  await assert.rejects(
+    verifyEvidenceDocuments({ ...evidence, equivalentRegistry: registry }),
+    /timestamp must be an ISO string or a Date/u
   )
 })

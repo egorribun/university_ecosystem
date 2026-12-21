@@ -21,6 +21,7 @@ import {
   assertCanonicalTypeScriptCheckerConfig,
   canonicalTypeScriptCheckerConfig,
 } from "./stryker-checker-config.mjs"
+import { loadEquivalentRegistry, utcDay } from "./stryker-equivalent-registry.mjs"
 import {
   buildWorkflowEvidenceIdentity,
   mutationPatternCoversMutant,
@@ -798,6 +799,7 @@ export async function verifyEvidenceDocuments({
   sourceFiles,
   expectedPatterns,
   toolchain,
+  equivalentRegistry,
 }) {
   const expectedIdentity = expectedEvidenceIdentity({
     expectedSha,
@@ -966,6 +968,10 @@ export async function verifyEvidenceDocuments({
     expectedPatterns,
     preflightByFile,
     toolchain: inventory.provenance.tools,
+    // ADR-061: judge the registry on the day the evidence was produced, so
+    // evidence stays reproducible after a record expires.
+    equivalentRegistry,
+    today: equivalentRegistry === undefined ? undefined : utcDay(inventory.generatedAt),
   })
   assertEqualEvidence(inventory.files, derived.files, "Mutation file inventory")
   assertEqualEvidence(inventory.summary, derived.summary, "Mutation summary")
@@ -1148,6 +1154,7 @@ async function main() {
     sourceFiles,
     expectedPatterns,
     toolchain,
+    equivalentRegistry: await loadEquivalentRegistry(),
   })
   process.stdout.write(
     `Verified release mutation evidence ${result.runId} at ${result.revision} (${result.sourceFileCount} sources, ${result.reportCount} reports)\n`

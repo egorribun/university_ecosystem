@@ -12,11 +12,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
+import importlib.util
 import json
+import sys
 from collections.abc import Iterable, Mapping
+from datetime import UTC, date, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+_EQUIVALENTS_MODULE = "scripts.quality.mutation_equivalents"
 _SCHEMA_VERSION = 1
 _REQUIRED_STATS_FIELDS = (
     "killed",
@@ -41,6 +48,25 @@ _STATUS_TO_FIELD = {
     "segfault": "segfault",
     "caught by type check": "caught_by_type_check",
 }
+
+
+def _equivalents() -> ModuleType:
+    """Load the shared equivalent-registry module (ADR-061) next to this script.
+
+    The module is loaded by path because this file runs both as a script
+    (``scripts`` is then ``sys.path[0]``) and as ``scripts.merge_mutmut_cicd_stats``.
+    """
+
+    module = sys.modules.get(_EQUIVALENTS_MODULE)
+    if module is None:
+        path = Path(__file__).resolve().parent / "quality" / "mutation_equivalents.py"
+        spec = importlib.util.spec_from_file_location(_EQUIVALENTS_MODULE, path)
+        if spec is None or spec.loader is None:
+            raise ValueError(f"unable to load the equivalent registry module: {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[_EQUIVALENTS_MODULE] = module
+        spec.loader.exec_module(module)
+    return module
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -72,7 +98,9 @@ def _non_negative_int(payload: Mapping[str, Any], field: str, path: Path) -> int
     return value
 
 
-def _validate_shard(stats_path: Path) -> tuple[list[str], dict[str, int], str, int]:
+def _validate_shard(
+    stats_path: Path,
+) -> tuple[list[str], dict[str, int], str, int, dict[str, str]]:
     stats = _read_json(stats_path)
     evidence_dir = stats_path.parent / "mutmut-exact-evidence"
     selected_path = evidence_dir / "selected-mutants.json"
@@ -164,11 +192,26 @@ def _validate_shard(stats_path: Path) -> tuple[list[str], dict[str, int], str, i
     if counts != expected_counts:
         raise ValueError(f"{stats_path}: status counts do not match exact results")
 
-    return names, counts, universe_digest, universe_count
+    statuses = {record["mutant_name"]: record["status"] for record in result_records}
+    return names, counts, universe_digest, universe_count, statuses
 
 
-def merge_stats(paths: list[Path], *, expected_shards: int) -> dict[str, int | str]:
-    """Validate and sum exact mutation shards."""
+def merge_stats(
+    paths: list[Path],
+    *,
+    expected_shards: int,
+    registry: Mapping[str, Any] | None = None,
+    today: date | None = None,
+    source_root: Path | None = None,
+    mutmut_version: str | None = None,
+) -> dict[str, Any]:
+    """Validate and sum exact mutation shards.
+
+    With a ``registry`` (ADR-061) every backend record must match a surviving or
+    untested mutant of the complete run exactly; the output then also counts
+    those equivalents so ``check_mutation_score`` can leave them out of the
+    score.  An unmatched, stale or expired record raises ``ValueError``.
+    """
 
     if expected_shards < 1:
         raise ValueError("expected_shards must be positive")
@@ -179,12 +222,17 @@ def merge_stats(paths: list[Path], *, expected_shards: int) -> dict[str, int | s
 
     totals = {field: 0 for field in _REQUIRED_STATS_FIELDS}
     all_names: set[str] = set()
+    all_statuses: dict[str, str] = {}
     universe_digest: str | None = None
     universe_count: int | None = None
     for path in sorted(paths):
-        names, counts, shard_universe_digest, shard_universe_count = _validate_shard(
-            path
-        )
+        (
+            names,
+            counts,
+            shard_universe_digest,
+            shard_universe_count,
+            shard_statuses,
+        ) = _validate_shard(path)
         overlap = all_names.intersection(names)
         if overlap:
             raise ValueError(f"exact mutation shard overlap: {sorted(overlap)}")
@@ -199,6 +247,7 @@ def merge_stats(paths: list[Path], *, expected_shards: int) -> dict[str, int | s
                 "exact mutation shards were generated from different universes"
             )
         all_names.update(names)
+        all_statuses.update(shard_statuses)
         for field, value in counts.items():
             totals[field] += value
 
@@ -211,12 +260,52 @@ def merge_stats(paths: list[Path], *, expected_shards: int) -> dict[str, int | s
         )
     if totals["total"] != universe_count:
         raise ValueError("merged exact mutation total does not match universe count")
-    return {
+    merged: dict[str, Any] = {
         **totals,
         "shards": expected_shards,
         "universe_count": universe_count,
         "universe_sha256": universe_digest,
         "selection_sha256": _digest_names(all_names),
+    }
+    if registry is not None:
+        merged.update(
+            _equivalent_counts(
+                registry,
+                all_statuses,
+                today=today,
+                source_root=source_root,
+                mutmut_version=mutmut_version,
+            )
+        )
+    return merged
+
+
+def _equivalent_counts(
+    registry: Mapping[str, Any],
+    statuses: Mapping[str, str],
+    *,
+    today: date | None,
+    source_root: Path | None,
+    mutmut_version: str | None,
+) -> dict[str, Any]:
+    if today is None or source_root is None:
+        raise ValueError("an equivalent registry needs today and source_root")
+    equivalents = _equivalents()
+    accepted: Mapping[str, str] = equivalents.accept_backend_equivalents(
+        registry,
+        statuses,
+        today=today,
+        source_root=source_root,
+        mutmut_version=mutmut_version,
+    )
+    return {
+        "equivalent_survived": sum(
+            1 for status in accepted.values() if status == "survived"
+        ),
+        "equivalent_no_tests": sum(
+            1 for status in accepted.values() if status == "no tests"
+        ),
+        "equivalent_mutants": sorted(accepted),
     }
 
 
@@ -226,6 +315,18 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--expected-shards", type=int, required=True)
     parser.add_argument(
         "--output", type=Path, default=Path("mutants/mutmut-cicd-stats.json")
+    )
+    parser.add_argument(
+        "--registry",
+        type=Path,
+        default=_REPOSITORY_ROOT / "quality" / "mutation-exclusions.json",
+        help="per-mutant equivalent registry (ADR-061); always read",
+    )
+    parser.add_argument(
+        "--source-root",
+        type=Path,
+        default=_REPOSITORY_ROOT,
+        help="checkout whose sources the registry fingerprints are computed from",
     )
     args = parser.parse_args()
     if args.expected_shards < 1:
@@ -238,14 +339,27 @@ def _parse_args() -> argparse.Namespace:
 def main() -> None:
     args = _parse_args()
     paths = sorted(args.input_root.rglob("mutmut-cicd-stats.json"))
-    merged = merge_stats(paths, expected_shards=args.expected_shards)
+    registry = _equivalents().load_registry(args.registry)
+    try:
+        installed = importlib.metadata.version("mutmut")
+    except importlib.metadata.PackageNotFoundError:
+        installed = None
+    merged = merge_stats(
+        paths,
+        expected_shards=args.expected_shards,
+        registry=registry,
+        today=datetime.now(UTC).date(),
+        source_root=args.source_root,
+        mutmut_version=installed,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         json.dumps(merged, indent=4, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(
         f"Merged {args.expected_shards} exact mutmut shards: "
-        f"{merged['total']} mutants, universe {merged['universe_sha256']}"
+        f"{merged['total']} mutants, universe {merged['universe_sha256']}, "
+        f"{len(merged['equivalent_mutants'])} registered equivalent mutants"
     )
 
 
