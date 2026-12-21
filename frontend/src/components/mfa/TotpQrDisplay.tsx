@@ -20,7 +20,9 @@ export const TotpQrDisplay = ({ otpauthUrl, secret, label }: TotpQrDisplayProps)
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const [showTooltip, setShowTooltip] = useState(false)
-  const mountedRef = useRef(false)
+  // Unset until the mount effect runs: every reader is an async clipboard callback that can only
+  // fire after mount, so the initial value is never observed.
+  const mountedRef = useRef<boolean | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
