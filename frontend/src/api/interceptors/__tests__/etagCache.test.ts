@@ -371,6 +371,20 @@ describe("etagCache — applyEtagHeader", () => {
     expect((config.headers as AxiosHeaders).get("if-none-match")).toBe('"caller-supplied"')
   })
 
+  it("keeps an explicit caller condition even when a signed cached body exists", async () => {
+    await handleEtagResponse(
+      makeResponse(
+        200,
+        { etag: '"cached-etag"', "content-type": "application/json" },
+        { items: ["retained response"] }
+      ),
+      "events:list"
+    )
+    const config = makeRequestConfig({ "if-none-match": '"caller-supplied"' })
+    applyEtagHeader(config, "events:list")
+    expect((config.headers as AxiosHeaders).get("if-none-match")).toBe('"caller-supplied"')
+  })
+
   it("leaves headers without If-None-Match when there is no cached tag", () => {
     const config = makeRequestConfig()
     const setSpy = vi.spyOn(AxiosHeaders.prototype, "set")
@@ -659,6 +673,25 @@ describe("etagCache — handleEtagResponse", () => {
     await handleEtagResponse(notModified, "events:304")
     expect(notModified.status).toBe(200)
     expect(notModified.data).toEqual(data)
+  })
+
+  it("treats a 304 whose ETag is only Unicode whitespace as carrying no validator", async () => {
+    await handleEtagResponse(
+      makeResponse(
+        200,
+        { etag: '"etag-blank"', "content-type": "application/json" },
+        { items: ["a"] }
+      ),
+      "events:blank-304"
+    )
+
+    const notModified = makeResponse(304, { etag: "\u2003" }, null)
+    await handleEtagResponse(notModified, "events:blank-304")
+
+    expect(notModified.status).toBe(304)
+    expect(notModified.data).toBeNull()
+    expect(etagCache.get("events:blank-304")).toBeUndefined()
+    expect(responseCache.get("events:blank-304")).toBeUndefined()
   })
 
   it("evicts both caches on 304 when no cache entry exists for the key", async () => {
@@ -1212,7 +1245,13 @@ describe("etagCache — lazy hydration on first access (isolated module)", () =>
     try {
       const mod = await import("../etagCache")
       expect(mod.etagCache.get("seeded:key")).toBeUndefined()
-      expect(warnSpy).toHaveBeenCalledWith("Failed to hydrate etag cache", expect.any(Error))
+      expect(warnSpy).toHaveBeenCalledWith(
+        "Failed to hydrate etag cache",
+        expect.objectContaining({
+          name: "TypeError",
+          message: "Expected an array of cached ETag rows",
+        })
+      )
     } finally {
       warnSpy.mockRestore()
     }

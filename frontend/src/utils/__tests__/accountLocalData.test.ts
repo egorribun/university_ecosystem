@@ -167,6 +167,36 @@ describe("clearAccountLocalStorage", () => {
     })
   })
 
+  it("removes each stale key once and asks storage to remove nothing else", () => {
+    seed("A")
+    seed("B")
+    localStorage.setItem("theme", "dark")
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem")
+
+    clearAccountLocalStorage("B")
+
+    expect(removeItem.mock.calls.map(([key]) => key).sort()).toEqual(
+      [
+        recentSearchesKey("A"),
+        bookmarksKey("A"),
+        nowPlayingKey("A"),
+        newsListKey("A", "en"),
+        newsListKey("A", "ru"),
+        eventRegistrationKey("event-1", "A"),
+        eventQrKey("event-1", "A"),
+      ].sort()
+    )
+  })
+
+  it("asks storage to remove nothing when no account data is stored", () => {
+    localStorage.setItem("theme", "dark")
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem")
+
+    clearAccountLocalStorage(null)
+
+    expect(removeItem).not.toHaveBeenCalled()
+  })
+
   it("is idempotent", () => {
     seed("A")
     clearAccountLocalStorage(null)

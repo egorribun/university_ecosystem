@@ -591,6 +591,42 @@ describe("rateLimit mutation contracts", () => {
     expect(removeSpy).toHaveBeenCalledWith("abort", expect.any(Function))
   })
 
+  it("releases its abort listener when the server window passes before any abort", async () => {
+    const { scheduleRateLimitWindow, waitForRateLimitWindow } = await import("../rateLimit")
+    const controller = new AbortController()
+    const addSpy = vi.spyOn(controller.signal, "addEventListener")
+    const removeSpy = vi.spyOn(controller.signal, "removeEventListener")
+
+    scheduleRateLimitWindow(10_000)
+    const waiter = waitForRateLimitWindow(controller.signal)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(waiter).resolves.toBeUndefined()
+
+    const registered = addSpy.mock.calls[0]?.[1]
+    expect(registered).toBeInstanceOf(Function)
+    expect(removeSpy).toHaveBeenCalledWith("abort", registered)
+  })
+
+  it("does not wake an aborted window waiter again when the window opens", async () => {
+    const { scheduleRateLimitWindow, waitForRateLimitWindow } = await import("../rateLimit")
+    const controller = new AbortController()
+    const removeSpy = vi.spyOn(controller.signal, "removeEventListener")
+
+    scheduleRateLimitWindow(10_000)
+    const unsignalled = waitForRateLimitWindow()
+    const aborted = waitForRateLimitWindow(controller.signal)
+    const rejection = expect(aborted).rejects.toMatchObject({ name: "AbortError" })
+
+    controller.abort()
+    await rejection
+    expect(removeSpy).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(unsignalled).resolves.toBeUndefined()
+    // The aborted waiter left the queue on abort: the opening window does not reach it again.
+    expect(removeSpy).toHaveBeenCalledTimes(1)
+  })
+
   it("uses a non-negative delay for the server-window timer", async () => {
     const { scheduleRateLimitWindow } = await import("../rateLimit")
     const timeoutSpy = vi.spyOn(globalThis, "setTimeout")
