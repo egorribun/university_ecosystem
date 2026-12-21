@@ -1106,6 +1106,10 @@ describe("a confirmed sign-in after a failed rotation", () => {
           JSON.stringify({ nonce: markerNonce(), hash: "profile-sibling" })
         ),
     ],
+    [
+      "another tab's fresh marker",
+      () => localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null })),
+    ],
     ["a cleared marker", () => localStorage.clear()],
     ["a new epoch", () => invalidateSessionEpoch()],
     ["a later transition", () => void beginBrowserSessionTransition("logout")],
@@ -1213,6 +1217,13 @@ describe("a confirmed sign-in after a failed rotation", () => {
     [
       "no sign-in of this tab wrote",
       () => localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null })),
+    ],
+    [
+      "another tab's fresh marker replaced the sign-in's",
+      () => {
+        signedOutLogin()
+        localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null }))
+      },
     ],
     [
       "another transition followed the sign-in",

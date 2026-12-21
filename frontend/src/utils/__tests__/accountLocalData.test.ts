@@ -63,6 +63,15 @@ describe("clearAccountLocalStorage", () => {
     expect(remainingKeys()).toEqual(["theme"])
   })
 
+  it("leaves an unrelated free-text key in place", () => {
+    seed("A")
+    localStorage.setItem("Stryker was here", "kept")
+
+    clearAccountLocalStorage(null)
+
+    expect(remainingKeys()).toEqual(["Stryker was here"])
+  })
+
   it("keeps only the staying account's data on a switch", () => {
     seed("A")
     seed("B")
@@ -175,13 +184,16 @@ describe("clearAccountLocalStorage", () => {
     expect(localStorage.length).toBe(0)
   })
 
-  it("skips a slot that reads as empty", () => {
+  it("skips a slot that reads as empty and still wipes the others", () => {
     seed("A")
     const realKey = Storage.prototype.key
     vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => null)
     vi.spyOn(Storage.prototype, "key").mockImplementation(realKey)
 
     expect(() => clearAccountLocalStorage(null)).not.toThrow()
+
+    // Only the slot that read as empty is left; the six others were removed.
+    expect(localStorage.length).toBe(1)
   })
 
   it("does nothing where storage is blocked", () => {

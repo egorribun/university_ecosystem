@@ -83,7 +83,7 @@ describe("waitForRetryAfter — the wait a background request owes its own 429",
 
     const waiting = waitForRetryAfter(5_000, controller.signal)
 
-    await expect(waiting).rejects.toMatchObject({ name: "AbortError" })
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError", message: "Aborted" })
     await expect(waiting).rejects.toBeInstanceOf(DOMException)
     expect(vi.getTimerCount()).toBe(0)
     expect(addListener).not.toHaveBeenCalled()
@@ -100,7 +100,7 @@ describe("waitForRetryAfter — the wait a background request owes its own 429",
 
     const reason = await settled
     expect(reason).toBeInstanceOf(DOMException)
-    expect(reason).toMatchObject({ name: "AbortError" })
+    expect(reason).toMatchObject({ name: "AbortError", message: "Aborted" })
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function))
     expect(vi.getTimerCount()).toBe(0)
   })
