@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react"
+import { act, screen, waitFor } from "@testing-library/react"
 import { renderToString } from "react-dom/server"
 import { hydrateRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -55,5 +55,19 @@ describe("ConfirmDialog during hydration", () => {
     const overlay = document.querySelector("[role='alertdialog']")!
     expect(overlay.parentElement?.parentElement).toBe(document.body)
     expect(container.contains(overlay)).toBe(false)
+  })
+
+  it("contains focus in a dialog that is already open when the page hydrates", async () => {
+    const markup = renderToString(confirmDialog(true))
+    expect(markup).toBe("")
+    container = document.createElement("div")
+    container.innerHTML = markup
+    document.body.appendChild(container)
+
+    act(() => {
+      root = hydrateRoot(container!, confirmDialog(true))
+    })
+
+    await waitFor(() => expect(screen.getByRole("alertdialog")).toHaveFocus())
   })
 })

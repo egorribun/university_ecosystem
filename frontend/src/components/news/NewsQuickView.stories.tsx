@@ -1,5 +1,5 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
-import { CARD_HOVER_PREVIEW_PANEL_CLASS } from "@/components/ui/CardHoverPreview"
+import { cardHoverPreviewPanelClassName } from "@/components/ui/CardHoverPreview"
 import { NewsQuickView } from "./NewsQuickView"
 
 // NewsQuickView — content of the news card hover preview. In the app it is
@@ -21,7 +21,7 @@ const themed = (dark: boolean): Decorator =>
     return (
       <div className={dark ? "dark" : undefined}>
         <div className="news-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
-          <div className={CARD_HOVER_PREVIEW_PANEL_CLASS}>
+          <div className={cardHoverPreviewPanelClassName}>
             <Story />
           </div>
         </div>

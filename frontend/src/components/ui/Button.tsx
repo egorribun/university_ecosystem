@@ -95,7 +95,7 @@ const ButtonBase = <T extends ElementType = "button">(
   }
 
   const Component = (as ?? "button") as ElementType
-  const isButtonElement = typeof Component === "string" && Component === "button"
+  const isButtonElement = Component === "button"
   const isDisabled = Boolean(disabled || loading)
 
   // Cancelling the click also cancels a submit button's form submission,
