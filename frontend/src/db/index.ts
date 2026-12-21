@@ -3,7 +3,7 @@ import { getRxStorageDexie } from "rxdb/plugins/storage-dexie"
 import { disableWarnings, RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 
-import { scheduleSchema, type ScheduleDoc } from "./schemas/schedule"
+import { createScheduleSchema, type ScheduleDoc } from "./schemas/schedule"
 import { notesSchema, type NoteDoc } from "./schemas/notes"
 import { messagesSchema, type MessageDoc } from "./schemas/messages"
 import {
@@ -53,7 +53,7 @@ export async function getDatabase(): Promise<AppDatabase> {
       async (db) => {
         try {
           await db.addCollections({
-            schedule: { schema: scheduleSchema },
+            schedule: { schema: createScheduleSchema() },
             notes: { schema: notesSchema },
             messages: { schema: messagesSchema },
           })

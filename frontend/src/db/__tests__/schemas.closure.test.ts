@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { messagesSchema } from "@/db/schemas/messages"
 import { notesSchema } from "@/db/schemas/notes"
-import { scheduleSchema } from "@/db/schemas/schedule"
+import { createScheduleSchema } from "@/db/schemas/schedule"
 
 describe("RxDB persisted schema contracts", () => {
   it("keeps the message document keys, bounds, required fields, and indexes stable", () => {
@@ -46,7 +46,7 @@ describe("RxDB persisted schema contracts", () => {
   })
 
   it("keeps the offline schedule identity, fields, and compound index stable", () => {
-    expect(scheduleSchema).toEqual({
+    expect(createScheduleSchema()).toEqual({
       version: 0,
       primaryKey: "id",
       type: "object",

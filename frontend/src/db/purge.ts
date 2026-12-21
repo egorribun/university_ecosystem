@@ -2,7 +2,7 @@ import { logError, logWarning } from "@/app/logger"
 
 import { messagesSchema } from "./schemas/messages"
 import { notesSchema } from "./schemas/notes"
-import { scheduleSchema } from "./schemas/schedule"
+import { SCHEDULE_SCHEMA_VERSION } from "./schemas/schedule"
 
 /** Name of the application's RxDB database; every IndexedDB name below derives from it. */
 export const OFFLINE_DATABASE_NAME = "university_ecosystem_rxdb"
@@ -18,7 +18,7 @@ const KNOWN_STORAGE_NAMES = [
   `${STORAGE_PREFIX}0--_rxdb_internal`,
   `${STORAGE_PREFIX}${messagesSchema.version}--messages`,
   `${STORAGE_PREFIX}${notesSchema.version}--notes`,
-  `${STORAGE_PREFIX}${scheduleSchema.version}--schedule`,
+  `${STORAGE_PREFIX}${SCHEDULE_SCHEMA_VERSION}--schedule`,
 ]
 
 let closeOpenDatabase: (() => Promise<void>) | null = null
