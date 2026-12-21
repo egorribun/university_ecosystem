@@ -24,7 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-ARTIFACT_MANIFEST_SCHEMA_VERSION = 1
+# Version 2 made ``executable_files`` mandatory; a version 1 manifest comes from
+# a generator that did not record it and is rejected as a schema mismatch.
+ARTIFACT_MANIFEST_SCHEMA_VERSION = 2
 MUTMUT_UNIVERSE_MANIFEST_SCHEMA_VERSION = 2
 # GitHub's artifact transport extracts every member with the default file mode,
 # so the execute bit that mutmut copied into ``mutants/`` (for example
@@ -423,10 +425,10 @@ def _validate_executable_files(
 def restore_executable_modes(*, root: Path, manifest: Mapping[str, Any]) -> list[str]:
     """Re-apply the execute bits recorded by the artifact producer.
 
-    The caller passes a manifest that has already been validated.  Every file
-    listed in ``executable_files`` must exist below ``root`` as a regular,
-    non-linked file; it gains an execute bit wherever it already has the
-    matching read bit (``chmod +x``).  The restored paths are returned.
+    Every file listed in ``executable_files`` must exist below ``root`` as a
+    regular file reached without a symlink or junction (``_safe_target``); it
+    gains an execute bit wherever it already has the matching read bit
+    (``chmod +x``).  The restored paths are returned.
     """
 
     files = manifest.get("files")
@@ -435,9 +437,10 @@ def restore_executable_modes(*, root: Path, manifest: Mapping[str, Any]) -> list
     restored = _validate_executable_files(manifest, files)
     for relative in restored:
         target = _safe_target(root, relative)
-        if target.is_symlink() or not target.is_file():
+        if not target.is_file():
             raise ArtifactValidationError(
-                f"artifact executable member is missing or unsafe: {relative}"
+                "artifact executable member is missing or not a regular file: "
+                f"{relative}"
             )
         try:
             mode = stat.S_IMODE(target.stat().st_mode)
