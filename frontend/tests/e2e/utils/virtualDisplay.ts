@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process"
+import { accessSync, constants, statSync } from "node:fs"
+import { delimiter, join } from "node:path"
 import { Readable } from "node:stream"
 import type { FullConfig } from "@playwright/test"
 
@@ -6,7 +8,7 @@ import type { FullConfig } from "@playwright/test"
  * Project names given to `--project` / `-p`, which the runner applies without
  * passing them on to `FullConfig`. Empty when every project runs.
  */
-function requestedProjects(argv: readonly string[]): string[] {
+export function requestedProjects(argv: readonly string[]): string[] {
   const names: string[] = []
   let listing = false
   for (const argument of argv) {
@@ -25,13 +27,31 @@ function requestedProjects(argv: readonly string[]): string[] {
 }
 
 /** A name selects Firefox when it is `firefox` or a wildcard that could match it. */
-function runsFirefox(config: FullConfig, argv: readonly string[]): boolean {
+export function runsFirefox(config: FullConfig, argv: readonly string[]): boolean {
   if (!config.projects.some((project) => project.name === "firefox")) return false
   const requested = requestedProjects(argv)
   return (
     requested.length === 0 ||
     requested.some((name) => name.includes("*") || name.toLowerCase() === "firefox")
   )
+}
+
+/** The first executable file called `name` in `searchPath`, like `command -v`. */
+export function findExecutable(
+  name: string,
+  searchPath: string = process.env.PATH ?? ""
+): string | undefined {
+  for (const directory of searchPath.split(delimiter)) {
+    if (!directory) continue
+    const candidate = join(directory, name)
+    try {
+      accessSync(candidate, constants.X_OK)
+      if (statSync(candidate).isFile()) return candidate
+    } catch {
+      continue
+    }
+  }
+  return undefined
 }
 
 /**
@@ -50,9 +70,14 @@ function runsFirefox(config: FullConfig, argv: readonly string[]): boolean {
  */
 export default async function startVirtualDisplay(
   config: FullConfig
-): Promise<(() => void) | undefined> {
+): Promise<(() => Promise<void>) | undefined> {
   if (process.platform !== "linux" || process.env.DISPLAY) return undefined
   if (!runsFirefox(config, process.argv.slice(2))) return undefined
+  if (!findExecutable("Xvfb")) {
+    throw new Error(
+      "Firefox needs an X display for WebGL and this host has none: install xvfb so that Xvfb is on PATH"
+    )
+  }
 
   // `-displayfd` lets the server pick a free display number and report it.
   const server = spawn(
@@ -62,6 +87,9 @@ export default async function startVirtualDisplay(
   )
   const reply = server.stdio[3]
   if (!(reply instanceof Readable)) throw new Error("Xvfb was started without its display channel")
+  // `close` follows `exit` once the server's output is fully read, so a
+  // failure message holds everything it said.
+  const closed = new Promise<void>((resolve) => server.once("close", () => resolve()))
   // The server is chatty about its keyboard map; keep its last words for a failure.
   let diagnostics = ""
   server.stderr?.setEncoding("utf8")
@@ -78,9 +106,9 @@ export default async function startVirtualDisplay(
       if (line) resolve(`:${line[1]}`)
     })
     server.once("error", (error) =>
-      reject(new Error(`Xvfb could not be started; install xvfb to run Firefox: ${error.message}`))
+      reject(new Error(`Xvfb could not be started: ${error.message}`))
     )
-    server.once("exit", (code, signal) =>
+    server.once("close", (code, signal) =>
       reject(
         new Error(`Xvfb exited before it reported a display (${code ?? signal}): ${diagnostics}`)
       )
@@ -88,8 +116,9 @@ export default async function startVirtualDisplay(
   })
   process.env.DISPLAY = display
 
-  return () => {
+  return async () => {
     delete process.env.DISPLAY
     server.kill("SIGTERM")
+    await closed
   }
 }

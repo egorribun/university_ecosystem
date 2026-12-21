@@ -176,13 +176,11 @@ type DrawerProbeWindow = Window & { __drawerRapidProbe?: DrawerProbe }
 /**
  * Summarize real browser frame timestamps without inventing an FPS budget.
  *
- * A frame is one rendering opportunity, which the browser names by its
- * timestamp. Firefox can run a second animation-frame callback in the
- * opportunity of the first, for example the one that follows the click which
- * opens the drawer, and both callbacks then carry one timestamp. Such callbacks
- * are one frame in which the later state stands, so no zero-length interval is
- * measured. Frames of different opportunities must still follow each other in
- * strictly increasing time.
+ * Firefox can stamp two consecutive animation frames with the same timestamp;
+ * the CI trace shows it for the frame after the click that opens the drawer.
+ * Frames with one timestamp cannot be told apart in time, so they are one
+ * sample in which the later state stands, and no zero-length interval is
+ * measured. A frame stamped earlier than the one before it still fails.
  */
 export function summarizeDrawerFrames(callbacks: DrawerFrame[]) {
   if (callbacks.length < 2) throw new Error("drawer frame probe did not observe two frames")

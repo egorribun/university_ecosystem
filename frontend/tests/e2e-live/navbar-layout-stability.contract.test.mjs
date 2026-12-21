@@ -252,8 +252,9 @@ test("drawer frame evidence measures real intervals and rejects invalid samples"
     () => summarizeDrawerFrames([frames[1], { timestamp: 115, left: 10, opening: 1 }]),
     /not ordered/u
   )
-  // Two callbacks of one rendering opportunity share its timestamp and are one
-  // frame, in which the later state stands; no zero-length interval is measured.
+  // Firefox stamps two consecutive frames with one timestamp. They cannot be told
+  // apart in time, so they are one sample in which the later state stands; no
+  // zero-length interval is measured.
   assert.deepEqual(
     summarizeDrawerFrames([
       frames[0],
