@@ -27,8 +27,9 @@ import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 /** The backdrop and the panel of the most recent render, in document order. */
 function renderedLayers() {
-  const [backdrop, panel] = motionState.calls.slice(-2)
-  return { backdrop, panel }
+  const layers = motionState.calls.slice(-2)
+  expect(layers).toHaveLength(2)
+  return layers
 }
 
 describe("settings Dialog reduced motion", () => {
@@ -46,8 +47,7 @@ describe("settings Dialog reduced motion", () => {
       </Dialog>
     )
 
-    const { backdrop, panel } = renderedLayers()
-    for (const layer of [backdrop, panel]) {
+    for (const layer of renderedLayers()) {
       expect(layer.initial).toBe(false)
       expect(layer.exit).toBeUndefined()
       expect(layer.transition).toEqual({ duration: 0 })
@@ -61,8 +61,7 @@ describe("settings Dialog reduced motion", () => {
       </Dialog>
     )
 
-    const { backdrop, panel } = renderedLayers()
-    for (const layer of [backdrop, panel]) {
+    for (const layer of renderedLayers()) {
       expect(layer.initial).toMatchObject({ opacity: 0 })
       expect(layer.exit).toMatchObject({ opacity: 0 })
       expect(layer.transition).toBeUndefined()
