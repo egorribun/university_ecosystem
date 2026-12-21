@@ -160,7 +160,6 @@ export default function Dashboard() {
       // The cascade marker is decorative; storage quota must not block the dashboard.
     }
 
-    let cancelled = false
     let completed = false
     const animations = cascade.map(({ controls, delay }) => {
       controls.set({ opacity: 0, transform: "translateY(var(--space-2))" })
@@ -171,11 +170,10 @@ export default function Dashboard() {
       })
     })
     void Promise.all(animations).then(() => {
-      if (!cancelled) completed = true
+      completed = true
     })
 
     return () => {
-      cancelled = true
       for (const { controls } of cascade) {
         controls.stop()
         if (cascadeMounted.current) {
