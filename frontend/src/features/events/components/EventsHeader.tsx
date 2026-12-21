@@ -56,7 +56,7 @@ export const EventsHeader = ({
   locationFilter,
   onLocationChange,
 }: EventsHeaderProps) => {
-  const { t } = useTranslation(["events", "common"])
+  const { t } = useTranslation("events")
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -212,7 +212,6 @@ export const EventsHeader = ({
             const tabButtons = Array.from(
               event.currentTarget.querySelectorAll<HTMLButtonElement>("[role='tab']")
             )
-            if (tabButtons.length === 0) return
             const focusedIndex = tabButtons.indexOf(document.activeElement as HTMLButtonElement)
             const currentIndex =
               focusedIndex >= 0 ? focusedIndex : tabs.findIndex((item) => item.key === tab)

@@ -139,6 +139,7 @@ describe("useArticleNavigation", () => {
     expect(renderCount).toBe(initialRenderCount)
     expect(result.current).toEqual({ prevId: null, nextId: null, prevTitle: null, nextTitle: null })
   })
+
   it("hides cached neighbors when a remote session change rerenders the reader", () => {
     const generationKey = "ecosystem.session.generation.v1"
     const originalGeneration = window.localStorage.getItem(generationKey)

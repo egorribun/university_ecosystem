@@ -176,10 +176,10 @@ export function MapFeature() {
     setSelectedRoom(roomId)
   }, [])
 
+  // Floor and room only render inside the sidebar, and every path that selects a
+  // building sets them first, so closing needs to clear the building alone.
   const handleCloseSidebar = useCallback(() => {
     setSelectedBuilding(null)
-    setSelectedFloor(1)
-    setSelectedRoom(null)
   }, [])
 
   /* ── Navigate to a specific room (from search or schedule) ── */
