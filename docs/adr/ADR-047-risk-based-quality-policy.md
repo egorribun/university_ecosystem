@@ -4164,3 +4164,34 @@ extended: the inventory remains 524 dispositions, 242 baseline entries, 27 Gitle
 fingerprints and 15 Semgrep rows. The frozen-release-candidate record and
 `quality/frozen-rc.json` are not touched. This record is not scanner, hosted-check
 or release evidence.
+
+## Decisions recorded on 2026-12-22
+
+### npm glob override renewed (owner approved 2026-12-22)
+
+The owner asked on 2026-12-22 first to drop the shared `glob` override of
+`security/audit-allowlist.yaml`, and approved renewing it to 2027-03-15 if that
+is impossible. It is impossible today. The facts below come from public npm
+registry metadata and the registry advisory data read on 2026-12-22, under the
+seven-day release cooldown:
+
+- `workbox-build` 7.4.1 is the newest release and requires glob `^11.0.1`. The
+  newest glob 11.x, 11.1.0, is deprecated and affected by GHSA-3g3m-2fjr-6pw4
+  (9.0.0 up to, not including, 13.0.7). `vite-plugin-pwa` 2.0.0 requires
+  `workbox-build` `^7.4.1`, so the older 7.3.0 line is not an option either.
+- `@joshwooding/vite-plugin-react-docgen-typescript` 0.7.0 requires glob
+  `^13.0.1`, and the newest 13.x, 13.0.7, is affected by GHSA-qxr8-q827-836c
+  (13.0.5 to 14.0.5). Its 0.9.1 release no longer uses glob, but every
+  Storybook 10.6 release requires `^0.7.0`, and Storybook 11 declares the same
+  range as an optional peer.
+
+A trial resolution without the override gave three moderate npm advisories
+(`workbox-build`, `vite-plugin-pwa` and both nested glob copies), and the
+required "Block moderate and low npm advisories" step fails on any advisory. The
+override therefore stays at glob 15.0.2, which has no known advisory, and only
+its expiry moves from 2026-12-31 to 2027-03-15. Package, pinned version, owner
+field and gate are unchanged, `tests/test_dependency_audit_contract.py` pins the
+new date, and `package.json` and the lockfile do not change. Drop the override
+when a `workbox-build` release accepts glob 14.0.6 or later (or no longer uses
+glob) and Storybook accepts a docgen plugin release without the affected glob.
+This record is not scanner, hosted-check or release evidence.

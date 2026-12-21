@@ -5,11 +5,14 @@ npm:
     - package: glob
       pinned_version: "15.0.2"
       owner: frontend@university.example
-      expires: 2026-12-31
+      expires: 2027-03-15
       reason: |
         Build tooling spans workbox-build (^11.0.1) and Storybook docgen
         (^13.0.1). Pinning the shared override to glob 15.0.2 removes
-        GHSA-3g3m-2fjr-6pw4 while retaining one dependency graph on Node.js 24.
+        GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c while retaining one
+        dependency graph on Node.js 24. On 2026-12-22 the newest workbox-build
+        (7.4.1) still required glob ^11.0.1, so the override stays.
+        Renewed once to 2027-03-15 (ADR-047, owner decision 2026-12-22).
         The patched minimatch graph is separately pinned to mature releases.
   advisories: []
 
