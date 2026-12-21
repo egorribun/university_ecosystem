@@ -90,6 +90,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)
+  - [nightly test-order check](testing/ci-check-catalog-runbook.md#nightly-test-order-check)
   - [i18n gate](testing/i18n-gate.md)
   - [flaky-test audit runbook](testing/flaky-test-audit-runbook.md)
   - [performance regression baseline](testing/performance-regression-baseline.md)

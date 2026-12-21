@@ -39,6 +39,33 @@ outdated event or workflow SHA before updating the issue or sending Slack.
 Use the failed run and its logs in Actions; retrying the same obsolete source
 does not make it eligible to send an alert.
 
+## Nightly test-order check
+
+`nightly-test-order.yml` runs the whole frontend Vitest suite every day at
+06:40 UTC in the same four shards as the PR unit-test job, with the file and test
+order shuffled (`--sequence.shuffle`). It is an advisory nightly lane: it
+collects no coverage, is not a required check and does not change the PR gate.
+Its job is to catch a test that only passes because an earlier test left state
+behind.
+
+- **Seed.** The seed is the UTC date (`YYYYMMDD`), resolved once by the
+  `Resolve shuffle seed` job and shared by every shard, so a rerun of the same
+  night replays the same order. It is printed in each shard log, annotated on the
+  run and written to the run summary together with the exact reproduction command.
+- **Replay a seed.** Send a `repository_dispatch` of type
+  `run-nightly-test-order` with an optional `client_payload.seed` of 1-10 digits
+  without a leading zero (other values are rejected before any test runs):
+  `gh api repos/egorribun/university_ecosystem/dispatches -f event_type=run-nightly-test-order -f 'client_payload[seed]=20261221'`.
+  There is no `workflow_dispatch` input because Checkov `CKV_GHA_7` forbids one;
+  a plain `workflow_dispatch` runs the date seed.
+- **Reproduce locally.** From `frontend/` after `npm ci`, run
+  `npm run test -- --shard=<n>/4 --sequence.shuffle --sequence.seed=<seed>`. The
+  file and test order is fixed by the seed and the shard.
+- **Fix the cause.** Make the failing test own its state (reset modules, restore
+  spies and globals, wait for the observable event). Do not add retries, widen a
+  timeout or skip the test; see the reliability rules in
+  [TESTING.md](../../TESTING.md#reliability-rules).
+
 ## Password migration CI image preflight
 
 The existing required `DB Migration Gate (Postgres)` context also verifies the

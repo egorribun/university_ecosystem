@@ -92,6 +92,13 @@ For exact CI parity, run `--shard=1/4` through `--shard=4/4` into separate
 coverage directories and merge them with
 `frontend/scripts/merge-vitest-coverage.mjs`. Never merge incomplete shards.
 
+The nightly `nightly-test-order.yml` lane runs the same four shards with a
+shuffled file and test order to expose tests that depend on execution order. To
+replay a failing night locally, run
+`npm run test --prefix frontend -- --shard=<n>/4 --sequence.shuffle --sequence.seed=<seed>`
+with the seed and shard from the run summary; see the
+[CI check catalog runbook](docs/testing/ci-check-catalog-runbook.md#nightly-test-order-check).
+
 ### Go services
 
 Run each independent module from its own directory:
