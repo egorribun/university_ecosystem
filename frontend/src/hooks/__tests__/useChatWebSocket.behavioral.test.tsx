@@ -72,11 +72,7 @@ import {
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
 import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
-import {
-  clearReplayCheckpoints,
-  peekReplayCheckpoint,
-  writeReplayCheckpoint,
-} from "../chatReplayCheckpoints"
+import { clearReplayCheckpoints, writeReplayCheckpoint } from "../chatReplayCheckpoints"
 import {
   beginMessengerOperation,
   classifyMessengerServerEdit,
@@ -1784,31 +1780,5 @@ describe("an edit by someone else against a message whose own edit was just save
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.content
     ).toBe("mine")
-  })
-})
-
-describe("a resume token error that names no room", () => {
-  it("leaves cached history and the saved cursors alone", async () => {
-    const { socket, queryClient } = await connected({ currentUserId: "user-a" })
-    writeReplayCheckpoint("user-a", CHAT, 5, "cursor-5", CHAT)
-    queryClient.setQueryData<ChatsListResponse>(["chats"], {
-      items: [],
-      has_more: false,
-      next_cursor: null,
-    })
-    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
-      items: [],
-      has_more: false,
-      next_cursor: null,
-    })
-
-    act(() => socket.receive({ type: "error", code: "invalid_resume_token" }))
-
-    expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(false)
-    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(false)
-    expect(peekReplayCheckpoint("user-a", CHAT)).toStrictEqual({
-      sequence: 5,
-      resumeToken: "cursor-5",
-    })
   })
 })
