@@ -4,7 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { acceptBrowserSessionGeneration, isCurrentBrowserSession } from "@/stores/sessionEpoch"
+import {
+  acceptBrowserSessionGeneration,
+  invalidateSessionEpoch,
+  isCurrentBrowserSession,
+} from "@/stores/sessionEpoch"
 import { useCachedRelatedLists } from "../useCachedRelatedLists"
 
 interface CachedListItem {
@@ -101,6 +105,60 @@ describe("useCachedRelatedLists behavioral guarantees", () => {
       )
     } finally {
       view.unmount()
+      client.clear()
+    }
+  })
+
+  it("reads the cache again only for list events of its own root", () => {
+    const client = makeClient()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CachedTitlesProbe root="news" />
+      </QueryClientProvider>
+    )
+    const readQueries = vi.spyOn(client, "getQueriesData")
+    try {
+      act(() => {
+        client.setQueryData(["news", "detail", "n-1"], makePage("n-1", "Detail"))
+        client.setQueryData(["events", "list", "e-1"], makePage("e-1", "Event"))
+        client.setQueryData(["users", "me"], makePage("u-1", "Me"))
+      })
+      expect(readQueries).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("")
+
+      act(() => {
+        client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
+      })
+      expect(readQueries).toHaveBeenCalled()
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("stops following session changes once the component unmounts", async () => {
+    const client = makeClient()
+    client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CachedTitlesProbe root="news" />
+      </QueryClientProvider>
+    )
+    const readQueries = vi.spyOn(client, "getQueriesData")
+    try {
+      await act(async () => {
+        invalidateSessionEpoch()
+      })
+      expect(readQueries).toHaveBeenCalled()
+
+      view.unmount()
+      readQueries.mockClear()
+      await act(async () => {
+        invalidateSessionEpoch()
+      })
+      expect(readQueries).not.toHaveBeenCalled()
+    } finally {
       client.clear()
     }
   })

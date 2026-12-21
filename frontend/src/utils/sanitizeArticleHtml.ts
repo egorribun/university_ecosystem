@@ -108,7 +108,7 @@ const isUnsafeUrlAttribute = (name: string, value: string): boolean => {
   }
   // URL.protocol is always lower-case.
   if (url.protocol === "data:") {
-    return name !== "src" || !SAFE_DATA_IMAGE_URL_PATTERN.test(value.trim())
+    return name !== "src" || !SAFE_DATA_IMAGE_URL_PATTERN.test(value)
   }
   if (!SAFE_PROTOCOLS.has(url.protocol)) return true
   // Article images load only from this site: img-src allows no other origin
@@ -396,10 +396,6 @@ const escapeHtml = (value: string): string =>
     .replaceAll("'", "&#39;")
 
 export function sanitizeArticleHtml(html: string): string {
-  if (typeof document === "undefined") {
-    return escapeHtml(htmlToPlainText(html))
-  }
-
   const template = parseArticleTemplate(html, [])
   return template ? template.innerHTML : escapeHtml(htmlToPlainText(html))
 }

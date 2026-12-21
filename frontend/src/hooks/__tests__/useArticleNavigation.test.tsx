@@ -139,6 +139,29 @@ describe("useArticleNavigation", () => {
     expect(renderCount).toBe(initialRenderCount)
     expect(result.current).toEqual({ prevId: null, nextId: null, prevTitle: null, nextTitle: null })
   })
+
+  it("reads the cache again only for news-list events", () => {
+    const queryClient = makeClient()
+    renderHook(() => useArticleNavigation("current"), { wrapper: makeWrapper(queryClient) })
+    const readQueries = vi.spyOn(queryClient, "getQueriesData")
+    const pages = { pages: [{ items: [makeArticle("current", "Current")] }] }
+
+    try {
+      act(() => {
+        queryClient.setQueryData(["news", "detail", "current"], pages)
+        queryClient.setQueryData(["events", "list"], pages)
+        queryClient.setQueryData(["users", "me"], pages)
+      })
+      expect(readQueries).not.toHaveBeenCalled()
+
+      act(() => {
+        queryClient.setQueryData(articleListKey, pages)
+      })
+      expect(readQueries).toHaveBeenCalled()
+    } finally {
+      readQueries.mockRestore()
+    }
+  })
   it("hides cached neighbors when a remote session change rerenders the reader", () => {
     const generationKey = "ecosystem.session.generation.v1"
     const originalGeneration = window.localStorage.getItem(generationKey)

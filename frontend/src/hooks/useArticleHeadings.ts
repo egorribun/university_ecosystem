@@ -16,8 +16,6 @@ export interface TocEntry {
  */
 export function useArticleHeadings(content: string): TocEntry[] {
   return useMemo(() => {
-    if (!content.trim()) return []
-
     try {
       const tokens = marked.lexer(content)
       const headings: TocEntry[] = []

@@ -56,6 +56,7 @@ function getList(): HTMLUListElement {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
@@ -141,6 +142,8 @@ describe("StoryList branches", () => {
     fireEvent.scroll(ul)
     expect(ul.style.maskImage).toContain("to right")
     expect(ul.style.maskImage).toContain("transparent 100%")
+    // Only the far side fades: the middle mask would fade both sides.
+    expect(ul.style.maskImage).toContain("black 85%")
   })
 
   it("sets the middle-edge fade mask when scrolled into the middle (lines 66, 175-181)", () => {
@@ -373,5 +376,86 @@ describe("StoryList branches", () => {
     act(() => resizeCallback?.([], {} as ResizeObserver))
 
     expect(ul.style.maskImage).toContain("to right")
+  })
+
+  it("shows the edge fade on the first render, before any scroll or resize", () => {
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000)
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300)
+
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+
+    expect(getList().style.maskImage).toContain("black 85%")
+  })
+
+  it("shows no fade for content that fits, even with a stale scroll position", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    const ul = getList()
+
+    setLayout(ul, 200, 300, 300) // nothing to scroll
+    fireEvent.scroll(ul)
+    expect(ul.style.maskImage).toBe("")
+
+    setLayout(ul, 200, 301, 300) // one pixel of overflow is not scrollable either
+    fireEvent.scroll(ul)
+    expect(ul.style.maskImage).toBe("")
+  })
+
+  it("follows the scroll position of a list that appears after loading", () => {
+    const onOpenStory = vi.fn()
+    const { rerender } = render(<StoryList stories={[]} loading onOpenStory={onOpenStory} />)
+    rerender(<StoryList stories={storiesWithCover} loading={false} onOpenStory={onOpenStory} />)
+
+    const ul = getList()
+    setLayout(ul, 300, 1000, 300)
+    fireEvent.scroll(ul)
+
+    expect(ul.style.maskImage).toContain("black 10%")
+  })
+
+  it("stops following the scroll of a list that was replaced by the loading skeletons", () => {
+    const onOpenStory = vi.fn()
+    const { rerender } = render(<StoryList stories={storiesWithCover} onOpenStory={onOpenStory} />)
+    const replaced = getList()
+
+    rerender(<StoryList stories={storiesWithCover} loading onOpenStory={onOpenStory} />)
+    rerender(<StoryList stories={storiesWithCover} onOpenStory={onOpenStory} />)
+    const current = getList()
+    setLayout(current, 300, 1000, 300)
+    fireEvent.scroll(replaced)
+
+    expect(current.style.maskImage).toBe("")
+  })
+
+  it("reserves the same slot size for the loading placeholders and the story circles", () => {
+    const onOpenStory = vi.fn()
+    const { container, rerender } = render(
+      <StoryList stories={storiesWithCover} loading onOpenStory={onOpenStory} />
+    )
+    const placeholder = container.querySelector('[aria-busy="true"][aria-hidden="true"]')
+    const placeholderSlot = placeholder?.parentElement as HTMLElement
+
+    rerender(<StoryList stories={storiesWithCover} loading={false} onOpenStory={onOpenStory} />)
+    const storySlot = screen.getAllByRole("listitem")[0] as HTMLElement
+
+    for (const property of ["width", "minWidth", "minHeight", "flexBasis"] as const) {
+      expect(storySlot.style[property]).not.toBe("")
+      expect(placeholderSlot.style[property]).toBe(storySlot.style[property])
+    }
+  })
+
+  it("captures the pointer once, when the drag passes the threshold", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    const ul = getList()
+    const setPointerCapture = vi.spyOn(ul, "setPointerCapture")
+
+    fireEvent.pointerDown(ul, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 4 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 103, pointerId: 4 })
+    expect(setPointerCapture).not.toHaveBeenCalled()
+
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 90, pointerId: 4 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 80, pointerId: 4 })
+
+    expect(setPointerCapture).toHaveBeenCalledTimes(1)
+    expect(setPointerCapture).toHaveBeenCalledWith(4)
   })
 })

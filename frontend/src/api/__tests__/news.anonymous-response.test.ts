@@ -24,6 +24,7 @@ describe("anonymous news detail response contract", () => {
     )
 
     await expect(fetchAnonymousNewsItem(id, { language: "en" })).rejects.toMatchObject({
+      name: "NewsRequestError",
       status: 503,
     })
     expect(json).not.toHaveBeenCalled()

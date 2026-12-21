@@ -233,6 +233,31 @@ describe("useCardHoverPreview — nothing to show", () => {
 })
 
 describe("useCardHoverPreview — modal dialogs", () => {
+  it("watches the page for modal dialogs only while the preview is open", () => {
+    const observe = vi.spyOn(MutationObserver.prototype, "observe")
+    const modalWatches = () =>
+      observe.mock.calls.filter(
+        ([target, options]) =>
+          target === document.body && options?.attributeFilter?.includes("aria-modal")
+      ).length
+    try {
+      render(<PreviewCard />)
+      expect(modalWatches()).toBe(0)
+
+      act(() => {
+        link().focus()
+      })
+      expect(preview()).toBeInTheDocument()
+      expect(modalWatches()).toBe(1)
+
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(preview()).toBeNull()
+      expect(modalWatches()).toBe(1)
+    } finally {
+      observe.mockRestore()
+    }
+  })
+
   it("does not open while a modal dialog is open", () => {
     mountModal()
     render(<PreviewCard />)
@@ -318,6 +343,56 @@ describe("CardHoverPreview — placement", () => {
     // top/left positioning keeps the entrance transform free for the motion class.
     expect(tooltip.style.transform).toBe("")
     await waitFor(() => expect(tooltip.style.visibility).toBe(""))
+  })
+})
+
+describe("CardHoverPreview — collision padding", () => {
+  it("keeps 8px between the panel and the viewport edge by flipping and shifting", async () => {
+    const viewport = { width: 1200, height: 800 }
+    const widthDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, "clientWidth")
+    const heightDescriptor = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      "clientHeight"
+    )
+    Object.defineProperty(document.documentElement, "clientWidth", {
+      configurable: true,
+      value: viewport.width,
+    })
+    Object.defineProperty(document.documentElement, "clientHeight", {
+      configurable: true,
+      value: viewport.height,
+    })
+    // Layout does not exist in jsdom: the panel measures 300 x 80.
+    const panelWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300)
+    const panelHeight = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(80)
+    try {
+      render(<PreviewCard />)
+      // The card hugs the left edge and leaves 2px above the panel's top-side spot
+      // (90 - 8 offset - 80 = 2): a flush spot unless the 8px padding is kept.
+      screen.getByTestId("card").getBoundingClientRect = () => new DOMRect(0, 90, 300, 240)
+      act(() => {
+        link().focus()
+      })
+
+      const panel = await screen.findByRole("tooltip", { hidden: true })
+      await waitFor(() => expect(panel.style.visibility).toBe(""))
+      // Flipped below the card (90 + 240 + 8 offset) and shifted off the left edge.
+      expect(panel.style.top).toBe("338px")
+      expect(panel.style.left).toBe("8px")
+    } finally {
+      panelWidth.mockRestore()
+      panelHeight.mockRestore()
+      if (widthDescriptor) {
+        Object.defineProperty(document.documentElement, "clientWidth", widthDescriptor)
+      } else {
+        Reflect.deleteProperty(document.documentElement, "clientWidth")
+      }
+      if (heightDescriptor) {
+        Object.defineProperty(document.documentElement, "clientHeight", heightDescriptor)
+      } else {
+        Reflect.deleteProperty(document.documentElement, "clientHeight")
+      }
+    }
   })
 })
 
