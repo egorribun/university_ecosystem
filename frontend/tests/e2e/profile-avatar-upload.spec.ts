@@ -70,9 +70,33 @@ async function mockAvatarUpload(page: Page, mock: MockApi, delay?: Promise<void>
   })
 }
 
-async function chooseAvatar(page: Page, name: string) {
+/**
+ * Firefox answers an intercepted file chooser by cancelling the native picker,
+ * so the input also gets a `cancel` event, racing the `change` that `setFiles`
+ * dispatches. The app binds a pick to the session that opened it and drops the
+ * pick on `cancel`, which makes the upload depend on which event arrives first.
+ * The file is chosen here, so that `cancel` is not part of the user's flow:
+ * hold it back from the page. Cancelling is covered by the ProfileSection unit
+ * test.
+ */
+async function ignoreInterceptedPickerCancel(page: Page) {
+  await page.evaluate(() => {
+    window.addEventListener(
+      "cancel",
+      (event) => {
+        if (event.target instanceof HTMLInputElement && event.target.type === "file") {
+          event.stopImmediatePropagation()
+        }
+      },
+      { capture: true }
+    )
+  })
+}
+
+async function chooseAvatar(page: Page, browserName: string, name: string) {
   const change = page.getByRole("button", { name: /Сменить фото|Change photo/i })
   await expect(change).toBeEnabled()
+  if (browserName === "firefox") await ignoreInterceptedPickerCancel(page)
   const fileChooser = page.waitForEvent("filechooser")
   await change.click()
   await (await fileChooser).setFiles(AVATAR_FILE(name))
@@ -80,7 +104,7 @@ async function chooseAvatar(page: Page, name: string) {
 
 test.describe("Profile avatar upload", () => {
   // ── 1. Upload image file ───────────────────────────────────────────────
-  test("file input accepts an image and upload API is called", async ({ page }) => {
+  test("file input accepts an image and upload API is called", async ({ page, browserName }) => {
     const mock = await useMockApi(page)
     await mockAvatarUpload(page, mock)
     await mock.login(page)
@@ -93,13 +117,13 @@ test.describe("Profile avatar upload", () => {
     const uploadRequest = page.waitForRequest(
       (request) => request.url().includes("/users/me/avatar") && request.method() === "POST"
     )
-    await chooseAvatar(page, "avatar.png")
+    await chooseAvatar(page, browserName, "avatar.png")
 
     await expect(uploadRequest).resolves.toBeDefined()
   })
 
   // ── 2. Preview shown before saving ────────────────────────────────────
-  test("preview image is rendered after file selection", async ({ page }) => {
+  test("preview image is rendered after file selection", async ({ page, browserName }) => {
     let releaseUpload = () => {}
     const uploadHeld = new Promise<void>((resolve) => {
       releaseUpload = resolve
@@ -113,7 +137,7 @@ test.describe("Profile avatar upload", () => {
     await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
 
     try {
-      await chooseAvatar(page, "preview-test.png")
+      await chooseAvatar(page, browserName, "preview-test.png")
       // While the upload is pending the avatar shows a local blob preview.
       await expect(page.getByRole("tabpanel").locator('img[src^="blob:"]')).toBeVisible()
     } finally {
@@ -122,7 +146,7 @@ test.describe("Profile avatar upload", () => {
   })
 
   // ── 3. Save succeeds ───────────────────────────────────────────────────
-  test("saving avatar after upload shows success feedback", async ({ page }) => {
+  test("saving avatar after upload shows success feedback", async ({ page, browserName }) => {
     const mock = await useMockApi(page)
     await mockAvatarUpload(page, mock)
     await mock.login(page)
@@ -133,7 +157,7 @@ test.describe("Profile avatar upload", () => {
     await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
     await expect(page.getByRole("button", { name: /СОХРАНИТЬ|SAVE/i })).toBeVisible()
 
-    await chooseAvatar(page, "save-test.png")
+    await chooseAvatar(page, browserName, "save-test.png")
 
     await expect(
       page.getByRole("status").filter({ hasText: /Аватар обновлён|Avatar updated/i })
