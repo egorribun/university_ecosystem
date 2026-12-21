@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
 import { I18nextProvider } from "react-i18next"
@@ -61,7 +61,9 @@ describe("RecoveryCodesSection edge cases", () => {
 
     expect(await screen.findByRole("button", { name: enCommon.buttons.done })).toBeInTheDocument()
     const panel = screen.getByRole("group", { name: enSettings.security.recovery.title })
-    expect(panel).toHaveFocus()
+    // The panel takes focus in a passive effect that runs after the commit which inserts it, so
+    // the Done button can be found a moment before the focus has moved.
+    await waitFor(() => expect(panel).toHaveFocus())
     expect(panel).toHaveAttribute("tabindex", "-1")
     expect(failedNamespaces).toEqual([])
   })

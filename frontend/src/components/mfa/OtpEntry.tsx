@@ -188,7 +188,7 @@ export const OtpEntry = ({
   const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
     event.preventDefault()
     const pastedData = event.clipboardData.getData("text")
-    const sanitized = sanitizeOtpDigits(pastedData).slice(0, OTP_LENGTH)
+    const sanitized = sanitizeOtpDigits(pastedData)
 
     if (sanitized.length > 0) {
       onErrorClear?.()
