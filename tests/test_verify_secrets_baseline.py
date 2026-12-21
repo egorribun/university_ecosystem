@@ -46,6 +46,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SERVICELINKS_PINS") or {}),
         **(globals().get("_KIND_PROBE_HOST_PINS") or {}),
         **(globals().get("_PWGLOB_PINS") or {}),
+        **(globals().get("_E2EXVFB_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -60525,6 +60526,8 @@ _PWGLOB_REVERSALS = {
 
 
 def _pwglob_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer E2E virtual display layer restores its exact predecessor first.
+    actual = _e2exvfb_source_if_current(path, actual)
     pins = _PWGLOB_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -60544,6 +60547,8 @@ def _pwglob_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _pwglob_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer E2E virtual display layer restores its exact predecessor first.
+    actual = _e2exvfb_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PWGLOB_PINS
@@ -60554,7 +60559,8 @@ def _pwglob_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _pwglob_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer E2E virtual display layer restores its predecessor first.
+    return _e2exvfb_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_pwglob_rebind_restores_exact_predecessors() -> None:
@@ -60758,3 +60764,299 @@ def test_pwglob_rejects_unrecognized_source(path: str) -> None:
             _deps3_source_predecessor(path, actual)
         else:
             _stryker_timeout_source_predecessor(path, actual)
+
+
+# E2E virtual display registration (2026-12-21): the deterministic Firefox and WebKit
+# nightly E2E change registers `scripts/virtual-display.test.mjs` in the
+# `test:e2e:live:contract` script of frontend/package.json. One bound source changes, by
+# one edit inside one line: the new test path sits between
+# `scripts/live-e2e-security.test.mjs` and `scripts/not-found-i18n.contract.test.mjs`.
+# No line is added or removed, so every line reference stays valid. This newest layer
+# reverses exactly that fragment and must reproduce the previous digest before any older
+# layer judges its own generation. It is newer than the Playwright and glob layer and
+# runs ahead of it. The script names none of the bound sanitizer packages or markers, so
+# the npm manifest projection of the SafeHtml companion row is byte-identical and that
+# row needs no rebind. No identity is added: 524/242/27/15.
+_E2EXVFB_MANIFEST = "frontend/package.json"
+# path -> (exact predecessor digest, exact current digest)
+_E2EXVFB_PINS = {
+    _E2EXVFB_MANIFEST: (
+        bytes.fromhex(
+            "5d 8c 26 95 76 ac 25 cf 0b fc b9 ad 6d af e9 b0"
+            " b6 20 75 0e 78 58 9b 1e c2 b9 3f 9a f6 be 7b 37"
+        ),
+        bytes.fromhex(
+            "5c ca 79 4f 72 ee 2e 6d 0c c1 f6 ce 5c e1 7a 5d"
+            " 33 d4 23 d6 00 d1 ab cc 5e 72 e5 b4 5f ff 33 b0"
+        ),
+    ),
+}
+# Source edits per path, current text first. Each fragment occurs once in its source.
+_E2EXVFB_REVERSALS = {
+    _E2EXVFB_MANIFEST: (
+        (
+            b"scripts/live-e2e-security.test.mjs scripts/virtual-display.test.mjs"
+            b" scripts/not-found-i18n.contract.test.mjs ",
+            b"scripts/live-e2e-security.test.mjs scripts/not-found-i18n.contract.test.mjs ",
+        ),
+    ),
+}
+
+
+def _e2exvfb_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _E2EXVFB_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _E2EXVFB_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _e2exvfb_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _E2EXVFB_PINS
+        and hashlib.sha256(actual).digest() == _E2EXVFB_PINS[path][1]
+    ):
+        return _e2exvfb_source_predecessor(path, actual)
+    return actual
+
+
+def _e2exvfb_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_e2exvfb_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _E2EXVFB_PINS.items():
+        live = _e2exvfb_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _e2exvfb_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert b"virtual-display" not in restored
+        assert _e2exvfb_source_predecessor(path, restored) == restored
+        assert _e2exvfb_source_if_current(path, live) == restored
+        assert _e2exvfb_source_if_current(path, restored) == restored
+    assert _e2exvfb_source_predecessor("unrelated", b"same") == b"same"
+    assert _e2exvfb_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_e2exvfb_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _E2EXVFB_PINS.items():
+        live = _e2exvfb_live_bytes(path)
+        restored = _e2exvfb_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _pwglob_source_if_current,
+            _pwglob_source_predecessor,
+            _kind_probe_host_source_if_current,
+            _kind_probe_host_source_predecessor,
+            _servicelinks_source_if_current,
+            _servicelinks_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+            _backup12_source_if_current,
+            _backup12_source_predecessor,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _alpine_mirror_source_predecessor,
+            _stryker_timeout_source_if_current,
+            _apk_tools_3013_source_if_current,
+            _apk_tools_3013_source_predecessor,
+            _busybox_r35_source_if_current,
+            _busybox_r35_source_predecessor,
+            _semver_redos_source_if_current,
+            _semver_redos_source_predecessor,
+            _busybox_r34_source_if_current,
+            _busybox_r34_source_predecessor,
+            _caddy_mount_order_source_if_current,
+            _caddy_mount_order_source_predecessor,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        # The disk readers of the layers below hand out the generation before the
+        # edit, and the layers that pin the same file restore it further.
+        assert _pwglob_live_bytes(path) == restored
+        assert _kind_probe_host_live_bytes(path) == _pwglob_source_if_current(
+            path, restored
+        )
+        assert _servicelinks_live_bytes(path) == _pwglob_source_if_current(
+            path, restored
+        )
+        for reader in (
+            _deps3_live_bytes,
+            _nightly96_live_bytes,
+            _backup12_live_bytes,
+            _helm_tenant_live_bytes,
+            _caddy_mount_order_live_bytes,
+            _alpine_mirror_live_bytes,
+        ):
+            assert b"virtual-display" not in reader(path)
+
+
+def test_e2exvfb_bound_source_reader_maps_the_manifest() -> None:
+    for path in _E2EXVFB_PINS:
+        live = _e2exvfb_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+        assert b"virtual-display" not in Path(_CLEANUP1212_ROOT / path).read_bytes()
+        assert b"1.66.0" not in Path(_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_e2exvfb_edit_moves_only_the_registered_script() -> None:
+    for path, reversals in _E2EXVFB_REVERSALS.items():
+        live = _e2exvfb_live_bytes(path)
+        restored = _e2exvfb_source_predecessor(path, live)
+        live_lines = live.split(b"\n")
+        old_lines = restored.split(b"\n")
+        # No line was added or removed, so every line reference stays valid.
+        assert len(live_lines) == len(old_lines)
+        changed = [
+            number
+            for number, (now, before) in enumerate(
+                zip(live_lines, old_lines, strict=True), start=1
+            )
+            if now != before
+        ]
+        assert len(changed) == 1
+        rebuilt = restored
+        for current_fragment, predecessor_fragment in reversals:
+            assert rebuilt.count(predecessor_fragment) == 1
+            rebuilt = rebuilt.replace(predecessor_fragment, current_fragment, 1)
+        assert rebuilt == live
+
+
+def test_e2exvfb_manifest_edit_moves_only_the_contract_script() -> None:
+    script = "test:e2e:live:contract"
+    live_bytes = _e2exvfb_live_bytes(_E2EXVFB_MANIFEST)
+    live = json.loads(live_bytes)
+    old = json.loads(_e2exvfb_source_predecessor(_E2EXVFB_MANIFEST, live_bytes))
+    live_tokens = live["scripts"][script].split(" ")
+    old_tokens = old["scripts"][script].split(" ")
+    registered = "scripts/virtual-display.test.mjs"
+    # One new test path sits right after the live security test and nothing else moved.
+    assert live_tokens.count(registered) == 1
+    assert registered not in old_tokens
+    position = live_tokens.index(registered)
+    assert live_tokens[position - 1] == "scripts/live-e2e-security.test.mjs"
+    assert live_tokens[:position] + live_tokens[position + 1 :] == old_tokens
+    old["scripts"][script] = live["scripts"][script]
+    # Every other field is unchanged, including the bound overrides and versions.
+    assert old == live
+
+
+def test_e2exvfb_manifest_projection_stays_byte_identical() -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    projection = "npm-manifest-sanitizer/v1"
+    live = _e2exvfb_live_bytes(_E2EXVFB_MANIFEST)
+    restored = _e2exvfb_source_predecessor(_E2EXVFB_MANIFEST, live)
+    # The SafeHtml companion row binds the projection, which is byte-identical.
+    assert gate.projected_companion_digest(
+        projection, live
+    ) == gate.projected_companion_digest(projection, restored)
+
+
+def test_e2exvfb_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+# The registered path moves one slot down, so the reversal fragment no longer occurs.
+_E2EXVFB_MOVED_ANCHOR = (
+    b"scripts/not-found-i18n.contract.test.mjs"
+    b" scripts/offline-shell-fallback-live-contract.test.mjs "
+)
+
+
+def _e2exvfb_moved_edit(
+    actual: bytes, current_fragment: bytes, predecessor_fragment: bytes
+) -> bytes:
+    reverted = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert reverted.count(_E2EXVFB_MOVED_ANCHOR) == 1
+    return reverted.replace(
+        _E2EXVFB_MOVED_ANCHOR,
+        b"scripts/not-found-i18n.contract.test.mjs scripts/virtual-display.test.mjs"
+        b" scripts/offline-shell-fallback-live-contract.test.mjs ",
+        1,
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_E2EXVFB_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_e2exvfb_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _e2exvfb_live_bytes(path)
+    current_fragment, predecessor_fragment = _E2EXVFB_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = _e2exvfb_moved_edit(actual, current_fragment, predecessor_fragment)
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _e2exvfb_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_E2EXVFB_REVERSALS)
+        for index in range(len(_E2EXVFB_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_e2exvfb_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _e2exvfb_live_bytes(path)
+    current_fragment, predecessor_fragment = _E2EXVFB_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = _e2exvfb_moved_edit(actual, current_fragment, predecessor_fragment)
+    previous, _ = _E2EXVFB_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _E2EXVFB_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _e2exvfb_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_E2EXVFB_PINS))
+def test_e2exvfb_rejects_unrecognized_source(path: str) -> None:
+    actual = _e2exvfb_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _e2exvfb_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _pwglob_source_predecessor(path, actual)
