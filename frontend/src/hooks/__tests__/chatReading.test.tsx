@@ -11,6 +11,7 @@ import {
   reportMarkReadFailed,
   reportMarkReadSucceeded,
   requestReadOfSeenEntries,
+  subscribeToReading,
   useReadingChatId,
   useTabVisible,
   useUncountedChatId,
@@ -212,6 +213,38 @@ describe("the chat being read", () => {
     act(() => publishReadingChat("chat-1"))
 
     expect(listener).toHaveBeenCalledTimes(calls)
+  })
+})
+
+describe("subscribing to the chat being read", () => {
+  it("notifies a listener of every change until it unsubscribes", () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeToReading(listener)
+
+    publishReadingChat("chat-1")
+    reportMarkReadFailed("chat-1")
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    unsubscribe()
+    publishReadingChat("chat-2")
+    reportMarkReadFailed("chat-2")
+    publishReadingChat(null)
+
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps notifying the listeners that did not unsubscribe", () => {
+    const leaving = vi.fn()
+    const staying = vi.fn()
+    const leave = subscribeToReading(leaving)
+    const stay = subscribeToReading(staying)
+
+    leave()
+    publishReadingChat("chat-1")
+
+    expect(leaving).not.toHaveBeenCalled()
+    expect(staying).toHaveBeenCalledTimes(1)
+    stay()
   })
 })
 

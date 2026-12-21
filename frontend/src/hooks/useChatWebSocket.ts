@@ -887,7 +887,6 @@ export function useChatWebSocket({
         let heartbeatInterval: ReturnType<typeof setInterval> | undefined
         let heartbeatAckTimeout: ReturnType<typeof setTimeout> | undefined
         let heartbeatPaused = false
-        let heartbeatDisposed = false
         let replayJoinRetryTimeout: ReturnType<typeof setTimeout> | undefined
         let replayJoinRetryAttempted = false
         let replayJoinRetryIdentity: ReplayIdentity | undefined
@@ -901,7 +900,6 @@ export function useChatWebSocket({
         }
 
         const disposeHeartbeat = () => {
-          heartbeatDisposed = true
           document.removeEventListener("visibilitychange", handleVisibilityChange)
           clearHeartbeatTimers()
           clearTimeout(replayJoinRetryTimeout)
@@ -964,9 +962,9 @@ export function useChatWebSocket({
         }
 
         const sendHeartbeat = () => {
+          // Pausing and disposing clear the interval, and startHeartbeat checks
+          // the pause itself, so only the live state is checked here.
           if (
-            heartbeatDisposed ||
-            heartbeatPaused ||
             pendingHeartbeatNonce !== null ||
             !ownsTransport() ||
             ws.readyState !== WebSocket.OPEN
@@ -978,7 +976,7 @@ export function useChatWebSocket({
           const ping: WsClientHeartbeatPing = { type: "heartbeat_ping", nonce }
           pendingHeartbeatNonce = nonce
           heartbeatAckTimeout = setTimeout(() => {
-            if (heartbeatDisposed || !ownsTransport() || pendingHeartbeatNonce !== nonce) return
+            if (!ownsTransport() || pendingHeartbeatNonce !== nonce) return
             if (document.visibilityState === "hidden") {
               heartbeatPaused = true
               clearHeartbeatTimers()
@@ -995,7 +993,7 @@ export function useChatWebSocket({
         }
 
         const startHeartbeat = (sendImmediately: boolean) => {
-          if (heartbeatDisposed || heartbeatPaused || !ownsTransport()) return
+          if (heartbeatPaused || !ownsTransport()) return
           if (heartbeatInterval === undefined) {
             heartbeatInterval = setInterval(sendHeartbeat, CLIENT_HEARTBEAT_INTERVAL_MS)
           }
@@ -1008,7 +1006,7 @@ export function useChatWebSocket({
             clearHeartbeatTimers()
             return
           }
-          if (!heartbeatPaused || heartbeatDisposed || !ownsTransport()) return
+          if (!heartbeatPaused || !ownsTransport()) return
           heartbeatPaused = false
           startHeartbeat(true)
         }

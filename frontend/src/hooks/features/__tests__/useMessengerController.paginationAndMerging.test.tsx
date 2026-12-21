@@ -1200,6 +1200,47 @@ describe("useMessengerController — chat pagination, detail fetching, read rece
     expect(result.current.contacts.map((chat) => chat.id)).toEqual(["chat-1", "chat-fresh"])
   })
 
+  it("releases its cache listener as soon as a pending chat page request is abandoned", async () => {
+    const queryClient = createQueryClient()
+    mocks.chatApi.getChats.mockResolvedValueOnce({
+      items: [makeChat("chat-1")],
+      has_more: true,
+      next_cursor: "cursor-2",
+    })
+    const { HookWrapper } = createHarness(queryClient)
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+    await waitFor(() => expect(result.current.hasMoreChats).toBe(true))
+
+    // A transport that never answers must not keep the listener alive.
+    mocks.chatApi.getChats.mockImplementationOnce(
+      () => new Promise<ChatsListResponse>(() => undefined)
+    )
+    const cache = queryClient.getQueryCache()
+    const subscribe = cache.subscribe.bind(cache)
+    const releases: number[] = []
+    vi.spyOn(cache, "subscribe").mockImplementation((listener) => {
+      const unsubscribe = subscribe(listener)
+      const index = releases.push(0) - 1
+      return () => {
+        releases[index] = (releases[index] ?? 0) + 1
+        unsubscribe()
+      }
+    })
+
+    act(() => {
+      void result.current.handleLoadMoreChats()
+    })
+    await waitFor(() => expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2))
+    expect(releases).toEqual([0])
+
+    act(() => {
+      queryClient.removeQueries({ queryKey: chatsQueryKey })
+    })
+
+    expect(releases).toEqual([1])
+    expect(result.current.isLoadingMoreChats).toBe(false)
+  })
+
   it("rejects a paginated chat page when the cached list was replaced in place meanwhile", async () => {
     mocks.chatApi.getChats.mockResolvedValueOnce({
       items: [makeChat("chat-1")],

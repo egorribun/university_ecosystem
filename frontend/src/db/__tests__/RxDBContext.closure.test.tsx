@@ -199,4 +199,36 @@ describe("RxDBContext closure", () => {
     expect(mockGetDatabase).not.toHaveBeenCalled()
     expect(screen.getByTestId("db-state")).toHaveTextContent("empty")
   })
+
+  it("publishes nothing for a database that finishes opening after auto-initialization was switched off", async () => {
+    vi.useFakeTimers()
+    let finishOpening!: (database: { schedule: object }) => void
+    mockGetDatabase.mockReturnValue(
+      new Promise((resolve) => {
+        finishOpening = resolve
+      })
+    )
+    const view = render(
+      <RxDBProvider autoInitialize>
+        <Consumer />
+      </RxDBProvider>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.dynamicImportSettled()
+    })
+    expect(mockGetDatabase).toHaveBeenCalledTimes(1)
+
+    view.rerender(
+      <RxDBProvider autoInitialize={false}>
+        <Consumer />
+      </RxDBProvider>
+    )
+    await act(async () => {
+      finishOpening({ schedule: {} })
+      await vi.dynamicImportSettled()
+    })
+
+    expect(screen.getByTestId("db-state")).toHaveTextContent("empty")
+  })
 })
