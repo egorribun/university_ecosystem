@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import { ChallengeLockedError } from "@/contexts/AuthContext"
 import type { PendingMfaState } from "@/types/Auth"
@@ -42,6 +42,11 @@ const createChallenge = (remaining: number): PendingMfaState => {
 
 beforeEach(() => {
   mockUseAuth.mockReset()
+})
+
+afterEach(() => {
+  if (vi.isFakeTimers()) vi.clearAllTimers()
+  vi.useRealTimers()
 })
 
 describe("StepUpDialog", () => {
@@ -105,5 +110,48 @@ describe("StepUpDialog", () => {
     })
 
     expect(await screen.findByText("Locked")).toBeInTheDocument()
+  })
+
+  it("displays the remaining cooldown seconds in the email resend button", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-08-01T12:00:00Z"))
+    const emailPending: PendingMfaState = {
+      status: "mfa_required",
+      reason: "step-up",
+      user_id: "0194d2e7-9b84-7f04-b2ff-c087ea96a257",
+      session_id: "session-1",
+      default_method: "email_otp",
+      methods: [
+        {
+          method: "email_otp",
+          challenge_token: "email-cooldown-token",
+          challenge_expires_at: "2026-08-01T12:05:00Z",
+          delivery_hint: "u***@example.com",
+          resend_available_at: "2026-08-01T12:00:42Z",
+          attempt_count: 0,
+          attempt_limit: 5,
+          remaining_attempts: 5,
+        },
+      ],
+    }
+    const requireMfa = vi.fn<RequireMfaFn>().mockResolvedValue(emailPending)
+    const submitMfaChallenge = vi.fn()
+    mockUseAuth.mockReturnValue({ requireMfa, submitMfaChallenge })
+
+    const { unmount } = render(<StepUpDialog open onClose={vi.fn()} />)
+    try {
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.getByRole("button", { name: "Send again in 42s" })).toBeDisabled()
+
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(screen.getByRole("button", { name: "Send again in 41s" })).toBeDisabled()
+    } finally {
+      unmount()
+    }
   })
 })

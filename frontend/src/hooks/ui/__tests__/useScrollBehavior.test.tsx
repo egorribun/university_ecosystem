@@ -91,4 +91,45 @@ describe("useScrollBehavior", () => {
       }
     }
   })
+
+  it("uses strict greater-than comparisons at enter and exit scroll thresholds", () => {
+    // Threshold boundaries use strict greater-than comparisons.
+    const descriptor = Object.getOwnPropertyDescriptor(window, "scrollY")
+    let scrollY = NAVBAR_SCROLL_ENTER_THRESHOLD
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      get: () => scrollY,
+    })
+
+    try {
+      const frames: FrameRequestCallback[] = []
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        frames.push(callback)
+        return frames.length
+      })
+      const { result, unmount } = renderHook(() => useScrollBehavior())
+
+      act(() => frames.shift()?.(0))
+      expect(result.current.isScrolled).toBe(false)
+
+      scrollY = NAVBAR_SCROLL_ENTER_THRESHOLD + 1
+      act(() => window.dispatchEvent(new Event("scroll")))
+      act(() => frames.shift()?.(16))
+      expect(result.current.isScrolled).toBe(true)
+
+      scrollY = NAVBAR_SCROLL_EXIT_THRESHOLD
+      act(() => window.dispatchEvent(new Event("scroll")))
+      act(() => frames.shift()?.(32))
+      expect(result.current.isScrolled).toBe(false)
+
+      unmount()
+    } finally {
+      vi.restoreAllMocks()
+      if (descriptor) {
+        Object.defineProperty(window, "scrollY", descriptor)
+      } else {
+        Reflect.deleteProperty(window, "scrollY")
+      }
+    }
+  })
 })

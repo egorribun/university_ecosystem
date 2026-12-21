@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { StoryItem } from "@/types/Story"
@@ -188,5 +189,101 @@ describe("useDashboardStories query closure", () => {
 
     const { result } = renderHook(() => useDashboardStories(), { wrapper })
     await waitFor(() => expect(result.current.data).toEqual([dashboardStory]))
+  })
+})
+
+function DashboardStoriesProbe() {
+  const { data, isFetching, refetch } = useDashboardStories()
+  return (
+    <div>
+      <output aria-label="stories-ids">{data?.map((item) => item.id).join(",") ?? ""}</output>
+      <output aria-label="stories-fetching">{String(isFetching)}</output>
+      <button type="button" onClick={() => void refetch()}>
+        Refetch stories
+      </button>
+    </div>
+  )
+}
+
+describe("useDashboardStories edge contracts", () => {
+  // Verify non-object filtering, strict optional key omission, abort priority, and QueryClient rebinding.
+  it("ignores undefined and callable non-object entries during story projection", () => {
+    const callableStory = Object.assign(() => undefined, {
+      id: "fn-story",
+      created_at: "2026-01-01T00:00:00.000Z",
+      expires_at: "2026-12-31T23:59:59.000Z",
+      is_active: true,
+      published_at: "2026-01-01T00:00:00.000Z",
+      short_text: "Callable",
+      title: "Callable story",
+    })
+
+    expect(projectDashboardStories([undefined, callableStory])).toEqual([])
+  })
+
+  it("omits undefined optional keys from projected dashboard stories", () => {
+    const requiredOnly = {
+      id: "required-strict",
+      created_at: "2026-01-01T00:00:00.000Z",
+      expires_at: "2026-12-31T23:59:59.000Z",
+      is_active: true,
+      published_at: "2026-01-01T00:00:00.000Z",
+      short_text: "Required only",
+      title: "Strict keys",
+    }
+
+    const projected = projectDashboardStories([
+      {
+        ...requiredOnly,
+        cover_url: undefined,
+        cover_url_optimized: undefined,
+        cta_url: undefined,
+      },
+    ])
+
+    expect(projected).toStrictEqual([requiredOnly])
+    expect("cover_url" in projected![0]!).toBe(false)
+    expect("cover_url_optimized" in projected![0]!).toBe(false)
+    expect("cta_url" in projected![0]!).toBe(false)
+  })
+
+  it("rethrows aborted story fetches even when cached stories are present", async () => {
+    const cachedClient = new QueryClient()
+    cachedClient.setQueryData(dashboardStoriesQueryKey, [story])
+
+    const aborted = new Error("aborted with cached stories")
+    const controller = new AbortController()
+    controller.abort()
+    fetchStoriesMock.mockRejectedValueOnce(aborted)
+
+    await expect(runQuery(cachedClient, controller.signal)).rejects.toBe(aborted)
+  })
+
+  it("rebinds query options when QueryClientProvider switches to a new QueryClient", async () => {
+    const storyA = { ...dashboardStory, id: "story-a" }
+    const storyB = { ...dashboardStory, id: "story-b" }
+    const clientA = new QueryClient()
+    const clientB = new QueryClient()
+    clientA.setQueryData(dashboardStoriesQueryKey, [storyA])
+    clientB.setQueryData(dashboardStoriesQueryKey, [storyB], { updatedAt: 0 })
+    fetchStoriesMock.mockResolvedValue({ status: 304, data: undefined })
+
+    const { rerender } = render(
+      <QueryClientProvider client={clientA}>
+        <DashboardStoriesProbe />
+      </QueryClientProvider>
+    )
+    expect(screen.getByLabelText("stories-ids")).toHaveTextContent("story-a")
+
+    rerender(
+      <QueryClientProvider client={clientB}>
+        <DashboardStoriesProbe />
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Refetch stories" }))
+
+    await waitFor(() => expect(fetchStoriesMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByLabelText("stories-ids")).toHaveTextContent("story-b"))
   })
 })

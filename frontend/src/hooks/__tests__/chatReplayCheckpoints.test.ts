@@ -440,4 +440,96 @@ describe("room checkpoints", () => {
 
     expect(storedEntries("undefined")).toStrictEqual([["room", 1, "token"]])
   })
+
+  it("keeps all entries at the exact byte limit and evicts at one byte over", () => {
+    const encoder = new TextEncoder()
+    const prefixAndSuffixBytes = 14
+    const entryCount = 20
+    const commaBytes = entryCount - 1
+    const baseTokenLength = 3400
+    const seedRooms = (extraBytes: number) => {
+      const rooms: Array<[string, number, string]> = []
+      let usedBytes = prefixAndSuffixBytes + commaBytes
+      for (let index = 0; index < entryCount - 1; index += 1) {
+        const room = `r-${String(index).padStart(2, "0")}`
+        const token = "a".repeat(baseTokenLength)
+        usedBytes += encoder.encode(JSON.stringify([room, index + 1, token])).byteLength
+        rooms.push([room, index + 1, token])
+      }
+      const lastRoom = `r-${String(entryCount - 1).padStart(2, "0")}`
+      const shellBytes = encoder.encode(JSON.stringify([lastRoom, entryCount, ""])).byteLength
+      const fillLength = store.REPLAY_CHECKPOINT_STORAGE_LIMIT + extraBytes - usedBytes - shellBytes
+      rooms.push([lastRoom, entryCount, "b".repeat(fillLength)])
+      return rooms
+    }
+
+    const exactRooms = seedRooms(0)
+    for (const [room, seq, token] of exactRooms) {
+      store.writeReplayCheckpoint(USER, room, seq, token, null)
+    }
+    const exactRaw = window.sessionStorage.getItem(KEY)!
+    expect(encoder.encode(exactRaw).byteLength).toBe(store.REPLAY_CHECKPOINT_STORAGE_LIMIT)
+    expect(storedEntries()).toHaveLength(entryCount)
+
+    store.clearReplayCheckpoints(USER)
+    const overRooms = seedRooms(1)
+    for (const [room, seq, token] of overRooms) {
+      store.writeReplayCheckpoint(USER, room, seq, token, null)
+    }
+    const overRaw = window.sessionStorage.getItem(KEY)!
+    expect(encoder.encode(overRaw).byteLength).toBeLessThanOrEqual(
+      store.REPLAY_CHECKPOINT_STORAGE_LIMIT
+    )
+    expect(storedEntries()).toHaveLength(entryCount - 1)
+    expect((storedEntries()![0] as string[])[0]).toBe("r-01")
+  })
+
+  it("stops evicting as soon as removing one entry reaches the exact storage byte limit", () => {
+    const encoder = new TextEncoder()
+    const prefixAndSuffixBytes = 14
+    const keptCount = 20
+    const keptCommaBytes = keptCount - 1
+    const baseTokenLength = 3400
+    const keptRooms: Array<[string, number, string]> = []
+    let keptBytes = prefixAndSuffixBytes + keptCommaBytes
+    for (let index = 0; index < keptCount - 1; index += 1) {
+      const room = `k-${String(index).padStart(2, "0")}`
+      const token = "k".repeat(baseTokenLength)
+      keptBytes += encoder.encode(JSON.stringify([room, index + 2, token])).byteLength
+      keptRooms.push([room, index + 2, token])
+    }
+    const lastKeptRoom = `k-${String(keptCount - 1).padStart(2, "0")}`
+    const shellBytes = encoder.encode(JSON.stringify([lastKeptRoom, keptCount + 1, ""])).byteLength
+    const fillLength = store.REPLAY_CHECKPOINT_STORAGE_LIMIT - keptBytes - shellBytes
+    keptRooms.push([lastKeptRoom, keptCount + 1, "z".repeat(fillLength)])
+
+    // Add one oldest room first so total bytes exceed the limit; evicting only that room lands at exactly 65536 bytes.
+    store.writeReplayCheckpoint(USER, "evict-me", 1, "e".repeat(100), null)
+    for (const [room, seq, token] of keptRooms) {
+      store.writeReplayCheckpoint(USER, room, seq, token, null)
+    }
+
+    const raw = window.sessionStorage.getItem(KEY)!
+    expect(encoder.encode(raw).byteLength).toBe(store.REPLAY_CHECKPOINT_STORAGE_LIMIT)
+    const persistedRooms = storedEntries()!.map((entry) => (entry as string[])[0])
+    expect(persistedRooms).toHaveLength(keptCount)
+    expect(persistedRooms[0]).toBe("k-00")
+    expect(persistedRooms).not.toContain("evict-me")
+  })
+
+  it("updates the protected room when reading an active room without a stored checkpoint", () => {
+    const bigToken = "\u0000".repeat(4096)
+    for (let index = 0; index < 4; index += 1) {
+      store.writeReplayCheckpoint(USER, `room-${index}`, index + 1, bigToken, "room-0")
+    }
+
+    // Switching active room to an uncheckpointed room releases protection from room-0.
+    expect(store.readAndTouchReplayCheckpoint(USER, "room-fresh")).toBeUndefined()
+
+    // Removing room-1 leaves [room-0, room-2, room-3] (> 65536 bytes) and triggers persistence.
+    store.removeReplayCheckpoint(USER, "room-1")
+
+    const persistedRooms = storedEntries()!.map((entry) => (entry as string[])[0])
+    expect(persistedRooms).toStrictEqual(["room-2", "room-3"])
+  })
 })

@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react"
 import { renderHook, act } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -413,5 +414,69 @@ describe("useEventsKeyboardNav", () => {
 
     dispatchKey("j", svg)
     expect(result.current.activeIndex).toBe(0)
+  })
+
+  it("starts with no active card before passive effects run on initial mount", () => {
+    const observedIndices: number[] = []
+    renderHook(() => {
+      const nav = useEventsKeyboardNav(ITEMS)
+      useLayoutEffect(() => {
+        observedIndices.push(nav.activeIndex)
+      }, [nav.activeIndex])
+      return nav
+    })
+
+    expect(observedIndices).toEqual([-1])
+  })
+
+  it("leaves navigation keys unhandled when the items list is empty", () => {
+    const { result } = renderHook(() => useEventsKeyboardNav([]))
+
+    const downEvent = dispatchKey("j")
+    const upEvent = dispatchKey("k")
+
+    expect(downEvent.defaultPrevented).toBe(false)
+    expect(upEvent.defaultPrevented).toBe(false)
+    expect(result.current.activeIndex).toBe(-1)
+  })
+
+  it("ignores navigation and Enter keys while focus is on a <select> control", () => {
+    const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
+    dispatchKey("j")
+    expect(result.current.activeIndex).toBe(0)
+
+    const select = document.createElement("select")
+    document.body.appendChild(select)
+
+    const nextEvent = dispatchKey("j", select)
+    const enterEvent = dispatchKey("Enter", select)
+
+    expect(nextEvent.defaultPrevented).toBe(false)
+    expect(enterEvent.defaultPrevented).toBe(false)
+    expect(result.current.activeIndex).toBe(0)
+    expect(mockNavigateFn).not.toHaveBeenCalled()
+  })
+
+  it("continues handling J, K, and Escape while focus is inside a button", () => {
+    const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
+
+    const button = document.createElement("button")
+    document.body.appendChild(button)
+
+    const firstDown = dispatchKey("j", button)
+    expect(firstDown.defaultPrevented).toBe(true)
+    expect(result.current.activeIndex).toBe(0)
+
+    const secondDown = dispatchKey("j", button)
+    expect(secondDown.defaultPrevented).toBe(true)
+    expect(result.current.activeIndex).toBe(1)
+
+    const up = dispatchKey("k", button)
+    expect(up.defaultPrevented).toBe(true)
+    expect(result.current.activeIndex).toBe(0)
+
+    // Escape clears the active selection even while a button holds focus.
+    dispatchKey("Escape", button)
+    expect(result.current.activeIndex).toBe(-1)
   })
 })

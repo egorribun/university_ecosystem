@@ -76,4 +76,13 @@ describe("describeMfaError", () => {
       expect(describeMfaError(error, t, REJECTED)).toBe(REJECTED)
     }
   )
+
+  it("treats HTTP 500 as service unavailable and HTTP 499 as a rejection", () => {
+    expect(
+      describeMfaError(responseError(500, { detail: "Internal server error" }), t, REJECTED)
+    ).toBe("The service is temporarily unavailable. Try again later.")
+    expect(describeMfaError(responseError(499, { detail: "Client closed" }), t, REJECTED)).toBe(
+      REJECTED
+    )
+  })
 })
