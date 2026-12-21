@@ -52,8 +52,7 @@ export default function AnimatedRing({
   // Compute fill percentage based on mode
   const fillPercent = useMemo(() => {
     if (mode === "percent") return Math.max(0, Math.min(100, value))
-    if (mode === "gauge") return max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
-    // count mode: fill is value/max (goal)
+    // gauge and count modes: fill is value/max (goal)
     return max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
   }, [mode, value, max])
 
