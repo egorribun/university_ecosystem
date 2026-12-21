@@ -272,7 +272,10 @@ func TestStartupResetIsBoundedWhileTheSharedCacheStalls(t *testing.T) {
 	}
 
 	require.True(t, h.AdmissionClosed(), "an unfinished startup reset keeps admission closed")
-	require.Eventually(t, func() bool { return client.attempts.Load() >= 2 }, 10*time.Second, 5*time.Millisecond,
+	// attempts is bumped on entry to a reset call, before its context is
+	// inspected, so waiting on it can observe the retry before its deadline
+	// record exists. Wait on the record the assertions below read.
+	require.Eventually(t, func() bool { return len(client.resetDeadlines()) >= 2 }, 10*time.Second, 5*time.Millisecond,
 		"the watcher must retry the reset")
 	deadlines := client.resetDeadlines()
 	require.GreaterOrEqual(t, len(deadlines), 2)
