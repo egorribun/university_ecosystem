@@ -417,7 +417,6 @@ export function useNotifications() {
         message.type !== "PUSH_NOTIFICATION" ||
         typeof message.notificationId !== "string" ||
         typeof message.recipientUserId !== "string" ||
-        message.recipientUserId.length === 0 ||
         message.recipientUserId !== getCurrentPushUserId()
       ) {
         return

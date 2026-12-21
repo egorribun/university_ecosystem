@@ -44,15 +44,14 @@ const storageKeyForScope = bookmarksKey
 let activeScope: string | null = readActiveScope()
 let bookmarkRecords: Map<string, BookmarkRecord> = loadScopeRecords(activeScope)
 let bookmarkSet = createBookmarkSet(bookmarkRecords)
-let lamportClock = highestClock(bookmarkRecords)
 let listeners: Array<() => void> = []
 
 function createActorId(): string {
   try {
-    const id = globalThis.crypto?.randomUUID?.()
+    const id = globalThis.crypto.randomUUID()
     if (id) return id
   } catch {
-    // Some browser contexts do not expose randomUUID.
+    // Some browser contexts do not expose crypto.randomUUID.
   }
   return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
@@ -72,7 +71,6 @@ function decodeStoredRecords(value: unknown): Map<string, BookmarkRecord> {
 
 function loadFromStorage(scope: string | null = activeScope): Map<string, BookmarkRecord> {
   try {
-    if (typeof localStorage === "undefined") return new Map()
     const raw = localStorage.getItem(storageKeyForScope(scope))
     return raw ? decodeStoredRecords(JSON.parse(raw) as unknown) : new Map()
   } catch {
@@ -123,10 +121,11 @@ function recordsEqual(
 }
 
 function compareRecords(left: BookmarkRecord, right: BookmarkRecord): number {
-  if (left.clock !== right.clock) return left.clock > right.clock ? 1 : -1
-  if (left.actor !== right.actor) return left.actor > right.actor ? 1 : -1
-  if (left.bookmarked !== right.bookmarked) return left.bookmarked ? 1 : -1
-  return 0
+  if (left.clock < right.clock) return -1
+  if (left.clock > right.clock) return 1
+  if (left.actor < right.actor) return -1
+  if (left.actor > right.actor) return 1
+  return Number(left.bookmarked) - Number(right.bookmarked)
 }
 
 function mergeRecords(
@@ -156,7 +155,6 @@ function replaceRecords(next: Map<string, BookmarkRecord>): boolean {
   if (recordsEqual(bookmarkRecords, next)) return false
   bookmarkRecords = next
   bookmarkSet = createBookmarkSet(next)
-  lamportClock = Math.max(lamportClock, highestClock(next))
   return true
 }
 
@@ -178,17 +176,12 @@ function pruneTombstones(records: Map<string, BookmarkRecord>): Map<string, Book
 }
 
 function writeBookmarkRecords(): void {
-  const bounded = pruneTombstones(bookmarkRecords)
-  if (bounded !== bookmarkRecords) {
-    replaceRecords(bounded)
-  }
+  replaceRecords(pruneTombstones(bookmarkRecords))
   try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(
-        storageKeyForScope(activeScope),
-        JSON.stringify({ version: 2, items: Object.fromEntries(bookmarkRecords) })
-      )
-    }
+    localStorage.setItem(
+      storageKeyForScope(activeScope),
+      JSON.stringify({ version: 2, items: Object.fromEntries(bookmarkRecords) })
+    )
   } catch {
     // Safari private browsing guard
   }
@@ -198,7 +191,6 @@ function persistMergedState(): boolean {
   const changed = replaceRecords(
     pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope)))
   )
-  lamportClock = Math.max(lamportClock, highestClock(bookmarkRecords))
   writeBookmarkRecords()
   return changed
 }
@@ -207,7 +199,6 @@ function resetForScope(nextScope: string | null) {
   activeScope = nextScope
   bookmarkRecords = loadScopeRecords(nextScope)
   bookmarkSet = createBookmarkSet(bookmarkRecords)
-  lamportClock = highestClock(bookmarkRecords)
   emitChange()
 }
 
@@ -262,7 +253,6 @@ let channel: BroadcastChannel | null = null
 
 function applyOperation(operation: BookmarkOperation) {
   if ((operation.scope ?? null) !== activeScope) return
-  lamportClock = Math.max(lamportClock, operation.clock)
   const incoming = new Map<string, BookmarkRecord>([
     [
       operation.id,
@@ -301,7 +291,7 @@ function toggleBookmarkState(id: string) {
   const mergedDurableState = replaceRecords(
     mergeRecords(bookmarkRecords, loadFromStorage(activeScope))
   )
-  const highestObservedClock = Math.max(lamportClock, highestClock(bookmarkRecords))
+  const highestObservedClock = highestClock(bookmarkRecords)
   if (highestObservedClock >= Number.MAX_SAFE_INTEGER) {
     if (mergedDurableState) {
       writeBookmarkRecords()
@@ -317,7 +307,6 @@ function toggleBookmarkState(id: string) {
     clock: highestObservedClock + 1,
     actor: actorId,
   }
-  lamportClock = operation.clock
   replaceRecords(
     pruneTombstones(
       mergeRecords(

@@ -717,6 +717,20 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
     }
   })
 
+  it("stops renewing the lease once the pass has ended", async () => {
+    const { first, firstProof, proof } = await noLockWorkers()
+    firstProof.mockResolvedValue(proof)
+    await first.storePendingMutation(
+      mutationRecord({ mutationId: "m-heartbeat", idempotencyKey: "op-heartbeat" })
+    )
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse()))
+
+    await first.processOfflineQueues()
+
+    expect(await first.readPendingMutations()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("keeps a healthy renewed owner exclusive until that owner releases", async () => {
     await withLeaseConnections(async (first, second) => {
       expect(await claimReplayLease(first, "owner-a", NOW)).toBe(true)
@@ -775,8 +789,10 @@ describe(": replay mutations are fenced by the shared live lease", () => {
   })
 
   afterEach(() => {
-    vi.useRealTimers()
+    // A spy on window.setTimeout wraps the fake timer. Restore it while the fake clock is
+    // still installed; otherwise it would put the uninstalled fake back as the global timer.
     vi.restoreAllMocks()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, "locks")
   })

@@ -23,13 +23,10 @@ export const getPushBufferStorageKey = (userId: string): string =>
   PUSH_BUFFER_STORAGE_KEY_PREFIX + encodeURIComponent(userId)
 
 const clearAccountBuffer = (userId: string): void => {
-  if (typeof window === "undefined") return
   try {
-    const storage = window.localStorage
-    const removeItem = storage?.removeItem
-    if (typeof removeItem === "function") removeItem.call(storage, getPushBufferStorageKey(userId))
+    window.localStorage.removeItem(getPushBufferStorageKey(userId))
   } catch {
-    // Storage can be unavailable in private or restricted browsing contexts.
+    // Storage can be unavailable in private or restricted browsing contexts, or outside a window.
   }
 }
 
@@ -55,15 +52,8 @@ export function resolvePushUserId(
 ): string | null {
   const confirmedUserId = getConfirmedUserId(snapshot)
   if (confirmedUserId !== null) return confirmedUserId
-  if (!snapshot.loading || previousUserId === null) return null
-
-  const rawId: unknown = snapshot.user?.id
-  if (
-    (typeof rawId !== "string" && typeof rawId !== "number") ||
-    String(rawId).trim() !== previousUserId
-  ) {
-    return null
-  }
+  // A settled snapshot that was not confirmed above is not confirmed here either; only the
+  // loading flag is lifted, so the user and the browser session must still vouch for the id.
   return getConfirmedUserId({ user: snapshot.user, loading: false }) === previousUserId
     ? previousUserId
     : null
@@ -162,7 +152,7 @@ const attachBridge = () => {
   }
   if (attachedContainer === container && bridgeListener) return
 
-  if (attachedContainer && attachedContainer !== container) pendingMessages.length = 0
+  pendingMessages.length = 0
   detachBridge()
   const listener = (event: MessageEvent<unknown>) => {
     if (!isPushMessage(event)) return
@@ -170,11 +160,7 @@ const attachBridge = () => {
     if (ownerId === null) return
     const message = event.data
     if (message.type === "PUSH_NOTIFICATION") {
-      if (
-        typeof message.recipientUserId !== "string" ||
-        message.recipientUserId.length === 0 ||
-        message.recipientUserId !== ownerId
-      ) {
+      if (message.recipientUserId !== ownerId) {
         return
       }
     }
