@@ -265,10 +265,12 @@ describe("__root.tsx components", () => {
   })
 
   it("resolves the metadata language from the browser selection, then the document, then Russian", () => {
-    const localeOf = () =>
-      (Route.options as any)
-        .head({ matches: [] })
-        .meta.find((entry: { property?: string }) => entry.property === "og:locale").content
+    const localeOf = () => {
+      const head = Reflect.get(Route.options, "head") as unknown as (context: { matches: [] }) => {
+        meta: { property?: string; content?: string }[]
+      }
+      return head({ matches: [] }).meta.find((entry) => entry.property === "og:locale")?.content
+    }
 
     expect(localeOf()).toBe("ru_RU")
 
@@ -690,9 +692,11 @@ describe("__root.tsx components", () => {
           requestTheme === undefined ? undefined : () => requestTheme
         )
         document.documentElement.classList.toggle("dark", browserIsDark)
-        const Shell = (Route.options as any).shellComponent
+        const Shell = Reflect.get(Route.options, "shellComponent") as (props: {
+          children: ReactNode
+        }) => ReactNode
 
-        const html = shellDocumentElement(Shell({ children: null }) as any)
+        const html = shellDocumentElement(Shell({ children: null }))
 
         expect(html.props.className).toBe(expectedClassName)
       }

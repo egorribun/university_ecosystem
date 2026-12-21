@@ -78,6 +78,10 @@ vi.mock("@/pages/News", () => ({ default: () => <div data-testid="route-news" />
 vi.mock("@/pages/Schedule", () => ({ default: () => <div data-testid="route-schedule" /> }))
 vi.mock("@/pages/Settings", () => ({ default: () => <div data-testid="route-settings" /> }))
 
+type IndexBeforeLoadArgs = NonNullable<
+  Parameters<NonNullable<typeof IndexRoute.options.beforeLoad>>[0]
+>
+
 describe("Routes layouts and boilerplate", () => {
   it("IndexRoute redirect is defined and throws redirect", () => {
     const beforeLoad = IndexRoute.options.beforeLoad
@@ -86,9 +90,11 @@ describe("Routes layouts and boilerplate", () => {
   })
 
   it("IndexRoute sends visitors of the site root to the dashboard", () => {
+    const beforeLoad = IndexRoute.options.beforeLoad
+    if (!beforeLoad) throw new Error("index route has no beforeLoad")
     let thrown: unknown
     try {
-      IndexRoute.options.beforeLoad!({} as any)
+      beforeLoad({} as unknown as IndexBeforeLoadArgs)
     } catch (error) {
       thrown = error
     }
