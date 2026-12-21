@@ -45,6 +45,8 @@ DEFAULT_REGISTRY = REPOSITORY_ROOT / "quality" / "mutation-exclusions.json"
 
 SCHEMA_VERSION = 2
 RECORDS_KEY = "equivalent_mutants"
+# The empty register that commits from before ADR-061 carry.
+LEGACY_EMPTY_REGISTRY: dict[str, Any] = {"version": 1, "exclusions": []}
 # ADR-061: finite like the other quality registers, sized with headroom over the
 # roughly 570 frontend candidates expected before tests kill some.  Raising the
 # cap needs an ADR amendment and an owner decision.
@@ -536,6 +538,39 @@ def identity_key(record: Mapping[str, Any]) -> tuple[Any, ...]:
     return _sort_key(record)
 
 
+def is_exact_repository_path(path: object, lane: object) -> bool:
+    """Whether ``path`` is an exact file path of the lane (no pattern, no dot parts)."""
+
+    if lane not in LANES or not isinstance(path, str) or len(path) > MAX_PATH_LENGTH:
+        return False
+    pattern = FRONTEND_PATH_PATTERN if lane == "frontend" else BACKEND_PATH_PATTERN
+    return pattern.fullmatch(path) is not None and not any(
+        part in (".", "..") for part in path.split("/")
+    )
+
+
+def record_source_paths(registry: Mapping[str, Any]) -> list[str]:
+    """The sorted, unique source files the records of a registry fingerprint.
+
+    Only exact repository paths are listed.  A record whose path is not one is
+    left out here and reported by the validation, so nothing but a plain file path
+    of the repository is ever used to fetch a source.  The empty register of
+    version 1 lists nothing.
+    """
+
+    records = registry.get(RECORDS_KEY)
+    if registry == LEGACY_EMPTY_REGISTRY or not isinstance(records, list):
+        return []
+    return sorted(
+        {
+            record["path"]
+            for record in records
+            if isinstance(record, dict)
+            and is_exact_repository_path(record.get("path"), record.get("lane"))
+        }
+    )
+
+
 def _validate_record(record: object, field: str, today: date) -> list[str]:
     if not isinstance(record, dict):
         return [f"{field} must be an object"]
@@ -544,14 +579,7 @@ def _validate_record(record: object, field: str, today: date) -> list[str]:
         return [f"{field}.lane must be one of: {', '.join(LANES)}"]
     frontend = lane == "frontend"
     errors = _validate_keys(record, field, FRONTEND_KEYS if frontend else BACKEND_KEYS)
-    path = record.get("path")
-    path_pattern = FRONTEND_PATH_PATTERN if frontend else BACKEND_PATH_PATTERN
-    path_is_valid = (
-        isinstance(path, str)
-        and len(path) <= MAX_PATH_LENGTH
-        and path_pattern.fullmatch(path) is not None
-        and not any(part in (".", "..") for part in path.split("/"))
-    )
+    path_is_valid = is_exact_repository_path(record.get("path"), lane)
     if "path" in record and not path_is_valid:
         errors.append(
             f"{field}.path must be an exact repository file path for the {lane} lane"
@@ -982,6 +1010,12 @@ def _build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
     verify.add_argument("--root", type=Path, default=REPOSITORY_ROOT)
 
+    paths = commands.add_parser(
+        "record-paths",
+        help="print the source file of every record, one exact path per line",
+    )
+    paths.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
+
     frontend = commands.add_parser(
         "fingerprint-frontend", help="print the fingerprint of a Stryker mutant"
     )
@@ -1016,6 +1050,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             if problems:
                 raise RegistryError("\n".join(problems))
             print("Mutation registry fingerprints match the sources.")
+        elif arguments.command == "record-paths":
+            for source_path in record_source_paths(load_registry(arguments.registry)):
+                print(source_path)
         elif arguments.command == "fingerprint-frontend":
             source = read_source_text(arguments.root / arguments.path)
             print(

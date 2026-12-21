@@ -107,19 +107,70 @@ jobs:
 
       # The equivalent-mutant registry (ADR-061) and the sources its fingerprints
       # cover are those of the commit the nightly run tested, not those of the
-      # default branch tip that runs this recorder. The checkout is data for the
-      # record builder; nothing in it is executed.
-      - name: Check out the sources of that nightly run
+      # default branch tip that runs this recorder. This job is privileged (it
+      # holds a token and uploads artifacts), so that commit is never checked out:
+      # its working tree could carry anything a later step might run, and the
+      # nightly can run a commit that is not the tip of main. Instead the commit is
+      # proven to be an ancestor of main, and only the registry, uv.lock and the
+      # source files named by the registry's records are read through the contents
+      # API as plain text into nightly-source. Nothing there is executed, and no
+      # cache or artifact is restored for it.
+      - name: Read the registry and sources of that nightly run as data
         if: ${{ steps.pick.outputs.has_run == 'true' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.pick.outputs.nightly_head_sha }}
-          path: nightly-source
-          persist-credentials: false
-          sparse-checkout: |
-            app
-            frontend/src
-            quality
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY_HEAD_SHA: ${{ steps.pick.outputs.nightly_head_sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$NIGHTLY_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "The nightly head SHA is not a full lowercase SHA." >&2
+            exit 1
+          fi
+          relation="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${NIGHTLY_HEAD_SHA}" --jq '.status')"
+          if [[ "$relation" != "identical" && "$relation" != "behind" ]]; then
+            echo "The nightly head ${NIGHTLY_HEAD_SHA} is not an ancestor of main (${relation})." >&2
+            exit 1
+          fi
+
+          # Returns 44 for a file that does not exist at that commit and stops
+          # the step for any other failure, so a flaky API never becomes a record.
+          fetch_file() {
+            local relative="$1"
+            local target="nightly-source/${relative}"
+            local errors
+            errors="$(mktemp)"
+            mkdir -p "$(dirname "$target")"
+            if gh api -H "Accept: application/vnd.github.raw+json" -X GET \
+              "repos/${GITHUB_REPOSITORY}/contents/${relative}" \
+              -f "ref=${NIGHTLY_HEAD_SHA}" > "$target" 2> "$errors"; then
+              rm -f "$errors"
+              return 0
+            fi
+            rm -f "$target"
+            if grep -q "HTTP 404" "$errors"; then
+              rm -f "$errors"
+              return 44
+            fi
+            cat "$errors" >&2
+            rm -f "$errors"
+            exit 1
+          }
+
+          for required in quality/mutation-exclusions.json uv.lock; do
+            if ! fetch_file "$required"; then
+              echo "${required} does not exist at ${NIGHTLY_HEAD_SHA}." >&2
+              exit 1
+            fi
+          done
+          paths="$(mktemp)"
+          python3 scripts/quality/mutation_equivalents.py record-paths \
+            --registry nightly-source/quality/mutation-exclusions.json > "$paths"
+          while IFS= read -r relative; do
+            if ! fetch_file "$relative"; then
+              echo "::warning::${relative} does not exist at the nightly commit; the record reports it."
+            fi
+          done < "$paths"
+          rm -f "$paths"
 
       - name: Build the mutation score record
         if: ${{ steps.pick.outputs.has_run == 'true' }}

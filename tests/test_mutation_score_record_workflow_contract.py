@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -130,37 +132,351 @@ def test_checkout_keeps_no_credentials_and_runs_the_default_branch() -> None:
     assert "ref" not in checkout["with"]
 
 
-def test_the_nightly_sources_are_checked_out_as_data_for_the_registry() -> None:
-    name = "Check out the sources of that nightly run"
-    checkout = _step(name)
+READ_SOURCES = "Read the registry and sources of that nightly run as data"
 
-    assert checkout["if"] == "${{ steps.pick.outputs.has_run == 'true' }}"
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"] == {
-        "ref": "${{ steps.pick.outputs.nightly_head_sha }}",
-        "path": "nightly-source",
-        "persist-credentials": False,
-        "sparse-checkout": "app\nfrontend/src\nquality\n",
+
+def test_the_nightly_commit_is_never_checked_out_by_the_privileged_job() -> None:
+    text = RECORDER.read_text(encoding="utf-8")
+    checkouts = [
+        step
+        for step in _steps()
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    ]
+
+    # One checkout, of the default branch, before anything else; the commit the
+    # nightly tested is untrusted for a job that holds a token and uploads artifacts.
+    assert len(checkouts) == 1
+    assert _steps()[0] == checkouts[0]
+    assert checkouts[0]["with"] == {"persist-credentials": False}
+    assert "nightly_head_sha" not in text.split("- name: Choose the finished")[0]
+    for step in _steps():
+        options = step.get("with", {})
+        assert "ref" not in options, step["name"]
+        if "path" in options:
+            assert step["uses"].split("@")[0] in {
+                "actions/download-artifact",
+                "actions/upload-artifact",
+            }, step["name"]
+    assert not re.search(
+        r"git\s+(?:checkout|switch|clone|fetch|pull|worktree|submodule|restore|read-tree)",
+        text,
+    )
+    assert "actions/cache" not in text
+    assert "cache:" not in text
+    assert "sparse-checkout" not in text
+
+
+def test_the_nightly_sources_are_read_as_data_for_the_registry() -> None:
+    step = _step(READ_SOURCES)
+    script = step["run"]
+
+    assert step["if"] == "${{ steps.pick.outputs.has_run == 'true' }}"
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "NIGHTLY_HEAD_SHA": "${{ steps.pick.outputs.nightly_head_sha }}",
     }
     assert (
         _index("Choose the finished nightly run without a record")
-        < _index(name)
+        < _index("Download the shard evidence of that nightly run")
+        < _index(READ_SOURCES)
         < _index("Build the mutation score record")
     )
+    # The commit must be a full SHA and an ancestor of main (or main itself) ...
+    assert "^[0-9a-f]{40}$" in script
+    assert "compare/main...${NIGHTLY_HEAD_SHA}" in script
+    assert '"$relation" != "identical" && "$relation" != "behind"' in script
+    # ... and only text files are read from it, through the API.
+    assert "contents/${relative}" in script
+    assert "record-paths" in script
     build = _step("Build the mutation score record")["run"]
     assert "--source-root nightly-source" in build
     assert "--registry" not in build
+    assert (
+        "nightly-source"
+        not in _step("Download the shard evidence of that nightly run")["with"]["path"]
+    )
 
 
-def test_nothing_from_the_nightly_checkout_is_executed() -> None:
+def test_nothing_from_the_nightly_sources_is_executed() -> None:
     execution = re.compile(
-        r"(?:\b(?:python3?|bash|sh|node|npm|npx|uv|source)\s+|\./|\bcd\s+)"
+        r"(?:\b(?:python3?|bash|sh|node|npm|npx|uv|source|eval|make)\s+|\./|\bcd\s+)"
         r"\S*nightly-source"
     )
 
     for step in _steps():
         script = step.get("run", "")
         assert execution.search(script) is None, step["name"]
+        assert "chmod" not in script, step["name"]
+    reader = _step(READ_SOURCES)["run"]
+    for line in reader.splitlines():
+        if "nightly-source" in line:
+            assert not line.lstrip().startswith(("python3", "bash", "sh ", "node")), (
+                line
+            )
+
+
+def _gh_stub(directory: Path) -> Path:
+    """A `gh` that serves a directory of files as one commit and logs its calls."""
+
+    stub = directory / "bin"
+    stub.mkdir()
+    (stub / "gh").write_text(
+        r"""#!/usr/bin/env bash
+set -u
+printf '%s\n' "$*" >> "$GH_STUB_LOG"
+endpoint=""
+for argument in "$@"; do
+  case "$argument" in repos/*) endpoint="$argument" ;; esac
+done
+case "$endpoint" in
+  */compare/*)
+    printf '%s\n' "${GH_STUB_RELATION-behind}"
+    exit 0
+    ;;
+  */contents/*)
+    relative="${endpoint#*/contents/}"
+    if [ "${GH_STUB_FAIL:-}" = "$relative" ]; then
+      echo "gh: Internal Server Error (HTTP 500)" >&2
+      exit 1
+    fi
+    if [ -f "$GH_STUB_FILES/$relative" ]; then
+      cat "$GH_STUB_FILES/$relative"
+      exit 0
+    fi
+    echo "gh: Not Found (HTTP 404)" >&2
+    exit 1
+    ;;
+esac
+echo "unexpected call: $*" >&2
+exit 2
+""",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (stub / "python3").write_text(
+        # Python on Windows ends its lines with CR LF; a Linux runner does not.
+        '#!/usr/bin/env bash\nset -o pipefail\n"$STUB_PYTHON" "$@" | tr -d \'\\r\'\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    return stub
+
+
+SHA = "d" * 40
+REGISTRY_RECORDS = [
+    {"lane": "frontend", "path": "frontend/src/utils/example.ts"},
+    {"lane": "backend", "path": "app/services/news.py"},
+    {"lane": "backend", "path": "app/services/news.py"},
+    {"lane": "frontend", "path": "frontend/src/../../etc/passwd"},
+    {"lane": "backend", "path": "app/services/gone.py"},
+]
+
+
+class _Run:
+    def __init__(self, returncode: int, stdout: str, stderr: str, calls: list[str]):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+        self.calls = calls
+        self.work: Path
+
+    def fetched(self) -> list[str]:
+        marker = "repos/egorribun/university_ecosystem/contents/"
+        return [
+            call.split(marker)[1].split(" ")[0]
+            for call in self.calls
+            if "/contents/" in call
+        ]
+
+
+def _read_sources(
+    tmp_path: Path,
+    *,
+    sha: str = SHA,
+    relation: str = "behind",
+    registry: str | None = None,
+    omit: tuple[str, ...] = (),
+    fail: str = "",
+) -> _Run:
+    work = tmp_path / "work"
+    (work / "scripts" / "quality").mkdir(parents=True)
+    shutil.copy(
+        SCRIPTS / "mutation_equivalents.py",
+        work / "scripts" / "quality" / "mutation_equivalents.py",
+    )
+    served = tmp_path / "served"
+    contents = {
+        "quality/mutation-exclusions.json": registry
+        if registry is not None
+        else json.dumps({"version": 2, "equivalent_mutants": REGISTRY_RECORDS}),
+        "uv.lock": "version = 1\n",
+        "frontend/src/utils/example.ts": "export const a = 1\n",
+        "app/services/news.py": "def list():\n    pass\n",
+    }
+    for relative, text in contents.items():
+        if relative in omit:
+            continue
+        target = served / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode("utf-8"))
+    served.mkdir(exist_ok=True)
+    log = tmp_path / "gh.log"
+    log.write_text("", encoding="utf-8")
+    stub = _gh_stub(tmp_path)
+    environment = {
+        **os.environ,
+        "PATH": f"{stub.as_posix()}{os.pathsep}{os.environ['PATH']}",
+        "STUB_PYTHON": Path(sys.executable).as_posix(),
+        "GH_STUB_LOG": log.as_posix(),
+        "GH_STUB_FILES": served.as_posix(),
+        "GH_STUB_RELATION": relation,
+        "GH_STUB_FAIL": fail,
+        "GH_TOKEN": "token",
+        "GITHUB_REPOSITORY": "egorribun/university_ecosystem",
+        "NIGHTLY_HEAD_SHA": sha,
+    }
+    returncode, stdout, stderr = asyncio.run(
+        _run_script_output(_step(READ_SOURCES)["run"], work, environment)
+    )
+    run = _Run(returncode, stdout, stderr, log.read_text(encoding="utf-8").splitlines())
+    run.work = work / "nightly-source"
+    return run
+
+
+def test_the_reader_fetches_the_registry_the_lock_and_exactly_the_listed_sources(
+    tmp_path: Path,
+) -> None:
+    run = _read_sources(tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert f"compare/main...{SHA}" in run.calls[0]
+    # The unlisted path (a `..` part) and the duplicate are never requested.
+    assert run.fetched() == [
+        "quality/mutation-exclusions.json",
+        "uv.lock",
+        "app/services/gone.py",
+        "app/services/news.py",
+        "frontend/src/utils/example.ts",
+    ]
+    contents_calls = [call for call in run.calls if "/contents/" in call]
+    assert all(f"ref={SHA}" in call for call in contents_calls)
+    assert all("-X GET" in call for call in contents_calls)
+    assert all("raw+json" in call for call in contents_calls)
+    written = sorted(
+        path.relative_to(run.work).as_posix()
+        for path in run.work.rglob("*")
+        if path.is_file()
+    )
+    assert written == [
+        "app/services/news.py",
+        "frontend/src/utils/example.ts",
+        "quality/mutation-exclusions.json",
+        "uv.lock",
+    ]
+    assert (run.work / "app/services/news.py").read_bytes() == (
+        b"def list():\n    pass\n"
+    )
+    assert not (tmp_path / "work" / "etc").exists()
+
+
+def test_a_source_missing_at_the_commit_is_left_for_the_record_to_report(
+    tmp_path: Path,
+) -> None:
+    run = _read_sources(tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert "::warning::app/services/gone.py does not exist at the nightly commit" in (
+        run.stdout
+    )
+    assert not (run.work / "app/services/gone.py").exists()
+
+
+@pytest.mark.parametrize(
+    "sha",
+    [
+        "",
+        "main",
+        "D" * 40,
+        "d" * 39,
+        "d" * 41,
+        "d" * 40 + "\n",
+        "d" * 40 + "/../x",
+        "refs/heads/main",
+        "d" * 39 + "g",
+        "$(touch pwned)",
+    ],
+)
+def test_the_reader_rejects_anything_but_a_full_lowercase_sha(
+    tmp_path: Path, sha: str
+) -> None:
+    run = _read_sources(tmp_path, sha=sha)
+
+    assert run.returncode == 1
+    assert "not a full lowercase SHA" in run.stderr
+    assert run.calls == []
+    assert not run.work.exists()
+    assert not (tmp_path / "work" / "pwned").exists()
+
+
+@pytest.mark.parametrize("relation", ["ahead", "diverged", "", "unknown"])
+def test_the_reader_rejects_a_commit_that_is_not_an_ancestor_of_main(
+    tmp_path: Path, relation: str
+) -> None:
+    run = _read_sources(tmp_path, relation=relation)
+
+    assert run.returncode == 1
+    assert "is not an ancestor of main" in run.stderr
+    assert len(run.calls) == 1
+    assert not run.work.exists()
+
+
+def test_the_reader_accepts_main_itself(tmp_path: Path) -> None:
+    run = _read_sources(tmp_path, relation="identical")
+
+    assert run.returncode == 0, run.stderr
+
+
+@pytest.mark.parametrize("required", ["quality/mutation-exclusions.json", "uv.lock"])
+def test_the_registry_and_the_lock_must_exist_at_the_commit(
+    tmp_path: Path, required: str
+) -> None:
+    run = _read_sources(tmp_path, omit=(required,))
+
+    assert run.returncode == 1
+    assert f"{required} does not exist at {SHA}" in run.stderr
+    assert not (run.work / required).exists()
+
+
+def test_a_failing_api_call_stops_the_step_instead_of_becoming_a_record(
+    tmp_path: Path,
+) -> None:
+    run = _read_sources(tmp_path, fail="app/services/news.py")
+
+    assert run.returncode == 1
+    assert "HTTP 500" in run.stderr
+
+
+@pytest.mark.parametrize(
+    "registry",
+    [
+        '{"version": 1, "exclusions": []}',
+        '{"version": 2, "equivalent_mutants": []}',
+    ],
+)
+def test_a_registry_that_lists_nothing_fetches_only_the_registry_and_the_lock(
+    tmp_path: Path, registry: str
+) -> None:
+    run = _read_sources(tmp_path, registry=registry)
+
+    assert run.returncode == 0, run.stderr
+    assert run.fetched() == ["quality/mutation-exclusions.json", "uv.lock"]
+
+
+def test_an_unreadable_registry_stops_the_step(tmp_path: Path) -> None:
+    run = _read_sources(tmp_path, registry='{"version": 2, "version": 2}')
+
+    assert run.returncode == 1
+    assert "duplicate JSON key" in run.stderr
 
 
 def test_overlapping_schedules_are_serialised_per_tool() -> None:
@@ -254,7 +570,9 @@ def test_the_matrix_follows_the_shard_contracts_of_the_nightly_workflow() -> Non
     )
 
 
-async def _run_script(script: str, cwd: Path, env: dict[str, str]) -> tuple[int, str]:
+async def _run_script_output(
+    script: str, cwd: Path, env: dict[str, str]
+) -> tuple[int, str, str]:
     process = await asyncio.create_subprocess_exec(
         _bash(),
         "-c",
@@ -264,8 +582,17 @@ async def _run_script(script: str, cwd: Path, env: dict[str, str]) -> tuple[int,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    _, stderr = await process.communicate()
-    return process.returncode or 0, stderr.decode("utf-8", "replace")
+    stdout, stderr = await process.communicate()
+    return (
+        process.returncode or 0,
+        stdout.decode("utf-8", "replace"),
+        stderr.decode("utf-8", "replace"),
+    )
+
+
+async def _run_script(script: str, cwd: Path, env: dict[str, str]) -> tuple[int, str]:
+    returncode, _, stderr = await _run_script_output(script, cwd, env)
+    return returncode, stderr
 
 
 def test_the_shard_pattern_step_substitutes_the_run_and_attempt(tmp_path: Path) -> None:
