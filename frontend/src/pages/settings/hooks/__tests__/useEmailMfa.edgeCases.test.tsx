@@ -474,4 +474,23 @@ describe("useEmailMfa edge cases", () => {
 
     expect(result.current.emailMfaBusy).toBe(false)
   })
+
+  it("does not disable email MFA when the session changed before the step-up replay", async () => {
+    let replayStepUp: (() => Promise<void>) | undefined
+    const openStepUpFor = vi.fn((action: () => Promise<void>) => {
+      replayStepUp = action
+    })
+    const { result, rerender } = await renderEmailMfa({ openStepUpFor })
+
+    act(() => result.current.handleDisableEmailMfa())
+    rotateBrowserSession()
+    mocks.user = account("user-2")
+    rerender()
+    await act(async () => {
+      await replayStepUp!()
+    })
+
+    expect(mocks.disableEmailMfa).not.toHaveBeenCalled()
+    expect(result.current.emailMfaBusy).toBe(false)
+  })
 })

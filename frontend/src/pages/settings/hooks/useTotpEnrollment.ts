@@ -259,7 +259,7 @@ export function useTotpEnrollment({
       await deletePendingTotpEnrollment(enrollmentId)
       if (!isCurrent()) return
       setTotpDraft(null)
-      if (!(await refreshUser(isCurrent)) || !isCurrent()) return
+      await refreshUser(isCurrent)
     } catch (error) {
       if (!isCurrent()) return
       const message = resolveDetailMessage(error, t("settings:security.snackbar.totpCancelFailed"))
