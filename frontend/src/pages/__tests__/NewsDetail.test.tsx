@@ -200,18 +200,22 @@ vi.mock("@/components/settings", async (importOriginal) => ({
     open,
     message,
     severity,
+    anchorOrigin,
   }: {
     children: ReactNode
     onClose?: () => void
     open: boolean
     message: string
     severity?: string
+    anchorOrigin?: { vertical: string; horizontal: string }
   }) => (
     <div
       data-testid="news-snackbar"
       data-open={String(open)}
       data-message={message}
       data-severity={severity}
+      data-anchor-vertical={anchorOrigin?.vertical}
+      data-anchor-horizontal={anchorOrigin?.horizontal}
     >
       {children}
       {onClose ? <button aria-label="snackbar-close" onClick={onClose} /> : null}
@@ -692,6 +696,9 @@ describe("NewsDetail", () => {
     const snackbar = screen.getByTestId("news-snackbar")
     expect(snackbar).toHaveAttribute("data-open", "false")
     expect(snackbar).toHaveAttribute("data-message", "")
+    // Toasts rise from the bottom edge, centred on the page.
+    expect(snackbar).toHaveAttribute("data-anchor-vertical", "bottom")
+    expect(snackbar).toHaveAttribute("data-anchor-horizontal", "center")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     act(() => mocks.shareNotify("news:notifications.shareSuccess"))
