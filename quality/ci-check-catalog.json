@@ -5134,6 +5134,12 @@
               "path_pattern": "pytest-report.xml",
               "required": false,
               "provenance": "run_id_attempt"
+            },
+            {
+              "name_pattern": "weekly-test-duration-map-${{ github.run_id }}-attempt-${{ github.run_attempt }}",
+              "path_pattern": "test-duration-map",
+              "required": false,
+              "provenance": "run_id_attempt"
             }
           ],
           "retry_policy": {

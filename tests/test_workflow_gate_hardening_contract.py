@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shlex
@@ -667,227 +669,174 @@ def test_inline_trivy_builds_do_not_use_shared_github_actions_cache() -> None:
     assert scan["exit-code"] == "1"
 
 
-def test_weekly_duration_writer_keeps_trust_and_credential_boundaries() -> None:
+def test_weekly_duration_refresh_keeps_trust_and_read_only_boundaries() -> None:
     workflow = _load("weekly-test-durations.yml")
     events = workflow.get("on", workflow.get(True))
     assert set(events) == {"schedule", "repository_dispatch"}
     assert events["repository_dispatch"] == {"types": ["run-weekly-test-durations"]}
     assert workflow["permissions"] == {"actions": "read", "contents": "read"}
     shard = workflow["jobs"]["refresh-shard"]
-    writer = workflow["jobs"]["refresh"]
+    publisher = workflow["jobs"]["refresh"]
     assert shard["permissions"] == {"contents": "read"}
     assert shard["if"] == "${{ github.ref == 'refs/heads/main' }}"
-    assert writer["permissions"] == {
-        "actions": "read",
-        "contents": "write",
-        "pull-requests": "write",
-    }
-    assert writer["needs"] == "refresh-shard"
-    assert writer["if"] == "${{ always() && github.ref == 'refs/heads/main' }}"
-    assert _step(writer, "Fail if a duration shard failed")["if"] == (
+    assert publisher["permissions"] == {"actions": "read", "contents": "read"}
+    assert publisher["needs"] == "refresh-shard"
+    assert publisher["if"] == "${{ always() && github.ref == 'refs/heads/main' }}"
+    assert _step(publisher, "Fail if a duration shard failed")["if"] == (
         "${{ needs.refresh-shard.result != 'success' }}"
     )
-    assert _names(writer).index("Verify trusted main source") < _names(writer).index(
-        "Open update pull request"
-    )
-    assert _step(writer, "Checkout")["with"]["ref"] == "main"
-    assert _step(writer, "Open update pull request")["env"] == {
-        "GH_TOKEN": "${{ github.token }}"
-    }
-    for job in (shard, writer):
+    names = _names(publisher)
+    assert names[-3:] == [
+        "Rewrite duration map",
+        "Record duration map provenance",
+        "Upload refreshed duration map",
+    ]
+    assert names.index("Verify trusted main source") < len(names) - 3
+    assert _step(publisher, "Checkout")["with"]["ref"] == "main"
+    for job in (shard, publisher):
         assert _step(job, "Checkout")["with"]["persist-credentials"] is False
 
+    # Actions may not open pull requests here: no token reaches a step, and no
+    # step writes to the repository. The map leaves the run only as an artifact.
+    source = (WORKFLOWS / "weekly-test-durations.yml").read_text(encoding="utf-8")
+    assert not re.search(r"github\.token|GITHUB_TOKEN|GH_TOKEN|secrets\.", source)
+    for step in (*shard["steps"], *publisher["steps"]):
+        assert not re.search(
+            r"\bgit\s+(?:add|commit|push|switch|checkout|branch)\b|\bgh\s",
+            step.get("run", ""),
+        ), step.get("name")
+    # A partial rerun leaves passed shards under an earlier attempt, so the
+    # download takes every attempt and the merge picks the newest per shard.
+    download = _step(publisher, "Download shard JUnit reports")["with"]
+    assert download["pattern"] == "weekly-test-duration-shard-*"
+    assert download["digest-mismatch"] == "error"
+    assert "run-id" not in download
+    assert (
+        '--run-attempt "$GITHUB_RUN_ATTEMPT"'
+        in (_step(publisher, "Merge shard JUnit reports")["run"])
+    )
+    upload = _step(publisher, "Upload refreshed duration map")
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    assert upload["with"] == {
+        "name": (
+            "weekly-test-duration-map-${{ github.run_id }}"
+            "-attempt-${{ github.run_attempt }}"
+        ),
+        "path": "test-duration-map",
+        "if-no-files-found": "error",
+    }
 
-@pytest.fixture
-def weekly_duration_writer(pytester, monkeypatch: pytest.MonkeyPatch):
-    import secrets
 
-    writer = _load("weekly-test-durations.yml")["jobs"]["refresh"]
-    verify = _step(writer, "Verify trusted main source")["run"]
-    publish = _step(writer, "Open update pull request")["run"]
-    assert "${{" not in verify + publish, "Runner expressions need substitution"
+@pytest.mark.parametrize("case", ["trusted", "wrong-ref", "stale-source"])
+def test_weekly_duration_refresh_builds_the_map_beside_the_checkout(
+    pytester, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    publisher = _load("weekly-test-durations.yml")["jobs"]["refresh"]
+    steps = [
+        _step(publisher, name)["run"]
+        for name in (
+            "Verify trusted main source",
+            "Rewrite duration map",
+            "Record duration map provenance",
+        )
+    ]
+    assert not any("${{" in step for step in steps), "Runner expressions remain"
 
     git_bash = Path("C:/Program Files/Git/bin/bash.exe")
     bash = (
         str(git_bash) if os.name == "nt" and git_bash.exists() else shutil.which("bash")
     )
-    assert bash, "Real Bash is required for the duration writer contract"
+    assert bash, "Real Bash is required for the duration refresh contract"
     monkeypatch.chdir(pytester.path)
-    for name in tuple(os.environ):
-        if name in {"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "GITHUB_TOKEN"} or (
-            name.startswith(("GIT_", "GH_", "BASH_FUNC_"))
-        ):
-            monkeypatch.delenv(name, raising=False)
-    empty_bin = pytester.path / "empty-bin"
-    empty_bin.mkdir()
-    monkeypatch.setenv("PATH", empty_bin.as_posix())
-    marker = secrets.token_urlsafe(32)
+    for name in ("BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS"):
+        monkeypatch.delenv(name, raising=False)
     sha = "a" * 40
     for name, value in {
         "GITHUB_REF": "refs/heads/main",
+        "GITHUB_SHA": sha,
         "GITHUB_RUN_ID": "12345",
+        "GITHUB_RUN_ATTEMPT": "2",
+        "GITHUB_STEP_SUMMARY": "summary.md",
         "EVENT_SHA": sha,
         "WORKFLOW_SHA": sha,
         "TEST_TRUSTED_SHA": sha,
-        "TEST_CHECKOUT_SHA": sha,
-        "TEST_EXPECTED_TOKEN": marker,
+        "TEST_PYTHON": Path(sys.executable).as_posix(),
+        "TEST_ROOT": ROOT.as_posix(),
     }.items():
         monkeypatch.setenv(name, value)
+    if case == "wrong-ref":
+        monkeypatch.setenv("GITHUB_REF", "refs/heads/other")
+    elif case == "stale-source":
+        monkeypatch.setenv("WORKFLOW_SHA", "b" * 40)
 
-    journal = pytester.path / "writer-events.txt"
-    monkeypatch.setenv("TEST_WRITER_JOURNAL", journal.as_posix())
-    # Only remote Git/PR effects are doubled. The checked-in Bash, its failure
-    # propagation and the selected command-local credential helper execute.
+    checked_in = Path("quality/test-durations.json")
+    checked_in.parent.mkdir()
+    history = {
+        "version": 1,
+        "default_duration_seconds": 1.0,
+        "durations": {"tests/test_old.py": 2.5},
+    }
+    checked_in.write_text(json.dumps(history), encoding="utf-8")
+    before = checked_in.read_bytes()
+    Path("pytest-report.xml").write_text(
+        '<testsuite><testcase file="tests/test_new.py" time="4.25" /></testsuite>',
+        encoding="utf-8",
+    )
+    # Only the remote Git reads and the locked interpreter are doubled; the
+    # checked-in Bash and both repository scripts execute as written.
     transport = r"""
-record() { printf '%s\n' "$1" >> "$TEST_WRITER_JOURNAL"; }
-gh() {
-  if [[ "$*" == "auth git-credential get" ]]; then
-    local protocol host blank
-    IFS= read -r protocol
-    IFS= read -r host
-    IFS= read -r blank
-    [[ "$protocol" == protocol=https && "$host" == host=github.com ]]
-    [[ -z "$blank" && -n "${GH_TOKEN:-}" ]]
-    printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s\n' "$GH_TOKEN"
-  elif [[ "$#" == 10 && "$*" == "pr create --base main --head automation/test-durations-12345 --title chore(quality): refresh pytest duration map --body Automated weekly refresh from pytest JUnit timings." ]]; then
-    record pr
-    return "$TEST_PR_STATUS"
-  else
-    return 91
-  fi
-}
-export -f gh record
 git() {
-  case "$1" in
-    fetch)
-      [[ "$*" == "fetch origin refs/heads/main:refs/remotes/origin/main --depth=1" ]]
-      ;;
-    rev-parse)
-      case "$2" in
-        refs/remotes/origin/main) printf '%s\n' "$TEST_TRUSTED_SHA" ;;
-        HEAD) printf '%s\n' "$TEST_CHECKOUT_SHA" ;;
-        *) return 92 ;;
-      esac
-      ;;
-    diff)
-      [[ "$*" == "diff --quiet -- quality/test-durations.json" ]] || return 93
-      return "$TEST_DIFF_STATUS"
-      ;;
-    switch)
-      [[ "$*" == "switch --create automation/test-durations-12345" ]] || return 94
-      record switch
-      ;;
-    config)
-      case "$*" in
-        "config user.name github-actions[bot]") record config-name ;;
-        "config user.email 41898282+github-actions[bot]@users.noreply.github.com") record config-email ;;
-        *) record forbidden-config; return 95 ;;
-      esac
-      ;;
-    add)
-      [[ "$*" == "add quality/test-durations.json" ]] || return 96
-      record add
-      ;;
-    commit)
-      [[ "$#" == 3 && "$*" == "commit -m chore(quality): refresh pytest duration map" ]] || return 97
-      record commit
-      ;;
-    -c)
-      [[ "$#" == 8 && "$2" == credential.helper= && "$3" == -c ]] || return 98
-      [[ "$4" == 'credential.https://github.com.helper=!gh auth git-credential' ]] || return 98
-      [[ "$5 $6 $7 $8" == "push --set-upstream origin automation/test-durations-12345" ]] || return 98
-      local helper credentials expected
-      helper="${4#credential.https://github.com.helper=!}"
-      credentials="$(printf 'protocol=https\nhost=github.com\n\n' |
-        "$BASH" --noprofile --norc -e -o pipefail -c "$helper get")" || return 99
-      expected="$(printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s' "$TEST_EXPECTED_TOKEN")"
-      [[ "$credentials" == "$expected" ]] || return 99
-      record authenticated-push
-      return "$TEST_PUSH_STATUS"
-      ;;
-    push)
-      record unauthenticated-push
-      return 90
-      ;;
-    *) return 100 ;;
+  case "$*" in
+    "fetch origin refs/heads/main:refs/remotes/origin/main --depth=1") ;;
+    "rev-parse refs/remotes/origin/main") printf '%s\n' "$TEST_TRUSTED_SHA" ;;
+    "rev-parse HEAD") printf '%s\n' "$TEST_TRUSTED_SHA" ;;
+    *) return 90 ;;
   esac
 }
+uv() {
+  [[ "$1 $2" == "run python" ]] || return 91
+  local script="$3"
+  shift 3
+  "$TEST_PYTHON" "$TEST_ROOT/$script" "$@"
+}
 """
-    script = pytester.path / "actual-weekly-writer.sh"
-    script.write_text(
-        transport
-        + "\n(\nunset GH_TOKEN\n"
-        + verify
-        + "\n)\nunset EVENT_SHA WORKFLOW_SHA\n"
-        + publish,
+    Path("refresh.sh").write_text(
+        transport + "".join(f"\n(\n{step}\n)\n" for step in steps),
         encoding="utf-8",
         newline="\n",
     )
 
-    def run(case: str):
-        journal.unlink(missing_ok=True)
-        monkeypatch.setenv("GH_TOKEN", marker)
-        monkeypatch.setenv("TEST_DIFF_STATUS", "0" if case == "unchanged" else "1")
-        monkeypatch.setenv("TEST_PUSH_STATUS", "77" if case == "push-failed" else "0")
-        monkeypatch.setenv("TEST_PR_STATUS", "78" if case == "pr-failed" else "0")
-        if case == "missing-token":
-            monkeypatch.delenv("GH_TOKEN")
-        elif case == "wrong-ref":
-            monkeypatch.setenv("GITHUB_REF", "refs/heads/other")
-        elif case == "stale-source":
-            monkeypatch.setenv("WORKFLOW_SHA", "b" * 40)
-        result = pytester.run(
-            bash,
-            "--noprofile",
-            "--norc",
-            "-e",
-            "-o",
-            "pipefail",
-            script.as_posix(),
-            timeout=20,
-        )
-        leaked = marker in result.stdout.str() + result.stderr.str()
-        assert not leaked, "The writer exposed its synthetic credential"
-        events = (
-            journal.read_text(encoding="utf-8").splitlines() if journal.exists() else []
-        )
-        return result.ret, events
+    result = pytester.run(
+        bash,
+        "--noprofile",
+        "--norc",
+        "-e",
+        "-o",
+        "pipefail",
+        "refresh.sh",
+        timeout=60,
+    )
 
-    return run
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "changed",
-        "unchanged",
-        "missing-token",
-        "push-failed",
-        "pr-failed",
-        "wrong-ref",
-        "stale-source",
-    ],
-)
-def test_weekly_duration_writer_authenticates_only_the_guarded_push(
-    weekly_duration_writer, case: str
-) -> None:
-    status, events = weekly_duration_writer(case)
-    mutations = ["switch", "config-name", "config-email", "add", "commit"]
-    if case == "changed":
-        assert status == 0
-        assert events == [*mutations, "authenticated-push", "pr"]
-    elif case == "unchanged":
-        assert status == 0
-        assert events == []
-    elif case == "push-failed":
-        assert status == 77
-        assert events == [*mutations, "authenticated-push"]
-    elif case == "pr-failed":
-        assert status == 78
-        assert events == [*mutations, "authenticated-push", "pr"]
-    else:
-        assert status != 0
-        assert events == []
+    assert checked_in.read_bytes() == before
+    if case != "trusted":
+        assert result.ret != 0
+        assert not Path("test-duration-map").exists()
+        return
+    assert result.ret == 0, result.stderr.str()
+    published = Path("test-duration-map/test-durations.json").read_bytes()
+    assert json.loads(published)["durations"] == {
+        "tests/test_new.py": 4.25,
+        "tests/test_old.py": 2.5,
+    }
+    provenance = json.loads(
+        Path("test-duration-map/provenance.json").read_text(encoding="utf-8")
+    )
+    assert provenance["run_id"] == 12345
+    assert provenance["run_attempt"] == 2
+    assert provenance["source_sha"] == sha
+    assert provenance["sha256"] == hashlib.sha256(published).hexdigest()
+    assert provenance["differs_from_source"] is True
+    assert provenance["sha256"] in Path("summary.md").read_text(encoding="utf-8")
 
 
 def test_weekly_cleanup_stays_manual_until_the_first_deployment() -> None:
