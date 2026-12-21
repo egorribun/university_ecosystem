@@ -385,7 +385,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
         blockNullProfile = false
         view.unmount()
         suspendedTransition.resolve()
-        await suspendedTransition
+        await suspendedTransition.promise
       })
       queryClient.clear()
     }
@@ -755,7 +755,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
       await act(async () => {
         blockPendingProfile = false
         suspendedTransition.resolve()
-        await suspendedTransition
+        await suspendedTransition.promise
       })
       expect(view.result.current.user).toEqual(nextProfile)
 
@@ -797,7 +797,7 @@ describe("useProfileSync cache and unauthorized lifecycle", () => {
         blockPendingProfile = false
         view.unmount()
         suspendedTransition.resolve()
-        await suspendedTransition
+        await suspendedTransition.promise
       })
       queryClient.clear()
     }

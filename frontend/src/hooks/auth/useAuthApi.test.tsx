@@ -3281,14 +3281,14 @@ describe("authentication cancellation boundaries", () => {
   })
 
   it("resolves false when logout finishes after unmount", async () => {
-    const Response = deferred<{ status: number; data: object }>()
-    mocks.apiPost.mockImplementationOnce(() => Response.promise)
+    const logoutResponse = deferred<{ status: number; data: object }>()
+    mocks.apiPost.mockImplementationOnce(() => logoutResponse.promise)
     const w = makeWires({ user: fullUser() })
     const { result, unmount } = renderApi(w)
     const pending = result.current.logout()
     await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout"))
     unmount()
-    Response.resolve({ status: 200, data: {} })
+    logoutResponse.resolve({ status: 200, data: {} })
 
     await expect(pending).resolves.toBe(false)
     expect(w.handleUnauthorized).not.toHaveBeenCalled()
