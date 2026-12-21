@@ -30,6 +30,7 @@ import {
   buildCanonicalCheckerToolchain,
   assertCanonicalTypeScriptCheckerConfig,
   canonicalTypeScriptCheckerConfig,
+  equivalentRegistryContext,
   generateInstrumenterPreflight,
   listPolicyFiles,
   mutantSignature,
@@ -5255,6 +5256,7 @@ async function main() {
       expectedPatterns,
       preflightByFile,
       toolchain,
+      ...(await equivalentRegistryContext({ partialDenominator: focusedMutationRun })),
     })
     const {
       stryker: strykerVersion,
