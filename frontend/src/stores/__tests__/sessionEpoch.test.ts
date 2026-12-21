@@ -92,6 +92,8 @@ describe("account lifetime epochs", () => {
     // Only a verified profile/key publication may bind the new generation.
     acceptBrowserSessionGeneration()
     expect(captureSessionEpoch()()).toBe(true)
+    // Adopting another tab's generation is not a failed rotation.
+    expect(hasFailedBrowserSessionRotation()).toBe(false)
   })
 
   it.each(["not-json", "{}", '{"nonce":"","hash":null}', '{"nonce":"valid","hash":42}'])(
@@ -443,6 +445,19 @@ describe("account lifetime epochs", () => {
     expect(getBrowserSessionGeneration()).toBeNull()
     expect(establishBrowserSession("key", null)).toBeNull()
   })
+
+  it.each([null, undefined])(
+    "reads a runtime whose localStorage is %s as unavailable, not as an absent marker",
+    (storage) => {
+      // A signed-out tab with no marker is current; without storage it cannot know that.
+      expect(isCurrentBrowserSession()).toBe(true)
+      vi.stubGlobal("localStorage", storage)
+
+      expect(isCurrentBrowserSession()).toBe(false)
+      expect(getBrowserSessionGeneration()).toBeNull()
+      expect(beginBrowserSessionTransition("login").status).toBe("denied")
+    }
+  )
 
   it("keeps online ownership only while an exact owned snapshot remains after a failed write", () => {
     localStorage.setItem(KEY, JSON.stringify({ nonce: "owned-generation", hash: "profile-owned" }))

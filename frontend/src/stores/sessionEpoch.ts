@@ -78,9 +78,9 @@ let signInRecovery: { attempt: number; nonce: string } | null = null
 
 const readGenerationSnapshot = (): GenerationSnapshot => {
   try {
-    const storage = globalThis.localStorage
-    if (!storage) return { status: "unavailable" }
-    const raw = storage.getItem(GENERATION_KEY)
+    // A runtime without storage (`localStorage` null or undefined) throws on
+    // this read, and the catch below reports it as "unavailable".
+    const raw = globalThis.localStorage.getItem(GENERATION_KEY)
     if (raw === null) return { status: "absent" }
     let decoded: unknown
     try {
@@ -210,7 +210,7 @@ export const acceptBrowserSessionGeneration = () => {
       return
     }
     boundGeneration = snapshot.status === "present" ? snapshot.value.nonce : null
-    clearFailedRotation()
+    // Nothing to clear: failed-rotation state only exists under the latch above.
   } finally {
     scheduleSessionIdentityNotification()
   }
