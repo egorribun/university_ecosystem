@@ -353,6 +353,64 @@ describe("useMapWeather — behavioral contracts", () => {
     }
   })
 
+  it("drops provider timestamps with a month outside 01-12 or without a minute field", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      jsonResponse({
+        current: BASE_CURRENT,
+        hourly: {
+          time: ["2026-00-15T07:00", "2026-13-15T08:00", "2026-05-15T09", "2026-05-15T10:00"],
+          temperature_2m: [1, 2, 3, 4],
+          weather_code: [0, 0, 0, 0],
+        },
+      })
+    )
+
+    const client = new QueryClient()
+    const { result, unmount } = renderHook(() => useMapWeather(), {
+      wrapper: createWrapper(client),
+    })
+
+    try {
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(result.current.data?.hourlyForecast).toEqual([
+        { hour: 10, temperature: 4, condition: "clear" },
+      ])
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it.each([
+    ["a string", "2026-05-15T07:00"],
+    ["an object", { "0": "2026-05-15T07:00" }],
+    ["a number", 7],
+  ])(
+    "returns an empty hourly forecast when the provider sends its time list as %s",
+    async (_kind, time) => {
+      fetchMock.mockImplementationOnce(async () =>
+        jsonResponse({
+          current: BASE_CURRENT,
+          hourly: { time, temperature_2m: [5], weather_code: [0] },
+        })
+      )
+
+      const client = new QueryClient()
+      const { result, unmount } = renderHook(() => useMapWeather(), {
+        wrapper: createWrapper(client),
+      })
+
+      try {
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+        expect(result.current.data?.hourlyForecast).toEqual([])
+        expect(result.current.data?.temperature).toBe(Math.round(BASE_CURRENT.temperature_2m))
+      } finally {
+        unmount()
+        client.clear()
+      }
+    }
+  )
+
   it("ignores and preserves localStorage entries in LHCI mode while returning full deterministic data", async () => {
     vi.stubEnv("VITE_LHCI", "true")
     vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW)

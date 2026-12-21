@@ -112,6 +112,48 @@ describe("events hooks SSR fallbacks", () => {
     ).toContain("<span>true:true</span>")
   })
 
+  it("renders no browser-cached My Events for a signed-in user on the server", () => {
+    expect(typeof window).toBe("undefined")
+    const previousStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+    // Adversarial inherited-browser-state boundary: readable storage that holds this
+    // user's cached list while `window` stays absent.
+    const cachedStorage = {
+      length: 1,
+      clear: () => undefined,
+      getItem: (key: string) =>
+        key === "events:my:en:user-1"
+          ? JSON.stringify([event("cached-1", "Cached workshop")])
+          : null,
+      key: () => null,
+      removeItem: () => undefined,
+      setItem: () => undefined,
+    } satisfies Storage
+    function MyEventsProbe() {
+      const mine = useMyEventsQuery({ language: "en", userId: "user-1" })
+      return <span>{`${mine.data === undefined}:${mine.isPlaceholderData}`}</span>
+    }
+    try {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        writable: true,
+        value: cachedStorage,
+      })
+      expect(
+        renderToString(
+          <QueryClientProvider client={createClient()}>
+            <MyEventsProbe />
+          </QueryClientProvider>
+        )
+      ).toContain("<span>true:false</span>")
+    } finally {
+      if (previousStorageDescriptor) {
+        Object.defineProperty(globalThis, "localStorage", previousStorageDescriptor)
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage")
+      }
+    }
+  })
+
   it("keeps an authenticated server render free of events data and requests", () => {
     expect(typeof window).toBe("undefined")
     const previousAuth = useAuthStore.getState()

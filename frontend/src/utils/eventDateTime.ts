@@ -61,6 +61,8 @@ const INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
 const HAS_EXPLICIT_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/i
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000
 const OFFSET_SEARCH_RADIUS_MS = 36 * 60 * 60 * 1000
+// One sample every three hours from 36 hours before to 36 hours after the typed time.
+const OFFSET_SAMPLE_COUNT = 25
 
 function createFormatter(timeZone: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat("en-US", {
@@ -91,32 +93,24 @@ function readParts(formatter: Intl.DateTimeFormat, epochMilliseconds: number): D
   }
 }
 
-/** Build a UTC scalar without Date.UTC's special handling for years 0–99. */
+/**
+ * Build a UTC scalar without Date.UTC's special handling for years 0–99.
+ *
+ * A month, day or hour outside its range rolls the date over, which the
+ * round trip below rejects (the year or the day of the month no longer
+ * matches). A minute of 60 or more rolls into the next hour of the same day,
+ * so it is the one field bounded explicitly. The digits come from a fixed
+ * pattern or from the zone formatter, so no field is ever negative.
+ */
 function wallPartsToScalar(parts: DateTimeParts): number | null {
-  if (
-    parts.year < 1 ||
-    parts.year > 9999 ||
-    parts.month < 1 ||
-    parts.month > 12 ||
-    parts.day < 1 ||
-    parts.hour < 0 ||
-    parts.hour > 23 ||
-    parts.minute < 0 ||
-    parts.minute > 59 ||
-    parts.second < 0 ||
-    parts.second > 59
-  ) {
+  if (parts.year < 1 || parts.year > 9999 || parts.minute > 59) {
     return null
   }
 
   const date = new Date(0)
   date.setUTCFullYear(parts.year, parts.month - 1, parts.day)
   date.setUTCHours(parts.hour, parts.minute, parts.second, 0)
-  if (
-    date.getUTCFullYear() !== parts.year ||
-    date.getUTCMonth() + 1 !== parts.month ||
-    date.getUTCDate() !== parts.day
-  ) {
+  if (date.getUTCFullYear() !== parts.year || date.getUTCDate() !== parts.day) {
     return null
   }
   return date.getTime()
@@ -137,10 +131,13 @@ function parseWallInput(value: string): { parts: DateTimeParts; scalar: number }
   return scalar === null ? null : { parts, scalar }
 }
 
+/**
+ * Compare a candidate's zone-local reading with the typed wall time. A candidate
+ * lies within a few days of the typed value, so an equal day of the month already
+ * means the same month and year.
+ */
 function partsMatch(left: DateTimeParts, right: DateTimeParts): boolean {
   return (
-    left.year === right.year &&
-    left.month === right.month &&
     left.day === right.day &&
     left.hour === right.hour &&
     left.minute === right.minute &&
@@ -164,11 +161,11 @@ export function resolveCampusWallTime(value: string, timeZone: string): CampusWa
   }
 
   const offsets = new Set<number>()
-  for (
-    let sample = parsed.scalar - OFFSET_SEARCH_RADIUS_MS;
-    sample <= parsed.scalar + OFFSET_SEARCH_RADIUS_MS;
-    sample += THREE_HOURS_MS
-  ) {
+  const samples = Array.from(
+    { length: OFFSET_SAMPLE_COUNT },
+    (_, step) => parsed.scalar - OFFSET_SEARCH_RADIUS_MS + step * THREE_HOURS_MS
+  )
+  for (const sample of samples) {
     const local = readParts(formatter, sample)
     const localScalar = wallPartsToScalar(local)
     if (localScalar !== null) offsets.add(localScalar - sample)
@@ -195,7 +192,6 @@ export function formatInstantForCampusInput(
   if (!value || !timeZone) return ""
   if (typeof value === "string" && !HAS_EXPLICIT_OFFSET.test(value)) return ""
   const instant = value instanceof Date ? value : new Date(value)
-  if (!Number.isFinite(instant.getTime())) return ""
 
   try {
     const parts = readParts(createFormatter(timeZone), instant.getTime())
@@ -228,7 +224,7 @@ function resolveField(
   if (original) {
     const originalEpoch = HAS_EXPLICIT_OFFSET.test(original) ? Date.parse(original) : Number.NaN
     const originalInput = formatInstantForCampusInput(original, timeZone)
-    if (Number.isFinite(originalEpoch) && (value === original || value === originalInput)) {
+    if (Number.isFinite(originalEpoch) && value === originalInput) {
       return { instant: original, epochMilliseconds: originalEpoch }
     }
   }
@@ -285,8 +281,6 @@ export function resolveCampusEventDateRange(
   let endError = "error" in end ? end.error : null
 
   if (
-    !startError &&
-    !endError &&
     "epochMilliseconds" in start &&
     "epochMilliseconds" in end &&
     end.epochMilliseconds <= start.epochMilliseconds

@@ -76,9 +76,10 @@ export const EventsList = ({
   const sentinelRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
 
+  // The sentinel exists only off the My tab, so a tab change re-binds the observer.
   useEffect(() => {
     const sentinel = sentinelRef.current
-    if (tab === "my" || !sentinel || !hasNextPage || isFetchingNextPage) return
+    if (!sentinel || !hasNextPage || isFetchingNextPage) return
 
     const observer = new IntersectionObserver(
       ([entry]) => {
