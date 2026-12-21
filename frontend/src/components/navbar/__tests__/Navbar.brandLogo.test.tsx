@@ -42,7 +42,7 @@ describe("Navbar brand logo navigation guard", () => {
     vi.restoreAllMocks()
   })
 
-  it("scrolls to top without re-navigating or stripping query params when clicking the logo on dashboard", async () => {
+  it("scrolls smoothly to top (reduced motion not requested) without re-navigating or stripping query params when clicking the logo on dashboard", async () => {
     const user = userEvent.setup()
     const scrollTo = vi.fn()
     Object.defineProperty(HTMLElement.prototype, "scrollTo", {
