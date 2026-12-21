@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from scripts import merge_mutmut_cicd_stats as merge
+from scripts.quality import mutation_equivalents as equivalents
 from scripts.quality import mutation_regression as mr
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1625,3 +1626,575 @@ def test_module_runs_as_a_script(
 
     assert exit_info.value.code == 0
     assert "usage:" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Registered equivalent mutants are never survivors in a record (ADR-061)
+# ---------------------------------------------------------------------------
+
+CLIENT_SOURCE = "".join(f"export const v{index} = ''\n" for index in range(12))
+CLIENT_PATH = "frontend/src/api/client.ts"
+THING_PATH = "frontend/src/hooks/useThing.ts"
+NEWS_SOURCE = "def list(page: int) -> int:\n    return page + 1\n"
+MUTMUT_VERSION = "3.8.0"
+SURVIVOR = "app.services.news.x_list__mutmut_1"
+UNTESTED = "app.services.news.x_list__mutmut_3"
+
+
+def _tree(tmp_path: Path) -> Path:
+    """The sources of the commit a run was built from."""
+
+    root = tmp_path / "source"
+    for relative, text in (
+        (CLIENT_PATH, CLIENT_SOURCE),
+        (THING_PATH, CLIENT_SOURCE),
+        ("app/services/news.py", NEWS_SOURCE),
+    ):
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode("utf-8"))
+    return root
+
+
+def _frontend_record(root: Path, path: str, line: int, status: str) -> dict[str, Any]:
+    """The record for ``_mutant(line, status)`` (one-based report, zero-based record)."""
+
+    identity = {
+        "path": path,
+        "mutator": "StringLiteral",
+        "replacement": '""',
+        "start": {"line": line - 1, "column": 0},
+        "end": {"line": line - 1, "column": 8},
+    }
+    source = (root / path).read_bytes().decode("utf-8")
+    return {
+        "lane": "frontend",
+        "status": status,
+        **identity,
+        "fingerprint": equivalents.frontend_fingerprint(source=source, **identity),
+        "reason": "The literal is never observed.",
+        "evidence": "docs/adr/ADR-061-per-mutant-equivalent-registry.md",
+        "approved_by": "claude-orchestrator",
+        "approved_on": "2026-12-10",
+        "expires_on": "2027-02-01",
+    }
+
+
+def _backend_equivalent(root: Path, mutant: str, status: str) -> dict[str, Any]:
+    source = (root / "app/services/news.py").read_bytes().decode("utf-8")
+    return {
+        "lane": "backend",
+        "path": "app/services/news.py",
+        "status": status,
+        "mutant": mutant,
+        "mutmut_version": MUTMUT_VERSION,
+        "fingerprint": equivalents.backend_fingerprint(
+            path="app/services/news.py",
+            mutant=mutant,
+            mutmut_version=MUTMUT_VERSION,
+            function_source=equivalents.backend_function_source(source, mutant),
+        ),
+        "reason": "The page number is validated by every caller.",
+        "evidence": "tests/test_news.py::test_page_is_validated",
+        "approved_by": "claude-orchestrator",
+        "approved_on": "2026-12-10",
+        "expires_on": "2027-02-01",
+    }
+
+
+def _registry_of(*records: dict[str, Any]) -> dict[str, Any]:
+    return {"version": 2, "equivalent_mutants": list(records)}
+
+
+def _stryker_with(
+    tmp_path: Path, *records: dict[str, Any], **overrides: Any
+) -> dict[str, Any]:
+    root = _tree(tmp_path)
+    return _stryker_run(
+        tmp_path / "evidence",
+        registry=_registry_of(*(record(root) for record in records)),
+        source_root=root,
+        **overrides,
+    )
+
+
+def _counts(record: dict[str, Any], path: str) -> dict[str, int]:
+    return record["files"][path]["counts"]
+
+
+def test_a_registered_survivor_is_tallied_outside_the_viable_denominator(
+    tmp_path: Path,
+) -> None:
+    plain = _stryker_run(tmp_path / "plain")
+
+    record = _stryker_with(
+        tmp_path, lambda root: _frontend_record(root, CLIENT_PATH, 2, "Survived")
+    )
+
+    assert record["complete"] is True
+    assert _counts(plain, "src/api/client.ts")["survived"] == 1
+    counts = _counts(record, "src/api/client.ts")
+    assert (counts["killed"], counts["survived"], counts["ignored"]) == (1, 0, 1)
+    assert counts["compile_error"] == 1
+    assert mr.score_of(record["scopes"]["total"]["counts"]) > mr.score_of(
+        plain["scopes"]["total"]["counts"]
+    )
+    # The mutant is still part of the universe the record digests.
+    assert (
+        record["files"]["src/api/client.ts"]["universe_sha256"]
+        == plain["files"]["src/api/client.ts"]["universe_sha256"]
+    )
+
+
+def test_a_registered_no_coverage_mutant_is_tallied_as_ignored(tmp_path: Path) -> None:
+    record = _stryker_with(
+        tmp_path, lambda root: _frontend_record(root, THING_PATH, 3, "NoCoverage")
+    )
+
+    counts = _counts(record, "src/hooks/useThing.ts")
+    assert record["complete"] is True
+    assert (counts["no_coverage"], counts["ignored"]) == (0, 2)
+    assert (counts["timeout"], counts["runtime_error"]) == (1, 1)
+
+
+def test_an_unregistered_survivor_stays_a_survivor_when_another_has_a_record(
+    tmp_path: Path,
+) -> None:
+    record = _stryker_with(
+        tmp_path, lambda root: _frontend_record(root, THING_PATH, 3, "NoCoverage")
+    )
+
+    assert _counts(record, "src/api/client.ts")["survived"] == 1
+
+
+def _incomplete(record: dict[str, Any]) -> str:
+    assert record["complete"] is False
+    assert record["files"] == {}
+    return "\n".join(record["incomplete_reasons"])
+
+
+def test_an_expired_record_makes_the_record_incomplete(tmp_path: Path) -> None:
+    def expired(root: Path) -> dict[str, Any]:
+        return {
+            **_frontend_record(root, CLIENT_PATH, 2, "Survived"),
+            "approved_on": "2026-09-20",
+            "expires_on": "2026-12-16",
+        }
+
+    reasons = _incomplete(_stryker_with(tmp_path, expired))
+
+    assert "equivalent registry: equivalent_mutants[0].expires_on must be after" in (
+        reasons
+    )
+
+
+def test_a_changed_source_makes_the_record_incomplete(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    registry = _registry_of(_frontend_record(root, CLIENT_PATH, 2, "Survived"))
+    (root / CLIENT_PATH).write_bytes(CLIENT_SOURCE.replace("''", "'x'").encode())
+
+    record = _stryker_run(tmp_path / "evidence", registry=registry, source_root=root)
+
+    assert "the fingerprint of its equivalent-registry record differs" in (
+        _incomplete(record)
+    )
+
+
+def test_a_missing_source_makes_the_record_incomplete(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    registry = _registry_of(_frontend_record(root, CLIENT_PATH, 2, "Survived"))
+    (root / CLIENT_PATH).unlink()
+
+    record = _stryker_run(tmp_path / "evidence", registry=registry, source_root=root)
+
+    assert "cannot read the mutated source" in _incomplete(record)
+
+
+def test_a_timeout_with_a_record_makes_the_record_incomplete(tmp_path: Path) -> None:
+    record = _stryker_with(
+        tmp_path, lambda root: _frontend_record(root, THING_PATH, 2, "Survived")
+    )
+
+    assert "Timeout can never be registered as equivalent" in _incomplete(record)
+
+
+@pytest.mark.parametrize(
+    ("line", "status", "now"),
+    [
+        (1, "Survived", "Killed"),
+        (3, "Survived", "CompileError"),
+        (5, "NoCoverage", "Ignored"),
+    ],
+)
+def test_a_record_for_a_mutant_that_is_now_dead_makes_the_record_incomplete(
+    tmp_path: Path, line: int, status: str, now: str
+) -> None:
+    path = THING_PATH if line == 5 else CLIENT_PATH
+
+    record = _stryker_with(
+        tmp_path, lambda root: _frontend_record(root, path, line, status)
+    )
+
+    reasons = _incomplete(record)
+    assert "equivalent registry: stale record" in reasons
+    assert f"(the mutant is now {now})" in reasons
+
+
+def test_a_record_for_an_absent_mutant_makes_the_record_incomplete(
+    tmp_path: Path,
+) -> None:
+    record = _stryker_with(
+        tmp_path, lambda root: _frontend_record(root, CLIENT_PATH, 9, "Survived")
+    )
+
+    assert "(no such mutant in this run)" in _incomplete(record)
+
+
+def test_stale_records_are_not_judged_while_shards_are_missing(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    evidence = tmp_path / "evidence"
+    _stryker_run(evidence)
+    shutil.rmtree(evidence / f"nightly-frontend-mutation-shard-{RUN_ID}-1-2")
+
+    record = mr.build_stryker_record(
+        evidence,
+        expected_shards=3,
+        workflow_run_id=RUN_ID,
+        run_attempt=1,
+        source_sha=SHA,
+        classifier=CLASSIFIER,
+        generated_at=NOW,
+        registry=_registry_of(_frontend_record(root, CLIENT_PATH, 9, "Survived")),
+        source_root=root,
+    )
+
+    reasons = _incomplete(record)
+    assert "missing shard-002" in reasons
+    assert "stale record" not in reasons
+
+
+def test_an_invalid_registry_makes_the_stryker_record_incomplete(
+    tmp_path: Path,
+) -> None:
+    record = _stryker_run(
+        tmp_path / "evidence",
+        registry={"version": 1, "exclusions": [1]},
+        source_root=_tree(tmp_path),
+    )
+
+    assert "equivalent registry: mutation registry.version must equal 2" in (
+        _incomplete(record)
+    )
+
+
+def test_backend_records_do_not_affect_the_stryker_record(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    plain = _stryker_run(tmp_path / "plain")
+
+    record = _stryker_run(
+        tmp_path / "evidence",
+        registry=_registry_of(_backend_equivalent(root, SURVIVOR, "survived")),
+        source_root=root,
+    )
+
+    assert record["files"] == plain["files"]
+
+
+def test_without_a_registry_the_stryker_record_is_unchanged(tmp_path: Path) -> None:
+    assert _counts(_stryker_run(tmp_path), "src/api/client.ts")["survived"] == 1
+
+
+MUTMUT_REGISTRY_SHARDS = [
+    *MUTMUT_SHARDS,
+    [(UNTESTED, "no tests")],
+]
+
+
+def _mutmut_with(
+    tmp_path: Path,
+    records: list[Any],
+    *,
+    shards: list[list[tuple[str, str]]] | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
+    root = _tree(tmp_path)
+    _write_mutmut_shards(tmp_path / "shards", shards or MUTMUT_SHARDS)
+    return _mutmut_record(
+        tmp_path / "shards",
+        expected_shards=len(shards or MUTMUT_SHARDS),
+        registry=_registry_of(*(record(root) for record in records)),
+        source_root=root,
+        mutmut_version=MUTMUT_VERSION,
+        **overrides,
+    )
+
+
+def test_a_registered_backend_survivor_is_tallied_outside_the_denominator(
+    tmp_path: Path,
+) -> None:
+    record = _mutmut_with(
+        tmp_path, [lambda root: _backend_equivalent(root, SURVIVOR, "survived")]
+    )
+
+    assert record["complete"] is True
+    counts = _counts(record, "app/services/news.py")
+    assert (counts["killed"], counts["survived"], counts["ignored"]) == (1, 0, 1)
+    assert mr.score_of(record["scopes"]["total"]["counts"]) == 1
+
+
+def test_a_registered_untested_mutant_is_tallied_as_ignored_not_incomplete(
+    tmp_path: Path,
+) -> None:
+    unregistered = _mutmut_with(
+        tmp_path / "plain",
+        [lambda root: _backend_equivalent(root, SURVIVOR, "survived")],
+        shards=MUTMUT_REGISTRY_SHARDS,
+    )
+    assert "incomplete mutmut statuses: no_tests=1" in _incomplete(unregistered)
+
+    record = _mutmut_with(
+        tmp_path / "registered",
+        [
+            lambda root: _backend_equivalent(root, SURVIVOR, "survived"),
+            lambda root: _backend_equivalent(root, UNTESTED, "no tests"),
+        ],
+        shards=MUTMUT_REGISTRY_SHARDS,
+    )
+
+    assert record["complete"] is True
+    counts = _counts(record, "app/services/news.py")
+    assert (counts["survived"], counts["ignored"]) == (0, 2)
+    assert record["files"]["app/services/news.py"]["universe_sha256"]
+
+
+def test_an_unregistered_backend_survivor_stays_a_survivor(tmp_path: Path) -> None:
+    record = _mutmut_with(tmp_path, [])
+
+    assert _counts(record, "app/services/news.py")["survived"] == 1
+
+
+def test_a_backend_record_for_a_killed_mutant_makes_the_record_incomplete(
+    tmp_path: Path,
+) -> None:
+    killed = "app.services.news.x_list__mutmut_2"
+
+    record = _mutmut_with(
+        tmp_path, [lambda root: _backend_equivalent(root, killed, "survived")]
+    )
+
+    assert "stale record, the mutant is now killed" in _incomplete(record)
+
+
+def test_an_expired_backend_record_makes_the_record_incomplete(tmp_path: Path) -> None:
+    def expired(root: Path) -> dict[str, Any]:
+        return {
+            **_backend_equivalent(root, SURVIVOR, "survived"),
+            "approved_on": "2026-09-20",
+            "expires_on": "2026-12-16",
+        }
+
+    reasons = _incomplete(_mutmut_with(tmp_path, [expired]))
+
+    assert reasons.startswith("equivalent registry: ")
+    assert "expires_on must be after" in reasons
+
+
+def test_a_changed_function_or_mutmut_version_makes_the_record_incomplete(
+    tmp_path: Path,
+) -> None:
+    root = _tree(tmp_path)
+    registry = _registry_of(_backend_equivalent(root, SURVIVOR, "survived"))
+    _write_mutmut_shards(tmp_path / "shards", MUTMUT_SHARDS)
+    (root / "app/services/news.py").write_bytes(
+        NEWS_SOURCE.replace("+ 1", "+ 2").encode()
+    )
+
+    changed = _mutmut_record(
+        tmp_path / "shards",
+        registry=registry,
+        source_root=root,
+        mutmut_version=MUTMUT_VERSION,
+    )
+    other = _mutmut_record(
+        tmp_path / "shards",
+        registry=registry,
+        source_root=root,
+        mutmut_version="3.9.0",
+    )
+
+    assert "fingerprint mismatch" in _incomplete(changed)
+    assert "differs from the installed mutmut 3.9.0" in _incomplete(other)
+
+
+def test_the_mutmut_record_is_unchanged_without_a_registry(tmp_path: Path) -> None:
+    _write_mutmut_shards(tmp_path, MUTMUT_SHARDS)
+
+    record = _mutmut_record(tmp_path)
+
+    assert _counts(record, "app/services/news.py")["survived"] == 1
+
+
+def test_a_record_needs_a_dated_timestamp(tmp_path: Path) -> None:
+    _write_mutmut_shards(tmp_path, MUTMUT_SHARDS)
+
+    with pytest.raises(mr.RecordError, match="ISO date"):
+        _mutmut_record(tmp_path, generated_at="yesterday")
+
+
+def _source_checkout(tmp_path: Path, *records: dict[str, Any]) -> Path:
+    root = _tree(tmp_path)
+    (root / "quality").mkdir()
+    (root / "quality" / "mutation-exclusions.json").write_text(
+        json.dumps(_registry_of(*records)), "utf-8"
+    )
+    (root / "uv.lock").write_text(
+        f'version = 1\n\n[[package]]\nname = "mutmut"\nversion = "{MUTMUT_VERSION}"\n',
+        "utf-8",
+    )
+    return root
+
+
+def _cli_build(tool: str, evidence: Path, output: Path, *extra: object) -> int:
+    return _cli(
+        "build",
+        "--tool",
+        tool,
+        "--input-root",
+        evidence,
+        "--expected-shards",
+        3 if tool == "stryker" else 2,
+        "--workflow-run-id",
+        RUN_ID,
+        "--run-attempt",
+        1,
+        "--repository-root",
+        ROOT,
+        "--generated-at",
+        NOW,
+        "--output",
+        output,
+        *extra,
+    )
+
+
+def test_cli_build_reads_the_registry_and_sources_of_the_source_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stryker_run(tmp_path / "evidence")
+    root = _source_checkout(tmp_path)
+    (root / "quality" / "mutation-exclusions.json").write_text(
+        json.dumps(_registry_of(_frontend_record(root, CLIENT_PATH, 2, "Survived"))),
+        "utf-8",
+    )
+    output = tmp_path / "record.json"
+
+    code = _cli_build("stryker", tmp_path / "evidence", output, "--source-root", root)
+
+    assert code == 0
+    assert "stryker record complete" in capsys.readouterr().out
+    assert _counts(mr.load_record(output), "src/api/client.ts")["ignored"] == 1
+
+
+def test_cli_build_takes_an_explicit_registry_and_the_locked_mutmut_version(
+    tmp_path: Path,
+) -> None:
+    root = _source_checkout(tmp_path)
+    registry = tmp_path / "elsewhere.json"
+    registry.write_text(
+        json.dumps(_registry_of(_backend_equivalent(root, SURVIVOR, "survived"))),
+        "utf-8",
+    )
+    _write_mutmut_shards(tmp_path / "shards", MUTMUT_SHARDS)
+    output = tmp_path / "record.json"
+
+    code = _cli_build(
+        "mutmut",
+        tmp_path / "shards",
+        output,
+        "--source-root",
+        root,
+        "--registry",
+        registry,
+    )
+
+    assert code == 0
+    assert _counts(mr.load_record(output), "app/services/news.py")["ignored"] == 1
+
+
+def test_cli_build_prefers_an_explicit_mutmut_version(tmp_path: Path) -> None:
+    root = _source_checkout(tmp_path)
+    (root / "quality" / "mutation-exclusions.json").write_text(
+        json.dumps(_registry_of(_backend_equivalent(root, SURVIVOR, "survived"))),
+        "utf-8",
+    )
+    _write_mutmut_shards(tmp_path / "shards", MUTMUT_SHARDS)
+    output = tmp_path / "record.json"
+
+    code = _cli_build(
+        "mutmut",
+        tmp_path / "shards",
+        output,
+        "--source-root",
+        root,
+        "--mutmut-version",
+        "3.9.0",
+    )
+
+    assert code == 0
+    record = mr.load_record(output)
+    assert record["complete"] is False
+    assert "differs from the installed mutmut 3.9.0" in "\n".join(
+        record["incomplete_reasons"]
+    )
+
+
+def test_cli_build_reads_the_empty_register_of_older_commits_as_no_records(
+    tmp_path: Path,
+) -> None:
+    _stryker_run(tmp_path / "evidence")
+    root = _source_checkout(tmp_path)
+    (root / "quality" / "mutation-exclusions.json").write_text(
+        '{"version": 1, "exclusions": []}', "utf-8"
+    )
+    output = tmp_path / "record.json"
+
+    assert (
+        _cli_build("stryker", tmp_path / "evidence", output, "--source-root", root) == 0
+    )
+    assert mr.load_record(output)["complete"] is True
+
+
+def test_cli_build_rejects_an_older_register_with_entries(tmp_path: Path) -> None:
+    _stryker_run(tmp_path / "evidence")
+    root = _source_checkout(tmp_path)
+    (root / "quality" / "mutation-exclusions.json").write_text(
+        '{"version": 1, "exclusions": [{"path": "x"}]}', "utf-8"
+    )
+    output = tmp_path / "record.json"
+
+    assert (
+        _cli_build("stryker", tmp_path / "evidence", output, "--source-root", root) == 0
+    )
+    record = mr.load_record(output)
+    assert record["complete"] is False
+    assert "version must equal 2" in "\n".join(record["incomplete_reasons"])
+
+
+def test_cli_build_fails_when_the_registry_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stryker_run(tmp_path / "evidence")
+    root = _source_checkout(tmp_path)
+    (root / "quality" / "mutation-exclusions.json").unlink()
+
+    code = _cli_build(
+        "stryker",
+        tmp_path / "evidence",
+        tmp_path / "record.json",
+        "--source-root",
+        root,
+    )
+
+    assert code == 2
+    assert "unable to read mutation registry" in capsys.readouterr().err
+    assert not (tmp_path / "record.json").exists()

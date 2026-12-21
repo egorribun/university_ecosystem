@@ -84,7 +84,10 @@ the gate competes directly with product work.
 4. **Equivalent mutants are recorded, not chased.** A mutant proven equivalent
    may be listed in `quality/mutation-exclusions.json` with owner, reason,
    evidence and an expiry date at most 90 days ahead. Quarantine and manual
-   reclassification as `Killed` remain forbidden.
+   reclassification as `Killed` remain forbidden. Since 2026-12-20
+   ([ADR-061](ADR-061-per-mutant-equivalent-registry.md)) the registry holds one
+   record per mutant, with an approver, a fingerprint of the mutated code and a
+   cap of 1000 records, and every gate that reports survivors reads it.
 5. **Pull-request CI gets a time budget.** The blocking pull-request lane
    (lint, types, unit, contract, OpenAPI and GraphQL drift, Tier 0 coverage)
    targets 15 minutes of wall-clock time. Mutation, Schemathesis, DAST, chaos,

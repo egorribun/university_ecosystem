@@ -8,6 +8,14 @@ viable mutation score:
 Only a killed mutant or a mutant caught by a configured type checker is an
 accepted kill. Any incomplete or unclassified mutmut status fails the gate.
 
+A surviving or untested mutant is left out of the score only through an
+unexpired, exactly matching record of ``quality/mutation-exclusions.json``
+(ADR-061).  The merged CI/CD statistics of a complete run already list the
+matched mutants (``merge_mutmut_cicd_stats`` does the matching); for the
+statistics of one exact shard, and for the text fallback, this script matches the
+registry itself against the mutants that run selected.  A record that is expired,
+fingerprint-mismatched or names a mutant that is now killed fails the check.
+
 Usage:
     python scripts/check_mutation_score.py [--min-score FLOAT]
 
@@ -19,13 +27,25 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import functools
 import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import merge_mutmut_cicd_stats
+from scripts.quality import mutation_equivalents
+
+DEFAULT_STATS_PATH = Path("mutants/mutmut-cicd-stats.json")
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -46,6 +66,12 @@ class MutationSummary:
     interrupted: int = 0
     segfault: int = 0
     caught_by_type_check: int = 0
+    # Survivors and untested mutants that matched a registered equivalent.
+    equivalent_survived: int = 0
+    equivalent_no_tests: int = 0
+    # The sorted names of those mutants.  ``None`` means the statistics were not
+    # matched against the registry yet (one exact shard, or the text fallback).
+    equivalent_mutants: tuple[str, ...] | None = None
 
     @property
     def accepted_kills(self) -> int:
@@ -53,9 +79,14 @@ class MutationSummary:
         return self.killed + self.caught_by_type_check
 
     @property
+    def unexplained_survivors(self) -> int:
+        """Survivors that are not registered equivalents."""
+        return self.survived - self.equivalent_survived
+
+    @property
     def total_meaningful(self) -> int:
-        """Accepted kills + survivors — the viable-score denominator."""
-        return self.accepted_kills + self.survived
+        """Accepted kills + unexplained survivors — the viable-score denominator."""
+        return self.accepted_kills + self.unexplained_survivors
 
     @property
     def incomplete_statuses(self) -> dict[str, int]:
@@ -65,7 +96,7 @@ class MutationSummary:
             for name, count in (
                 ("timeout", self.timeout),
                 ("suspicious", self.suspicious),
-                ("no_tests", self.no_tests),
+                ("no_tests", self.no_tests - self.equivalent_no_tests),
                 ("not_checked", self.not_checked),
                 ("skipped", self.skipped),
                 ("interrupted", self.interrupted),
@@ -214,6 +245,31 @@ def _parse_cicd_stats(payload: str | bytes | dict[str, Any]) -> MutationSummary:
     survived = _count("survived")
     total = _count("total")
     no_tests = _count("no_tests")
+    equivalent_survived = _count("equivalent_survived")
+    equivalent_no_tests = _count("equivalent_no_tests")
+    if equivalent_survived > survived or equivalent_no_tests > no_tests:
+        raise ValueError(
+            "mutmut CI stats list more equivalent mutants than survivors or "
+            "untested mutants"
+        )
+    equivalent_names = data.get("equivalent_mutants")
+    if equivalent_names is None:
+        # Only the merge step writes equivalent counts, and it always names the
+        # mutants.  A count nobody can check against the registry is not evidence.
+        if equivalent_survived or equivalent_no_tests:
+            raise ValueError(
+                "mutmut CI stats count equivalent mutants without naming them in "
+                "equivalent_mutants"
+            )
+    elif (
+        not isinstance(equivalent_names, list)
+        or any(not isinstance(name, str) for name in equivalent_names)
+        or len(set(equivalent_names)) != len(equivalent_names)
+        or len(equivalent_names) != equivalent_survived + equivalent_no_tests
+    ):
+        raise ValueError(
+            "mutmut CI stats equivalent_mutants does not match the equivalent counts"
+        )
     skipped = _count("skipped")
     suspicious = _count("suspicious")
     timeout = _count("timeout")
@@ -248,11 +304,16 @@ def _parse_cicd_stats(payload: str | bytes | dict[str, Any]) -> MutationSummary:
         interrupted=interrupted,
         segfault=segfault,
         caught_by_type_check=caught_by_type_check,
+        equivalent_survived=equivalent_survived,
+        equivalent_no_tests=equivalent_no_tests,
+        equivalent_mutants=(
+            None if equivalent_names is None else tuple(sorted(equivalent_names))
+        ),
     )
 
 
 def _load_cicd_stats(
-    path: Path = Path("mutants/mutmut-cicd-stats.json"),
+    path: Path = DEFAULT_STATS_PATH,
 ) -> MutationSummary | None:
     """Load an exported mutmut stats file when the current run produced one."""
 
@@ -262,6 +323,125 @@ def _load_cicd_stats(
         return _parse_cicd_stats(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
         raise ValueError(f"Could not parse mutmut CI stats at {path}: {exc}") from exc
+
+
+# ---------------------------------------------------------------------------
+# Equivalent registry (ADR-061)
+# ---------------------------------------------------------------------------
+
+_TEXT_STATUSES = (
+    "killed",
+    "survived",
+    "no tests",
+    "caught by type check",
+)
+
+
+def _statuses_from_output(output: str) -> dict[str, str]:
+    """Map every mutant of a ``mutmut results --all`` stream to its status text."""
+
+    statuses: dict[str, str] = {}
+    for line in output.splitlines():
+        name, separator, rest = line.rpartition(":")
+        name = name.strip()
+        if not separator or mutation_equivalents.parse_mutant_name(name) is None:
+            continue
+        text = " ".join(rest.lower().split())
+        statuses[name] = next(
+            (status for status in _TEXT_STATUSES if text.startswith(status)), text
+        )
+    return statuses
+
+
+def _require_plausible_equivalents(summary: MutationSummary) -> None:
+    """Registered equivalents are survivors and untested mutants, never more."""
+
+    if (
+        summary.equivalent_survived > summary.survived
+        or summary.equivalent_no_tests > summary.no_tests
+    ):
+        raise ValueError(
+            "mutmut statistics list more equivalent mutants than survivors or "
+            "untested mutants"
+        )
+
+
+def _require_registered_names(
+    summary: MutationSummary, records: Mapping[str, str]
+) -> None:
+    """Check that statistics which name their equivalents name registry records.
+
+    ``records`` maps the mutant of each backend record to its recorded status.
+    """
+
+    names = summary.equivalent_mutants or ()
+    unknown = sorted(name for name in names if name not in records)
+    if unknown:
+        raise ValueError(
+            "mutmut statistics name equivalent mutants that the registry does not "
+            f"record: {', '.join(unknown)}"
+        )
+    survived = sum(1 for name in names if records[name] == "survived")
+    no_tests = sum(1 for name in names if records[name] == "no tests")
+    if (survived, no_tests) != (
+        summary.equivalent_survived,
+        summary.equivalent_no_tests,
+    ):
+        raise ValueError(
+            "mutmut statistics count the equivalent mutants differently from the "
+            "statuses of their registry records"
+        )
+
+
+def _match_registry(
+    summary: MutationSummary,
+    load_statuses: Callable[[], dict[str, str]],
+    *,
+    registry_path: Path,
+    source_root: Path,
+) -> MutationSummary:
+    """Leave registered equivalent mutants out of the score.
+
+    The registry file is read and validated every time, so an expired record
+    fails here too.  The merged statistics of a complete run were matched by
+    ``merge_mutmut_cicd_stats``; they are accepted only as far as the mutants
+    they name are records of the registry with the counted statuses.  Anything
+    else (the statistics of one exact shard, the text fallback) is matched here
+    as a partial run: a record whose mutant this run did not select is left
+    alone, every other record must match its mutant exactly.
+    """
+
+    today = datetime.now(UTC).date()
+    registry = mutation_equivalents.load_registry(registry_path)
+    mutation_equivalents.require_valid_registry(registry, today=today)
+    records = mutation_equivalents.backend_records(registry)
+    if summary.equivalent_mutants is not None:
+        _require_registered_names(
+            summary, {record["mutant"]: record["status"] for record in records}
+        )
+        return summary
+    if not records:
+        return summary
+    accepted = mutation_equivalents.accept_backend_equivalents(
+        registry,
+        load_statuses(),
+        today=today,
+        source_root=source_root,
+        mutmut_version=mutation_equivalents.installed_mutmut_version(),
+        partial=True,
+    )
+    matched = dataclasses.replace(
+        summary,
+        equivalent_survived=sum(
+            1 for status in accepted.values() if status == "survived"
+        ),
+        equivalent_no_tests=sum(
+            1 for status in accepted.values() if status == "no tests"
+        ),
+        equivalent_mutants=tuple(sorted(accepted)),
+    )
+    _require_plausible_equivalents(matched)
+    return matched
 
 
 # ---------------------------------------------------------------------------
@@ -337,6 +517,10 @@ def _print_report(summary: MutationSummary, min_score: float) -> None:
     print(f"  Killed     : {summary.killed:>6}")
     print(f"  Type check : {summary.caught_by_type_check:>6}")
     print(f"  Survived   : {summary.survived:>6}")
+    print(
+        f"  Equivalent : {summary.equivalent_survived + summary.equivalent_no_tests:>6}"
+        "  (registered, left out of the score)"
+    )
     print(f"  Timed out  : {summary.timeout:>6}")
     print(f"  Suspicious : {summary.suspicious:>6}")
     print(f"  No tests   : {summary.no_tests:>6}")
@@ -389,6 +573,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "Defaults to 100.0. Exits with code 1 if below this threshold."
         ),
     )
+    parser.add_argument(
+        "--registry",
+        type=Path,
+        default=mutation_equivalents.DEFAULT_REGISTRY,
+        help="per-mutant equivalent registry (ADR-061); always read",
+    )
+    parser.add_argument(
+        "--source-root",
+        type=Path,
+        default=mutation_equivalents.REPOSITORY_ROOT,
+        help="checkout whose sources the registry fingerprints are computed from",
+    )
     return parser
 
 
@@ -406,10 +602,23 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         summary = _load_cicd_stats()
+        load_statuses: Callable[[], dict[str, str]]
         if summary is None:
             print("Running: uv run mutmut results --all …")
-            summary = _parse_mutmut_output(_run_mutmut())
-    except ValueError as exc:
+            output = _run_mutmut()
+            summary = _parse_mutmut_output(output)
+            load_statuses = functools.partial(_statuses_from_output, output)
+        else:
+            load_statuses = functools.partial(
+                merge_mutmut_cicd_stats.shard_statuses, DEFAULT_STATS_PATH
+            )
+        summary = _match_registry(
+            summary,
+            load_statuses,
+            registry_path=args.registry,
+            source_root=args.source_root,
+        )
+    except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
 

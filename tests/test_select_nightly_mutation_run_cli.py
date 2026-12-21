@@ -276,6 +276,13 @@ def test_a_foreign_or_expired_artifact_does_not_count_as_a_record() -> None:
         ({"event": "push"}, "event changed"),
         ({"path": ".github/workflows/other.yml"}, "identity mismatch"),
         ({"id": 1}, "identity mismatch"),
+        # The recorder reads the sources of this commit: a full SHA, nothing else.
+        ({"head_sha": None}, "identity mismatch"),
+        ({"head_sha": "main"}, "identity mismatch"),
+        ({"head_sha": "C" * 40}, "identity mismatch"),
+        ({"head_sha": "c" * 39}, "identity mismatch"),
+        ({"head_sha": "c" * 40 + "\n"}, "identity mismatch"),
+        ({"head_sha": "c" * 40 + "/../x"}, "identity mismatch"),
         ({"conclusion": None}, "no valid conclusion"),
         ({"conclusion": "Bad Value\nx"}, "no valid conclusion"),
         ({"conclusion": 7}, "no valid conclusion"),
