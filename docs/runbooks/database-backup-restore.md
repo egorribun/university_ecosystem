@@ -219,13 +219,172 @@ preserved (see the [restore drill](restore-drill.md)).
   are never exceeded; long-term history lives in the collected Job logs and in the
   dump objects in the bucket. The chart never deletes uploaded dumps; how long they stay
   in the bucket is a storage lifecycle decision outside the chart.
-- **Compose.** The stack has no scheduler and no scheduled backup service. The
-  cadence is an operator duty: run the production-stack steps above (quiesce,
-  `snapshot`, start) at least every 12 hours and record each manifest key with its
-  time; a gap longer than 12 hours is a missed backup. Each run stops the
-  application writers, so this means two short outages a day. A non-quiesced
-  snapshot mode that would avoid them is still an open proposal in the restore
-  drill runbook.
+- **Compose.** The production stack runs the `db-backup` service (owner decision
+  2026-12-20, [below](#compose-database-backup-sidecar)): a `pg_dump` sidecar that
+  dumps the application database at 02:00 and 14:00 Moscow time and keeps the
+  newest 14 dumps (7 days) on the `db-backups` volume, with no operator action. It
+  covers the database only. Uploaded files live in object storage and have no
+  scheduled copy in Compose; the paired `snapshot` of the production-stack steps
+  above is the only procedure that captures both stores, and it stops the
+  application writers, so an operator runs it when an object recovery point is
+  wanted (before a release, a migration or a storage change). A non-quiesced
+  snapshot mode that would allow it twice a day is still an open proposal in the
+  restore drill runbook.
+
+## Compose database backup sidecar
+
+Owner decision (2026-12-20): the production Compose stack takes a database backup
+every 12 hours with a `pg_dump` sidecar and keeps 14 of them (7 days) locally. The
+Helm CronJob keeps its own schedule; both run at 02:00 and 14:00. The sidecar is
+defined in `docker-compose.prod.yml` and needs no new variable, secret or package.
+
+### What runs
+
+- `db-backup-init` is a one-shot without a network. It gives the empty `db-backups`
+  volume to UID 999 with mode 0700 and exits.
+- `db-backup` runs the same pinned `pgvector/pgvector:pg17` image as `postgres`, so
+  `pg_dump` is the server's own major version, and starts once `postgres` is
+  healthy. It runs as UID 999 with a read-only root filesystem, no capabilities and
+  `no-new-privileges`, with limits of 0.5 CPU and 256 MiB. It sits on the internal
+  `db_net` only and publishes no port.
+- [`infrastructure/postgres-backup/backup.sh`](../../infrastructure/postgres-backup/backup.sh)
+  is the whole scheduler: a POSIX shell loop that sleeps until the next time in
+  `DB_BACKUP_TIMES`, dumps and prunes. There is no cron daemon and nothing is
+  installed when the container starts.
+- The login is the bootstrap login of `postgres`, because `pg_dump` has to read
+  every row past row-level security. Its password comes only from the existing
+  `postgres_password` secret file, never from the environment or an argument. The
+  service is the only long-running one that holds that file, and
+  `tests/test_compose_runtime_credential_isolation.py` names it as such. A
+  dedicated read-only backup login would need a role-bootstrap change and a new
+  secret and is not part of this decision.
+
+### What a dump is
+
+The file `university-<UTC timestamp>Z.dump` is
+`pg_dump --format=custom --no-owner --no-privileges` of the application database
+(`POSTGRES_DB`): the same options as `scripts/backup_db.py` and the Helm CronJob.
+It is written under a temporary name, read back with `pg_restore --list`, given a
+`university-<stamp>.dump.sha256` file in `sha256sum` format, and then renamed into
+place. A killed run leaves no half-written dump behind, and the next start removes
+its temporary files. The databases of SpiceDB and Temporal are not included, and
+neither are uploaded files.
+
+### Schedule, retention and failures
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DB_BACKUP_TIMES` | `02:00 14:00` | Times of day to back up, `HH:MM`, separated by spaces, in `DB_BACKUP_TIMEZONE`. |
+| `DB_BACKUP_TIMEZONE` | `Europe/Moscow` | Time zone name. Production runs on Moscow time, which has no daylight saving time, so the slots are 12 hours apart all year. |
+| `DB_BACKUP_KEEP` | `14` | Number of newest dumps to keep: 14 is 7 days at two dumps a day. |
+
+Set them in the environment or the `.env` file that `docker compose` reads, then
+run the usual `up -d` command; they are not secrets.
+
+- A failed dump is retried up to 3 times, 5 minutes apart. Every failure is an
+  `ERROR:` line in `docker compose logs db-backup`. After the last attempt the loop
+  waits for the next slot; it never exits, so the container is not restarted into a
+  tight loop.
+- Old dumps are deleted only after a new dump succeeded, so a database that cannot
+  be dumped never erodes the history. Only files named like the sidecar's own dumps
+  are pruned; anything else an operator puts on the volume stays.
+- The container turns `unhealthy` when the newest successful dump is older than the
+  longest gap between slots plus one hour (13 hours by default).
+  `docker compose ps` shows it. Compose raises no alert on its own, so someone has
+  to look at the status or the log.
+- After a restart, a host reboot or an outage the service takes a dump at once when
+  the newest dump is older than the most recent scheduled slot.
+
+Check it with the production command's file list, here as `$FILES`:
+
+```bash
+FILES="-f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml"
+docker compose --profile prod $FILES ps db-backup
+docker compose --profile prod $FILES logs --tail 20 db-backup
+docker compose --profile prod $FILES exec db-backup ls -l /backups
+```
+
+### Change the retention
+
+Set `DB_BACKUP_KEEP`, for example `28` for 14 days, and run
+`docker compose --profile prod $FILES up -d db-backup`. Raising it keeps more from
+the next dump on. Lowering it removes the surplus after the next successful dump.
+Plan the disk: the volume holds `DB_BACKUP_KEEP` dumps plus the one being written.
+
+### Copy the dumps off the host
+
+The `db-backups` volume lives on the same host as the database. `docker compose
+down -v`, a lost disk or a lost host removes the dumps with the data, so copy at
+least the newest dump to another machine on a schedule you control. The sidecar
+does not do it.
+
+```bash
+docker compose --profile prod $FILES cp db-backup:/backups/university-<stamp>.dump .
+docker compose --profile prod $FILES cp db-backup:/backups/university-<stamp>.dump.sha256 .
+sha256sum -c university-<stamp>.dump.sha256
+```
+
+A dump holds every row of the database, personal data included, so move and store
+it the way the database itself is protected: encrypted in transit and at rest, with
+access limited to the operators who can already read the database.
+
+### Prove that a dump restores
+
+The [restore drill](restore-drill.md) restores one of these dumps into a disposable
+PostgreSQL container, never into the production stack. Keep the `.sha256` file
+beside the dump:
+
+```bash
+uv run python -m scripts.restore_drill restore-dump --dump ./university-<stamp>.dump
+```
+
+It checks the file against its checksum, restores it with the options of
+`scripts/backup_db.py restore`, checks that the Alembic revision belongs to this
+repository and that tables and rows came back, and measures the time to a usable
+database against the 30-minute RTO target. It cannot measure RPO: the age of the
+newest dump plus the 12-hour interval is the data loss. A local run on 2026-12-20
+restored a dump with 1234 rows in about 17 seconds; that is a sample, not a
+measurement of production data.
+
+### Restore into the production stack
+
+Restore into a new database beside the live one, check it, then swap the names.
+Nothing is dropped.
+
+1. Verify the dump on the volume:
+   `docker compose --profile prod $FILES exec db-backup sh -c 'cd /backups && sha256sum -c university-<stamp>.dump.sha256'`.
+2. Stop every service that writes, with the list of the paired-snapshot steps above
+   and `pgbouncer`, so that no session stays on the database.
+3. Create the target and stream the dump into it. `university` is the default of
+   `POSTGRES_USER`; use your value:
+
+   ```bash
+   docker compose --profile prod $FILES exec -T postgres createdb -U university university_restored
+   docker compose --profile prod $FILES exec -T db-backup cat /backups/university-<stamp>.dump \
+     | docker compose --profile prod $FILES exec -T postgres pg_restore -U university \
+         --no-owner --no-privileges --exit-on-error --dbname university_restored
+   ```
+
+4. Compare `SELECT count(*)` of a few large tables and `alembic_version` in
+   `university` and `university_restored`.
+5. Swap the names; this fails, harmlessly, while any session is still connected:
+
+   ```bash
+   docker compose --profile prod $FILES exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
+     -c "ALTER DATABASE university RENAME TO university_before_restore" \
+     -c "ALTER DATABASE university_restored RENAME TO university"
+   ```
+
+6. Start the stack with the usual `up -d`. `postgres-roles-init` converges the role
+   grants on every start (the restore keeps no owners or grants), and `migrations`
+   upgrades the schema when the dump is older than the code.
+7. After the stack is verified, drop `university_before_restore` by hand. The
+   sidecar's next dump already covers the restored database.
+
+Steps 3 and 5 were run against a disposable `postgres` service with a sample table
+on 2026-12-20, and the drill restores real dumps in isolation. The whole sequence,
+including the application start in step 6, has not been rehearsed on the production
+stack: rehearse it on a copy before relying on it.
 
 ## Restore a paired snapshot into isolated targets
 
@@ -340,7 +499,9 @@ Quiescence is attested by the operator and cannot be independently established
 by the CLI.
 
 The Helm CronJob still has its separate direct pg_dump/rclone implementation
-and is not yet wired to this manifest/restore CLI. Mocked S3 integration checks
+and is not yet wired to this manifest/restore CLI. The Compose sidecar likewise
+writes plain dump files with checksum files, not manifests; `restore_drill
+restore-dump` is the tested way to restore them. Mocked S3 integration checks
 and a local ephemeral PostgreSQL schema/remap/rollback proof have run. During a
 paired database/S3 restore on the local Core Compose stand on 2026-11-30 at
 `371a44162bc2e06e4bf367259975cd9e163ad2bf`, the source database and bucket remained

@@ -354,6 +354,27 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 например в журнале аудита `data_access_logs`. `-T` нужен, потому что у cron нет
 терминала.
 
+### Резервные копии базы данных
+
+Production-файл запускает сервис `db-backup` (решение владельца 2026-12-20): sidecar с
+`pg_dump` из того же закреплённого образа, что и `postgres`. Он делает дамп базы приложения
+каждые 12 часов, в 02:00 и 14:00 по московскому времени (как Helm CronJob), и хранит на томе
+`db-backups` 14 последних дампов (7 суток) вместе с файлами SHA-256. Cron на хосте, пакеты
+и дополнительный секрет не нужны: логин тот же, с которым инициализирован `postgres`, пароль
+читается из существующего файла `postgres_password`. Значения по умолчанию меняются через
+`DB_BACKUP_TIMES` (`02:00 14:00`), `DB_BACKUP_TIMEZONE` (`Europe/Moscow`) и `DB_BACKUP_KEEP` (`14`).
+
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup`
+показывает состояние. `unhealthy` значит, что 13 часов не было успешного дампа; причина — строка
+`ERROR:` в `logs db-backup`. Compose сам ничего не отправляет, поэтому состояние нужно проверять.
+
+Том находится на том же хосте, что и база: копируйте дампы на другую машину
+(`docker compose cp`, вместе с файлом `.sha256`), потому что потеря хоста или `down -v`
+удаляют их. Дампы покрывают только базу приложения, но не загрузки в `minio`; парный snapshot
+базы и объектов остаётся процедурой оператора. Восстановление, срок хранения, копирование за
+пределы хоста и проверка через restore drill:
+[runbook резервного копирования](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
+
 ## Локальный Docker: режимы ресурсов
 
 Обычный `.\start-docker.ps1` (и `-Build`/`-Rebuild`) остаётся полным production-like
@@ -529,9 +550,9 @@ Workflow проверяет эти права до мутаций и прину�
   (`backup.s3ClientImage`) загружает файл в настроенный bucket. Нужны `backup-database-url` в connection
   Secret и `minio-access-key`/`minio-secret-key` в application Secret.
   Расписание по умолчанию — `backup.schedule: "0 2,14 * * *"`, то есть каждые 12 часов
-  (решение владельца 2026-12-17). В Compose планировщика резервного копирования нет: оператор
-  выполняет парный snapshot не реже раза в 12 часов
-  ([каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence)).
+  (решение владельца 2026-12-17). В Compose та же частота обеспечивается sidecar `db-backup`
+  (решение владельца 2026-12-20, [Резервные копии базы данных](#резервные-копии-базы-данных));
+  см. [каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence).
 
 ### Пул соединений базы данных
 

@@ -359,6 +359,28 @@ If no run happens, inserts dated after 2028-05 fail in tables without a default
 partition, such as the audit log `data_access_logs`. `-T` is needed because cron has
 no terminal.
 
+### Database backups
+
+The production file runs the `db-backup` service (owner decision 2026-12-20): a
+`pg_dump` sidecar built from the same pinned image as `postgres`. It dumps the
+application database every 12 hours, at 02:00 and 14:00 Moscow time, the cadence of
+the Helm CronJob, and keeps the newest 14 dumps (7 days) with their SHA-256 files on
+the `db-backups` volume. It needs no cron on the host, no package and no extra secret:
+its login is the one `postgres` was initialised with, read from the existing
+`postgres_password` file. Change the defaults with `DB_BACKUP_TIMES` (`02:00 14:00`),
+`DB_BACKUP_TIMEZONE` (`Europe/Moscow`) and `DB_BACKUP_KEEP` (`14`).
+
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup`
+shows the state. `unhealthy` means that no dump succeeded for 13 hours; the reason is
+an `ERROR:` line in `logs db-backup`. Compose sends no alert, so check it.
+
+The volume lives on the same host as the database: copy dumps to another machine
+(`docker compose cp`, with the `.sha256` file), because losing the host or running
+`down -v` removes them. The dumps cover the application database only, not the
+uploads in `minio`; a paired database and object snapshot remains an operator
+procedure. Restore, retention, off-host copy and the restore-drill check:
+[the backup runbook](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
+
 ## Local Docker resource modes
 
 The ordinary `./start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
@@ -527,9 +549,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   to the configured bucket. This requires `backup-database-url` in the connection Secret and
   `minio-access-key`/`minio-secret-key` in the application Secret.
   The default schedule is `backup.schedule: "0 2,14 * * *"`, that is, every 12 hours
-  (owner decision 2026-12-17). Compose has no backup scheduler: the operator takes a paired
-  snapshot at least every 12 hours
-  ([backup cadence](runbooks/database-backup-restore.md#backup-cadence)).
+  (owner decision 2026-12-17). Compose runs the `db-backup` sidecar on the same cadence
+  (owner decision 2026-12-20, [Database backups](#database-backups));
+  see the [backup cadence](runbooks/database-backup-restore.md#backup-cadence).
 
 ### Database connection pool
 

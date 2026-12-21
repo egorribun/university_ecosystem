@@ -772,6 +772,107 @@ services:
       - ue_spicedb_db_password
       - ue_temporal_db_password
 
+  # Database backups every 12 hours (owner decision 2026-12-20, the cadence of the
+  # Helm CronJob `0 2,14 * * *`): a pg_dump sidecar built from the same pinned image
+  # as `postgres`, so the client matches the server major. It dumps the application
+  # database at 02:00 and 14:00 Moscow time (DB_BACKUP_TIMEZONE), writes custom-format
+  # dumps and a SHA-256 file to the `db-backups` volume, and keeps the newest 14
+  # (7 days); older dumps go only after a new one succeeded. There is no cron daemon:
+  # infrastructure/postgres-backup/backup.sh sleeps until the next slot and takes a
+  # catch-up dump after an outage. A failed dump is logged as ERROR, retried, and the
+  # container turns unhealthy once the newest dump is older than a slot plus an hour.
+  # The login is the bootstrap login of `postgres` (pg_dump needs a role that
+  # bypasses row-level security); its password comes only from the existing
+  # `postgres_password` secret file, which UID 999 can already read (see the header).
+  # Restore and copy-off-host steps: docs/runbooks/database-backup-restore.md.
+  db-backup-init:
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    profiles: ["prod"]
+    # A new named volume belongs to root; hand it to the non-root backup user once.
+    # CHOWN is the only capability this one-shot keeps, and it has no network.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - chmod 0700 /backups && chown 999:999 /backups
+    volumes:
+      - db-backups:/backups
+    network_mode: none
+    read_only: true
+    tmpfs:
+      # pgvector declares this image VOLUME; keep the data directory disposable.
+      - /var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    restart: "no"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.10'
+          memory: 32M
+  db-backup:
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    profiles: ["prod"]
+    user: "999:999"
+    entrypoint: ["/bin/sh", "/backup-scripts/backup.sh"]
+    command: ["loop"]
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-university}
+      PGDATABASE: ${POSTGRES_DB:-university}
+      PGPASSWORD_FILE: /run/secrets/postgres_password
+      DB_BACKUP_DIR: /backups
+      # Local times of the slots (HH:MM, space separated) in the time zone below.
+      # Production runs on Moscow time, which has no daylight saving.
+      DB_BACKUP_TIMES: ${DB_BACKUP_TIMES:-02:00 14:00}
+      DB_BACKUP_TIMEZONE: ${DB_BACKUP_TIMEZONE:-Europe/Moscow}
+      # Number of dumps kept: 14 is 7 days at two dumps a day.
+      DB_BACKUP_KEEP: ${DB_BACKUP_KEEP:-14}
+    secrets:
+      - postgres_password
+    volumes:
+      - db-backups:/backups
+      - ./infrastructure/postgres-backup:/backup-scripts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-backup-init:
+        condition: service_completed_successfully
+    networks:
+      - db_net
+    read_only: true
+    tmpfs:
+      - /tmp:uid=999,gid=999,mode=0700
+      # pgvector declares this image VOLUME; keep the data directory disposable.
+      - /var/lib/postgresql/data:uid=999,gid=999,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/backup-scripts/backup.sh", "healthcheck"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      # The first start takes a catch-up dump (with retries) before any dump exists.
+      start_period: 15m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          # pg_dump streams and compresses; this bounds a dump of a large database.
+          cpus: '0.50'
+          memory: 256M
+
   # A host reboot, a Docker daemon restart or an out-of-memory kill must not leave
   # the stack half down: the base file gives these long-running services no restart
   # policy, while Caddy, the gateway, the hub, the workers and PgBouncer already
@@ -862,3 +963,7 @@ services:
       timeout: 5s
       retries: 5
 
+volumes:
+  # Dumps of the `db-backup` service. `docker compose down -v` removes it together
+  # with the database volume, so copy the dumps off the host as well (runbook).
+  db-backups:

@@ -7,9 +7,10 @@ builds on the paired database/object backup in `scripts/backup_db.py`
 ([backup runbook](database-backup-restore.md)) and does not replace it.
 
 The drill is prepared for v1.1. Its logic is covered by unit tests that simulate
-Docker, PostgreSQL and S3; no run on a real Docker daemon has been recorded yet,
-so this document contains no measured result. The first real run belongs to v1.1
-evidence collection.
+Docker, PostgreSQL and S3. No paired `run` on a real Docker daemon has been
+recorded yet, so this document contains no measured result for it; the first real
+run belongs to v1.1 evidence collection. The one real run so far is a
+`restore-dump` sample of 2026-12-20 (see [Restore one Compose dump](#restore-one-compose-dump)).
 
 ## Targets
 
@@ -143,6 +144,50 @@ state file it refuses. The default state directory is `ue-restore-drill` under
 the operating system's temporary directory, which a reboot or a temp cleaner can
 empty, so give `--state-dir` a durable path when a run may outlive the session.
 
+## Restore one Compose dump
+
+`restore-dump` is the drill for the dumps that the Compose `db-backup` service
+writes (see the [sidecar section](database-backup-restore.md#compose-database-backup-sidecar)
+of the backup runbook). It takes one dump file instead of a paired snapshot, so it
+starts no object store and no writer:
+
+```powershell
+uv run python -m scripts.restore_drill restore-dump --dump .\university-<stamp>.dump
+```
+
+It needs the pinned PostgreSQL image locally and the dump with its `.sha256` file
+beside it, copied off the host as the backup runbook describes. `--state-dir` and
+`--report` work as for `run`; the command accepts no database URL and no other
+target. One run:
+
+1. Checks that the file is non-empty and that its SHA-256 equals the value in
+   `<dump>.sha256`. A missing, malformed or mismatching checksum file stops the run
+   before anything is created: a copy that cannot be verified is not restored.
+2. Starts a disposable PostgreSQL container (stage `provision_database`).
+3. Restores the archive (stage `restore_dump`) with the options of
+   `scripts/backup_db.py restore`: `pg_restore --list`, `createdb restore_drill_<id>`,
+   `pg_restore --exit-on-error --no-owner --no-privileges`.
+4. Reads the restored database (stage `usable_probe`): at least one table besides
+   `alembic_version` must hold a row.
+5. Checks `alembic_revision_known` (every restored revision belongs to this
+   repository's migration history; a dump behind the head passes and is reported as
+   behind, because the `migrations` service upgrades it at start), `schema_present`
+   and `rows_present`, and records the exact row count of every table in the report
+   (`profile.table_row_counts`) so an operator can compare tables with the source.
+6. Removes the container and its volume.
+
+The RTO is the sum of the three stages against the 30-minute target. RPO is not
+measured, because a dump holds no record of the writes made after it: the report
+says `rpo_target=not_measured` and the exit code ignores it. Exit codes: 0 all checks
+passed and the RTO target was met; 1 a check or the restore failed; 2 invalid
+arguments, a missing `--dump` file, or a refused target; 3 the RTO target was
+missed; 4 cleanup left resources behind (finish with `cleanup`, as above).
+
+A run on 2026-12-20 restored a dump of a sample database (one table, 1234 rows)
+written by the sidecar in 16.8 seconds. That shows the tool and the dump format
+work together on this host; it says nothing about the size, the roles or the
+timing of production data.
+
 ## Reading the result
 
 **RPO.** `last write made` is the newest write the writer acknowledged;
@@ -206,10 +251,15 @@ Attach the report and the commit to the release or audit record.
   its object is stored; the order the drill assumes is object first, row second.
 - That backups are taken every 12 hours. The Helm cron job is scheduled at
   `0 2,14 * * *` (02:00 and 14:00 in the cluster's cron time zone), but it writes
-  a separate, simpler dump than the one the drill restores. The Compose target
-  has no scheduler: its 12-hour cadence is an operator duty, and `snapshot` still
-  requires the operator to quiesce writers. Freshness monitoring is a separate
-  item.
+  a separate, simpler dump than the one the paired drill restores. The Compose
+  `db-backup` sidecar dumps at 02:00 and 14:00 Moscow time and `restore-dump`
+  restores its files, but neither run proves that the sidecar is healthy on the
+  production host today: that is the container's health status and its log.
+  `snapshot` still requires the operator to quiesce writers. Freshness monitoring
+  is a separate item.
+- That a `restore-dump` run restores production data. It restores the file it is
+  given, on a throwaway server, without the real roles, grants, extensions
+  other than those in the pinned image, object storage or the application.
 
 ## In a real incident
 
@@ -236,11 +286,15 @@ checklist to time:
 - **Cadence (owner decision, 2026-12-17).** Database backups run every 12 hours
   in Compose and in Helm. With the 24-hour RPO target, a daily backup could not
   meet it; 12 hours leaves headroom for the backup's own duration. The Helm cron
-  job is set to `0 2,14 * * *`. Compose has no scheduled backup job, so the
-  cadence there is documented for operators only; no scheduler is implemented.
-  Both are described in the
+  job is set to `0 2,14 * * *`. Both are described in the
   [backup cadence](database-backup-restore.md#backup-cadence) section of the
   backup runbook.
+- **Compose backups (owner decision, 2026-12-20).** The production Compose stack
+  runs a `pg_dump` sidecar (`db-backup`) at 02:00 and 14:00 Moscow time and keeps
+  the newest 14 dumps (7 days) on a named volume, "verified through the restore
+  drill": `restore-dump` restores those files. The sidecar covers the database
+  only; copying dumps off the host is an operator duty. See the
+  [sidecar section](database-backup-restore.md#compose-database-backup-sidecar).
 
 ## Proposals awaiting an owner decision
 
@@ -250,8 +304,9 @@ These are proposals, not decisions.
   about 160 MiB) as the "documented dataset" for the 24-hour and 30-minute
   targets, until a representative production-sized dataset is agreed.
 - **Live snapshot mode.** `snapshot` requires an operator attestation that writers
-  are quiesced, which a scheduled backup cannot give. With the 12-hour cadence
-  decided, this decides whether Compose can run a scheduled backup at all: a
-  distinct, documented mode for append-ordered, non-quiesced snapshots would let
-  the cadence run without stopping writers twice a day and would make the
+  are quiesced, which a scheduled backup cannot give. The Compose sidecar dumps
+  the database without quiescing, but it has no object-store counterpart. This
+  decides whether a paired database and object snapshot can run on the 12-hour
+  cadence: a distinct, documented mode for append-ordered, non-quiesced snapshots
+  would let it run without stopping writers twice a day and would make the
   drill's own attestation unnecessary.
