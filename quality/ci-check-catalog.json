@@ -5567,10 +5567,6 @@
         {
           "event": "repository_dispatch",
           "guard": "{\"types\":[\"run-nightly-test-order\"]}"
-        },
-        {
-          "event": "workflow_dispatch",
-          "guard": "{}"
         }
       ],
       "jobs": {

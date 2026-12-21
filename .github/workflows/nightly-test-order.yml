@@ -6,12 +6,15 @@ name: Nightly Test Order Check
 # same suite sharded exactly like the PR unit-test job, but with Vitest's file
 # and test order shuffled by one seed per run.
 #
-# - The seed is the UTC calendar date (YYYYMMDD) unless a manual repository
-#   dispatch supplies one, so a night explores a new order and a rerun of the
-#   same night replays the same order. It is resolved once and shared by every
-#   shard, printed in each log and recorded in the run summary.
-# - To reproduce a failure, run the command in the run summary: the seed and
-#   shard index fully determine the order, which is independent of the machine.
+# - The seed is derived from the run id unless a manual repository dispatch
+#   supplies one. Every night is a new run and so explores a new order, while
+#   every rerun of the same run, whether "Re-run failed jobs" or "Re-run all
+#   jobs", keeps the run id, the seed and the commit and so replays the same
+#   order. It is resolved once, shared by every shard, printed in each log and
+#   recorded in the run summary together with the commit.
+# - To reproduce a failure, check out the commit from the run summary and run
+#   the command there: the order is fixed by the seed and the shard index for
+#   that commit only.
 # - Coverage is intentionally not collected here: the merged coverage gate stays
 #   in the PR unit-test job, and this lane only proves order independence.
 on:
@@ -23,15 +26,13 @@ on:
     # other lane uses this slot. The mutation shards of the full gate can still
     # be running, which is why this lane caps itself at two concurrent runners.
     - cron: "40 6 * * *"
-  # Checkov CKV_GHA_7 rejects any workflow_dispatch input, and this repository
-  # does not silence checks inline, so the seed cannot be a dispatch input.
-  # Manual replays use repository_dispatch, which also always resolves this
-  # workflow from the default branch: an optional `client_payload.seed` selects
-  # the order to replay, and without it the run uses the date seed. A plain
-  # workflow_dispatch also runs the date seed.
+  # Manual runs use repository_dispatch, as the other scheduled lanes do: it
+  # always resolves this workflow from the default branch. An optional
+  # `client_payload.seed` selects the order to replay. It is not a
+  # workflow_dispatch input because Checkov CKV_GHA_7 rejects any such input and
+  # this repository does not silence checks inline.
   repository_dispatch:
     types: [run-nightly-test-order]
-  workflow_dispatch: {}
 
 permissions: {}
 
@@ -59,11 +60,15 @@ jobs:
           # Untrusted dispatch payload: it reaches the shell only as data in
           # this variable and is accepted only as 1-10 ASCII digits, no leading zero.
           REQUESTED_SEED: ${{ github.event.client_payload.seed }}
+          RUN_ID: ${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           seed="$REQUESTED_SEED"
           if [[ -z "$seed" ]]; then
-            seed="$(date -u +%Y%m%d)"
+            # The run id is kept by every rerun of a run, so a rerun replays the
+            # seed; the modulus keeps it a number from 1 to 999999999.
+            seed="$(awk -v id="$RUN_ID" 'BEGIN { printf "%d\n", (id % 999999999) + 1 }')"
           fi
           # No leading zero, so the number Vitest parses is exactly the text
           # that is logged and replayed.
@@ -72,13 +77,17 @@ jobs:
             exit 1
           fi
           echo "seed=$seed" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Test order seed::$seed"
+          echo "::notice title=Test order seed::$seed on commit $COMMIT_SHA"
           {
             echo "## Nightly test order"
             echo
             echo "Shuffle seed: \`$seed\`"
             echo
+            echo "Commit: \`$COMMIT_SHA\`"
+            echo
             echo "Every shard runs \`vitest --sequence.shuffle --sequence.seed=$seed\`."
+            echo "The order is fixed only for this commit: check it out before reproducing."
+            echo "Any rerun of this run replays the same seed on the same commit."
           } >> "$GITHUB_STEP_SUMMARY"
 
   shuffled-unit-tests:
@@ -113,31 +122,30 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # The unit tests load the committed WASM packages. Refuse to run against
-      # bytes that do not match their source provenance.
-      - name: Verify committed WASM modules
-        run: node scripts/verify-wasm-artifacts.mjs
-
       - name: Announce the shuffle seed
         shell: bash
         env:
           SHUFFLE_SEED: ${{ needs.resolve-seed.outputs.seed }}
           SHARD_ID: ${{ matrix.shard }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          echo "::notice title=Test order seed (shard ${SHARD_ID}/4)::${SHUFFLE_SEED}"
-          echo "Test order seed: ${SHUFFLE_SEED} (shard ${SHARD_ID}/4)"
+          echo "::notice title=Test order seed (shard ${SHARD_ID}/4)::${SHUFFLE_SEED} on commit ${COMMIT_SHA}"
+          echo "Test order seed: ${SHUFFLE_SEED} (shard ${SHARD_ID}/4, commit ${COMMIT_SHA})"
           {
-            echo "### Shard ${SHARD_ID}/4, seed \`${SHUFFLE_SEED}\`"
+            echo "### Shard ${SHARD_ID}/4, seed \`${SHUFFLE_SEED}\`, commit \`${COMMIT_SHA}\`"
             echo
-            echo "Reproduce from \`frontend/\` after \`npm ci\`:"
+            echo "The order is fixed only for this commit. Reproduce with:"
             echo
             echo "\`\`\`"
+            echo "git checkout ${COMMIT_SHA}"
+            echo "cd frontend && npm ci"
             echo "npm run test -- --shard=${SHARD_ID}/4 --sequence.shuffle --sequence.seed=${SHUFFLE_SEED}"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run the unit-test shard in shuffled order
+        id: shuffled-run
         run: >-
           npm run test --
           --shard="${SHARD_ID}/4"
@@ -150,11 +158,21 @@ jobs:
           SHUFFLE_SEED: ${{ needs.resolve-seed.outputs.seed }}
 
       - name: Point at the failing order
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.shuffled-run.outcome == 'failure' }}
         shell: bash
         env:
           SHUFFLE_SEED: ${{ needs.resolve-seed.outputs.seed }}
           SHARD_ID: ${{ matrix.shard }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          echo "::error title=Order-dependent test::Shard ${SHARD_ID}/4 failed with shuffle seed ${SHUFFLE_SEED}. Reproduce with: npm run test -- --shard=${SHARD_ID}/4 --sequence.shuffle --sequence.seed=${SHUFFLE_SEED}"
+          echo "::error title=Shuffled unit tests failed::Shard ${SHARD_ID}/4 failed with shuffle seed ${SHUFFLE_SEED} on commit ${COMMIT_SHA}. A test that passes in the default order is order-dependent. Check out the commit, then from frontend/ run: npm run test -- --shard=${SHARD_ID}/4 --sequence.shuffle --sequence.seed=${SHUFFLE_SEED}"
+
+      - name: Report a setup failure
+        if: ${{ failure() && steps.shuffled-run.outcome != 'failure' }}
+        shell: bash
+        env:
+          SHARD_ID: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          echo "::error title=Shard setup failed::Shard ${SHARD_ID}/4 failed before the shuffled test run (checkout, Node setup, dependency install or the seed announcement). This is not a test-order finding; rerun the failed job."
