@@ -319,6 +319,24 @@ const renderProfileLifecycle = () => {
   }
 }
 
+// Also covered by sessionEpoch.closure.test.ts, and repeated first in this long-running file so
+// that a broken notification guard fails here at once instead of counting as a Stryker Timeout.
+describe("session identity announcements", () => {
+  it("announces a turn's changes once, and nothing for a change made while nobody listened", async () => {
+    await Promise.resolve()
+    const listener = vi.fn()
+    invalidateSessionEpoch()
+    onTestFinished(subscribeSessionIdentity(listener))
+    await Promise.resolve()
+    expect(listener).not.toHaveBeenCalled()
+
+    invalidateSessionEpoch()
+    invalidateSessionEpoch()
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledOnce()
+  })
+})
+
 describe("useProfileSync mutation contracts", () => {
   beforeEach(() => {
     localStorage.clear()
@@ -4189,23 +4207,4 @@ describe("asynchronous profile envelope ownership", () => {
       expect(warning).not.toHaveBeenCalledWith("profile_cache.cleared", expect.anything())
     }
   )
-})
-
-// sessionEpoch's own tests assert this too, but they are short and vitest runs the longest
-// files first. Every test evaluates the notification guard, so a mutant of it that only short
-// files notice ran the whole suite before failing and counted as a Timeout.
-describe("session identity announcements", () => {
-  it("announces a change once per turn, only to listeners subscribed before it", async () => {
-    await Promise.resolve()
-    const listener = vi.fn()
-    invalidateSessionEpoch()
-    onTestFinished(subscribeSessionIdentity(listener))
-    await Promise.resolve()
-    expect(listener).not.toHaveBeenCalled()
-
-    invalidateSessionEpoch()
-    invalidateSessionEpoch()
-    await Promise.resolve()
-    expect(listener).toHaveBeenCalledOnce()
-  })
 })

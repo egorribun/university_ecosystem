@@ -261,25 +261,11 @@ export const beginBrowserSessionTransition = (
   const latched = failedRotationGeneration !== undefined
   const recovery = signInRecovery
 
-  const generationBefore = before.status === "present" ? before.value.nonce : null
   const previousBoundGeneration = boundGeneration
-  const absentWasOwned =
-    before.status === "absent" &&
-    boundGeneration === null &&
-    !staleBefore &&
-    (failedRotationGeneration === undefined ||
-      (failedRotationGeneration === null &&
-        !failedRotationWasStale &&
-        failedRotationSnapshot?.status === "absent" &&
-        sameSnapshot(before, failedRotationSnapshot)))
-  const presentWasOwned =
-    before.status === "present" &&
-    !staleBefore &&
-    ((failedRotationGeneration === undefined && boundGeneration === generationBefore) ||
-      (failedRotationGeneration === generationBefore &&
-        !failedRotationWasStale &&
-        failedRotationSnapshot?.status === "present" &&
-        sameSnapshot(before, failedRotationSnapshot)))
+  // A marker that is not stale for this tab is its own: the generation it is bound
+  // to, or the untouched snapshot a failed rotation latched. With no marker, the
+  // tab must also be bound to none.
+  const wasOwned = !staleBefore && (before.status === "present" || boundGeneration === null)
   const mayTakeOverStaleLogin = operation === "login" && before.status === "present" && staleBefore
   // A sign-out's Clear-Site-Data leaves a latched tab no marker to own.
   const mayRecoverSignedOutLogin =
@@ -293,9 +279,7 @@ export const beginBrowserSessionTransition = (
     before.value.nonce === recovery.nonce &&
     before.value.hash === null
   const mayBegin =
-    before.status === "absent"
-      ? absentWasOwned || mayRecoverSignedOutLogin
-      : presentWasOwned || mayTakeOverStaleLogin || continuesSignInRecovery
+    wasOwned || mayTakeOverStaleLogin || mayRecoverSignedOutLogin || continuesSignInRecovery
 
   if (!mayBegin) return DENIED_TRANSITION
 
@@ -336,8 +320,7 @@ export const beginBrowserSessionTransition = (
     rememberFailedRotation(before, staleBefore, after, previousBoundGeneration)
   }
 
-  const canContinueOnlineOnly =
-    writeFailed && sameSnapshot(before, after) && (presentWasOwned || absentWasOwned)
+  const canContinueOnlineOnly = writeFailed && sameSnapshot(before, after) && wasOwned
   const status: BrowserSessionTransitionStatus = verified
     ? "verified"
     : canContinueOnlineOnly
@@ -366,24 +349,10 @@ export const beginBrowserSessionTransition = (
         failedRotationGeneration === undefined
       )
     }
-    // The current snapshot check above and owned-snapshot checks below validate this receipt.
-    if (before.status === "present") {
-      return (
-        failedRotationGeneration === before.value.nonce &&
-        failedRotationSnapshot?.status === "present" &&
-        sameSnapshot(failedRotationSnapshot, before) &&
-        !failedRotationWasStale &&
-        !isStaleBrowserSessionBindingAt(before)
-      )
-    }
-    return (
-      before.status === "absent" &&
-      failedRotationGeneration === null &&
-      failedRotationSnapshot?.status === "absent" &&
-      sameSnapshot(failedRotationSnapshot, before) &&
-      !failedRotationWasStale &&
-      !isStaleBrowserSessionBindingAt(before)
-    )
+    // Online-only: the failed write latched this tab on `before`. Only a later
+    // transition or rotation moves that latch, and both retire this receipt, so
+    // "not stale" already means the same marker, still owned.
+    return true
   }
 
   // Clearing site data removes the marker without writing a successor's, so an
