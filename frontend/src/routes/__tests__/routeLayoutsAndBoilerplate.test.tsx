@@ -85,6 +85,18 @@ describe("Routes layouts and boilerplate", () => {
     expect(() => beforeLoad!({} as any)).toThrow()
   })
 
+  it("IndexRoute sends visitors of the site root to the dashboard", () => {
+    let thrown: unknown
+    try {
+      IndexRoute.options.beforeLoad!({} as any)
+    } catch (error) {
+      thrown = error
+    }
+
+    expect(isRedirect(thrown)).toBe(true)
+    expect((thrown as { options: { to?: string } }).options.to).toBe("/dashboard")
+  })
+
   it("AdminRoute, AuthRoute, PublicRoute beforeLoad coverage", () => {
     const adminBefore = AdminRoute.options.beforeLoad
     expect(adminBefore).toBeDefined()

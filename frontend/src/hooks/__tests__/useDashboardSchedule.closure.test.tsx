@@ -128,6 +128,13 @@ describe("useDashboardSchedule closure", () => {
     await expect(options.queryFn?.(queryContext())).rejects.toBe(uncached)
   })
 
+  it("keeps a fetched schedule fresh for a minute and cached for ten minutes", () => {
+    const options = createScheduleQueryOptions(createClient(), studentRole, "group-1")
+
+    expect(options.staleTime).toBe(60_000)
+    expect(options.gcTime).toBe(600_000)
+  })
+
   it("prefetches through the same query options and supports the React hook", async () => {
     mockGet.mockResolvedValue({ status: 200, data: [lesson] })
     const client = createClient()
