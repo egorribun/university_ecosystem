@@ -11,12 +11,46 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
 _ENV_CALLEES = frozenset({"os.getenv", "os.environ.get", "environ.get", "getenv"})
 _ENV_OBJECTS = frozenset({"os.environ", "environ"})
+_GENERATED_SIBLING = re.compile(r"__mutmut_(?:\d+|orig)$")
+
+
+def _is_mutmut_instrumented(tree: ast.Module) -> bool:
+    """Tell whether mutmut rewrote this module, by the import it injects."""
+    return any(
+        isinstance(statement, ast.ImportFrom)
+        and statement.module == "mutmut.mutation.trampoline"
+        for statement in tree.body
+    )
+
+
+def _live_nodes(tree: ast.Module) -> Iterator[ast.AST]:
+    """Yield the tree's nodes, leaving out the siblings mutmut generates.
+
+    mutmut keeps each mutated function in place with its original body and adds
+    an identical ``__mutmut_orig`` copy plus one sibling per mutant. The siblings
+    carry deliberately altered literals and are not product code, so an
+    instrumented module is scanned without them. A module that mutmut did not
+    rewrite is scanned in full, whatever its functions are called.
+    """
+    skip_siblings = _is_mutmut_instrumented(tree)
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        if (
+            skip_siblings
+            and isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and _GENERATED_SIBLING.search(node.name)
+        ):
+            continue
+        yield node
+        pending.extend(ast.iter_child_nodes(node))
 
 
 def _literal_env_reads(source: str) -> set[str]:
@@ -39,7 +73,7 @@ def _literal_env_reads(source: str) -> set[str]:
                 constants[target.id] = value.value
 
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _live_nodes(tree):
         key: ast.expr | None = None
         if (
             isinstance(node, ast.Call)
@@ -143,6 +177,54 @@ def test_scan_detects_module_constant_environment_names() -> None:
     assert _literal_env_reads(snippet) == {
         "CONST_ANNOTATED_KNOB",
         "CONST_ASSIGNED_KNOB",
+    }
+
+
+_INSTRUMENTED_SNIPPET = (
+    "import os\n"
+    "from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated\n"
+    "\n"
+    "@_mutmut_mutated(mutants_x_load__mutmut)\n"
+    "def load():\n"
+    '    return os.getenv("LIVE_KNOB")\n'
+    "\n"
+    "def x_load__mutmut_orig():\n"
+    '    return os.getenv("LIVE_KNOB")\n'
+    "\n"
+    "def x_load__mutmut_1():\n"
+    "    def inner():\n"
+    '        return os.getenv("NESTED_ALTERED_KNOB")\n'
+    '    return os.getenv("XXLIVE_KNOBXX")\n'
+    "\n"
+    "class Loader:\n"
+    "    def fetch(self):\n"
+    '        return os.environ["LIVE_METHOD_KNOB"]\n'
+    "    def xǁLoaderǁfetch__mutmut_orig(self):\n"
+    '        return os.environ["LIVE_METHOD_KNOB"]\n'
+    "    def xǁLoaderǁfetch__mutmut_1(self):\n"
+    '        return os.environ["XXLIVE_METHOD_KNOBXX"]\n'
+)
+
+
+def test_scan_skips_generated_siblings_of_an_instrumented_module() -> None:
+    assert _literal_env_reads(_INSTRUMENTED_SNIPPET) == {
+        "LIVE_KNOB",
+        "LIVE_METHOD_KNOB",
+    }
+
+
+def test_scan_keeps_look_alike_names_of_a_plain_module() -> None:
+    plain = _INSTRUMENTED_SNIPPET.replace(
+        "from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated\n",
+        "",
+    ).replace("@_mutmut_mutated(mutants_x_load__mutmut)\n", "")
+
+    assert _literal_env_reads(plain) == {
+        "LIVE_KNOB",
+        "NESTED_ALTERED_KNOB",
+        "XXLIVE_KNOBXX",
+        "LIVE_METHOD_KNOB",
+        "XXLIVE_METHOD_KNOBXX",
     }
 
 
