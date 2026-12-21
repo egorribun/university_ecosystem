@@ -315,7 +315,7 @@ export const beginBrowserSessionTransition = (
   if (writesMarker) {
     try {
       const storage = globalThis.localStorage
-      if (!storage) throw new Error("Session storage is unavailable")
+      // Missing storage throws on this write and is caught like a blocked one.
       storage.setItem(GENERATION_KEY, JSON.stringify({ nonce: requestedNonce, hash: null }))
     } catch {
       writeFailed = true
@@ -431,7 +431,7 @@ export const rotateBrowserSession = ({ keepFailedRotation = false } = {}) => {
 
   try {
     const storage = globalThis.localStorage
-    if (!storage) throw new Error("Session storage is unavailable")
+    // Missing storage throws on this write and is caught like a blocked one.
     storage.setItem(GENERATION_KEY, JSON.stringify({ nonce, hash: null }))
   } catch {
     // A subsequent exact readback still decides whether the transition landed.

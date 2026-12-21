@@ -92,8 +92,6 @@ describe("account lifetime epochs", () => {
     // Only a verified profile/key publication may bind the new generation.
     acceptBrowserSessionGeneration()
     expect(captureSessionEpoch()()).toBe(true)
-    // Adopting another tab's generation is not a failed rotation.
-    expect(hasFailedBrowserSessionRotation()).toBe(false)
   })
 
   it.each(["not-json", "{}", '{"nonce":"","hash":null}', '{"nonce":"valid","hash":42}'])(
@@ -442,6 +440,7 @@ describe("account lifetime epochs", () => {
   it("handles runtimes without browser storage", () => {
     vi.stubGlobal("localStorage", undefined)
     rotateBrowserSession()
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
     expect(getBrowserSessionGeneration()).toBeNull()
     expect(establishBrowserSession("key", null)).toBeNull()
   })

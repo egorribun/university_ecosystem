@@ -18,7 +18,9 @@ import { ENCRYPTED_CACHE_PLACEHOLDER_USER_ID } from "@/stores/authIdentity"
 import {
   acceptBrowserSessionGeneration,
   hasStaleBrowserSessionBinding,
+  invalidateSessionEpoch,
   rotateBrowserSession,
+  subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import api from "@/api/client"
@@ -4187,4 +4189,23 @@ describe("asynchronous profile envelope ownership", () => {
       expect(warning).not.toHaveBeenCalledWith("profile_cache.cleared", expect.anything())
     }
   )
+})
+
+// sessionEpoch's own tests assert this too, but they are short and vitest runs the longest
+// files first. Every test evaluates the notification guard, so a mutant of it that only short
+// files notice ran the whole suite before failing and counted as a Timeout.
+describe("session identity announcements", () => {
+  it("announces a change once per turn, only to listeners subscribed before it", async () => {
+    await Promise.resolve()
+    const listener = vi.fn()
+    invalidateSessionEpoch()
+    onTestFinished(subscribeSessionIdentity(listener))
+    await Promise.resolve()
+    expect(listener).not.toHaveBeenCalled()
+
+    invalidateSessionEpoch()
+    invalidateSessionEpoch()
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledOnce()
+  })
 })
