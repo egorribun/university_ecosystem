@@ -49,6 +49,32 @@ async function createAuthRouter(
   return router
 }
 
+/** The layout alone, with no route guard in front of it: it can mount while already signed out. */
+async function createUnguardedAuthRouter(initialPath = "/settings") {
+  const root = createRootRoute({ component: () => <Outlet /> })
+  const layout = createRoute({
+    getParentRoute: () => root,
+    id: "_auth",
+    component: Route.options.component,
+  })
+  const settings = createRoute({
+    getParentRoute: () => layout,
+    path: "/settings",
+    component: () => <h1>Protected settings</h1>,
+  })
+  const login = createRoute({
+    getParentRoute: () => root,
+    path: "/login",
+    component: () => <h1>Login destination</h1>,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([layout.addChildren([settings]), login]),
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+  })
+  await router.load()
+  return router
+}
+
 beforeEach(() => {
   useAuthStore.setState({ user: null, loading: true, pendingMfa: null, authOperation: false })
   useLogoutNoticeStore.getState().clear()
@@ -87,6 +113,8 @@ describe("Auth layout session settlement", () => {
     expect(screen.queryByRole("heading", { name: "Protected settings" })).not.toBeInTheDocument()
     await screen.findByRole("heading", { name: "Login destination" })
     expect(router.state.location.search).toEqual({ redirect: "/settings" })
+    // The protected page is replaced, so Back does not return to it.
+    expect(router.history.length).toBe(1)
   })
 
   it("sends a sign-out chosen in this tab to the plain login page", async () => {
@@ -103,6 +131,30 @@ describe("Auth layout session settlement", () => {
     await screen.findByRole("heading", { name: "Login destination" })
     expect(router.state.location.pathname).toBe("/login")
     expect(router.state.location.search).toEqual({})
+    expect(router.history.length).toBe(1)
+  })
+
+  it("redirects when it mounts with the session already settled as signed out", async () => {
+    useAuthStore.setState({ user: null, loading: false })
+    const router = await createUnguardedAuthRouter("/settings?tab=2")
+
+    render(<RouterProvider router={router as never} />)
+
+    await screen.findByRole("heading", { name: "Login destination" })
+    expect(router.state.location.search).toEqual({ redirect: "/settings?tab=2" })
+    expect(router.history.length).toBe(1)
+  })
+
+  it("redirects a layout that mounts signed out after an explicit sign-out to the plain login page", async () => {
+    useAuthStore.setState({ user: null, loading: false })
+    useLogoutNoticeStore.getState().markSignedOut()
+    const router = await createUnguardedAuthRouter("/settings?tab=2")
+
+    render(<RouterProvider router={router as never} />)
+
+    await screen.findByRole("heading", { name: "Login destination" })
+    expect(router.state.location.search).toEqual({})
+    expect(router.history.length).toBe(1)
   })
 
   it("keeps the outlet when bootstrap settles authenticated", async () => {

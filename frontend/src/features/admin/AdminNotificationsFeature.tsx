@@ -65,10 +65,10 @@ const formatJobKind = (kind: string, t: ReturnType<typeof useTranslation>["t"]) 
 
 const normalizeTopicKey = (value: string): string => value.trim().toLowerCase()
 
-const TABLE_HEADER_CLASS = "px-4 py-3 text-xs font-medium text-text-secondary"
-const CHECKBOX_CLASS =
+const tableHeaderClassName = "px-4 py-3 text-xs font-medium text-text-secondary"
+const checkboxClassName =
   "h-4 w-4 rounded border-border-strong bg-surface text-brand accent-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-const ROW_ACTION_CLASS =
+const rowActionClassName =
   "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
 
 /**
@@ -112,9 +112,7 @@ export function AdminNotificationsFeature() {
       const normalizedAllowed = Array.from(
         new Set(allowed.map((topic) => normalizeTopicKey(topic)).filter(Boolean))
       )
-      const selectedSet = new Set(
-        selectedTopics.map((topic) => normalizeTopicKey(topic)).filter(Boolean)
-      )
+      const selectedSet = new Set(selectedTopics.map((topic) => normalizeTopicKey(topic)))
       const record: Record<string, boolean> = {}
       for (const topic of normalizedAllowed) {
         record[topic] = selectedSet.has(topic)
@@ -206,7 +204,6 @@ export function AdminNotificationsFeature() {
     if (!trimmed) {
       setTopicsError(t("admin:notifications.topics.invalidId"))
       setTopicsData(null)
-      setTopicsState({})
       return
     }
     resetTopicFeedback()
@@ -223,7 +220,6 @@ export function AdminNotificationsFeature() {
       )
     } catch (error) {
       setTopicsData(null)
-      setTopicsState({})
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.loadError")))
     } finally {
       setTopicsBusy(false)
@@ -350,7 +346,7 @@ export function AdminNotificationsFeature() {
                   <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center">
                     <input
                       type="checkbox"
-                      className={CHECKBOX_CLASS}
+                      className={checkboxClassName}
                       checked={allSelected}
                       disabled={listQuery.isFetching}
                       onChange={handleSelectAll}
@@ -358,25 +354,25 @@ export function AdminNotificationsFeature() {
                     />
                   </label>
                 </th>
-                <th scope="col" className={TABLE_HEADER_CLASS}>
+                <th scope="col" className={tableHeaderClassName}>
                   {t("admin:notifications.table.columns.kind")}
                 </th>
-                <th scope="col" className={TABLE_HEADER_CLASS}>
+                <th scope="col" className={tableHeaderClassName}>
                   {t("admin:notifications.table.columns.record")}
                 </th>
-                <th scope="col" className={TABLE_HEADER_CLASS}>
+                <th scope="col" className={tableHeaderClassName}>
                   {t("admin:notifications.table.columns.locale")}
                 </th>
-                <th scope="col" className={TABLE_HEADER_CLASS}>
+                <th scope="col" className={tableHeaderClassName}>
                   {t("admin:notifications.table.columns.enqueued")}
                 </th>
-                <th scope="col" className={TABLE_HEADER_CLASS}>
+                <th scope="col" className={tableHeaderClassName}>
                   {t("admin:notifications.table.columns.attempts")}
                 </th>
-                <th scope="col" className={TABLE_HEADER_CLASS}>
+                <th scope="col" className={tableHeaderClassName}>
                   {t("admin:notifications.table.columns.lastError")}
                 </th>
-                <th scope="col" className={cn(TABLE_HEADER_CLASS, "text-right")}>
+                <th scope="col" className={cn(tableHeaderClassName, "text-right")}>
                   {t("admin:notifications.table.columns.actions")}
                 </th>
               </tr>
@@ -396,7 +392,7 @@ export function AdminNotificationsFeature() {
                       <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center">
                         <input
                           type="checkbox"
-                          className={CHECKBOX_CLASS}
+                          className={checkboxClassName}
                           checked={isSelected}
                           disabled={listQuery.isFetching}
                           onChange={() => toggleSelect(job.id)}
@@ -446,7 +442,7 @@ export function AdminNotificationsFeature() {
                             purgeConfirmationIds !== null
                           }
                           className={cn(
-                            ROW_ACTION_CLASS,
+                            rowActionClassName,
                             "text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-brand"
                           )}
                           title={t("admin:notifications.actions.retry")}
@@ -464,7 +460,7 @@ export function AdminNotificationsFeature() {
                             purgeConfirmationIds !== null
                           }
                           className={cn(
-                            ROW_ACTION_CLASS,
+                            rowActionClassName,
                             "text-error-text hover:bg-error-bg focus-visible:ring-error-text"
                           )}
                           title={t("admin:notifications.actions.purge")}
@@ -582,7 +578,7 @@ export function AdminNotificationsFeature() {
                               )
                             }
                             disabled={topicsBusy}
-                            className={CHECKBOX_CLASS}
+                            className={checkboxClassName}
                           />
                           <span className="text-sm font-medium text-text-primary leading-none select-none">
                             {resolvedLabel}

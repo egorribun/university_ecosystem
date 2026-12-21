@@ -254,6 +254,23 @@ describe("Admin notification topic changes", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("never offers a blank topic key, whatever the server lists as allowed or selected", async () => {
+    vi.mocked(fetchAdminUserTopics).mockResolvedValue({
+      ...topics,
+      allowed_topics: ["news.published", "   ", ""],
+      topics: ["", "  ", "news.published"],
+    })
+    vi.mocked(updateAdminUserTopics).mockResolvedValue(topics)
+    const { user } = renderFeature()
+    await loadTopics(user)
+
+    await user.click(screen.getByRole("button", { name: "Save topics" }))
+
+    expect(updateAdminUserTopics).toHaveBeenCalledExactlyOnceWith(topics.user_id, [
+      "news.published",
+    ])
+  })
+
   it("saves only selected allowed topics for the loaded user and adopts the server response", async () => {
     const pending = deferred<Topics>()
     vi.mocked(updateAdminUserTopics).mockReturnValueOnce(pending.promise)
