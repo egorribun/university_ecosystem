@@ -239,7 +239,16 @@ describe("Dashboard first-session cascade hydration", () => {
     const browserSessionStorage = window.sessionStorage
     browserSessionStorage.clear()
     const serverMarkup = renderFreshServerMarkup()
-    vi.stubGlobal("matchMedia", () => ({ matches: true }))
+    // Only the page's own query reports the preference. motion-dom reads its
+    // query once per file, when the first animated element mounts, and keeps the
+    // answer in module state; a complete list answering "no" to that query keeps
+    // this test from deciding what every later test in the file sees.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
 
     const container = document.createElement("div")
     container.innerHTML = serverMarkup

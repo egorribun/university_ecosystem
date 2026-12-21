@@ -508,8 +508,14 @@ describe("useNewsInteraction — query", () => {
     await act(async () => {
       await result.current.addComment("Newest")
     })
+    // The optimistic row already reads "Newest" while the page still counts one
+    // unloaded comment. Wait for the refetch to replace it with the server's row
+    // before judging whether more comments remain.
     await waitFor(() =>
-      expect(result.current.interactions?.comments.at(-1)?.content).toBe("Newest")
+      expect(result.current.interactions?.comments.at(-1)).toMatchObject({
+        id: commentFixtureId(100),
+        content: "Newest",
+      })
     )
     expect(result.current.interactions?.comments).toHaveLength(NEWS_COMMENTS_PAGE_SIZE + 2)
     expect(result.current.hasMoreComments).toBe(false)

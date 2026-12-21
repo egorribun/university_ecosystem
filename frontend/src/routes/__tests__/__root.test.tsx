@@ -1,6 +1,6 @@
 type _MockedModuleType1 = typeof import("react-dom/client")
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { cleanup, render, screen } from "@testing-library/react"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { readFileSync } from "node:fs"
@@ -124,6 +124,29 @@ describe("__root.tsx components", () => {
   let originalDocumentClass = ""
   let originalDocumentLang: string | null = null
   let originalSelectedLanguageDescriptor: PropertyDescriptor | undefined
+
+  // ReactDOM has a module-global warn-once flag for the inert client-rendered
+  // script, shared by every test in this file. Whichever test mounted the shell
+  // first would receive that dev diagnostic, so the first shell render happens
+  // here, once, under an exact expectation, and every test then runs with the
+  // flag already spent and the console fully strict, in any order. The source SPA
+  // shell runs parser-owned prepaint code before its module entry, so this script
+  // is not its execution mechanism.
+  beforeAll(async () => {
+    const { Route: primedRoute } = await import("../__root")
+    const documentClass = document.documentElement.className
+    const documentLang = document.documentElement.getAttribute("lang")
+
+    await withExpectedConsole("error", isReactDocumentScriptWarning, () =>
+      renderDocumentShell((primedRoute.options as any).shellComponent, <div>Primed shell</div>)
+    )
+
+    cleanup()
+    document.documentElement.className = documentClass
+    if (documentLang === null) document.documentElement.removeAttribute("lang")
+    else document.documentElement.setAttribute("lang", documentLang)
+    Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
+  })
 
   beforeEach(async () => {
     vi.resetModules()
@@ -265,13 +288,7 @@ describe("__root.tsx components", () => {
       const Shell = (Route.options as any).shellComponent
       expect(Shell).toBeDefined()
 
-      // ReactDOM has a module-global warn-once flag for the inert client-rendered
-      // script. Scope its exact dev diagnostic to this first render; keep all other
-      // console output strict. The source SPA shell runs parser-owned prepaint code
-      // before its module entry, so this script is not its execution mechanism.
-      const serverRender = await withExpectedConsole("error", isReactDocumentScriptWarning, () =>
-        renderDocumentShell(Shell, <div>Test Child</div>)
-      )
+      const serverRender = renderDocumentShell(Shell, <div>Test Child</div>)
 
       // Check document root directly for JSDOM synchronization
       expect(document.documentElement.getAttribute("lang")).toBe("en")
