@@ -47,11 +47,13 @@ delay the account. With the defaults a source adds at most five, so the first
 delay needs at least four sources, the 30-second delay eight and the 60-second
 delay sixteen. Delays are limited to 300 seconds by configuration validation.
 
-The numbers follow from the source lock. One source gets about 33 password
-checks a day (ten in the first twelve minutes, then one an hour), with no limit
-on the number of sources. Once 80 failures are counted, the account delay allows
-at most one password check a minute across all sources, about 1,500 a day.
-Ten to sixty seconds is short enough for an owner to wait.
+Under the source lock alone one source gets about 33 password checks a day (ten
+in the first twelve minutes, then one an hour), and nothing limits the number of
+sources. Once 80 failures are counted, every further failure starts a 60-second
+delay, so all sources together get about one round of guesses a minute, about
+1,500 rounds a day. A round is normally one guess; guesses sent in parallel can
+add the few that finish before the first failure is recorded. Ten to sixty
+seconds is short enough for an owner to wait.
 
 ### Answers
 
@@ -59,8 +61,8 @@ Both rule sets reject with the same HTTP 423, problem detail and `Retry-After`
 for known and unknown emails, after the same queries. As before, a locked login
 is rejected before the password is verified, and a verified login re-reads the
 lockout before it succeeds. A wrong password that finds a lock already active,
-set while it was being verified, now answers 423 as well. Sending many guesses
-at once therefore does not reveal which of them was right once a lock is active.
+set while it was being verified, now answers 423 as well. A guess decided after
+a lock became active therefore reveals nothing about the password.
 
 ### Successful login
 
