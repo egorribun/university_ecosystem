@@ -1388,7 +1388,7 @@ jobs:
             const toolchain = {}
             for (const [name, label, version] of [
               ["jsdom", "jsdom", "31.0.1"],
-              ["@babel/parser", "babelParser", "8.1.6"],
+              ["@babel/parser", "babelParser", "8.1.7"],
             ]) {
               const packageFile = require.resolve(name + "/package.json")
               const installed = JSON.parse((await boundedFile(packageFile)).toString("utf8"))

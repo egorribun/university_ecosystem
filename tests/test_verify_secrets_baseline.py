@@ -51,6 +51,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SARIFRETIRE_PINS") or {}),
         **(globals().get("_RENEWAL_PINS") or {}),
         **(globals().get("_SPOTIFY_PINS") or {}),
+        **(globals().get("_DEPS4_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -62687,6 +62688,8 @@ _SPOTIFY_REVERSALS = {
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer dependency-update layer restores its exact predecessor first.
+    actual = _deps4_source_if_current(path, actual)
     # The cleanup layer asks for a renamed source by its path before the rename.
     bound = _cleanup1212_live_path(path)
     pins = _SPOTIFY_PINS.get(bound)
@@ -62708,6 +62711,8 @@ def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer dependency-update layer restores its exact predecessor first.
+    actual = _deps4_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -62719,7 +62724,9 @@ def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _spotify_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer dependency-update layer restores its predecessor first.
+    return _deps4_source_if_current(path, live)
 
 
 def test_spotify_rebind_restores_exact_predecessors() -> None:
@@ -62884,3 +62891,173 @@ def test_spotify_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _spotify_source_predecessor(path, changed)
+
+
+# Dependabot updates adopted as owner commits (the PRs cannot pass the policy
+# gate). Bound sources moved only the version references listed below, so the
+# older layers keep judging the generation they pinned. No ledger or policy
+# record changes.
+# path -> (exact predecessor digest, exact current digest)
+_DEPS4_PINS = {
+    "frontend/package.json": (
+        bytes.fromhex(
+            "5c ca 79 4f 72 ee 2e 6d 0c c1 f6 ce 5c e1 7a 5d"
+            " 33 d4 23 d6 00 d1 ab cc 5e 72 e5 b4 5f ff 33 b0"
+        ),
+        bytes.fromhex(
+            "4c f8 4c 5c 30 d3 a9 5e 18 dc 5c b7 f0 2f e9 e4"
+            " d3 19 7c fd 61 f8 0e 55 7e 9a cd 53 1a c6 93 21"
+        ),
+    ),
+}
+# (current text, predecessor text, occurrences) per path
+_DEPS4_REVERSALS = {
+    "frontend/package.json": (
+        (
+            b'"@fontsource-variable/onest": "^5.3.2",',
+            b'"@fontsource-variable/onest": "^5.3.1",',
+            1,
+        ),
+        (
+            b'"@hookform/resolvers": "^7.0.16",',
+            b'"@hookform/resolvers": "^7.0.10",',
+            1,
+        ),
+        (b'"@babel/core": "^8.1.7",', b'"@babel/core": "^8.1.4",', 1),
+        (b'"@babel/parser": "^8.1.7",', b'"@babel/parser": "^8.1.3",', 1),
+        (b'"prettier": "^3.10.3",', b'"prettier": "^3.10.1",', 1),
+    ),
+}
+
+
+def _deps4_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DEPS4_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_text, predecessor_text, count in _DEPS4_REVERSALS[path]:
+        assert restored.count(current_text) == count, message
+        assert restored.count(predecessor_text) == 0, message
+        restored = restored.replace(current_text, predecessor_text)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _deps4_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _DEPS4_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _deps4_source_predecessor(path, actual)
+    return actual
+
+
+def _deps4_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_deps4_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPS4_PINS.items():
+        live = _deps4_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _deps4_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _deps4_source_predecessor(path, restored) == restored
+        assert _deps4_source_if_current(path, live) == restored
+        assert _deps4_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _deps4_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _deps4_source_predecessor("unrelated", b"same") == b"same"
+    assert _deps4_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_deps4_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _DEPS4_PINS:
+        live = _deps4_live_bytes(path)
+        restored = _deps4_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _spotify_source_if_current,
+            _spotify_source_predecessor,
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _e2exvfb_source_if_current,
+            _e2exvfb_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert _spotify_live_bytes(path) == restored
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_deps4_manifest_edit_keeps_the_sanitizer_projection() -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    path = "frontend/package.json"
+    projection = "npm-manifest-sanitizer/v1"
+    live = _deps4_live_bytes(path)
+    restored = _deps4_source_predecessor(path, live)
+    # Only version ranges moved: no line was added or removed.
+    assert len(live.split(b"\n")) == len(restored.split(b"\n"))
+    assert gate.projected_companion_digest(projection, live) == (
+        gate.projected_companion_digest(projection, restored)
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_DEPS4_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_deps4_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _deps4_live_bytes(path)
+    current_text, predecessor_text, _count = _DEPS4_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_text, current_text * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_text, b"", 1)
+    else:
+        changed = actual.replace(current_text, predecessor_text, 1)
+        changed += current_text
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deps4_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_DEPS4_REVERSALS)
+        for index in range(len(_DEPS4_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_deps4_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _deps4_live_bytes(path)
+    current_text, predecessor_text, count = _DEPS4_REVERSALS[path][index]
+    assert actual.count(current_text) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_text, current_text * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_text, b"", 1)
+    else:
+        changed = actual.replace(current_text, predecessor_text, 1)
+        changed += current_text
+    previous, _current = _DEPS4_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(_DEPS4_PINS, path, (previous, hashlib.sha256(changed).digest()))
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deps4_source_predecessor(path, changed)
