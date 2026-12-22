@@ -1,12 +1,13 @@
 /**
  * The words a person searched for sit in the address of the page and of the
- * request. They must not leave the browser inside an error report. The names
- * match app/core/middleware/search_privacy.py.
+ * request. They must not leave the browser in an error report or a trace. The
+ * names match app/core/middleware/search_privacy.py.
  */
-const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s'"]*/gi
+// An apostrophe does not end a value: encodeURIComponent and axios send it as it is.
+const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s"]*/gi
 // A sign-in redirect carries the address it returns to, percent-encoded.
 const ENCODED_PARAMETER =
-  /((?:%3F|%26)(?:q|search|query|full_name|location|loc)%3D)(?:(?!%26|%23)[^&#\s'"])*/gi
+  /((?:%3F|%26)(?:q|search|query|full_name|location|loc)%3D)(?:(?!%26|%23)[^&#\s"])*/gi
 
 export function hideSearchText(value: string): string {
   return value.replace(PARAMETER, "$1REDACTED").replace(ENCODED_PARAMETER, "$1REDACTED")

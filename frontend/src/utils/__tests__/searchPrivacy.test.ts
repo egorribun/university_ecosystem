@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/react"
+import axios from "axios"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import "@/app/logger"
@@ -18,7 +19,8 @@ describe("hideSearchText", () => {
       "/api/v1/events?location=REDACTED&loc=REDACTED",
     ],
     [`/events?Q=${TYPED}&Full_Name=${TYPED}`, "/events?Q=REDACTED&Full_Name=REDACTED"],
-    [`GET '/news?q=${TYPED}' failed`, "GET '/news?q=REDACTED' failed"],
+    // The closing quote of a log text goes with the value: an apostrophe can be typed.
+    [`GET '/news?q=${TYPED}' failed`, "GET '/news?q=REDACTED failed"],
     [`/news?q=${TYPED} /events?q=${TYPED}`, "/news?q=REDACTED /events?q=REDACTED"],
     [
       `/login?redirect=%2Fnews%3Fq%3D${TYPED}%26page%3D2`,
@@ -38,6 +40,26 @@ describe("hideSearchText", () => {
       expect(hideSearchText(address)).toBe(address)
     }
   )
+})
+
+describe("hideSearchText with punctuation the clients send as it is", () => {
+  // What encodeURIComponent leaves as it is, and `: $ ,` which axios turns back.
+  const typed = "O'Brien(b)!c*d~e-f_g.h:i$j,k+l m"
+  const sent = axios.getUri({ url: "/api/v1/search", params: { q: typed, type: "all" } })
+
+  it("hides the whole value of a request address", () => {
+    expect(sent).toContain("q=O'Brien(b)!c*d~e-f_g.h:i$j,k%2Bl+m&")
+    expect(hideSearchText(sent)).toBe("/api/v1/search?q=REDACTED&type=all")
+  })
+
+  it("hides the whole value of an address encoded into another one", () => {
+    const address = `/login?redirect=${encodeURIComponent(sent)}`
+
+    expect(address).toContain("q%3DO'Brien(b)!c*d~e-f_g.h%3Ai%24j%2Ck")
+    expect(hideSearchText(address)).toBe(
+      "/login?redirect=%2Fapi%2Fv1%2Fsearch%3Fq%3DREDACTED%26type%3Dall"
+    )
+  })
 })
 
 describe("hideSearchTextInEvent", () => {

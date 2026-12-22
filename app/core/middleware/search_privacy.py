@@ -32,7 +32,7 @@ SEARCH_TEXT_PARAMETERS = ("q", "search", "query", "full_name", "location", "loc"
 _NAMES = "|".join(SEARCH_TEXT_PARAMETERS)
 _HIDDEN = r"\1REDACTED"
 # An address as a browser sends it: the value ends at the next separator.
-_ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#'\"\s]*", re.IGNORECASE)
+_ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#\"\s]*", re.IGNORECASE)
 # A breadcrumb holds the text already decoded, so where it ends is unknown.
 _DECODED_PARAMETER = re.compile(
     rf"((?:^|[?&])(?:{_NAMES})=).*", re.DOTALL | re.IGNORECASE
