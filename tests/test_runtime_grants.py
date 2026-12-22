@@ -9,8 +9,15 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from app.services import partition_manager, runtime_grants
+
+
+class _AdapterError(Exception):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__("driver wrapper")
+        self.sqlstate = sqlstate
 
 
 def _connection(roles: int) -> AsyncMock:
@@ -34,13 +41,45 @@ async def test_the_bootstrap_file_is_applied_under_its_lock_and_committed() -> N
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("roles", [0, 1])
-async def test_a_database_without_the_runtime_roles_is_left_alone(roles: int) -> None:
-    conn = _connection(roles)
+async def test_one_runtime_role_alone_is_still_narrowed() -> None:
+    conn = _connection(1)
+
+    assert await runtime_grants.narrow_runtime_grants(conn) is True
+
+    conn.exec_driver_sql.assert_awaited_once()
+    conn.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_database_without_the_runtime_roles_is_left_alone() -> None:
+    conn = _connection(0)
 
     assert await runtime_grants.narrow_runtime_grants(conn) is False
 
     conn.exec_driver_sql.assert_not_awaited()
+    conn.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sqlstate", "expected"),
+    [("UE001", runtime_grants.RuntimeGrantsError), ("42501", DBAPIError)],
+)
+async def test_only_the_refusal_of_the_file_is_translated(
+    sqlstate: str, expected: type[Exception]
+) -> None:
+    refusal = Exception("runtime grants cannot be narrowed, these stay: x")
+    # Like the asyncpg adapter: the SQLSTATE, and the server's error as the cause.
+    original = _AdapterError(sqlstate)
+    original.__cause__ = refusal
+    conn = _connection(2)
+    conn.exec_driver_sql.side_effect = DBAPIError("DO ...", None, original)
+
+    with pytest.raises(expected) as raised:
+        await runtime_grants.narrow_runtime_grants(conn)
+
+    if sqlstate == "UE001":
+        assert str(raised.value) == str(refusal)
     conn.commit.assert_not_awaited()
 
 
@@ -84,3 +123,28 @@ async def test_partition_maintenance_narrows_the_grants_on_postgresql_only(
     ):
         assert await partition_manager.run_maintenance() == 0
     assert narrow.await_count == narrowed
+
+
+@pytest.mark.asyncio
+async def test_a_refused_narrowing_stops_the_maintenance_with_its_reason() -> None:
+    conn = AsyncMock()
+    conn.dialect = SimpleNamespace(name="postgresql")
+    engine = MagicMock()
+    engine.connect.return_value.__aenter__ = AsyncMock(return_value=conn)
+    engine.connect.return_value.__aexit__ = AsyncMock(return_value=False)
+    engine.dispose = AsyncMock()
+    reason = runtime_grants.RuntimeGrantsError("these stay: ue_app on public.tenants")
+    with (
+        patch.object(partition_manager, "engine", engine),
+        patch.object(
+            partition_manager,
+            "ensure_partitions_exist",
+            AsyncMock(return_value=True),
+        ),
+        patch.object(
+            partition_manager, "narrow_runtime_grants", AsyncMock(side_effect=reason)
+        ),
+        patch.object(partition_manager.logger, "error") as error,
+    ):
+        assert await partition_manager.run_maintenance() == 1
+    error.assert_called_once_with("Partition maintenance failed: %s", reason)

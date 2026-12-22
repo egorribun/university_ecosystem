@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.core.logging import get_logger
 
@@ -24,14 +25,20 @@ SQL_FILE = (
     / "postgres-roles"
     / "bootstrap-narrow-grants.sql"
 )
-_RUNTIME_ROLES = ("ue_app", "ue_worker")
+# The SQLSTATE the file raises; its message names only roles and relations.
+_REFUSED = "UE001"
+
+
+class RuntimeGrantsError(RuntimeError):
+    """A runtime login would keep a privilege that the narrowing takes away."""
 
 
 async def narrow_runtime_grants(conn: Any) -> bool:
     """Apply the narrowing in one transaction and commit it.
 
-    Returns False where the runtime roles do not exist (a database that was not
-    provisioned by the role bootstrap), so there is nothing to narrow.
+    Narrows whichever of the two roles exists. Returns False where neither does (a
+    database with a single login of another name), so there is nothing to narrow.
+    Raises ``RuntimeGrantsError`` when the narrowing cannot take effect.
     """
     found = await conn.scalar(
         text(
@@ -39,15 +46,19 @@ async def narrow_runtime_grants(conn: Any) -> bool:
             "WHERE rolname IN ('ue_app', 'ue_worker')"
         )
     )
-    if found != len(_RUNTIME_ROLES):
-        logger.warning(
-            "Runtime grants not narrowed: ue_app and ue_worker do not both exist"
-        )
+    if not found:
+        logger.warning("Runtime grants not narrowed: no ue_app or ue_worker role")
         await conn.rollback()
         return False
     # The lock of the role bootstrap, so that its REVOKE and GRANT cannot interleave.
     await conn.execute(text("SELECT pg_advisory_xact_lock(1868911986, 1)"))
-    await conn.exec_driver_sql(SQL_FILE.read_text(encoding="utf-8"))
+    try:
+        await conn.exec_driver_sql(SQL_FILE.read_text(encoding="utf-8"))
+    except DBAPIError as error:
+        original = error.orig
+        if original is None or getattr(original, "sqlstate", None) != _REFUSED:
+            raise
+        raise RuntimeGrantsError(str(original.__cause__)) from None
     await conn.commit()
     logger.info("Runtime grants narrowed")
     return True

@@ -21,7 +21,7 @@ from psycopg import errors, sql
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import command
-from app.services import partition_manager
+from app.services import partition_manager, runtime_grants
 from tests.fixtures.owned_baseline_postgres import (
     OwnedPostgres,
     owned_postgres_server,
@@ -85,6 +85,8 @@ def _upgrade_and_maintain(
     server: OwnedPostgres,
     password: str,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    status: int = 0,
 ) -> None:
     """The two steps of the migrations one-shot, as the schema owner."""
     url = _migrator_url(server, password)
@@ -103,7 +105,7 @@ def _upgrade_and_maintain(
         monkeypatch.setattr(partition_manager, "engine", create_async_engine(url))
         return await partition_manager.run_maintenance()
 
-    assert asyncio.run(maintain()) == 0
+    assert asyncio.run(maintain()) == status
 
 
 def _runtime_privileges(connection: psycopg.Connection) -> set[tuple[str, ...]]:
@@ -126,7 +128,9 @@ def _runtime_privileges(connection: psycopg.Connection) -> set[tuple[str, ...]]:
     return {tuple(row) for row in rows}
 
 
-def _assert_narrowed(server: OwnedPostgres, passwords: dict[str, str]) -> None:
+def _assert_narrowed(
+    server: OwnedPostgres, passwords: dict[str, str], *, worker_role: bool = True
+) -> None:
     with _login(server, "ue_app", passwords["ue_app"], APP_DATABASE) as runtime:
         for statement in DENIED:
             with pytest.raises(errors.InsufficientPrivilege):
@@ -145,6 +149,8 @@ def _assert_narrowed(server: OwnedPostgres, passwords: dict[str, str]) -> None:
         runtime.execute("DELETE FROM public.data_access_logs WHERE false")
         runtime.execute("UPDATE public.stored_events SET status = status WHERE false")
         runtime.execute("SELECT count(*) FROM public.tenants")
+    if not worker_role:
+        return
     with _login(server, "ue_worker", passwords["ue_worker"], APP_DATABASE) as worker:
         with pytest.raises(errors.InsufficientPrivilege):
             worker.execute("UPDATE public.tenants SET name = 'x' WHERE false")
@@ -173,3 +179,61 @@ def test_a_fresh_server_is_narrowed_without_a_second_bootstrap(
         fresh_server, "ue_migrator", passwords["ue_migrator"], APP_DATABASE
     ) as owner:
         assert _runtime_privileges(owner) == fresh
+
+
+def _administer(server: OwnedPostgres, *statements: str) -> None:
+    """Run statements as the server's superuser in the application database."""
+    with psycopg.connect(
+        host=server.url.host,
+        port=server.url.port,
+        user=server.url.username,
+        password=server.url.password,
+        dbname=APP_DATABASE,
+        connect_timeout=5,
+        autocommit=True,
+    ) as admin:
+        for statement in statements:
+            admin.execute(statement)
+
+
+def test_a_server_without_ue_worker_is_still_narrowed(
+    fresh_server: OwnedPostgres, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Hand-provisioned like the Helm chart describes it: no notification worker.
+    passwords = _provision(fresh_server)
+    _administer(fresh_server, "DROP OWNED BY ue_worker", "DROP ROLE ue_worker")
+
+    _upgrade_and_maintain(fresh_server, passwords["ue_migrator"], monkeypatch)
+
+    _assert_narrowed(fresh_server, passwords, worker_role=False)
+
+
+def test_a_privilege_that_cannot_be_removed_stops_the_maintenance(
+    fresh_server: OwnedPostgres, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passwords = _provision(fresh_server)
+    # The runtime login inherits the schema owner: no REVOKE can take this away.
+    _administer(fresh_server, "GRANT ue_migrator TO ue_app")
+    messages: list[str] = []
+    monkeypatch.setattr(
+        partition_manager.logger,
+        "error",
+        lambda event, *args: messages.append(event % args),
+    )
+
+    _upgrade_and_maintain(fresh_server, passwords["ue_migrator"], monkeypatch, status=1)
+
+    (message,) = messages
+    assert "runtime grants cannot be narrowed" in message
+    assert "ue_app on public.tenants" in message
+
+
+def test_the_runtime_login_cannot_narrow_its_own_grants(
+    fresh_server: OwnedPostgres,
+) -> None:
+    passwords = _provision(fresh_server)
+    with (
+        _login(fresh_server, "ue_app", passwords["ue_app"], APP_DATABASE) as runtime,
+        pytest.raises(psycopg.DatabaseError, match="as the runtime login ue_app"),
+    ):
+        runtime.execute(runtime_grants.SQL_FILE.read_text(encoding="utf-8"))

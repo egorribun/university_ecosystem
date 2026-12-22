@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import engine
 from app.core.logging import get_logger
-from app.services.runtime_grants import narrow_runtime_grants
+from app.services.runtime_grants import RuntimeGrantsError, narrow_runtime_grants
 
 logger = get_logger(__name__)
 
@@ -649,6 +649,10 @@ async def run_maintenance() -> int:
                 await narrow_runtime_grants(conn)
         logger.info("Partition maintenance completed")
         return 0
+    except RuntimeGrantsError as exc:
+        # Its message names only roles and relations, and says what to change.
+        logger.error("Partition maintenance failed: %s", exc)
+        return 1
     except Exception as exc:  # RZ-22-01-JUSTIFIED: domain exception conversion
         # Every maintenance failure maps to exit status 1. Only the class name is
         # logged: avoid error text, which may contain SQL or connection details.

@@ -352,9 +352,10 @@ def test_bootstrap_narrows_append_only_tables_to_their_runtime_write_sets() -> N
         "REVOKE UPDATE, DELETE, TRUNCATE ON public.stored_events FROM ue_app;",
         "GRANT UPDATE (processed_at, error_count, last_error, status) "
         "ON public.stored_events TO ue_app;",
-        "REVOKE UPDATE, DELETE, TRUNCATE ON public.tenants FROM ue_app, ue_worker;",
-        "REVOKE INSERT ON public.tenants FROM ue_worker;",
-        "REVOKE ALL ON public.alembic_version FROM ue_app, ue_worker;",
+        "REVOKE UPDATE, DELETE, TRUNCATE ON public.tenants FROM ue_app;",
+        "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.tenants FROM ue_worker;",
+        "REVOKE ALL ON public.alembic_version FROM ue_app;",
+        "REVOKE ALL ON public.alembic_version FROM ue_worker;",
         "GRANT SELECT ON public.alembic_version TO ue_app;",
     ):
         assert statement in normalized, statement
