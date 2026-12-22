@@ -25,7 +25,8 @@ function assertExactData(actual, expected) {
     actual === null ||
     typeof actual !== "object" ||
     Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)
-  ) reject()
+  )
+    reject()
   const keys = Reflect.ownKeys(expected)
   const actualKeys = Reflect.ownKeys(actual)
   if (actualKeys.length !== keys.length) reject()
@@ -36,7 +37,8 @@ function assertExactData(actual, expected) {
       !descriptor ||
       !("value" in descriptor) ||
       descriptor.enumerable !== expectedDescriptor.enumerable
-    ) reject()
+    )
+      reject()
     assertExactData(descriptor.value, expectedDescriptor.value)
   }
 }
