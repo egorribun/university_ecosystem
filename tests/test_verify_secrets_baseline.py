@@ -62899,6 +62899,16 @@ def test_spotify_structural_checks_decide_for_a_pinned_edit(
 # record changes.
 # path -> (exact predecessor digest, exact current digest)
 _DEPS4_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "77 be 68 a4 3e df ce 18 49 95 2f 68 4c 46 d4 2c"
+            " 93 da 08 3f 93 4e ef 16 61 6c 1f 36 df cf 7d 90"
+        ),
+        bytes.fromhex(
+            "07 82 d8 54 db de 66 90 63 79 62 71 70 80 39 b6"
+            " 14 57 be 0c 39 f9 31 9f e4 2d 86 29 26 c7 dd ea"
+        ),
+    ),
     "frontend/package.json": (
         bytes.fromhex(
             "5c ca 79 4f 72 ee 2e 6d 0c c1 f6 ce 5c e1 7a 5d"
@@ -62912,6 +62922,13 @@ _DEPS4_PINS = {
 }
 # (current text, predecessor text, occurrences) per path
 _DEPS4_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            b"taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1",
+            b"taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0",
+            2,
+        ),
+    ),
     "frontend/package.json": (
         (
             b'"@fontsource-variable/onest": "^5.3.2",',
