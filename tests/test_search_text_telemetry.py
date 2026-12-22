@@ -27,6 +27,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.core.config import settings
 from app.core.middleware.search_privacy import (
+    SEARCH_TEXT_PARAMETERS,
     SearchTextPrivacyMiddleware,
     redact_query,
 )
@@ -47,11 +48,14 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
         ("q=one&q=two", "q=REDACTED&q=REDACTED"),
         ("%71=anna", "%71=REDACTED"),
         ("q=", "q=REDACTED"),
-        ("query=anna&faq=2&q", "query=anna&faq=2&q"),
+        ("search=anna&page=2", "search=REDACTED&page=2"),
+        ("query=anna", "query=REDACTED"),
+        ("role=teacher&full_name=anna+p", "role=teacher&full_name=REDACTED"),
+        ("faq=anna&research=2&q&name=b", "faq=anna&research=2&q&name=b"),
         ("", ""),
     ],
 )
-def test_only_the_value_of_q_is_hidden(sent: str, kept: str) -> None:
+def test_only_the_values_of_search_parameters_are_hidden(sent: str, kept: str) -> None:
     assert redact_query(sent) == kept
 
 
@@ -231,6 +235,41 @@ async def test_an_error_report_holds_no_search_text(reported: _Capture) -> None:
 
     (transaction,) = reported.payloads("transaction")
     assert transaction["request"]["query_string"] == "q=REDACTED&limit=8"
+
+
+@pytest.mark.parametrize("name", SEARCH_TEXT_PARAMETERS)
+async def test_every_search_parameter_stays_out_of_span_and_report(
+    name: str, reported: _Capture, traced
+) -> None:
+    exporter, instrument = traced
+    app = FastAPI()
+
+    @app.get("/api/v1/items")
+    async def items() -> None:
+        sentry_sdk.add_breadcrumb(message=f"{name}={TYPED} petrov")
+        raise RuntimeError(f"cannot list /api/v1/items?{name}={TYPED}")
+
+    app.add_middleware(SearchTextPrivacyMiddleware)
+
+    await _get(
+        instrument(app),
+        f"/api/v1/items?{name}={TYPED}&limit=8",
+        referer=f"http://testserver/list?{name}={TYPED}",
+    )
+
+    spans = exporter.get_finished_spans()
+    assert _server_attributes(spans)["http.url"] == (
+        f"http://testserver/api/v1/items?{name}=REDACTED&limit=8"
+    )
+    (error,) = reported.payloads("event")
+    assert error["request"]["query_string"] == f"{name}=REDACTED&limit=8"
+    assert error["request"]["headers"]["referer"] == (
+        f"http://testserver/list?{name}=REDACTED"
+    )
+    assert error["breadcrumbs"]["values"][-1]["message"] == f"{name}=REDACTED"
+    # An address quoted in an error message is hidden from the report. The span's
+    # own "exception" event is written outside this middleware and not checked.
+    assert TYPED.encode() not in reported.sent()
 
 
 async def test_a_page_address_in_the_referer_is_hidden_on_other_requests(

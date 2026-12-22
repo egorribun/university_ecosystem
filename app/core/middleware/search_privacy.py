@@ -1,10 +1,12 @@
 """Keep the search text out of traces and error reports.
 
-The unified search takes its text in ``?q=``, and so do the pages with a search
-box of their own. Access logs are filtered at the edge; this covers the two
-other places a request URL is exported from this process: the OpenTelemetry
-server span and the Sentry event, including the ``Referer`` header of a request
-made from a page whose address carries the text.
+A search box puts its text in the query string: ``q`` for the unified search and
+the pages with a box of their own, ``search`` for events, ``query`` for the
+semantic search and ``full_name`` for people. Access logs are filtered at the
+edge; this covers the two other places a request URL is exported from this
+process: the OpenTelemetry server span and the Sentry event, including the
+``Referer`` header of a request made from a page whose address carries the
+text.
 """
 
 from __future__ import annotations
@@ -25,22 +27,24 @@ if TYPE_CHECKING:
     from sentry_sdk._types import Event, Hint
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-_PARAMETER = "q"
-_HIDDEN = f"{_PARAMETER}=REDACTED"
+# The one list of query parameters that carry typed words.
+SEARCH_TEXT_PARAMETERS = ("q", "search", "query", "full_name")
+_NAMES = "|".join(SEARCH_TEXT_PARAMETERS)
+_HIDDEN = r"\1REDACTED"
 # An address as a browser sends it: the value ends at the next separator.
-_ADDRESS_PARAMETER = re.compile(rf"([?&]){_PARAMETER}=[^&#'\"\s]*")
+_ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#'\"\s]*")
 # A breadcrumb holds the text already decoded, so where it ends is unknown.
-_DECODED_PARAMETER = re.compile(rf"(^|[?&]){_PARAMETER}=.*", re.DOTALL)
+_DECODED_PARAMETER = re.compile(rf"((?:^|[?&])(?:{_NAMES})=).*", re.DOTALL)
 _URL_ATTRIBUTES = ("http.url", "http.target", "url.full")
 _QUERY_ATTRIBUTE = "url.query"
 
 
 def redact_query(query: str) -> str:
-    """Hide the value of every ``q`` in an encoded query string."""
+    """Hide the value of every search parameter in an encoded query string."""
     pairs = query.split("&")
     for index, pair in enumerate(pairs):
         name, separator, _ = pair.partition("=")
-        if separator and unquote_plus(name) == _PARAMETER:
+        if separator and unquote_plus(name) in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
     return "&".join(pairs)
 
@@ -88,13 +92,13 @@ def _redact_breadcrumbs(event: Event) -> None:
         for holder in (crumb, crumb.get("data") or {}):
             for name, value in holder.items():
                 if isinstance(value, str):
-                    holder[name] = _DECODED_PARAMETER.sub(rf"\1{_HIDDEN}", value)
+                    holder[name] = _DECODED_PARAMETER.sub(_HIDDEN, value)
 
 
 def _redact_addresses(value: Any) -> Any:
     """Hide the text in every address an event quotes, headers and locals alike."""
     if isinstance(value, str):
-        return _ADDRESS_PARAMETER.sub(rf"\1{_HIDDEN}", value)
+        return _ADDRESS_PARAMETER.sub(_HIDDEN, value)
     if isinstance(value, dict):
         for name, item in value.items():
             value[name] = _redact_addresses(item)

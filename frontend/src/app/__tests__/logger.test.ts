@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, afterEach, vi, type Mock } from "vite
 import { withExpectedConsole } from "../../tests/strictConsole"
 
 vi.mock("@sentry/react", () => ({
+  addEventProcessor: vi.fn(),
   captureException: vi.fn(),
   captureMessage: vi.fn(),
 }))

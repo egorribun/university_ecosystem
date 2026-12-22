@@ -170,3 +170,16 @@ func TestSearchTextFreeWriterReportsTheTargetFailure(t *testing.T) {
 		t.Fatalf("write = %d, %v", n, err)
 	}
 }
+
+func TestSearchTextFreeWriterHidesEverySearchParameter(t *testing.T) {
+	for _, name := range []string{"q", "search", "query", "full_name"} {
+		var output bytes.Buffer
+		line := "GET /api/v1/items?" + name + "=" + typedText + "&limit=8 HTTP/1.1"
+		if _, err := SearchTextFreeWriter(&output).Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+		if want := "GET /api/v1/items?" + name + "=[REDACTED]&limit=8 HTTP/1.1"; output.String() != want {
+			t.Errorf("written %q, want %q", output.String(), want)
+		}
+	}
+}

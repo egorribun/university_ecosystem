@@ -13,11 +13,13 @@ import (
 	"github.com/university-ecosystem/services/pkg/logging"
 )
 
-// The search box of the application and of its pages puts the typed text in
-// "q". addressSearchParameter finds it in a request line or a Referer header.
-var addressSearchParameter = regexp.MustCompile(`([?&])q=[^&#\s"']*`)
+// The search boxes put the typed text in the query string.
+// addressSearchParameter finds it in a request line or a Referer header.
+var addressSearchParameter = regexp.MustCompile(
+	`([?&](?:` + strings.Join(logging.SearchTextParameters(), "|") + `)=)[^&#\s"']*`,
+)
 
-var hiddenSearchParameter = []byte("${1}q=[REDACTED]")
+var hiddenSearchParameter = []byte("${1}[REDACTED]")
 
 // SearchTextSpan hides the search text in the query otelgin puts on the server
 // span. Register it after otelgin: the later value of an attribute wins.

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -425,13 +426,24 @@ func assertNotContains(t *testing.T, value string, needles ...string) {
 	}
 }
 
+func TestSearchTextParametersCannotBeChangedByACaller(t *testing.T) {
+	names := SearchTextParameters()
+	names[0] = "changed"
+	if got := SearchTextParameters(); !slices.Equal(got, []string{"q", "search", "query", "full_name"}) {
+		t.Errorf("SearchTextParameters() = %v", got)
+	}
+}
+
 func TestRedactQueryHidesSearchTextAndSecrets(t *testing.T) {
 	for raw, want := range map[string]string{
-		"q=anna+petrova&limit=8":     "q=[REDACTED]&limit=8",
-		"type=all&q=anna%26petrov":   "type=all&q=[REDACTED]",
-		"%71=anna&ticket=abc":        "%71=[REDACTED]&ticket=[REDACTED]",
-		"faq=a&query=b&sequence=c&q": "faq=a&query=b&sequence=c&q",
-		"":                           "",
+		"q=anna+petrova&limit=8":    "q=[REDACTED]&limit=8",
+		"type=all&q=anna%26petrov":  "type=all&q=[REDACTED]",
+		"%71=anna&ticket=abc":       "%71=[REDACTED]&ticket=[REDACTED]",
+		"search=anna&page=2":        "search=[REDACTED]&page=2",
+		"query=anna":                "query=[REDACTED]",
+		"full_name=anna+p&role=any": "full_name=[REDACTED]&role=any",
+		"faq=a&research=b&name=c&q": "faq=a&research=b&name=c&q",
+		"":                          "",
 	} {
 		if got := RedactQuery(raw); got != want {
 			t.Errorf("RedactQuery(%q) = %q, want %q", raw, got, want)

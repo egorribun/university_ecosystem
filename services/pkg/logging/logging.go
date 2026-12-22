@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -281,7 +282,7 @@ func trimURLSuffix(value string) (string, string) {
 	return value[:end], value[end:]
 }
 
-// RedactQuery hides the values of sensitive parameters, the search text "q"
+// RedactQuery hides the values of sensitive parameters, the typed search words
 // among them, in a raw query string that leaves the process outside the logger.
 func RedactQuery(raw string) string {
 	return redactRawQuery(raw)
@@ -324,12 +325,26 @@ func isSensitiveQueryKey(key string) bool {
 	if isSensitiveKey(key) {
 		return true
 	}
-	switch normalizeKey(key) {
-	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp", "q":
+	normalized := normalizeKey(key)
+	if slices.ContainsFunc(searchTextParameters, func(name string) bool {
+		return normalizeKey(name) == normalized
+	}) {
+		return true
+	}
+	switch normalized {
+	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp":
 		return true
 	default:
 		return false
 	}
+}
+
+// The one list of query parameters that carry words typed into a search box.
+var searchTextParameters = []string{"q", "search", "query", "full_name"}
+
+// SearchTextParameters names the query parameters that carry typed words.
+func SearchTextParameters() []string {
+	return slices.Clone(searchTextParameters)
 }
 
 func resolveSlogValue(value slog.Value) (resolved slog.Value) {
