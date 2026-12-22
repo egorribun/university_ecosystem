@@ -299,6 +299,40 @@ describe("useCardHoverPreview — modal dialogs", () => {
       for (const extra of document.body.querySelectorAll(":scope > p")) extra.remove()
     }
   })
+
+  it("does not observe document.body for modal dialogs while the preview is closed", () => {
+    const NativeMutationObserver = globalThis.MutationObserver
+    const observations: Array<{ target: Node; options?: MutationObserverInit }> = []
+    class RecordingMutationObserver extends NativeMutationObserver {
+      observe(target: Node, options?: MutationObserverInit) {
+        observations.push({ target, options })
+        super.observe(target, options)
+      }
+    }
+    vi.stubGlobal("MutationObserver", RecordingMutationObserver)
+    const modalBodyObservations = () =>
+      observations.filter(
+        (entry) =>
+          entry.target === document.body && entry.options?.attributeFilter?.includes("aria-modal")
+      )
+    try {
+      render(<PreviewCard />)
+      expect(preview()).toBeNull()
+      expect(modalBodyObservations()).toHaveLength(0)
+
+      act(() => {
+        link().focus()
+      })
+      expect(preview()).toBeInTheDocument()
+      expect(modalBodyObservations()).toHaveLength(1)
+
+      fireEvent.keyDown(document, { key: "Escape" })
+      expect(preview()).toBeNull()
+      expect(modalBodyObservations()).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("CardHoverPreview — placement", () => {

@@ -575,7 +575,6 @@ async function replayAttemptSlotReady(
     ]
     const timestamp = Date.now()
     if (ownership.lost || lease?.owner !== ownership.owner || lease.expiresAt <= timestamp) {
-      ownership.lost = true
       await tx.done
       return "stop"
     }
@@ -623,7 +622,6 @@ async function claimReplayAttempt(
     ]
     const timestamp = Date.now()
     if (ownership.lost || lease?.owner !== ownership.owner || lease.expiresAt <= timestamp) {
-      ownership.lost = true
       await tx.done
       return "stop"
     }
@@ -702,7 +700,6 @@ async function revalidateReplayRetry(
       active.attemptId !== attemptId ||
       active.expiresAt <= now
     ) {
-      ownership.lost = true
       await tx.done
       return "stop"
     }
@@ -758,7 +755,6 @@ async function commitReplayRecord(
       !attemptId || (active?.owner === ownership.owner && active.attemptId === attemptId)
     if (attemptId && ownsAttempt) await leases.delete(REPLAY_ACTIVE_ATTEMPT_KEY)
     if (ownership.lost || lease?.owner !== ownership.owner || lease.expiresAt <= Date.now()) {
-      ownership.lost = true
       await tx.done
       return "stop"
     }

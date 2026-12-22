@@ -12,7 +12,7 @@ import StoriesAdmin from "../StoriesAdmin"
  * whose browser is on UTC+2 and who types 23:30 on 1 December means 23:30 on the
  * campus clock, so the API receives the campus instant, the instant comes back
  * into the field as the same wall value, and the card shows the same campus date
- * instead of the browser's own (2 December 01:30 for a UTC campus).
+ * instead of the browser's own (2 December 05:00 for a St. John's campus).
  */
 
 type StoryPayload = {
@@ -105,14 +105,16 @@ const EXPIRES_TEXT = /^Dec 2, 2026, 12:30\sAM$/u
 
 const CAMPUS_CASES = [
   {
-    campusZone: "UTC",
-    defaultPublished: "2026-12-01T23:50",
-    defaultExpires: "2026-12-02T23:50",
-    publishedAt: "2026-12-01T23:30:00.000Z",
-    expiresAt: "2026-12-02T00:30:00.000Z",
-    midnight: "2026-12-02T00:00:00.000Z",
+    // UTC-3:30 in December: no host runs there by accident, so a host-clock
+    // read or write cannot agree with it.
+    campusZone: "America/St_Johns",
+    defaultPublished: "2026-12-01T20:20",
+    defaultExpires: "2026-12-02T20:20",
+    publishedAt: "2026-12-02T03:00:00.000Z",
+    expiresAt: "2026-12-02T04:00:00.000Z",
+    midnight: "2026-12-02T03:30:00.000Z",
     // What a browser-clock card would have said for the same instant.
-    browserPublishedText: /^Dec 2, 2026, 1:30\sAM$/u,
+    browserPublishedText: /^Dec 2, 2026, 5:00\sAM$/u,
   },
   {
     campusZone: "Europe/Moscow",

@@ -219,8 +219,28 @@ const noBroadcastOptions = { broadcast: false } as const
 const noPersistenceOptions = { persist: false } as const
 const remoteUnauthorizedOptions = { broadcast: false, persist: false } as const
 
+// The channel this tab listens on, shared by every mounted hook. A channel never
+// receives its own messages, so what is posted through it reaches other tabs only.
+let tabProfileChannel: BroadcastChannel | null = null
+let tabProfileListeners = 0
+
+const listenForProfileEvents = (listener: EventListener): (() => void) => {
+  const channel = (tabProfileChannel ??= new BroadcastChannel(PROFILE_BROADCAST_CHANNEL))
+  channel.addEventListener("message", listener)
+  tabProfileListeners += 1
+  return () => {
+    channel.removeEventListener("message", listener)
+    tabProfileListeners -= 1
+    if (tabProfileListeners > 0) return
+    channel.close()
+    tabProfileChannel = null
+  }
+}
+
 /**
- * Broadcast a profile/auth event without capturing component state. Keeping
+ * Tell the other tabs about a profile/auth event. The sender has already applied
+ * it: a tab that heard itself would repeat the event one task later and could
+ * cancel whatever it started in between, such as the next sign-in. Keeping
  * this at module scope gives callers a stable event primitive and avoids a
  * meaningless empty React dependency list that mutation testing cannot
  * distinguish from equivalent dependency values.
@@ -233,6 +253,11 @@ export const broadcastProfileEvent = (
   if (!isProfileSyncBrowserRuntime()) return
   if (!("BroadcastChannel" in window)) return
   try {
+    if (tabProfileChannel) {
+      tabProfileChannel.postMessage(message)
+      return
+    }
+    // Nothing listens here (not mounted), so a short-lived channel is enough.
     const channel = new BroadcastChannel(PROFILE_BROADCAST_CHANNEL)
     channel.postMessage(message)
     channel.close()
@@ -1500,7 +1525,7 @@ export const useProfileSync = (
 
     window.addEventListener("storage", onStorage)
 
-    let channel: BroadcastChannel | null = null
+    let stopListening: (() => void) | null = null
 
     const onBroadcastMessage = (event: MessageEvent<ProfileBroadcastMessage>) => {
       const { data } = event
@@ -1531,8 +1556,7 @@ export const useProfileSync = (
 
     if ("BroadcastChannel" in window) {
       try {
-        channel = new BroadcastChannel(PROFILE_BROADCAST_CHANNEL)
-        channel.addEventListener("message", onBroadcastMessage as EventListener)
+        stopListening = listenForProfileEvents(onBroadcastMessage as EventListener)
       } catch (_error) {
         if (import.meta.env.DEV) {
           logWarning("Failed to subscribe to profile broadcast channel", {
@@ -1545,8 +1569,7 @@ export const useProfileSync = (
     return () => {
       active = false
       window.removeEventListener("storage", onStorage)
-      channel?.removeEventListener("message", onBroadcastMessage as EventListener)
-      channel?.close()
+      stopListening?.()
     }
   }, [applyUserState, handleUnauthorized, queryClient, sessionSigningKeyRef, updatePendingMfa])
 

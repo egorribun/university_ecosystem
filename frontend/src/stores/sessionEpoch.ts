@@ -267,9 +267,9 @@ export const beginBrowserSessionTransition = (
   // tab must also be bound to none.
   const wasOwned = !staleBefore && (before.status === "present" || boundGeneration === null)
   const mayTakeOverStaleLogin = operation === "login" && before.status === "present" && staleBefore
-  // A sign-out's Clear-Site-Data leaves a latched tab no marker to own.
-  const mayRecoverSignedOutLogin =
-    operation === "login" && signedOut && latched && before.status === "absent"
+  // A sign-out's Clear-Site-Data leaves a latched tab no marker to own. (Any
+  // login may already begin over a present marker: owned, or stale.)
+  const mayRecoverSignedOutLogin = operation === "login" && signedOut && latched
   // Only the transition right after the latched sign-in, on its untouched marker.
   const continuesSignInRecovery =
     operation === "unauthenticated-mfa" &&
@@ -314,8 +314,8 @@ export const beginBrowserSessionTransition = (
     // A sign-in may begin on its fresh marker, but its server's answer decides.
     signInRecovery = { attempt, nonce: requestedNonce }
   } else if (verified) {
+    // Not latched, so there is no failed-rotation state to clear.
     boundGeneration = requestedNonce
-    clearFailedRotation()
   } else {
     rememberFailedRotation(before, staleBefore, after, previousBoundGeneration)
   }
@@ -341,12 +341,11 @@ export const beginBrowserSessionTransition = (
     }
     if (isStaleBrowserSessionBindingAt(current)) return false
     if (status === "verified") {
+      // Not stale means no latch, and a present marker is then the bound one.
       return (
         current.status === "present" &&
         current.value.nonce === requestedNonce &&
-        current.value.hash === null &&
-        boundGeneration === requestedNonce &&
-        failedRotationGeneration === undefined
+        current.value.hash === null
       )
     }
     // Online-only: the failed write latched this tab on `before`. Only a later

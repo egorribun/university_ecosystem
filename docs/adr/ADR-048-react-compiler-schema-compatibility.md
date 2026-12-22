@@ -78,8 +78,9 @@ or treat more configuration exceptions as an automatic improvement.
 
 ## Ownership and sunset
 
-Owner: `@egorribun`. Review by 2027-01-10, or earlier when an official compatible
-patched artifact becomes available. Any expansion beyond this exact tooling
+Owner: `@egorribun`. Review by 2027-03-15 (renewed once from 2027-01-10 on owner
+decision 2026-12-06, ADR-047), or earlier when an official compatible patched
+artifact becomes available. Any expansion beyond this exact tooling
 consumer or any production use requires a new owner decision. Remove the
 boundary when a validated official replacement preserves the existing gate.
 
