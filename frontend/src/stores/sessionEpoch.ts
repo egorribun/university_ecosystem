@@ -267,9 +267,9 @@ export const beginBrowserSessionTransition = (
   // tab must also be bound to none.
   const wasOwned = !staleBefore && (before.status === "present" || boundGeneration === null)
   const mayTakeOverStaleLogin = operation === "login" && before.status === "present" && staleBefore
-  // A sign-out's Clear-Site-Data leaves a latched tab no marker to own.
-  const mayRecoverSignedOutLogin =
-    operation === "login" && signedOut && latched && before.status === "absent"
+  // A sign-out's Clear-Site-Data leaves a latched tab no marker to own. (Any
+  // login may already begin over a present marker: owned, or stale.)
+  const mayRecoverSignedOutLogin = operation === "login" && signedOut && latched
   // Only the transition right after the latched sign-in, on its untouched marker.
   const continuesSignInRecovery =
     operation === "unauthenticated-mfa" &&
