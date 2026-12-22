@@ -18,7 +18,9 @@ import { ENCRYPTED_CACHE_PLACEHOLDER_USER_ID } from "@/stores/authIdentity"
 import {
   acceptBrowserSessionGeneration,
   hasStaleBrowserSessionBinding,
+  invalidateSessionEpoch,
   rotateBrowserSession,
+  subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import api from "@/api/client"
@@ -315,6 +317,24 @@ const renderProfileLifecycle = () => {
     dispose,
   }
 }
+
+// Also covered by sessionEpoch.closure.test.ts, and repeated first in this long-running file so
+// that a broken notification guard fails here at once instead of counting as a Stryker Timeout.
+describe("session identity announcements", () => {
+  it("announces a turn's changes once, and nothing for a change made while nobody listened", async () => {
+    await Promise.resolve()
+    const listener = vi.fn()
+    invalidateSessionEpoch()
+    onTestFinished(subscribeSessionIdentity(listener))
+    await Promise.resolve()
+    expect(listener).not.toHaveBeenCalled()
+
+    invalidateSessionEpoch()
+    invalidateSessionEpoch()
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledOnce()
+  })
+})
 
 describe("useProfileSync mutation contracts", () => {
   beforeEach(() => {
