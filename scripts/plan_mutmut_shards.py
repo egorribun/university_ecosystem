@@ -11,6 +11,7 @@ the output is checked against mutmut's watchdog schedule before publication.
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import itertools
 import json
@@ -18,9 +19,9 @@ import math
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,7 @@ class _BudgetBin:
     forced_fail_cap_seconds: int
     watchdog_cap_sum_seconds: int
     max_watchdog_cap_seconds: int
+    ascending_watchdog_caps: list[int] = field(default_factory=list)
 
 
 ChangedLineRanges = Mapping[str, Sequence[tuple[int, int]]]
@@ -221,6 +223,34 @@ def parse_unified_diff_line_ranges(diff_text: str) -> dict[str, list[tuple[int, 
     return dict(ranges_by_path)
 
 
+def _require_mapped_functions(
+    mutant_names: Sequence[str],
+    tests_by_mangled_function_name: Mapping[str, Sequence[str]],
+) -> None:
+    """Fail once for every function without mapped tests, not only the first.
+
+    A full-gate run reaches the planner only after the whole stats matrix, so
+    one error has to carry the complete list of what is missing.
+    """
+
+    unmapped: Counter[str] = Counter()
+    for mutant_name in mutant_names:
+        function_name, separator, _ = mutant_name.partition("__mutmut_")
+        if not separator:
+            raise ValueError(f"Invalid mutmut name without __mutmut_: {mutant_name}")
+        if not tests_by_mangled_function_name.get(function_name):
+            unmapped[function_name] += 1
+    if unmapped:
+        listing = "".join(
+            f"\n  {function_name!r}: {count} planned mutant(s)"
+            for function_name, count in sorted(unmapped.items())
+        )
+        raise ValueError(
+            "mutmut stats contain no mapped tests for planned mutants of "
+            f"{len(unmapped)} function(s), {unmapped.total()} mutant(s):{listing}"
+        )
+
+
 def estimate_mutant_times(
     mutant_names: Iterable[str],
     tests_by_mangled_function_name: Mapping[str, Sequence[str]],
@@ -244,17 +274,13 @@ def estimate_mutant_times(
                 f"{test_name!r}"
             )
         durations[test_name] = value
+    ordered_names = sorted(set(mutant_names))
+    _require_mapped_functions(ordered_names, tests_by_mangled_function_name)
     estimates: list[MutantEstimate] = []
-    for mutant_name in sorted(set(mutant_names)):
-        mangled_name, separator, _ = mutant_name.partition("__mutmut_")
-        if not separator:
-            raise ValueError(f"Invalid mutmut name without __mutmut_: {mutant_name}")
-        associated_tests = tests_by_mangled_function_name.get(mangled_name, ())
-        if not associated_tests:
-            raise ValueError(
-                "mutmut stats contain no mapped tests for planned mutant "
-                f"{mutant_name!r}"
-            )
+    for mutant_name in ordered_names:
+        associated_tests = tests_by_mangled_function_name[
+            mutant_name.partition("__mutmut_")[0]
+        ]
         missing_durations = sorted(
             test_name for test_name in associated_tests if test_name not in durations
         )
@@ -336,18 +362,14 @@ def _budget_mutants(
     if len(names) != len(set(names)):
         raise ValueError("mutant estimates contain duplicate names")
 
+    _require_mapped_functions(names, tests_by_mangled_function_name)
+
     normalized: list[_BudgetMutant] = []
     costs_by_test_tuple: dict[tuple[str, ...], _BudgetTestCosts] = {}
     for estimate in estimates:
-        function_name, separator, _ = estimate.name.partition("__mutmut_")
-        if not separator:
-            raise ValueError(f"Invalid mutmut name without __mutmut_: {estimate.name}")
-        associated_tests = tests_by_mangled_function_name.get(function_name, ())
-        if not associated_tests:
-            raise ValueError(
-                "mutmut stats contain no mapped tests for planned mutant "
-                f"{estimate.name!r}"
-            )
+        associated_tests = tests_by_mangled_function_name[
+            estimate.name.partition("__mutmut_")[0]
+        ]
         missing_durations = sorted(
             test_name for test_name in associated_tests if test_name not in durations
         )
@@ -425,36 +447,43 @@ def _budget_mutants(
     return normalized
 
 
-def _budget_bin_upper_bound(
-    bucket: _BudgetBin,
-    candidate: _BudgetMutant,
-    *,
-    durations: Mapping[str, float | int],
-    max_children: int,
-    control_cycle_reserve_seconds: int,
-    metadata_and_startup_reserve_seconds: int,
+def _scheduled_makespan(
+    ascending_caps: Sequence[int], candidate_cap: int, max_children: int
 ) -> int:
-    """Compute a conservative candidate budget without reparsing stats."""
+    """Return the busiest worker's load once ``candidate_cap`` joins a shard.
 
-    mutants = [*bucket.mutants, candidate]
-    worker_loads = [0] * max_children
-    for mutant in sorted(
-        mutants, key=lambda item: (item.estimate_exact_seconds, item.name)
-    ):
-        worker_index = min(
-            range(max_children), key=lambda index: (worker_loads[index], index)
-        )
-        worker_loads[worker_index] += mutant.watchdog_cap_seconds
+    mutmut forks children in ascending estimate order and gives each one to the
+    least loaded worker.  A watchdog cap never decreases along that order, so
+    the caps arrive sorted and the schedule is round-robin: the busiest worker
+    holds every ``max_children``-th cap counted down from the largest.  This is
+    the result of replaying the schedule, read directly from the sorted caps.
+    """
+
+    position = bisect.bisect_left(ascending_caps, candidate_cap)
+    residue = len(ascending_caps) % max_children
+    load = sum(ascending_caps[residue:position:max_children])
+    if position % max_children == residue:
+        load += candidate_cap
+    following = position + (residue - 1 - position) % max_children
+    return load + sum(ascending_caps[following::max_children])
+
+
+def _union_with_candidate(
+    bucket: _BudgetBin, candidate: _BudgetMutant
+) -> tuple[Fraction, float | None]:
+    """Return the shard's exact and float test union with ``candidate`` added."""
 
     new_test_names = candidate.test_membership.difference(bucket.test_names)
+    if not new_test_names:
+        # Most candidates of a large shard add no test; skip rational math.
+        return bucket.union_exact_seconds, bucket.union_fsum_seconds
     new_costs = tuple(
         cost for cost in candidate.test_costs if cost.name in new_test_names
     )
-    new_exact = sum(
+    union_exact = bucket.union_exact_seconds + sum(
         (cost.exact_seconds for cost in new_costs),
         start=Fraction(),
     )
-    union_exact = bucket.union_exact_seconds + new_exact
     union_fsum: float | None = None
     if bucket.union_fsum_seconds is not None:
         try:
@@ -466,6 +495,21 @@ def _budget_bin_upper_bound(
             )
         except OverflowError:
             pass
+    return union_exact, union_fsum
+
+
+def _budget_bin_upper_bound(
+    bucket: _BudgetBin,
+    candidate: _BudgetMutant,
+    *,
+    durations: Mapping[str, float | int],
+    max_children: int,
+    control_cycle_reserve_seconds: int,
+    metadata_and_startup_reserve_seconds: int,
+) -> int:
+    """Compute a conservative candidate budget without reparsing stats."""
+
+    union_exact, union_fsum = _union_with_candidate(bucket, candidate)
     union_upper = math.ceil(union_exact)
     if union_fsum is not None:
         union_upper = max(union_upper, math.ceil(union_fsum))
@@ -473,8 +517,12 @@ def _budget_bin_upper_bound(
         metadata_and_startup_reserve_seconds
         + union_upper
         + max(bucket.forced_fail_cap_seconds, candidate.forced_fail_cap_seconds)
-        + max(worker_loads)
-        + control_cycle_reserve_seconds * len(mutants)
+        + _scheduled_makespan(
+            bucket.ascending_watchdog_caps,
+            candidate.watchdog_cap_seconds,
+            max_children,
+        )
+        + control_cycle_reserve_seconds * (len(bucket.mutants) + 1)
     )
 
 
@@ -495,14 +543,7 @@ def _budget_bin_lower_bound(
     that schedule, but never replace the exact projection for selection.
     """
 
-    new_test_names = candidate.test_membership.difference(bucket.test_names)
-    new_costs = tuple(
-        cost for cost in candidate.test_costs if cost.name in new_test_names
-    )
-    union_exact = bucket.union_exact_seconds + sum(
-        (cost.exact_seconds for cost in new_costs),
-        start=Fraction(),
-    )
+    union_exact, _ = _union_with_candidate(bucket, candidate)
     watchdog_cap_sum = bucket.watchdog_cap_sum_seconds + candidate.watchdog_cap_seconds
     worker_floor = max(
         bucket.max_watchdog_cap_seconds,
@@ -548,6 +589,7 @@ def _add_budget_mutant(
         bucket.forced_fail_cap_seconds, mutant.forced_fail_cap_seconds
     )
     bucket.watchdog_cap_sum_seconds += mutant.watchdog_cap_seconds
+    bisect.insort(bucket.ascending_watchdog_caps, mutant.watchdog_cap_seconds)
     bucket.max_watchdog_cap_seconds = max(
         bucket.max_watchdog_cap_seconds, mutant.watchdog_cap_seconds
     )
