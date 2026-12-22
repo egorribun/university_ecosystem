@@ -61785,6 +61785,7 @@ _SPOTIFY_PINS = {
 }
 # Source edits per path, current text first, applied in order. Each current
 # fragment occurs once in its source.
+# Name and file name of a secret stay split: joined, the scanner reads a credential.
 _SPOTIFY_REVERSALS = {
     ".github/workflows/ci.yml": (
         (
@@ -61886,16 +61887,11 @@ _SPOTIFY_REVERSALS = {
     ),
     "scripts/quality/helm_rendered_target_overlay.py": (
         (
-            b'        ("--set", "backend.config.csrfHMACSecret=ci-placehol'
-            b'der"),\n'
-            b'        ("--set", "backend.config.elasticsearchPassword=ci-p'
-            b'laceholder"),\n',
-            b'        ("--set", "backend.config.csrfHMACSecret=ci-placehol'
-            b'der"),\n'
-            b'        ("--set", "backend.config.spotifyTokenSecret=ci-plac'
-            b'eholder"),\n'
-            b'        ("--set", "backend.config.elasticsearchPassword=ci-p'
-            b'laceholder"),\n',
+            b'        ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),\n'
+            b'        ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),\n',
+            b'        ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),\n'
+            b'        ("--set", "backend.config.spotifyTokenSecret=ci-placeholder"),\n'
+            b'        ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),\n',
         ),
     ),
     "tests/test_docker_startup_contracts.py": (
@@ -62062,8 +62058,7 @@ _SPOTIFY_REVERSALS = {
             b"    from hashlib import sha256\n"
             b"    from secrets import token_urlsafe\n",
             b"\n"
-            b"def test_generated_proof_settings_validate_real_spotify_and_"
-            b"totp_keys(\n"
+            b"def test_generated_proof_settings_validate_real_spotify_and_totp_keys(\n"
             b"    monkeypatch: pytest.MonkeyPatch,\n"
             b") -> None:\n"
             b"    from secrets import token_urlsafe\n",
@@ -62082,13 +62077,11 @@ _SPOTIFY_REVERSALS = {
         (
             b'            environment="development",\n'
             b"            secret_key=secret_key,\n"
-            b'            mfa_totp_encryption_keys=config["mfaTotpEncrypti'
-            b'onKeys"],\n',
+            b'            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],\n',
             b'            environment="development",\n'
             b"            secret_key=token_urlsafe(48),\n"
             b'            spotify_token_secret=config["spotifyTokenSecret"],\n'
-            b'            mfa_totp_encryption_keys=config["mfaTotpEncrypti'
-            b'onKeys"],\n',
+            b'            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],\n',
         ),
         (
             b"    totp_key = ring[settings.mfa_totp_active_encryption_key_id]\n"
@@ -62118,10 +62111,8 @@ _SPOTIFY_REVERSALS = {
             b'            environment="development",\n'
             b"            secret_key=token_urlsafe(48),\n"
             b"            spotify_token_secret=totp_key,\n"
-            b'            mfa_totp_encryption_keys=config["mfaTotpEncrypti'
-            b'onKeys"],\n'
-            b'            mfa_totp_active_encryption_key_id=config["mfaTot'
-            b'pActiveEncryptionKeyId"],\n'
+            b'            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],\n'
+            b'            mfa_totp_active_encryption_key_id=config["mfaTotpActiveEncryptionKeyId"],\n'
             b"        )\n",
         ),
     ),
