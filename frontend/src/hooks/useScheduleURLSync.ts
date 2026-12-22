@@ -25,7 +25,7 @@ export function useScheduleURLSync(): void {
       lastUrlWeekRef.current = urlWeek
       lastWeekOffsetRef.current = weekOffset
 
-      const parsed = urlWeek === "" ? 0 : Number.parseInt(urlWeek, 10)
+      const parsed = Number.parseInt(urlWeek, 10)
       const initialOffset = Number.isFinite(parsed) ? parsed : 0
       if (initialOffset !== weekOffset) {
         setWeekOffset(initialOffset)
@@ -39,7 +39,7 @@ export function useScheduleURLSync(): void {
     lastWeekOffsetRef.current = weekOffset
 
     if (urlChanged) {
-      const parsed = urlWeek === "" ? 0 : Number.parseInt(urlWeek, 10)
+      const parsed = Number.parseInt(urlWeek, 10)
       const next = Number.isFinite(parsed) ? parsed : 0
       if (next !== weekOffset) {
         setWeekOffset(next)
@@ -49,7 +49,7 @@ export function useScheduleURLSync(): void {
 
     if (weekOffsetChanged) {
       const expected: number | "" = weekOffset === 0 ? "" : weekOffset
-      const expectedURL = expected === "" ? "" : String(expected)
+      const expectedURL = String(expected)
       if (expectedURL !== urlWeek) {
         setParam("w", expected)
       }

@@ -38,9 +38,8 @@ function createCampusTimeFormatter(timeZone: string): Intl.DateTimeFormat | null
 function getMinutesInCampusTime(date: Date, formatter: Intl.DateTimeFormat): number {
   if (!Number.isFinite(date.getTime())) return Number.NaN
   const parts = formatter.formatToParts(date)
-  const hour = Number(parts.find((part) => part.type === "hour")?.value)
-  const minute = Number(parts.find((part) => part.type === "minute")?.value)
-  return Number.isInteger(hour) && Number.isInteger(minute) ? hour * 60 + minute : Number.NaN
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  return read("hour") * 60 + read("minute")
 }
 
 /**

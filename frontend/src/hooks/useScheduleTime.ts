@@ -40,19 +40,13 @@ export function useScheduleTime(todayLessons: Lesson[], hasToday: boolean, exter
 
   const nextLesson = useMemo(() => {
     if (!hasToday || minutesNow === null) return null
-    if (currentLesson && minutesNow !== null) {
-      const endM = getLessonBounds(currentLesson)!.end
-      return (
-        todayLessons.find((l) => {
-          const bounds = getLessonBounds(l)
-          return bounds !== null && bounds.start >= endM
-        }) || null
-      )
-    }
+    // Lessons span at least one minute, so one that has not started begins at the
+    // next whole minute or later; after a current lesson, at its end or later.
+    const earliestStart = currentLesson ? getLessonBounds(currentLesson)!.end : minutesNow + 1
     return (
       todayLessons.find((l) => {
         const bounds = getLessonBounds(l)
-        return bounds !== null && bounds.start > minutesNow
+        return bounds !== null && bounds.start >= earliestStart
       }) || null
     )
   }, [todayLessons, currentLesson, minutesNow, hasToday])
@@ -63,7 +57,7 @@ export function useScheduleTime(todayLessons: Lesson[], hasToday: boolean, exter
       if (hours > 0) {
         parts.push(t("schedule:time.hours", { count: hours }))
       }
-      if (minutes > 0 || hours === 0) {
+      if (minutes > 0) {
         parts.push(t("schedule:time.minutes", { count: minutes }))
       }
       return parts.join(" ")
@@ -99,7 +93,7 @@ export function useScheduleTime(todayLessons: Lesson[], hasToday: boolean, exter
       const start = getLessonBounds(nextLesson)!.start
       mins = Math.max(0, start - minutesNow)
     }
-    if (mins <= 0 && !currentLesson && !nextLesson) return ""
+    if (!currentLesson && !nextLesson) return ""
     const h = Math.floor(mins / 60)
     const m = mins % 60
     if (h > 0 && m > 0)

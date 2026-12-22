@@ -10,11 +10,6 @@ import { fetchCampusTimezone } from "@/api/hooks/campusConfig"
 
 const CampusTimezoneContext = createContext<string | null>(null)
 
-type ClientTimezoneRefresh = {
-  loaderValue: string | null
-  refreshedValue: string | null
-}
-
 export function CampusTimezoneProvider({
   children,
   timeZone,
@@ -22,35 +17,25 @@ export function CampusTimezoneProvider({
   children: ReactNode
   timeZone: string | null
 }) {
-  const [clientRefresh, setClientRefresh] = useState<ClientTimezoneRefresh>(() => ({
-    loaderValue: timeZone,
-    refreshedValue: null,
-  }))
+  // The zone fetched on the client while the loader supplied none. It is cleared
+  // whenever the loader value changes, so a zone from an earlier period never
+  // shows once the loader's value goes away again.
+  const [refreshedTimeZone, setRefreshedTimeZone] = useState<string | null>(null)
 
-  const effectiveTimeZone =
-    timeZone ?? (clientRefresh.loaderValue === null ? clientRefresh.refreshedValue : null)
+  const effectiveTimeZone = timeZone ?? refreshedTimeZone
 
   useEffect(() => {
-    if (timeZone !== null) {
-      setClientRefresh({ loaderValue: timeZone, refreshedValue: null })
-      return
-    }
+    setRefreshedTimeZone(null)
+    if (timeZone !== null) return
 
     let active = true
-    setClientRefresh({ loaderValue: null, refreshedValue: null })
 
-    void fetchCampusTimezone().then(
-      (refreshedValue) => {
-        if (active) {
-          setClientRefresh({ loaderValue: null, refreshedValue })
-        }
-      },
-      () => {
-        if (active) {
-          setClientRefresh({ loaderValue: null, refreshedValue: null })
-        }
-      }
-    )
+    // A failed refresh leaves the zone unset, which is the state the effect just set.
+    void fetchCampusTimezone()
+      .then((refreshedValue) => {
+        if (active) setRefreshedTimeZone(refreshedValue)
+      })
+      .catch(() => undefined)
 
     return () => {
       active = false

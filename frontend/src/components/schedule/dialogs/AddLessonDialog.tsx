@@ -386,7 +386,6 @@ export function AddLessonDialog({
                   { value: "odd", label: t("schedule:week.odd") },
                   { value: "even", label: t("schedule:week.even") },
                 ]}
-                placeholder={t("schedule:form.week")}
               />
             </div>
           </div>

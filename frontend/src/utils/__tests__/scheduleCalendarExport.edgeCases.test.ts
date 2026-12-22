@@ -128,6 +128,49 @@ describe("selectGoogleCalendarLesson edge cases", () => {
     ).toEqual({ status: "unavailable" })
   })
 
+  it("reports a calendar year before 100 as unavailable instead of exporting a shifted date", () => {
+    // Monday 0099-12-14 is a valid key, but Date.UTC would read year 99 as 1999 when moving on from it.
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        now: new Date("0100-12-17T18:00:00Z"),
+        weekOffset: -52,
+        schedule: [makeLesson({ weekday: "monday" })],
+      })
+    )
+
+    expect(result).toEqual({ status: "unavailable" })
+  })
+
+  it("rejects hours past 23 and minutes past 59 as invalid times", () => {
+    for (const [start_time, end_time] of [
+      ["24:00", "24:30"],
+      ["09:60", "10:30"],
+      ["09:00", "10:75"],
+      ["09:00", "25:00"],
+    ] as const) {
+      const result = selectGoogleCalendarLesson(
+        makeInput({ schedule: [makeLesson({ start_time, end_time })] })
+      )
+      expect(result).toEqual({ status: "invalid-time" })
+    }
+  })
+
+  it("takes the week parity from the calendar Monday of the selected week", () => {
+    // 2026-10-19 is ISO week 43 (odd), a week the previous Sunday's week 42 (even) must not decide.
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        schedule: [
+          makeLesson({ id: "even-week", parity: "even", start_time: "08:00", end_time: "09:00" }),
+          makeLesson({ id: "odd-week", parity: "odd", start_time: "09:00", end_time: "10:00" }),
+        ],
+        now: new Date("2026-10-19T12:00:00Z"),
+        timeZone: "Europe/Moscow",
+      })
+    )
+
+    expect(result).toMatchObject({ status: "ready", lesson: { id: "odd-week" } })
+  })
+
   it("orders candidates by weekday rank first, then start time, then stable lesson ID", () => {
     // Earlier weekday rank (monday) must win over later weekday (tuesday) despite later start time and higher ID.
     const byRank = selectGoogleCalendarLesson(
@@ -161,5 +204,49 @@ describe("selectGoogleCalendarLesson edge cases", () => {
       })
     )
     expect(byId).toMatchObject({ status: "ready", lesson: { id: "a-id" } })
+  })
+
+  it.each([
+    [
+      "weekday rank",
+      [
+        makeLesson({ id: "z-mon", weekday: "monday", start_time: "14:00", end_time: "15:00" }),
+        makeLesson({ id: "a-tue", weekday: "tuesday", start_time: "08:00", end_time: "09:00" }),
+      ],
+      "z-mon",
+    ],
+    [
+      "start time",
+      [
+        makeLesson({ id: "z-early", start_time: "08:00", end_time: "09:00" }),
+        makeLesson({ id: "a-late", start_time: "14:00", end_time: "15:00" }),
+      ],
+      "z-early",
+    ],
+    [
+      "lesson ID",
+      [
+        makeLesson({ id: "b-id", start_time: "09:00" }),
+        makeLesson({ id: "a-id", start_time: "09:00" }),
+      ],
+      "a-id",
+    ],
+  ])("keeps the best candidate by %s when it arrives first", (_rule, lessons, id) => {
+    const result = selectGoogleCalendarLesson(makeInput({ schedule: lessons }))
+
+    expect(result).toMatchObject({ status: "ready", lesson: { id } })
+  })
+
+  it("keeps the first of two otherwise identical lessons", () => {
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        schedule: [
+          makeLesson({ id: "same", room: "first-room" }),
+          makeLesson({ id: "same", room: "second-room" }),
+        ],
+      })
+    )
+
+    expect(result).toMatchObject({ status: "ready", lesson: { room: "first-room" } })
   })
 })

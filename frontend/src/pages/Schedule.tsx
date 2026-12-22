@@ -220,9 +220,9 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     () => buildTable(displaySchedule, visibleWeekdayBackend),
     [displaySchedule, visibleWeekdayBackend]
   )
-  const todayVisibleColIdx = hasToday
-    ? visibleWeekdayBackend.indexOf(weekdayBackend[todayIdx] ?? "")
-    : -1
+  const todayBackendDay = weekdayBackend[todayIdx]
+  const todayVisibleColIdx =
+    hasToday && todayBackendDay !== undefined ? visibleWeekdayBackend.indexOf(todayBackendDay) : -1
 
   const keyboardTargetLesson = focusedCell
     ? (keyboardRows[focusedCell.row]?.[focusedCell.col] ?? null)
@@ -505,11 +505,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
         {/* ── Week/parity announcement (a11y) ── */}
         <div className="sr-only" role="status" aria-live="polite">
-          {weekOffset === 0
-            ? t("schedule:toolbar.thisWeek")
-            : t("schedule:toolbar.weekOffset", {
-                offset: weekOffset > 0 ? `+${weekOffset}` : String(weekOffset),
-              })}
+          {weekOffset > 0
+            ? t("schedule:toolbar.weekOffset", { offset: `+${weekOffset}` })
+            : weekOffset < 0
+              ? t("schedule:toolbar.weekOffset", { offset: String(weekOffset) })
+              : t("schedule:toolbar.thisWeek")}
           .{" "}
           {scheduleData.currentParity === null
             ? t("schedule:parity.all")

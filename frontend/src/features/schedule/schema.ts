@@ -28,14 +28,15 @@ import * as v from "valibot"
  * with an additional integer regex guard on the string variant (week
  * offset must be a signed integer; map coords can be floats).
  */
+// `v.fallback` discards every validation issue, so the checks carry no messages.
 export const scheduleSearchSchema = v.object({
   w: v.fallback(
     v.optional(
       v.union([
-        v.pipe(v.number(), v.integer("Week offset must be an integer")),
+        v.pipe(v.number(), v.integer()),
         v.pipe(
           v.string(),
-          v.regex(/^-?\d+$/, "Week offset must be an integer"),
+          v.regex(/^-?\d+$/),
           v.transform((s) => Number.parseInt(s, 10))
         ),
       ])

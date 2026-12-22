@@ -1,25 +1,36 @@
 import { logError, logWarning } from "@/app/logger"
 
-import { messagesSchema } from "./schemas/messages"
-import { notesSchema } from "./schemas/notes"
-import { scheduleSchema } from "./schemas/schedule"
+import {
+  MESSAGES_SCHEMA_VERSION,
+  NOTES_SCHEMA_VERSION,
+  SCHEDULE_SCHEMA_VERSION,
+} from "./schemas/versions"
 
 /** Name of the application's RxDB database; every IndexedDB name below derives from it. */
-export const OFFLINE_DATABASE_NAME = "university_ecosystem_rxdb"
+export function offlineDatabaseName(): string {
+  return "university_ecosystem_rxdb"
+}
 
 // RxDB's Dexie storage keeps one IndexedDB database per collection, named
 // `rxdb-dexie-<database>--<schema version>--<collection>`. Deleting those
 // databases is the only purge that leaves no document text behind: removing
 // documents only tombstones them, and the storage's own remove() merely clears
 // the documents table of each collection.
-const STORAGE_PREFIX = `rxdb-dexie-${OFFLINE_DATABASE_NAME}--`
+// The names are built on use rather than when the module loads.
+function storagePrefix(): string {
+  return `rxdb-dexie-${offlineDatabaseName()}--`
+}
+
 // Used only where IndexedDB cannot list its databases.
-const KNOWN_STORAGE_NAMES = [
-  `${STORAGE_PREFIX}0--_rxdb_internal`,
-  `${STORAGE_PREFIX}${messagesSchema.version}--messages`,
-  `${STORAGE_PREFIX}${notesSchema.version}--notes`,
-  `${STORAGE_PREFIX}${scheduleSchema.version}--schedule`,
-]
+function knownStorageNames(): string[] {
+  const prefix = storagePrefix()
+  return [
+    `${prefix}0--_rxdb_internal`,
+    `${prefix}${MESSAGES_SCHEMA_VERSION}--messages`,
+    `${prefix}${NOTES_SCHEMA_VERSION}--notes`,
+    `${prefix}${SCHEDULE_SCHEMA_VERSION}--schedule`,
+  ]
+}
 
 let closeOpenDatabase: (() => Promise<void>) | null = null
 let purgeInFlight: Promise<void> | null = null
@@ -35,11 +46,12 @@ export function pendingOfflineDatabasePurge(): Promise<void> | null {
 }
 
 async function storageNames(): Promise<string[]> {
-  if (typeof indexedDB.databases !== "function") return KNOWN_STORAGE_NAMES
+  if (typeof indexedDB.databases !== "function") return knownStorageNames()
+  const prefix = storagePrefix()
   const databases = await indexedDB.databases()
   return databases
     .map(({ name }) => name)
-    .filter((name): name is string => name?.startsWith(STORAGE_PREFIX) === true)
+    .filter((name): name is string => name?.startsWith(prefix) === true)
 }
 
 function deleteStorage(name: string): Promise<void> {

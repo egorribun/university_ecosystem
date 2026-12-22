@@ -6,6 +6,7 @@ import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useScheduleClock } from "@/hooks/useScheduleClock"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusToday } from "@/utils/campusTimezone"
+import { monthDayNumbers } from "@/components/schedule/scheduleUtils"
 
 interface ScheduleMiniCalendarProps {
   /** Days that have lessons (0-based day-of-month) */
@@ -68,14 +69,11 @@ export function ScheduleMiniCalendar({
   }, [i18n.language])
 
   const { days, firstDayOffset } = useMemo(() => {
-    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate()
     // Monday = 0, Sunday = 6
     const firstDay = new Date(year, monthIdx, 1).getDay()
     const offset = firstDay === 0 ? 6 : firstDay - 1 // shift to Monday-start
 
-    const result: number[] = []
-    for (let d = 1; d <= daysInMonth; d++) result.push(d)
-    return { days: result, firstDayOffset: offset }
+    return { days: monthDayNumbers(year, monthIdx), firstDayOffset: offset }
   }, [year, monthIdx])
 
   const todayDate = today.getDate()
@@ -165,7 +163,7 @@ export function ScheduleMiniCalendar({
         target: nextDate,
         origin: new Date(year, monthIdx, day),
       }
-      if (nextDate.getFullYear() !== year || nextDate.getMonth() !== monthIdx) {
+      if (nextDate.getMonth() !== monthIdx) {
         const nextMonth = new Date(nextDate.getFullYear(), nextDate.getMonth(), 1)
         setInternalMonth(nextMonth)
         onMonthChange?.(nextMonth)
@@ -273,19 +271,18 @@ export function ScheduleMiniCalendar({
           : (() => {
               // Build flat cell array (offset + days), then chunk into weeks
               type Cell = { kind: "empty"; key: string } | { kind: "day"; day: number }
-              const cells: Cell[] = []
-              for (let i = 0; i < firstDayOffset; i++) {
-                cells.push({ kind: "empty", key: `offset-${i}` })
-              }
-              for (const day of days) {
-                cells.push({ kind: "day", day })
-              }
+              // The weekday columns before the 1st stay empty: six at most,
+              // Monday to Saturday, when the month starts on a Sunday.
+              const cells: Cell[] = [0, 1, 2, 3, 4, 5]
+                .slice(0, firstDayOffset)
+                .map((column): Cell => ({ kind: "empty", key: `offset-${column}` }))
+                .concat(days.map((day): Cell => ({ kind: "day", day })))
               // Chunk into weeks of 7 (last week may be partial; that's OK
               // per ARIA grid spec — rows can have variable cell counts).
-              const weeks: Cell[][] = []
-              for (let i = 0; i < cells.length; i += 7) {
-                weeks.push(cells.slice(i, i + 7))
-              }
+              // A month reaches into six weeks at most.
+              const weeks = [0, 7, 14, 21, 28, 35]
+                .map((start) => cells.slice(start, start + 7))
+                .filter((week) => week.length > 0)
               return weeks.map((week, weekI) => (
                 <div
                   key={`week-${weekI}`}
