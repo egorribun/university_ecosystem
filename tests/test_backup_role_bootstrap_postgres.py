@@ -36,6 +36,7 @@ from tests.fixtures.owned_baseline_postgres import (
     prepare_database as prepare_database,
 )
 from tests.test_app_db_role_bootstrap_postgres import _connect, _wait_for_exec
+from tests.test_postgres_backup_script import _restore_step
 from tests.test_service_role_bootstrap_postgres import (
     _PASSWORD_VARIABLES,
     APP_DATABASE,
@@ -298,3 +299,61 @@ def test_the_sidecar_script_refuses_an_emptied_database_until_accepted(
 
     assert sidecar(f"accept {APP_DATABASE}") == 0
     assert check(f"grep -q '^0 ' .reference-{APP_DATABASE}") == 0
+
+
+def test_the_runbook_swaps_all_four_databases_or_none(
+    backup_server: OwnedPostgres,
+) -> None:
+    names = ("university", "spicedb", "temporal", "temporal_visibility")
+    with _connect(backup_server) as admin:
+        admin.execute("CREATE ROLE university SUPERUSER LOGIN")
+        for name in names:
+            for database in (name, f"{name}_restored"):
+                admin.execute(f"CREATE DATABASE {database}")
+            admin.execute(f"COMMENT ON DATABASE {name}_restored IS 'restore complete'")
+
+    def databases() -> dict[str, int]:
+        with _connect(backup_server) as admin:
+            rows = admin.execute(
+                "SELECT datname, oid FROM pg_database "
+                "WHERE datname ~ '^(university|spicedb|temporal)'"
+            ).fetchall()
+        return dict(rows)
+
+    # `compose exec -T postgres psql ...` runs inside the server itself.
+    script = 'compose() { shift 3; "$@"; }\n' + _restore_step(5)
+    encoded = base64.b64encode(script.encode()).decode()
+
+    def swap() -> int:
+        return _run_in_server(
+            backup_server, f"printf %s {encoded} | base64 -d | sh -e", ""
+        )
+
+    before = databases()
+    # A session on the last database, after three renames that would succeed.
+    with psycopg.connect(
+        host=backup_server.url.host,
+        port=backup_server.url.port,
+        user=backup_server.url.username,
+        password=backup_server.url.password,
+        dbname="temporal_visibility",
+        connect_timeout=5,
+    ):
+        assert swap() != 0
+    assert databases() == before
+
+    # A leftover of an earlier restore.
+    with _connect(backup_server) as admin:
+        admin.execute("CREATE DATABASE spicedb_before_restore")
+    assert swap() != 0
+    with _connect(backup_server) as admin:
+        admin.execute("DROP DATABASE spicedb_before_restore")
+    assert databases() == before
+
+    assert swap() == 0
+    swapped = databases()
+    for name in names:
+        assert swapped[name] == before[f"{name}_restored"]
+        assert swapped[f"{name}_before_restore"] == before[name]
+    assert swap() == 0
+    assert databases() == swapped

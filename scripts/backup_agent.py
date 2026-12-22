@@ -82,6 +82,7 @@ COLLAPSE_MINIMUM_OBJECTS = 10
 _VERIFIED_RECORD = ".offhost-verified.json"
 MANIFEST_NAME = re.compile(r"^files-\d{8}T\d{6}Z\.json$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_NAME_STAMP = re.compile(r"-(\d{8}T\d{6}Z)\.(?:dump|json)$")
 _DATABASE_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 _TIME_OF_DAY = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 # Optional object headers that a restore puts back: manifest field, S3 name.
@@ -410,6 +411,12 @@ def exclusive(config: AgentConfig) -> Iterator[None]:
         yield
 
 
+def _last_success_name(directory: Path, part: str) -> str | None:
+    """The copy that the last successful backup wrote, however it is dated."""
+    words = _words(directory / f".last-success-{part}")
+    return words[1] if len(words) > 1 else None
+
+
 def database_success(config: AgentConfig, database: str) -> Success | None:
     return read_success(config.dump_dir, database)
 
@@ -510,6 +517,9 @@ class FilesManifest:
     # The newest dump of each database known when the snapshot started.
     database_dumps: dict[str, str]
     objects: tuple[StoredObject, ...]
+    # The place of the snapshot among the others: its start time, or one more than
+    # the snapshot before it where the clock has been set back since.
+    sequence: int = 0
     version: int = MANIFEST_VERSION
 
     def to_json(self) -> str:
@@ -549,6 +559,7 @@ def parse_manifest(payload: str) -> FilesManifest:
         or not isinstance(value.get("bucket"), str)
         or not isinstance(value.get("database_dumps"), dict)
         or not isinstance(value.get("objects"), list)
+        or type(value.get("sequence", 0)) is not int
     ):
         raise BackupArtifactError("files manifest has an unsupported layout")
     return FilesManifest(
@@ -556,6 +567,7 @@ def parse_manifest(payload: str) -> FilesManifest:
         bucket=value["bucket"],
         database_dumps={str(k): str(v) for k, v in value["database_dumps"].items()},
         objects=tuple(_stored_object(item) for item in value["objects"]),
+        sequence=value.get("sequence", 0),
     )
 
 
@@ -563,13 +575,45 @@ def read_manifest(path: Path) -> FilesManifest:
     return parse_manifest(path.read_text(encoding="utf-8"))
 
 
+def _named_time(name: str) -> int:
+    """The UTC time in a dump or manifest name, as epoch seconds; 0 without one."""
+    match = _NAME_STAMP.search(name)
+    if match is None:
+        return 0
+    try:
+        moment = datetime.strptime(match[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return 0
+    return int(moment.timestamp())
+
+
+def _sequence(payload: str | bytes, name: str) -> int:
+    """The sequence number of a manifest; one without it is placed by its name."""
+    try:
+        value = json.loads(payload).get("sequence")
+    except (AttributeError, ValueError):
+        value = None
+    return value if type(value) is int and value > 0 else _named_time(name)
+
+
+def _file_order(path: Path) -> tuple[int, str]:
+    try:
+        payload = path.read_bytes()
+    except OSError:
+        payload = b""
+    return _sequence(payload, path.name), path.name
+
+
 def manifest_names(directory: Path) -> list[str]:
-    """Manifest file names, oldest first (the names are UTC timestamps)."""
+    """Manifest file names, oldest snapshot first.
+
+    The order is that of ``FilesManifest.sequence``, which only grows, so a name
+    written while the clock was wrong cannot pose as the latest snapshot.
+    """
     if not directory.is_dir():
         return []
-    return sorted(
-        item.name for item in directory.iterdir() if MANIFEST_NAME.fullmatch(item.name)
-    )
+    found = (item for item in directory.iterdir() if MANIFEST_NAME.fullmatch(item.name))
+    return [item.name for item in sorted(found, key=_file_order)]
 
 
 def blob_path(files_root: Path, sha256: str) -> Path:
@@ -623,19 +667,16 @@ async def _fetch_object(
     )
 
 
-def prune_files(files_root: Path, keep: int, current: str) -> None:
+def prune_files(files_root: Path, keep: int) -> None:
     """Keep the newest ``keep`` manifests and every blob that one of them names."""
     manifests = files_root / "manifests"
     names = manifest_names(manifests)
-    # The manifest just written stays even if a wrong clock left newer names.
-    kept = {current, *names[-keep:]}
-    for name in names:
-        if name not in kept:
-            (manifests / name).unlink()
+    for name in names[:-keep]:
+        (manifests / name).unlink()
     # An unreadable kept manifest stops here, before any blob is removed.
     referenced = {
         entry.sha256
-        for name in sorted(kept)
+        for name in names[-keep:]
         for entry in read_manifest(manifests / name).objects
     }
     for blob in (files_root / "blobs").glob("*/*"):
@@ -701,6 +742,8 @@ async def snapshot_files(config: AgentConfig, *, accept_loss: bool = False) -> s
         for database in config.databases
         if (success := database_success(config, database))
     }
+    newest = manifest_names(manifests)[-1:]
+    sequence = max([started, *(_file_order(manifests / n)[0] + 1 for n in newest)])
     previous = latest_manifest(config.file_dir)
     damaged = damaged_blobs(config.file_dir)
     for name in sorted(damaged):
@@ -735,6 +778,7 @@ async def snapshot_files(config: AgentConfig, *, accept_loss: bool = False) -> s
         bucket=settings.bucket,
         database_dumps=dumps,
         objects=tuple(objects),
+        sequence=sequence,
     )
     name = f"files-{stamp}.json"
     write_atomically(manifests / name, manifest.to_json())
@@ -742,7 +786,7 @@ async def snapshot_files(config: AgentConfig, *, accept_loss: bool = False) -> s
         config.file_dir / f".last-success-{FILES_PART}",
         f"{int(time.time())} {name} {started}\n",
     )
-    prune_files(config.file_dir, config.keep, name)
+    prune_files(config.file_dir, config.keep)
     total = sum(entry.size for entry in objects)
     log(
         f"files backup complete: {name}, {len(objects)} objects, {total} bytes, "
@@ -895,8 +939,18 @@ def _dump_files(config: AgentConfig, database: str) -> list[Path]:
     )
 
 
-def _expired(keys: Iterable[str], keep: int) -> list[str]:
-    return sorted(keys)[:-keep] if keep else []
+def _expired_dumps(names: Iterable[str], keep: int, newest: str | None) -> list[str]:
+    """The dumps that retention may drop; ``keep`` 0 drops none.
+
+    A name dated in the future comes from a wrong clock and says nothing about the
+    age of its dump: it is neither counted nor dropped. ``newest``, the last
+    successful dump, always stays.
+    """
+    if not keep:
+        return []
+    limit = time.time() + CLOCK_SKEW_SECONDS
+    dated = sorted(name for name in names if _named_time(name) <= limit)
+    return [name for name in dated[:-keep] if name != newest]
 
 
 async def _prune_offhost(
@@ -914,35 +968,46 @@ async def _prune_offhost(
     if not offhost.keep:
         return
     doomed: list[str] = []
+    base = f"{offhost.prefix}/databases/"
     for database in config.databases:
-        pattern = re.compile(
-            rf"^{re.escape(offhost.prefix)}/databases/"
-            rf"{re.escape(database)}-\d{{8}}T\d{{6}}Z\.dump$"
-        )
-        for key in _expired(filter(pattern.fullmatch, present), offhost.keep):
-            if key in verified:
-                doomed.extend(x for x in (key, f"{key}.sha256") if x in present)
+        pattern = re.compile(rf"^{re.escape(database)}-\d{{8}}T\d{{6}}Z\.dump$")
+        own = [key.removeprefix(base) for key in verified if key in present]
+        for name in _expired_dumps(
+            filter(pattern.fullmatch, own),
+            offhost.keep,
+            _last_success_name(config.dump_dir, database),
+        ):
+            key = base + name
+            doomed.extend(x for x in (key, f"{key}.sha256") if x in present)
     base = f"{offhost.prefix}/files/manifests/"
-    manifests = sorted(
-        key
-        for key in present
-        if key.startswith(base) and MANIFEST_NAME.fullmatch(key[len(base) :])
-    )
-    expired = {key for key in _expired(manifests, offhost.keep) if key in verified}
-    referenced: set[str] | None = set()
-    for key in manifests:
-        if key in expired or referenced is None:
+    order: dict[str, tuple[int, str]] = {}
+    contents: dict[str, tuple[StoredObject, ...]] = {}
+    unreadable: dict[str, Exception] = {}
+    for key in present:
+        name = key.removeprefix(base)
+        if not key.startswith(base) or not MANIFEST_NAME.fullmatch(name):
             continue
         response = await client.get_object(Bucket=offhost.bucket, Key=key)
         payload = await _read_body(response["Body"])
         await _close_body(response["Body"])
+        order[key] = _sequence(payload, name), name
         try:
-            entries = parse_manifest(payload.decode()).objects
+            contents[key] = parse_manifest(payload.decode()).objects
         except (BackupArtifactError, ValueError) as error:
-            log(f"keeping every off-host blob, {key} is unreadable: {error}")
+            unreadable[key] = error
+    own = sorted((key for key in order if key in verified), key=order.__getitem__)
+    newest = f"{base}{_last_success_name(config.file_dir, FILES_PART)}"
+    expired = {key for key in own[: -offhost.keep] if key != newest}
+    referenced: set[str] | None = {
+        entry.sha256
+        for key, entries in contents.items()
+        if key not in expired
+        for entry in entries
+    }
+    for key, problem in unreadable.items():
+        if key not in expired:
+            log(f"keeping every off-host blob, {key} is unreadable: {problem}")
             referenced = None
-            continue
-        referenced.update(entry.sha256 for entry in entries)
     doomed.extend(sorted(expired))
     blobs = f"{offhost.prefix}/files/blobs/"
     if referenced is not None:
@@ -966,13 +1031,24 @@ async def copy_offhost(config: AgentConfig) -> str:
     uploaded = 0
     # Older backups than the store retains are not uploaded again (0 keeps all).
     newest = slice(-offhost.keep if offhost.keep else None, None)
+    old_dumps = {
+        name
+        for database in config.databases
+        for name in _expired_dumps(
+            (dump.name for dump in _dump_files(config, database)),
+            offhost.keep,
+            _last_success_name(config.dump_dir, database),
+        )
+    }
     verified = _read_verified(config, offhost)
     damaged: set[str] = set()
     async with offhost_client(offhost) as client:
         present = await _list_prefix(client, offhost.bucket, offhost.prefix)
         try:
             for database in config.databases:
-                for dump in _dump_files(config, database)[newest]:
+                for dump in _dump_files(config, database):
+                    if dump.name in old_dumps:
+                        continue
                     try:
                         uploaded += await _copy_dump(
                             client, offhost, dump, present, verified

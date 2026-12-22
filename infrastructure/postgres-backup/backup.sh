@@ -246,18 +246,38 @@ remove_leftovers() {
     done
 }
 
+# True when the name of dump $1 is dated after $2 (yyyymmddhhmmss, UTC).
+dated_after() {
+    stamp=${1##*-}
+    stamp=${stamp%Z.dump}
+    [ "${stamp%T*}${stamp#*T}" -gt "$2" ]
+}
+
 # Keep the newest DB_BACKUP_KEEP dumps of database $1. Only names this script
-# generates match; a file an operator adds by hand is never touched. $2, the dump
-# just published, stays even if a wrong clock left names that sort after it. A
-# failure here is reported but does not undo the backup that was just published.
+# generates match; a file an operator adds by hand is never touched. A name dated
+# in the future comes from a wrong clock and says nothing about the age of its
+# dump: it is neither counted nor removed. $2, the dump just published, always
+# stays. A failure here is reported but does not undo that backup.
 prune_old_dumps() {
     published_dump=$DB_BACKUP_DIR/$2
     set -- "$DB_BACKUP_DIR/$1"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
     [ -e "$1" ] || return 0
-    excess=$(($# - DB_BACKUP_KEEP))
+    if ! latest=$(date -u -d "@$(($(date +%s) + CLOCK_SKEW_SECONDS))" +%Y%m%d%H%M%S); then
+        err "retention: cannot read the clock"
+        return 0
+    fi
+    excess=$((0 - DB_BACKUP_KEEP))
+    for old_dump in "$@"; do
+        if dated_after "$old_dump" "$latest"; then
+            log "retention: ${old_dump##*/} is dated in the future; not counted, remove it by hand"
+        else
+            excess=$((excess + 1))
+        fi
+    done
     for old_dump in "$@"; do
         [ "$excess" -gt 0 ] || break
         [ "$old_dump" != "$published_dump" ] || continue
+        ! dated_after "$old_dump" "$latest" || continue
         if rm -f -- "${old_dump:?}" "${old_dump:?}.sha256"; then
             log "retention: removed ${old_dump##*/} (keeping the newest $DB_BACKUP_KEEP)"
         else
@@ -273,8 +293,13 @@ prune_old_dumps() {
 # a day later, which would look like a collapse of healthy data.
 dump_rows() {
     counted=$(
-        { pg_restore --data-only --file=- "$1" || printf '%s\n' '\!failed'; } | awk '
-            $0 == "\\!failed" { failed = 1; next }
+        {
+            status=0
+            pg_restore --data-only --file=- "$1" || status=$?
+            # On its own line, also after output that broke off inside a line.
+            printf '\n\\!status %s\n' "$status"
+        } | awk '
+            $1 == "\\!status" { status = $2; next }
             !copy && /^COPY .* FROM stdin;$/ {
                 copy = 1
                 churn = /^COPY public\.relation_tuple_transaction /
@@ -282,7 +307,7 @@ dump_rows() {
             }
             copy && $0 == "\\." { copy = 0; next }
             copy && !churn { rows++ }
-            END { if (failed) exit 1; print rows + 0 }
+            END { if (status != "0") exit 1; print rows + 0 }
         '
     ) || return 1
     printf '%s\n' "$counted"
@@ -312,9 +337,18 @@ accepted_reference() {
                 ;;
         esac
     fi
-    set -- "$DB_BACKUP_DIR/$database"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
-    [ -e "$1" ] || return 1
-    for newest_dump in "$@"; do :; done
+    # The last successful dump by its marker: a name from a wrong clock can sort
+    # after it.
+    newest_name=
+    if [ -f "$DB_BACKUP_DIR/.last-success-$database" ]; then
+        read -r _ newest_name < "$DB_BACKUP_DIR/.last-success-$database" || :
+    fi
+    newest_dump=$DB_BACKUP_DIR/$newest_name
+    if [ -z "$newest_name" ] || [ ! -f "$newest_dump" ]; then
+        set -- "$DB_BACKUP_DIR/$database"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
+        [ -e "$1" ] || return 1
+        for newest_dump in "$@"; do :; done
+    fi
     reference_rows=$(dump_rows "$newest_dump") || return 2
     printf '%s %s\n' "$reference_rows" "$identity_now"
 }

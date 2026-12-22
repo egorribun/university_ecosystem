@@ -1075,3 +1075,78 @@ def test_a_new_manifest_survives_newer_names_left_by_a_wrong_clock(
     success = agent.read_success(stack.files, "files")
     assert success is not None and success.name in stack.manifests()
     assert stack.blobs() == {_sha(b"upload")}
+
+
+# --------------------------------------------- copies made under a wrong clock
+
+
+def test_a_snapshot_under_a_fast_clock_does_not_stay_the_latest(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for index in range(12):
+        stack.source.put(f"{index}", f"upload {index}".encode())
+    config = stack.config()
+    now = int(time.time())
+    _stamped(monkeypatch, now + 86_400)
+    assert _backed_up(config)
+    _stamped(monkeypatch, now)  # the clock is corrected
+    for index in range(11):
+        del stack.source.objects[f"{index}"]
+    assert not _backed_up(config)
+
+    assert asyncio.run(agent.accept_files(config)) == 0
+
+    _stamped(monkeypatch, now + 60)
+    assert _backed_up(config), "the confirmation did not stick"
+    stack.source.objects.clear()
+    asyncio.run(agent.restore_files(config, stack.files, None))
+    assert list(stack.source.objects) == ["11"]
+
+
+def test_retention_drops_the_snapshot_of_a_fast_clock_before_later_ones(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = stack.config(offhost=True, DB_BACKUP_KEEP="1")
+    now = int(time.time())
+    for moment, data in ((now + 86_400, b"first"), (now, b"second")):
+        _stamped(monkeypatch, moment)
+        stack.source.put("a", data)
+        assert _backed_up(config)
+        assert _copied(config)
+
+    assert [entry.sha256 for entry in stack.manifest().objects] == [_sha(b"second")]
+    assert stack.blobs() == {_sha(b"second")}
+    remote = [key for key in stack.remote.objects if "/files/" in key]
+    assert sorted(remote) == [
+        f"{BLOBS}/{_sha(b'second')}",
+        f"university-backup/files/manifests/{stack.manifests()[0]}",
+    ]
+
+
+def test_dumps_named_in_the_future_never_push_out_a_real_one(stack: Stack) -> None:
+    config = stack.config(offhost=True, BACKUP_OFFHOST_KEEP="2")
+    future = [stack.dump("university", f"2099010{day}T000000Z") for day in ("1", "2")]
+    assert _copied(config)
+    real = []
+    for day in ("19", "20", "21"):
+        real.append(stack.dump("university", f"202612{day}T020000Z"))
+        assert _copied(config)
+
+    dumps = {
+        key.rsplit("/", 1)[1] for key in stack.remote.objects if key.endswith(".dump")
+    }
+    assert dumps == {*future, *real[-2:]}
+
+
+def test_the_last_successful_dump_is_copied_even_with_an_older_name(
+    stack: Stack,
+) -> None:
+    config = stack.config(offhost=True, BACKUP_OFFHOST_KEEP="1")
+    stack.dump("university", "20261220T020000Z")
+    assert _copied(config)
+    # Taken while the clock was behind: its name sorts before the one above.
+    name = stack.dump("university", "20261101T020000Z")
+
+    assert _copied(config)
+
+    assert f"university-backup/databases/{name}" in stack.remote.objects

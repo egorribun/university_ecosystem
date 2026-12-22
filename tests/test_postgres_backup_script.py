@@ -69,6 +69,11 @@ echo "$*" >> "$STUB_STATE/pg_restore.log"
 case " $* " in
   *" --data-only "*)
     [ "${STUB_COUNT_FAIL:-0}" = 0 ] || exit 1
+    if [ "${STUB_COUNT_CUT:-0}" = 1 ]; then
+      # pg_restore dies in the middle of a line.
+      printf 'COPY public.stub (id) FROM stdin;\n0\n1'
+      exit 1
+    fi
     for archive do :; done
     rows=$(sed -n 's/.* rows=\([0-9]*\).*/\1/p' "$archive")
     echo 'COPY public.stub (id) FROM stdin;'
@@ -1140,8 +1145,11 @@ def test_without_a_recorded_reference_the_newest_dump_is_counted(
     assert sandbox.run("once", STUB_ROWS="2").returncode == 1
 
 
-def test_a_dump_that_cannot_be_counted_is_not_published(sandbox: Sandbox) -> None:
-    result = sandbox.run("once", STUB_COUNT_FAIL="1", DB_BACKUP_ATTEMPTS="1")
+@pytest.mark.parametrize("failure", ["STUB_COUNT_FAIL", "STUB_COUNT_CUT"])
+def test_a_dump_that_cannot_be_counted_is_not_published(
+    sandbox: Sandbox, failure: str
+) -> None:
+    result = sandbox.run("once", **{failure: "1"}, DB_BACKUP_ATTEMPTS="1")
 
     assert result.returncode == 1
     assert sandbox.dumps() == []
@@ -1171,17 +1179,31 @@ def test_a_marker_from_the_future_is_unhealthy_and_does_not_suppress_dumps(
     assert len(sandbox.dumps()) == 1
 
 
-def test_retention_never_removes_the_dump_it_has_just_published(
+def test_dumps_named_in_the_future_are_neither_counted_nor_removed(
     sandbox: Sandbox,
 ) -> None:
     # Names left by a clock that ran ahead sort after every new dump.
     future = {sandbox.add_dump(f"20990101T0{hour}0000Z") for hour in range(2)}
+    older, previous = (sandbox.add_dump(f"2026010{day}T000000Z") for day in (1, 2))
 
     result = sandbox.run("once", DB_BACKUP_KEEP="2")
 
     assert result.returncode == 0, result.stderr
-    assert len(set(sandbox.dumps()) - future) == 1
-    assert len(sandbox.dumps()) == 2
+    kept = set(sandbox.dumps())
+    assert older not in kept and previous in kept
+    assert future <= kept and len(kept) == 4
+    assert "dated in the future" in result.stdout
+
+
+def test_the_reference_is_counted_from_the_last_successful_dump(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.run("once", STUB_ROWS="100")
+    (sandbox.backups / ".reference-university").unlink()
+    # Empty, and its name sorts after the last successful dump.
+    sandbox.add_dump("20990101T000000Z")
+
+    assert sandbox.run("once", STUB_ROWS="2").returncode == 1
 
 
 def test_once_does_not_run_while_another_backup_holds_the_lock(
@@ -1225,6 +1247,7 @@ compose() {
     printf '%s\\n' "$*" >> "$STUB_STATE/compose.log"
     case "$*" in
         *"count(*)"*) echo "${STUB_READY:-4}" ;;
+        *"-f -"*) cat >> "$STUB_STATE/swap.sql" ;;
         *pg_restore*) [ "${STUB_RESTORE_FAIL:-0}" = 0 ] ;;
     esac
 }
@@ -1241,7 +1264,7 @@ def test_the_runbook_swaps_only_when_all_four_restores_completed(
 
     assert result.returncode == 0, result.stderr
     swapped = [
-        line for line in sandbox.lines("compose.log") if "_restored RENAME TO" in line
+        line for line in sandbox.lines("swap.sql") if "_restored RENAME TO" in line
     ]
     assert len(swapped) == renames
 

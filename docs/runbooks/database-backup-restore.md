@@ -365,7 +365,7 @@ run the usual `up -d` command; they are not secrets.
   so the part reads as failed rather than as the last success.
 - A success dated more than 5 minutes in the future (the clock was wrong and has
   been corrected) is not trusted: the container is `unhealthy` and a new backup is
-  taken at once.
+  taken at once. See [A wrong clock](#a-wrong-clock) for the copies it left.
 - A container turns `unhealthy` when the newest successful backup of any of its
   parts is older than the longest gap between slots plus one hour (13 hours by
   default). `compose ps` shows it.
@@ -379,6 +379,15 @@ compose exec db-backup ls -l /backups
 compose exec backup-agent ls /file-backups/manifests
 compose exec backup-agent python -m scripts.backup_agent healthcheck   # says what is stale
 ```
+
+### A wrong clock
+
+- A dump whose name is dated more than 5 minutes ahead of the clock is neither
+  counted nor removed by retention, here or off-host, and the last successful dump
+  is always kept. `db-backup` logs `dated in the future`; remove such a dump and its
+  `.sha256` by hand once a later backup is good.
+- Files manifests carry a sequence number that only grows. The one taken last stays
+  the newest whatever date its name carries, and it rotates like any other.
 
 ### A refused backup
 
@@ -518,7 +527,8 @@ drops nothing: each database is restored beside the live one and then takes its
 name.
 
 1. **Collect the backup.** Pick one round: the four dumps with the newest common
-   date, and copy them to `./restore`. On the same server:
+   date, not counting a date in the future ([wrong clock](#a-wrong-clock)), and
+   copy them to `./restore`. On the same server:
 
    ```bash
    mkdir -p restore
@@ -558,7 +568,8 @@ name.
      python -m scripts.backup_agent restore-files --source /restore/files
    ```
 
-   The newest manifest is used. When you restore an older application dump, pass
+   The manifest taken last is used, whatever date its name carries. When you
+   restore an older application dump, pass
    `--manifest files-<stamp>.json` of the oldest manifest whose `database_dumps`
    names that dump.
 
@@ -590,8 +601,8 @@ name.
    On the same server compare `SELECT count(*)` of a few large tables and
    `alembic_version` before swapping.
 
-5. **Swap the names.** Nothing is renamed unless all four restores completed; a
-   rename fails, harmlessly, while any session is still connected.
+5. **Swap the names.** All eight renames run in one transaction: either all four
+   databases are swapped, or nothing is renamed and you can run the step again.
 
    ```bash
    ready=$(compose exec -T postgres psql -U university -d postgres -XAtq \
@@ -600,15 +611,26 @@ name.
            'temporal_restored', 'temporal_visibility_restored')
          AND shobj_description(oid, 'pg_database') = 'restore complete'" < /dev/null)
    if [ "$ready" = 4 ]; then
-     for database in university spicedb temporal temporal_visibility; do
-       compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
-         -c "ALTER DATABASE $database RENAME TO ${database}_before_restore" \
-         -c "ALTER DATABASE ${database}_restored RENAME TO $database" < /dev/null
-     done
+     compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
+       --single-transaction -f - <<'SQL'
+   ALTER DATABASE university RENAME TO university_before_restore;
+   ALTER DATABASE university_restored RENAME TO university;
+   ALTER DATABASE spicedb RENAME TO spicedb_before_restore;
+   ALTER DATABASE spicedb_restored RENAME TO spicedb;
+   ALTER DATABASE temporal RENAME TO temporal_before_restore;
+   ALTER DATABASE temporal_restored RENAME TO temporal;
+   ALTER DATABASE temporal_visibility RENAME TO temporal_visibility_before_restore;
+   ALTER DATABASE temporal_visibility_restored RENAME TO temporal_visibility;
+   SQL
    else
      echo "nothing renamed: $ready of 4 restored databases are complete" >&2
    fi
    ```
+
+   A rename fails while a session is connected to that database (`compose stop` the
+   service that holds it) or while a `*_before_restore` database of an earlier
+   restore still exists (drop or rename it); then run the step again. After a
+   successful swap, running it again renames nothing and reports `0 of 4`.
 
 6. **Repair SpiceDB.** SpiceDB derives its revisions from PostgreSQL transaction
    ids, which a dump carries over but the server it is restored on does not. Run
