@@ -44,9 +44,7 @@ async def test_unknown_login_lockout_does_not_email_unverified_address() -> None
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await validator._handle_invalid_user(
-                email, request, "en", BackgroundTasks()
-            )
+            await validator._handle_invalid_user(email, request, "en")
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
@@ -77,13 +75,7 @@ async def test_known_user_lockout_still_sends_alert() -> None:
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
         email, user.id, _CLIENT_IP
     )
-    send_alert.assert_awaited_once_with(
-        email,
-        user.full_name,
-        validator.lockout_service.register_failed_attempt.return_value[0],
-        5,
-        "en",
-    )
+    send_alert.assert_awaited_once_with(email, user.full_name, "en")
     validator.lockout_service.claim_owner_alert.assert_awaited_once_with(email, user.id)
     validator.lockout_service.release_owner_alert.assert_not_awaited()
 
@@ -132,9 +124,7 @@ async def _fail(
             _verified_user(), "known@example.test", request, "en", background
         )
     else:
-        await validator._handle_invalid_user(
-            "unregistered@example.test", request, "en", background
-        )
+        await validator._handle_invalid_user("unregistered@example.test", request, "en")
 
 
 @pytest.mark.asyncio

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 
@@ -45,13 +46,60 @@ def test_lockout_rules_accept_sequence_settings(monkeypatch) -> None:
     assert service._lockout_rules() == [(4, 8)]
 
 
+@pytest.mark.parametrize(
+    ("raw", "rules"),
+    [
+        ("1:1", [(1, 1)]),
+        ("3:300,,5:100", [(3, 300), (5, 100)]),
+        ("5:100,3:300", [(3, 300), (5, 100)]),
+        ("2:0,0:2", []),
+    ],
+    ids=["smallest-rule", "empty-entry-skipped", "threshold-order", "zero-values"],
+)
+def test_lockout_rules_keep_every_usable_entry(monkeypatch, raw, rules) -> None:
+    from app.core.config import settings
+    from app.services.auth.lockout import LockoutService
+
+    monkeypatch.setattr(settings.security, "auth_lockout_thresholds", raw)
+
+    assert LockoutService(AsyncMock())._lockout_rules() == rules
+
+
+def test_deadlines_are_reported_in_utc_whatever_the_host_zone(monkeypatch) -> None:
+    from app.core.config import settings
+    from app.services.auth.lockout import LockoutService
+
+    class HostZoned(datetime):
+        """A timestamp read on a host seven hours ahead of UTC."""
+
+        def astimezone(self, tz=None):
+            return super().astimezone(tz or timezone(timedelta(hours=7)))
+
+    monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "1:30")
+    newest = HostZoned(2026, 7, 23, 11, 59, 59, tzinfo=UTC)
+
+    lock_until = LockoutService(AsyncMock())._calculate_lock_until(
+        [_attempt(newest)], datetime(2026, 7, 23, 12, tzinfo=UTC)
+    )
+
+    assert lock_until == newest + timedelta(seconds=30)
+    assert lock_until.utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize(
+    ("rules", "deadline"),
+    [
+        ("2:10,3:20", datetime(2026, 7, 23, 12, 0, 19, tzinfo=UTC)),
+        ("2:300,3:20", datetime(2026, 7, 23, 12, 4, 59, tzinfo=UTC)),
+    ],
+)
 def test_calculate_lock_until_normalizes_naive_time_and_keeps_longest_window(
-    monkeypatch,
+    monkeypatch, rules, deadline
 ) -> None:
     from app.core.config import settings
     from app.services.auth.lockout import LockoutService
 
-    monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "2:10,3:20")
+    monkeypatch.setattr(settings.security, "auth_lockout_thresholds", rules)
     service = LockoutService(AsyncMock())
     now = datetime(2026, 7, 23, 12, tzinfo=UTC)
 
@@ -64,7 +112,7 @@ def test_calculate_lock_until_normalizes_naive_time_and_keeps_longest_window(
         now,
     )
 
-    assert lock_until == datetime(2026, 7, 23, 12, 0, 19, tzinfo=UTC)
+    assert lock_until == deadline
 
 
 def test_calculate_lock_until_skips_unmet_and_expired_rules(monkeypatch) -> None:
@@ -261,6 +309,9 @@ def test_expired_lockout_message_returns_base_without_retry(monkeypatch) -> None
         ("ru", 21, "21 секунду"),
         ("ru", 22, "22 секунды"),
         ("ru", 25, "25 секунд"),
+        ("ru", 4, "4 секунды"),
+        ("ru", 14, "14 секунд"),
+        ("ru", 111 * 3600, "111 часов"),
     ],
 )
 def test_format_duration_covers_english_and_russian_plural_rules(
@@ -276,6 +327,64 @@ def test_format_duration_covers_english_and_russian_plural_rules(
 
     assert service._pluralize_en(1, "days") == "days"
     assert service._pluralize_ru(1, "days") == "days"
+
+
+def test_the_lockout_message_names_the_time_left_in_the_request_language(
+    monkeypatch,
+) -> None:
+    from app.core.localization import translate
+    from app.services.auth import lockout
+
+    now = datetime(2026, 7, 23, 12, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 7, 23, 12, tzinfo=UTC)
+
+    monkeypatch.setattr(lockout, "datetime", Clock)
+    service = lockout.LockoutService(AsyncMock())
+
+    for locale, seconds, duration in (("en", 1, "1 second"), ("ru", 90, "2 минуты")):
+        detail, retry_after = service.get_lockout_message(
+            locale, now + timedelta(seconds=seconds)
+        )
+        assert retry_after == seconds
+        assert detail == " ".join(
+            (
+                translate("errors.auth.account_locked", locale=locale),
+                translate(
+                    "errors.auth.account_locked_retry",
+                    locale=locale,
+                    duration=duration,
+                ),
+            )
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda service, email: service.claim_owner_alert(email, uuid4()),
+        lambda service, email: service.release_owner_alert(email),
+        lambda service, email: service.clear_failed_attempts(email, _CLIENT_IP),
+    ],
+    ids=["claim", "release", "clear"],
+)
+async def test_every_change_to_the_history_locks_that_email_first(operation) -> None:
+    from app.services.auth.lockout import LockoutService
+
+    db = AsyncMock()
+    service = LockoutService(db)
+    service._is_postgresql = True
+    service.repo = AsyncMock()
+    service.repo.get_failed_attempts.return_value = []
+
+    await operation(service, "locked@example.com")
+
+    db.execute.assert_awaited_once()
+    assert db.execute.await_args.args[1] == {"email": "locked@example.com"}
 
 
 def test_active_lockout_message_includes_retry_details(monkeypatch) -> None:
@@ -332,6 +441,7 @@ async def test_register_failed_attempt_uses_postgres_advisory_lock(monkeypatch) 
     assert isinstance(statement, TextClause), "postgres_advisory_lock_text_clause"
     compiled = statement.compile(dialect=postgresql.dialect())
     assert set(compiled.params) == {"email"}, "postgres_advisory_lock_named_bind"
+    assert str(statement).lower().startswith("select pg_advisory_xact_lock(")
     assert parameters == {"email": email}, "postgres_advisory_lock_email_binding"
     db.flush.assert_awaited_once()
     db.commit.assert_awaited_once()

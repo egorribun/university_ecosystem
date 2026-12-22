@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -150,3 +150,163 @@ async def test_redis_session_transport_errors_are_not_parse_misses(monkeypatch, 
     with pytest.raises(type(error)) as caught:
         await service.get_session("transport-test")
     assert caught.value is error
+
+
+@pytest.fixture
+def cache(monkeypatch):
+    client = FakeRedis(decode_responses=False)
+    monkeypatch.setattr(
+        "app.services.auth.redis_session._get_shared_client",
+        AsyncMock(return_value=client),
+    )
+    return client
+
+
+@pytest.mark.asyncio
+async def test_a_new_session_is_cached_with_its_metadata_for_the_token_lifetime(
+    monkeypatch, cache
+):
+    monkeypatch.setattr(settings, "access_token_expire_minutes", 15)
+    service = RedisSessionService(redis_url="redis://cache.test")
+    user_id, session_id = uuid4(), uuid4()
+    mfa_at = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    fingerprint = SessionFingerprint(
+        user_agent="agent",
+        ip_address="192.0.2.1",
+        accept_language="en",
+        fingerprint_hash="hash123",
+    )
+    before = datetime.now(UTC)
+
+    await service.create_session(
+        "full", user_id, fingerprint, mfa_at, session_id=session_id, mfa_epoch=3
+    )
+
+    session = await service.get_session("full")
+    assert session is not None
+    created = datetime.fromisoformat(session["created_at"])
+    assert created.utcoffset() == timedelta(0)
+    assert before <= created <= datetime.now(UTC)
+    assert session == {
+        "user_id": str(user_id),
+        "session_id": str(session_id),
+        "fingerprint_hash": "hash123",
+        "mfa_verified_at": mfa_at.isoformat(),
+        "last_seen_at": session["created_at"],
+        "created_at": session["created_at"],
+        "is_active": True,
+        "mfa_epoch": 3,
+    }
+    assert await cache.ttl("session:v2:full") == 15 * 60
+
+
+@pytest.mark.asyncio
+async def test_missing_session_metadata_is_stored_empty_and_read_back_absent(cache):
+    service = RedisSessionService(redis_url="redis://cache.test")
+
+    await service.create_session("bare", uuid4(), None, None)
+
+    assert await cache.hmget(
+        "session:v2:bare",
+        "session_id",
+        "fingerprint_hash",
+        "mfa_verified_at",
+        "mfa_epoch",
+    ) == [b"", b"", b"", b"0"]
+    session = await service.get_session("bare")
+    assert session is not None
+    assert session["session_id"] is None
+    assert session["fingerprint_hash"] is None
+    assert session["mfa_verified_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_only_an_active_cached_session_is_a_hit(cache):
+    service = RedisSessionService(redis_url="redis://cache.test")
+    await cache.hset("session:v2:sparse", mapping={"is_active": "1"})
+    await cache.hset("session:v2:off", mapping={"is_active": "0", "user_id": "u"})
+
+    assert await service.get_session("sparse") == {
+        "user_id": "",
+        "session_id": None,
+        "fingerprint_hash": None,
+        "mfa_verified_at": None,
+        "last_seen_at": None,
+        "created_at": "",
+        "is_active": True,
+        "mfa_epoch": 0,
+    }
+    assert await service.get_session("off") is None
+    assert await service.get_session("never-cached") is None
+
+
+@pytest.mark.asyncio
+async def test_activity_updates_only_a_live_session_without_extending_it(monkeypatch):
+    cache = FakeRedis(decode_responses=False)
+
+    class WithoutScripting:
+        exists = cache.exists
+        hset = cache.hset
+
+    monkeypatch.setattr(
+        "app.services.auth.redis_session._get_shared_client",
+        AsyncMock(return_value=WithoutScripting()),
+    )
+    service = RedisSessionService(redis_url="redis://cache.test")
+    await cache.hset("session:v2:live", mapping={"last_seen_at": "old"})
+    await cache.expire("session:v2:live", 100)
+    before = datetime.now(UTC)
+
+    await service.update_last_seen("live")
+    await service.update_last_seen("gone")
+
+    stored = await cache.hget("session:v2:live", "last_seen_at")
+    assert before <= datetime.fromisoformat(stored.decode()) <= datetime.now(UTC)
+    assert datetime.fromisoformat(stored.decode()).utcoffset() == timedelta(0)
+    assert await cache.ttl("session:v2:live") == 100
+    assert await cache.exists("session:v2:gone") == 0
+
+
+@pytest.mark.asyncio
+async def test_activity_is_updated_atomically_where_scripts_run(monkeypatch):
+    client = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.auth.redis_session._get_shared_client",
+        AsyncMock(return_value=client),
+    )
+
+    await RedisSessionService(redis_url="redis://cache.test").update_last_seen("live")
+
+    script, key_count, key, seen_at = client.eval.await_args.args
+    assert (script, key_count, key) == (
+        RedisSessionService._UPDATE_LAST_SEEN_LUA,
+        1,
+        "session:v2:live",
+    )
+    assert datetime.fromisoformat(seen_at).utcoffset() == timedelta(0)
+    client.hset.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_revocation_tombstones_the_token_drops_the_cache_and_announces_it(
+    monkeypatch,
+):
+    async with FakeRedis() as cache, FakeRedis() as revocation:
+        connect = AsyncMock(return_value=cache)
+        monkeypatch.setattr(
+            "app.services.auth.redis_session._get_shared_client", connect
+        )
+        monkeypatch.setattr(
+            "app.services.auth.redis_session.get_revocation_redis_client",
+            AsyncMock(return_value=revocation),
+        )
+        await cache.hset("session:v2:gone", mapping={"is_active": "1"})
+        announce = AsyncMock(wraps=revocation.publish)
+        monkeypatch.setattr(revocation, "publish", announce)
+
+        await RedisSessionService(redis_url="redis://cache.test").revoke_session("gone")
+
+        connect.assert_awaited_once_with("redis://cache.test")
+        announce.assert_awaited_once_with("session:revocations", "gone")
+        assert await cache.exists("session:v2:gone") == 0
+        assert await revocation.ttl("revoked:jti:gone") > 0

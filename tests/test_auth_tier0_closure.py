@@ -62,7 +62,7 @@ def test_lockout_parser_and_empty_rule_paths_are_defensive(monkeypatch):
     monkeypatch.setattr(settings, "auth_lockout_history_minutes", 0)
     service = LockoutService(AsyncMock())
 
-    assert service._rules == [(2, 10)]
+    assert service._lockout_rules() == [(2, 10)]
     assert service._max_lockout_threshold() == 2
     assert service._normalize_timestamp(datetime.now(UTC)).tzinfo is UTC
     assert service._calculate_lock_until([], datetime.now(UTC)) is None
