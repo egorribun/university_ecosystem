@@ -46,7 +46,7 @@ def test_glob_security_pin_matches_manifest_and_lock() -> None:
     assert lock["packages"][""]["devDependencies"]["glob"] == version
     assert lock["packages"]["node_modules/glob"]["version"] == version
     assert entry["owner"] == "frontend@university.example"
-    assert str(entry["expires"]) == "2026-12-31"
+    assert str(entry["expires"]) == "2027-03-15"
     assert allowlist["npm"]["advisories"] == []
 
 

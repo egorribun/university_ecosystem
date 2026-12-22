@@ -4164,3 +4164,108 @@ extended: the inventory remains 524 dispositions, 242 baseline entries, 27 Gitle
 fingerprints and 15 Semgrep rows. The frozen-release-candidate record and
 `quality/frozen-rc.json` are not touched. This record is not scanner, hosted-check
 or release evidence.
+
+## Decisions recorded on 2026-12-22
+
+### npm glob override renewed (owner approved 2026-12-22)
+
+The owner asked on 2026-12-22 first to drop the shared `glob` override of
+`security/audit-allowlist.yaml`, and approved renewing it to 2027-03-15 if that
+is impossible. It is impossible today. The facts below come from public npm
+registry metadata and the registry advisory data read on 2026-12-22, under the
+seven-day release cooldown:
+
+- `workbox-build` 7.4.1 is the newest release and requires glob `^11.0.1`. The
+  newest glob 11.x, 11.1.0, is deprecated and affected by GHSA-3g3m-2fjr-6pw4
+  (9.0.0 up to, not including, 13.0.7). `vite-plugin-pwa` 2.0.0 requires
+  `workbox-build` `^7.4.1`, so the older 7.3.0 line is not an option either.
+- `@joshwooding/vite-plugin-react-docgen-typescript` 0.7.0 requires glob
+  `^13.0.1`, and the newest 13.x, 13.0.7, is affected by GHSA-qxr8-q827-836c
+  (13.0.5 to 14.0.5). Its 0.9.1 release no longer uses glob, but every
+  Storybook 10.6 release requires `^0.7.0`, and Storybook 11 declares the same
+  range as an optional peer.
+
+A trial resolution without the override gave three moderate npm advisories
+(`workbox-build`, `vite-plugin-pwa` and both nested glob copies), and the
+required "Block moderate and low npm advisories" step fails on any advisory. The
+override therefore stays at glob 15.0.2, which has no known advisory, and only
+its expiry moves from 2026-12-31 to 2027-03-15. Package, pinned version, owner
+field and gate are unchanged, `tests/test_dependency_audit_contract.py` pins the
+new date, and `package.json` and the lockfile do not change. Drop the override
+when a `workbox-build` release accepts glob 14.0.6 or later (or no longer uses
+glob) and Storybook accepts a docgen plugin release without the affected glob.
+This record is not scanner, hosted-check or release evidence.
+
+### Legacy Semgrep suppression ledger retired (owner approved 2026-12-05)
+
+The owner decided on 2026-12-05 to retire the legacy Semgrep SARIF suppression
+ledger, and scheduled it on 2026-12-22 together with the glob change.
+`security/semgrep-suppression-policy.json` (11 entries), its only reader
+`scripts/quality/validate_semgrep_sarif.py` and
+`tests/test_semgrep_sarif_validator.py` are deleted. The ledger had been dead
+since 0fc7af03b (2026-10-09), which removed the last workflow step that ran the
+validator. The required `Semgrep SAST` job uses `run_semgrep_gate.py`,
+`semgrep_dispositions_gate.py` and `quality/semgrep-dispositions.json` instead.
+Since 3df9e8f6d (2026-11-08) no tracked source carries an inline Semgrep
+suppression, and the validator admitted only results with an `inSource`
+suppression, so no entry could match a real scan. All 11 entries lapse on
+2026-12-31. From 2027-01-01 three tests that load the real ledger would have
+failed in a required backend lane, although nothing depends on the ledger.
+
+The approved retirement removes exactly the two deleted paths from the
+protected-path lists: the ledger from `.github/CODEOWNERS` and from both lists in
+`reusable-security-audit.yml`, and the validator from both lists in
+`reusable-security-audit.yml` and from the `security-policy-integrity.yml` case
+list. No other entry changes, and `security/*` still protects the rest of that
+directory. The contract tests drop the same entries, the inline suppression
+check no longer allows the deleted validator, and `quality/test-durations.json`
+drops the deleted test file. The CODEOWNERS comment above the Semgrep gate
+entries now names the active ledger.
+
+The deleted tests asserted that `app/workers/cdc_outbox.py`,
+`scripts/backup_db.py` and `services/ws-hub/pkg/hub/handlers.go` carry no
+Semgrep exception. `tests/test_semgrep_dispositions_gate.py` now asserts the same
+against the active ledger, which is the only Semgrep exception path: no row may
+name `cdc_outbox.py`, no row may pair `backup_db.py` with
+`sqlalchemy-execute-raw-query` or `handlers.go` with
+`websocket-missing-origin-check`, and none of the three sources may carry an
+inline suppression. These checks read the ledger without date logic.
+
+The audit workflow and `tests/test_security_hardening_workflow_contract.py` are
+bound sources. A newest `_sarifretire` layer in
+`tests/test_verify_secrets_baseline.py` puts back exactly the removed lines and
+requires the previous digests. No gate, threshold, required check or hook
+changes, and the active ledger is untouched. The inventory remains 242 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record is not scanner, hosted-check or release evidence.
+
+### Pillow ImageMath advisory without a fixed release (owner approved 2026-12-22)
+
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+(CVE-2026-137940, medium), published on 2026-12-22, reports that the integer
+division and modulo operators of `PIL.ImageMath` trap on `INT32_MIN` divided by
+-1 and crash the process. It affects every Pillow release up to 13.0.0, the
+locked version. No fixed release exists: the upstream fix
+([python-pillow/Pillow#10641](https://github.com/python-pillow/Pillow/pull/10641))
+was merged on 2026-11-27 and 13.1.0 is due on 2027-01-02. Since publication the
+Python known-vulnerability gate fails on every pull request with
+`pillow:CVE-2026-137940`.
+
+The code is not reachable here. Nothing under `app/`, `scripts/`, `services/` or
+`alembic/` names `ImageMath` or its `_imagingmath` extension, and in the locked
+non-development dependencies the only mention is Pillow's own
+`PIL/ImageMath.py`, which no other Pillow module imports.
+
+`security/audit-allowlist.yaml` holds one entry under `pip.advisories` for this
+advisory and the package `pillow`, owner `egorribun`, expiring on 2027-01-15:
+the gate accepts it through that day and fails from 2027-01-16. The validator
+and the gate are unchanged, and no other package or advisory is admitted.
+`tests/test_pillow_imagemath_exception_contract.py` fails when a repository
+source or a shipped dependency mentions ImageMath or the locked Pillow is no
+longer 13.0.0. The upgrade to a fixed release removes the entry, that test and
+the pinned expectation in `tests/test_check_dependency_audit_report.py`; the gate
+also rejects an entry that no longer matches a finding.
+
+The owner approved this exception on 2026-12-22, for this advisory only and
+until 2027-01-15. This record is not scanner, hosted-check or release
+evidence.
