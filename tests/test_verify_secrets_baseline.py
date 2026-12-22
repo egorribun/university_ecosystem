@@ -62915,8 +62915,8 @@ _DEPS4_PINS = {
             " 33 d4 23 d6 00 d1 ab cc 5e 72 e5 b4 5f ff 33 b0"
         ),
         bytes.fromhex(
-            "4c f8 4c 5c 30 d3 a9 5e 18 dc 5c b7 f0 2f e9 e4"
-            " d3 19 7c fd 61 f8 0e 55 7e 9a cd 53 1a c6 93 21"
+            "21 2b 24 94 bc b6 ab 2c cc 72 5f 19 8c 85 d9 bb"
+            " 63 ef 3a cc 6f d4 58 94 6f 39 b9 0f 93 cb 62 46"
         ),
     ),
 }
@@ -62943,6 +62943,11 @@ _DEPS4_REVERSALS = {
         (b'"@babel/core": "^8.1.7",', b'"@babel/core": "^8.1.4",', 1),
         (b'"@babel/parser": "^8.1.7",', b'"@babel/parser": "^8.1.3",', 1),
         (b'"prettier": "^3.10.3",', b'"prettier": "^3.10.1",', 1),
+        (
+            b'"knip": "6.56.0",',
+            b'"knip": "6.55.0",',
+            1,
+        ),
     ),
 }
 
