@@ -672,15 +672,19 @@ the source change does not claim that existing production data has been rotated.
 
 The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
 
-1. Before the upgrade, stop every application instance of the earlier release:
-   it reads the `spotify_integrations` table whenever it loads a user, and the
-   migration drops that table.
+1. Instances of the earlier release may keep running during a rolling update: the
+   migration leaves the `spotify_integrations` table in place, and they show
+   accounts as not connected. A later release drops the table.
 2. The migration deletes every stored Spotify token, profile name and last played
-   track. A downgrade recreates the table empty; accounts have to connect again.
-3. Remove `backend.config.spotifyTokenSecret` from your own Helm values: the chart
+   track. A downgrade does not bring them back. Backups taken before the upgrade
+   still hold them, so keep protecting those backups until they expire.
+3. An account connected through an earlier instance during the rollout stores a new
+   row. Once no such instance is running, run
+   `DELETE FROM spotify_integrations;`.
+4. Remove `backend.config.spotifyTokenSecret` from your own Helm values: the chart
    schema rejects it. A `spotify-token-secret` entry in an external Secret is
-   ignored and can be deleted.
-4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
+   ignored and can be deleted after the rollout.
+5. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
    `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` and their
    `_FILE` / `_SOURCE_FILE` forms are no longer read. Keep the old token key until
    no TOTP enrollment depends on it (see the section on TOTP key migration above),

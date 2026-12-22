@@ -272,6 +272,7 @@ def test_autogenerate_retains_tables_and_still_detects_actual_drift():
         assert compare_metadata(context, metadata) == []
         removals = compare_metadata(context, runtime)
         assert {diff[1].name for diff in removals if diff[0] == "remove_table"} == {
+            "spotify_integrations",
             "user_stats",
             "vector_chunks",
         }
@@ -619,7 +620,11 @@ def test_migration_metadata_does_not_invent_absent_hot_tables(table_name: str) -
     before = _hot_metadata_snapshot(runtime)
     target = build_migration_metadata(runtime, dialect_name="postgresql")
     assert table_name not in target.tables
-    assert set(target.tables) == set(runtime.tables) | {"user_stats", "vector_chunks"}
+    assert set(target.tables) == set(runtime.tables) | {
+        "spotify_integrations",
+        "user_stats",
+        "vector_chunks",
+    }
     assert _hot_metadata_snapshot(runtime) == before
 
 

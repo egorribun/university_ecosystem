@@ -1,4 +1,15 @@
 {
+  "spotify_integrations": {
+    "create_table": "CREATE TABLE spotify_integrations (\n\tspotify_user_id VARCHAR, \n\taccess_token TEXT, \n\trefresh_token TEXT, \n\ttoken_expires_at TIMESTAMP WITH TIME ZONE, \n\tscope VARCHAR, \n\tdisplay_name VARCHAR, \n\tis_connected BOOLEAN DEFAULT 'false' NOT NULL, \n\tis_playing BOOLEAN DEFAULT 'false' NOT NULL, \n\tlast_checked_at TIMESTAMP WITH TIME ZONE, \n\tlast_track_id VARCHAR, \n\tlast_track_name VARCHAR, \n\tlast_artist_name VARCHAR, \n\tlast_album_name VARCHAR, \n\tlast_track_url VARCHAR, \n\tlast_album_image_url VARCHAR, \n\tuser_id UUID NOT NULL, \n\tPRIMARY KEY (user_id), \n\tFOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE, \n\tCONSTRAINT ck_spotify_integrations_spotify_user_id_max_length CHECK (length(spotify_user_id) <= 128), \n\tCONSTRAINT ck_spotify_integrations_scope_max_length CHECK (length(scope) <= 1024), \n\tCONSTRAINT ck_spotify_integrations_display_name_max_length CHECK (length(display_name) <= 256), \n\tCONSTRAINT ck_spotify_integrations_last_track_id_max_length CHECK (length(last_track_id) <= 64), \n\tCONSTRAINT ck_spotify_integrations_last_track_name_max_length CHECK (length(last_track_name) <= 512), \n\tCONSTRAINT ck_spotify_integrations_last_artist_name_max_length CHECK (length(last_artist_name) <= 512), \n\tCONSTRAINT ck_spotify_integrations_last_album_name_max_length CHECK (length(last_album_name) <= 512), \n\tCONSTRAINT ck_spotify_integrations_last_track_url_max_length CHECK (length(last_track_url) <= 2048), \n\tCONSTRAINT ck_spotify_integrations_last_album_image_url_max_length CHECK (length(last_album_image_url) <= 2048)\n)",
+    "indexes": [
+      "CREATE INDEX ix_spotify_integrations_is_connected ON spotify_integrations (is_connected)",
+      "CREATE INDEX ix_spotify_integrations_is_playing ON spotify_integrations (is_playing)",
+      "CREATE INDEX ix_spotify_integrations_last_checked_at ON spotify_integrations (last_checked_at)",
+      "CREATE INDEX ix_spotify_integrations_last_track_id ON spotify_integrations (last_track_id)",
+      "CREATE INDEX ix_spotify_integrations_token_expires_at ON spotify_integrations (token_expires_at)",
+      "CREATE UNIQUE INDEX ix_spotify_integrations_spotify_user_id ON spotify_integrations (spotify_user_id)"
+    ]
+  },
   "user_stats": {
     "create_table": "CREATE TABLE user_stats (\n\tuser_id UUID NOT NULL, \n\tattendance_percent FLOAT DEFAULT '0.0' NOT NULL, \n\tattendance_present INTEGER DEFAULT '0' NOT NULL, \n\tattendance_total INTEGER DEFAULT '0' NOT NULL, \n\tattendance_trend FLOAT DEFAULT '0.0' NOT NULL, \n\tgrades_average FLOAT DEFAULT '0.0' NOT NULL, \n\tgrades_trend FLOAT DEFAULT '0.0' NOT NULL, \n\tparticipation_events INTEGER DEFAULT '0' NOT NULL, \n\tparticipation_hours FLOAT DEFAULT '0.0' NOT NULL, \n\tparticipation_groups INTEGER DEFAULT '0' NOT NULL, \n\tparticipation_trend INTEGER DEFAULT '0' NOT NULL, \n\tlast_computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tPRIMARY KEY (user_id), \n\tFOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE\n)",
     "indexes": []
