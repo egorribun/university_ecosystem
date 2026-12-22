@@ -44,6 +44,9 @@ vi.mock("framer-motion", async () => {
 
 const apiGet = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({ default: { get: apiGet } }))
+// This file's contracts are about the server's answer. The sources the browser
+// matches itself are covered by SearchDialog.local-sources.test.tsx.
+vi.mock("@/components/search/useLocalSearch", () => ({ useLocalSearch: () => [] }))
 
 const RECENT_SEARCHES_KEY = "ue:recent-searches:user-1"
 const signIn = (id = "user-1") =>
@@ -550,7 +553,9 @@ describe("SearchDialog user behavior", () => {
     expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
     await screen.findByRole("button", { name: "Chemistry workshop" })
     await act(async () => resolveOld({ data: response }))
-    await waitFor(() => expect(client.getQueryData(["search", "physics"])).toEqual(response))
+    await waitFor(() =>
+      expect(client.getQueryData(["search", "physics", "user-1"])).toEqual(response)
+    )
     expect(screen.getByRole("button", { name: "Chemistry workshop" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Physics seminar" })).not.toBeInTheDocument()
     input.focus()

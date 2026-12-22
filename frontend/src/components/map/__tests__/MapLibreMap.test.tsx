@@ -1674,3 +1674,48 @@ describe("MapLibreMap", () => {
     }
   })
 })
+
+describe("MapLibreMap focused POI", () => {
+  const poi = CAMPUS_POIS[1]!
+  const other = CAMPUS_POIS[2]!
+  const easeSpy = (ref: ReturnType<typeof makeRef>) =>
+    (ref.current as unknown as { easeTo: ReturnType<typeof vi.fn> }).easeTo
+
+  it("opens the popup of the requested place and pans to it", async () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(false)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} focusedPoi={{ id: poi.id }} />)
+
+    await waitFor(() => expect(latestPoi(poi.id)!.isPopupOpen).toBe(true))
+    expect(latestPoi(other.id)!.isPopupOpen).toBe(false)
+    expect(easeSpy(ref)).toHaveBeenCalledExactlyOnceWith({
+      center: [poi.coords[1], poi.coords[0]],
+      duration: 600,
+    })
+  })
+
+  it("lets the popup be closed, and opens it again on a new request", () => {
+    const ref = makeRef(makeMap())
+    const request = { id: poi.id }
+    const view = () => <MapLibreMapComponent {...baseProps} mapRef={ref} focusedPoi={request} />
+    const { rerender } = render(view())
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
+
+    act(() => (latestPoi(poi.id)!.onPopupClose as () => void)())
+    rerender(view())
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(false)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} focusedPoi={{ id: poi.id }} />)
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
+  })
+
+  it("keeps an open popup when the request is withdrawn", () => {
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} focusedPoi={{ id: poi.id }} />)
+
+    rerender(<MapLibreMapComponent {...baseProps} focusedPoi={null} />)
+
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
+  })
+})

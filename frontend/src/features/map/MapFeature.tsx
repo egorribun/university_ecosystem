@@ -40,6 +40,7 @@ import {
   type MapViewport,
 } from "@/features/map/schema"
 import { isSameMapViewportSearch } from "@/features/map/viewportSearch"
+import { findMapPlace, placeViewport } from "@/features/map/place"
 import { WidgetErrorBoundary } from "@/components/error"
 import FadeSection from "@/components/motion/FadeSection"
 import type { MapRef } from "react-map-gl/maplibre"
@@ -115,7 +116,36 @@ export function MapFeature() {
   // subsequent URL writes from our own onMoveEnd don't trigger MapLibreMap
   // re-init. React Compiler forbids ref access during render (
   // pattern), so useState is the right tool here, not useRef.
-  const [latchedInitialViewport] = useState<MapViewport | null>(() => parseMapViewport(urlParams))
+  // Without a URL viewport, a map opened on a place starts there.
+  const [latchedInitialViewport] = useState<MapViewport | null>(() => {
+    const viewport = parseMapViewport(urlParams)
+    if (viewport) return viewport
+    const place = urlParams.place ? findMapPlace(buildings, urlParams.place) : null
+    return place ? placeViewport(place) : null
+  })
+
+  /* ── A place opened from the search dialog (?place=) ── */
+  const [appliedPlace, setAppliedPlace] = useState<string>()
+  const [focusedPoi, setFocusedPoi] = useState<{ id: string } | null>(null)
+  if (urlParams.place !== appliedPlace) {
+    setAppliedPlace(urlParams.place)
+    const place = urlParams.place ? findMapPlace(buildings, urlParams.place) : null
+    if (place) {
+      // A category filter could hide the marker of the requested building.
+      setActiveCategory("all")
+      if (place.kind === "poi") {
+        setSelectedBuilding(null)
+        setFocusedPoi({ id: place.id })
+      } else {
+        setSelectedBuilding(place.building)
+        setSelectedFloor(place.floor)
+        setSelectedRoom(place.room)
+      }
+    }
+  }
+  useEffect(() => {
+    if (urlParams.place !== undefined) setUrlParams({ place: undefined })
+  }, [urlParams.place, setUrlParams])
 
   const moveEndDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const setUrlParamsRef = useRef(setUrlParams)
@@ -301,6 +331,7 @@ export function MapFeature() {
                 >
                   <MapLibreMapComponent
                     selectedBuilding={selectedBuilding}
+                    focusedPoi={focusedPoi}
                     activeCategory={activeCategory}
                     highlightedBuilding={nextLessonInfo?.building ?? null}
                     onSelectBuilding={handleBuildingClick}

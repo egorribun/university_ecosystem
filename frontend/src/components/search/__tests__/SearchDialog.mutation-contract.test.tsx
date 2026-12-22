@@ -24,6 +24,9 @@ vi.mock("@/hooks/useDebounced", () => ({
 
 const apiGetMock = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({ default: { get: apiGetMock } }))
+// This file's contracts are about the server's answer. The sources the browser
+// matches itself are covered by SearchDialog.local-sources.test.tsx.
+vi.mock("@/components/search/useLocalSearch", () => ({ useLocalSearch: () => [] }))
 
 type QueryOptions = {
   queryKey: unknown[]
@@ -186,15 +189,21 @@ describe("SearchDialog mutation contracts", () => {
     const user = userEvent.setup()
     render(<SearchDialog />)
     expect(queryState.options).toMatchObject({
-      queryKey: ["search", ""],
+      queryKey: ["search", "", "user-1"],
       enabled: false,
       staleTime: 30_000,
     })
     openDialog()
     await user.type(screen.getByRole("textbox"), "a")
-    expect(queryState.options).toMatchObject({ queryKey: ["search", "a"], enabled: false })
+    expect(queryState.options).toMatchObject({
+      queryKey: ["search", "a", "user-1"],
+      enabled: false,
+    })
     await user.type(screen.getByRole("textbox"), "b")
-    expect(queryState.options).toMatchObject({ queryKey: ["search", "ab"], enabled: true })
+    expect(queryState.options).toMatchObject({
+      queryKey: ["search", "ab", "user-1"],
+      enabled: true,
+    })
 
     const response = { query: "ab", results: {} }
     apiGetMock.mockResolvedValue({ data: response })

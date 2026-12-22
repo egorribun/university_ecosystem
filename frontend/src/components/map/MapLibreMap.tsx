@@ -215,6 +215,8 @@ function MapImageryOverlay({ children }: { children: ReactNode }) {
 
 interface MapLibreMapProps {
   selectedBuilding: BuildingId | null
+  /** A POI asked for from outside the map; a new object asks again. */
+  focusedPoi?: { id: string } | null
   activeCategory: MapCategory
   highlightedBuilding: BuildingId | null
   onSelectBuilding: (letter: BuildingId) => void
@@ -241,6 +243,7 @@ interface MapLibreMapProps {
 
 export function MapLibreMapComponent({
   selectedBuilding,
+  focusedPoi = null,
   activeCategory,
   highlightedBuilding,
   onSelectBuilding,
@@ -269,6 +272,11 @@ export function MapLibreMapComponent({
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
+  const [openedPoi, setOpenedPoi] = useState<{ id: string } | null>(null)
+  if (focusedPoi !== openedPoi) {
+    setOpenedPoi(focusedPoi)
+    if (focusedPoi) setActivePopupId(`poi-${focusedPoi.id}`)
+  }
   // pixelRatio is a MapLibre init option, so read it once when the map mounts.
   // A server render has no devicePixelRatio, which getMapPixelRatio maps to 1.
   const [mapPixelRatio] = useState(() => getMapPixelRatio(globalThis.devicePixelRatio))
@@ -290,24 +298,33 @@ export function MapLibreMapComponent({
     return buildings.filter((b) => b.tags.includes(activeCategory))
   }, [buildings, activeCategory])
 
-  /* ── Gentle pan to selected building (no zoom/pitch jump) ── */
-  useEffect(() => {
-    if (!selectedBuilding || !mapRef?.current) return
-    const building = buildings.find((b) => b.letter === selectedBuilding)
-    if (!building) return
+  /* ── Gentle pan to selected building or POI (no zoom/pitch jump) ── */
+  const panTo = useCallback(
+    (coords: [number, number] | undefined) => {
+      if (!coords || !mapRef?.current) return
 
-    // A selection is user intent: an intro that has not started yet must not
-    // take the camera away from the selected building afterwards.
-    introPendingRef.current = false
-    const prefersReducedMotion =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        : false
-    mapRef.current.easeTo({
-      center: [building.geoCoords[1], building.geoCoords[0]],
-      duration: prefersReducedMotion ? 0 : 600,
-    })
-  }, [selectedBuilding, buildings, mapRef])
+      // A selection is user intent: an intro that has not started yet must not
+      // take the camera away from the selected place afterwards.
+      introPendingRef.current = false
+      const prefersReducedMotion =
+        typeof window.matchMedia === "function"
+          ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          : false
+      mapRef.current.easeTo({
+        center: [coords[1], coords[0]],
+        duration: prefersReducedMotion ? 0 : 600,
+      })
+    },
+    [mapRef]
+  )
+
+  useEffect(() => {
+    panTo(buildings.find((b) => b.letter === selectedBuilding)?.geoCoords)
+  }, [selectedBuilding, buildings, panTo])
+
+  useEffect(() => {
+    panTo(CAMPUS_POIS.find((poi) => poi.id === focusedPoi?.id)?.coords)
+  }, [focusedPoi, panTo])
 
   /* ── POI data — hardcoded campus POIs (Overpass integration removed) ── */
 
