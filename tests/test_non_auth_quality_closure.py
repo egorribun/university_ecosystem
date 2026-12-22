@@ -591,7 +591,6 @@ async def test_cwv_export_maps_oidc_verification_errors(
 
 
 def _settings_values() -> dict[str, object]:
-    spotify_key = Fernet.generate_key().decode("ascii")
     totp_key = Fernet.generate_key().decode("ascii")
     return {
         "_allow_missing": True,
@@ -615,7 +614,6 @@ def _settings_values() -> dict[str, object]:
         # Explicit API peers and idempotency HMAC key.
         "trusted_proxies": "10.0.0.0/8",
         "idempotency_hmac_secret": secrets.token_urlsafe(32),
-        "spotify_token_secret": spotify_key,
         "mfa_totp_encryption_keys": f"cwv-test:{totp_key}",
         "mfa_totp_active_encryption_key_id": "cwv-test",
         # Keep the independent audit-signing guard valid so each case below

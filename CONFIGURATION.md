@@ -163,9 +163,6 @@ local-key operations and S3 behavior are unchanged.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SPOTIFY_CLIENT_ID` | Spotify Client ID | Empty |
-| `SPOTIFY_CLIENT_SECRET` | Spotify Secret (`_FILE` supported) | Empty |
-| `SPOTIFY_OAUTH_STATE_SECRET`| Secret for OAuth2 state JWTs | Empty |
 | `SPICEDB_ENDPOINT` | SpiceDB gRPC endpoint | `spicedb:50051` |
 | `SPICEDB_PRESHARED_KEY` | SpiceDB auth key (`_FILE` supported); the development sentinel is rejected outside development | `development-preshared-key` (development only) |
 | `ELASTICSEARCH_URL` | Search engine endpoint; production/staging requires `https://` | `http://localhost:9200` (local only) |
@@ -233,14 +230,14 @@ local-key operations and S3 behavior are unchanged.
 > through the environment and does not support `_FILE`. Other settings do not
 > automatically accept a `_FILE` suffix.
 
-The active TOTP key must be independent of every configured Spotify key and of
-Spotify's `SECRET_KEY`-derived fallback. During migration, a non-active TOTP ring
-entry may retain the previous Spotify key so existing enrollment ciphertext
-remains readable. New writes always use the active TOTP key. Local development
-with an empty ring derives a domain-separated key from `SECRET_KEY`; this fallback
-is rejected outside development/testing. The explicit non-auth `outbox-worker` and
-`notifications-worker` roles may start without the ring; TOTP crypto calls in those
-roles fail closed.
+The active TOTP key must be independent of the legacy `SECRET_KEY`-derived key
+that releases with the Spotify integration could use. A non-active TOTP ring
+entry may retain that derived key, or the former Spotify token key, so existing
+enrollment ciphertext remains readable. New writes always use the active TOTP
+key. Local development with an empty ring derives a domain-separated key from
+`SECRET_KEY`; this fallback is rejected outside development/testing. The explicit
+non-auth `outbox-worker` and `notifications-worker` roles may start without the
+ring; TOTP crypto calls in those roles fail closed.
 
 ---
 
@@ -331,9 +328,6 @@ and are not part of this inventory.
 | `ELASTICSEARCH_USER` | Elasticsearch user. Defined in `app/core/config/integrations.py`. | `elastic` |
 | `FLAGD_HOST` | Flagd host. Defined in `app/core/config/integrations.py`. | `localhost` |
 | `FLAGD_PORT` | Flagd port. Defined in `app/core/config/integrations.py`. | `8013` |
-| `SPOTIFY_REDIRECT_URI` | Spotify redirect URI. Defined in `app/core/config/integrations.py`. | `http://localhost:8000/spotify/callback` |
-| `SPOTIFY_SCOPES` | Spotify scopes. Defined in `app/core/config/integrations.py`. | `user-read-currently-playing user-read-playback-state` |
-| `SPOTIFY_TOKEN_SECRET` | Spotify token secret. Defined in `app/core/config/integrations.py`. | Empty |
 
 ### `app/core/config/mixins/cors_settings.py`
 

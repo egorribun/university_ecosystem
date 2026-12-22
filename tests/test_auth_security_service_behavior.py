@@ -21,9 +21,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException, status
+from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.localization import translate
 from app.models import ActiveSession
+from app.services.auth import security_service
 from app.services.auth.security_service import AuthSecurityService
 
 
@@ -204,3 +207,116 @@ async def test_sync_last_seen_naive_last_seen_coerced(
     session = _make_session(last_seen_at=naive_old)
     await svc.sync_last_seen(session)  # coercion prevents TypeError
     db.execute.assert_awaited_once()
+
+
+# ── boundaries, on a fixed clock and a real database ──────────────────────────
+_NOW = datetime(2026, 8, 1, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 8, 1, 12, tzinfo=UTC)
+
+    monkeypatch.setattr(security_service, "datetime", Clock)
+
+
+def test_a_session_expiring_now_is_refused_in_the_request_language(clock) -> None:
+    service = AuthSecurityService(db=AsyncMock(), locale="ru")
+
+    with pytest.raises(HTTPException) as refused:
+        service.validate_session_expiry(_make_session(expires_at=_NOW))
+
+    assert refused.value.status_code == status.HTTP_401_UNAUTHORIZED
+    assert refused.value.detail == translate(
+        "errors.auth.credentials_invalid", locale="ru"
+    )
+    assert refused.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.parametrize(
+    ("ttl", "age_seconds", "expired"),
+    [(1, 2, True), (300, 300, False), (300, 301, True)],
+    ids=["shortest-window", "last-second", "past-it"],
+)
+async def test_the_step_up_verification_lasts_through_its_last_second(
+    clock,
+    db: AsyncMock,
+    svc: AuthSecurityService,
+    monkeypatch: pytest.MonkeyPatch,
+    ttl: int,
+    age_seconds: int,
+    expired: bool,
+) -> None:
+    monkeypatch.setattr(settings, "mfa_step_up_ttl_seconds", ttl)
+    verified_at = _NOW - timedelta(seconds=age_seconds)
+    session = _make_session(mfa_verified_at=verified_at)
+
+    assert await svc.handle_mfa_ttl(session) is expired
+
+    assert session.mfa_verified_at == (None if expired else verified_at)
+    assert db.commit.await_count == int(expired)
+
+
+@pytest.mark.parametrize(
+    ("cached", "age_seconds", "stored_age_seconds"),
+    [
+        (False, None, 0),
+        (False, 299, 299),
+        (False, 301, 0),
+        (True, 599, 599),
+        (True, 601, 0),
+    ],
+    ids=["never-seen", "inside", "past-the-window", "cached-inside", "cached-past"],
+)
+async def test_activity_is_written_once_per_window(
+    clock, db_session, user_factory, cached, age_seconds, stored_age_seconds
+) -> None:
+    user = await user_factory()
+    seen_at = None if age_seconds is None else _NOW - timedelta(seconds=age_seconds)
+    session = await _stored_session(db_session, user.id, seen_at)
+    other = await _stored_session(db_session, user.id, _NOW - timedelta(days=1))
+
+    service = AuthSecurityService(db=db_session, locale="en")
+    await service.sync_last_seen(session, cached_session=cached)
+
+    expected = _NOW - timedelta(seconds=stored_age_seconds)
+    assert await _stored_last_seen(db_session, session.id) == expected
+    assert await _stored_last_seen(db_session, other.id) == _NOW - timedelta(days=1)
+    assert session.last_seen_at.replace(tzinfo=UTC) == expected
+
+
+async def test_activity_another_request_just_wrote_is_not_overwritten(
+    clock, db_session, user_factory
+) -> None:
+    user = await user_factory()
+    recent = _NOW - timedelta(seconds=10)
+    session = await _stored_session(db_session, user.id, recent)
+    # This request still holds the value it read before the other one wrote.
+    stale = _make_session(last_seen_at=_NOW - timedelta(hours=1))
+    stale.id = session.id
+
+    await AuthSecurityService(db=db_session, locale="en").sync_last_seen(stale)
+
+    assert await _stored_last_seen(db_session, session.id) == recent
+
+
+async def _stored_session(db_session, user_id, last_seen_at) -> ActiveSession:
+    row = ActiveSession(
+        user_id=user_id,
+        jti=str(uuid.uuid4()),
+        expires_at=_NOW + timedelta(days=1),
+        last_seen_at=last_seen_at,
+    )
+    db_session.add(row)
+    await db_session.commit()
+    return row
+
+
+async def _stored_last_seen(db_session, session_id) -> datetime | None:
+    value = await db_session.scalar(
+        select(ActiveSession.last_seen_at).where(ActiveSession.id == session_id)
+    )
+    return value.replace(tzinfo=UTC) if value else value

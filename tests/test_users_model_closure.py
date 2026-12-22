@@ -57,29 +57,6 @@ def test_user_constructor_accepts_nested_objects_and_factory():
     assert created.preferences.dnd_enabled is True
 
 
-def test_user_spotify_properties_create_and_update_integration():
-    user = User(
-        email="spotify@example.com",
-        hashed_password="hash",  # pragma: allowlist secret
-    )
-    assert user.spotify_is_connected is False
-    assert user.spotify_display_name is None
-
-    user.spotify_is_connected = True
-    user.spotify_display_name = "Artist"
-    assert user.spotify_is_connected is True
-    assert user.spotify_display_name == "Artist"
-    user.spotify_is_connected = False
-    assert user.spotify_is_connected is False
-
-    second = User(
-        email="spotify2@example.com",
-        hashed_password="hash",  # pragma: allowlist secret
-    )
-    second.spotify_display_name = "Second Artist"
-    assert second.spotify_display_name == "Second Artist"
-
-
 def test_user_and_related_repr_are_pii_safe_and_stable():
     user_id = uuid.uuid4()
     user = User(

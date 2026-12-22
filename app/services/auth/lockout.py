@@ -34,7 +34,7 @@ _OWNER_ALERT_COOLDOWN = timedelta(hours=24)
 def lockout_source(client_ip: str | None) -> str:
     """Return the source that failed logins from ``client_ip`` count against."""
     try:
-        address = ipaddress.ip_address(str(client_ip or "").strip())
+        address = ipaddress.ip_address(str(client_ip).strip())
     except ValueError:
         return UNKNOWN_SOURCE
     if isinstance(address, ipaddress.IPv6Address):
@@ -65,24 +65,18 @@ def _parse_rules(raw: str | Sequence[object]) -> list[tuple[int, int]]:
             continue
         if threshold > 0 and duration > 0:
             rules.append((threshold, duration))
-    rules.sort(key=lambda item: item[0])
-    return rules
+    return sorted(rules)
 
 
 class LockoutService:
     def __init__(self, db: AsyncDatabaseSession) -> None:
         self.db = db
         self.repo = AuthRepository(db)
-        # Parse lockout rules once at construction — settings don't change at runtime.
-        # Avoids repeated string parsing on every failed login attempt.
-        self._rules: list[tuple[int, int]] = self._parse_lockout_rules()
         # Detect PostgreSQL dialect from the database URL at construction time.
         # AsyncSession.bind was removed in SQLAlchemy 2.0; we must not access it.
-        database_url = str(app.core.config.settings.database_url or "")
         try:
-            self._is_postgresql = (
-                make_url(database_url).get_backend_name() == "postgresql"
-            )
+            url = make_url(app.core.config.settings.database_url)
+            self._is_postgresql = url.get_backend_name() == "postgresql"
         except ArgumentError:
             self._is_postgresql = False
 
@@ -115,13 +109,11 @@ class LockoutService:
         await self.db.flush()
 
     async def _fetch_recent_attempts(
-        self, email: str, limit: int, *, source: str, for_update: bool = False
+        self, email: str, limit: int, *, source: str
     ) -> list[FailedLoginAttempt]:
-        if limit <= 0:
-            limit = 1
-        # for_update not yet standard in repo but we can use session if needed.
-        # However, for perfection, we'll keep it simple or add for_update to repo.
-        attempts = await self.repo.get_failed_attempts(email, limit, source=source)
+        attempts = await self.repo.get_failed_attempts(
+            email, max(limit, 1), source=source
+        )
         attempts.reverse()
         return attempts
 
@@ -162,12 +154,9 @@ class LockoutService:
     def _calculate_lock_until(
         self, attempts: Sequence[FailedLoginAttempt], now: datetime
     ) -> datetime | None:
-        rules = self._lockout_rules()
-        if not attempts or not rules:
-            return None
         total = len(attempts)
         lock_until: datetime | None = None
-        for threshold, seconds in rules:
+        for threshold, seconds in self._lockout_rules():
             if total >= threshold:
                 # Anchor lockout expiry on the most recent failure
                 # (`attempts[-1]`) after `_fetch_recent_attempts` orders the
@@ -260,11 +249,7 @@ class LockoutService:
         await self._acquire_email_transaction_lock(email)
 
         await self._prune_stale_attempts(email)
-        # for_update=True is now redundant given the advisory lock,
-        # but kept for extra safety on replicas or lock contention edge cases.
-        existing = await self._fetch_recent_attempts(
-            email, limit, source=source, for_update=True
-        )
+        existing = await self._fetch_recent_attempts(email, limit, source=source)
         summary = await self._account_summary(email)
         # Read the clock after the per-email lock: a failure that waited for it
         # must see the lock that another failure started meanwhile.
@@ -327,16 +312,13 @@ class LockoutService:
         return count
 
     def format_duration(self, locale: str, seconds: int) -> str:
-        clamped = max(seconds, 0)
+        clamped = max(seconds, 1)
         if clamped < 60:
-            value = max(clamped, 1)
-            unit = "seconds"
+            value, unit = clamped, "seconds"
         elif clamped < 3600:
-            value = max(1, math.ceil(clamped / 60))
-            unit = "minutes"
+            value, unit = math.ceil(clamped / 60), "minutes"
         else:
-            value = max(1, math.ceil(clamped / 3600))
-            unit = "hours"
+            value, unit = math.ceil(clamped / 3600), "hours"
 
         if locale == "ru":
             unit_text = self._pluralize_ru(value, unit)
@@ -356,8 +338,7 @@ class LockoutService:
             "hours": ("час", "часа", "часов"),
         }
         singular, few, many = forms.get(unit, (unit, unit, unit))
-        value_mod = value % 100
-        if 11 <= value_mod <= 14:
+        if value % 100 // 10 == 1:  # the teens take the "many" form
             return many
         remainder = value % 10
         if remainder == 1:
@@ -369,7 +350,7 @@ class LockoutService:
     def get_lockout_message(self, locale: str, lock_until: datetime) -> tuple[str, int]:
         base = translate("errors.auth.account_locked", locale=locale)
         now = datetime.now(UTC)
-        remaining_seconds = max(0, math.ceil((lock_until - now).total_seconds()))
+        remaining_seconds = math.ceil((lock_until - now).total_seconds())
         if remaining_seconds <= 0:
             return base, 0
         duration_text = self.format_duration(locale, remaining_seconds)
@@ -378,6 +359,4 @@ class LockoutService:
             locale=locale,
             duration=duration_text,
         )
-        detail = f"{base} {retry_text}".strip()
-        retry_after = max(1, remaining_seconds)
-        return detail, retry_after
+        return f"{base} {retry_text}".strip(), remaining_seconds

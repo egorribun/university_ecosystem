@@ -45,7 +45,7 @@ async def gunicorn_probe_app(scope: dict[str, Any], receive: Any, send: Any) -> 
 
 def _probe_targets(oauth: str, query: str, path: str) -> tuple[str, str, str]:
     return (
-        f"/api/v1/spotify/callback?code={oauth}",
+        f"/api/v1/oauth/callback?code={oauth}",
         f"/reset-password?token={query}",
         f"/reset-password/{path}",
     )

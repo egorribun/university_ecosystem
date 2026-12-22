@@ -8,8 +8,7 @@
     "account": "Аккаунт",
     "security": "Безопасность",
     "notifications": "Уведомления",
-    "sessions": "Сессии",
-    "integrations": "Интеграции"
+    "sessions": "Сессии"
   },
   "appearance": {
     "title": "Внешний вид",
@@ -126,26 +125,6 @@
       "failed": "Не удалось завершить сессию",
       "revokedAll": "Завершено других сессий: {{count}}",
       "revokeAllFailed": "Не удалось завершить другие сессии"
-    }
-  },
-  "integrations": {
-    "spotify": {
-      "title": "Spotify",
-      "alt": "Логотип Spotify",
-      "status": {
-        "connected": "Подключено",
-        "disconnected": "Отключено",
-        "connectedFallback": "Аккаунт подключен"
-      },
-      "connect": "Подключить Spotify",
-      "disconnect": "Отключить Spotify",
-      "snackbar": {
-        "connected": "Spotify подключён",
-        "connectFailed": "Ошибка подключения Spotify",
-        "openFailed": "Не удалось открыть страницу авторизации Spotify",
-        "disconnected": "Spotify отключён",
-        "disconnectFailed": "Не удалось отключить Spotify"
-      }
     }
   },
   "security": {

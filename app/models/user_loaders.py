@@ -18,7 +18,6 @@ USER_MFA_RELATIONSHIP_NAMES: tuple[str, ...] = (
     "totp_enrollments",
     "mfa_challenges",
     "preferences",
-    "spotify",
     "email_change_tokens",
     "profile",
     "education_path",
@@ -36,7 +35,6 @@ USER_TOTP_RELATIONSHIP_NAMES: tuple[str, ...] = ("totp_enrollments",)
 # COUNT of the unused codes (``count_remaining_recovery_codes``).
 USER_OUT_RELATIONSHIP_NAMES: tuple[str, ...] = (
     "preferences",
-    "spotify",
     "profile",
     "education_path",
     "totp_enrollments",
@@ -53,7 +51,6 @@ USER_MFA_COLLECTION_OPTIONS: tuple[Any, ...] = (
 USER_MFA_LOAD_OPTIONS: tuple[Any, ...] = (
     *USER_MFA_COLLECTION_OPTIONS,
     joinedload(User.preferences),
-    joinedload(User.spotify),
     joinedload(User.profile),
     joinedload(User.education_path),
 )
@@ -64,7 +61,6 @@ USER_MFA_LOAD_OPTIONS: tuple[Any, ...] = (
 # We intentionally DO NOT load MFA collections (totp, challenges, etc.) here.
 USER_AUTH_LOAD_OPTIONS: tuple[Any, ...] = (
     joinedload(User.preferences),
-    joinedload(User.spotify),
     joinedload(User.profile),
     joinedload(User.education_path),
 )
@@ -83,7 +79,6 @@ USER_AUTH_LOAD_OPTIONS: tuple[Any, ...] = (
 # on User.totp_enrollments, mfa_challenges, email_change_tokens, or recovery_codes.
 USER_AUTH_WITH_MFA_OPTIONS: tuple[Any, ...] = (
     joinedload(User.preferences),
-    joinedload(User.spotify),
     joinedload(User.profile),
     joinedload(User.education_path),
     selectinload(User.totp_enrollments),
@@ -94,7 +89,7 @@ USER_AUTH_WITH_MFA_OPTIONS: tuple[Any, ...] = (
 
 # [NEW] Minimal options for list views (Admin Dashboard, Search)
 # We only load the profile (for full_name) and potentially the group.
-# Preferences, Education Path, Spotify, and all MFA data are omitted.
+# Preferences, Education Path, and all MFA data are omitted.
 USER_LIST_LOAD_OPTIONS: tuple[Any, ...] = (joinedload(User.profile),)
 
 

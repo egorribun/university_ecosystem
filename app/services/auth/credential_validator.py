@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import nats.errors
@@ -81,7 +81,7 @@ class CredentialValidator:
         if not user:
             # Equalise timing with the known-user path (no account enumeration).
             await verify_dummy_password(password)
-            await self._handle_invalid_user(normalized_email, request, locale, bg_tasks)
+            await self._handle_invalid_user(normalized_email, request, locale)
 
         verified = await verify_password(password, str(user.hashed_password))
 
@@ -151,10 +151,7 @@ class CredentialValidator:
         locale: str,
         lock_until: datetime,
     ) -> NoReturn:
-        """Reject a login with the uniform request-locale 423 lockout response."""
-        _detail, retry_after = self.lockout_service.get_lockout_message(
-            locale, lock_until
-        )
+        """Audit a login rejected by a lock that was already active and answer it."""
         self.audit.log(
             "auth.login.failure",
             request,
@@ -164,17 +161,20 @@ class CredentialValidator:
             extra={"lock_until": lock_until.isoformat()},
         )
         metrics.record_login_failure(reason="locked")
+        self._raise_lockout_response(locale, lock_until)
+
+    def _raise_lockout_response(self, locale: str, lock_until: datetime) -> NoReturn:
+        """Reject a login with the uniform request-locale 423 lockout response."""
         from app.api.validation import raise_http_error
 
-        duration_text = self.lockout_service.format_duration(
-            locale, int((lock_until - datetime.now(UTC)).total_seconds())
+        _detail, retry_after = self.lockout_service.get_lockout_message(
+            locale, lock_until
         )
         raise_http_error(
             status.HTTP_423_LOCKED,
             "errors.auth.account_locked",
             locale,
             headers={"Retry-After": str(retry_after)},
-            duration=duration_text,
         )
 
     async def _handle_invalid_user(
@@ -182,7 +182,6 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        bg_tasks: BackgroundTasks,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
@@ -201,12 +200,6 @@ class CredentialValidator:
         metrics.record_login_failure(reason="invalid_credentials")
 
         if lock_until:
-            duration_text = self.lockout_service.format_duration(
-                locale, int((lock_until - datetime.now(UTC)).total_seconds())
-            )
-            _detail, retry_after = self.lockout_service.get_lockout_message(
-                locale, lock_until
-            )
             self.audit.log(
                 "auth.login.locked",
                 request,
@@ -217,15 +210,7 @@ class CredentialValidator:
             # This email is only an unverified login identifier, not a trusted
             # account address; notifying it would let attackers send arbitrary
             # lockout messages by submitting nonexistent accounts.
-            from app.api.validation import raise_http_error
-
-            raise_http_error(
-                status.HTTP_423_LOCKED,
-                "errors.auth.account_locked",
-                locale,
-                headers={"Retry-After": str(retry_after)},
-                duration=duration_text,
-            )
+            self._raise_lockout_response(locale, lock_until)
 
         from app.api.validation import raise_unauthorized
 
@@ -244,11 +229,7 @@ class CredentialValidator:
         bg_tasks: BackgroundTasks,
     ) -> NoReturn:
         client_ip, user_agent = self.session_manager.extract_client_info(request)
-        (
-            lock_until,
-            triggered,
-            attempts,
-        ) = await self.lockout_service.register_failed_attempt(
+        lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
             email, user.id, client_ip
         )
         if lock_until and not triggered:
@@ -276,12 +257,6 @@ class CredentialValidator:
         )
 
         if lock_until:
-            duration_text = self.lockout_service.format_duration(
-                locale, int((lock_until - datetime.now(UTC)).total_seconds())
-            )
-            _detail, retry_after = self.lockout_service.get_lockout_message(
-                locale, lock_until
-            )
             self.audit.log(
                 "auth.login.locked",
                 request,
@@ -293,16 +268,8 @@ class CredentialValidator:
             # Do not send a security notification to an address the account has
             # not proven it controls.
             if getattr(user, "email_verified_at", None) is not None:
-                await self._alert_owner_once(user, email, lock_until, attempts, locale)
-            from app.api.validation import raise_http_error
-
-            raise_http_error(
-                status.HTTP_423_LOCKED,
-                "errors.auth.account_locked",
-                locale,
-                headers={"Retry-After": str(retry_after)},
-                duration=duration_text,
-            )
+                await self._alert_owner_once(user, email, locale)
+            self._raise_lockout_response(locale, lock_until)
 
         from app.api.validation import raise_unauthorized
 
@@ -312,22 +279,13 @@ class CredentialValidator:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    async def _alert_owner_once(
-        self,
-        user: Any,
-        email: str,
-        lock_until: datetime,
-        attempts: int,
-        locale: str,
-    ) -> None:
+    async def _alert_owner_once(self, user: Any, email: str, locale: str) -> None:
         """E-mail the owner unless one was already sent in the cooldown period."""
         if not await self.lockout_service.claim_owner_alert(email, user.id):
             return
         queued = False
         try:
-            await self._trigger_lockout_alert(
-                email, user.full_name or "", lock_until, attempts, locale
-            )
+            await self._trigger_lockout_alert(email, user.full_name or "", locale)
             queued = True
         except (OSError, RuntimeError, nats.errors.Error) as exc:
             # The broker is unavailable (RuntimeError: JetStream is not ready).
@@ -339,12 +297,7 @@ class CredentialValidator:
                 await self.lockout_service.release_owner_alert(email)
 
     async def _trigger_lockout_alert(
-        self,
-        email: str,
-        full_name: str,
-        lock_until: datetime,
-        attempts: int,
-        locale: str,
+        self, email: str, full_name: str, locale: str
     ) -> None:
         from app.tasks.email import send_lockout_alert
 

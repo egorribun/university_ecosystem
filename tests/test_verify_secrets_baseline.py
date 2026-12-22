@@ -50,6 +50,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SHARD_RERUN_PINS") or {}),
         **(globals().get("_SARIFRETIRE_PINS") or {}),
         **(globals().get("_RENEWAL_PINS") or {}),
+        **(globals().get("_SPOTIFY_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -61568,7 +61569,9 @@ def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer Spotify removal layer restores its predecessor first.
+    return _spotify_source_if_current(path, live)
 
 
 def test_sarifretire_rebind_restores_exact_predecessors() -> None:
@@ -61946,6 +61949,8 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Spotify removal layer restores its exact predecessor first.
+    actual = _spotify_source_if_current(path, actual)
     pins = _RENEWAL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -61973,6 +61978,8 @@ def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _renewal_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Spotify removal layer restores its exact predecessor first.
+    actual = _spotify_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _RENEWAL_PINS
@@ -62227,3 +62234,653 @@ def test_renewal_adds_no_identity() -> None:
         if line.strip() and not line.lstrip().startswith("#")
     ]
     assert len(fingerprints) == 27
+
+
+# The Spotify integration was removed (ADR-062). The bound deployment sources and
+# contracts lost only its secret wiring, so the older layers keep judging the
+# generation they pinned.
+# path -> (exact predecessor digest, exact current digest)
+_SPOTIFY_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "67 9b de 30 0e b0 75 0a d2 07 1a 92 f2 dc 06 61"
+            " 6b 42 ea ec 4e aa 85 1c 9e 52 ad 39 1c b1 6b 62"
+        ),
+        bytes.fromhex(
+            "77 be 68 a4 3e df ce 18 49 95 2f 68 4c 46 d4 2c"
+            " 93 da 08 3f 93 4e ef 16 61 6c 1f 36 df cf 7d 90"
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        bytes.fromhex(
+            "2d b3 0c 1c c5 39 5c 54 60 63 53 be 02 a5 e0 28"
+            " 89 e0 23 64 a6 ea 80 5b d5 be 94 d3 ef b7 fa a0"
+        ),
+        bytes.fromhex(
+            "ab 7c ac 70 66 d2 50 9a 4e 13 70 21 66 52 40 19"
+            " de f3 e0 17 a7 42 da 4b 62 ea 00 59 ac a0 aa 19"
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "2a df 0a ad 97 2d c5 c9 00 88 43 15 42 1a 1c fb"
+            " 3e 52 d9 a2 da 06 52 22 38 76 07 d8 25 5d b5 b7"
+        ),
+        bytes.fromhex(
+            "88 ca 78 f7 9f 38 92 23 e0 e7 87 f0 cf a4 e1 de"
+            " 0c 87 f9 00 22 e3 6a 3a 7d e6 35 35 99 5d 4d 1e"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "13 4c ff 2e 86 e7 72 18 69 08 35 32 2d 62 89 38"
+            " 6e 0b 42 0d b5 fb 2b 3b 30 be 05 33 68 0c bc f1"
+        ),
+        bytes.fromhex(
+            "27 ca b6 c8 27 6b b8 30 1e 67 4f 32 47 18 78 a1"
+            " 18 9c 8e 3f a4 19 9d fc e0 75 b2 d2 d3 91 d3 17"
+        ),
+    ),
+    "scripts/kind/internal_mtls_proof.sh": (
+        bytes.fromhex(
+            "99 e6 f9 e0 84 46 f5 c8 b3 0a 68 c4 99 fa 4b 25"
+            " 8f 89 85 71 d9 8e a8 fe 92 b2 16 59 26 4f 2f c5"
+        ),
+        bytes.fromhex(
+            "8f 6a e9 bd 0e a2 7f aa c8 7b 7c b0 e0 c8 d3 20"
+            " 2d b5 da c1 df fc 40 0c ea 9c e8 ef 25 aa 55 94"
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "ee 53 a0 07 d4 b4 a2 d6 82 fb c2 b3 3a 7b 7e 5b"
+            " 91 1b a7 14 cf 10 e9 43 15 e6 20 ea 4d f7 d7 e8"
+        ),
+        bytes.fromhex(
+            "40 7b 4d b4 8d 68 f0 9e 15 05 e6 5a 9e fc ed 3e"
+            " 11 8f c5 72 4f 03 f8 3c 3f 25 e4 4a 06 0e 5e d9"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "f6 0a 5b 66 54 2a 5f b5 9d bb 67 57 6d 25 46 a7"
+            " e0 63 42 2f 80 5f 31 9f 40 fb 09 fe 35 3c 52 03"
+        ),
+        bytes.fromhex(
+            "7a ca db f6 5f fb 7b dc ce a0 30 75 42 1e 7b 55"
+            " 4a 10 4b 1e 4b c8 f5 f6 a3 cd 2a 00 66 81 cb 1d"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "a5 69 ec 7d 9a 60 25 8e b5 5b 21 e9 b5 5a 08 84"
+            " fd 05 67 78 24 e3 ea c5 60 b1 d2 4d f3 ce 5c 21"
+        ),
+        bytes.fromhex(
+            "87 24 a2 57 f3 7b 28 2e 75 be 89 d2 ad 15 c2 96"
+            " cb 66 be 3d b4 43 b9 1d aa e4 5c cf 80 1a 30 ac"
+        ),
+    ),
+    "tests/test_internal_mtls_kind_contract.py": (
+        bytes.fromhex(
+            "64 e5 5b 92 dc 7b b1 5e 6f 95 2c 53 50 f6 ad a4"
+            " ac 18 3f 44 b9 dc 2c fb 6b 2b 22 39 68 d7 0f 59"
+        ),
+        bytes.fromhex(
+            "f7 00 b6 a2 27 4c d7 bc 51 12 15 91 77 0b ae 14"
+            " b7 fa 55 2b 04 fe 72 41 63 c9 71 c8 de ef ec 2b"
+        ),
+    ),
+    "tests/test_mfa_helm_contract.py": (
+        bytes.fromhex(
+            "ce 1a 4a 91 d1 f6 83 e7 bb 2a 6e 8c da 6a af 9e"
+            " 56 36 55 0c c2 6f 0b c8 98 01 60 e2 6f 07 53 36"
+        ),
+        bytes.fromhex(
+            "51 ad 4d 25 0b c5 6e c7 a2 92 7a fb 18 27 3f ee"
+            " 0b 37 7e 73 b7 7e b2 77 0a 19 12 8e 4c c3 e8 2e"
+        ),
+    ),
+}
+# Source edits per path, current text first, applied in order. Each current
+# fragment occurs once in its source.
+# Name and file name of a secret stay split: joined, the scanner reads a credential.
+_SPOTIFY_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            b"            tests/test_owned_nats_transport_port.py \\\n"
+            b"            tests/test_api_dlq.py \\\n",
+            b"            tests/test_owned_nats_transport_port.py \\\n"
+            b"            tests/test_spotify_fallback.py \\\n"
+            b"            tests/test_api_dlq.py \\\n",
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        (
+            b'  "csrf-hmac-secret"\n  "elasticsearch-password"\n',
+            b'  "csrf-hmac-secret"\n'
+            b'  "spotify-token-secret"\n'
+            b'  "elasticsearch-password"\n',
+        ),
+        (
+            b'OKEN" "CSRF_HMAC_SECRET" "ELASTI',
+            b'OKEN" "CSRF_HMAC_SECRET" "SPOTIFY_TOKEN_SECRET" "ELASTI',
+        ),
+        (
+            b'C_SECRET_FILE" "ELASTICSEARCH_PA',
+            b'C_SECRET_FILE" "SPOTIFY_TOKEN_SECRET_FILE" "ELASTICSEARCH_PA',
+        ),
+        (
+            b'CRET" "csrf-hmac-secret" "ELASTI',
+            b'CRET" "csrf-hmac-secret" "SPOTIFY_TOKEN_SECRET" '
+            b'"spotify-token-secret" "ELASTI',
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        (
+            b'            "csrfHMACSecret": {\n              "type": "string"\n',
+            b'            "csrfHMACSecret": {\n'
+            b'              "type": "string"\n'
+            b"            },\n"
+            b'            "spotifyTokenSecret": {\n'
+            b'              "type": "string"\n',
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        (
+            b"# internal-hmac-secret, ws-hub-internal-secret, csrf-hmac-secret,\n"
+            b"# elasticsearch-password, spicedb-preshared-key,\n"
+            b"# audit-log-secret, token-hmac-secret, "
+            b"idempotency-hmac-secret, all keys configured under\n",
+            b"# internal-hmac-secret, ws-hub-internal-secret, csrf-hmac-secret,\n"
+            b"# spotify-token-secret, elasticsearch-password, "
+            b"spicedb-preshared-key,\n"
+            b"# audit-log-secret, token-hmac-secret, "
+            b"idempotency-hmac-secret, all keys configured under\n",
+        ),
+        (
+            b'    csrfHMACSecret: ""\n'
+            b"    # spotifyTokenSecret is gone with the Spotify "
+            b"integration (ADR-062).\n"
+            b'    elasticsearchPassword: ""\n',
+            b'    csrfHMACSecret: ""\n'
+            b'    spotifyTokenSecret: ""\n'
+            b'    elasticsearchPassword: ""\n',
+        ),
+        (
+            b'    # Format: "key-id:Fernet-key[,previous-id:Fernet-key]". '
+            b"The active key\n"
+            b"    # is the one that encrypts; retain legacy entries only "
+            b"for decrypt.\n"
+            b"    # Never set key material in staging/production values; "
+            b"use the Secret store.\n",
+            b'    # Format: "key-id:Fernet-key[,previous-id:Fernet-key]". '
+            b"The active key\n"
+            b"    # must be independent from Spotify; retain legacy "
+            b"entries only for decrypt.\n"
+            b"    # Never set key material in staging/production values; "
+            b"use the Secret store.\n",
+        ),
+        (
+            b"  # TCP 443 egress for backup, backend and outbox-worker "
+            b"(Web Push) only: their declared public\n"
+            b"  # dependencies (object storage, HIBP). Public destinations stay\n"
+            b"  # reachable; cluster, private and link-local ranges are "
+            b"excepted. The listed\n",
+            b"  # TCP 443 egress for backup, backend and outbox-worker "
+            b"(Web Push) only: their declared public\n"
+            b"  # dependencies (object storage, HIBP, Spotify OAuth). "
+            b"Public destinations stay\n"
+            b"  # reachable; cluster, private and link-local ranges are "
+            b"excepted. The listed\n",
+        ),
+    ),
+    "scripts/kind/internal_mtls_proof.sh": (
+        (
+            b'    csrfHMACSecret: "$(random_hex)"\n'
+            b'    elasticsearchPassword: "$(random_hex)"\n',
+            b'    csrfHMACSecret: "$(random_hex)"\n'
+            b'    spotifyTokenSecret: "$(random_fernet)"\n'
+            b'    elasticsearchPassword: "$(random_hex)"\n',
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        (
+            b'        ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),\n'
+            b'        ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),\n',
+            b'        ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),\n'
+            b'        ("--set", "backend.config.spotifyTokenSecret=ci-placeholder"),\n'
+            b'        ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),\n',
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            b'        "VAPID_SUBJECT",\n    }\n',
+            b'        "VAPID_SUBJECT",\n'
+            b'        "SPOTIFY_CLIENT_ID",\n'
+            b'        "SPOTIFY_CLIENT_SECRET",\n'
+            b'        "SPOTIFY_REDIRECT_URI",\n'
+            b'        "SPOTIFY_SCOPES",\n'
+            b"    }\n",
+        ),
+        (
+            b'        "IDEMPOTENCY_HMAC_SECRET",\n    }\n',
+            b'        "IDEMPOTENCY_HMAC_SECRET",\n'
+            b'        "SPOTIFY_TOKEN_SECRET",\n'
+            b'        "SPOTIFY_OAUTH_STATE_SECRET",\n'
+            b"    }\n",
+        ),
+        (
+            b'    assert "Ensure-ApplicationSecrets" in launcher\n'
+            b"    assert managed <= example.keys()\n",
+            b'    assert "Ensure-ApplicationSecrets" in launcher\n'
+            b'    assert "New-FernetKey" in launcher\n'
+            b"    assert managed <= example.keys()\n",
+        ),
+        (
+            b"BACKEND_APPLICATION_SECRET_KEYS = {\n"
+            b'    "jwt-secret",\n'
+            b'    "jwt-rsa-private-key",\n'
+            b'    "internal-hmac-secret",\n'
+            b'    "ws-hub-internal-secret",\n'
+            b'    "csrf-hmac-secret",\n'
+            b'    "elasticsearch-password",\n'
+            b'    "spicedb-preshared-key",\n'
+            b'    "audit-log-secret",\n'
+            b'    "token-hmac-secret",\n'
+            b'    "idempotency-hmac-secret",\n'
+            b'    "mfa-totp-encryption-keys",\n',
+            b"BACKEND_APPLICATION_SECRET_KEYS = {\n"
+            b'    "jwt-secret",\n'
+            b'    "jwt-rsa-private-key",\n'
+            b'    "internal-hmac-secret",\n'
+            b'    "ws-hub-internal-secret",\n'
+            b'    "csrf-hmac-secret",\n'
+            b'    "spotify-token-secret",\n'
+            b'    "elasticsearch-password",\n'
+            b'    "spicedb-preshared-key",\n'
+            b'    "audit-log-secret",\n'
+            b'    "token-hmac-secret",\n'
+            b'    "idempotency-hmac-secret",\n'
+            b'    "mfa-totp-encryption-keys",\n',
+        ),
+        (
+            b'    "spicedb-preshared-key",\n    "token-hmac-secret",\n',
+            b'    "spicedb-preshared-key",\n'
+            b'    "spotify-token-secret",\n'
+            b'    "token-hmac-secret",\n',
+        ),
+        (
+            b"OUTBOX_APPLICATION_SECRET_KEYS = {\n"
+            b'    "jwt-secret",\n'
+            b'    "jwt-rsa-private-key",\n'
+            b'    "internal-hmac-secret",\n'
+            b'    "ws-hub-internal-secret",\n'
+            b'    "csrf-hmac-secret",\n'
+            b'    "elasticsearch-password",\n'
+            b'    "spicedb-preshared-key",\n'
+            b'    "audit-log-secret",\n'
+            b'    "token-hmac-secret",\n'
+            b'    "idempotency-hmac-secret",\n'
+            b'    "mfa-email-delivery-keks",\n',
+            b"OUTBOX_APPLICATION_SECRET_KEYS = {\n"
+            b'    "jwt-secret",\n'
+            b'    "jwt-rsa-private-key",\n'
+            b'    "internal-hmac-secret",\n'
+            b'    "ws-hub-internal-secret",\n'
+            b'    "csrf-hmac-secret",\n'
+            b'    "spotify-token-secret",\n'
+            b'    "elasticsearch-password",\n'
+            b'    "spicedb-preshared-key",\n'
+            b'    "audit-log-secret",\n'
+            b'    "token-hmac-secret",\n'
+            b'    "idempotency-hmac-secret",\n'
+            b'    "mfa-email-delivery-keks",\n',
+        ),
+        (
+            b'        "backend.config.csrfHMACSecret=ci-placeholder",\n'
+            b'        "--set",\n',
+            b'        "backend.config.csrfHMACSecret=ci-placeholder",\n'
+            b'        "--set",\n'
+            b'        "backend.config.spotifyTokenSecret=ci-placeholder",\n'
+            b'        "--set",\n',
+        ),
+        (
+            b'            "SPICEDB_PRESHARED_KEY": '
+            b'"spicedb-preshared-key",\n'
+            b'            "MFA_TOTP_ENCRYPTION_KEYS": '
+            b'"mfa-totp-encryption-keys",\n',
+            b'            "SPICEDB_PRESHARED_KEY": '
+            b'"spicedb-preshared-key",\n'
+            b'            "SPOTIFY_TOKEN_SECRET": '
+            b'"spotify-token-secret",\n'
+            b'            "MFA_TOTP_ENCRYPTION_KEYS": '
+            b'"mfa-totp-encryption-keys",\n',
+        ),
+        (
+            b'            "INTERNAL_AUTH_TOKEN": '
+            b'"ws-hub-internal-secret",\n'
+            b'            "CSRF_HMAC_SECRET": '
+            b'"csrf-hmac-secret",\n'
+            b'            "ELASTICSEARCH_PASSWORD": '
+            b'"elasticsearch-password",\n'
+            b'            "SPICEDB_PRESHARED_KEY": '
+            b'"spicedb-preshared-key",\n',
+            b'            "INTERNAL_AUTH_TOKEN": '
+            b'"ws-hub-internal-secret",\n'
+            b'            "CSRF_HMAC_SECRET": '
+            b'"csrf-hmac-secret",\n'
+            b'            "SPOTIFY_TOKEN_SECRET": '
+            b'"spotify-token-secret",\n'
+            b'            "ELASTICSEARCH_PASSWORD": '
+            b'"elasticsearch-password",\n'
+            b'            "SPICEDB_PRESHARED_KEY": '
+            b'"spicedb-preshared-key",\n',
+        ),
+        (
+            b'            "WS_HUB_INTERNAL_SECRET": '
+            b'"ws-hub-internal-secret",\n'
+            b'            "CSRF_HMAC_SECRET": '
+            b'"csrf-hmac-secret",\n'
+            b'            "ELASTICSEARCH_PASSWORD": '
+            b'"elasticsearch-password",\n'
+            b'            "SPICEDB_PRESHARED_KEY": '
+            b'"spicedb-preshared-key",\n',
+            b'            "WS_HUB_INTERNAL_SECRET": '
+            b'"ws-hub-internal-secret",\n'
+            b'            "CSRF_HMAC_SECRET": '
+            b'"csrf-hmac-secret",\n'
+            b'            "SPOTIFY_TOKEN_SECRET": '
+            b'"spotify-token-secret",\n'
+            b'            "ELASTICSEARCH_PASSWORD": '
+            b'"elasticsearch-password",\n'
+            b'            "SPICEDB_PRESHARED_KEY": '
+            b'"spicedb-preshared-key",\n',
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        (
+            b'    "backend.config.csrfHMACSecret=inline",\n'
+            b'    "backend.config.elasticsearchPassword=inline",\n',
+            b'    "backend.config.csrfHMACSecret=inline",\n'
+            b'    "backend.config.spotifyTokenSecret=inline",\n'
+            b'    "backend.config.elasticsearchPassword=inline",\n',
+        ),
+    ),
+    "tests/test_internal_mtls_kind_contract.py": (
+        (
+            b"\n"
+            b"def test_generated_proof_settings_validate_real_totp_keys(\n"
+            b"    monkeypatch: pytest.MonkeyPatch,\n"
+            b") -> None:\n"
+            b"    from base64 import urlsafe_b64encode\n"
+            b"    from hashlib import sha256\n"
+            b"    from secrets import token_urlsafe\n",
+            b"\n"
+            b"def test_generated_proof_settings_validate_real_spotify_and_totp_keys(\n"
+            b"    monkeypatch: pytest.MonkeyPatch,\n"
+            b") -> None:\n"
+            b"    from secrets import token_urlsafe\n",
+        ),
+        (
+            b"\n"
+            b'    config = _generated_proof_values()["backend"]["config"]\n'
+            b"    secret_key = token_urlsafe(48)\n"
+            b"    try:\n"
+            b"        settings = Settings(\n",
+            b"\n"
+            b'    config = _generated_proof_values()["backend"]["config"]\n'
+            b"    try:\n"
+            b"        settings = Settings(\n",
+        ),
+        (
+            b'            environment="development",\n'
+            b"            secret_key=secret_key,\n"
+            b'            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],\n',
+            b'            environment="development",\n'
+            b"            secret_key=token_urlsafe(48),\n"
+            b'            spotify_token_secret=config["spotifyTokenSecret"],\n'
+            b'            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],\n',
+        ),
+        (
+            b"    totp_key = ring[settings.mfa_totp_active_encryption_key_id]\n"
+            b"    cipher = Fernet(totp_key.encode())\n"
+            b'    assert cipher.decrypt(cipher.encrypt(b"proof")) == b"proof"\n'
+            b"    # The key earlier releases derived from SECRET_KEY "
+            b"stays reserved for decrypt.\n"
+            b"    legacy_key = urlsafe_b64encode(sha256(secret_key.encode("
+            b")).digest()).decode()\n"
+            b"    try:\n",
+            b"    totp_key = ring[settings.mfa_totp_active_encryption_key_id]\n"
+            b"    spotify_key = settings.spotify_token_secret\n"
+            b"    keys_are_independent = totp_key != spotify_key\n"
+            b'    assert keys_are_independent, "proof keys must be independent"\n'
+            b"    for key in (totp_key, spotify_key):\n"
+            b"        cipher = Fernet(key.encode())\n"
+            b'        assert cipher.decrypt(cipher.encrypt(b"proof")) == '
+            b'b"proof"\n'
+            b"    try:\n",
+        ),
+        (
+            b'            environment="development",\n'
+            b"            secret_key=secret_key,\n"
+            b'            mfa_totp_encryption_keys=f"legacy:{legacy_key}",\n'
+            b'            mfa_totp_active_encryption_key_id="legacy",\n'
+            b"        )\n",
+            b'            environment="development",\n'
+            b"            secret_key=token_urlsafe(48),\n"
+            b"            spotify_token_secret=totp_key,\n"
+            b'            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],\n'
+            b'            mfa_totp_active_encryption_key_id=config["mfaTotpActiveEncryptionKeyId"],\n'
+            b"        )\n",
+        ),
+    ),
+    "tests/test_mfa_helm_contract.py": (
+        (
+            b'    "csrf-hmac-secret",\n    "elasticsearch-password",\n',
+            b'    "csrf-hmac-secret",\n'
+            b'    "spotify-token-secret",\n'
+            b'    "elasticsearch-password",\n',
+        ),
+    ),
+}
+
+
+def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The cleanup layer asks for a renamed source by its path before the rename.
+    bound = _cleanup1212_live_path(path)
+    pins = _SPOTIFY_PINS.get(bound)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _SPOTIFY_REVERSALS[bound]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _SPOTIFY_PINS
+        and hashlib.sha256(actual).digest() == _SPOTIFY_PINS[bound][1]
+    ):
+        return _spotify_source_predecessor(path, actual)
+    return actual
+
+
+def _spotify_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_spotify_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SPOTIFY_PINS.items():
+        live = _spotify_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _spotify_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _spotify_source_predecessor(path, restored) == restored
+        assert _spotify_source_if_current(path, live) == restored
+        assert _spotify_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _spotify_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _spotify_source_predecessor("unrelated", b"same") == b"same"
+    assert _spotify_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_spotify_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _SPOTIFY_PINS.items():
+        live = _spotify_live_bytes(path)
+        restored = _spotify_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+            _shard_rerun_source_if_current,
+            _shard_rerun_source_predecessor,
+            _e2exvfb_source_if_current,
+            _e2exvfb_source_predecessor,
+            _pwglob_source_if_current,
+            _pwglob_source_predecessor,
+            _kind_probe_host_source_if_current,
+            _kind_probe_host_source_predecessor,
+            _servicelinks_source_if_current,
+            _servicelinks_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+            _backup12_source_if_current,
+            _backup12_source_predecessor,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _alpine_mirror_source_predecessor,
+            _stryker_timeout_source_if_current,
+            _apk_tools_3013_source_if_current,
+            _apk_tools_3013_source_predecessor,
+            _busybox_r35_source_if_current,
+            _busybox_r35_source_predecessor,
+            _semver_redos_source_if_current,
+            _semver_redos_source_predecessor,
+            _busybox_r34_source_if_current,
+            _busybox_r34_source_predecessor,
+            _caddy_mount_order_source_if_current,
+            _caddy_mount_order_source_predecessor,
+            _deploy_tenant_source_if_current,
+            _helm_tenant_source_if_current,
+            _contract_consumer_source_if_current,
+            _baseline_ast_source_if_current,
+            _email_change_mail_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        # The disk readers of the layers below hand out the generation before the edit.
+        assert _e2exvfb_live_bytes(path) == restored
+
+
+def test_spotify_layer_answers_to_the_path_before_a_rename() -> None:
+    previous = "scripts/kind/aud373_internal_mtls_proof.sh"
+    renamed = _CLEANUP1212_RENAMES[previous]
+    live = _spotify_live_bytes(renamed)
+    restored = _spotify_source_predecessor(renamed, live)
+    assert restored != live
+    assert _spotify_source_if_current(previous, live) == restored
+    assert _spotify_source_predecessor(previous, live) == restored
+
+
+def test_spotify_bound_source_reader_maps_every_pinned_file() -> None:
+    for path in _SPOTIFY_PINS:
+        live = _spotify_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+        assert b"spotify" in Path(_CLEANUP1212_ROOT / path).read_bytes().lower()
+
+
+def test_spotify_edit_drops_the_secret_wiring() -> None:
+    for path in _SPOTIFY_PINS:
+        live = _spotify_live_bytes(path)
+        restored = _spotify_source_predecessor(path, live)
+        assert live.lower().count(b"spotify") < restored.lower().count(b"spotify")
+        if not path.startswith("tests/"):
+            assert b"SPOTIFY_TOKEN_SECRET" not in live
+            assert b"spotify-token-secret" not in live
+
+
+def test_spotify_chart_values_keep_every_line_in_place() -> None:
+    path = "charts/university-ecosystem/values.yaml"
+    live = _spotify_live_bytes(path)
+    restored = _spotify_source_predecessor(path, live)
+    # The retired value left a comment, so the bound identity lines do not move.
+    assert len(live.split(b"\n")) == len(restored.split(b"\n"))
+
+
+def test_spotify_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_SPOTIFY_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_spotify_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _spotify_live_bytes(path)
+    current_fragment, predecessor_fragment = _SPOTIFY_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spotify_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_SPOTIFY_REVERSALS)
+        for index in range(len(_SPOTIFY_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_spotify_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _spotify_live_bytes(path)
+    current_fragment, predecessor_fragment = _SPOTIFY_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _SPOTIFY_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SPOTIFY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spotify_source_predecessor(path, changed)

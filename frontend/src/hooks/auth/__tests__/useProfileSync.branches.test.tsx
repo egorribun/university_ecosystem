@@ -897,7 +897,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -927,7 +926,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       group_id: undefined,
       avatar_url: undefined,
       cover_url: undefined,
-      spotify_connected: undefined,
       preferences: undefined,
       is_active: true,
     } as unknown as CachedUserSnapshot
@@ -949,7 +947,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       group_id: null,
       avatar_url: null,
       cover_url: null,
-      spotify_connected: false,
       preferences: null,
     })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -2461,7 +2458,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -2506,7 +2502,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -2537,7 +2532,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       group_id: null,
       avatar_url: null,
       cover_url: null,
-      spotify_connected: false,
       is_active: false,
       mfa_required: false,
       totp_enrollments: [],
@@ -2658,7 +2652,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
           avatar_url: null,
           cover_url: null,
           is_active: true,
-          spotify_connected: false,
         },
         mockSigningKey
       )
@@ -2836,7 +2829,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
           avatar_url: null,
           cover_url: null,
           is_active: true,
-          spotify_connected: false,
         },
         mockSigningKey
       )

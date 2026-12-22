@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import event, select, update
 
-from app.models import MfaTotpEnrollment, User, user_loaders
+from app.models import EducationPath, MfaTotpEnrollment, User, user_loaders
 from app.models.user_loaders import (
     USER_AUTH_LOAD_OPTIONS,
     USER_MFA_LOAD_OPTIONS,
@@ -213,18 +213,21 @@ async def test_mfa_loader_reads_one_to_one_children_in_one_query(
     db_session, user_factory
 ):
     owner = await user_factory(full_name="Child Owner", timezone="Europe/Moscow")
+    db_session.add(EducationPath(user_id=owner.id, institute="Child Institute"))
+    await db_session.commit()
     user = await _reload(db_session, owner.id)
     assert user.profile is None
 
     with _statements(db_session) as statements:
         await user_loaders.ensure_mfa_relationships_loaded(
-            db_session, user, ("profile", "spotify")
+            db_session, user, ("profile", "education_path")
         )
 
     assert len(statements) == 1
     assert user.profile is not None
     assert user.profile.full_name == "Child Owner"
-    assert user.spotify is not None
+    assert user.education_path is not None
+    assert user.education_path.institute == "Child Institute"
     # Preferences exist but were not named, so they stay as the select left them.
     assert user.preferences is None
 

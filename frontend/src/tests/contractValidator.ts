@@ -212,7 +212,7 @@ function _matchOpenApiPath(concretePath: string, spec: OpenApiDocument): string 
   if (directMatch) return directMatch
 
   // In Vitest/DEV mode the axios client uses baseURL="" and sends unprefixed
-  // paths (e.g. `/spotify/now-playing`, `/events`, `/auth/register`) while
+  // paths (e.g. `/notifications`, `/events`, `/auth/register`) while
   // OpenAPI templates carry the `/api/v1` prefix. Fall back to the versioned
   // template so unprefixed `api.*` calls cannot silently skip contract checks.
   if (normalized !== "/" && !normalized.startsWith("/api/v1/") && normalized !== "/api/v1") {

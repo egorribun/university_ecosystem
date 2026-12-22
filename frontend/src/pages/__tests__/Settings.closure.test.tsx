@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   initialSearch: {
     tab: undefined as unknown,
     edit: undefined as unknown,
-    spotify: undefined as string | undefined,
   },
   navigate: vi.fn(),
   setSearch: null as ((updater: (previous: Record<string, unknown>) => unknown) => void) | null,
@@ -164,9 +163,11 @@ vi.mock("@/pages/settings/SettingsAccount", () => ({
   SettingsAccount: ({
     editRequested,
     onEditEnd,
+    setSnackbar,
   }: {
     editRequested?: boolean
     onEditEnd?: () => void
+    setSnackbar: (value: { text: string; severity: "success" | "error" }) => void
   }) => (
     <div>
       <h2>account panel</h2>
@@ -174,12 +175,20 @@ vi.mock("@/pages/settings/SettingsAccount", () => ({
       <button type="button" onClick={onEditEnd}>
         finish editing
       </button>
+      <button
+        type="button"
+        onClick={() => setSnackbar({ text: "saved message", severity: "success" })}
+      >
+        report success
+      </button>
+      <button
+        type="button"
+        onClick={() => setSnackbar({ text: "failed message", severity: "error" })}
+      >
+        report failure
+      </button>
     </div>
   ),
-}))
-
-vi.mock("@/pages/settings/SettingsIntegrations", () => ({
-  SettingsIntegrations: () => <h2>integrations panel</h2>,
 }))
 
 vi.mock("@/pages/settings/SettingsNotifications", () => ({
@@ -215,7 +224,7 @@ describe("Settings container closure", () => {
       useAuthStore.setState({ user: { id: "account-a" } as User, loading: false })
       await Promise.resolve()
     })
-    mocks.initialSearch = { tab: undefined, edit: undefined, spotify: undefined }
+    mocks.initialSearch = { tab: undefined, edit: undefined }
     mocks.navigate.mockReset()
     mocks.navigate.mockImplementation(
       (args: { search?: (previous: Record<string, unknown>) => unknown }) => {
@@ -280,13 +289,10 @@ describe("Settings container closure", () => {
     const generalNavigation = mocks.navigate.mock.calls.at(-1)?.[0] as {
       search: (previous: Record<string, unknown>) => Record<string, unknown>
     }
-    expect(generalNavigation.search({ edit: "1", spotify: "connected" })).toEqual({
+    expect(generalNavigation.search({ edit: "1", from: "link" })).toEqual({
       tab: "general",
-      spotify: "connected",
+      from: "link",
     })
-
-    await user.click(screen.getByRole("tab", { name: "settings:tabs.integrations" }))
-    expect(await screen.findByRole("heading", { name: "integrations panel" })).toBeInTheDocument()
 
     await user.click(screen.getByRole("tab", { name: "settings:tabs.notifications" }))
     expect(await screen.findByRole("heading", { name: "notifications panel" })).toBeInTheDocument()
@@ -302,14 +308,14 @@ describe("Settings container closure", () => {
   })
 
   it.each([[1], ["1"], [true]])("opens the editor for the edit flag %s", (edit) => {
-    mocks.initialSearch = { tab: undefined, edit, spotify: undefined }
+    mocks.initialSearch = { tab: undefined, edit }
     render(<Settings />)
     expect(screen.getByText("editing requested")).toBeInTheDocument()
   })
 
   it("passes the edit request to the Account tab and clears it when editing ends", async () => {
     const user = userEvent.setup()
-    mocks.initialSearch = { tab: undefined, edit: "1", spotify: undefined }
+    mocks.initialSearch = { tab: undefined, edit: "1" }
     render(<Settings />)
 
     expect(screen.getByText("editing requested")).toBeInTheDocument()
@@ -319,7 +325,7 @@ describe("Settings container closure", () => {
       replace: boolean
     }
     expect(clearEdit.replace).toBe(true)
-    expect(clearEdit.search({ edit: "1", spotify: "x" })).toEqual({ spotify: "x" })
+    expect(clearEdit.search({ edit: "1", from: "x" })).toEqual({ from: "x" })
     expect(await screen.findByText("viewing")).toBeInTheDocument()
   })
 
@@ -328,44 +334,25 @@ describe("Settings container closure", () => {
     ["sessions", "settings:tabs.sessions", "sessions panel"],
     ["unknown", "settings:tabs.account", "account panel"],
   ])("resolves the raw tab value %s to its panel", (tab, tabLabel, panelName) => {
-    mocks.initialSearch = { tab, edit: undefined, spotify: undefined }
+    mocks.initialSearch = { tab, edit: undefined }
     render(<Settings />)
 
     expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName(tabLabel)
     expect(screen.getByRole("heading", { name: panelName })).toBeInTheDocument()
   })
 
-  it("handles Spotify callback statuses and removes the query parameter", async () => {
-    const { rerender } = render(<Settings />)
-    act(() => {
-      mocks.setSearch?.(() => ({ tab: undefined, edit: undefined, spotify: "connected" }))
-    })
+  it("styles a panel's success and error reports and dismisses them", async () => {
+    const user = userEvent.setup()
+    render(<Settings />)
 
-    await waitFor(() =>
-      expect(
-        screen.getByText("settings:integrations.spotify.snackbar.connected")
-      ).toBeInTheDocument()
-    )
-    expect(screen.getByText("settings:integrations.spotify.snackbar.connected")).toHaveClass(
-      "bg-success-bg"
-    )
-    expect(mocks.navigate).toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "report success" }))
+    expect(screen.getByText("saved message")).toHaveClass("bg-success-bg")
 
-    act(() => {
-      mocks.setSearch?.(() => ({ tab: undefined, edit: undefined, spotify: "error" }))
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByText("settings:integrations.spotify.snackbar.connectFailed")
-      ).toBeInTheDocument()
-    )
-    expect(screen.getByText("settings:integrations.spotify.snackbar.connectFailed")).toHaveClass(
-      "bg-error-bg"
-    )
+    await user.click(screen.getByRole("button", { name: "report failure" }))
+    expect(screen.getByText("failed message")).toHaveClass("bg-error-bg")
 
-    rerender(<Settings />)
-    await userEvent.setup().click(screen.getByRole("button", { name: "dismiss snackbar" }))
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "dismiss snackbar" }))
+    expect(screen.queryByText("failed message")).not.toBeInTheDocument()
   })
 
   it("runs step-up actions and discards a closed dialog's action", async () => {
@@ -406,7 +393,6 @@ describe("Settings container closure", () => {
       ["settings:tabs.security", "security panel"],
       ["settings:tabs.notifications", "notifications panel"],
       ["settings:tabs.sessions", "sessions panel"],
-      ["settings:tabs.integrations", "integrations panel"],
     ] as const
 
     for (const [tabLabel, panelName] of panels) {
@@ -423,7 +409,7 @@ describe("Settings container closure", () => {
 
   it("selects only Account after validating a numeric fractional tab", () => {
     const search = v.parse(settingsSearchSchema, { tab: 1.5 })
-    mocks.initialSearch = { tab: search.tab, edit: search.edit, spotify: search.spotify }
+    mocks.initialSearch = { tab: search.tab, edit: search.edit }
 
     render(<Settings />)
 

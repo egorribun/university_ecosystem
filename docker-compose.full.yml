@@ -50,10 +50,6 @@ services:
       MINIO_BUCKET: uploads
       MINIO_SECURE: "false"
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
-      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
-      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
-      SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       ELASTICSEARCH_URL: "http://elasticsearch:9200"

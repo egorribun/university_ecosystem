@@ -188,7 +188,6 @@ backend:
     internalHMACSecret: "$(random_hex)"
     wsHubInternalSecret: "$(random_hex)"
     csrfHMACSecret: "$(random_hex)"
-    spotifyTokenSecret: "$(random_fernet)"
     elasticsearchPassword: "$(random_hex)"
     spicedbPresharedKey: "$(random_hex)"
     auditLogSecret: "$(random_hex)"

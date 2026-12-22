@@ -10,7 +10,6 @@ import { isAxiosError } from "axios"
 import type { TFunction } from "i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import api, { API_UNAUTHORIZED_EVENT, type ApiRequestConfig } from "@/api/client"
-import { SPOTIFY_REAUTH_EVENT } from "@/constants/spotify"
 import { prefetchDashboardEvents } from "@/hooks/useDashboardEvents"
 import { prefetchDashboardStories } from "@/hooks/useDashboardStories"
 import type { PendingMfaResponse, MfaVerifyPayload } from "@/types/Mfa"
@@ -296,10 +295,6 @@ export const useAuthApi = (
           clearLogoutStateForSignIn()
           setUser(data.user)
           updatePendingMfa(null)
-          if (data.user.spotify_connected) {
-            window.dispatchEvent(new Event(SPOTIFY_REAUTH_EVENT))
-          }
-
           syncPushAfterAuthentication(data.user.id)
 
           void prefetchDashboardData(data.user)
@@ -502,9 +497,6 @@ export const useAuthApi = (
           setUser(data.user)
           updatePendingMfa(null)
           if (!authenticatedStepUp) {
-            if (data.user.spotify_connected) {
-              window.dispatchEvent(new Event(SPOTIFY_REAUTH_EVENT))
-            }
             syncPushAfterAuthentication(data.user.id)
             void prefetchDashboardData(data.user)
           }

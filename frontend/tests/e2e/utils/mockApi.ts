@@ -91,7 +91,6 @@ const DEV_BASE_API_ROOTS = new Set([
   "push",
   "schedule",
   "search",
-  "spotify",
   "stats",
   "stories",
   "users",

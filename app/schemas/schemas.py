@@ -58,10 +58,6 @@ from app.schemas.identity import (
     UserMfaMethodsOut,
     UserPasswordChangeIn,
 )
-from app.schemas.integrations import (
-    SpotifyAuthURL,
-    SpotifyNowPlayingOut,
-)
 from app.schemas.news import (
     NewsCommentCreate,
     NewsCommentOut,
@@ -170,8 +166,6 @@ __all__ = [
     "ScheduleUpdate",
     "SessionBulkRevokeOut",
     "SessionSigningKeyOut",
-    "SpotifyAuthURL",
-    "SpotifyNowPlayingOut",
     "StoryCreate",
     "StoryOut",
     "StoryUpdate",

@@ -29,15 +29,26 @@ vi.mock("@/pages/settings/SettingsAccount", () => ({
   SettingsAccount: ({
     editRequested,
     onEditEnd,
+    setSnackbar,
   }: {
     editRequested?: boolean
     onEditEnd?: () => void
+    setSnackbar: (value: { text: string; severity: "success" | "error" }) => void
   }) => (
     <div>
       <h2>Account panel</h2>
       <p>{editRequested ? "Editing profile" : "Viewing profile"}</p>
       <button type="button" onClick={onEditEnd}>
         Finish editing
+      </button>
+      <button
+        type="button"
+        onClick={() => setSnackbar({ text: "Profile saved", severity: "success" })}
+      >
+        Report success
+      </button>
+      <button type="button" onClick={() => setSnackbar({ text: "Save failed", severity: "error" })}>
+        Report failure
       </button>
     </div>
   ),
@@ -57,10 +68,6 @@ vi.mock("@/pages/settings/SettingsNotifications", () => ({
 
 vi.mock("@/pages/settings/SettingsSessions", () => ({
   SettingsSessions: () => <h2>Sessions panel</h2>,
-}))
-
-vi.mock("@/pages/settings/SettingsIntegrations", () => ({
-  SettingsIntegrations: () => <h2>Integrations panel</h2>,
 }))
 
 import Settings from "../Settings"
@@ -233,7 +240,8 @@ describe("Settings page edge cases", () => {
     }
   })
 
-  it("cleans up Spotify connected status in place without a view transition and renders polite status toast", async () => {
+  it("renders a panel's success report as a polite status toast anchored bottom-right", async () => {
+    const user = userEvent.setup()
     const lazyI18n = createLazyI18n(
       {
         settings: enSettings,
@@ -241,54 +249,7 @@ describe("Settings page edge cases", () => {
       },
       { ...SUSPENDING_LAZY_I18N }
     )
-    const { router, history } = await createSettingsRouter([
-      "/dashboard",
-      "/settings?spotify=connected",
-    ])
-    const viewTransition = installViewTransitionSpy()
-    try {
-      render(
-        <I18nextProvider i18n={lazyI18n}>
-          <Suspense fallback={<span>Loading translations</span>}>
-            <RouterContextProvider router={router}>
-              <Matches />
-            </RouterContextProvider>
-          </Suspense>
-        </I18nextProvider>
-      )
-
-      const toast = await screen.findByRole("status")
-      expect(toast).toHaveTextContent(enSettings.integrations.spotify.snackbar.connected)
-      expect(toast).toHaveAttribute("aria-live", "off")
-      // The page anchors its toast bottom-right; the other anchors choose other classes.
-      expect(toast.parentElement).toHaveClass("right-8", "md:bottom-8")
-      expect(toast.parentElement).not.toHaveClass("left-8", "top-1/2")
-      await waitFor(() => {
-        expect(router.state.location.searchStr).toBe("")
-      })
-      expect(viewTransition.spy).not.toHaveBeenCalled()
-
-      act(() => {
-        history.back()
-      })
-      await waitFor(() => {
-        expect(router.state.location.pathname).toBe("/dashboard")
-      })
-      expect(viewTransition.spy).toHaveBeenCalledTimes(1)
-    } finally {
-      viewTransition.restore()
-    }
-  })
-
-  it("renders Spotify connection errors as an assertive alert without silencing aria-live", async () => {
-    const lazyI18n = createLazyI18n(
-      {
-        settings: enSettings,
-        common: enCommon,
-      },
-      { ...SUSPENDING_LAZY_I18N }
-    )
-    const { router } = await createSettingsRouter(["/settings?spotify=error"])
+    const { router } = await createSettingsRouter(["/settings"])
 
     render(
       <I18nextProvider i18n={lazyI18n}>
@@ -299,43 +260,43 @@ describe("Settings page edge cases", () => {
         </Suspense>
       </I18nextProvider>
     )
+
+    await user.click(await screen.findByRole("button", { name: "Report success" }))
+
+    const toast = await screen.findByRole("status")
+    expect(toast).toHaveTextContent("Profile saved")
+    expect(toast).toHaveAttribute("aria-live", "off")
+    // The page anchors its toast bottom-right; the other anchors choose other classes.
+    expect(toast.parentElement).toHaveClass("right-8", "md:bottom-8")
+    expect(toast.parentElement).not.toHaveClass("left-8", "top-1/2")
+  })
+
+  it("renders a panel's failure report as an assertive alert without silencing aria-live", async () => {
+    const user = userEvent.setup()
+    const lazyI18n = createLazyI18n(
+      {
+        settings: enSettings,
+        common: enCommon,
+      },
+      { ...SUSPENDING_LAZY_I18N }
+    )
+    const { router } = await createSettingsRouter(["/settings"])
+
+    render(
+      <I18nextProvider i18n={lazyI18n}>
+        <Suspense fallback={<span>Loading translations</span>}>
+          <RouterContextProvider router={router}>
+            <Matches />
+          </RouterContextProvider>
+        </Suspense>
+      </I18nextProvider>
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Report failure" }))
 
     const alert = await screen.findByRole("alert")
-    expect(alert).toHaveTextContent(enSettings.integrations.spotify.snackbar.connectFailed)
+    expect(alert).toHaveTextContent("Save failed")
     expect(alert).not.toHaveAttribute("aria-live")
-  })
-
-  it("cleans up an unrecognized Spotify status parameter without showing a connected toast", async () => {
-    const lazyI18n = createLazyI18n(
-      {
-        settings: enSettings,
-        common: enCommon,
-      },
-      { ...SUSPENDING_LAZY_I18N }
-    )
-    const { router } = await createSettingsRouter(["/settings?spotify=cancelled"])
-
-    render(
-      <I18nextProvider i18n={lazyI18n}>
-        <Suspense fallback={<span>Loading translations</span>}>
-          <RouterContextProvider router={router}>
-            <Matches />
-          </RouterContextProvider>
-        </Suspense>
-      </I18nextProvider>
-    )
-
-    expect(
-      await screen.findByRole("heading", { level: 1, name: enSettings.page.title })
-    ).toBeInTheDocument()
-    await waitFor(() => {
-      expect(router.state.location.searchStr).toBe("")
-    })
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(
-      screen.queryByText(enSettings.integrations.spotify.snackbar.connected)
-    ).not.toBeInTheDocument()
   })
 
   it("targets the updated router instance when finishing edit mode or switching tabs after router context changes", async () => {
@@ -349,7 +310,7 @@ describe("Settings page edge cases", () => {
     )
     const sharedRouteTree = createSettingsRouteTree()
     const { router: initialRouter } = await createSettingsRouter(
-      ["/settings?edit=1&spotify=connected"],
+      ["/settings?edit=1"],
       sharedRouteTree
     )
     const { router: nextRouter } = await createSettingsRouter(["/settings?edit=1"], sharedRouteTree)
@@ -365,12 +326,9 @@ describe("Settings page edge cases", () => {
     )
 
     expect(await screen.findByText("Editing profile")).toBeInTheDocument()
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      enSettings.integrations.spotify.snackbar.connected
-    )
-    await waitFor(() => {
-      expect(initialRouter.state.location.searchStr).toBe("?edit=1")
-    })
+    await user.click(screen.getByRole("button", { name: "Report success" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("Profile saved")
+    expect(initialRouter.state.location.searchStr).toBe("?edit=1")
 
     rerender(
       <I18nextProvider i18n={lazyI18n}>
@@ -383,9 +341,7 @@ describe("Settings page edge cases", () => {
     )
 
     // Keeping the toast mounted confirms Settings retained its hook closures across the swap.
-    expect(screen.getByRole("status")).toHaveTextContent(
-      enSettings.integrations.spotify.snackbar.connected
-    )
+    expect(screen.getByRole("status")).toHaveTextContent("Profile saved")
 
     await user.click(screen.getByRole("button", { name: "Finish editing" }))
     expect(await screen.findByText("Viewing profile")).toBeInTheDocument()

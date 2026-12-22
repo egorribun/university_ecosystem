@@ -1472,9 +1472,11 @@ write_values_file
     assert revocation_password != cache_password
 
 
-def test_generated_proof_settings_validate_real_spotify_and_totp_keys(
+def test_generated_proof_settings_validate_real_totp_keys(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from base64 import urlsafe_b64encode
+    from hashlib import sha256
     from secrets import token_urlsafe
 
     from cryptography.fernet import Fernet
@@ -1487,12 +1489,12 @@ def test_generated_proof_settings_validate_real_spotify_and_totp_keys(
     from app.core.config.mixins.mfa_settings import _parse_totp_encryption_keyring
 
     config = _generated_proof_values()["backend"]["config"]
+    secret_key = token_urlsafe(48)
     try:
         settings = Settings(
             _env_file=None,
             environment="development",
-            secret_key=token_urlsafe(48),
-            spotify_token_secret=config["spotifyTokenSecret"],
+            secret_key=secret_key,
             mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],
             mfa_totp_active_encryption_key_id=config["mfaTotpActiveEncryptionKeyId"],
             mfa_email_otp_hmac_keys=config["mfaEmailOtpHMACKeys"],
@@ -1508,20 +1510,17 @@ def test_generated_proof_settings_validate_real_spotify_and_totp_keys(
         raise AssertionError("generated proof settings failed validation") from None
     ring = _parse_totp_encryption_keyring(settings.mfa_totp_encryption_keys)
     totp_key = ring[settings.mfa_totp_active_encryption_key_id]
-    spotify_key = settings.spotify_token_secret
-    keys_are_independent = totp_key != spotify_key
-    assert keys_are_independent, "proof keys must be independent"
-    for key in (totp_key, spotify_key):
-        cipher = Fernet(key.encode())
-        assert cipher.decrypt(cipher.encrypt(b"proof")) == b"proof"
+    cipher = Fernet(totp_key.encode())
+    assert cipher.decrypt(cipher.encrypt(b"proof")) == b"proof"
+    # The key earlier releases derived from SECRET_KEY stays reserved for decrypt.
+    legacy_key = urlsafe_b64encode(sha256(secret_key.encode()).digest()).decode()
     try:
         Settings(
             _env_file=None,
             environment="development",
-            secret_key=token_urlsafe(48),
-            spotify_token_secret=totp_key,
-            mfa_totp_encryption_keys=config["mfaTotpEncryptionKeys"],
-            mfa_totp_active_encryption_key_id=config["mfaTotpActiveEncryptionKeyId"],
+            secret_key=secret_key,
+            mfa_totp_encryption_keys=f"legacy:{legacy_key}",
+            mfa_totp_active_encryption_key_id="legacy",
         )
     except ValidationError as error:
         rejected_reuse = any(

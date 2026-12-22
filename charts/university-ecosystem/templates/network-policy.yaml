@@ -714,7 +714,7 @@ spec:
         - protocol: TCP
           port: {{ $elasticsearchPort | int }}
     {{- end }}
-    # External HTTPS: HIBP, Spotify OAuth, S3 object storage.
+    # External HTTPS: HIBP, S3 object storage.
     {{- include "university-ecosystem.httpsEgressRules" . | nindent 4 }}
     # DNS.
     - to:

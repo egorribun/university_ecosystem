@@ -3,14 +3,14 @@
   "expected": {
     "computed_columns": ["events.search_vector"],
     "effective_counts": {
-      "both": 88,
+      "both": 86,
       "python_only": 42,
       "server_only": 0
     },
-    "effective_default_count": 130,
-    "migration_head": "202612140001",
+    "effective_default_count": 128,
+    "migration_head": "202612220001",
     "source_counts": {
-      "both": 88,
+      "both": 86,
       "python_only": 16,
       "server_only": 0
     },
@@ -29,8 +29,8 @@
       "schedule.lesson_type",
       "users.demo_seed_key"
     ],
-    "source_mapped_column_count": 104,
-    "table_count": 48
+    "source_mapped_column_count": 102,
+    "table_count": 47
   },
   "exceptions": [
     {
