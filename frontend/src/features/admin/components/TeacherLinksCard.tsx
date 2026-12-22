@@ -1,0 +1,97 @@
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useTranslation } from "react-i18next"
+import api from "@/api/client"
+import type { TeacherLinkCreate, TeacherLinkOut } from "@/api/generated"
+import {
+  teacherAccountsQueryOptions,
+  unlinkedTeachersQueryOptions,
+} from "@/api/hooks/teacherSchedule"
+import { logError } from "@/app/logger"
+import { Alert, SectionCard } from "@/components/settings"
+import { Button } from "@/components/ui/Button"
+import { useAuth } from "@/contexts/AuthContext"
+
+/**
+ * Lessons name their teacher in free text. An administrator maps a name to an
+ * account once, for every lesson carrying exactly that name; nothing is matched
+ * automatically.
+ */
+export function TeacherLinksCard() {
+  const { t } = useTranslation("admin")
+  const { user } = useAuth()
+  const userId = user ? String(user.id) : null
+  const queryClient = useQueryClient()
+  const names = useQuery({ ...unlinkedTeachersQueryOptions(userId), enabled: userId !== null })
+  const rows = names.data ?? []
+  const accounts = useQuery({
+    ...teacherAccountsQueryOptions(userId),
+    enabled: rows.length > 0,
+  })
+  const [chosen, setChosen] = useState<Record<string, string>>({})
+  const link = useMutation({
+    mutationFn: async (body: TeacherLinkCreate) =>
+      (await api.post<TeacherLinkOut>("/schedule/teacher-links", body)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["schedule"] }),
+    onError: (error) => logError("Failed to link a teacher name", error),
+  })
+
+  if (names.isError) return <Alert severity="error">{t("teacherLinks.loadError")}</Alert>
+  // Nothing to map and nothing just mapped: the page stays as it was.
+  if (rows.length === 0 && !link.data) return null
+
+  return (
+    <SectionCard className="mt-6 gap-3">
+      <h2 className="text-lg font-semibold text-text-primary">{t("teacherLinks.title")}</h2>
+      <p className="text-sm text-text-secondary">{t("teacherLinks.description")}</p>
+      {link.data && (
+        <p role="status" className="text-sm text-text-primary">
+          {t("teacherLinks.linked", { count: link.data.linked })}
+        </p>
+      )}
+      {link.isError && <Alert severity="error">{t("teacherLinks.error")}</Alert>}
+      <ul className="flex flex-col divide-y divide-border-subtle">
+        {rows.map((row) => (
+          <li key={row.teacher} className="flex flex-wrap items-center gap-3 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-sm font-medium text-text-primary">{row.teacher}</p>
+              <p className="break-words text-xs text-text-secondary">
+                {[t("teacherLinks.lessons", { count: row.lessons }), row.groups.join(", ")]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+            <select
+              aria-label={t("teacherLinks.accountFor", { name: row.teacher })}
+              value={chosen[row.teacher] ?? ""}
+              onChange={(event) => {
+                const { value } = event.target
+                setChosen((current) => ({ ...current, [row.teacher]: value }))
+              }}
+              className="min-h-11 max-w-full rounded-lg border border-border-subtle bg-surface px-3 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none input-focus-glow"
+            >
+              <option value="">{t("teacherLinks.choose")}</option>
+              {(accounts.data ?? []).map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.full_name ? `${account.full_name} (${account.email})` : account.email}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              aria-label={t("teacherLinks.linkName", { name: row.teacher })}
+              disabled={!chosen[row.teacher] || link.isPending}
+              onClick={() =>
+                link.mutate({ teacher: row.teacher, teacher_id: chosen[row.teacher]! })
+              }
+            >
+              {t("teacherLinks.link")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
+  )
+}

@@ -697,6 +697,13 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             except ValueError:
                 return
 
+        # An anonymised account keeps its row, so no foreign key action unlinks
+        # the lessons it taught.
+        await self.db.execute(
+            update(models.Schedule)
+            .where(models.Schedule.teacher_id == user_id)
+            .values(teacher_id=None)
+        )
         await self.db.execute(
             delete(models.ActiveSession).where(models.ActiveSession.user_id == user_id)
         )

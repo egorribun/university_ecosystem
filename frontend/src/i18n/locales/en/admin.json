@@ -26,6 +26,20 @@
       "groupFor": "Group for {{name}}"
     }
   },
+  "teacherLinks": {
+    "title": "Schedule teachers without an account",
+    "description": "Choose an account for a name: it is set on every lesson with exactly that name that has no account yet. Rights over lessons do not change.",
+    "lessons_one": "{{count}} lesson",
+    "lessons_other": "{{count}} lessons",
+    "accountFor": "Account for “{{name}}”",
+    "choose": "Choose an account",
+    "link": "Link",
+    "linkName": "Link “{{name}}”",
+    "linked_one": "{{count}} lesson linked",
+    "linked_other": "{{count}} lessons linked",
+    "error": "Could not link the lessons.",
+    "loadError": "Could not load the teacher names."
+  },
   "notifications": {
     "title": "Notification queue",
     "subtitle": "Retry or purge notifications that landed in the dead-letter queue.",

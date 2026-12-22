@@ -14,6 +14,22 @@ class CreateScheduleCommand(Command):
     locale: str
     # actor_id records ownership so update/delete can enforce it
     actor_id: uuid.UUID | None = None
+    actor_role: UserRole = UserRole.STUDENT
+    actor_tenant_id: uuid.UUID | None = None
+
+
+def _require_linkable(
+    teacher_id: uuid.UUID | None,
+    current: uuid.UUID | None,
+    *,
+    actor_id: uuid.UUID | None,
+    actor_role: UserRole,
+) -> None:
+    """A non-admin may link only themselves; keeping or removing a link is free."""
+    if actor_role == UserRole.ADMIN or teacher_id in (None, current):
+        return
+    if teacher_id != actor_id:
+        raise PermissionError("Only an administrator links another account")
 
 
 class CreateScheduleHandler(CommandHandler[CreateScheduleCommand, ScheduleDTO]):
@@ -21,8 +37,17 @@ class CreateScheduleHandler(CommandHandler[CreateScheduleCommand, ScheduleDTO]):
         self.service = service
 
     async def handle(self, command: CreateScheduleCommand) -> ScheduleDTO:
+        _require_linkable(
+            command.data.teacher_id,
+            None,
+            actor_id=command.actor_id,
+            actor_role=command.actor_role,
+        )
         return await self.service.create_schedule(
-            command.data, locale=command.locale, creator_id=command.actor_id
+            command.data,
+            locale=command.locale,
+            creator_id=command.actor_id,
+            tenant_id=command.actor_tenant_id,
         )
 
 
@@ -34,6 +59,7 @@ class UpdateScheduleCommand(Command):
     # actor_id=None only accepted when actor_role == "admin".
     actor_id: uuid.UUID | None = None
     actor_role: UserRole = UserRole.STUDENT
+    actor_tenant_id: uuid.UUID | None = None
 
 
 class UpdateScheduleHandler(CommandHandler[UpdateScheduleCommand, ScheduleDTO]):
@@ -51,8 +77,19 @@ class UpdateScheduleHandler(CommandHandler[UpdateScheduleCommand, ScheduleDTO]):
             if sched.creator_id is None or sched.creator_id != command.actor_id:
                 raise PermissionError("Not the owner of this schedule")
 
+        if "teacher_id" in command.data.model_fields_set:
+            _require_linkable(
+                command.data.teacher_id,
+                sched.teacher_id,
+                actor_id=command.actor_id,
+                actor_role=command.actor_role,
+            )
+
         return await self.service.update_schedule(
-            command.schedule_id, command.data, actor_id=command.actor_id
+            command.schedule_id,
+            command.data,
+            actor_id=command.actor_id,
+            tenant_id=command.actor_tenant_id,
         )
 
 

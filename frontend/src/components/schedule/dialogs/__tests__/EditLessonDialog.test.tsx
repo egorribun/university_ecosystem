@@ -4,6 +4,10 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
 import { AxiosError, AxiosHeaders } from "axios"
 
+// The account field has its own tests and needs a query client and a session.
+vi.mock("@/components/schedule/dialogs/TeacherAccountField", () => ({
+  TeacherAccountField: () => null,
+}))
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )

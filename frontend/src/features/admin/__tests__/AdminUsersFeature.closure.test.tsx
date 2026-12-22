@@ -16,6 +16,9 @@ vi.mock("@/hooks/useDebounced", () => ({
   useDebounced: <T,>(value: T) => value,
 }))
 
+// The teacher names card has its own tests and its own requests.
+vi.mock("../components/TeacherLinksCard", () => ({ TeacherLinksCard: () => null }))
+
 vi.mock("@/api/client", () => ({
   default: {
     patch: vi.fn(),

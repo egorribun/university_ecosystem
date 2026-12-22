@@ -29,6 +29,7 @@ import { DataTableColumnHeader } from "@/components/ui/data-table/DataTableColum
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { StepUpDialog } from "@/components/mfa/StepUpDialog"
 import { useStepUpAction } from "@/hooks/useStepUpAction"
+import { TeacherLinksCard } from "./components/TeacherLinksCard"
 
 type UserFilters = AdminUserFilters
 type MutationScope = `group:${string}:group_id` | `delete:${string}`
@@ -447,6 +448,8 @@ export function AdminUsersFeature() {
               ) : null}
             </>
           )}
+
+          <TeacherLinksCard />
         </div>
       </div>
       <ConfirmDialog

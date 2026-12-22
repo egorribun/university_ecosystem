@@ -14,6 +14,9 @@ import * as v from "valibot"
  *   lesson — a lesson whose details to open once, as the search dialog links
  *       it; the page removes it from the URL after opening them.
  *
+ *   group — the group whose timetable holds that lesson, for a viewer whose
+ *       own group it is not; removed from the URL together with `lesson`.
+ *
  * Accept BOTH number and numeric-string for `w`.
  *
  * Per the Map URL-sync gotcha (`tokens/map.ts schema.ts`),
@@ -32,6 +35,7 @@ import * as v from "valibot"
  * offset must be a signed integer; map coords can be floats).
  */
 export const scheduleSearchSchema = v.object({
+  group: v.fallback(v.optional(v.string()), undefined),
   lesson: v.fallback(v.optional(v.string()), undefined),
   w: v.fallback(
     v.optional(

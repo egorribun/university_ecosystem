@@ -137,16 +137,24 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   // requested lesson need not be in the shown one.
   const openLessonDetails = (lesson: Lesson) => openDialog("details", lesson)
   const reportMissingLesson = () => showSnackbar(t("schedule:snackbar.lessonMissing"), "error")
+  const [interactionGroup, setInteractionGroup] = useState(selectedGroup)
+  const groupChanged = interactionGroup !== selectedGroup
   useScheduleURLSync(
-    scheduleData.rawSchedule,
+    // A group change closes the dialogs: a lesson opens only after it.
+    groupChanged ? undefined : scheduleData.rawSchedule,
     openLessonDetails,
-    scheduleData.isOwnScheduleSettled ? reportMissingLesson : undefined
+    scheduleData.isOwnScheduleSettled ? reportMissingLesson : undefined,
+    {
+      selected: selectedGroup,
+      groups: scheduleData.groups,
+      select: scheduleData.setSelectedGroup,
+      isSettled: !groupChanged && scheduleData.isScheduleSettled,
+      onMissing: reportMissingLesson,
+    }
   )
 
   /* ── Confirm dialog + export state ─────────────────────── */
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
-  const [interactionGroup, setInteractionGroup] = useState(selectedGroup)
-  const groupChanged = interactionGroup !== selectedGroup
   const suppressScopedActions =
     Boolean(isIdentityUnconfirmed) || Boolean(isPrivateIdentityUnavailable) || groupChanged
   const [settingsOpen, setSettingsOpen] = useState(false)

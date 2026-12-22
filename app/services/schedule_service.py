@@ -12,6 +12,7 @@ from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
 )
+from app.services.schedule_teacher_links import require_teacher_account
 
 
 class InvalidScheduleTimeRangeError(Exception):
@@ -63,6 +64,7 @@ class ScheduleService:
         data: schemas.ScheduleCreate,
         locale: str = "en",
         creator_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
     ) -> ScheduleDTO:
         # Serialize the conflict read and write in one transaction. The
         # conflict query bypasses the 500-row display limit.
@@ -71,6 +73,10 @@ class ScheduleService:
         # RLS hides foreign and unowned groups from the ordinary application role.
         if not await self.group_repo.get(data.group_id, with_for_update=True):
             raise EntityNotFound("Group", str(data.group_id))
+        if data.teacher_id is not None:
+            await require_teacher_account(
+                self.uow.session, data.teacher_id, tenant_id=tenant_id
+            )
         all_existing = await self.repo.get_conflict_candidates(
             data.group_id, data.teacher
         )
@@ -128,6 +134,7 @@ class ScheduleService:
         schedule_id: uuid.UUID | str,
         data: schemas.ScheduleUpdate,
         actor_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
     ) -> ScheduleDTO:
         # Acquire before loading the current row so this update uses state that
         # reflects any competing schedule mutation that committed while waiting.
@@ -178,6 +185,13 @@ class ScheduleService:
         group_id = update_values.get("group_id", sched.group_id)
         if not await self.group_repo.get(group_id, with_for_update=True):
             raise EntityNotFound("Group", str(group_id))
+        # Only a new link is checked: a lesson keeps an account that has since
+        # changed its role, and reads ignore it.
+        teacher_id = update_values.get("teacher_id")
+        if teacher_id is not None and teacher_id != sched.teacher_id:
+            await require_teacher_account(
+                self.uow.session, teacher_id, tenant_id=tenant_id
+            )
         teacher = update_values.get("teacher", sched.teacher)
         all_existing = [
             item

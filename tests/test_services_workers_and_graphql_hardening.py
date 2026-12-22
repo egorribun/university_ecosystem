@@ -476,7 +476,7 @@ async def test_be_svc_013_schedule_service_time_order_utc_and_locked_delete() ->
             ScheduleUpdate(subject="Math"),
             req,
             bus,
-            SimpleNamespace(id=uuid.uuid4(), role=UserRole.ADMIN),
+            SimpleNamespace(id=uuid.uuid4(), role=UserRole.ADMIN, tenant_id=None),
             SimpleNamespace(check_admin=AsyncMock(return_value=True)),
         )
     assert exc.value.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

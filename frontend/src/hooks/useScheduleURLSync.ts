@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
 import { useURLState } from "@/hooks/useURLState"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
@@ -13,31 +13,78 @@ import { useScheduleUIStore } from "@/stores/scheduleUIStore"
  * `onLessonRequest` once `lessons` contains it, then leaves the URL. Pass
  * `onLessonMissing` only while `lessons` is the whole, current schedule that
  * would hold the lesson: it is then told that the link leads nowhere.
+ *
+ * `?group=` names the timetable that holds the lesson. It is selected first;
+ * `lessons` is read only once that group is the selected one.
  */
+export interface LinkedGroupSelection {
+  selected: string | null
+  /** Every group there is; empty until they are loaded. */
+  groups: readonly { id: string }[]
+  select: (groupId: string) => void
+  /** The selected group's lessons are whole and current. */
+  isSettled: boolean
+  onMissing: () => void
+}
+
 export function useScheduleURLSync(
   lessons?: readonly Lesson[],
   onLessonRequest?: (lesson: Lesson) => void,
-  onLessonMissing?: () => void
+  onLessonMissing?: () => void,
+  groupSelection?: LinkedGroupSelection
 ): void {
-  const { params, setParam } = useURLState<{ w?: number; lesson?: string }>()
+  const { params, setParam, setParams } = useURLState<{
+    w?: number
+    lesson?: string
+    group?: string
+  }>()
   const urlWeek = params.w !== undefined ? String(params.w) : ""
 
   const weekOffset = useScheduleUIStore((state) => state.weekOffset)
   const setWeekOffset = useScheduleUIStore((state) => state.setWeekOffset)
 
-  const requestedLesson = lessons?.find((lesson) => lesson.id === params.lesson)
+  const linkedGroup = params.group
+  const isGroupSelected = !linkedGroup || linkedGroup === groupSelection?.selected
+  const isGroupKnown = groupSelection?.groups.some((group) => group.id === linkedGroup)
+  const isGroupUnknown = !isGroupSelected && !isGroupKnown && Boolean(groupSelection?.groups.length)
+  const select = groupSelection?.select
+  useEffect(() => {
+    if (!linkedGroup || isGroupSelected || !isGroupKnown) return
+    select?.(linkedGroup)
+  }, [linkedGroup, isGroupSelected, isGroupKnown, select])
+
+  // Both parameters leave together: the group only serves to find the lesson.
+  const leaveURL = useCallback(() => {
+    if (linkedGroup) setParams({ lesson: undefined, group: undefined })
+    else setParam("lesson", undefined)
+  }, [linkedGroup, setParam, setParams])
+
+  // A link to a group alone is done once the group is shown.
+  const isGroupDone = Boolean(linkedGroup) && !params.lesson && (isGroupSelected || isGroupUnknown)
+  useEffect(() => {
+    if (isGroupDone) setParam("group", undefined)
+  }, [isGroupDone, setParam])
+
+  const requestedLesson = isGroupSelected
+    ? lessons?.find((lesson) => lesson.id === params.lesson)
+    : undefined
   useEffect(() => {
     if (!requestedLesson || !onLessonRequest) return
     onLessonRequest(requestedLesson)
-    setParam("lesson", undefined)
-  }, [requestedLesson, onLessonRequest, setParam])
+    leaveURL()
+  }, [requestedLesson, onLessonRequest, leaveURL])
 
+  let reportMissing = onLessonMissing
+  if (linkedGroup) {
+    const isAnswered = isGroupUnknown || (isGroupSelected && groupSelection?.isSettled)
+    reportMissing = isAnswered ? groupSelection?.onMissing : undefined
+  }
   const isLessonMissing = Boolean(params.lesson) && !requestedLesson
   useEffect(() => {
-    if (!isLessonMissing || !onLessonMissing) return
-    onLessonMissing()
-    setParam("lesson", undefined)
-  }, [isLessonMissing, onLessonMissing, setParam])
+    if (!isLessonMissing || !reportMissing) return
+    reportMissing()
+    leaveURL()
+  }, [isLessonMissing, reportMissing, leaveURL])
 
   const isInitialSyncRef = useRef(true)
   const lastUrlWeekRef = useRef(urlWeek)

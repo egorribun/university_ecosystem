@@ -14,6 +14,7 @@ import {
   getTimeStr,
   getEndTimeStr,
 } from "@/components/schedule/scheduleUtils"
+import { TeacherAccountField } from "@/components/schedule/dialogs/TeacherAccountField"
 import type { ScheduleUpdateReceipt } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
 
@@ -88,9 +89,17 @@ export function updateLessonParity(lesson: Lesson, value: string): Lesson {
  * The PATCH body holds only the fields this form edits. The selected lesson is the
  * GET /schedule row, whose read-only id, created_at and lesson_type_display fields
  * the backend ScheduleUpdate schema rejects as extra input.
+ * The teacher's account is sent only when it was changed: a lesson restored
+ * without it (offline copy) must not lose its link.
  */
-export function buildLessonUpdatePayload(lesson: Lesson, lessonType: string): ScheduleUpdate {
+export function buildLessonUpdatePayload(
+  lesson: Lesson,
+  lessonType: string,
+  original?: Lesson | null
+): ScheduleUpdate {
+  const teacherId = lesson.teacher_id ?? null
   return {
+    ...(original && teacherId !== (original.teacher_id ?? null) ? { teacher_id: teacherId } : {}),
     subject: lesson.subject,
     teacher: lesson.teacher,
     room: lesson.room,
@@ -137,6 +146,18 @@ export function createLessonChoiceUpdater(value: string): (lesson: Lesson | null
 export function createLessonParityUpdater(value: string): (lesson: Lesson | null) => Lesson | null {
   return function updateParity(lesson: Lesson | null): Lesson | null {
     return lesson ? updateLessonParity(lesson, value) : lesson
+  }
+}
+
+/** Choosing an account also fills the teacher's name; removing it keeps the name. */
+export function createTeacherAccountUpdater(
+  teacherId: string | null,
+  fullName?: string
+): (lesson: Lesson | null) => Lesson | null {
+  return function updateTeacherAccount(lesson: Lesson | null): Lesson | null {
+    return lesson
+      ? { ...lesson, teacher_id: teacherId, teacher: fullName || lesson.teacher }
+      : lesson
   }
 }
 
@@ -219,7 +240,7 @@ export function EditLessonDialog({
       setIsSaving(true)
       await api.patch(
         `/schedule/${optimisticId}`,
-        buildLessonUpdatePayload(lesson, backendLessonType)
+        buildLessonUpdatePayload(lesson, backendLessonType, selectedLesson)
       )
       showSnackbar(t("schedule:snackbar.updated"))
       refresh()
@@ -256,6 +277,10 @@ export function EditLessonDialog({
 
   function handleTeacherChange(event: ChangeEvent<HTMLInputElement>) {
     setEditLesson(createLessonFieldUpdater("teacher", event.target.value))
+  }
+
+  function handleTeacherAccountChange(teacherId: string | null, fullName?: string) {
+    setEditLesson(createTeacherAccountUpdater(teacherId, fullName))
   }
 
   function handleRoomChange(event: ChangeEvent<HTMLInputElement>) {
@@ -325,6 +350,12 @@ export function EditLessonDialog({
                   fullWidth
                 />
               </div>
+              <TeacherAccountField
+                id="edit-lesson-teacher-account"
+                active={isOpen}
+                value={editLesson.teacher_id}
+                onChange={handleTeacherAccountChange}
+              />
               <div>
                 <label
                   htmlFor="edit-lesson-room"

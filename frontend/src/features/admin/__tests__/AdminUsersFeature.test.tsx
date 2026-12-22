@@ -17,6 +17,9 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
+// The teacher names card has its own tests and its own requests.
+vi.mock("../components/TeacherLinksCard", () => ({ TeacherLinksCard: () => null }))
+
 vi.mock("@/api/client", () => ({
   default: {
     defaults: { baseURL: "" },

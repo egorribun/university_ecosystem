@@ -435,6 +435,8 @@ export function useScheduleData() {
     Boolean(visibleUser.group_id) &&
     activeGroupId === visibleUser.group_id
 
+  const isScheduleSettled = scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle"
+
   // ── Public API (unchanged from pre-refactor) ───────
   return {
     user: visibleUser,
@@ -443,8 +445,8 @@ export function useScheduleData() {
     isOwnGroupSelected,
     // The schedule on screen is the student's own as the server last answered
     // it: only then is a lesson that is not in it really gone.
-    isOwnScheduleSettled:
-      isOwnGroupSelected && scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle",
+    isOwnScheduleSettled: isOwnGroupSelected && isScheduleSettled,
+    isScheduleSettled,
     setSelectedGroup,
     currentParity,
     setCurrentParity,
