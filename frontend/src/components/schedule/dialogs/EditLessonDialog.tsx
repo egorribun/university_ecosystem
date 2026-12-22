@@ -185,8 +185,10 @@ export function EditLessonDialog({
 
   const isOpen = activeDialog === "edit"
   const [editLesson, setEditLesson] = useState<Lesson | null>(null)
-  const [savingSessionId, setSavingSessionId] = useState<number | null>(null)
-  const isSaving = savingSessionId === dialogSessionId
+  // Lessons with a save still on its way. A second save of one of them would take
+  // the first one's unconfirmed values as what to roll back to.
+  const [savingIds, setSavingIds] = useState<ReadonlySet<Lesson["id"] | undefined>>(new Set())
+  const isSaving = savingIds.has(editLesson?.id)
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const isFormValid = isEditLessonFormValid(editLesson)
@@ -204,7 +206,7 @@ export function EditLessonDialog({
   }, [isOpen, selectedLesson])
 
   // A save can settle after its form was left. It then still reports its outcome in
-  // a toast, but must not busy, mark or close whatever dialog has been opened since.
+  // a toast, but must not mark or close whatever dialog has been opened since.
   const handleSave = async (lesson: Lesson, sessionId: number) => {
     const optimisticId = lesson.id
     let previousLesson: Lesson | undefined
@@ -226,7 +228,7 @@ export function EditLessonDialog({
 
     try {
       setSaveError(null)
-      setSavingSessionId(sessionId)
+      setSavingIds((ids) => new Set(ids).add(optimisticId))
       await api.patch(
         `/schedule/${optimisticId}`,
         buildLessonUpdatePayload(lesson, backendLessonType)
@@ -249,7 +251,11 @@ export function EditLessonDialog({
         applyScheduleUpdate(createRollbackUpdater(optimisticCacheLesson, previousLesson))
       }
     } finally {
-      setSavingSessionId((current) => (current === sessionId ? null : current))
+      setSavingIds((ids) => {
+        const rest = new Set(ids)
+        rest.delete(optimisticId)
+        return rest
+      })
     }
   }
 

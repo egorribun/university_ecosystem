@@ -438,13 +438,75 @@ describe("EditLessonDialog and a save that settles after its form was left", () 
     const { user, patch, succeed } = await saveFirstAndCancel()
     patch.mockImplementationOnce(() => new Promise(() => undefined))
     await user.click(screen.getByRole("button", { name: "edit second" }))
-    expect(saveButton()).toBeEnabled()
+    expect(saveButton()).not.toHaveAttribute("aria-busy")
 
     await user.click(saveButton())
     expect(patch).toHaveBeenLastCalledWith(`/schedule/${OTHER.id}`, expect.anything())
     await succeed()
 
     expect(saveButton()).toHaveAttribute("aria-busy", "true")
+  })
+
+  it("keeps a lesson busy on reopening until its save settles, however others fare", async () => {
+    const { user, patch, fail } = await saveFirstAndCancel()
+    patch.mockImplementation(() => Promise.resolve({ data: {} }))
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    await user.click(saveButton())
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    expect(saveButton()).not.toHaveAttribute("aria-busy")
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+
+    await user.click(screen.getByRole("button", { name: "edit first" }))
+    expect(saveButton()).toHaveAttribute("aria-busy", "true")
+    await fail()
+
+    expect(saveButton()).not.toHaveAttribute("aria-busy", "true")
+    await user.click(saveButton())
+    expect(patch).toHaveBeenCalledTimes(3)
+    expect(patch).toHaveBeenLastCalledWith(`/schedule/${SAMPLE.id}`, expect.anything())
+  })
+
+  it("sends a lesson once at a time, so failed saves leave the list as it was", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    const failures: Array<() => void> = []
+    const patch = vi
+      .spyOn(api, "patch")
+      .mockImplementation(
+        () => new Promise((_, reject) => failures.push(() => reject(new Error("offline"))))
+      )
+    let listed: Lesson[] = [SAMPLE]
+    function EditListed() {
+      const { openDialog } = useSchedulePage()
+      return (
+        <button type="button" onClick={() => openDialog("edit", listed[0])}>
+          edit listed
+        </button>
+      )
+    }
+    render(
+      <SchedulePageProvider>
+        <EditListed />
+        <EditLessonDialog
+          {...baseProps}
+          applyScheduleUpdate={(update) => (listed = update(listed))}
+        />
+      </SchedulePageProvider>
+    )
+    const saveRoom = async (room: string) => {
+      await user.click(screen.getByRole("button", { name: "edit listed" }))
+      await user.clear(screen.getByLabelText("schedule:form.room"))
+      await user.type(screen.getByLabelText("schedule:form.room"), room)
+      await user.click(saveButton())
+      await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    }
+
+    await saveRoom("101")
+    await saveRoom("202")
+    await act(async () => failures.forEach((failNow) => failNow()))
+
+    expect(patch).toHaveBeenCalledTimes(1)
+    expect(listed[0]?.room).toBe(SAMPLE.room)
   })
 
   it("takes the saved lesson again each time the form is opened from its details", async () => {
