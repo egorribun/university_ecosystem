@@ -104,18 +104,17 @@ describe("useSessionCrypto release", () => {
     expect(closed).toEqual(["port1", "port2"])
   })
 
-  it("closes both ends of the acknowledgement channel once the worker has answered", async () => {
+  it("closes both ends of the channel and disarms the deadline once the worker has answered", async () => {
+    vi.useFakeTimers()
     const closed = recordClosedPorts()
     const page = renderHook(useSessionCrypto)
-    let key: unknown = "pending"
 
     await act(async () => {
-      void page.result.current.ensureSessionSigningKey().then((value) => (key = value))
+      expect(await settledValue(page.result.current.ensureSessionSigningKey())).toBe("fetched-key")
     })
-    // Fails with the value still missing instead of running into the test timeout.
-    await act(() => vi.waitFor(() => expect(key).toBe("fetched-key")))
 
     expect(closed).toEqual(["port1", "port2"])
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("does not ask for a second key while one is still in flight after unmount", async () => {
