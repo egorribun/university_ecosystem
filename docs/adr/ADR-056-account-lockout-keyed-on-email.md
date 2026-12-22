@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted by the owner on 2026-11-23 for the synthetic internal MVP demo,
-retaining the existing source behavior. Real-user or public deployment requires
-a separate decision.
+Superseded on 2026-12-22 by
+[ADR-063](ADR-063-login-lockout-email-and-client-address.md). The owner had
+accepted it on 2026-11-23 for the synthetic internal MVP demo, retaining the
+source behavior of that time.
 
 ## Context
 

@@ -5056,17 +5056,13 @@
       "owner": "@egorribun",
       "events": [
         {
-          "event": "schedule",
-          "guard": "[{\"cron\":\"0 3 * * 1\"}]"
-        },
-        {
           "event": "workflow_dispatch",
           "guard": "any"
         }
       ],
       "jobs": {
         "cleanup": {
-          "profile": "nightly",
+          "profile": "manual",
           "check_name_template": "cleanup",
           "expected_timeout_minutes": 30,
           "expected_duration_seconds": 1800,
@@ -5136,6 +5132,12 @@
             {
               "name_pattern": "weekly-test-duration-merged-${{ github.run_id }}-attempt-${{ github.run_attempt }}",
               "path_pattern": "pytest-report.xml",
+              "required": false,
+              "provenance": "run_id_attempt"
+            },
+            {
+              "name_pattern": "weekly-test-duration-map-${{ github.run_id }}-attempt-${{ github.run_attempt }}",
+              "path_pattern": "test-duration-map",
               "required": false,
               "provenance": "run_id_attempt"
             }

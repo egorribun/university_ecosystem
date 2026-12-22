@@ -857,3 +857,11 @@ API запускает один почасовой планировщик (`app/
 Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, ...). Каждую задачу можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`. Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total`.
 
 Успешный logout и операции отзыва сессий помечают существующие строки сессий полем `revoked_at`, а не удаляют их сразу. `/auth/sessions` отфильтровывает отозванные строки. Плановая или ручная очистка сессий удаляет истёкшие или отозванные строки; наличие отозванной строки само по себе не означает, что отзыв не сработал.
+
+### Workflow «Weekly cleanup» до первого развёртывания
+
+Workflow GitHub Actions `weekly-cleanup.yml` запускает `python -m app.management.weekly_cleanup`: проверяет внешний ключ push-подписок и удаляет подписки, не использовавшиеся 180 дней. Развёрнутой базы данных пока нет, поэтому workflow запускается только вручную. Без секретов `DATABASE_URL` и `SECRET_KEY` он намеренно завершается ошибкой. При первом развёртывании:
+
+1. добавьте в репозиторий секреты `DATABASE_URL` и `SECRET_KEY` этого развёртывания (база должна быть доступна из GitHub-hosted runner);
+2. запустите workflow вручную из `main` (`gh workflow run weekly-cleanup.yml --ref main`) и проверьте лог;
+3. верните еженедельный триггер (`schedule` с `cron: "0 3 * * 1"`), в `quality/ci-check-catalog.json` — событие `schedule` и профиль `nightly`, и обновите контрактный тест `tests/test_workflow_gate_hardening_contract.py`.

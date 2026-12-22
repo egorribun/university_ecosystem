@@ -174,6 +174,15 @@ describe("ssrAuth.extractAuthFromRequest", () => {
     expect(auth).toEqual(SSR_AUTH_LHCI_MOCK)
   })
 
+  it.each(["/login", "/login/", "/register", "/forgot-password", "/reset-password/token"])(
+    "keeps the public auth page %s signed out under VITE_LHCI=true",
+    async (pathname) => {
+      vi.stubEnv("VITE_LHCI", "true")
+      const request = new Request(`http://localhost${pathname}`)
+      expect(await extractAuthFromRequest(request)).toEqual(SSR_AUTH_UNAUTH)
+    }
+  )
+
   it("returns E2E mock user only for the explicit marker cookie", async () => {
     vi.stubEnv("VITE_E2E_MODE", "1")
     const request = new Request("http://localhost/dashboard", {

@@ -6,6 +6,10 @@ historical-duration updater consumes them.  It deliberately fails closed when
 an artifact is missing, duplicated, malformed, or does not identify exactly
 one expected shard: a partial report must never be presented as a complete
 duration refresh.
+
+"Re-run failed jobs" uploads only the re-run shards under the new run attempt,
+so the input can mix attempts of one run.  With ``--run-attempt`` the newest
+attempt of each artifact is used and nothing falls back to an older one.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from defusedxml.common import DefusedXmlException
 
 _REPORT_NAME = "pytest-report.xml"
 _SHARD_COMPONENT = re.compile(r"(?:^|-)shard-(?P<id>[0-9]+)(?:-|$)")
+_ATTEMPT_SUFFIX = re.compile(r"-attempt-(?P<attempt>[1-9][0-9]*)$")
 
 
 class JUnitMergeError(ValueError):
@@ -35,7 +40,31 @@ def _fail(message: str) -> NoReturn:
     raise JUnitMergeError(message)
 
 
-def _discover_reports(input_directory: Path, expected_shards: int) -> dict[int, Path]:
+def _newest_attempts(
+    reports: list[Path], input_directory: Path, run_attempt: int
+) -> list[Path]:
+    """Keep the newest attempt of each ``<artifact>-attempt-<n>`` directory."""
+
+    if run_attempt < 1:
+        _fail("run attempt must be a positive integer")
+    newest: dict[str, tuple[int, Path]] = {}
+    for report in reports:
+        parts = report.relative_to(input_directory).parts
+        match = _ATTEMPT_SUFFIX.search(parts[0]) if len(parts) == 2 else None
+        if match is None:
+            _fail(f"JUnit report is not inside an attempt artifact: {report}")
+        attempt = int(match.group("attempt"))
+        if attempt > run_attempt:
+            _fail(f"JUnit report comes from a later run attempt: {report}")
+        artifact = parts[0][: match.start()]
+        if artifact not in newest or attempt > newest[artifact][0]:
+            newest[artifact] = (attempt, report)
+    return sorted(report for _, report in newest.values())
+
+
+def _discover_reports(
+    input_directory: Path, expected_shards: int, run_attempt: int | None
+) -> dict[int, Path]:
     if expected_shards < 1:
         _fail("expected shard count must be a positive integer")
     if not input_directory.is_dir():
@@ -48,6 +77,8 @@ def _discover_reports(input_directory: Path, expected_shards: int) -> dict[int, 
             f"unable to enumerate JUnit input directory {input_directory}"
         ) from error
     reports = [path for path in reports if path.is_file()]
+    if run_attempt is not None:
+        reports = _newest_attempts(reports, input_directory, run_attempt)
     if len(reports) != expected_shards:
         _fail(
             f"expected exactly {expected_shards} JUnit shard reports, "
@@ -124,10 +155,11 @@ def merge_junit_reports(
     output: Path,
     *,
     expected_shards: int,
+    run_attempt: int | None = None,
 ) -> None:
     """Merge one complete, disjoint JUnit report per expected shard."""
 
-    reports = _discover_reports(input_directory, expected_shards)
+    reports = _discover_reports(input_directory, expected_shards, run_attempt)
     resolved_output = output.resolve()
     if any(report.resolve() == resolved_output for report in reports.values()):
         _fail("output path must differ from every input report")
@@ -189,6 +221,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input", required=True, type=Path, dest="input_directory")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--expected-shards", required=True, type=int)
+    parser.add_argument("--run-attempt", type=int)
     return parser
 
 
@@ -200,6 +233,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.input_directory,
             args.output,
             expected_shards=args.expected_shards,
+            run_attempt=args.run_attempt,
         )
     except JUnitMergeError as error:
         parser.error(str(error))
