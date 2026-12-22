@@ -24,6 +24,8 @@ from tests.test_helm_staging_contract import _render_staging
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts" / "university-ecosystem"
 BOOTSTRAP_SQL = ROOT / "infrastructure" / "postgres-roles" / "bootstrap-app-roles.sql"
+# Included by the bootstrap and applied again after the migrations.
+NARROW_SQL = BOOTSTRAP_SQL.with_name("bootstrap-narrow-grants.sql")
 ROLES_MOUNT = "./infrastructure/postgres-roles:/bootstrap:ro"
 COMPOSE_FILES = tuple(sorted(path.name for path in ROOT.glob("docker-compose*.yml")))
 
@@ -337,7 +339,12 @@ def test_bootstrap_narrows_append_only_tables_to_their_runtime_write_sets() -> N
     The behavioural proof is in test_app_db_role_bootstrap_postgres.py. These
     statements pin the source so a broader grant cannot slip in unreviewed.
     """
-    normalized = " ".join(BOOTSTRAP_SQL.read_text(encoding="utf-8").split())
+    bootstrap = BOOTSTRAP_SQL.read_text(encoding="utf-8")
+    include = f"\\ir {NARROW_SQL.name}\n"
+    assert bootstrap.count(include) == 1
+    # One copy of the rules: the bootstrap as psql runs it, include expanded.
+    expanded = bootstrap.replace(include, NARROW_SQL.read_text(encoding="utf-8"))
+    normalized = " ".join(expanded.split())
     for statement in (
         "CREATE TABLE public.alembic_version (version_num varchar(32) NOT NULL, "
         "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))",

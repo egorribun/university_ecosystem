@@ -1,0 +1,175 @@
+"""A fresh server: role bootstrap, then the migrations, then no second bootstrap.
+
+The append-only and registry tables do not exist while the bootstrap runs, so the
+tables the migrations create carry the default privileges until the maintenance step
+that follows ``alembic upgrade head`` narrows them. An existing server, bootstrapped
+again with its tables in place, must end with the same privileges.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import signal
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+from alembic.config import Config
+from psycopg import errors, sql
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from alembic import command
+from app.services import partition_manager
+from tests.fixtures.owned_baseline_postgres import (
+    OwnedPostgres,
+    owned_postgres_server,
+)
+from tests.fixtures.owned_baseline_postgres import (
+    clean_database as clean_database,
+)
+from tests.fixtures.owned_baseline_postgres import (
+    default_database_guard as default_database_guard,
+)
+from tests.fixtures.owned_baseline_postgres import (
+    initialize_database_for_tests as initialize_database_for_tests,
+)
+from tests.fixtures.owned_baseline_postgres import (
+    prepare_database as prepare_database,
+)
+from tests.test_service_role_bootstrap_postgres import (
+    APP_DATABASE,
+    _login,
+    _provision,
+    _run_roles_bootstrap,
+)
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.timeout(
+        600, method="signal" if hasattr(signal, "SIGALRM") else "thread"
+    ),
+]
+
+ROOT = Path(__file__).resolve().parents[1]
+# Statements the runtime login must be refused on a provisioned server.
+DENIED = (
+    "UPDATE public.data_access_logs SET action = 'tampered' WHERE false",
+    "UPDATE public.stored_events SET payload = payload WHERE false",
+    "DELETE FROM public.stored_events WHERE false",
+    "UPDATE public.tenants SET name = 'x' WHERE false",
+    "DELETE FROM public.tenants WHERE false",
+    "DELETE FROM public.alembic_version WHERE false",
+)
+
+
+@pytest.fixture
+def fresh_server(request: pytest.FixtureRequest) -> Iterator[OwnedPostgres]:
+    request.getfixturevalue("default_database_guard")
+    with owned_postgres_server() as server:
+        yield server
+
+
+def _migrator_url(server: OwnedPostgres, password: str) -> str:
+    return server.url.set(
+        drivername="postgresql+asyncpg",
+        username="ue_migrator",
+        password=password,
+        database=APP_DATABASE,
+        query={},
+    ).render_as_string(hide_password=False)
+
+
+def _upgrade_and_maintain(
+    server: OwnedPostgres,
+    password: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The two steps of the migrations one-shot, as the schema owner."""
+    url = _migrator_url(server, password)
+    monkeypatch.delenv("DATABASE_URL_FILE", raising=False)
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "alembic"))
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+    monkeypatch.setattr(
+        "app.core.config.settings",
+        SimpleNamespace(partition_warmup_months=1, partition_retention_days=365),
+    )
+
+    async def maintain() -> int:
+        monkeypatch.setattr(partition_manager, "engine", create_async_engine(url))
+        return await partition_manager.run_maintenance()
+
+    assert asyncio.run(maintain()) == 0
+
+
+def _runtime_privileges(connection: psycopg.Connection) -> set[tuple[str, ...]]:
+    """Every table and column privilege of the runtime roles in schema public."""
+    rows = connection.execute(
+        "SELECT relation.relname::text, '', grantee.rolname::text, "
+        "acl.privilege_type FROM pg_class AS relation "
+        "CROSS JOIN LATERAL aclexplode(relation.relacl) AS acl "
+        "JOIN pg_roles AS grantee ON grantee.oid = acl.grantee "
+        "WHERE relation.relnamespace = 'public'::regnamespace "
+        "AND grantee.rolname IN ('ue_app', 'ue_worker') "
+        "UNION ALL SELECT relation.relname::text, attribute.attname::text, "
+        "grantee.rolname::text, acl.privilege_type FROM pg_attribute AS attribute "
+        "JOIN pg_class AS relation ON relation.oid = attribute.attrelid "
+        "CROSS JOIN LATERAL aclexplode(attribute.attacl) AS acl "
+        "JOIN pg_roles AS grantee ON grantee.oid = acl.grantee "
+        "WHERE relation.relnamespace = 'public'::regnamespace "
+        "AND grantee.rolname IN ('ue_app', 'ue_worker')"
+    ).fetchall()
+    return {tuple(row) for row in rows}
+
+
+def _assert_narrowed(server: OwnedPostgres, passwords: dict[str, str]) -> None:
+    with _login(server, "ue_app", passwords["ue_app"], APP_DATABASE) as runtime:
+        for statement in DENIED:
+            with pytest.raises(errors.InsufficientPrivilege):
+                runtime.execute(statement)
+        leaves = runtime.execute(
+            "SELECT child.relname::text FROM pg_inherits "
+            "JOIN pg_class AS child ON child.oid = inhrelid "
+            "WHERE inhparent = 'public.data_access_logs'::regclass"
+        ).fetchall()
+        assert leaves
+        for (leaf,) in leaves:
+            delete = sql.SQL("DELETE FROM {} WHERE false")
+            with pytest.raises(errors.InsufficientPrivilege):
+                runtime.execute(delete.format(sql.Identifier("public", leaf)))
+        # What the application does write stays allowed.
+        runtime.execute("DELETE FROM public.data_access_logs WHERE false")
+        runtime.execute("UPDATE public.stored_events SET status = status WHERE false")
+        runtime.execute("SELECT count(*) FROM public.tenants")
+    with _login(server, "ue_worker", passwords["ue_worker"], APP_DATABASE) as worker:
+        with pytest.raises(errors.InsufficientPrivilege):
+            worker.execute("UPDATE public.tenants SET name = 'x' WHERE false")
+
+
+def test_a_fresh_server_is_narrowed_without_a_second_bootstrap(
+    fresh_server: OwnedPostgres, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passwords = _provision(fresh_server)
+
+    _upgrade_and_maintain(fresh_server, passwords["ue_migrator"], monkeypatch)
+
+    _assert_narrowed(fresh_server, passwords)
+    with _login(
+        fresh_server, "ue_migrator", passwords["ue_migrator"], APP_DATABASE
+    ) as owner:
+        fresh = _runtime_privileges(owner)
+
+    # An existing server: the next start bootstraps again with the tables in place.
+    result = _run_roles_bootstrap(fresh_server, passwords)
+    assert result.exit_code == 0, f"bootstrap failed: {result}"
+    _assert_narrowed(fresh_server, passwords)
+    _upgrade_and_maintain(fresh_server, passwords["ue_migrator"], monkeypatch)
+    _assert_narrowed(fresh_server, passwords)
+    with _login(
+        fresh_server, "ue_migrator", passwords["ue_migrator"], APP_DATABASE
+    ) as owner:
+        assert _runtime_privileges(owner) == fresh

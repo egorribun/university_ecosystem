@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import engine
 from app.core.logging import get_logger
+from app.services.runtime_grants import narrow_runtime_grants
 
 logger = get_logger(__name__)
 
@@ -629,7 +630,9 @@ async def start_partition_management_scheduler(
 
 
 async def run_maintenance() -> int:
-    """Create, prune and isolate partitions; return the process exit status.
+    """Create, prune and isolate partitions and narrow the runtime grants.
+
+    Returns the process exit status.
 
     Run by the migrations service as ``python -m app.services.partition_manager``
     immediately after ``alembic upgrade head``, under the migrator login. Any
@@ -640,6 +643,10 @@ async def run_maintenance() -> int:
         if not await ensure_partitions_exist(strict=True):
             logger.error("Partition maintenance refused: run it as the migrator role")
             return 1
+        async with engine.connect() as conn:
+            if conn.dialect.name == "postgresql":
+                # The tables of a first migration still carry the default grants.
+                await narrow_runtime_grants(conn)
         logger.info("Partition maintenance completed")
         return 0
     except Exception as exc:  # RZ-22-01-JUSTIFIED: domain exception conversion

@@ -88,10 +88,16 @@ def _bootstrap(server: OwnedPostgres) -> int:
     filename = f"role-bootstrap-{uuid4().hex}.sql"
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w") as tar:
-        member = tarfile.TarInfo(filename)
-        member.size = len(source)
-        member.mode = 0o600
-        tar.addfile(member, io.BytesIO(source))
+        # psql resolves the script's `\ir` beside the script itself.
+        included = _SQL.with_name("bootstrap-narrow-grants.sql")
+        for member_name, content in (
+            (filename, source),
+            (included.name, included.read_bytes()),
+        ):
+            member = tarfile.TarInfo(member_name)
+            member.size = len(content)
+            member.mode = 0o600
+            tar.addfile(member, io.BytesIO(content))
     client = server._lease.client
     assert _docker_call(
         lambda: client.put_archive(server.container_id, "/root", archive.getvalue()),
