@@ -104,7 +104,7 @@ export function useEventRegistration({
     []
   )
 
-  const beginPendingOperation = useCallback((operationScope: RegistrationScope) => {
+  const beginPendingOperation = (operationScope: RegistrationScope) => {
     const operation: PendingOperation = { scope: operationScope }
     setPendingOperations((current) => {
       const next = new Set(current)
@@ -119,7 +119,7 @@ export function useEventRegistration({
         return next
       })
     }
-  }, [])
+  }
 
   // Tag optimistic values with the object-identity scope generation. Pending
   // optimistic state from A is ignored as soon as render switches to B.
