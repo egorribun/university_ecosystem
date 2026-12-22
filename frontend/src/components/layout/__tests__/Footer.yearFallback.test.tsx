@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Footer from "@/components/layout/Footer"
+import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
@@ -27,19 +28,17 @@ vi.mock("@tanstack/react-router", () => ({
 const NEW_YEAR_EVE_UTC = new Date("2026-12-31T22:30:00.000Z")
 
 describe("Footer year fallback without campus timezone", () => {
-  let previousTimezone: string | undefined
+  let browser: ReturnType<typeof mockBrowserTimeZone>
 
   beforeEach(() => {
-    previousTimezone = process.env.TZ
-    process.env.TZ = "Europe/Istanbul"
+    browser = mockBrowserTimeZone("Europe/Istanbul")
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(NEW_YEAR_EVE_UTC)
   })
 
   afterEach(() => {
     vi.useRealTimers()
-    if (previousTimezone === undefined) delete process.env.TZ
-    else process.env.TZ = previousTimezone
+    browser.restore()
   })
 
   it("uses local calendar year on client render when campus timezone is unavailable", () => {

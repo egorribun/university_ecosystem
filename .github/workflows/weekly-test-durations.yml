@@ -115,6 +115,10 @@ jobs:
           path: pytest-report.xml
           if-no-files-found: error
 
+  # The refreshed map leaves this workflow only as an artifact with provenance:
+  # Actions may not open pull requests here, so no job holds a write permission,
+  # commits, pushes or opens one. "Weekly test duration refresh" in
+  # docs/testing/ci-check-catalog-runbook.md describes how the map is landed.
   refresh:
     name: Refresh pytest duration map
     needs: refresh-shard
@@ -123,8 +127,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       actions: read
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Fail if a duration shard failed
         if: ${{ needs.refresh-shard.result != 'success' }}
@@ -177,12 +180,16 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # "Re-run failed jobs" uploads only the re-run shards under the new
+      # attempt: download every attempt of this run, and the merge takes the
+      # newest one of each shard.
       - name: Download shard JUnit reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: weekly-test-duration-shard-*-attempt-${{ github.run_attempt }}
+          pattern: weekly-test-duration-shard-*
           path: junit-reports
           merge-multiple: false
+          digest-mismatch: error
 
       - name: Merge shard JUnit reports
         run: >-
@@ -190,6 +197,7 @@ jobs:
           --input junit-reports
           --output pytest-report.xml
           --expected-shards 4
+          --run-attempt "$GITHUB_RUN_ATTEMPT"
 
       - name: Upload merged JUnit report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -198,36 +206,33 @@ jobs:
           path: pytest-report.xml
           if-no-files-found: error
 
+      # The refreshed copy is built beside the checkout, so the tracked map stays
+      # as the source commit has it and the two can be compared.
       - name: Rewrite duration map
-        run: >-
-          uv run python scripts/quality/update_test_durations.py pytest-report.xml
-          --output quality/test-durations.json
-
-      - name: Open update pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${GH_TOKEN:-}" ]]; then
-            echo "::error::GitHub token is required for the trusted duration refresh."
-            exit 1
-          fi
-          if git diff --quiet -- quality/test-durations.json; then
-            echo "Historical duration map is already current."
-            exit 0
-          fi
-          branch="automation/test-durations-${GITHUB_RUN_ID}"
-          git switch --create "$branch"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add quality/test-durations.json
-          git commit -m "chore(quality): refresh pytest duration map"
-          git -c credential.helper= \
-            -c 'credential.https://github.com.helper=!gh auth git-credential' \
-            push --set-upstream origin "$branch"
-          gh pr create \
-            --base main \
-            --head "$branch" \
-            --title "chore(quality): refresh pytest duration map" \
-            --body "Automated weekly refresh from pytest JUnit timings."
+          mkdir test-duration-map
+          cp quality/test-durations.json test-duration-map/test-durations.json
+          uv run python scripts/quality/update_test_durations.py pytest-report.xml \
+            --output test-duration-map/test-durations.json
+
+      - name: Record duration map provenance
+        shell: bash
+        run: >-
+          uv run python scripts/quality/duration_map_provenance.py
+          --map test-duration-map/test-durations.json
+          --checked-in quality/test-durations.json
+          --report pytest-report.xml
+          --source-sha "$GITHUB_SHA"
+          --run-id "$GITHUB_RUN_ID"
+          --run-attempt "$GITHUB_RUN_ATTEMPT"
+          --output test-duration-map/provenance.json
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload refreshed duration map
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: weekly-test-duration-map-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: test-duration-map
+          if-no-files-found: error

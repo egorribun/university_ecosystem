@@ -360,11 +360,16 @@ async def test_register_names_the_rule_a_policy_rejection_broke() -> None:
 
 
 @pytest.mark.asyncio
-async def test_concurrent_failed_attempts_serialize_lockout_threshold() -> None:
+async def test_concurrent_failed_attempts_serialize_lockout_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Concurrent bad credentials must not lose attempts or double-trigger a threshold."""
     import asyncio
 
+    from app.core.config import settings
     from app.services.auth.lockout import LockoutService
+
+    monkeypatch.setattr(settings, "auth_lockout_account_thresholds", "")
 
     email = "failed-login@example.test"
     committed_attempts: list[SimpleNamespace] = []
@@ -393,7 +398,7 @@ async def test_concurrent_failed_attempts_serialize_lockout_threshold() -> None:
             self.session = session
 
         async def create_failed_attempt(
-            self, *, email: str, user_id: object | None
+            self, *, email: str, user_id: object | None, ip_address: str
         ) -> SimpleNamespace:
             attempt = SimpleNamespace(
                 email=email,
@@ -413,16 +418,16 @@ async def test_concurrent_failed_attempts_serialize_lockout_threshold() -> None:
         service.repo = FakeRepository(session)  # type: ignore[assignment]
 
         async def fetch_recent_attempts(
-            requested_email: str, limit: int, *, for_update: bool = False
+            requested_email: str, limit: int, *, source: str, for_update: bool = False
         ) -> list[SimpleNamespace]:
-            del for_update
+            del source, for_update
             rows = [row for row in committed_attempts if row.email == requested_email]
             return sorted(rows, key=lambda row: row.attempted_at, reverse=True)[:limit][
                 ::-1
             ]
 
         service._fetch_recent_attempts = fetch_recent_attempts  # type: ignore[method-assign]
-        return await service.register_failed_attempt(email, None)
+        return await service.register_failed_attempt(email, None, "192.0.2.1")
 
     outcomes = await asyncio.gather(run_failed_attempt(), run_failed_attempt())
 
