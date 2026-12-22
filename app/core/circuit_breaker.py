@@ -1,7 +1,7 @@
 """Circuit Breaker pattern implementation for external service protection.
 
 This module provides a robust circuit breaker implementation to prevent cascading
-failures when external services (Spotify API, ClamAV, etc.) become unavailable.
+failures when external services (ClamAV, object storage, etc.) become unavailable.
 
 States:
     CLOSED: Normal operation, requests pass through
@@ -99,7 +99,7 @@ class CircuitBreaker:
     """Async-safe circuit breaker with configurable thresholds.
 
     Usage:
-        circuit = CircuitBreaker("spotify", config=CircuitBreakerConfig())
+        circuit = CircuitBreaker("clamav", config=CircuitBreakerConfig())
 
         async with circuit:
             response = await external_api_call()

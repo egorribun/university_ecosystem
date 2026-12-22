@@ -19,7 +19,7 @@ def test_map_user_orm_to_dict():
     user.mfa_last_verified_at = None
     user.created_at = "2026-01-01T00:00:00Z"
 
-    # 1. Profile, Edu, Prefs, Spotify set
+    # 1. Profile, Edu, Prefs set
     user.profile = MagicMock(
         full_name="John Doe",
         avatar_url="avatar",
@@ -45,11 +45,6 @@ def test_map_user_orm_to_dict():
         dnd_end="08:00",
         timezone="EST",
     )
-    user.spotify = MagicMock(
-        is_connected=True,
-        display_name="SpotifyUser",
-    )
-    user.spotify_is_connected = True
     user.totp_enrollments = ["totp1"]
     user.mfa_challenges = ["chal1"]
     user.pending_email = "pending@example.com"
@@ -85,8 +80,6 @@ def test_map_user_orm_to_dict():
     }
     assert res["institute"] == "MIT"
     assert res["dnd_enabled"] is True
-    assert res["spotify_connected"] is True
-    assert res["spotify_display_name"] == "SpotifyUser"
     assert res["recovery_codes_left"] == 2
 
     # 2. None relations / defaults fallback
@@ -95,8 +88,6 @@ def test_map_user_orm_to_dict():
     user_none.profile = None
     user_none.education_path = None
     user_none.preferences = None
-    user_none.spotify = None
-    user_none.spotify_is_connected = False
     user_none.totp_enrollments = []
     user_none.mfa_challenges = []
     user_none.pending_email = None
@@ -117,8 +108,6 @@ def test_map_user_orm_to_dict():
     assert res_none["education_path"] is None
     assert res_none["institute"] is None
     assert res_none["dnd_enabled"] is False
-    assert res_none["spotify_connected"] is False
-    assert res_none["spotify_display_name"] is None
     assert res_none["recovery_codes_left"] == 0
 
 

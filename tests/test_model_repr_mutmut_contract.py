@@ -18,7 +18,6 @@ from app.models.notifications import (
     UserPushTopic,
 )
 from app.models.schedule import Group, Schedule
-from app.models.spotify import SpotifyIntegration
 from app.models.users import (
     EducationPath,
     InviteCode,
@@ -118,16 +117,6 @@ def test_remaining_model_reprs_are_mapped_in_mutmut_stats() -> None:
     ) == (
         f"<Schedule(id={identifier}, group_id={other_identifier}, "
         f"subject='{'S' * 20}...', starts={timestamp})>"
-    )
-    assert (
-        repr(
-            SpotifyIntegration(
-                user_id=identifier,
-                is_connected=True,
-                is_playing=False,
-            )
-        )
-        == f"<SpotifyIntegration(user_id={identifier}, connected=True, playing=False)>"
     )
     user = User(
         id=identifier,

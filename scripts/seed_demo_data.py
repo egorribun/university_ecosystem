@@ -118,8 +118,8 @@ def _pair(base: datetime, pair: int) -> tuple[datetime, datetime]:
 # ---------------------------------------------------------------------------
 
 # Bundled demo photographs (provenance in demo_media/PROVENANCE.json). The seed
-# stores them like uploads so pages load them from the site itself: img-src
-# allows no third-party image host apart from Spotify album art (ADR-047).
+# stores them like uploads so pages load them from the site itself, not from a
+# third-party image host (ADR-047).
 DEMO_MEDIA_DIR = Path(__file__).resolve().parent / "demo_media"
 # Public prefixes served by the image proxy. The content-addressed ``demo_``
 # names match no upload ownership pattern, so ownership-based cleanup of one

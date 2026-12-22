@@ -700,7 +700,6 @@ _DEV_OVERRIDES = [
         ("--set", "backend.config.internalHMACSecret=ci-placeholder"),
         ("--set", "backend.config.wsHubInternalSecret=ci-placeholder"),
         ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),
-        ("--set", "backend.config.spotifyTokenSecret=ci-placeholder"),
         ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),
         ("--set", "backend.config.spicedbPresharedKey=ci-placeholder"),
         ("--set", "backend.config.auditLogSecret=ci-placeholder"),

@@ -11,76 +11,28 @@ from functools import lru_cache
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from app.core.config import settings
-from app.core.db.encryption import EncryptedString as EncryptedString
 from app.core.db.encryption import TotpEncryptedString as TotpEncryptedString
 from app.core.logging import get_logger
 
 _logger = get_logger(__name__)
 
 
-class SpotifyEncryptionError(RuntimeError):
-    """Raised when Spotify token encryption fails."""
-
-
 class TotpEncryptionError(RuntimeError):
     """Raised when a TOTP enrollment secret cannot be safely encrypted or read."""
 
 
-def _normalize_secret(secret: str) -> str:
-    value = secret.strip()
-    if not value:
-        raise SpotifyEncryptionError("SPOTIFY_TOKEN_SECRET contains an empty entry")
-    # ``Fernet`` will validate the key format; propagate errors with more context.
-    try:
-        Fernet(value.encode("utf-8"))
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — wraps cryptography errors into SpotifyEncryptionError
-        raise SpotifyEncryptionError(
-            "Invalid SPOTIFY_TOKEN_SECRET entry; expected a Fernet key"
-        ) from exc
-    return value
-
-
-@lru_cache(maxsize=4)
-def _build_cipher(raw_secret: str) -> Fernet | MultiFernet:
-    secrets = [
-        _normalize_secret(item) for item in raw_secret.split(",") if item.strip()
-    ]
-    if not secrets:
-        raise SpotifyEncryptionError("SPOTIFY_TOKEN_SECRET is not configured")
-    ciphers = [Fernet(secret.encode("utf-8")) for secret in secrets]
-    if len(ciphers) == 1:
-        return ciphers[0]
-    return MultiFernet(ciphers)
-
-
 def _derive_spotify_fallback_key(secret_key: str) -> str:
+    """The ``SECRET_KEY``-derived key the removed Spotify integration fell back to.
+
+    Old TOTP enrollments may still be encrypted with it, so an operator can list it
+    as a non-active key-ring entry (ADR-013, ADR-062). It must never be active.
+    """
     digest = hashlib.sha256(secret_key.encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii")
 
 
-def _derive_default_secret() -> str:
-    """Derive a deterministic Fernet key from the primary app secret.
-
-    When ``SPOTIFY_TOKEN_SECRET`` is not explicitly configured we fall back to a key
-    derived from :setting:`secret_key`. This keeps development environments working
-    out of the box while still requiring a strong base secret.
-    """
-
-    primary = settings.secret_key.strip()
-    if not primary:
-        raise SpotifyEncryptionError("SPOTIFY_TOKEN_SECRET is not configured")
-    return _derive_spotify_fallback_key(primary)
-
-
-def _get_cipher() -> Fernet | MultiFernet:
-    raw = settings.spotify_token_secret.strip()
-    if not raw:
-        raw = _derive_default_secret()
-    return _build_cipher(raw)
-
-
 def _derive_totp_default_key() -> str:
-    """Derive a stable local-only key distinct from Spotify's fallback key."""
+    """Derive a stable local-only key distinct from the legacy fallback key."""
     primary = settings.secret_key.strip()
     if not primary:
         raise TotpEncryptionError("MFA_TOTP_ENCRYPTION_KEYS is not configured")
@@ -114,23 +66,17 @@ def _ensure_totp_active_key_independent(raw_keyring: str, active_key_id: str) ->
     if active_key is None:
         raise TotpEncryptionError("Invalid MFA TOTP encryption configuration")
 
-    spotify_keys = [
-        key.strip()
-        for key in str(getattr(settings, "spotify_token_secret", "") or "").split(",")
-        if key.strip()
-    ]
-    secret_key = str(getattr(settings, "secret_key", "") or "").strip()
-    if secret_key:
-        spotify_keys.append(_derive_spotify_fallback_key(secret_key))
-
     active_key_material, _ = _validated_totp_fernet_key(active_key)
-    spotify_key_materials = [_validated_totp_fernet_key(key)[0] for key in spotify_keys]
-    if any(
-        hmac.compare_digest(active_key_material, key_material)
-        for key_material in spotify_key_materials
-    ):
+    secret_key = str(getattr(settings, "secret_key", "") or "").strip()
+    if not secret_key:
+        return
+    legacy_material, _ = _validated_totp_fernet_key(
+        _derive_spotify_fallback_key(secret_key)
+    )
+    if hmac.compare_digest(active_key_material, legacy_material):
         raise TotpEncryptionError(
-            "The active MFA_TOTP key must be independent of Spotify encryption keys"
+            "The active MFA_TOTP key must be independent of the legacy "
+            "SECRET_KEY-derived key"
         )
 
 
@@ -263,66 +209,4 @@ def rotate_totp_encrypted_string(value: str | bytes | None) -> str | None:
 
 def reset_cached_cipher() -> None:
     """Clear cached ciphers (useful in tests when configured keys change)."""
-    _build_cipher.cache_clear()
     _build_totp_cipher.cache_clear()
-
-
-def encrypt_string(value: str | bytes | None) -> str | None:
-    """Encrypt a value using the configured Fernet key.
-
-    Empty strings are normalised to ``None`` to avoid storing meaningless blobs.
-    """
-
-    if value is None:
-        return None
-    if isinstance(value, bytes):
-        if not value:
-            return None
-        data = value
-    else:
-        if value == "":
-            return None
-        data = value.encode("utf-8")
-    token = _get_cipher().encrypt(data)
-    return token.decode("utf-8")
-
-
-def decrypt_string(value: str | bytes | None) -> str | None:
-    """Decrypt a value previously produced by :func:`encrypt_string`.
-
-    If decryption fails (e.g., due to key change), returns None and logs a warning
-    instead of raising an exception to prevent application crashes.
-    """
-    if value is None:
-        return None
-    if isinstance(value, bytes):
-        if not value:
-            return None
-        token = value
-    else:
-        if value == "":
-            return None
-        token = value.encode("utf-8")
-    try:
-        data = _get_cipher().decrypt(token)
-    except InvalidToken:
-        _logger.warning(
-            "Failed to decrypt stored token (key mismatch?). Returning None."
-        )
-        return None
-    return data.decode("utf-8")
-
-
-def rotate_encrypted_string(value: str | bytes | None) -> str | None:
-    """Re-encrypt a token with the primary key when multiple keys are provided."""
-
-    if value is None:
-        return None
-    cipher = _get_cipher()
-    raw = value.encode("utf-8") if isinstance(value, str) else value
-    if not raw:
-        return None
-    if isinstance(cipher, MultiFernet):
-        rotated = cipher.rotate(raw)
-        return rotated.decode("utf-8")
-    return value if isinstance(value, str) else value.decode("utf-8")

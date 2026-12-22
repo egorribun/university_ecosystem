@@ -19,9 +19,6 @@
 #   POSTGRES_PASSWORD_SOURCE_FILE=/etc/university/secrets/postgres_password
 #   MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_totp_encryption_keys
 #   VAPID_PRIVATE_KEY_SOURCE_FILE=/etc/university/secrets/vapid_private_key
-#   SPOTIFY_CLIENT_SECRET_SOURCE_FILE=/etc/university/secrets/spotify_client_secret
-#   SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE=/etc/university/secrets/spotify_oauth_state_secret
-#   SPOTIFY_TOKEN_SECRET_SOURCE_FILE=/etc/university/secrets/spotify_token_secret
 #   AUDIT_LOG_SECRET_SOURCE_FILE=/etc/university/secrets/audit_log_secret
 #   ELASTICSEARCH_PASSWORD_SOURCE_FILE=/etc/university/secrets/elasticsearch_password
 #   INTERNAL_AUTH_TOKEN_SOURCE_FILE=/etc/university/secrets/internal_auth_token
@@ -49,11 +46,9 @@
 #     the public subnet UE_PUBLIC_NET_SUBNET (default 10.210.12.0/24); the gateway
 #     takes the client address from Caddy's forwarded headers only for these peers>
 #   WS_HUB_TRUSTED_PROXIES=<the same Caddy address for the ws-hub upgrade limiter>
-# Every path above is required. Only VAPID private, Spotify client, and Spotify
-# OAuth-state sources may be empty regular files, and only while their respective
-# integrations are disabled. Spotify requires a client ID, client secret, and
-# OAuth-state secret together. The token-encryption secret is always non-empty
-# for every production Python service. Never generate placeholder credentials.
+# Every path above is required. Only the VAPID private source may be an empty
+# regular file, and only while Web Push is disabled. Never generate placeholder
+# credentials.
 # The operator also supplies ELASTICSEARCH_URL (HTTPS), a TLS-capable
 # SPICEDB_ENDPOINT, and EVENT_FILE_SCANNER_HOST; Compose fails rendering when any
 # is absent. The bundled SpiceDB service is configured without TLS, so production
@@ -152,12 +147,6 @@ secrets:
     file: ${MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE:?Set MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE for production}
   vapid_private_key:
     file: ${VAPID_PRIVATE_KEY_SOURCE_FILE:?Set VAPID_PRIVATE_KEY_SOURCE_FILE for production}
-  spotify_client_secret:
-    file: ${SPOTIFY_CLIENT_SECRET_SOURCE_FILE:?Set SPOTIFY_CLIENT_SECRET_SOURCE_FILE for production}
-  spotify_oauth_state_secret:
-    file: ${SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE:?Set SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE for production}
-  spotify_token_secret:
-    file: ${SPOTIFY_TOKEN_SECRET_SOURCE_FILE:?Set SPOTIFY_TOKEN_SECRET_SOURCE_FILE for production}
   audit_log_secret:
     file: ${AUDIT_LOG_SECRET_SOURCE_FILE:?Set AUDIT_LOG_SECRET_SOURCE_FILE for production}
   elasticsearch_password:
@@ -213,9 +202,6 @@ services:
       - revocation_redis_url
       - mfa_totp_encryption_keys
       - vapid_private_key
-      - spotify_client_secret
-      - spotify_oauth_state_secret
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -250,9 +236,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
-      SPOTIFY_CLIENT_SECRET_FILE: /run/secrets/spotify_client_secret
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: /run/secrets/spotify_oauth_state_secret
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       # the API keys rate limits on the forwarded client address only for
       # peers listed here. Name the Caddy and gateway CIDRs; the API refuses to start
       # with an empty list in production.
@@ -280,9 +263,6 @@ services:
       EMBEDDED_OUTBOX_WORKER_ENABLED: "false"
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
-      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
-      SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       # Tempo's OTLP receiver takes traces only; logs and metrics sent to it fail
       # with "unknown service ...collector.logs" and fill the log. Traces stay on.
@@ -371,7 +351,6 @@ services:
       - cache_redis_url
       - rate_limit_storage_uri
       - vapid_private_key
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -403,10 +382,7 @@ services:
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
-      SPOTIFY_CLIENT_ID: !reset null
       VAPID_PRIVATE_KEY: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
       MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ENCRYPTION_KEYS_FILE: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: !reset null
@@ -416,7 +392,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/notifications_database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
@@ -430,7 +405,6 @@ services:
       SPICEDB_PRESHARED_KEY: !reset null
       TOKEN_HMAC_SECRET: !reset null
       INTERNAL_AUTH_TOKEN: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
       ELASTICSEARCH_PASSWORD: !reset null
@@ -445,8 +419,6 @@ services:
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
       REVOCATION_REDIS_URL_FILE: !reset null
-      SPOTIFY_CLIENT_SECRET_FILE: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -483,7 +455,6 @@ services:
       - vapid_private_key
       - storage_s3_access_key_id
       - storage_s3_secret_access_key
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -504,7 +475,6 @@ services:
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
       MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ENCRYPTION_KEYS_FILE: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: !reset null
@@ -512,7 +482,6 @@ services:
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
@@ -522,13 +491,11 @@ services:
       REVOCATION_REDIS_URL: !reset null
       VAPID_PRIVATE_KEY: !reset null
       INTERNAL_HMAC_SECRET: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
       WS_HUB_INTERNAL_SECRET: !reset null
       CACHE_REDIS_URL: !reset null
       SPICEDB_PRESHARED_KEY: !reset null
       TOKEN_HMAC_SECRET: !reset null
       INTERNAL_AUTH_TOKEN: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
       ELASTICSEARCH_PASSWORD: !reset null
@@ -569,9 +536,6 @@ services:
       STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
       STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
       REVOCATION_REDIS_URL_FILE: !reset null
-      SPOTIFY_CLIENT_SECRET_FILE: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
-      SPOTIFY_CLIENT_ID: !reset null
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -615,7 +579,6 @@ services:
       - rate_limit_storage_uri
       - revocation_redis_url
       - mfa_totp_encryption_keys
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -639,14 +602,12 @@ services:
       MVP_TENANT_SLUG: ${MVP_TENANT_SLUG:?Set MVP_TENANT_SLUG to the slug of the production organization}
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
       MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: ${MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID:?Set MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID for production}
       MFA_TOTP_ENCRYPTION_KEYS_FILE: /run/secrets/mfa_totp_encryption_keys
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE: !reset null
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/migration_database_url
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
@@ -656,13 +617,11 @@ services:
       REVOCATION_REDIS_URL: !reset null
       VAPID_PRIVATE_KEY: !reset null
       INTERNAL_HMAC_SECRET: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
       WS_HUB_INTERNAL_SECRET: !reset null
       CACHE_REDIS_URL: !reset null
       SPICEDB_PRESHARED_KEY: !reset null
       TOKEN_HMAC_SECRET: !reset null
       INTERNAL_AUTH_TOKEN: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
       NATS_AUTH_TOKEN: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
@@ -679,9 +638,6 @@ services:
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
       VAPID_PRIVATE_KEY_FILE: !reset null
-      SPOTIFY_CLIENT_SECRET_FILE: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
-      SPOTIFY_CLIENT_ID: !reset null
     depends_on:
       postgres:
         condition: service_healthy

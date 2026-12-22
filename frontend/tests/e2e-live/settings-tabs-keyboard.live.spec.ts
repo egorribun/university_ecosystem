@@ -14,25 +14,25 @@ test("Settings tabs follow APG keyboard focus, activation, and panel association
   const tabs = tablist.getByRole("tab")
   const accountTab = tabs.nth(0)
   const generalTab = tabs.nth(1)
-  const integrationsTab = tabs.nth(5)
+  const sessionsTab = tabs.nth(4)
   const panel = page.getByRole("tabpanel")
 
   await expect(tablist).toBeVisible()
   await expect(tablist).toHaveAttribute("aria-orientation", "horizontal")
-  await expect(tabs).toHaveCount(6)
+  await expect(tabs).toHaveCount(5)
   await expect(panel).toBeVisible()
   await expect(panel).toHaveAttribute("tabindex", "0")
 
   const panelId = await panel.getAttribute("id")
   expect(panelId).toBeTruthy()
   const tabIds: string[] = []
-  for (let tabIndex = 0; tabIndex < 6; tabIndex += 1) {
+  for (let tabIndex = 0; tabIndex < 5; tabIndex += 1) {
     const tabId = await tabs.nth(tabIndex).getAttribute("id")
     expect(tabId).toBeTruthy()
     tabIds.push(tabId ?? "")
     await expect(tabs.nth(tabIndex)).toHaveAttribute("aria-controls", panelId ?? "")
   }
-  expect(new Set(tabIds).size).toBe(6)
+  expect(new Set(tabIds).size).toBe(5)
 
   const expectSelection = async (index: number, url: RegExp) => {
     const selectedTab = tabs.nth(index)
@@ -47,7 +47,7 @@ test("Settings tabs follow APG keyboard focus, activation, and panel association
     await expect(panel).toHaveAttribute("aria-labelledby", selectedTabId ?? "")
     await expect(page).toHaveURL(url)
 
-    for (let tabIndex = 0; tabIndex < 6; tabIndex += 1) {
+    for (let tabIndex = 0; tabIndex < 5; tabIndex += 1) {
       if (tabIndex === index) continue
       await expect(tabs.nth(tabIndex)).toHaveAttribute("aria-selected", "false")
       await expect(tabs.nth(tabIndex)).toHaveAttribute("tabindex", "-1")
@@ -67,14 +67,14 @@ test("Settings tabs follow APG keyboard focus, activation, and panel association
 
   // End/Home move focus and automatically activate the last/first tab.
   await page.keyboard.press("End")
-  await expectSelection(5, /\/settings\?tab=integrations(?:&|$)/u)
-  await expect(integrationsTab).toBeFocused()
+  await expectSelection(4, /\/settings\?tab=sessions(?:&|$)/u)
+  await expect(sessionsTab).toBeFocused()
 
   // Arrow keys wrap at both ends and keep URL + tabpanel labeling in sync.
   await page.keyboard.press("ArrowRight")
   await expectSelection(0, /\/settings$/u)
   await page.keyboard.press("ArrowLeft")
-  await expectSelection(5, /\/settings\?tab=integrations(?:&|$)/u)
+  await expectSelection(4, /\/settings\?tab=sessions(?:&|$)/u)
   await page.keyboard.press("Home")
   await expectSelection(0, /\/settings$/u)
 

@@ -250,8 +250,8 @@ describe("Route Loaders & validateSearch validation", () => {
       expect(parsedEmpty).toEqual({ tab: SETTINGS_TAB.ACCOUNT })
 
       // Legacy numeric indices keep their original tab
-      const parsedLegacy = (validateSearch as any)({ tab: "2", spotify: "connected" })
-      expect(parsedLegacy).toEqual({ tab: SETTINGS_TAB.SECURITY, spotify: "connected" })
+      const parsedLegacy = (validateSearch as any)({ tab: "2" })
+      expect(parsedLegacy).toEqual({ tab: SETTINGS_TAB.SECURITY })
 
       const parsedValid = (validateSearch as any)({ tab: "sessions", edit: 1 })
       expect(parsedValid).toEqual({ tab: SETTINGS_TAB.SESSIONS, edit: 1 })
@@ -264,11 +264,9 @@ describe("Route Loaders & validateSearch validation", () => {
       const next = (search: Record<string, unknown>) => search
 
       expect(stripDefaultTab({ search: { tab: SETTINGS_TAB.ACCOUNT }, next })).toEqual({})
-      expect(
-        stripDefaultTab({ search: { tab: SETTINGS_TAB.SECURITY, spotify: "connected" }, next })
-      ).toEqual({
+      expect(stripDefaultTab({ search: { tab: SETTINGS_TAB.SECURITY, edit: 1 }, next })).toEqual({
         tab: SETTINGS_TAB.SECURITY,
-        spotify: "connected",
+        edit: 1,
       })
     })
 

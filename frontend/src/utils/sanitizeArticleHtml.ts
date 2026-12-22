@@ -111,9 +111,9 @@ const isUnsafeUrlAttribute = (name: string, value: string): boolean => {
     return name !== "src" || !SAFE_DATA_IMAGE_URL_PATTERN.test(value)
   }
   if (!SAFE_PROTOCOLS.has(url.protocol)) return true
-  // Article images load only from this site: img-src allows no other origin
-  // apart from Spotify album art (ADR-047). An image keeps only a relative URL;
-  // protocol-relative and backslash-authority forms resolve away from the base.
+  // Article images load only from this site (ADR-047). An image keeps only a
+  // relative URL; protocol-relative and backslash-authority forms resolve away
+  // from the base.
   return name === "src" && (URL_SCHEME_PATTERN.test(compact) || url.origin !== RELATIVE_URL_BASE)
 }
 

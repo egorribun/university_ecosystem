@@ -75,7 +75,7 @@ const DEFAULT_BACKEND_DYNAMIC_REGISTRY = {
     "errors.auth.mfa_step_up_required",
     "errors.users.create_failed",
     "errors.sessions.signing_key_missing",
-    "errors.spotify.rate_limited",
+    // Line kept: a Semgrep disposition binds later lines of this file by number.
     "errors.push.not_configured",
   ],
   "exc.message": [

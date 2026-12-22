@@ -39,8 +39,6 @@ def _testing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "CSRF_HMAC_SECRET",
         "IDEMPOTENCY_HMAC_SECRET",
         "INTERNAL_AUTH_TOKEN",
-        "SPOTIFY_OAUTH_STATE_SECRET",
-        "SPOTIFY_TOKEN_SECRET",
         "STORAGE_S3_ACCESS_KEY_ID",
         "STORAGE_S3_SECRET_ACCESS_KEY",
         "CWV_RUM_SIGNING_SECRET",
@@ -64,8 +62,6 @@ def _testing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "CSRF_HMAC_SECRET_FILE",
         "IDEMPOTENCY_HMAC_SECRET_FILE",
         "INTERNAL_AUTH_TOKEN_FILE",
-        "SPOTIFY_OAUTH_STATE_SECRET_FILE",
-        "SPOTIFY_TOKEN_SECRET_FILE",
         "STORAGE_S3_ACCESS_KEY_ID_FILE",
         "STORAGE_S3_SECRET_ACCESS_KEY_FILE",
         "CWV_RUM_SIGNING_SECRET_FILE",
@@ -110,8 +106,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
     idempotency_file = _write_secret(tmp_path, "idempotency-secret", idempotency_secret)
     internal_token = secrets.token_urlsafe(32)
     internal_token_file = _write_secret(tmp_path, "internal-token", internal_token)
-    spotify_secret = Fernet.generate_key().decode("ascii")
-    spotify_file = _write_secret(tmp_path, "spotify-secret", spotify_secret)
     s3_access = secrets.token_urlsafe(24)
     s3_access_file = _write_secret(tmp_path, "s3-access", s3_access)
     s3_secret = secrets.token_urlsafe(32)
@@ -125,7 +119,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
         ("CSRF_HMAC_SECRET_FILE", csrf_file),
         ("IDEMPOTENCY_HMAC_SECRET_FILE", idempotency_file),
         ("INTERNAL_AUTH_TOKEN_FILE", internal_token_file),
-        ("SPOTIFY_TOKEN_SECRET_FILE", spotify_file),
         ("STORAGE_S3_ACCESS_KEY_ID_FILE", s3_access_file),
         ("STORAGE_S3_SECRET_ACCESS_KEY_FILE", s3_secret_file),
     ):
@@ -172,7 +165,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
             str(csrf_file),
             str(idempotency_file),
             str(internal_token_file),
-            str(spotify_file),
             str(s3_access_file),
             str(s3_secret_file),
         }
@@ -209,7 +201,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
     assert settings.csrf_hmac_secret == csrf_secret
     assert settings.idempotency_hmac_secret == idempotency_secret
     assert settings.internal_auth_token == internal_token
-    assert settings.spotify_token_secret == spotify_secret
     assert settings.storage_s3_access_key_id == s3_access
     assert settings.storage_s3_secret_access_key == s3_secret
     assert settings.mfa_totp_encryption_keys == totp_keyring
@@ -235,7 +226,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
         csrf_secret,
         idempotency_secret,
         internal_token,
-        spotify_secret,
         s3_access,
         s3_secret,
         key_ring,
@@ -359,102 +349,16 @@ def test_configured_file_inputs_fail_closed_without_disclosing_content(
     assert "invalid-utf8" not in str(captured.value)
 
 
-@pytest.mark.parametrize(
-    ("env_name", "loader_name"),
-    [
-        ("VAPID_PRIVATE_KEY_FILE", "vapid"),
-        ("SPOTIFY_CLIENT_SECRET_FILE", "spotify"),
-        ("SPOTIFY_OAUTH_STATE_SECRET_FILE", "spotify-state"),
-    ],
-)
 def test_optional_integration_file_secret_accepts_explicit_empty_file(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    env_name: str,
-    loader_name: str,
-) -> None:
-    empty_file = tmp_path / f"{loader_name}-disabled-secret"
-    empty_file.write_bytes(b"  \n\t")
-    monkeypatch.setenv(env_name, str(empty_file))
-
-    if loader_name == "vapid":
-        from app.core.config.notifications import NotificationSettings
-
-        loaded = NotificationSettings._load_vapid_key("fallback-must-not-win")
-    elif loader_name == "spotify":
-        from app.core.config.integrations import IntegrationSettings
-
-        loaded = IntegrationSettings._load_spotify_secret("fallback-must-not-win")
-    else:
-        from app.core.config.integrations import IntegrationSettings
-
-        monkeypatch.setenv("ENVIRONMENT", "testing")
-        configured = IntegrationSettings(
-            _env_file=None,
-            elasticsearch_password=secrets.token_urlsafe(32),
-            spicedb_preshared_key="synthetic-spicedb-key",
-            ws_hub_internal_secret=secrets.token_urlsafe(32),
-        )
-        loaded = configured.spotify_oauth_state_secret
-
-    assert loaded == ""
-
-
-def test_production_spotify_credentials_must_be_configured_together(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core.config.integrations import IntegrationSettings
-
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    monkeypatch.setenv("ENVIRONMENT", "production")
-    with pytest.raises(
-        ValidationError, match="SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET"
-    ):
-        IntegrationSettings(
-            _env_file=None,
-            elasticsearch_password=secrets.token_urlsafe(32),
-            spicedb_preshared_key="synthetic-spicedb-key",
-            spotify_client_id="synthetic-spotify-client",
-            spotify_client_secret="",
-            spotify_oauth_state_secret=secrets.token_urlsafe(32),
-            ws_hub_internal_secret=secrets.token_urlsafe(32),
-        )
-
-
-def test_production_spotify_enabled_with_empty_state_file_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.core.config.integrations import IntegrationSettings
+    from app.core.config.notifications import NotificationSettings
 
-    empty_state_file = tmp_path / "spotify-state-disabled"
-    empty_state_file.write_bytes(b"\n")
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("SPOTIFY_OAUTH_STATE_SECRET_FILE", str(empty_state_file))
-
-    with pytest.raises(ValidationError, match="SPOTIFY_OAUTH_STATE_SECRET must be set"):
-        IntegrationSettings(
-            _env_file=None,
-            elasticsearch_password=secrets.token_urlsafe(32),
-            spicedb_preshared_key="synthetic-spicedb-key",
-            ws_hub_internal_secret=secrets.token_urlsafe(32),
-            spotify_client_id="synthetic-spotify-client",
-            spotify_client_secret=secrets.token_urlsafe(32),
-            spotify_oauth_state_secret=secrets.token_urlsafe(32),
-        )
-
-
-def test_spotify_token_secret_file_cannot_use_an_empty_optional_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    empty_file = tmp_path / "empty-spotify-token-secret"
+    empty_file = tmp_path / "vapid-disabled-secret"
     empty_file.write_bytes(b"  \n\t")
-    monkeypatch.setenv("SPOTIFY_TOKEN_SECRET_FILE", str(empty_file))
+    monkeypatch.setenv("VAPID_PRIVATE_KEY_FILE", str(empty_file))
 
-    with pytest.raises(ValueError, match="SPOTIFY_TOKEN_SECRET_FILE must not be empty"):
-        _load_file_secret("SPOTIFY_TOKEN_SECRET_FILE", "fallback-must-not-win")
+    assert NotificationSettings._load_vapid_key("fallback-must-not-win") == ""
 
 
 def test_unconfigured_file_returns_plain_value(monkeypatch: pytest.MonkeyPatch) -> None:

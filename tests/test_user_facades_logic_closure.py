@@ -196,7 +196,6 @@ async def test_anonymize_user_data_clears_relations_without_storage_io():
             record_book_number="42",
         ),
         preferences=SimpleNamespace(dnd_enabled=True, timezone="UTC"),
-        spotify=object(),
     )
 
     with patch("app.services.user.logic.delete_static_file", new=AsyncMock()) as delete:
@@ -216,7 +215,6 @@ async def test_anonymize_user_data_creates_profile_when_missing():
         profile=None,
         education_path=None,
         preferences=None,
-        spotify=None,
     )
 
     result = await anonymize_user_data(user)
@@ -236,7 +234,6 @@ async def test_anonymize_user_data_skips_falsy_placeholder_profile():
         profile=None,
         education_path=None,
         preferences=None,
-        spotify=None,
     )
 
     with patch(
@@ -267,7 +264,6 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
         ),
         education_path=None,
         preferences=None,
-        spotify=None,
     )
 
     with patch("app.services.user.logic.delete_static_file", new=AsyncMock()) as delete:

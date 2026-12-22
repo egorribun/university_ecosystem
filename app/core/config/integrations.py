@@ -8,19 +8,6 @@ from .base import _DEVELOPMENT_ENVIRONMENTS, BaseAppSettings, _load_file_secret
 
 
 class IntegrationSettings(BaseAppSettings):
-    spotify_client_id: str = ""
-    spotify_client_secret: str = ""
-    spotify_token_secret: str = ""
-    # Dedicated secret for short-lived OAuth2 state
-    # JWTs.  Must NOT be the main JWT signing key — state tokens are externally
-    # supplied by the Spotify callback and a confused-deputy attack could allow
-    # crafting a valid access token if both use the same key.
-    # Default falls back to spotify_token_secret for backward-compat during
-    # rollout. Set SPOTIFY_OAUTH_STATE_SECRET (or its explicit *_FILE path) in
-    # production when Spotify is enabled.
-    spotify_oauth_state_secret: str = ""
-    spotify_redirect_uri: str = "http://localhost:8000/spotify/callback"
-    spotify_scopes: str = "user-read-currently-playing user-read-playback-state"
     spicedb_endpoint: str = "spicedb:50051"
     spicedb_preshared_key: str = "development-preshared-key"
     flagd_host: str = "localhost"
@@ -46,11 +33,6 @@ class IntegrationSettings(BaseAppSettings):
     # Support Docker Secrets / Kubernetes Secrets
     # via the *_FILE convention.  This keeps plaintext secrets out of environment
     # variables (visible in `docker inspect` and `/proc/*/environ`).
-    @field_validator("spotify_client_secret", mode="before")
-    @classmethod
-    def _load_spotify_secret(cls, v: str | None) -> str | None:
-        return _load_file_secret("SPOTIFY_CLIENT_SECRET_FILE", v)
-
     @field_validator("spicedb_preshared_key", mode="before")
     @classmethod
     def _load_spicedb_key(cls, v: str | None) -> str | None:
@@ -114,21 +96,6 @@ class IntegrationSettings(BaseAppSettings):
             errors.append(
                 "SPICEDB_PRESHARED_KEY must not use the default development value. "
                 "Authorization decisions would be trivially bypassable."
-            )
-
-        # CONFIG-01 corollary: empty oauth state secret falls back to token secret —
-        # a confused-deputy attack could allow crafting a valid access token from
-        # a state token, since both are externally-supplied and user-controlled.
-        if bool(self.spotify_client_id) != bool(self.spotify_client_secret):
-            errors.append(
-                "SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET must be set together."
-            )
-
-        if self.spotify_client_id and not self.spotify_oauth_state_secret:
-            errors.append(
-                "SPOTIFY_OAUTH_STATE_SECRET must be set when Spotify is enabled. "
-                "Sharing the state secret with spotify_token_secret enables "
-                "confused-deputy attacks (state token → access token forgery)."
             )
 
         # Ws-hub cache invalidation endpoint is protected by this secret.

@@ -16,8 +16,7 @@ export const Route = createFileRoute("/_auth/settings")({
   ssr: "data-only",
   // SSR loader prefetches user + sessions.
   // Top-level component is a tab-routing shell; only
-  // useSearch + useState + useRef at render. Spotify-callback handler
-  // (Settings.tsx) lives inside useEffect → SSR-safe.
+  // useSearch + useState + useRef at render → SSR-safe.
   //
   // validateSearch makes the tab a deep-linkable URL param
   // (?tab=security, ?tab=sessions; legacy numeric indices still resolve).

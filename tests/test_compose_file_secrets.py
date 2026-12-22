@@ -35,9 +35,6 @@ _SECRET_NAMES = (
     "ue_temporal_db_password",
     "mfa_totp_encryption_keys",
     "vapid_private_key",
-    "spotify_client_secret",
-    "spotify_oauth_state_secret",
-    "spotify_token_secret",
     "audit_log_secret",
     "elasticsearch_password",
     "internal_auth_token",
@@ -68,9 +65,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "revocation_redis_url",
         "mfa_totp_encryption_keys",
         "vapid_private_key",
-        "spotify_client_secret",
-        "spotify_oauth_state_secret",
-        "spotify_token_secret",
         "audit_log_secret",
         "elasticsearch_password",
         "internal_auth_token",
@@ -94,7 +88,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "cache_redis_url",
         "rate_limit_storage_uri",
         "vapid_private_key",
-        "spotify_token_secret",
         "audit_log_secret",
         "elasticsearch_password",
         "internal_auth_token",
@@ -113,7 +106,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "vapid_private_key",
         "storage_s3_access_key_id",
         "storage_s3_secret_access_key",
-        "spotify_token_secret",
         "audit_log_secret",
         "elasticsearch_password",
         "internal_auth_token",
@@ -133,7 +125,6 @@ _PRODUCTION_SERVICE_SECRETS = {
         "rate_limit_storage_uri",
         "revocation_redis_url",
         "mfa_totp_encryption_keys",
-        "spotify_token_secret",
         "audit_log_secret",
         "elasticsearch_password",
         "internal_auth_token",
@@ -165,9 +156,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "REVOCATION_REDIS_URL_FILE": "/run/secrets/revocation_redis_url",
         "MFA_TOTP_ENCRYPTION_KEYS_FILE": "/run/secrets/mfa_totp_encryption_keys",
         "VAPID_PRIVATE_KEY_FILE": "/run/secrets/vapid_private_key",
-        "SPOTIFY_CLIENT_SECRET_FILE": "/run/secrets/spotify_client_secret",
-        "SPOTIFY_OAUTH_STATE_SECRET_FILE": "/run/secrets/spotify_oauth_state_secret",
-        "SPOTIFY_TOKEN_SECRET_FILE": "/run/secrets/spotify_token_secret",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
         "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
@@ -191,7 +179,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "CACHE_REDIS_URL_FILE": "/run/secrets/cache_redis_url",
         "RATE_LIMIT_STORAGE_URI_FILE": "/run/secrets/rate_limit_storage_uri",
         "VAPID_PRIVATE_KEY_FILE": "/run/secrets/vapid_private_key",
-        "SPOTIFY_TOKEN_SECRET_FILE": "/run/secrets/spotify_token_secret",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
         "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
@@ -206,7 +193,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "DATABASE_URL_FILE": "/run/secrets/database_url",
         "NATS_AUTH_TOKEN_FILE": "/run/secrets/nats_auth_token",
         "CACHE_REDIS_URL_FILE": "/run/secrets/cache_redis_url",
-        "SPOTIFY_TOKEN_SECRET_FILE": "/run/secrets/spotify_token_secret",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
         "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
@@ -230,7 +216,6 @@ _SERVICE_FILE_ENVIRONMENT = {
         "RATE_LIMIT_STORAGE_URI_FILE": "/run/secrets/rate_limit_storage_uri",
         "REVOCATION_REDIS_URL_FILE": "/run/secrets/revocation_redis_url",
         "MFA_TOTP_ENCRYPTION_KEYS_FILE": "/run/secrets/mfa_totp_encryption_keys",
-        "SPOTIFY_TOKEN_SECRET_FILE": "/run/secrets/spotify_token_secret",
         "AUDIT_LOG_SECRET_FILE": "/run/secrets/audit_log_secret",
         "ELASTICSEARCH_PASSWORD_FILE": "/run/secrets/elasticsearch_password",
         "INTERNAL_AUTH_TOKEN_FILE": "/run/secrets/internal_auth_token",
@@ -250,9 +235,6 @@ _SECRET_PLAINTEXT_ENVIRONMENT = (
     "REVOCATION_REDIS_URL",
     "MFA_TOTP_ENCRYPTION_KEYS",
     "VAPID_PRIVATE_KEY",
-    "SPOTIFY_CLIENT_SECRET",
-    "SPOTIFY_OAUTH_STATE_SECRET",
-    "SPOTIFY_TOKEN_SECRET",
     "AUDIT_LOG_SECRET",
     "ELASTICSEARCH_PASSWORD",
     "INTERNAL_AUTH_TOKEN",
@@ -333,29 +315,8 @@ def test_production_profile_renders_only_file_backed_secret_sources(
 
     backend_environment = services["backend"]["environment"]
     assert "VAPID_PRIVATE_KEY" not in backend_environment
-    assert "SPOTIFY_CLIENT_SECRET" not in backend_environment
     notifications_environment = services["notifications-worker"]["environment"]
     assert "VAPID_PRIVATE_KEY" not in notifications_environment
-    assert "SPOTIFY_CLIENT_SECRET" not in notifications_environment
-    assert "SPOTIFY_CLIENT_SECRET_FILE" not in notifications_environment
-    assert "SPOTIFY_CLIENT_ID" not in notifications_environment
-
-    for service_name in (
-        "backend",
-        "notifications-worker",
-        "outbox-worker",
-        "migrations",
-    ):
-        environment = services[service_name]["environment"]
-        assert "SPOTIFY_TOKEN_SECRET" not in environment
-        assert environment["SPOTIFY_TOKEN_SECRET_FILE"] == (
-            "/run/secrets/spotify_token_secret"
-        )
-    backend_environment = services["backend"]["environment"]
-    assert "SPOTIFY_OAUTH_STATE_SECRET" not in backend_environment
-    assert backend_environment["SPOTIFY_OAUTH_STATE_SECRET_FILE"] == (
-        "/run/secrets/spotify_oauth_state_secret"
-    )
 
     for service_name in ("backend", "migrations"):
         environment = services[service_name]["environment"]

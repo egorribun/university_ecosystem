@@ -9,8 +9,8 @@ from app.schemas.dtos import StoryDTO
 from app.services.news_media import canonical_upload_key
 
 # The key ``POST /stories/upload_cover`` generates (save_upload "story_covers",
-# prefix "stories"). Covers load from the site itself: img-src allows no other
-# image host apart from Spotify album art (ADR-047).
+# prefix "stories"). Covers load from the site itself: img-src allows no
+# third-party image host (ADR-047).
 _STORY_COVER_KEY = re.compile(
     r"story_covers/stories_[0-9a-f]{32}\.(?:jpg|png|webp)", flags=re.ASCII
 )

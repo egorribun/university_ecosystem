@@ -61,4 +61,5 @@ This directory contains architectural decision records (ADRs) for the University
 59. [ADR-059: Verified Copies of the Exact Alpine Package Pins in GHCR](ADR-059-alpine-apk-mirror.md)
 60. [ADR-060: Envoy Gateway and Gateway API for the v1.1 kind deployment](ADR-060-envoy-gateway-kind-deployment.md) (proposed)
 61. [ADR-061: Per-mutant equivalent registry](ADR-061-per-mutant-equivalent-registry.md)
+62. [ADR-062: Removal of the Spotify integration](ADR-062-remove-spotify-integration.md)
 63. [ADR-063: Login Lockout Keyed on Email and Client Address](ADR-063-login-lockout-email-and-client-address.md) (supersedes ADR-056)

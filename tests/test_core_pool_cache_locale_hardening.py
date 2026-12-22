@@ -540,34 +540,6 @@ def test_be_core_024_environment_helpers_and_staging_ci_guard(
 
 
 # ---------------------------------------------------------------------------
-#  User.spotify_* setters guard persisted unloaded User
-# ---------------------------------------------------------------------------
-
-
-def test_be_core_025_spotify_setter_rejects_persisted_unloaded_user(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.models import users as users_mod
-
-    dummy_hash = "h" * 16
-    user = users_mod.User(email="a@example.com", hashed_password=dummy_hash)
-    user.spotify_is_connected = True
-    assert user.spotify_is_connected is True
-
-    persisted_like = users_mod.User(email="b@example.com", hashed_password=dummy_hash)
-    monkeypatch.setattr(
-        users_mod,
-        "sa_inspect",
-        lambda _obj: SimpleNamespace(has_identity=True),
-        raising=False,
-    )
-    with pytest.raises(RuntimeError):
-        persisted_like.spotify_is_connected = True
-    with pytest.raises(RuntimeError):
-        persisted_like.spotify_display_name = "Name"
-
-
-# ---------------------------------------------------------------------------
 #  JWT algorithm validation & database_max_overflow=0
 # ---------------------------------------------------------------------------
 
@@ -592,7 +564,6 @@ def test_be_core_026_jwt_alg_allowlist_and_overflow_zero(
             database_url="sqlite+aiosqlite:///:memory:",
             secret_key=dummy_key,
             algorithm="HS256",
-            spotify_token_secret="y" * 44,
             nats_auth_token="z" * 32,
             event_file_scanner_enabled=True,
             cache_redis_url="redis://cache.internal:6379/0",

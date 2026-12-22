@@ -11,7 +11,11 @@ import {
 import { useAuthStore } from "@/stores/useAuthStore"
 import { purgeOfflineDatabase } from "@/db/purge"
 import { logError } from "@/app/logger"
-import { clearAccountLocalStorage, isStaleLessonNoteKey } from "@/utils/accountLocalData"
+import {
+  clearAccountLocalStorage,
+  clearRetiredLocalStorage,
+  isStaleLessonNoteKey,
+} from "@/utils/accountLocalData"
 import {
   ENCRYPTED_CACHE_PLACEHOLDER_USER_ID,
   SSR_STUB_USER_ID,
@@ -282,7 +286,7 @@ const retireBrowserQueryState = (refetchLive: boolean) => {
 /**
  * Drops what the browser keeps at rest for an account that left, except what
  * belongs to the incoming owner: the account's localStorage data (recent
- * searches, bookmarks, the now-playing snapshot, the offline news list
+ * searches, bookmarks, the offline news list
  * snapshots, event registration flags and QR tokens), the persisted query
  * snapshots, the lesson notes in idb-keyval and the offline RxDB store. The idb-keyval removals are queued behind pending snapshot
  * writes so none can outlive them.
@@ -452,7 +456,9 @@ const withoutSensitiveQueries = (client: PersistedClient): PersistedClient => ({
         ) &&
         // Older snapshots predate the admin factories' persist:false flag. Admin
         // lists hold other people's e-mails, IPs and user agents.
-        query.queryKey[0] !== "admin"
+        query.queryKey[0] !== "admin" &&
+        // Releases up to 1.0.1 persisted the track the removed Spotify integration played.
+        query.queryKey[0] !== "spotify"
     ),
   },
 })
@@ -583,6 +589,8 @@ export const idbPersister: Persister = {
     await write
   },
   async restoreClient() {
+    // Runs on every start, signed in or not.
+    clearRetiredLocalStorage()
     await del(LEGACY_SNAPSHOT_KEY)
     // Auth bootstrap fetchQuery is imperative and can resolve while the query
     // provider waits. Anonymous/cold workers must not hydrate account data.

@@ -6,9 +6,9 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# The only third-party image origin: Spotify album art on the now-playing card.
-# The Spotify integration drops album images from any other origin, so img-src
-# lists this host instead of every https: source (ADR-047, 2026-11-21).
+# Left over from the removed Spotify integration (ADR-062): nothing loads images
+# from this host any more. It leaves img-src together with the frontend server's
+# copy of the policy, which waits for a disposition rebind.
 SPOTIFY_IMAGE_ORIGIN = "https://i.scdn.co"
 _IMG_SRC = f"img-src 'self' data: blob: {SPOTIFY_IMAGE_ORIGIN}; "
 
