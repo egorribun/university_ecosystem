@@ -21,7 +21,8 @@
 #   - frontend Node SSR: `npm run start` on :3000
 #   - Project-built Caddy ingress on :8080 (host network) with minimal
 #     Caddyfile that routes /api/v1/* + /.well-known/* → :8000, default → :3000
-#   - postgres, redis, nats: GitHub Actions `services:`
+#   - postgres, redis (cache and a separate session-revocation instance), nats:
+#     GitHub Actions `services:`
 #
 # ws-hub, file-processor, Temporal, MinIO and Elasticsearch are not started:
 # the 8 audited SSR routes are read-only renders.
@@ -79,6 +80,9 @@ jobs:
       CACHE_REDIS_URL: "redis://127.0.0.1:6379/0"
       RATE_LIMIT_STORAGE_BACKEND: redis
       RATE_LIMIT_STORAGE_URI: "redis://127.0.0.1:6379/1"
+      # Session revocation has its own Redis. Without it every authenticated
+      # request fails closed with HTTP 503.
+      REVOCATION_REDIS_URL: "redis://127.0.0.1:6380/0"
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
@@ -97,6 +101,15 @@ jobs:
         image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
         ports:
           - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      revocation-redis:
+        image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
+        ports:
+          - 6380:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s

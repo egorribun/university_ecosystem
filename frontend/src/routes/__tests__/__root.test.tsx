@@ -697,6 +697,27 @@ describe("__root.tsx components", () => {
       expect(document.documentElement.className).not.toContain("dark")
     })
 
+    it("keeps the chosen theme class and lang through a later navigation", () => {
+      // The pre-paint asset selected dark and Russian.
+      document.documentElement.classList.add("dark")
+      document.documentElement.setAttribute("lang", "ru")
+      const Shell = shellComponentOf(Route.options)
+      const view = renderDocumentShell(Shell, <div>First page</div>)
+      expect(document.documentElement.className).toBe("dark")
+      expect(document.documentElement.getAttribute("lang")).toBe("ru")
+
+      // What ThemeContext writes on a theme change.
+      document.documentElement.classList.replace("dark", "light")
+      // What LanguageContext writes on a language change.
+      window.__UE_SELECTED_LANG__ = "en"
+      document.documentElement.setAttribute("lang", "en")
+      // A client navigation renders the shell again with the next page.
+      view.rerender(<Shell>Second page</Shell>)
+
+      expect(document.documentElement.className).toBe("light")
+      expect(document.documentElement.getAttribute("lang")).toBe("en")
+    })
+
     it.each([
       ["a light request theme", "light", true, undefined],
       ["a dark request theme", "dark", false, "dark"],
