@@ -6,15 +6,9 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
-import app.models as models
-from app.core.db.retained_table_metadata import (
-    RETAINED_TABLES,
-    build_migration_metadata,
-)
 from tests.test_bound_text_columns_migration import _statements
 
 VERSIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
-TABLE = "spotify_integrations"
 
 
 def _migration() -> ModuleType:
@@ -44,10 +38,3 @@ def test_upgrade_only_deletes_the_rows() -> None:
 
 def test_downgrade_changes_nothing() -> None:
     assert _statements(_migration().downgrade) == []
-
-
-def test_only_migrations_own_the_emptied_table() -> None:
-    assert TABLE not in models.Base.metadata.tables
-    assert TABLE in RETAINED_TABLES
-    retained = build_migration_metadata(models.Base.metadata, dialect_name="postgresql")
-    assert retained.tables[TABLE].info["retained_by_revision"] == "202611020000"

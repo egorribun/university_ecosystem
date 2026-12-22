@@ -27,9 +27,10 @@ The integration is removed completely.
   "now playing" card and their browser code are deleted.
 - Revision `202612220001` deletes every row of `spotify_integrations`: access and
   refresh tokens, account ids, profile names and last played tracks. It leaves the
-  empty table, which only the migration metadata owns
-  (`app/core/db/retained_table_metadata.py`), until a later revision drops it. The
-  downgrade changes nothing; erased rows come back only from a database backup.
+  empty table. Its downgrade changes nothing; erased rows come back only from a
+  database backup.
+- Revision `202612220002` drops the empty table. Its downgrade recreates it, so
+  that an earlier release starts again.
 - Browsers that stored the last played track under an earlier release still have
   it removed: the frontend purges that storage on start and on every account wipe.
 - The `SPOTIFY_*` settings, secret files and chart values are no longer read.
@@ -43,12 +44,9 @@ active TOTP key.
 
 ## Consequences
 
-- Instances of an earlier release keep working during a rolling update: the table
-  they read still exists, and they see accounts as not connected. As with every
-  revision, one that restarts after the upgrade refuses to start on the newer
-  schema head. A request that was writing a row while it was deleted can fail once.
-- An account connected through an earlier instance during the rollout stores a new
-  row; operators delete it after the rollout
+- Revision `202612220002` ships only after a release that carries `202612220001`
+  has replaced every instance that still had the integration: such an instance
+  reads the table and fails once it is gone
   ([deployment guide](../DEPLOY.en.md)).
 - Deleted rows stay in the database files until vacuum reuses the space, and in
   WAL archives and backups until those expire.
