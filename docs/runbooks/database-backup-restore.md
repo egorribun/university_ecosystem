@@ -303,6 +303,14 @@ It is written under a temporary name, read back with `pg_restore --list`, given 
 `.sha256` file in `sha256sum` format, and then renamed into place. A killed run
 leaves no half-written dump behind, and the next start removes its temporary files.
 
+A new dump is also compared with the last accepted one, by the number of rows it
+holds. It is **refused** when it has no rows although there were some, or fewer than
+half of at least 10: a database that was emptied or recreated must not rotate the
+good dumps out. Temporal deletes finished workflow history all the time, so for
+`temporal` and `temporal_visibility` the half rule applies only when the database was
+recreated (another cluster or database identity). See
+[A refused backup](#a-refused-backup).
+
 If `SPICEDB_ENDPOINT` points at a separately managed SpiceDB, its data is not in
 these backups: the sidecar dumps the `spicedb` database of the bundled `postgres`
 only. Back that service up with its own procedure.
@@ -317,6 +325,17 @@ SHA-256 and HTTP headers, and the names of the newest dumps at that time
 downloaded again. It keeps the newest `DB_BACKUP_KEEP` manifests and the blobs
 they name, so plan for one full copy of the uploads plus what changes in 7 days. A
 bucket with more than 100 000 objects fails the backup, which raises the alert.
+
+A snapshot is **refused** when every object of the last accepted one is gone from the
+bucket, or more than half of them when it held at least 10; new uploads do not hide
+what is gone. See [A refused backup](#a-refused-backup).
+
+Every run also reads every stored blob and compares it with its name. A damaged blob
+whose content the bucket still has is downloaded again. One that only an older
+manifest names fails the run and is named in the log: copy it back from the off-host
+copy (`fetch-offhost`), or delete the manifests that name it, which gives up those
+snapshots. A damaged blob or dump is never uploaded, and never causes the deletion of
+an off-host object.
 
 ### Schedule, retention and failures
 
@@ -336,8 +355,15 @@ run the usual `up -d` command; they are not secrets.
   `no dump for the latest slot yet; trying again in N s` and tries the missing
   databases again.
 - Old dumps of a database are deleted only after a new dump of it succeeded, so a
-  database that cannot be dumped never erodes its history. Only files named like
-  the sidecar's own dumps are pruned.
+  database that cannot be dumped, or whose dump is refused, never erodes its
+  history. Only files named like the sidecar's own dumps are pruned.
+- One run at a time: a `once` beside the running service waits for it (`db-backup`,
+  up to an hour) or is refused (`backup-agent`, exit 1).
+- When a status file cannot be written (a full disk), the older result is removed,
+  so the part reads as failed rather than as the last success.
+- A success dated more than 5 minutes in the future (the clock was wrong and has
+  been corrected) is not trusted: the container is `unhealthy` and a new backup is
+  taken at once.
 - A container turns `unhealthy` when the newest successful backup of any of its
   parts is older than the longest gap between slots plus one hour (13 hours by
   default). `compose ps` shows it.
@@ -352,6 +378,29 @@ compose exec backup-agent ls /file-backups/manifests
 compose exec backup-agent python -m scripts.backup_agent healthcheck   # says what is stale
 ```
 
+### A refused backup
+
+`compose logs db-backup backup-agent` says what was refused and why. Nothing was
+published or deleted, the result of the part is failed (alert `BackupFailed`), and
+the backup is tried again until the data is back or the deletion is confirmed.
+
+1. Find out why the data is gone. After a loss, stop `db-backup` and `backup-agent`
+   and [restore](#restore-into-the-production-stack); the kept backups are the ones
+   taken before it.
+2. After a deliberate deletion (a purge, a reset, a new database) confirm it once:
+
+   ```bash
+   compose exec db-backup sh /backup-scripts/backup.sh accept university   # one or more databases
+   compose exec backup-agent python -m scripts.backup_agent accept-files   # the uploaded files
+   ```
+
+   The next rounds compare with this new state. From then on the backups from before
+   the deletion rotate out as usual, so copy any that you still need first.
+
+The check only catches a collapse. A smaller loss, or one spread over several rounds
+in steps below the limits, is backed up as a normal change and leaves only the last
+`DB_BACKUP_KEEP` rounds to go back to.
+
 ### Metrics and alerts
 
 `backup-agent` serves Prometheus metrics on port 9103 inside the Compose networks.
@@ -360,15 +409,18 @@ or, once configured, `offhost`.
 
 | Metric | Meaning |
 | --- | --- |
-| `ue_backup_last_success_timestamp_seconds` | Start of the newest successful backup; 0 before the first one. |
+| `ue_backup_last_success_timestamp_seconds` | When the newest successful backup completed; 0 before the first one. |
 | `ue_backup_last_success_age_seconds` | Its age. Before the first success: the time since the agent first watched. |
 | `ue_backup_last_result` | 1 when the latest attempt succeeded, 0 when it failed; absent before the first attempt. |
 | `ue_backup_max_age_seconds` | The healthcheck limit: the longest gap between slots plus one hour. |
 
 The Prometheus of this repository scrapes it (job `backup-agent`) and evaluates
 [`alerts/backup.yaml`](../../infrastructure/observability/alerts/backup.yaml):
-`BackupStale` when a part is older than the limit, and `BackupMetricsMissing` when
-the metrics of a running stack disappear.
+`BackupStale` when a part is older than the limit, `BackupFailed` when the latest
+attempt of a part has been failed for 15 minutes, and `BackupMetricsMissing` when the
+metrics disappear for 30 minutes. The last one stays until the metrics are back, also
+after you remove the backup services on purpose; then remove the rule file or the
+Prometheus data. A stack that never ran them is not alerted.
 
 **The production command above does not start Prometheus.** Add
 `-f docker-compose.observability.yml` to it (the overlay needs
@@ -407,6 +459,10 @@ on the server can delete what it wrote (that is how retention works). To survive
 compromised server, enable versioning or Object Lock on the bucket, or set
 `BACKUP_OFFHOST_KEEP=0` with a key that cannot delete and let a lifecycle rule
 expire old objects.
+
+Retention deletes only objects that this installation uploaded or read back itself
+(recorded in `file-backups`), so a rebuilt server does not push out the backups of
+the one it replaces. Remove those by hand once you no longer need them.
 
 ### Change the retention
 
@@ -511,10 +567,16 @@ name.
    owns the live schema.
 
    ```bash
+   mark() {  # database, the mark or NULL
+     compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
+       -c "COMMENT ON DATABASE ${1}_restored IS $2" < /dev/null
+   }
    restore() {  # database, its owner, owner of the restored objects, dump file
-     compose exec -T postgres createdb -U university -O "$2" "${1}_restored" &&
+     mark "$1" NULL 2> /dev/null || :  # a leftover of an earlier try is not complete
+     compose exec -T postgres createdb -U university -O "$2" "${1}_restored" < /dev/null &&
      compose exec -T postgres pg_restore -U university --no-owner --no-privileges \
-       --exit-on-error --role="$3" --dbname "${1}_restored" < "$4"
+       --exit-on-error --role="$3" --dbname "${1}_restored" < "$4" &&
+     mark "$1" "'restore complete'"
    }
    D=restore             # on a new server: D=restore/databases
    restore university university ue_migrator $D/university-<stamp>.dump
@@ -526,14 +588,24 @@ name.
    On the same server compare `SELECT count(*)` of a few large tables and
    `alembic_version` before swapping.
 
-5. **Swap the names.** This fails, harmlessly, while any session is still connected.
+5. **Swap the names.** Nothing is renamed unless all four restores completed; a
+   rename fails, harmlessly, while any session is still connected.
 
    ```bash
-   for database in university spicedb temporal temporal_visibility; do
-     compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
-       -c "ALTER DATABASE $database RENAME TO ${database}_before_restore" \
-       -c "ALTER DATABASE ${database}_restored RENAME TO $database"
-   done
+   ready=$(compose exec -T postgres psql -U university -d postgres -XAtq \
+     -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database
+       WHERE datname IN ('university_restored', 'spicedb_restored',
+           'temporal_restored', 'temporal_visibility_restored')
+         AND shobj_description(oid, 'pg_database') = 'restore complete'" < /dev/null)
+   if [ "$ready" = 4 ]; then
+     for database in university spicedb temporal temporal_visibility; do
+       compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
+         -c "ALTER DATABASE $database RENAME TO ${database}_before_restore" \
+         -c "ALTER DATABASE ${database}_restored RENAME TO $database" < /dev/null
+     done
+   else
+     echo "nothing renamed: $ready of 4 restored databases are complete" >&2
+   fi
    ```
 
 6. **Repair SpiceDB.** SpiceDB derives its revisions from PostgreSQL transaction
@@ -555,7 +627,8 @@ name.
    access they should have (for example, an event organiser can edit their event),
    and open an uploaded file. If something is wrong, stop `db-backup` and
    `backup-agent` first: their new backups push the oldest good ones out after 14
-   rounds. When everything is right, drop the `*_before_restore` databases by hand
+   rounds. A restored state much smaller than the one before is refused until you
+   confirm it ([A refused backup](#a-refused-backup)). When everything is right, drop the `*_before_restore` databases by hand
    and delete `./restore` (with `sudo` after a fetch); the next backup round covers
    the restored data.
 

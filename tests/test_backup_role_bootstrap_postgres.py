@@ -9,7 +9,9 @@ off. ``pg_dump`` runs inside the server container as that login.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
+from pathlib import Path
 from uuid import uuid4
 
 import psycopg
@@ -43,6 +45,13 @@ from tests.test_service_role_bootstrap_postgres import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
+
+SIDECAR = (
+    Path(__file__).resolve().parents[1]
+    / "infrastructure"
+    / "postgres-backup"
+    / "backup.sh"
+)
 
 # Database -> the role that creates its tables after the roles job.
 DUMPED = {
@@ -240,3 +249,52 @@ def test_without_a_backup_password_there_is_no_backup_login(
         assert admin.execute(
             "SELECT count(*) FROM pg_roles WHERE rolname = 'ue_backup'"
         ).fetchone() == (0,)
+
+
+def test_the_sidecar_script_refuses_an_emptied_database_until_accepted(
+    backup_server: OwnedPostgres,
+) -> None:
+    passwords, password = _provision_with_backup(backup_server)
+    with _login(
+        backup_server, "ue_migrator", passwords["ue_migrator"], APP_DATABASE
+    ) as migrator:
+        migrator.execute("INSERT INTO public.marker SELECT generate_series(2, 40)")
+    encoded = base64.b64encode(SIDECAR.read_bytes().replace(b"\r\n", b"\n")).decode()
+    install = (
+        "cd /var/lib/postgresql && mkdir -p sidecar && "
+        f"printf %s {encoded} | base64 -d > backup.sh && "
+        'printf %s "$PGPASSWORD" > sidecar.password'
+    )
+    assert _run_in_server(backup_server, install, password) == 0
+
+    def sidecar(arguments: str) -> int:
+        command = (
+            "unset PGPASSWORD; PGHOST=127.0.0.1 PGUSER=ue_backup "
+            f"PGDATABASE={APP_DATABASE} DB_BACKUP_ATTEMPTS=1 "
+            "PGPASSWORD_FILE=/var/lib/postgresql/sidecar.password "
+            "DB_BACKUP_DIR=/var/lib/postgresql/sidecar "
+            f"sh /var/lib/postgresql/backup.sh {arguments}"
+        )
+        return _run_in_server(backup_server, command, password)
+
+    def check(expression: str) -> int:
+        return _run_in_server(
+            backup_server, f"cd /var/lib/postgresql/sidecar && {expression}", password
+        )
+
+    one_dump = f'test "$(ls {APP_DATABASE}-*.dump | wc -l)" -eq 1'
+    assert sidecar("once") == 0
+    # 40 rows, then the identity of the cluster and of the database.
+    reference = f"grep -qx '40 [0-9]*:[0-9]*' .reference-{APP_DATABASE}"
+    assert check(f"{reference} && {one_dump}") == 0
+
+    with _login(
+        backup_server, "ue_migrator", passwords["ue_migrator"], APP_DATABASE
+    ) as migrator:
+        migrator.execute("TRUNCATE public.marker")
+    assert sidecar("once") == 1
+    failed = f"grep -q ' failed$' .last-result-{APP_DATABASE}"
+    assert check(f"{reference} && {one_dump} && {failed}") == 0
+
+    assert sidecar(f"accept {APP_DATABASE}") == 0
+    assert check(f"grep -q '^0 ' .reference-{APP_DATABASE}") == 0

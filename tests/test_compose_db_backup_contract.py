@@ -531,7 +531,15 @@ def test_prometheus_discovers_the_agent_and_alerts_on_the_healthcheck_limit() ->
             encoding="utf-8"
         )
     )
-    by_name = {rule["alert"]: rule for rule in rules["groups"][0]["rules"]}
+    by_name = {
+        rule["alert"]: rule for rule in rules["groups"][0]["rules"] if "alert" in rule
+    }
+    # Failed as well as stale (owner decision 2026-12-22).
+    assert by_name["BackupFailed"]["expr"] == "ue_backup_last_result == 0"
+    # By job: the address of a recreated agent changes.
+    assert " ".join(by_name["BackupMetricsMissing"]["expr"].split()) == (
+        "ue_backup_agent_expected unless on (job) ue_backup_max_age_seconds"
+    )
     assert " ".join(by_name["BackupStale"]["expr"].split()) == (
         "ue_backup_last_success_age_seconds > on (instance, job) group_left () "
         "ue_backup_max_age_seconds"

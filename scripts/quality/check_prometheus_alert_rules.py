@@ -71,10 +71,13 @@ def state_check(alert: str, state: str, time: str, expected: int) -> dict[str, o
 
 
 def backup_cases() -> list[dict[str, object]]:
-    """A part older than the limit fires, and so do metrics that disappear."""
+    """Stale and failed parts fire, and so do metrics that disappear for good."""
     target = 'instance="10.0.0.2:9103",job="backup-agent"'
     age = f'ue_backup_last_success_age_seconds{{{target},part="files"}}'
+    result = f'ue_backup_last_result{{{target},part="files"}}'
     limit = f"ue_backup_max_age_seconds{{{target}}}"
+    # The same service after it was recreated with another address.
+    recreated = 'ue_backup_max_age_seconds{instance="10.0.0.3:9103",job="backup-agent"}'
 
     def case(
         name: str, series: dict[str, str], checks: list[tuple[str, str, int]]
@@ -105,10 +108,31 @@ def backup_cases() -> list[dict[str, object]]:
             [("10m", "pending", 0), ("10m", "firing", 0)],
         ),
         case(
+            "BackupFailed-high",
+            {result: "0+0x60"},
+            [("14m30s", "pending", 1), ("14m30s", "firing", 0), ("15m", "firing", 1)],
+        ),
+        case(
+            "BackupFailed-low",
+            # One failed attempt that the retry repairs within ten minutes.
+            {result: "1+0x10 0+0x19 1+0x40"},
+            [("10m", "pending", 1), ("10m", "firing", 0), ("30m", "firing", 0)],
+        ),
+        case(
             "BackupMetricsMissing-high",
-            # Served for five minutes, then gone for good.
-            {limit: "46800+0x10 _x110"},
-            [("30m", "pending", 1), ("30m", "firing", 0), ("50m", "firing", 1)],
+            # Served for five minutes, then gone for good: still firing days later.
+            {limit: "46800+0x10 stale"},
+            [
+                ("30m", "pending", 1),
+                ("30m", "firing", 0),
+                ("50m", "firing", 1),
+                ("3d1h", "firing", 1),
+            ],
+        ),
+        case(
+            "BackupMetricsMissing-recreated",
+            {limit: "46800+0x10 stale", recreated: "_x11 46800+0x110"},
+            [("50m", "pending", 0), ("50m", "firing", 0)],
         ),
         case(
             "BackupMetricsMissing-low",

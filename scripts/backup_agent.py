@@ -9,12 +9,15 @@ databases; this process
   the application database, so a restored row never points at a file that the
   snapshot missed because it was written later;
 * when an off-host store is configured, copies the dumps, blobs and manifests to
-  it over HTTPS and reads every uploaded object back;
+  it over HTTPS and reads every uploaded object back; a local file that fails its
+  checksum is never uploaded and never causes a deletion;
+* refuses a snapshot when the bucket collapsed against the last one, and keeps the
+  old backups until the objects are back or ``accept-files`` confirms the deletion;
 * serves the age and result of the latest backup of every part as Prometheus
   metrics.
 
-Commands: ``run`` (default), ``once``, ``healthcheck``, ``restore-files`` and
-``fetch-offhost``. Credentials come only from files named by ``*_FILE`` variables.
+Commands: ``run`` (default), ``once``, ``accept-files``, ``healthcheck``,
+``restore-files`` and ``fetch-offhost``. Credentials come only from files named by ``*_FILE`` variables.
 """
 
 from __future__ import annotations
@@ -29,12 +32,20 @@ import signal
 import sys
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+)
+from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -62,6 +73,12 @@ FILES_PART = "files"
 OFFHOST_PART = "offhost"
 APPLICATION_PART = "app"
 MANIFEST_VERSION = 1
+# A marker dated further ahead than this was written while the clock was wrong and
+# is not trusted as a success.
+CLOCK_SKEW_SECONDS = 300
+# A snapshot is refused when every object of the last one is gone, or more than
+# half of them when it held at least this many.
+COLLAPSE_MINIMUM_OBJECTS = 10
 _VERIFIED_RECORD = ".offhost-verified.json"
 MANIFEST_NAME = re.compile(r"^files-\d{8}T\d{6}Z\.json$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -85,6 +102,14 @@ EXPECTED_ERRORS = (
 
 class ConfigurationError(ValueError):
     """The environment does not describe a backup that can run."""
+
+
+class DamagedBackup(BackupArtifactError):
+    """A stored backup file is missing or no longer matches its checksum."""
+
+
+class BackupBusy(BackupArtifactError):
+    """Another run is writing the files backup."""
 
 
 def log(message: str, *, error: bool = False) -> None:
@@ -325,6 +350,8 @@ def read_success(directory: Path, part: str) -> Success | None:
     words = _words(directory / f".last-success-{part}")
     if len(words) < 2 or not words[0].isdigit():
         return None
+    if int(words[0]) > time.time() + CLOCK_SKEW_SECONDS:
+        return None
     started = words[2] if len(words) > 2 and words[2].isdigit() else words[0]
     return Success(int(words[0]), words[1], int(started))
 
@@ -338,38 +365,86 @@ def read_result(directory: Path, part: str) -> bool | None:
 
 def write_atomically(path: Path, text: str) -> None:
     temporary = path.with_name(f".{path.name.lstrip('.')}.new")
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def record_result(config: AgentConfig, part: str, succeeded: bool) -> None:
+    marker = config.file_dir / f".last-result-{part}"
+    outcome = "ok" if succeeded else "failed"
+    try:
+        write_atomically(marker, f"{int(time.time())} {outcome}\n")
+    except OSError as error:
+        log(f"cannot record the {part} result: {error}", error=True)
+        # Never leave an older "ok" standing: a success without a result reads
+        # as failed.
+        with suppress(OSError):
+            marker.unlink(missing_ok=True)
+
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _lock_file(handle: BinaryIO) -> None:
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock_file(handle: BinaryIO) -> None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextmanager
+def exclusive(config: AgentConfig) -> Iterator[None]:
+    """One writer of the files backup at a time; closing the file releases it."""
+    with (config.file_dir / ".lock").open("a+b") as handle:
+        handle.seek(0)
+        try:
+            _lock_file(handle)
+        except OSError:
+            raise BackupBusy("another files backup is running") from None
+        yield
 
 
 def database_success(config: AgentConfig, database: str) -> Success | None:
     return read_success(config.dump_dir, database)
 
 
+def _state(
+    directory: Path, marker: str, part: str
+) -> tuple[str, Success | None, bool | None]:
+    success = read_success(directory, marker)
+    outcome = read_result(directory, marker)
+    if outcome is None and success is not None:
+        outcome = False  # the latest attempt could not record its result
+    return part, success, outcome
+
+
 def part_states(config: AgentConfig) -> list[tuple[str, Success | None, bool | None]]:
     states = [
-        (
-            config.part(database),
-            database_success(config, database),
-            read_result(config.dump_dir, database),
-        )
+        _state(config.dump_dir, database, config.part(database))
         for database in config.databases
     ]
     parts = [FILES_PART, *([OFFHOST_PART] if config.offhost else [])]
-    states.extend(
-        (part, read_success(config.file_dir, part), read_result(config.file_dir, part))
-        for part in parts
-    )
+    states.extend(_state(config.file_dir, part, part) for part in parts)
     return states
 
 
 def first_seen(config: AgentConfig) -> int:
     """When this stack's backups were first watched; ages of new parts start here."""
     words = _words(config.file_dir / ".since")
-    if words and words[0].isdigit():
-        return int(words[0])
     now = int(time.time())
-    write_atomically(config.file_dir / ".since", f"{now}\n")
+    if words and words[0].isdigit() and int(words[0]) <= now + CLOCK_SKEW_SECONDS:
+        return int(words[0])
+    try:
+        write_atomically(config.file_dir / ".since", f"{now}\n")
+    except OSError as error:
+        # A full disk must not stop the metrics that report it.
+        log(f"cannot record the first watch time: {error}", error=True)
     return now
 
 
@@ -531,8 +606,8 @@ async def _fetch_object(
         sha256 = digest.hexdigest()
         target = blob_path(files_root, sha256)
         target.parent.mkdir(mode=0o750, exist_ok=True)
-        if not target.is_file() or target.stat().st_size != size:
-            temporary.replace(target)
+        # Always replaced: this copy is verified, a stored one may have rotted.
+        temporary.replace(target)
     finally:
         temporary.unlink(missing_ok=True)
         await _close_body(body)
@@ -548,16 +623,19 @@ async def _fetch_object(
     )
 
 
-def prune_files(files_root: Path, keep: int) -> None:
+def prune_files(files_root: Path, keep: int, current: str) -> None:
     """Keep the newest ``keep`` manifests and every blob that one of them names."""
     manifests = files_root / "manifests"
     names = manifest_names(manifests)
-    for name in names[:-keep]:
-        (manifests / name).unlink()
+    # The manifest just written stays even if a wrong clock left newer names.
+    kept = {current, *names[-keep:]}
+    for name in names:
+        if name not in kept:
+            (manifests / name).unlink()
     # An unreadable kept manifest stops here, before any blob is removed.
     referenced = {
         entry.sha256
-        for name in names[-keep:]
+        for name in sorted(kept)
         for entry in read_manifest(manifests / name).objects
     }
     for blob in (files_root / "blobs").glob("*/*"):
@@ -567,29 +645,51 @@ def prune_files(files_root: Path, keep: int) -> None:
         leftover.unlink()
 
 
-def _unchanged_candidates(
-    files_root: Path,
-) -> dict[tuple[str, str, int], StoredObject]:
-    """Objects of the newest snapshot, by key, ETag and size, whose blob is there.
-
-    A damaged newest manifest only costs a full download.
-    """
-    names = manifest_names(files_root / "manifests")
-    if not names:
-        return {}
-    try:
-        entries = read_manifest(files_root / "manifests" / names[-1]).objects
-    except (BackupArtifactError, OSError) as error:
-        log(f"ignoring the newest files manifest: {error}", error=True)
-        return {}
+def damaged_blobs(files_root: Path) -> set[str]:
+    """Names of the stored blobs whose content no longer matches their name."""
     return {
-        (entry.key, entry.etag, entry.size): entry
-        for entry in entries
-        if _complete(files_root, entry)
+        blob.name
+        for blob in (files_root / "blobs").glob("*/*")
+        if _SHA256.fullmatch(blob.name) and sha256_file(blob) != blob.name
     }
 
 
-async def snapshot_files(config: AgentConfig) -> str:
+def latest_manifest(files_root: Path) -> FilesManifest | None:
+    """The newest readable manifest: the last snapshot that was accepted."""
+    manifests = files_root / "manifests"
+    for name in reversed(manifest_names(manifests)):
+        try:
+            return read_manifest(manifests / name)
+        except (BackupArtifactError, OSError, ValueError) as error:
+            log(f"ignoring the files manifest {name}: {error}", error=True)
+    return None
+
+
+def collapsed_objects(previous: FilesManifest, keys: set[str]) -> int:
+    """How many objects of ``previous`` are gone, if that is a collapse; else 0."""
+    total = len(previous.objects)
+    lost = sum(entry.key not in keys for entry in previous.objects)
+    if total and (
+        lost == total or (total >= COLLAPSE_MINIMUM_OBJECTS and lost * 2 > total)
+    ):
+        return lost
+    return 0
+
+
+def _unchanged_candidates(
+    files_root: Path, previous: FilesManifest | None, damaged: set[str]
+) -> dict[tuple[str, str, int], StoredObject]:
+    """Objects of the last snapshot, by key, ETag and size, whose blob is sound."""
+    if previous is None:
+        return {}
+    return {
+        (entry.key, entry.etag, entry.size): entry
+        for entry in previous.objects
+        if entry.sha256 not in damaged and _complete(files_root, entry)
+    }
+
+
+async def snapshot_files(config: AgentConfig, *, accept_loss: bool = False) -> str:
     """Write one manifest of the uploads bucket and the blobs it needs."""
     started = int(time.time())
     stamp = datetime.fromtimestamp(started, UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -601,12 +701,26 @@ async def snapshot_files(config: AgentConfig) -> str:
         for database in config.databases
         if (success := database_success(config, database))
     }
-    known = _unchanged_candidates(config.file_dir)
+    previous = latest_manifest(config.file_dir)
+    damaged = damaged_blobs(config.file_dir)
+    for name in sorted(damaged):
+        log(f"the stored blob {name} is damaged", error=True)
+    known = _unchanged_candidates(config.file_dir, previous, damaged)
     settings = source_settings(config)
     objects: list[StoredObject] = []
     downloaded = 0
     async with s3_client(settings) as client:
-        for listed in await _list_current_objects(client, settings.bucket):
+        inventory = await _list_current_objects(client, settings.bucket)
+        if previous is not None and not accept_loss:
+            lost = collapsed_objects(previous, {item["Key"] for item in inventory})
+            if lost:
+                raise BackupArtifactError(
+                    f"the {settings.bucket} bucket lost {lost} of the "
+                    f"{len(previous.objects)} objects of the last snapshot; the old "
+                    "backups are kept. Restore the objects, or confirm a "
+                    "deliberate deletion with `accept-files`"
+                )
+        for listed in inventory:
             key, etag, size = listed["Key"], listed["ETag"], listed["Size"]
             stored = known.get((key, etag, size))
             if stored is None:
@@ -628,12 +742,24 @@ async def snapshot_files(config: AgentConfig) -> str:
         config.file_dir / f".last-success-{FILES_PART}",
         f"{int(time.time())} {name} {started}\n",
     )
-    prune_files(config.file_dir, config.keep)
+    prune_files(config.file_dir, config.keep, name)
     total = sum(entry.size for entry in objects)
     log(
         f"files backup complete: {name}, {len(objects)} objects, {total} bytes, "
         f"{downloaded} downloaded"
     )
+    broken = sorted(
+        name
+        for name in damaged
+        if (blob := blob_path(config.file_dir, name)).is_file()
+        and sha256_file(blob) != name
+    )
+    if broken:
+        # The new snapshot is sound; an older one that names these blobs is not.
+        raise DamagedBackup(
+            f"{len(broken)} stored blobs of older snapshots are damaged and the "
+            f"source no longer has their content: {', '.join(broken[:5])}"
+        )
     return name
 
 
@@ -704,26 +830,61 @@ async def _publish(
     path: Path,
     present: dict[str, int],
     verified: dict[str, int],
+    expected: str | None = None,
 ) -> bool:
     """Upload ``path`` if the store lacks it and read it back; True if uploaded.
 
-    An object counts only once a read back matched, so one that failed it is never
-    taken for a good copy by a later run.
+    ``expected`` is a checksum recorded apart from the file (a blob's name, a
+    dump's ``.sha256``). A file that fails it is never uploaded and never causes a
+    deletion. An object counts only once a read back matched, so one that failed it
+    is never taken for a good copy by a later run.
     """
-    size = path.stat().st_size
-    if present.get(key) == size and verified.get(key) == size:
+    size = path.stat().st_size if path.is_file() else None
+    if (
+        key in verified
+        and present.get(key) == verified[key]
+        and size in (None, verified[key])
+    ):
         return False
-    expected = sha256_file(path)
+    if size is None:
+        raise DamagedBackup(f"{path.name} is missing")
+    actual = sha256_file(path)
+    if expected is not None and actual != expected:
+        raise DamagedBackup(f"{path.name} fails its checksum")
     upload = present.get(key) != size
     if upload:
         await _upload_file_create_only(client, offhost.bucket, key, path)
-    if await _download(client, offhost.bucket, key, None) != expected:
-        # Removed so that the next run uploads it again. A key that may not delete
+    if await _download(client, offhost.bucket, key, None) != actual:
+        # Removed so that the next run uploads it again: our own bad upload, or a
+        # stored copy that a verified file contradicts. Without a recorded checksum
+        # an older copy may be the good one, so it stays. A key that may not delete
         # keeps failing here instead.
-        await client.delete_object(Bucket=offhost.bucket, Key=key)
+        if upload or expected is not None:
+            await client.delete_object(Bucket=offhost.bucket, Key=key)
         raise BackupArtifactError(f"the off-host object {key} differs from its source")
     present[key] = verified[key] = size
     return upload
+
+
+async def _copy_dump(
+    client: Any,
+    offhost: OffHost,
+    dump: Path,
+    present: dict[str, int],
+    verified: dict[str, int],
+) -> bool:
+    checksum = dump.with_name(f"{dump.name}.sha256")
+    try:
+        expected = checksum.read_text(encoding="utf-8").split()[0]
+    except (OSError, IndexError, ValueError):
+        raise DamagedBackup(f"{checksum.name} is unreadable") from None
+    key = f"{offhost.prefix}/databases/{dump.name}"
+    if (
+        verified.get(key) != dump.stat().st_size or f"{key}.sha256" not in verified
+    ) and sha256_file(dump) != expected:
+        raise DamagedBackup(f"{dump.name} fails its checksum")
+    await _publish(client, offhost, f"{key}.sha256", checksum, present, verified)
+    return await _publish(client, offhost, key, dump, present, verified, expected)
 
 
 def _dump_files(config: AgentConfig, database: str) -> list[Path]:
@@ -739,9 +900,17 @@ def _expired(keys: Iterable[str], keep: int) -> list[str]:
 
 
 async def _prune_offhost(
-    client: Any, config: AgentConfig, offhost: OffHost, present: dict[str, int]
+    client: Any,
+    config: AgentConfig,
+    offhost: OffHost,
+    present: dict[str, int],
+    verified: dict[str, int],
 ) -> None:
-    """Keep the newest dumps per database and manifests, and the blobs they name."""
+    """Keep the newest dumps per database and manifests, and the blobs they name.
+
+    Only objects this installation uploaded or read back are deleted: a rebuilt
+    server must not push out the backups of the one it replaces.
+    """
     if not offhost.keep:
         return
     doomed: list[str] = []
@@ -751,28 +920,39 @@ async def _prune_offhost(
             rf"{re.escape(database)}-\d{{8}}T\d{{6}}Z\.dump$"
         )
         for key in _expired(filter(pattern.fullmatch, present), offhost.keep):
-            doomed.extend(item for item in (key, f"{key}.sha256") if item in present)
+            if key in verified:
+                doomed.extend(x for x in (key, f"{key}.sha256") if x in present)
     base = f"{offhost.prefix}/files/manifests/"
     manifests = sorted(
         key
         for key in present
         if key.startswith(base) and MANIFEST_NAME.fullmatch(key[len(base) :])
     )
-    referenced: set[str] = set()
-    for key in manifests[-offhost.keep :]:
+    expired = {key for key in _expired(manifests, offhost.keep) if key in verified}
+    referenced: set[str] | None = set()
+    for key in manifests:
+        if key in expired or referenced is None:
+            continue
         response = await client.get_object(Bucket=offhost.bucket, Key=key)
-        payload = (await _read_body(response["Body"])).decode()
+        payload = await _read_body(response["Body"])
         await _close_body(response["Body"])
-        referenced.update(entry.sha256 for entry in parse_manifest(payload).objects)
-    doomed.extend(_expired(manifests, offhost.keep))
+        try:
+            entries = parse_manifest(payload.decode()).objects
+        except (BackupArtifactError, ValueError) as error:
+            log(f"keeping every off-host blob, {key} is unreadable: {error}")
+            referenced = None
+            continue
+        referenced.update(entry.sha256 for entry in entries)
+    doomed.extend(sorted(expired))
     blobs = f"{offhost.prefix}/files/blobs/"
-    doomed.extend(
-        key
-        for key in present
-        if key.startswith(blobs)
-        and _SHA256.fullmatch(key[len(blobs) :])
-        and key[len(blobs) :] not in referenced
-    )
+    if referenced is not None:
+        doomed.extend(
+            key
+            for key in present
+            if key.startswith(blobs)
+            and key in verified
+            and key[len(blobs) :] not in referenced
+        )
     for key in doomed:
         await client.delete_object(Bucket=offhost.bucket, Key=key)
         del present[key]
@@ -787,42 +967,50 @@ async def copy_offhost(config: AgentConfig) -> str:
     # Older backups than the store retains are not uploaded again (0 keeps all).
     newest = slice(-offhost.keep if offhost.keep else None, None)
     verified = _read_verified(config, offhost)
+    damaged: set[str] = set()
     async with offhost_client(offhost) as client:
         present = await _list_prefix(client, offhost.bucket, offhost.prefix)
         try:
             for database in config.databases:
                 for dump in _dump_files(config, database)[newest]:
-                    checksum = dump.with_name(f"{dump.name}.sha256")
-                    expected = checksum.read_text(encoding="utf-8").split()[0]
-                    key = f"{offhost.prefix}/databases/{dump.name}"
-                    if verified.get(key) != dump.stat().st_size:
-                        if sha256_file(dump) != expected:
-                            raise BackupArtifactError(f"{dump.name} fails its checksum")
-                    await _publish(
-                        client, offhost, f"{key}.sha256", checksum, present, verified
-                    )
-                    uploaded += await _publish(
-                        client, offhost, key, dump, present, verified
-                    )
+                    try:
+                        uploaded += await _copy_dump(
+                            client, offhost, dump, present, verified
+                        )
+                    except DamagedBackup as error:
+                        damaged.add(str(error))
             manifests = config.file_dir / "manifests"
             for name in manifest_names(manifests)[newest]:
                 key = f"{offhost.prefix}/files/manifests/{name}"
                 if key in verified and key in present:
                     continue
-                for entry in read_manifest(manifests / name).objects:
+                try:
+                    entries = read_manifest(manifests / name).objects
+                except (BackupArtifactError, ValueError) as error:
+                    damaged.add(f"{name}: {error}")
+                    continue
+                complete = True
+                for entry in entries:
+                    try:
+                        uploaded += await _publish(
+                            client,
+                            offhost,
+                            f"{offhost.prefix}/files/blobs/{entry.sha256}",
+                            blob_path(config.file_dir, entry.sha256),
+                            present,
+                            verified,
+                            entry.sha256,
+                        )
+                    except DamagedBackup as error:
+                        damaged.add(str(error))
+                        complete = False
+                if complete:
+                    # Published after its blobs, so a listed manifest is complete.
                     uploaded += await _publish(
-                        client,
-                        offhost,
-                        f"{offhost.prefix}/files/blobs/{entry.sha256}",
-                        blob_path(config.file_dir, entry.sha256),
-                        present,
-                        verified,
+                        client, offhost, key, manifests / name, present, verified
                     )
-                # Published after its blobs, so a listed manifest is complete.
-                uploaded += await _publish(
-                    client, offhost, key, manifests / name, present, verified
-                )
-            await _prune_offhost(client, config, offhost, present)
+            if not damaged:
+                await _prune_offhost(client, config, offhost, present, verified)
         finally:
             write_atomically(
                 config.file_dir / _VERIFIED_RECORD,
@@ -837,6 +1025,13 @@ async def copy_offhost(config: AgentConfig) -> str:
                     }
                 ),
             )
+    if damaged:
+        for problem in sorted(damaged):
+            log(problem, error=True)
+        raise DamagedBackup(
+            f"{len(damaged)} local backup files are damaged; the rest was copied and "
+            f"nothing was pruned: {'; '.join(sorted(damaged)[:10])}"
+        )
     write_atomically(
         config.file_dir / f".last-success-{OFFHOST_PART}",
         f"{int(time.time())} {offhost.bucket} {started}\n",
@@ -846,10 +1041,14 @@ async def copy_offhost(config: AgentConfig) -> str:
 
 
 async def fetch_offhost(config: AgentConfig, destination: Path) -> None:
-    """Download the whole off-host prefix in the layout that a restore reads."""
+    """Download the whole off-host prefix in the layout that a restore reads.
+
+    A damaged object does not stop the others; the run fails after naming each.
+    """
     offhost = config.offhost
     if offhost is None:
         raise ConfigurationError("no off-host store is configured")
+    bad: list[str] = []
     async with offhost_client(offhost) as client:
         present = await _list_prefix(client, offhost.bucket, offhost.prefix)
         for key, size in sorted(present.items()):
@@ -862,23 +1061,53 @@ async def fetch_offhost(config: AgentConfig, destination: Path) -> None:
             else:
                 target = destination.joinpath(*parts)
                 expected = None
-            if target.is_file() and target.stat().st_size == size:
+            if (
+                target.is_file()
+                and target.stat().st_size == size
+                and (expected is None or sha256_file(target) == expected)
+            ):
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(f".{target.name}.partial")
-            digest = await _download(client, offhost.bucket, key, temporary)
+            try:
+                digest = await _download(client, offhost.bucket, key, temporary)
+            except (BackupArtifactError, ClientError) as error:
+                temporary.unlink(missing_ok=True)
+                bad.append(f"{relative} cannot be read ({type(error).__name__})")
+                continue
             if expected is not None and digest != expected:
-                raise BackupArtifactError("a fetched blob fails its checksum")
+                temporary.unlink()
+                bad.append(f"{relative} fails its checksum")
+                continue
             temporary.replace(target)
     for dump in sorted((destination / "databases").glob("*.dump")):
         checksum = dump.with_name(f"{dump.name}.sha256")
-        if sha256_file(dump) != checksum.read_text(encoding="utf-8").split()[0]:
-            raise BackupArtifactError(f"{dump.name} fails its checksum")
-    log(f"fetched {len(present)} off-host objects into {destination}")
+        try:
+            sound = sha256_file(dump) == checksum.read_text("utf-8").split()[0]
+        except (OSError, IndexError, ValueError):
+            sound = False
+        if not sound:
+            # Renamed, so that no restore command picks it up.
+            dump.replace(dump.with_name(f"{dump.name}.damaged"))
+            bad.append(f"databases/{dump.name} fails its checksum")
+    log(f"fetched the off-host copy into {destination}")
+    if bad:
+        for problem in bad:
+            log(problem, error=True)
+        raise DamagedBackup(
+            f"{len(bad)} fetched objects are damaged: {'; '.join(bad[:10])}"
+        )
 
 
 async def restore_files(config: AgentConfig, source: Path, name: str | None) -> None:
     """Upload the objects of one manifest into the empty uploads bucket."""
+    # Restoring from the live directory must not race a pruning snapshot.
+    own = source.resolve() == config.file_dir.resolve()
+    with exclusive(config) if own else nullcontext():
+        await _restore_files(config, source, name)
+
+
+async def _restore_files(config: AgentConfig, source: Path, name: str | None) -> None:
     names = manifest_names(source / "manifests")
     if name is None:
         if not names:
@@ -953,16 +1182,23 @@ async def attempt(
     """Run one backup and record its result, also when it fails unexpectedly."""
     succeeded = False
     try:
-        await action(config)
-        succeeded = True
-    except EXPECTED_ERRORS as error:
+        with exclusive(config):
+            try:
+                await action(config)
+                succeeded = True
+            except EXPECTED_ERRORS as error:
+                log(
+                    f"{part} backup failed: {type(error).__name__}: {error}",
+                    error=True,
+                )
+            finally:
+                record_result(config, part, succeeded)
+    except BackupBusy as error:
+        # Not an attempt: the run that holds the lock records its own result.
+        log(f"{part} backup not started: {error}", error=True)
+    except OSError as error:
         log(f"{part} backup failed: {type(error).__name__}: {error}", error=True)
-    finally:
-        outcome = "ok" if succeeded else "failed"
-        write_atomically(
-            config.file_dir / f".last-result-{part}",
-            f"{int(time.time())} {outcome}\n",
-        )
+        record_result(config, part, False)
     return succeeded
 
 
@@ -1008,6 +1244,12 @@ async def once(config: AgentConfig) -> int:
     return 0 if succeeded else 1
 
 
+async def accept_files(config: AgentConfig) -> int:
+    """One files snapshot that accepts a deliberate large deletion."""
+    action = partial(snapshot_files, accept_loss=True)
+    return 0 if await attempt(config, FILES_PART, action) else 1
+
+
 def healthcheck(config: AgentConfig) -> int:
     """Unhealthy while the files backup or the off-host copy is stale."""
     now = time.time()
@@ -1034,6 +1276,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("run", help="back up files, copy off-host, serve metrics")
     commands.add_parser("once", help="one files backup and off-host copy now")
+    commands.add_parser(
+        "accept-files", help="snapshot the uploads after a deliberate large deletion"
+    )
     commands.add_parser("healthcheck", help="exit 1 while a part is stale")
     restore = commands.add_parser("restore-files", help="upload a files backup")
     restore.add_argument("--source", type=Path, help="a files backup directory")
@@ -1045,6 +1290,8 @@ def main(argv: list[str] | None = None) -> int:
         config = load_config(os.environ)
         if arguments.command == "once":
             return asyncio.run(once(config))
+        if arguments.command == "accept-files":
+            return asyncio.run(accept_files(config))
         if arguments.command == "healthcheck":
             return healthcheck(config)
         if arguments.command == "restore-files":

@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import textwrap
 import time
 import uuid
 from collections.abc import Mapping
@@ -56,13 +57,39 @@ for argument do
 done
 case "${STUB_PG_DUMP_MODE:-ok}" in
   empty) : > "$target" ;;
-  *) printf 'PGDMP stub archive %s' "$count" > "$target" ;;
+  *) printf 'PGDMP stub archive %s rows=%s' "$count" "${STUB_ROWS:-100}" > "$target" ;;
 esac
 """
 
-_PG_RESTORE_STUB = """#!/bin/sh
+# `--data-only` prints as many COPY rows as the stub archive says it holds.
+_PG_RESTORE_STUB = r"""#!/bin/sh
 echo "$*" >> "$STUB_STATE/pg_restore.log"
 [ "${STUB_PG_RESTORE_FAIL:-0}" = 0 ] || exit 1
+case " $* " in
+  *" --data-only "*)
+    [ "${STUB_COUNT_FAIL:-0}" = 0 ] || exit 1
+    for archive do :; done
+    rows=$(sed -n 's/.* rows=\([0-9]*\).*/\1/p' "$archive")
+    echo 'COPY public.stub (id) FROM stdin;'
+    row=0
+    while [ "$row" -lt "${rows:-0}" ]; do
+      echo "$row"
+      row=$((row + 1))
+    done
+    printf '%s\n' '\.'
+    ;;
+esac
+"""
+
+# The identity of the database: cluster and database identifiers.
+_PSQL_STUB = """#!/bin/sh
+echo "${STUB_IDENTITY:-7000000000000000001:16384}"
+"""
+
+# Git for Windows ships no flock; the stub also lets a test hold the lock.
+_FLOCK_STUB = """#!/bin/sh
+echo "$*" >> "$STUB_STATE/flock.log"
+[ "${STUB_FLOCK_BUSY:-0}" = 0 ] || exit 1
 """
 
 # The nap is stubbed: record the request, and stop the script after the limit by the
@@ -180,6 +207,8 @@ class Sandbox:
         for name, body in (
             ("pg_dump", _PG_DUMP_STUB),
             ("pg_restore", _PG_RESTORE_STUB),
+            ("psql", _PSQL_STUB),
+            ("flock", _FLOCK_STUB),
             ("sleep", _SLEEP_STUB),
             ("date", _DATE_STUB),
         ):
@@ -441,12 +470,14 @@ def test_one_backup_publishes_a_verified_dump_a_checksum_and_a_marker(
             f"{dumps[0]}.sha256",
             ".last-result-university",
             ".last-success-university",
+            ".reference-university",
         ]
     )
     # The archive is read back while it still carries the temporary name, so a
     # corrupt dump is never published.
-    (listed,) = sandbox.lines("pg_restore.log")
+    listed, counted = sandbox.lines("pg_restore.log")
     assert listed.startswith("--list ")
+    assert counted.startswith("--data-only --file=- ")
     assert listed.endswith(f"/.{dumps[0]}.partial")
     assert f"backup complete: {dumps[0]}" in result.stdout
 
@@ -595,6 +626,7 @@ def test_leftovers_of_a_killed_run_are_removed_before_a_new_backup(
     assert [name for name in sandbox.names() if name.startswith(".")] == [
         ".last-result-university",
         ".last-success-university",
+        ".reference-university",
     ]
     assert orphan.name not in sandbox.names()
     assert len(sandbox.dumps()) == 1
@@ -993,3 +1025,225 @@ def test_negative_control_the_old_command_fails_on_the_second_run(
     # with `service_completed_successfully` this aborted every later `up`.
     assert second.returncode == 1
     assert "Operation not permitted" in second.stderr
+
+
+# ------------------------------------------------ collapse, lock, disk and clock
+
+
+def _reference(sandbox: Sandbox, database: str = "university") -> list[str]:
+    path = sandbox.backups / f".reference-{database}"
+    return path.read_text(encoding="utf-8").split()
+
+
+@pytest.mark.parametrize(
+    ("previous", "rows", "refused"),
+    [
+        (100, 0, True),
+        (100, 49, True),
+        (100, 50, False),
+        (10, 4, True),
+        (9, 1, False),
+        (9, 0, True),
+        (0, 0, False),
+    ],
+)
+def test_a_collapsed_dump_is_refused_and_the_old_one_is_kept(
+    sandbox: Sandbox, previous: int, rows: int, refused: bool
+) -> None:
+    assert sandbox.run("once", STUB_ROWS=str(previous)).returncode == 0
+    first = sandbox.dumps()
+
+    result = sandbox.run(
+        "once", STUB_ROWS=str(rows), DB_BACKUP_KEEP="1", DB_BACKUP_ATTEMPTS="3"
+    )
+
+    if not refused:
+        assert result.returncode == 0, result.stderr
+        assert sandbox.dumps() != first
+        return
+    assert result.returncode == 1
+    assert sandbox.dumps() == first
+    assert sandbox.result("university") == "failed"
+    assert "backup.sh accept university" in result.stderr
+    assert _reference(sandbox)[0] == str(previous)
+    # One dump for each run: a refused dump would only be refused again.
+    assert len(sandbox.lines("pg_dump.log")) == 6
+
+
+def test_accept_takes_a_refused_dump_and_makes_it_the_new_reference(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.run("once", STUB_ROWS="100")
+    assert sandbox.run("once", STUB_ROWS="3").returncode == 1
+
+    result = sandbox.run("accept", "university", STUB_ROWS="3")
+
+    assert result.returncode == 0, result.stderr
+    assert len(sandbox.dumps()) == 2
+    assert _reference(sandbox)[0] == "3"
+    assert sandbox.run("once", STUB_ROWS="3").returncode == 0
+
+
+@pytest.mark.parametrize("names", [[], ["another"]])
+def test_accept_needs_databases_that_are_backed_up(
+    sandbox: Sandbox, names: list[str]
+) -> None:
+    result = sandbox.run("accept", *names)
+
+    assert result.returncode == 64
+    assert "unknown mode" not in result.stderr
+    assert sandbox.dumped_databases() == []
+
+
+@pytest.mark.parametrize(
+    ("identity", "refused"),
+    [("7000000000000000001:16384", False), ("7999999999999999999:16384", True)],
+)
+def test_temporal_rows_may_shrink_unless_the_database_was_recreated(
+    sandbox: Sandbox, identity: str, refused: bool
+) -> None:
+    sandbox.run("once", PGDATABASE="temporal", STUB_ROWS="100")
+
+    result = sandbox.run(
+        "once", PGDATABASE="temporal", STUB_ROWS="10", STUB_IDENTITY=identity
+    )
+
+    assert (result.returncode == 1) is refused
+
+
+def test_without_a_recorded_reference_the_newest_dump_is_counted(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.run("once", STUB_ROWS="100")
+    (sandbox.backups / ".reference-university").unlink()
+
+    assert sandbox.run("once", STUB_ROWS="2").returncode == 1
+
+
+def test_a_dump_that_cannot_be_counted_is_not_published(sandbox: Sandbox) -> None:
+    result = sandbox.run("once", STUB_COUNT_FAIL="1", DB_BACKUP_ATTEMPTS="1")
+
+    assert result.returncode == 1
+    assert sandbox.dumps() == []
+
+
+def test_a_result_that_cannot_be_written_leaves_no_older_ok(sandbox: Sandbox) -> None:
+    assert sandbox.run("once").returncode == 0
+    # Writing the marker fails like on a full disk.
+    (sandbox.backups / ".last-result-university.new").mkdir()
+
+    sandbox.run("once", STUB_PG_DUMP_FAIL_FIRST="99", DB_BACKUP_ATTEMPTS="1")
+
+    assert not (sandbox.backups / ".last-result-university").exists()
+
+
+def test_a_marker_from_the_future_is_unhealthy_and_does_not_suppress_dumps(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.marker(age_seconds=-86_400)
+
+    check = sandbox.run("healthcheck")
+
+    assert check.returncode == 1
+    assert "dated in the future" in check.stderr
+    sandbox.clock("2 30 0")
+    sandbox.run("loop", STUB_SLEEP_LIMIT="1")
+    assert len(sandbox.dumps()) == 1
+
+
+def test_retention_never_removes_the_dump_it_has_just_published(
+    sandbox: Sandbox,
+) -> None:
+    # Names left by a clock that ran ahead sort after every new dump.
+    future = {sandbox.add_dump(f"20990101T0{hour}0000Z") for hour in range(2)}
+
+    result = sandbox.run("once", DB_BACKUP_KEEP="2")
+
+    assert result.returncode == 0, result.stderr
+    assert len(set(sandbox.dumps()) - future) == 1
+    assert len(sandbox.dumps()) == 2
+
+
+def test_once_does_not_run_while_another_backup_holds_the_lock(
+    sandbox: Sandbox,
+) -> None:
+    partial = sandbox.backups / ".university-20261201T020000Z.dump.partial"
+    partial.write_text("being written", encoding="utf-8")
+
+    result = sandbox.run("once", STUB_FLOCK_BUSY="1")
+
+    assert result.returncode == 64
+    assert partial.exists()
+    assert sandbox.dumps() == []
+
+
+def test_the_loop_waits_while_another_backup_holds_the_lock(sandbox: Sandbox) -> None:
+    sandbox.clock("2 30 0")
+
+    result = sandbox.run("loop", STUB_FLOCK_BUSY="1", STUB_SLEEP_LIMIT="1")
+
+    assert result.returncode == 0, result.stderr
+    assert "another backup run holds the lock" in result.stdout
+    assert sandbox.dumps() == []
+
+
+# ------------------------------------------------------------ the runbook's swap
+
+
+def _restore_step(number: int) -> str:
+    """The bash block of one step of "Restore into the production stack"."""
+    runbook = ROOT / "docs" / "runbooks" / "database-backup-restore.md"
+    section = runbook.read_text(encoding="utf-8").split(
+        "### Restore into the production stack", 1
+    )[1]
+    step = section.split(f"\n{number}. **", 1)[1]
+    return textwrap.dedent(step.split("```bash\n", 1)[1].split("```", 1)[0])
+
+
+_COMPOSE_STUB = """
+compose() {
+    printf '%s\\n' "$*" >> "$STUB_STATE/compose.log"
+    case "$*" in
+        *"count(*)"*) echo "${STUB_READY:-4}" ;;
+        *pg_restore*) [ "${STUB_RESTORE_FAIL:-0}" = 0 ] ;;
+    esac
+}
+"""
+
+
+@pytest.mark.parametrize(("ready", "renames"), [("3", 0), ("4", 4)])
+def test_the_runbook_swaps_only_when_all_four_restores_completed(
+    sandbox: Sandbox, ready: str, renames: int
+) -> None:
+    sandbox.environment["STUB_READY"] = ready
+
+    result = sandbox.run_snippet(_COMPOSE_STUB + _restore_step(5))
+
+    assert result.returncode == 0, result.stderr
+    swapped = [
+        line for line in sandbox.lines("compose.log") if "_restored RENAME TO" in line
+    ]
+    assert len(swapped) == renames
+
+
+@pytest.mark.parametrize(("failing", "marked"), [("0", 4), ("1", 0)])
+def test_the_runbook_marks_only_a_restore_that_completed(
+    sandbox: Sandbox, failing: str, marked: int
+) -> None:
+    sandbox.environment["STUB_RESTORE_FAIL"] = failing
+    (sandbox.root / "restore").mkdir()
+    dumps = ("university", "spicedb", "temporal", "temporal_visibility")
+    block = _restore_step(4).replace("-<stamp>.dump", ".dump")
+    for database in dumps:
+        (sandbox.root / "restore" / f"{database}.dump").write_bytes(b"PGDMP")
+
+    # An operator's shell goes on after a failed command; the wrapper would not.
+    result = sandbox.run_snippet(
+        f"set +e\n{_COMPOSE_STUB}cd '{_posix_path(sandbox.root)}'\n{block}\n:"
+    )
+
+    assert result.returncode == 0, result.stderr
+    completed = [
+        line for line in sandbox.lines("compose.log") if "IS 'restore complete'" in line
+    ]
+    assert len(completed) == marked

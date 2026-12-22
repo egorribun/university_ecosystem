@@ -374,8 +374,12 @@ Sidecar входит под `ue_backup` — ролью только на чте�
 `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
 показывает состояние. `unhealthy` значит, что какая-то часть не сохранялась 13 часов;
 причина — строка `ERROR:` в `logs db-backup backup-agent`. Возраст и результат каждой части
-отдаются метриками Prometheus с алертом `BackupStale`; его проверяет только
-`docker-compose.observability.yml`, а уведомления никуда не отправляются.
+отдаются метриками Prometheus с алертами `BackupStale`, `BackupFailed` и
+`BackupMetricsMissing`; их проверяет только `docker-compose.observability.yml`, а
+уведомления никуда не отправляются. Если база или бакет резко опустели (нет строк или
+объектов, либо осталось меньше половины), новая копия не принимается, старые не
+удаляются; после намеренного удаления его подтверждают вручную —
+[отклонённая копия](runbooks/database-backup-restore.md#a-refused-backup).
 
 Копии лежат на том же хосте, что и данные: потеря хоста или `down -v` уничтожает и то и
 другое. Чтобы копировать их наружу, добавьте `docker-compose.backup-offhost.yml` со своим

@@ -7,6 +7,7 @@ container or network is used. The live Compose proof covers the real stores.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import json
 import time
@@ -58,6 +59,9 @@ class FakeStore:
         self.vanishing: set[str] = set()
         self.corrupt_reads = False
         self.refuses_delete = False
+        # A read of a gated key waits until its event is set; ``held`` tells when.
+        self.gates: dict[str, asyncio.Event] = {}
+        self.held: asyncio.Event | None = None
 
     def put(self, key: str, data: bytes, **headers: str) -> None:
         self.objects[key] = (data, headers)
@@ -87,6 +91,10 @@ class FakeStore:
     async def get_object(self, **request: Any) -> dict[str, Any]:
         key = request["Key"]
         self.reads.append(key)
+        if (gate := self.gates.pop(key, None)) is not None:
+            assert self.held is not None
+            self.held.set()
+            await gate.wait()
         if key in self.vanishing or key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         data, headers = self.objects[key]
@@ -619,7 +627,7 @@ def test_a_fetched_blob_must_match_its_name(stack: Stack, tmp_path: Path) -> Non
     asyncio.run(agent.copy_offhost(config))
     stack.remote.put(f"university-backup/files/blobs/{_sha(b'upload')}", b"tampered")
 
-    with pytest.raises(BackupArtifactError, match="blob fails its checksum"):
+    with pytest.raises(BackupArtifactError, match=r"files/blobs/.* fails its checksum"):
         asyncio.run(agent.fetch_offhost(config, tmp_path / "fetched"))
 
 
@@ -761,3 +769,309 @@ def test_the_command_line_reports_failures_with_a_non_zero_exit(
     assert agent.main(["fetch-offhost", "--destination", str(stack.files)]) == 1
     monkeypatch.setenv("PGDATABASE", "")
     assert agent.main(["once"]) == 1
+
+
+# ------------------------------------------------------------------ damaged files
+
+
+NOON = 1_800_000_000
+ROUND = 43_200
+BLOBS = "university-backup/files/blobs"
+
+
+def _rot(path: Path) -> None:
+    data = path.read_bytes()
+    path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+
+
+def _backed_up(config: agent.AgentConfig) -> bool:
+    return asyncio.run(agent.attempt(config, agent.FILES_PART, agent.snapshot_files))
+
+
+def _copied(config: agent.AgentConfig) -> bool:
+    return asyncio.run(agent.attempt(config, agent.OFFHOST_PART, agent.copy_offhost))
+
+
+def test_a_rotted_blob_is_read_from_the_source_again(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stack.source.put("a", b"avatar bytes")
+    config = stack.config()
+    _stamped(monkeypatch, NOON)
+    assert _backed_up(config)
+    blob = agent.blob_path(stack.files, _sha(b"avatar bytes"))
+    _rot(blob)
+    stack.source.reads.clear()
+
+    _stamped(monkeypatch, NOON + ROUND)
+    assert _backed_up(config)
+
+    assert stack.source.reads == ["a"]
+    assert blob.read_bytes() == b"avatar bytes"
+
+
+def test_a_rotted_blob_that_the_source_no_longer_has_fails_the_result(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = stack.config()
+    for index in range(2):
+        stack.source.put("a", f"version {index}".encode())
+        _stamped(monkeypatch, NOON + index * ROUND)
+        assert _backed_up(config)
+    _rot(agent.blob_path(stack.files, _sha(b"version 0")))
+
+    _stamped(monkeypatch, NOON + 2 * ROUND)
+    assert not _backed_up(config)
+
+    assert agent.read_result(stack.files, "files") is False
+    # The new snapshot itself is complete and recorded.
+    success = agent.read_success(stack.files, "files")
+    assert success is not None and success.started == NOON + 2 * ROUND
+
+
+def test_a_rotted_blob_never_costs_the_off_host_copy_its_good_one(
+    stack: Stack,
+) -> None:
+    _local_backup(stack)
+    config = stack.config(offhost=True)
+    assert _copied(config)
+    (stack.files / ".offhost-verified.json").unlink()
+    _rot(agent.blob_path(stack.files, _sha(b"upload")))
+
+    assert not _copied(config)
+
+    assert stack.remote.objects[f"{BLOBS}/{_sha(b'upload')}"][0] == b"upload"
+
+
+def test_a_rotted_blob_is_not_uploaded_and_the_rest_is_still_copied(
+    stack: Stack,
+) -> None:
+    stack.dump("university")
+    stack.source.put("a", b"first upload")
+    stack.source.put("b", b"second upload")
+    asyncio.run(agent.snapshot_files(stack.config()))
+    _rot(agent.blob_path(stack.files, _sha(b"first upload")))
+
+    assert not _copied(stack.config(offhost=True))
+
+    keys = set(stack.remote.objects)
+    assert f"{BLOBS}/{_sha(b'first upload')}" not in keys
+    assert f"{BLOBS}/{_sha(b'second upload')}" in keys
+    assert f"university-backup/databases/university-{STAMP}.dump" in keys
+    # A manifest with a missing blob is not offered for a restore.
+    assert not [key for key in keys if "/manifests/" in key]
+
+
+def test_a_fetch_continues_past_damaged_objects_and_names_each(
+    stack: Stack, tmp_path: Path
+) -> None:
+    stack.dump("university")
+    stack.dump("spicedb")
+    stack.source.put("a", b"first upload")
+    stack.source.put("b", b"second upload")
+    asyncio.run(agent.snapshot_files(stack.config()))
+    config = stack.config(offhost=True)
+    asyncio.run(agent.copy_offhost(config))
+    damaged = sorted((_sha(b"first upload"), _sha(b"second upload")))[0]
+    stack.remote.put(f"{BLOBS}/{damaged}", b"tampered")
+    stack.remote.put(f"university-backup/databases/spicedb-{STAMP}.dump", b"tampered")
+    destination = tmp_path / "fetched"
+
+    with pytest.raises(BackupArtifactError) as failure:
+        asyncio.run(agent.fetch_offhost(config, destination))
+
+    assert f"files/blobs/{damaged} fails its checksum" in str(failure.value)
+    assert f"databases/spicedb-{STAMP}.dump fails" in str(failure.value)
+    assert (destination / "databases" / f"university-{STAMP}.dump").is_file()
+    assert not (destination / "databases" / f"spicedb-{STAMP}.dump").exists()
+    assert (destination / "files" / "manifests" / stack.manifests()[-1]).is_file()
+    assert len(list((destination / "files" / "blobs").glob("*/*"))) == 1
+
+
+# ------------------------------------------------------------------- a collapse
+
+
+def test_a_wiped_bucket_keeps_every_backup_until_the_deletion_is_confirmed(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in {**stack.environment, "DB_BACKUP_KEEP": "1"}.items():
+        monkeypatch.setenv(name, value)
+    config = stack.config(DB_BACKUP_KEEP="1")
+    for key in "abc":
+        stack.source.put(key, f"upload {key}".encode())
+    _stamped(monkeypatch, NOON)
+    assert _backed_up(config)
+    first = stack.manifests()
+    stack.source.objects.clear()
+
+    for index in range(1, 4):
+        _stamped(monkeypatch, NOON + index * ROUND)
+        assert not _backed_up(config)
+
+    assert stack.manifests() == first
+    assert len(stack.blobs()) == 3
+    assert agent.read_result(stack.files, "files") is False
+
+    _stamped(monkeypatch, NOON + 4 * ROUND)
+    assert agent.main(["accept-files"]) == 0
+    assert stack.manifest().objects == ()
+    assert stack.blobs() == set()
+
+
+@pytest.mark.parametrize(
+    ("total", "deleted", "refused"),
+    [
+        (1, 1, True),
+        (9, 8, False),
+        (9, 9, True),
+        (10, 5, False),
+        (10, 6, True),
+        (12, 7, True),
+    ],
+)
+def test_the_collapse_criteria_count_the_lost_objects(
+    stack: Stack,
+    monkeypatch: pytest.MonkeyPatch,
+    total: int,
+    deleted: int,
+    refused: bool,
+) -> None:
+    config = stack.config()
+    for index in range(total):
+        stack.source.put(f"old-{index:02d}", f"upload {index}".encode())
+    _stamped(monkeypatch, NOON)
+    assert _backed_up(config)
+    for index in range(deleted):
+        del stack.source.objects[f"old-{index:02d}"]
+    # New uploads do not hide what is gone.
+    for index in range(total):
+        stack.source.put(f"new-{index:02d}", f"new {index}".encode())
+
+    _stamped(monkeypatch, NOON + ROUND)
+
+    assert _backed_up(config) is not refused
+
+
+def test_off_host_retention_never_deletes_what_another_server_uploaded(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A rebuilt server meets the copies of the one it replaces.
+    old_blob = _sha(b"old upload")
+    manifest = agent.FilesManifest(
+        created_at="2026-12-19T23:00:00+00:00",
+        bucket="uploads",
+        database_dumps={},
+        objects=(agent.StoredObject(key="x", size=10, sha256=old_blob, etag="e"),),
+    )
+    foreign = {
+        "university-backup/databases/university-20261219T230000Z.dump": b"old",
+        "university-backup/databases/university-20261219T230000Z.dump.sha256": b"sum",
+        "university-backup/files/manifests/files-20261219T230000Z.json": (
+            manifest.to_json().encode()
+        ),
+        f"{BLOBS}/{old_blob}": b"old upload",
+    }
+    for key, data in foreign.items():
+        stack.remote.put(key, data)
+    config = stack.config(offhost=True, BACKUP_OFFHOST_KEEP="1")
+
+    for index, day in enumerate(("21", "22")):
+        stack.dump("university", f"202612{day}T020000Z")
+        stack.source.put("a", f"upload {day}".encode())
+        _stamped(monkeypatch, NOON + index * ROUND)
+        assert _backed_up(config)
+        assert _copied(config)
+
+    keys = set(stack.remote.objects)
+    assert set(foreign) <= keys
+    # Its own older copies still rotate.
+    assert "university-backup/databases/university-20261221T020000Z.dump" not in keys
+    assert f"{BLOBS}/{_sha(b'upload 21')}" not in keys
+    assert f"{BLOBS}/{_sha(b'upload 22')}" in keys
+
+
+# ------------------------------------------------- one writer, full disk, clock
+
+
+def test_a_second_run_cannot_prune_what_a_running_snapshot_wrote(
+    stack: Stack,
+) -> None:
+    stack.source.put("a", b"first upload")
+    stack.source.put("b", b"second upload")
+    config = stack.config(DB_BACKUP_KEEP="1")
+
+    async def overlap() -> tuple[bool, int]:
+        release = asyncio.Event()
+        stack.source.held = asyncio.Event()
+        stack.source.gates["b"] = release
+        running = asyncio.create_task(
+            agent.attempt(config, agent.FILES_PART, agent.snapshot_files)
+        )
+        await stack.source.held.wait()
+        del stack.source.objects["a"]
+        second = await agent.once(config)
+        release.set()
+        return await running, second
+
+    assert asyncio.run(overlap()) == (True, 1)
+    for name in stack.manifests():
+        manifest = agent.read_manifest(stack.files / "manifests" / name)
+        assert {entry.sha256 for entry in manifest.objects} <= stack.blobs()
+
+
+def test_a_full_disk_leaves_no_older_ok_standing(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stack.source.put("a", b"upload")
+    config = stack.config()
+    assert _backed_up(config)
+    write = agent.write_atomically
+
+    def full(path: Path, text: str) -> None:
+        if path.name.startswith(".last-"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write(path, text)
+
+    monkeypatch.setattr(agent, "write_atomically", full)
+
+    assert not _backed_up(config)
+
+    assert (
+        _metrics(config, int(time.time()))['ue_backup_last_result{part="files"}'] == 0
+    )
+
+
+def test_a_marker_dated_by_a_wrong_clock_is_not_trusted(stack: Stack) -> None:
+    stack.dump("university")
+    tomorrow = int(time.time()) + 86_400
+    (stack.files / ".last-success-files").write_text(
+        f"{tomorrow} files-x.json\n", encoding="utf-8"
+    )
+    (stack.files / ".since").write_text(f"{tomorrow}\n", encoding="utf-8")
+    config = stack.config()
+
+    assert agent.healthcheck(config) == 1
+    assert agent.files_due(config, time.time(), time.time())
+    assert agent.first_seen(config) <= time.time()
+
+
+def test_a_new_manifest_survives_newer_names_left_by_a_wrong_clock(
+    stack: Stack,
+) -> None:
+    (stack.files / "manifests").mkdir()
+    later = agent.FilesManifest(
+        created_at="2099-01-01T00:00:00+00:00",
+        bucket="uploads",
+        database_dumps={},
+        objects=(),
+    )
+    (stack.files / "manifests" / "files-20990101T000000Z.json").write_text(
+        later.to_json(), encoding="utf-8"
+    )
+    stack.source.put("a", b"upload")
+
+    assert _backed_up(stack.config(DB_BACKUP_KEEP="1"))
+
+    success = agent.read_success(stack.files, "files")
+    assert success is not None and success.name in stack.manifests()
+    assert stack.blobs() == {_sha(b"upload")}

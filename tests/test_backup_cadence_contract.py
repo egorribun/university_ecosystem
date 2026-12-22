@@ -256,6 +256,11 @@ def test_backup_runbook_documents_the_sidecar_restore_retention_and_off_host_cop
     # What the 2026-12-22 decision added, and what an operator must not assume.
     assert "`docker-compose.observability.yml`" not in sidecar
     assert "-f docker-compose.observability.yml" in sidecar
+    # The metric is the completion time, and a refused backup has a way out.
+    assert "When the newest successful backup completed" in sidecar
+    assert "backup.sh accept university" in sidecar
+    assert "scripts.backup_agent accept-files" in sidecar
+    assert "`BackupFailed`" in sidecar
     assert "docker-compose.backup-offhost.yml" in sidecar
     assert "What can be inconsistent" in sidecar
     assert "datastore repair" in sidecar and "transaction-ids" in sidecar

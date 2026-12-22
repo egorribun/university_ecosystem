@@ -215,13 +215,13 @@ def test_prometheus_image_cli_rejects_ambiguous_or_nonstring_paths(
     assert capsys.readouterr().out == ""
 
 
-def test_the_backup_cases_cover_both_alerts_with_a_firing_and_a_quiet_run() -> None:
+def test_the_backup_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> None:
     cases = {case["name"]: case for case in alert_contract.backup_cases()}
     assert set(cases) == {
         f"{alert}-{level}"
-        for alert in ("BackupStale", "BackupMetricsMissing")
+        for alert in ("BackupStale", "BackupFailed", "BackupMetricsMissing")
         for level in ("high", "low")
-    }
+    } | {"BackupMetricsMissing-recreated"}
     for name, case in cases.items():
         firing = [
             check["exp_samples"][0]["value"]

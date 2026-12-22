@@ -20,6 +20,9 @@
 #   loop         default: catch up when a slot was missed, then dump at every slot.
 #   once         dump every database now, with the configured retries; non-zero
 #                when one of them fails.
+#   accept NAME...
+#                like once, but take the dumps of the named databases although
+#                they shrank: the confirmation of a deliberate large deletion.
 #   healthcheck  exit 0 while every database has a successful dump that is young
 #                enough.
 #   seconds-until-next SECONDS_OF_DAY, seconds-since-last SECONDS_OF_DAY
@@ -41,12 +44,26 @@
 #   <database>-<UTC yyyymmddThhmmssZ>.dump.sha256   its checksum, `sha256sum -c` format
 #   .last-success-<database>                        "<epoch seconds> <dump name>"
 #   .last-result-<database>                         "<epoch seconds> ok|failed"
+#   .reference-<database>                           "<rows> <identity>" of the last
+#                                                   accepted dump
+#
+# A new dump is refused when the database collapsed against the last accepted one:
+# no rows although there were some, or fewer than half of at least 10. Nothing is
+# published or removed, the result is failed, and the dump is tried again until the
+# data is back or `accept` confirms the deletion. Temporal's two databases lose rows
+# to history retention all the time, so for them the half rule applies only when the
+# database was recreated (another cluster or database identity).
 set -eu
 set +x
 # Group-readable: backup-agent reads the dumps and markers as a member of the group.
 umask 027
 LC_ALL=C
 export LC_ALL
+
+# A marker dated further ahead than this was written while the clock was wrong.
+CLOCK_SKEW_SECONDS=300
+# The databases named after `accept`; their next dump is not compared.
+ACCEPTED=
 
 die() {
     printf '%s [db-backup] ERROR: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
@@ -190,7 +207,8 @@ seconds_since_last() {
     printf '%s\n' "$best"
 }
 
-# Epoch seconds of the newest successful dump of database $1; fails when there is none.
+# Epoch seconds of the newest successful dump of database $1. Returns 1 when there
+# is none and 2 when the marker is dated in the future (the clock was stepped back).
 last_success() {
     marker=$DB_BACKUP_DIR/.last-success-$1
     [ -f "$marker" ] || return 1
@@ -199,13 +217,26 @@ last_success() {
     case $last in
         '' | *[!0-9]*) return 1 ;;
     esac
+    [ "$last" -le $(($(date +%s) + CLOCK_SKEW_SECONDS)) ] || return 2
     printf '%s\n' "$last"
+}
+
+# One backup run at a time: `once` or `accept` next to the loop must not remove what
+# the other is writing. The lock is on the directory itself, held by descriptor 9.
+lock() {
+    exec 9< "$DB_BACKUP_DIR"
+    flock "$@" 9
+}
+
+unlock() {
+    exec 9<&-
 }
 
 # Remove what a killed run left behind. Only this service writes to the directory.
 remove_leftovers() {
     for leftover in "$DB_BACKUP_DIR"/.*.partial "$DB_BACKUP_DIR"/.*.partial.sha256 \
-        "$DB_BACKUP_DIR"/.last-success-*.new "$DB_BACKUP_DIR"/.last-result-*.new; do
+        "$DB_BACKUP_DIR"/.last-success-*.new "$DB_BACKUP_DIR"/.last-result-*.new \
+        "$DB_BACKUP_DIR"/.reference-*.new; do
         [ -e "$leftover" ] || continue
         rm -f -- "${leftover:?}" || err "cannot remove $leftover"
     done
@@ -216,19 +247,91 @@ remove_leftovers() {
 }
 
 # Keep the newest DB_BACKUP_KEEP dumps of database $1. Only names this script
-# generates match; a file an operator adds by hand is never touched. A failure here
-# is reported but does not undo the backup that was just published.
+# generates match; a file an operator adds by hand is never touched. $2, the dump
+# just published, stays even if a wrong clock left names that sort after it. A
+# failure here is reported but does not undo the backup that was just published.
 prune_old_dumps() {
+    published_dump=$DB_BACKUP_DIR/$2
     set -- "$DB_BACKUP_DIR/$1"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
     [ -e "$1" ] || return 0
-    while [ "$#" -gt "$DB_BACKUP_KEEP" ]; do
-        if rm -f -- "${1:?}" "${1:?}.sha256"; then
-            log "retention: removed ${1##*/} (keeping the newest $DB_BACKUP_KEEP)"
+    excess=$(($# - DB_BACKUP_KEEP))
+    for old_dump in "$@"; do
+        [ "$excess" -gt 0 ] || break
+        [ "$old_dump" != "$published_dump" ] || continue
+        if rm -f -- "${old_dump:?}" "${old_dump:?}.sha256"; then
+            log "retention: removed ${old_dump##*/} (keeping the newest $DB_BACKUP_KEEP)"
         else
-            err "retention: cannot remove ${1##*/}"
+            err "retention: cannot remove ${old_dump##*/}"
         fi
-        shift
+        excess=$((excess - 1))
     done
+}
+
+# The rows an archive holds: the data lines of its COPY blocks. COPY text escapes
+# backslashes, so no data line can look like the failure marker.
+dump_rows() {
+    counted=$(
+        { pg_restore --data-only --file=- "$1" || printf '%s\n' '\!failed'; } | awk '
+            $0 == "\\!failed" { failed = 1; next }
+            !copy && /^COPY .* FROM stdin;$/ { copy = 1; next }
+            copy && $0 == "\\." { copy = 0; next }
+            copy { rows++ }
+            END { if (failed) exit 1; print rows + 0 }
+        '
+    ) || return 1
+    printf '%s\n' "$counted"
+}
+
+# Changes when database $1 is recreated: a new cluster or a new database.
+database_identity() {
+    PGDATABASE=$1 PGPASSWORD=$password PGCONNECT_TIMEOUT=10 psql -XAtq -v ON_ERROR_STOP=1 \
+        -c "SELECT system_identifier || ':' || (SELECT oid FROM pg_database WHERE datname = current_database()) FROM pg_control_system()"
+}
+
+# "<rows> <identity>" of the last accepted dump of database $1; $2 is the current
+# identity, assumed when only the dump itself is left to count. Returns 1 when no
+# dump was accepted yet and 2 when the newest one cannot be read.
+accepted_reference() {
+    database=$1
+    identity_now=$2
+    if [ -f "$DB_BACKUP_DIR/.reference-$database" ]; then
+        reference_rows=
+        reference_identity=
+        read -r reference_rows reference_identity < "$DB_BACKUP_DIR/.reference-$database" || :
+        case $reference_rows in
+            '' | *[!0-9]*) ;;
+            *)
+                printf '%s %s\n' "$reference_rows" "$reference_identity"
+                return 0
+                ;;
+        esac
+    fi
+    set -- "$DB_BACKUP_DIR/$database"-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
+    [ -e "$1" ] || return 1
+    for newest_dump in "$@"; do :; done
+    reference_rows=$(dump_rows "$newest_dump") || return 2
+    printf '%s %s\n' "$reference_rows" "$identity_now"
+}
+
+# False when a dump of database $1 with $2 rows and identity $3 collapsed against
+# the last accepted one; COLLAPSE then says how.
+accepts() {
+    found=0
+    previous=$(accepted_reference "$1" "$3") || found=$?
+    [ "$found" -ne 1 ] || return 0
+    if [ "$found" -ne 0 ]; then
+        COLLAPSE="the last accepted dump cannot be read"
+        return 1
+    fi
+    previous_rows=${previous%% *}
+    COLLAPSE="it holds $2 rows, the last accepted dump $previous_rows"
+    [ "$previous_rows" -gt 0 ] || return 0
+    [ "$2" -gt 0 ] || return 1
+    [ "$previous_rows" -ge 10 ] && [ $(($2 * 2)) -lt "$previous_rows" ] || return 0
+    case $1 in
+        temporal | temporal_visibility) [ "$3" = "${previous#* }" ] ;;
+        *) return 1 ;;
+    esac
 }
 
 take_backup() {
@@ -259,6 +362,21 @@ take_backup() {
         err "the dump cannot be read back (pg_restore --list failed)"
         return 1
     fi
+    if ! rows=$(dump_rows "$partial") || ! identity=$(database_identity "$1"); then
+        rm -f -- "${partial:?}"
+        err "cannot compare the dump of $1 with the last accepted one"
+        return 1
+    fi
+    case " $ACCEPTED " in
+        *" $1 "*) log "accepting the dump of $1 as confirmed: $rows rows" ;;
+        *)
+            if ! accepts "$1" "$rows" "$identity"; then
+                rm -f -- "${partial:?}"
+                err "refused the dump of $1: $COLLAPSE. The old dumps are kept. Restore the database, or confirm a deliberate deletion: backup.sh accept $1"
+                return 3
+            fi
+            ;;
+    esac
     if ! digest=$(sha256sum < "$partial"); then
         rm -f -- "${partial:?}"
         err "cannot compute the checksum"
@@ -278,8 +396,10 @@ take_backup() {
         err "cannot record the success of $name"
         return 1
     fi
+    write_marker ".reference-$1" "$rows $identity" ||
+        err "cannot record the reference of $name; the older one stays"
     log "backup complete: $name $size bytes sha256=$digest in $(($(date +%s) - started)) s"
-    prune_old_dumps "$1"
+    prune_old_dumps "$1" "$name"
     return 0
 }
 
@@ -289,18 +409,26 @@ write_marker() {
 }
 
 record_result() {
-    write_marker ".last-result-$1" "$(date +%s) $2" || err "cannot record the result for $1"
+    if ! write_marker ".last-result-$1" "$(date +%s) $2"; then
+        # Never leave an older "ok" standing for this attempt (a full disk):
+        # backup-agent reads a success without a result as failed.
+        rm -f -- "$DB_BACKUP_DIR/.last-result-$1" || :
+        err "cannot record the result for $1"
+    fi
 }
 
 # Dump database $1 with the configured retries.
 run_with_retries() {
     attempt=1
     while :; do
-        if take_backup "$1"; then
+        status=0
+        take_backup "$1" || status=$?
+        if [ "$status" -eq 0 ]; then
             record_result "$1" ok
             return 0
         fi
-        if [ "$attempt" -ge "$DB_BACKUP_ATTEMPTS" ]; then
+        # A refused dump would be refused again: no retries now.
+        if [ "$status" -eq 3 ] || [ "$attempt" -ge "$DB_BACKUP_ATTEMPTS" ]; then
             record_result "$1" failed
             err "backup failed after $attempt attempt(s): $1"
             return 1
@@ -317,9 +445,9 @@ nap() {
     wait "$!"
 }
 
-# True when database $1 has no dump since the most recent slot (or none at all):
-# after a restart, a host reboot or an outage, and again once a slot has come.
-# $2 is the epoch time of that slot.
+# True when database $1 has no dump since the most recent slot (or none at all, or
+# one dated in the future): after a restart, a host reboot or an outage, and again
+# once a slot has come. $2 is the epoch time of that slot.
 slot_missed() {
     last=$(last_success "$1") || return 0
     [ "$last" -lt "$2" ]
@@ -373,7 +501,10 @@ retry_backoff() {
 # the next slot, at most one poll at a time.
 loop() {
     trap 'log "stopping"; exit 0' TERM INT
-    remove_leftovers
+    if lock -n; then
+        remove_leftovers
+        unlock
+    fi
     log "backing up $DATABASES at $TIMES $DB_BACKUP_TIMEZONE, keeping the newest $DB_BACKUP_KEEP dumps of each in $DB_BACKUP_DIR"
     failed_rounds=0
     starting=1
@@ -393,7 +524,16 @@ loop() {
                 log "scheduled slot reached"
             fi
             starting=
-            if run_round "$slot_start"; then
+            if ! lock -n; then
+                unlock
+                log "another backup run holds the lock; waiting"
+                nap 60
+                continue
+            fi
+            round=0
+            run_round "$slot_start" || round=1
+            unlock
+            if [ "$round" -eq 0 ]; then
                 failed_rounds=0
             else
                 failed_rounds=$((failed_rounds + 1))
@@ -415,7 +555,14 @@ healthcheck() {
     limit=$(whole_number DB_BACKUP_MAX_AGE_SECONDS "$limit" 1 8640000)
     healthy=0
     for database in $DATABASES; do
-        if ! last=$(last_success "$database"); then
+        status=0
+        last=$(last_success "$database") || status=$?
+        if [ "$status" -eq 2 ]; then
+            printf 'the last successful backup of %s is dated in the future\n' "$database" >&2
+            healthy=1
+            continue
+        fi
+        if [ "$status" -ne 0 ]; then
             printf 'no successful backup recorded yet for %s\n' "$database" >&2
             healthy=1
             continue
@@ -436,9 +583,21 @@ case $mode in
         load_database
         loop
         ;;
-    once)
+    once | accept)
         load_schedule
         load_database
+        if [ "$mode" = accept ]; then
+            shift
+            [ "$#" -gt 0 ] || die "name the databases whose deletion was deliberate"
+            for database in "$@"; do
+                case " $DATABASES " in
+                    *" $database "*) ;;
+                    *) die "$database is not one of: $DATABASES" ;;
+                esac
+            done
+            ACCEPTED=$*
+        fi
+        lock -w 3600 || die "another backup run holds the lock"
         remove_leftovers
         run_all
         ;;
@@ -457,6 +616,6 @@ case $mode in
         fi
         ;;
     *)
-        die "unknown mode $mode (loop, once, healthcheck, seconds-until-next, seconds-since-last)"
+        die "unknown mode $mode (loop, once, accept, healthcheck, seconds-until-next, seconds-since-last)"
         ;;
 esac

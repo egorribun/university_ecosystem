@@ -5,6 +5,14 @@
 groups:
   - name: backup.rules
     rules:
+      # Remembers that this Prometheus has seen the backup metrics, for as long as
+      # it runs and its 15 d of data last: a stopped backup-agent stays alerted,
+      # and a stack that runs without the backup services never is.
+      - record: ue_backup_agent_expected
+        expr: |
+          max by (job) (ue_backup_max_age_seconds)
+            or max by (job) (last_over_time(ue_backup_agent_expected[15d]))
+
       # ue_backup_max_age_seconds is the healthcheck rule: the longest gap
       # between two slots plus one hour (13 h at the default 02:00 and 14:00).
       - alert: BackupStale
@@ -19,10 +27,21 @@ groups:
           description: "The newest successful backup of {{ $labels.part }} is {{ $value | humanizeDuration }} old. Check the db-backup and backup-agent logs."
           runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/database-backup-restore.md"
 
-      # Fires only where the metrics existed before: a stopped or crash-looping
-      # backup-agent, never a stack that runs without the backup services.
+      # The latest attempt failed: a dump that was refused or could not be taken,
+      # a snapshot or pruning that stopped half way, an incomplete off-host copy.
+      - alert: BackupFailed
+        expr: ue_backup_last_result == 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup of {{ $labels.part }} failed"
+          description: "The latest backup attempt of {{ $labels.part }} failed. Check the db-backup and backup-agent logs."
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/database-backup-restore.md"
+
+      # By job, not by instance: a recreated backup-agent has a new address.
       - alert: BackupMetricsMissing
-        expr: present_over_time(ue_backup_max_age_seconds[3d]) unless ue_backup_max_age_seconds
+        expr: ue_backup_agent_expected unless on (job) ue_backup_max_age_seconds
         for: 30m
         labels:
           severity: critical
