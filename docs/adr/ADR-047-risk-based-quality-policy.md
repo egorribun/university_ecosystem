@@ -4348,3 +4348,11 @@ also rejects an entry that no longer matches a finding.
 The owner approved this exception on 2026-12-22, for this advisory only and
 until 2027-01-15. This record is not scanner, hosted-check or release
 evidence.
+
+### Changed-line coverage stays at 100 % (owner decision 2026-12-22)
+
+This amends Decision 2 and the Q3 stage row. The 90 % patch floor for changed
+non-Tier 0 lines is not introduced: changed lines keep the 100 % that CI enforces
+today. The no-decrease rule for component totals is met by the 100 % floors in
+force on every measured metric. A separate ratchet is needed only if the owner
+ever lowers a floor.
