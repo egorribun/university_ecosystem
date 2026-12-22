@@ -64,7 +64,6 @@ OIDC_TEST_TOKEN = (
 
 
 def _valid_staging_environment_settings() -> dict[str, object]:
-    spotify_key = Fernet.generate_key().decode("ascii")
     totp_key = Fernet.generate_key().decode("ascii")
     return {
         "rate_limit_storage_backend": "redis",
@@ -80,7 +79,6 @@ def _valid_staging_environment_settings() -> dict[str, object]:
         # Explicit API peers and idempotency HMAC key.
         "trusted_proxies": "10.0.0.0/8",
         "idempotency_hmac_secret": secrets.token_urlsafe(32),
-        "spotify_token_secret": spotify_key,
         "mfa_totp_encryption_keys": f"cwv-security-test:{totp_key}",
         "mfa_totp_active_encryption_key_id": "cwv-security-test",
     }

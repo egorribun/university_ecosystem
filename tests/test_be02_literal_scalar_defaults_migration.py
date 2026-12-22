@@ -29,7 +29,9 @@ VERSIONS = ROOT / "alembic" / "versions"
 
 
 # Retired runtime models remain physical baseline tables with reviewed defaults.
-RETIRED_RUNTIME_TABLES = frozenset({"user_stats", "vector_chunks"})
+RETIRED_RUNTIME_TABLES = frozenset(
+    {"spotify_integrations", "user_stats", "vector_chunks"}
+)
 
 
 def _runtime_specs() -> tuple[ScalarDefault, ...]:
@@ -41,9 +43,9 @@ def _runtime_specs() -> tuple[ScalarDefault, ...]:
 
 
 def test_literal_scalar_phase_is_dual_declared() -> None:
-    """The seventeen live scalar defaults still support both writer paths."""
+    """The fifteen live scalar defaults still support both writer paths."""
     specs = _runtime_specs()
-    assert len(specs) == 17
+    assert len(specs) == 15
     for spec in specs:
         table, field = spec.qualified.split(".", 1)
         column = Base.metadata.tables[table].c[field]
@@ -100,7 +102,7 @@ def test_every_spec_targets_a_reviewed_type_family() -> None:
             spec.qualified.split(".", 1)[0] in RETIRED_RUNTIME_TABLES
             for spec in SCALAR_DEFAULTS
         )
-        == 12
+        == 14
     )
 
 
@@ -129,6 +131,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202611200001_push_binding_version.py",
         "202612130001_bound_text_columns_and_add_checks.py",
         "202612140001_add_chat_participants_joined_at.py",
+        "202612220001_erase_spotify_integration_data.py",
     ]
 
 

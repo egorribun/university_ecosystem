@@ -95,9 +95,9 @@ def test_phase_four_policy_accounts_for_all_remaining_exceptions() -> None:
         ).read_text(encoding="utf-8")
     )
     # The source-derived inventory follows migrations after this historical phase.
-    assert policy["expected"]["migration_head"] == "202612140001"
+    assert policy["expected"]["migration_head"] == "202612220001"
     assert policy["expected"]["effective_counts"] == {
-        "both": 88,
+        "both": 86,
         "python_only": 42,
         "server_only": 0,
     }

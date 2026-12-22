@@ -177,7 +177,7 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
 
 ### 6.4. Per-Account Browser Storage
 
-- Every localStorage or idb-keyval key that holds one account's data (recent searches, bookmarks, the now-playing snapshot, the offline news list snapshot, event registration flags and QR tokens, lesson notes) is built in `src/utils/accountLocalData.ts`, and the persisted query snapshots and the RxDB store are covered by the same wipe.
+- Every localStorage or idb-keyval key that holds one account's data (recent searches, bookmarks, the offline news list snapshot, event registration flags and QR tokens, lesson notes) is built in `src/utils/accountLocalData.ts`, and the persisted query snapshots and the RxDB store are covered by the same wipe.
 - `wipeOfflineAccountData` in `src/app/queryClient.ts` erases all of it whenever an account ends in this browser (sign-out, expiry, a forced 401, another tab's sign-out, an account switch, or a visit that settles signed out), keeping only the incoming account's entries. There are no exceptions: lesson notes are erased with the rest.
 - A new per-account key must be added to `accountLocalData.ts` so it is wiped; do not write such a key anywhere else.
 

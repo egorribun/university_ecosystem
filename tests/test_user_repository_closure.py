@@ -86,6 +86,10 @@ class _DB:
     async def delete(self, obj):
         self.deleted.append(obj)
 
+    async def run_sync(self, fn):
+        # The fake has no table of the removed Spotify integration (ADR-062).
+        return False
+
 
 def _user(user_id=None):
     user_id = user_id or uuid.uuid4()

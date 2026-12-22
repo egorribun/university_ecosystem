@@ -28,50 +28,17 @@ class _MissingVectorError(Exception):
 
 
 @pytest.mark.asyncio
-async def test_startup_database_and_di_warnings() -> None:
+async def test_startup_database_and_di_initializes_the_database_and_broker() -> None:
     app = FastAPI()
-    # If environment is dev/local/testing, it should log a warning
     with (
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch("app.core.lifespan._logger") as mock_logger,
         patch("app.core.lifespan.init_database") as mock_init_db,
+        patch("app.core.nats_broker.set_app") as mock_set_app,
     ):
-        mock_settings.spotify_token_secret = None
-        mock_settings.environment = "testing"
-
         await _startup_database_and_di(app)
-        mock_init_db.assert_called_once()
-        mock_logger.warning.assert_called_once()
 
-    # If environment is production, it should raise RuntimeError
-    with (
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch("app.core.lifespan.init_database") as mock_init_db,
-    ):
-        mock_settings.spotify_token_secret = None
-        mock_settings.environment = "production"
-        # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly.
-        mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
-
-        with pytest.raises(RuntimeError, match="SPOTIFY_TOKEN_SECRET must be set"):
-            await _startup_database_and_di(app)
-
-    # When spotify_token_secret is present, normal path
-    with (
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch("app.core.lifespan.init_database") as mock_init_db,
-    ):
-        mock_settings.spotify_token_secret = "some-key"  # pragma: allowlist secret
-        mock_settings.environment = "production"
-        # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly.
-        mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
-
-        await _startup_database_and_di(app)
-        mock_init_db.assert_called_once()
+    mock_init_db.assert_called_once_with()
+    mock_set_app.assert_called_once_with(app)
+    assert app.state._lifespan_db_initialized is True
 
 
 @pytest.mark.asyncio
@@ -942,27 +909,12 @@ async def test_lifespan_edge_cases_coverage() -> None:
     from app.core.lifespan import (
         _handle_schema_and_extensions,
         _startup_background_workers,
-        _startup_database_and_di,
         _validate_di_container,
         _verify_database_readiness,
         lifespan,
     )
 
     app = FastAPI()
-
-    # 1. SPOTIFY_TOKEN_SECRET missing in production env
-    with (
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch("app.core.lifespan.init_database"),
-    ):
-        mock_settings.spotify_token_secret = ""
-        mock_settings.environment = "production"
-        # ``settings`` is a MagicMock, so every unset boolean reads
-        # truthy. State the outbox choice explicitly.
-        mock_settings.embedded_outbox_worker_enabled = True
-        mock_settings.embedded_cdc_outbox_worker_enabled = False
-        with pytest.raises(RuntimeError, match="SPOTIFY_TOKEN_SECRET must be set"):
-            await _startup_database_and_di(app)
 
     # 2. _verify_database_readiness wait_db timeout/failure in production env
     with (

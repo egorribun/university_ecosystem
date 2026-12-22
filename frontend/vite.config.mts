@@ -202,7 +202,6 @@ export default defineConfig(({ mode }) => {
         "/auth": mk(),
         "/static/": mk(),
         "/media/": mk(),
-        "/spotify": mk(),
         "/notifications": mk(),
         "/push": mk(),
         "/ws": { ...mk(), ws: true }, // WebSocket support for future

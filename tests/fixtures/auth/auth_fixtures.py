@@ -59,8 +59,6 @@ async def user_factory(
         if pref_data:
             user.preferences = models.UserPreferences(**pref_data)
         db_session.add(user)
-        if not user.spotify:
-            user.spotify = models.SpotifyIntegration()
         await db_session.commit()
         from app.models.user_loaders import USER_AUTH_LOAD_OPTIONS
 

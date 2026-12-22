@@ -45,7 +45,6 @@ FIXED_APPLICATION_SECRET_KEYS = {
     "internal-hmac-secret",
     "ws-hub-internal-secret",
     "csrf-hmac-secret",
-    "spotify-token-secret",
     "elasticsearch-password",
     "spicedb-preshared-key",
     "audit-log-secret",

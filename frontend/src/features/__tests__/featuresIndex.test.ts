@@ -24,7 +24,6 @@ import {
   WeatherWidget,
   useDashboardStories,
   useWeather,
-  useNowPlaying,
   admin,
 } from "../index"
 
@@ -63,7 +62,6 @@ describe("Features Index re-exports", () => {
     expect(WeatherWidget).toBeDefined()
     expect(useDashboardStories).toBeDefined()
     expect(useWeather).toBeDefined()
-    expect(useNowPlaying).toBeDefined()
   })
 
   it("exports admin namespace", () => {
