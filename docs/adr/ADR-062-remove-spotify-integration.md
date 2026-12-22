@@ -30,7 +30,9 @@ The integration is removed completely.
   empty table. Its downgrade changes nothing; erased rows come back only from a
   database backup.
 - Revision `202612220002` drops the empty table. Its downgrade recreates it, so
-  that an earlier release starts again.
+  that an earlier release starts again. Until this revision, account deletion
+  removed the account's row from the table with a plain statement; that statement
+  goes with the table.
 - Browsers that stored the last played track under an earlier release still have
   it removed: the frontend purges that storage on start and on every account wipe.
 - The `SPOTIFY_*` settings, secret files and chart values are no longer read.
@@ -56,9 +58,22 @@ active TOTP key.
   depends on the old token key ([deployment guide](../DEPLOY.en.md)).
 - Users who want the integration back have no migration path: it would be a new
   feature.
-- The Content-Security-Policy still allows the two Spotify origins. One of the files
-  that hold them, `frontend/scripts/server-csp.mjs`, is bound by a Semgrep
-  disposition, so the origins change together with the rebinding of that
-  disposition.
-- The user schema still declares three `spotify_*` fields that always carry
-  their defaults, so the shape of v1 user responses does not change.
+- Spotify was the only client that used HTTP/2. The `http2` extra of `httpx` and
+  the `h2` security floor stay: the dependency hygiene contract pins that floor.
+
+## Known leftovers
+
+Each sits in a file that a Semgrep disposition binds, so they wait for one owner
+approval of the rebinding.
+
+- The Content-Security-Policy still allows the two Spotify origins
+  (`frontend/scripts/server-csp.mjs` is the bound file).
+- The user schema (`app/schemas/users.py`) still declares three `spotify_*` fields
+  that always carry their defaults, so the shape of v1 user responses does not
+  change.
+- `app/core/config/mixins/mfa_settings.py` still reads `spotify_token_secret`. No
+  setting of that name exists and unknown variables are ignored, so the read
+  yields nothing: an active TOTP key equal to a former `SPOTIFY_TOKEN_SECRET`
+  value is no longer refused, while the key derived from `SECRET_KEY` still is.
+  `tests/test_encryption.py` tests the former refusal through a probe class that
+  still declares the field, so those tests pass although the setting is gone.
