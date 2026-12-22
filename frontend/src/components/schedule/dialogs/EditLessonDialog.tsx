@@ -174,11 +174,19 @@ export function EditLessonDialog({
   const { t } = useTranslation(["schedule", "common"])
   const dialogTitleId = useId()
   const dialogDescriptionId = useId()
-  const { activeDialog, closeDialog, selectedLesson, showSnackbar } = useSchedulePage()
+  const {
+    activeDialog,
+    dialogSessionId,
+    isDialogSessionCurrent,
+    closeDialog,
+    selectedLesson,
+    showSnackbar,
+  } = useSchedulePage()
 
   const isOpen = activeDialog === "edit"
   const [editLesson, setEditLesson] = useState<Lesson | null>(null)
-  const [isSaving, setIsSaving] = useState(false)
+  const [savingSessionId, setSavingSessionId] = useState<number | null>(null)
+  const isSaving = savingSessionId === dialogSessionId
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const isFormValid = isEditLessonFormValid(editLesson)
@@ -187,14 +195,17 @@ export function EditLessonDialog({
     hasWellFormedTimes(editLesson) &&
     getTimeStr(editLesson) >= getEndTimeStr(editLesson)
 
-  // Every open and close of a dialog goes through the page context, which clears or
-  // replaces the selected lesson, so the form starts fresh from it each time.
+  // The form starts afresh from the selected lesson when another one is selected and
+  // whenever the form opens or closes: "Edit" in a lesson's details keeps the same
+  // lesson object, so the selection alone would not show that.
   useEffect(() => {
     setEditLesson(selectedLesson)
     setSaveError(null)
-  }, [selectedLesson])
+  }, [isOpen, selectedLesson])
 
-  const handleSave = async (lesson: Lesson) => {
+  // A save can settle after its form was left. It then still reports its outcome in
+  // a toast, but must not busy, mark or close whatever dialog has been opened since.
+  const handleSave = async (lesson: Lesson, sessionId: number) => {
     const optimisticId = lesson.id
     let previousLesson: Lesson | undefined
     const backendLessonType = toBackendLessonType(lesson.lesson_type)
@@ -215,21 +226,21 @@ export function EditLessonDialog({
 
     try {
       setSaveError(null)
-      setIsSaving(true)
+      setSavingSessionId(sessionId)
       await api.patch(
         `/schedule/${optimisticId}`,
         buildLessonUpdatePayload(lesson, backendLessonType)
       )
       showSnackbar(t("schedule:snackbar.updated"))
       refresh()
-      closeDialog()
+      if (isDialogSessionCurrent(sessionId)) closeDialog()
     } catch (err) {
       logError("Failed to update lesson", err)
       const errorMessage =
         isAxiosError(err) && err.response?.status === 409
           ? t("schedule:lesson.conflict")
           : t("schedule:snackbar.updateError")
-      setSaveError(errorMessage)
+      if (isDialogSessionCurrent(sessionId)) setSaveError(errorMessage)
       showSnackbar(errorMessage, "error")
       // Revert optimistic update
       if (receipt && !receipt.isCurrent()) {
@@ -238,14 +249,14 @@ export function EditLessonDialog({
         applyScheduleUpdate(createRollbackUpdater(optimisticCacheLesson, previousLesson))
       }
     } finally {
-      setIsSaving(false)
+      setSavingSessionId((current) => (current === sessionId ? null : current))
     }
   }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (editLesson && isFormValid && !isSaving) {
-      void handleSave(editLesson)
+      void handleSave(editLesson, dialogSessionId)
     }
   }
 

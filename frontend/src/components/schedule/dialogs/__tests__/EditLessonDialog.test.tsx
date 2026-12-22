@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
 import { AxiosError, AxiosHeaders } from "axios"
@@ -317,9 +317,146 @@ describe("EditLessonDialog", () => {
     vi.spyOn(logger, "logError").mockImplementation(() => undefined)
 
     renderDialog()
-    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
+    await user.click(saveButton)
 
     expect(await screen.findByText("schedule:snackbar.updateError")).toBeInTheDocument()
     expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
+    expect(saveButton).not.toHaveAttribute("aria-busy", "true")
+    expect(saveButton).toBeEnabled()
+  })
+})
+
+const OTHER: Lesson = { ...SAMPLE, id: "l2", subject: "Дискретная математика", room: "ГУК-101" }
+
+describe("EditLessonDialog and a save that settles after its form was left", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function Openers() {
+    const { openDialog } = useSchedulePage()
+    return (
+      <>
+        <button type="button" onClick={() => openDialog("edit", SAMPLE)}>
+          edit first
+        </button>
+        <button type="button" onClick={() => openDialog("edit", OTHER)}>
+          edit second
+        </button>
+        <button type="button" onClick={() => openDialog("details", SAMPLE)}>
+          show first
+        </button>
+        <button type="button" onClick={() => openDialog("details", OTHER)}>
+          show second
+        </button>
+      </>
+    )
+  }
+
+  function renderBoth() {
+    render(
+      <SchedulePageProvider>
+        <Openers />
+        <SnackbarProbe />
+        <LessonDetailsDialog
+          userRole="admin"
+          userId="1"
+          getLessonTypeColor={() => "#000"}
+          getLessonTypeLabel={() => "lecture"}
+        />
+        <EditLessonDialog {...baseProps} />
+      </SchedulePageProvider>
+    )
+  }
+
+  /** Saves the first lesson, leaves its form and keeps the request unsettled. */
+  async function saveFirstAndCancel() {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    let succeed!: () => void
+    let fail!: () => void
+    const patch = vi.spyOn(api, "patch").mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          succeed = () => resolve({ data: {} })
+          fail = () => reject(new Error("offline"))
+        })
+    )
+    renderBoth()
+    await user.click(screen.getByRole("button", { name: "edit first" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    return {
+      user,
+      patch,
+      succeed: () => act(async () => succeed()),
+      fail: () => act(async () => fail()),
+    }
+  }
+
+  const editForm = () => screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })
+  const saveButton = () => screen.getByRole("button", { name: "common:buttons.save" })
+
+  it("keeps a late failure off the form reached through another lesson's details", async () => {
+    const { user, fail } = await saveFirstAndCancel()
+    await user.click(screen.getByRole("button", { name: "show second" }))
+
+    await fail()
+    await user.click(screen.getByRole("button", { name: "common:buttons.edit" }))
+
+    expect(editForm()).not.toHaveTextContent("schedule:snackbar.updateError")
+    expect(screen.getByDisplayValue("Дискретная математика")).toBeInTheDocument()
+  })
+
+  it("reports a late failure in a toast, not on another lesson's open form", async () => {
+    const { user, fail } = await saveFirstAndCancel()
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+
+    await fail()
+
+    expect(editForm()).not.toHaveTextContent("schedule:snackbar.updateError")
+    expect(screen.getByRole("alert", { hidden: true })).toHaveTextContent(
+      "schedule:snackbar.updateError"
+    )
+  })
+
+  it("leaves a form opened since in place when a late save succeeds", async () => {
+    const { user, succeed } = await saveFirstAndCancel()
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+
+    await succeed()
+
+    expect(editForm()).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Дискретная математика")).toBeInTheDocument()
+    expect(screen.getByRole("status", { hidden: true })).toHaveTextContent(
+      "schedule:snackbar.updated"
+    )
+  })
+
+  it("saves another lesson while the first save is pending and stays busy with it", async () => {
+    const { user, patch, succeed } = await saveFirstAndCancel()
+    patch.mockImplementationOnce(() => new Promise(() => undefined))
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    expect(saveButton()).toBeEnabled()
+
+    await user.click(saveButton())
+    expect(patch).toHaveBeenLastCalledWith(`/schedule/${OTHER.id}`, expect.anything())
+    await succeed()
+
+    expect(saveButton()).toHaveAttribute("aria-busy", "true")
+  })
+
+  it("takes the saved lesson again each time the form is opened from its details", async () => {
+    const user = userEvent.setup()
+    renderBoth()
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    await user.type(screen.getByLabelText("schedule:form.room"), " draft")
+
+    // The page context keeps the same lesson object between its two dialogs.
+    fireEvent.click(screen.getByText("show second"))
+    await user.click(screen.getByRole("button", { name: "common:buttons.edit" }))
+
+    expect(screen.getByLabelText("schedule:form.room")).toHaveValue(OTHER.room)
   })
 })
