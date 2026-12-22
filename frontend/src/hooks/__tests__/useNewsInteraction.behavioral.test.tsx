@@ -869,6 +869,7 @@ describe("useNewsInteraction — a failed write takes back only its own change",
       await act(async () => {
         response.reject(failure)
         expect(await outcome).toBe(failure)
+        await new Promise((resolve) => setTimeout(resolve, 0))
       })
     }
   }
@@ -990,4 +991,203 @@ describe("useNewsInteraction — a failed write takes back only its own change",
       }
     }
   )
+
+  // The summary and comments a cache entry would show, whether or not it is on screen.
+  const cached = (client: QueryClient, newsId: string) => {
+    const pages = client.getQueryData<InfiniteData<NewsInteractions, number>>(
+      interactionKey(newsId)
+    )!.pages
+    const { likes_count, is_liked, comments_count } = pages[0]!
+    return {
+      likes_count,
+      is_liked,
+      comments_count,
+      comments: pages.flatMap((page) => page.comments),
+    }
+  }
+
+  // Two articles: each has two comments loaded and one more to ask for.
+  async function openArticles() {
+    const first = serverData([makeComment(1), makeComment(2)], 3)
+    const second = serverData([makeComment(4), makeComment(5)], 3)
+    const reads = vi
+      .spyOn(api, "get")
+      .mockImplementation(async (url) => okResponse(url.includes(OTHER_NEWS_ID) ? second : first))
+    const { client, wrapper } = createWrapper()
+    const hook = renderHook(({ newsId }) => useNewsInteraction(newsId), {
+      wrapper,
+      initialProps: { newsId: NEWS_ID },
+    })
+    await waitFor(() => expect(hook.result.current.commentsStatus).toBe("ready"))
+    return {
+      ...hook,
+      client,
+      reads,
+      first,
+      second,
+      async openOther() {
+        hook.rerender({ newsId: OTHER_NEWS_ID })
+        await waitFor(() => expect(hook.result.current.interactions).toEqual(second))
+      },
+      close() {
+        hook.unmount()
+        client.clear()
+      },
+    }
+  }
+
+  it.each(["post", "edit", "delete", "like"] as const)(
+    "takes back a failed %s on the article it was sent from, not the one now open",
+    async (write) => {
+      const view = await openArticles()
+      try {
+        const hook = () => view.result.current
+        const method = write === "edit" ? "patch" : write === "delete" ? "delete" : "post"
+        const fail = await startWrite(method, () =>
+          write === "post"
+            ? hook().addComment("draft")
+            : write === "edit"
+              ? hook().updateCommentAsync(makeComment(2).id, "draft")
+              : write === "delete"
+                ? hook().deleteCommentAsync(makeComment(2).id)
+                : hook().toggleLikeAsync()
+        )
+        await view.openOther()
+
+        await fail()
+        expect(view.result.current.interactions).toEqual(view.second)
+        expect(cached(view.client, OTHER_NEWS_ID)).toEqual(view.second)
+        expect(cached(view.client, NEWS_ID)).toEqual(view.first)
+        expect(view.client.getQueryState(interactionKey(NEWS_ID))?.isInvalidated).toBe(true)
+        expect(view.client.getQueryState(interactionKey(OTHER_NEWS_ID))?.isInvalidated).toBe(false)
+      } finally {
+        view.close()
+      }
+    }
+  )
+
+  it.each(["left the article", "signed out"] as const)(
+    "drops a next page asked for during a refresh when the reader has %s",
+    async (leaving) => {
+      const view = await openArticles()
+      try {
+        const refresh = deferred<AxiosResponse<NewsInteractions>>()
+        view.reads.mockReturnValueOnce(refresh.promise)
+        act(() => {
+          void view.client.refetchQueries({ queryKey: interactionKey(NEWS_ID) })
+        })
+        act(() => view.result.current.loadMoreComments())
+        if (leaving === "signed out") act(() => invalidateSessionEpoch())
+        else await view.openOther()
+
+        await act(async () => {
+          refresh.resolve(okResponse(view.first))
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+        const nextPageReads = view.reads.mock.calls.filter(
+          ([, config]) => Number((config?.params as { offset?: number } | undefined)?.offset) > 0
+        )
+        expect(nextPageReads).toEqual([])
+      } finally {
+        view.close()
+      }
+    }
+  )
+
+  it("returns to where it started when two pending likes both fail", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const failFirst = await startWrite("post", () => view.result.current.toggleLikeAsync())
+      const failSecond = await startWrite("post", () => view.result.current.toggleLikeAsync())
+      await failFirst()
+      await failSecond()
+
+      expect(view.result.current.interactions).toMatchObject({ is_liked: false, likes_count: 3 })
+    } finally {
+      view.close()
+    }
+  })
+
+  it("leaves a like the server has confirmed when a later one fails", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const first = deferred<AxiosResponse>()
+      vi.spyOn(api, "post").mockReturnValueOnce(first.promise)
+      let confirmed!: Promise<unknown>
+      await act(async () => {
+        confirmed = view.result.current.toggleLikeAsync()
+      })
+      const failSecond = await startWrite("post", () => view.result.current.toggleLikeAsync())
+      view.reads.mockResolvedValueOnce(
+        okResponse({ ...serverData([makeComment(1)]), is_liked: true, likes_count: 4 })
+      )
+      await act(async () => {
+        first.resolve(okResponse({}))
+        await confirmed
+      })
+      await waitFor(() => expect(view.result.current.interactions?.is_liked).toBe(true))
+
+      await failSecond()
+      expect(view.result.current.interactions).toMatchObject({ is_liked: true, likes_count: 4 })
+    } finally {
+      view.close()
+    }
+  })
+
+  it("finishes quietly when the cache was cleared during the write", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const fail = await startWrite("post", () => view.result.current.addComment("draft"))
+      act(() => view.client.removeQueries({ queryKey: key }))
+
+      await fail()
+      expect(view.client.getQueryData(key)).toBeUndefined()
+    } finally {
+      view.close()
+    }
+  })
+
+  it("reads the list once after a write when no next page is loading", async () => {
+    const view = await openHook(serverData([makeComment(1), makeComment(2)], 3))
+    try {
+      // A next page was asked for earlier and has landed.
+      view.reads.mockResolvedValueOnce(okResponse(serverData([makeComment(3)], 3)))
+      act(() => view.result.current.loadMoreComments())
+      await waitFor(() => expect(view.texts()).toHaveLength(3))
+      const readsSoFar = view.reads.mock.calls.length
+      view.reads.mockResolvedValue(okResponse(serverData([makeComment(1), makeComment(2)], 3)))
+
+      vi.spyOn(api, "patch").mockResolvedValueOnce(okResponse({}))
+      await act(async () => {
+        await view.result.current.updateCommentAsync(makeComment(1).id, "edited")
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      await waitFor(() => expect(view.client.isFetching()).toBe(0))
+      // Both loaded pages, once each.
+      expect(view.reads.mock.calls.length).toBe(readsSoFar + 2)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("leaves running reads alone when the session ended before the write began", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const cancel = vi.spyOn(view.client, "cancelQueries")
+      const post = vi.spyOn(api, "post")
+      // Ends the session after the write is sent and before the hook handles it.
+      view.client.getMutationCache().config.onMutate = () => invalidateSessionEpoch()
+      let outcome!: Promise<unknown>
+      await act(async () => {
+        outcome = view.result.current.addComment("draft").catch((error: unknown) => error)
+      })
+
+      expect(await outcome).toEqual(new Error("News interaction session changed"))
+      expect(cancel).not.toHaveBeenCalled()
+      expect(post).not.toHaveBeenCalled()
+      expect(view.texts()).toEqual(["Comment 1"])
+    } finally {
+      view.close()
+    }
+  })
 })

@@ -591,7 +591,6 @@ async function openArticle(paging: Paging, count: number) {
       })
     ),
     http.get(`*/news/${fixture.newsId}/interactions`, async ({ request }) => {
-      if (gate.holdReads) await new Promise<void>((resolve) => heldReads.push(resolve))
       const params = new URL(request.url).searchParams
       const limit = Number(params.get("limit"))
       const cursor = params.get("cursor")
@@ -601,7 +600,7 @@ async function openArticle(paging: Paging, count: number) {
           ? rows.filter((row) => row.id > cursor!)
           : rows.slice(offset)
       const page = following.slice(0, limit)
-      return HttpResponse.json({
+      const body = {
         likes_count: 0,
         is_liked: false,
         comments: page,
@@ -609,7 +608,9 @@ async function openArticle(paging: Paging, count: number) {
         ...(paging === "cursor"
           ? { next_cursor: following.length > limit ? page.at(-1)!.id : null }
           : {}),
-      })
+      }
+      if (gate.holdReads) await new Promise<void>((resolve) => heldReads.push(resolve))
+      return HttpResponse.json(body)
     }),
     http.post(`*/news/${fixture.newsId}/comment`, async () => {
       if (!(await answer())) return rejected()
@@ -661,6 +662,13 @@ async function openArticle(paging: Paging, count: number) {
     // While a write is pending: the next page is asked for and left to arrive.
     async clickMore() {
       await user.click(screen.getByRole("button", { name: MORE_LABEL }))
+    },
+    async waitForHeldRead() {
+      await waitFor(() => expect(heldReads).toHaveLength(1))
+    },
+    // Answers the reads held so far; later ones are still held.
+    async releaseHeld() {
+      await act(async () => heldReads.splice(0).forEach((release) => release()))
     },
     async post() {
       const sent = writes.length
@@ -862,6 +870,110 @@ describe("NewsDetail comment pagination control", () => {
         await article.idle()
         expect(shownComments()).toEqual(firstComments(23))
         expect(article.history).toEqual([true, false])
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  const posted = () => screen.queryAllByText(NEW_TEXT, { selector: "p" })
+  const confirmed = () =>
+    waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "news:form.commentAriaLabel" })).toHaveValue("")
+    )
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: show more during the refresh after a post still loads and shows the post once",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.post()
+        article.gate.holdReads = true
+        await article.respond(0)
+        await confirmed()
+
+        await article.clickMore()
+        await article.releaseReads()
+        await article.idle()
+        expect(shownComments()).toEqual(firstComments(23))
+        expect(posted()).toHaveLength(1)
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each([
+    ["cursor", true],
+    ["cursor", false],
+    ["offset", true],
+    ["offset", false],
+  ] as const)(
+    "%s paging: a post settling (accepted %s) while the next page loads keeps that page",
+    async (paging, accepted) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.post()
+        article.gate.holdReads = true
+        await article.clickMore()
+        await article.waitForHeldRead()
+        await article.respond(0, accepted)
+
+        // The page lands; the refresh that follows it stays unanswered.
+        await article.releaseHeld()
+        await screen.findByText("Comment number 22")
+        expect(posted()).toHaveLength(accepted ? 1 : 0)
+        await article.releaseReads()
+        await article.idle()
+        expect(shownComments()).toEqual(firstComments(23))
+        expect(posted()).toHaveLength(accepted ? 1 : 0)
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: a deletion failing while the next page loads keeps both",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.remove("Comment number 0")
+        article.gate.holdReads = true
+        await article.clickMore()
+        await article.waitForHeldRead()
+        await article.respond(0, false)
+
+        await article.releaseHeld()
+        await screen.findByText("Comment number 22")
+        expect(shownComments()).toEqual(firstComments(23))
+        await article.releaseReads()
+        await article.idle()
+        expect(shownComments()).toEqual(firstComments(23))
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: a post sent while the next page loads keeps that page",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        article.gate.holdReads = true
+        await article.clickMore()
+        await article.waitForHeldRead()
+        await article.post()
+
+        await article.releaseHeld()
+        await screen.findByText("Comment number 22")
+        expect(posted()).toHaveLength(1)
+        await article.releaseReads()
+        await article.respond(0)
+        await article.idle()
+        expect(shownComments()).toEqual(firstComments(23))
+        expect(posted()).toHaveLength(1)
       } finally {
         await article.close()
       }

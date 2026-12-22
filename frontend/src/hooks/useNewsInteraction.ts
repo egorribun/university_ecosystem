@@ -4,6 +4,8 @@ import {
   useInfiniteQuery,
   useMutation,
   useQueryClient,
+  replaceEqualDeep,
+  type QueryKey,
   type InfiniteData,
 } from "@tanstack/react-query"
 import { useAuth } from "@/contexts/AuthContext"
@@ -41,10 +43,14 @@ type InteractionPage = NewsInteractions & {
   serverCommentsLength?: number
   serverCommentsCount?: number
   isSummarySeed?: boolean
+  /** Unconfirmed like toggles this page shows. A refetch drops them with the toggle. */
+  pendingLikes?: string[]
 }
 type CommentPageParam = number | { cursor: string; requiresCursor: boolean }
 type InteractionPages = InfiniteData<InteractionPage, CommentPageParam>
 type MutationOwner = { ownsSession: () => boolean }
+/** What a write remembers for later: whose it is, on which article, and what was shown. */
+type Write = MutationOwner & { queryKey: QueryKey; previous?: InteractionPages }
 
 function requireCurrentSession(ownsSession: () => boolean) {
   if (!ownsSession()) throw new Error("News interaction session changed")
@@ -88,6 +94,28 @@ function mapPages(
   return {
     ...data,
     pages: data.pages.map((page, index) => update(page, index === data.pages.length - 1)),
+  }
+}
+
+// A next page arrives together with the earlier pages as they were when it was
+// asked for. Keep the ones shown now: a write may have changed them since.
+// TanStack applies this to the selected result too, which has no pages.
+function keepShownPages(shown: unknown, fetched: unknown) {
+  const current = shown as Partial<InteractionPages> | undefined
+  const next = fetched as InteractionPages
+  return replaceEqualDeep(
+    current,
+    current?.pages && next.pages.length > current.pages.length
+      ? { ...next, pages: [...current.pages, ...next.pages.slice(current.pages.length)] }
+      : next
+  )
+}
+
+function flipLike(page: InteractionPage): InteractionPage {
+  return {
+    ...page,
+    is_liked: !page.is_liked,
+    likes_count: page.is_liked ? Math.max(0, page.likes_count - 1) : page.likes_count + 1,
   }
 }
 
@@ -226,6 +254,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         }
       : undefined,
     initialDataUpdatedAt: 0,
+    structuralSharing: keepShownPages,
     // Optimistic comments and edits must not survive as confirmed account data
     // in a persisted query snapshot while their request is unresolved.
     meta: { persist: false },
@@ -239,18 +268,51 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
   const isLoading = interactionsQuery.isLoading
   const fetchNextPage = interactionsQuery.fetchNextPage
   const refetch = interactionsQuery.refetch
-  const loadMoreComments = useCallback(() => {
-    void fetchNextPage()
-  }, [fetchNextPage])
+  // The list has two fetches, a refresh of the loaded pages and a next page, and
+  // TanStack cancels the one under way when the other starts. So each waits.
+  const fetching = (key: QueryKey) => {
+    const state = queryClient.getQueryState(key)
+    if (state?.fetchStatus !== "fetching") return undefined
+    return state.fetchMeta?.fetchMore ? "nextPage" : "refresh"
+  }
+  const joinFetch = (key: QueryKey) =>
+    queryClient.refetchQueries({ queryKey: key }, { cancelRefetch: false })
+  const loadMoreComments = () => {
+    const ownsSession = captureSessionEpoch()
+    void (async () => {
+      // A refresh is replacing the pages the next one is cut from: let it land.
+      if (fetching(queryKey) === "refresh") {
+        await joinFetch(queryKey)
+        // The reader may have signed out or left the article meanwhile.
+        const open = queryClient.getQueryCache().find({ queryKey })?.isActive()
+        if (!ownsSession() || !open) return
+      }
+      await fetchNextPage()
+    })()
+  }
   const retryComments = useCallback(() => {
     void refetch()
   }, [refetch])
 
-  // A failed write takes back only its own change from what is shown now. Putting
-  // the earlier snapshot back would also drop what arrived since it was taken,
-  // such as a page that "show more" loaded or another pending write.
-  const undoInCache = (undo: (current: InteractionPages) => InteractionPages) => {
-    queryClient.setQueryData<InteractionPages>(queryKey, (current) => current && undo(current))
+  // Changes what is shown for one article. A failed write takes back only its own
+  // change this way: putting an earlier snapshot back would also drop what arrived
+  // since, such as a page that "show more" loaded or another pending write.
+  const editCache = (key: QueryKey, edit: (current: InteractionPages) => InteractionPages) => {
+    queryClient.setQueryData<InteractionPages>(key, (current) => current && edit(current))
+  }
+  const beginWrite = async (ownsSession: () => boolean): Promise<Write> => {
+    const write = { ownsSession, queryKey }
+    if (!ownsSession()) return write
+    // A refresh under way would undo the optimistic change; a next page will not.
+    if (fetching(queryKey) !== "nextPage") await queryClient.cancelQueries({ queryKey })
+    if (!ownsSession()) return write
+    return { ...write, previous: queryClient.getQueryData<InteractionPages>(queryKey) }
+  }
+  // Reads the loaded pages again. A next page the reader asked for lands first.
+  const refreshAfter = async (write: Write | undefined) => {
+    if (!write) return
+    if (fetching(write.queryKey) === "nextPage") await joinFetch(write.queryKey)
+    if (write.ownsSession()) void queryClient.invalidateQueries({ queryKey: write.queryKey })
   }
 
   const likeMutation = useMutation({
@@ -264,31 +326,27 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       await api.post(`/news/${newsId}/like`)
     },
     onMutate: async ({ ownsSession }) => {
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      await queryClient.cancelQueries({ queryKey })
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      const previous = queryClient.getQueryData<InteractionPages>(queryKey)
-      if (previous) {
-        queryClient.setQueryData<InteractionPages>(
-          queryKey,
-          mapPages(previous, (page) => ({
-            ...page,
-            is_liked: !page.is_liked,
-            likes_count: page.is_liked ? Math.max(0, page.likes_count - 1) : page.likes_count + 1,
+      const write = await beginWrite(ownsSession)
+      const likeId = crypto.randomUUID()
+      if (write.previous) {
+        editCache(write.queryKey, (data) =>
+          mapPages(data, (page) => ({
+            ...flipLike(page),
+            pendingLikes: page.pendingLikes?.concat(likeId) ?? [likeId],
           }))
         )
       }
-      return { previous, ownsSession }
+      return { ...write, likeId }
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
-        const { is_liked, likes_count } = flattenInteractions(context.previous)
-        undoInCache((current) => mapPages(current, (page) => ({ ...page, is_liked, likes_count })))
+        const { likeId } = context
+        editCache(context.queryKey, (data) =>
+          mapPages(data, (page) => (page.pendingLikes?.includes(likeId) ? flipLike(page) : page))
+        )
       }
     },
-    onSettled: (_data, _error, _variables, context) => {
-      if (context?.ownsSession()) void queryClient.invalidateQueries({ queryKey })
-    },
+    onSettled: (_data, _error, _variables, context) => void refreshAfter(context),
   })
 
   const commentMutation = useMutation({
@@ -300,12 +358,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       return res.data
     },
     onMutate: async ({ content, ownsSession }) => {
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      await queryClient.cancelQueries({ queryKey })
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      const previous = queryClient.getQueryData<InteractionPages>(queryKey)
+      const write = await beginWrite(ownsSession)
       const optimisticId = OPTIMISTIC_COMMENT_ID_PREFIX + crypto.randomUUID()
-      if (previous) {
+      if (write.previous) {
         // Optimistic comment
         const optimisticComment: NewsComment = {
           id: optimisticId,
@@ -314,27 +369,24 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           user_name: user?.full_name ?? "You",
           created_at: new Date().toISOString(),
         }
-        const loaded = flattenInteractions(previous).comments.length
-        queryClient.setQueryData<InteractionPages>(
-          queryKey,
-          mapPages(previous, (page, isLastPage) => ({
+        editCache(write.queryKey, (data) => {
+          const loaded = flattenInteractions(data).comments.length
+          return mapPages(data, (page, isLastPage) => ({
             ...page,
             comments: isLastPage ? [...page.comments, optimisticComment] : page.comments,
             comments_count: (page.comments_count ?? loaded) + 1,
           }))
-        )
+        })
       }
-      return { previous, ownsSession, optimisticId }
+      return { ...write, optimisticId }
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
         const { optimisticId } = context
-        undoInCache((current) => withoutComment(current, optimisticId))
+        editCache(context.queryKey, (data) => withoutComment(data, optimisticId))
       }
     },
-    onSettled: (_data, _error, _variables, context) => {
-      if (context?.ownsSession()) void queryClient.invalidateQueries({ queryKey })
-    },
+    onSettled: (_data, _error, _variables, context) => void refreshAfter(context),
   })
 
   const updateCommentMutation = useMutation({
@@ -350,37 +402,31 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       return res.data
     },
     onMutate: async ({ commentId, content, ownsSession }) => {
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      await queryClient.cancelQueries({ queryKey })
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      const previous = queryClient.getQueryData<InteractionPages>(queryKey)
-      if (previous) {
-        queryClient.setQueryData<InteractionPages>(
-          queryKey,
-          mapPages(previous, (page) => ({
+      const write = await beginWrite(ownsSession)
+      if (write.previous) {
+        editCache(write.queryKey, (data) =>
+          mapPages(data, (page) => ({
             ...page,
             comments: page.comments.map((c) => (c.id === commentId ? { ...c, content } : c)),
           }))
         )
       }
-      return { previous, ownsSession }
+      return write
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
         const original = flattenInteractions(context.previous).comments.find(
           (c) => c.id === commentId
         )
-        undoInCache((current) =>
-          mapPages(current, (page) => ({
+        editCache(context.queryKey, (data) =>
+          mapPages(data, (page) => ({
             ...page,
             comments: page.comments.map((c) => (c.id === commentId ? (original ?? c) : c)),
           }))
         )
       }
     },
-    onSettled: (_data, _error, _variables, context) => {
-      if (context?.ownsSession()) void queryClient.invalidateQueries({ queryKey })
-    },
+    onSettled: (_data, _error, _variables, context) => void refreshAfter(context),
   })
 
   const deleteCommentMutation = useMutation({
@@ -391,24 +437,19 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       await api.delete(`/news/comments/${commentId}`)
     },
     onMutate: async ({ commentId, ownsSession }) => {
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      await queryClient.cancelQueries({ queryKey })
-      if (!ownsSession()) return { previous: undefined, ownsSession }
-      const previous = queryClient.getQueryData<InteractionPages>(queryKey)
-      if (previous) {
-        queryClient.setQueryData<InteractionPages>(queryKey, withoutComment(previous, commentId))
+      const write = await beginWrite(ownsSession)
+      if (write.previous) {
+        editCache(write.queryKey, (data) => withoutComment(data, commentId))
       }
-      return { previous, ownsSession }
+      return write
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
         const { previous } = context
-        undoInCache((current) => withRestoredComment(current, previous, commentId))
+        editCache(context.queryKey, (data) => withRestoredComment(data, previous, commentId))
       }
     },
-    onSettled: (_data, _error, _variables, context) => {
-      if (context?.ownsSession()) void queryClient.invalidateQueries({ queryKey })
-    },
+    onSettled: (_data, _error, _variables, context) => void refreshAfter(context),
   })
 
   const likeMutate = likeMutation.mutate
