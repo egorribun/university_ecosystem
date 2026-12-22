@@ -72,7 +72,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 - [ADR-047: risk-based quality policy](adr/ADR-047-risk-based-quality-policy.md)
   - Tier 0 and every migration require 100% coverage for every applicable metric.
   - Full mutation testing runs only in nightly or manual lanes, outside the MVP release gate.
-  - Other coverage floors remain until Q3.
+  - Measured totals and changed lines stay at 100% (ADR-047 note of 2026-12-22).
 - Key MVP decisions:
   - [ADR-049 MapLibre lazy-chunk budget](adr/ADR-049-maplibre-lazy-chunk-budget.md)
   - [ADR-050 security-release cooldown exceptions](adr/ADR-050-security-release-cooldown-exceptions.md)
