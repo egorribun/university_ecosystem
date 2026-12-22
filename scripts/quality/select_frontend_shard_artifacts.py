@@ -32,6 +32,10 @@ The workflow keeps its guard that the latest result of every matrix job is
 
 Only the selected, verified shards are copied into the destination roots; the
 destinations are removed again if any check fails.
+
+The attempt indexing, path guards and sidecar verification are shared with
+``select_mutation_shard_artifacts``, which applies the same rules to the mutmut
+shard evidence.
 """
 
 from __future__ import annotations
@@ -42,7 +46,8 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -84,6 +89,20 @@ class ShardSelection:
     report_artifact: str
 
 
+@dataclass(frozen=True)
+class ConsumerIdentity:
+    """The immutable identity every producer of one workflow run must share."""
+
+    sha: str
+    repository: str
+    run_id: str
+    workflow_ref: str
+    workflow_sha: str
+    event: str
+    # False only for a consumer that records a finished run from another commit.
+    checked_out_commit: bool = True
+
+
 def _is_link_or_junction(path: Path) -> bool:
     if path.is_symlink():
         return True
@@ -91,13 +110,25 @@ def _is_link_or_junction(path: Path) -> bool:
     return bool(isjunction is not None and isjunction(path))
 
 
-def _positive_int(value: str, field: str) -> int:
+def positive_int(value: str, field: str) -> int:
     if _POSITIVE_DECIMAL.fullmatch(value) is None:
         raise ShardSelectionError(f"{field} must be a positive decimal number")
     return int(value)
 
 
-def _repository_path(root: Path, value: Path, field: str) -> tuple[Path, str]:
+def resolve_repository_root(repository_root: Path) -> Path:
+    try:
+        root = repository_root.resolve(strict=True)
+    except OSError as error:
+        raise ShardSelectionError(
+            f"repository root is unavailable: {repository_root}"
+        ) from error
+    if not root.is_dir():
+        raise ShardSelectionError(f"repository root is not a directory: {root}")
+    return root
+
+
+def repository_path(root: Path, value: Path, field: str) -> tuple[Path, str]:
     """Resolve a repository-relative path and return it with its POSIX form."""
 
     candidate = Path(os.path.abspath(value if value.is_absolute() else root / value))
@@ -119,69 +150,75 @@ def _repository_path(root: Path, value: Path, field: str) -> tuple[Path, str]:
     return candidate, PurePosixPath(*relative.parts).as_posix()
 
 
-def _candidate_root(root: Path, value: Path, field: str) -> Path:
-    path, _ = _repository_path(root, value, field)
+def candidate_root(root: Path, value: Path, field: str) -> Path:
+    path, _ = repository_path(root, value, field)
     if not path.is_dir():
         raise ShardSelectionError(f"{field} is not a directory: {path}")
     return path
 
 
-def _scan(
-    root: Path,
+def directory_entries(root: Path) -> list[tuple[str, Path]]:
+    """Return the downloaded artifacts below ``root`` as (name, directory)."""
+
+    return [
+        (entry.name, entry)
+        for entry in sorted(root.iterdir(), key=lambda item: item.name)
+    ]
+
+
+def index_shard_candidates(
+    entries: Iterable[tuple[str, Path]],
     prefix: str,
     *,
-    expected_shards: int,
+    shards: range,
     run_attempt: int,
     field: str,
+    pattern: re.Pattern[str] = _SUFFIX,
 ) -> dict[int, dict[int, Path]]:
-    """Index ``<prefix><shard>-attempt-<n>`` directories by shard and attempt."""
+    """Index artifacts named ``<prefix><pattern>`` by shard and attempt.
+
+    ``pattern`` names the ``attempt`` group and, for a sharded family, the
+    ``shard`` group; a family without shards is indexed under ``shards.start``.
+    """
 
     candidates: dict[int, dict[int, Path]] = {}
-    for entry in sorted(root.iterdir(), key=lambda item: item.name):
+    for name, entry in entries:
         match = (
-            _SUFFIX.fullmatch(entry.name.removeprefix(prefix))
-            if entry.name.startswith(prefix)
+            pattern.fullmatch(name.removeprefix(prefix))
+            if name.startswith(prefix)
             else None
         )
         if match is None:
-            raise ShardSelectionError(
-                f"{field} contains an unexpected entry: {entry.name}"
-            )
+            raise ShardSelectionError(f"{field} contains an unexpected entry: {name}")
         if _is_link_or_junction(entry) or not entry.is_dir():
-            raise ShardSelectionError(
-                f"{field} entry must be a real directory: {entry.name}"
-            )
-        shard = int(match["shard"])
+            raise ShardSelectionError(f"{field} entry must be a real directory: {name}")
+        shard = int(match.groupdict().get("shard", shards.start))
         attempt = int(match["attempt"])
-        if shard > expected_shards:
-            raise ShardSelectionError(
-                f"{field} contains an unexpected shard: {entry.name}"
-            )
+        if shard not in shards:
+            raise ShardSelectionError(f"{field} contains an unexpected shard: {name}")
         if attempt > run_attempt:
             raise ShardSelectionError(
                 f"{field} entry claims an attempt newer than the current run "
-                f"attempt {run_attempt}: {entry.name}"
+                f"attempt {run_attempt}: {name}"
             )
         candidates.setdefault(shard, {})[attempt] = entry
     return candidates
 
 
+def require_regular_file(path: Path, name: str, field: str) -> None:
+    if _is_link_or_junction(path) or not path.is_file():
+        raise ShardSelectionError(f"{field} member must be a regular file: {name}")
+    metadata = path.stat()
+    if metadata.st_nlink != 1:
+        raise ShardSelectionError(f"{field} member must not be a hard link: {name}")
+    if metadata.st_size <= 0:
+        raise ShardSelectionError(f"{field} member must be non-empty: {name}")
+
+
 def _require_members(directory: Path, expected: frozenset[str], field: str) -> None:
     actual: set[str] = set()
     for member in sorted(directory.iterdir(), key=lambda item: item.name):
-        if _is_link_or_junction(member) or not member.is_file():
-            raise ShardSelectionError(
-                f"{field} member must be a regular file: {member.name}"
-            )
-        metadata = member.stat()
-        if metadata.st_nlink != 1:
-            raise ShardSelectionError(
-                f"{field} member must not be a hard link: {member.name}"
-            )
-        if metadata.st_size <= 0:
-            raise ShardSelectionError(
-                f"{field} member must be non-empty: {member.name}"
-            )
+        require_regular_file(member, member.name, field)
         actual.add(member.name)
     missing = sorted(expected - actual)
     unexpected = sorted(actual - expected)
@@ -225,52 +262,73 @@ def _copy_directory(source: Path, target: Path) -> None:
         shutil.copyfile(member, target / member.name, follow_symlinks=False)
 
 
+def verify_sidecar(
+    *,
+    root: Path,
+    sidecar: Path,
+    identity: ConsumerIdentity,
+    attempt: int,
+    job: str,
+    artifact: str,
+    expected_reports: Sequence[tuple[str, str, str]],
+    label: str,
+    content: str,
+) -> None:
+    """Verify one sidecar against its own attempt and its exact report list."""
+
+    try:
+        documents = verify_metadata(
+            repository_root=root,
+            metadata_paths=[sidecar],
+            expected_sha=identity.sha,
+            expected_repository=identity.repository,
+            expected_run_id=identity.run_id,
+            expected_run_attempt=str(attempt),
+            expected_job=job,
+            expected_artifact=artifact,
+            expected_workflow_ref=identity.workflow_ref,
+            expected_workflow_sha=identity.workflow_sha,
+            expected_event=identity.event,
+            checked_out_commit=identity.checked_out_commit,
+        )
+    except ProvenanceError as error:
+        raise ShardSelectionError(f"{label}: {error}") from error
+    reports = cast(list[dict[str, object]], documents[0]["reports"])
+    actual_reports = [
+        (report["component"], report["format"], report["path"]) for report in reports
+    ]
+    if Counter(actual_reports) != Counter(expected_reports):
+        raise ShardSelectionError(
+            f"{label}: provenance does not authenticate exactly {content}"
+        )
+
+
 def _verify_shard(
     *,
     root: Path,
     destination: str,
     selection: ShardSelection,
-    expected_sha: str,
-    expected_repository: str,
-    expected_run_id: str,
-    expected_workflow_ref: str,
-    expected_workflow_sha: str,
-    expected_event: str,
+    identity: ConsumerIdentity,
 ) -> None:
     artifact = selection.coverage_artifact
     shard_root = root.joinpath(*PurePosixPath(destination).parts, artifact)
-    try:
-        documents = verify_metadata(
-            repository_root=root,
-            metadata_paths=[shard_root / COVERAGE_METADATA_NAME],
-            expected_sha=expected_sha,
-            expected_repository=expected_repository,
-            expected_run_id=expected_run_id,
-            expected_run_attempt=str(selection.attempt),
-            expected_job=PRODUCER_JOB,
-            expected_artifact=artifact,
-            expected_workflow_ref=expected_workflow_ref,
-            expected_workflow_sha=expected_workflow_sha,
-            expected_event=expected_event,
-        )
-    except ProvenanceError as error:
-        raise ShardSelectionError(f"shard {selection.shard}: {error}") from error
-    reports = cast(list[dict[str, object]], documents[0]["reports"])
-    expected_reports = [
-        (
-            SHARD_REPORT_COMPONENT,
-            SHARD_REPORT_FORMAT,
-            f"{destination}/{artifact}/{COVERAGE_REPORT_NAME}",
-        )
-    ]
-    actual_reports = [
-        (report["component"], report["format"], report["path"]) for report in reports
-    ]
-    if actual_reports != expected_reports:
-        raise ShardSelectionError(
-            f"shard {selection.shard}: provenance does not authenticate exactly "
-            f"{COVERAGE_REPORT_NAME}"
-        )
+    verify_sidecar(
+        root=root,
+        sidecar=shard_root / COVERAGE_METADATA_NAME,
+        identity=identity,
+        attempt=selection.attempt,
+        job=PRODUCER_JOB,
+        artifact=artifact,
+        expected_reports=[
+            (
+                SHARD_REPORT_COMPONENT,
+                SHARD_REPORT_FORMAT,
+                f"{destination}/{artifact}/{COVERAGE_REPORT_NAME}",
+            )
+        ],
+        label=f"shard {selection.shard}",
+        content=COVERAGE_REPORT_NAME,
+    )
 
 
 def select_shard_artifacts(
@@ -299,38 +357,31 @@ def select_shard_artifacts(
         raise ShardSelectionError(
             f"expected_shards must be an integer from 1 to {_MAX_SHARDS}"
         )
-    run_attempt = _positive_int(expected_run_attempt, "expected_run_attempt")
-    try:
-        root = repository_root.resolve(strict=True)
-    except OSError as error:
-        raise ShardSelectionError(
-            f"repository root is unavailable: {repository_root}"
-        ) from error
-    if not root.is_dir():
-        raise ShardSelectionError(f"repository root is not a directory: {root}")
-    coverage_root = _candidate_root(root, coverage_candidates, "coverage candidates")
-    report_root = _candidate_root(root, report_candidates, "report candidates")
-    coverage_target, coverage_relative = _repository_path(
+    run_attempt = positive_int(expected_run_attempt, "expected_run_attempt")
+    root = resolve_repository_root(repository_root)
+    coverage_root = candidate_root(root, coverage_candidates, "coverage candidates")
+    report_root = candidate_root(root, report_candidates, "report candidates")
+    coverage_target, coverage_relative = repository_path(
         root, coverage_destination, "coverage destination"
     )
-    report_target, _ = _repository_path(root, report_destination, "report destination")
+    report_target, _ = repository_path(root, report_destination, "report destination")
     for target in (coverage_target, report_target):
         if target.exists() or _is_link_or_junction(target):
             raise ShardSelectionError(f"destination must not already exist: {target}")
     if coverage_target == report_target:
         raise ShardSelectionError("destinations must be distinct")
 
-    coverage = _scan(
-        coverage_root,
+    coverage = index_shard_candidates(
+        directory_entries(coverage_root),
         COVERAGE_ARTIFACT_PREFIX,
-        expected_shards=expected_shards,
+        shards=range(1, expected_shards + 1),
         run_attempt=run_attempt,
         field="coverage candidates",
     )
-    reports = _scan(
-        report_root,
+    reports = index_shard_candidates(
+        directory_entries(report_root),
         REPORT_ARTIFACT_PREFIX,
-        expected_shards=expected_shards,
+        shards=range(1, expected_shards + 1),
         run_attempt=run_attempt,
         field="report candidates",
     )
@@ -367,17 +418,20 @@ def select_shard_artifacts(
                 reports[selection.shard][selection.attempt],
                 report_target / selection.report_artifact,
             )
+        identity = ConsumerIdentity(
+            sha=expected_sha,
+            repository=expected_repository,
+            run_id=expected_run_id,
+            workflow_ref=expected_workflow_ref,
+            workflow_sha=expected_workflow_sha,
+            event=expected_event,
+        )
         for selection in selections:
             _verify_shard(
                 root=root,
                 destination=coverage_relative,
                 selection=selection,
-                expected_sha=expected_sha,
-                expected_repository=expected_repository,
-                expected_run_id=expected_run_id,
-                expected_workflow_ref=expected_workflow_ref,
-                expected_workflow_sha=expected_workflow_sha,
-                expected_event=expected_event,
+                identity=identity,
             )
         completed = True
     finally:

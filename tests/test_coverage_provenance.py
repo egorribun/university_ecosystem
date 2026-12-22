@@ -1203,3 +1203,29 @@ def test_coverage_candidate_collection_rejects_every_invalid_candidate(
             expected_event="push",
             consumer_retry_context=_consumer_retry_context(provenance_repository),
         )
+
+
+def test_a_consumer_without_the_commit_checked_out_still_binds_it(
+    provenance_repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    metadata_path = _write_one_metadata(provenance_repository)
+    arguments = {
+        "repository_root": provenance_repository,
+        "metadata_paths": [metadata_path],
+        "expected_sha": _git_head(provenance_repository),
+        "expected_repository": "example/university-ecosystem",
+        "expected_run_id": "123456789",
+        "expected_run_attempt": "2",
+        "expected_job": "coverage-policy-gate",
+        "expected_artifact": "python-coverage-provenance",
+    }
+    # The branch moved on: the consumer's HEAD is not the producer's commit.
+    monkeypatch.setattr(coverage_provenance, "_git_head", lambda _root: "d" * 40)
+
+    with pytest.raises(ProvenanceError, match="current repository HEAD"):
+        verify_metadata(**arguments)
+    assert verify_metadata(**arguments, checked_out_commit=False)
+    with pytest.raises(ProvenanceError, match="commit_sha mismatch"):
+        verify_metadata(
+            **{**arguments, "expected_sha": "c" * 40}, checked_out_commit=False
+        )

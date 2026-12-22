@@ -10,8 +10,13 @@ the run before it. Rules, all fail-closed:
 * A run counts as recorded only when a non-expired record artifact with the exact
   name exists and belongs to a run of the recording workflow on the same branch;
   an artifact of another workflow with that name does not block recording.
-* A completed run is recorded whatever its conclusion. Failed or cancelled
-  runs produce an incomplete record, which stays visible as incomplete.
+* The record scope says what such a record closes: ``attempt`` closes that run
+  attempt, ``run`` closes the run, so no later attempt gets a second record.
+* A refusal note of the recording workflow (``--refusal-prefix``) closes the one
+  attempt whose evidence could not be recorded, so that newer runs are not held
+  back; a new attempt of the run is chosen again.
+* A completed run is chosen whatever its conclusion. What its evidence allows is
+  decided by the steps that read it.
 * An API, identity or catalog problem aborts with exit code 1 instead of
   guessing; ``has_run=false`` means the listing succeeded and nothing is due.
 
@@ -41,6 +46,7 @@ from scripts.quality import select_stryker_history_artifact_cli as history
 
 MAX_CANDIDATES = 30
 _RECORDER_EVENTS = frozenset({"schedule", "repository_dispatch"})
+_RECORD_SCOPES = ("attempt", "run")
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,8 @@ class NightlyArguments:
     branch: str
     artifact_prefix: str
     window_days: int
+    refusal_prefix: str | None = None
+    record_scope: str = "attempt"
 
 
 @dataclass(frozen=True)
@@ -62,6 +70,7 @@ class NightlyChoice:
     conclusion: str | None
     pending: list[int] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    event: str | None = None
 
 
 def _validate(arguments: NightlyArguments, token: str) -> None:
@@ -79,6 +88,11 @@ def _validate(arguments: NightlyArguments, token: str) -> None:
         or baseline._PREFIX.fullmatch(arguments.artifact_prefix) is None
         or type(arguments.window_days) is not int
         or not 1 <= arguments.window_days <= 60
+        or (
+            arguments.refusal_prefix is not None
+            and baseline._PREFIX.fullmatch(arguments.refusal_prefix) is None
+        )
+        or arguments.record_scope not in _RECORD_SCOPES
         or not token
     ):
         raise history.InvalidHistory("nightly run search arguments are invalid")
@@ -95,7 +109,7 @@ def _within(run: dict[str, Any], now: datetime, days: int) -> bool:
     return parsed.tzinfo is not None and now - timedelta(days=days) <= parsed <= now
 
 
-def _is_recorded(
+def _is_closed(
     arguments: NightlyArguments,
     api: str,
     token: str,
@@ -104,7 +118,29 @@ def _is_recorded(
     attempt: int,
     notes: list[str],
 ) -> bool:
-    name = f"{arguments.artifact_prefix}{run_id}-{attempt}"
+    """Whether nothing is left to record for this run attempt."""
+
+    first = 1 if arguments.record_scope == "run" else attempt
+    names = [
+        f"{arguments.artifact_prefix}{run_id}-{number}"
+        for number in range(attempt, first - 1, -1)
+    ]
+    if arguments.refusal_prefix is not None:
+        names.append(f"{arguments.refusal_prefix}{run_id}-{attempt}")
+    return any(
+        _recorder_published(arguments, api, token, request, name, notes)
+        for name in names
+    )
+
+
+def _recorder_published(
+    arguments: NightlyArguments,
+    api: str,
+    token: str,
+    request: transport.RequestTransport,
+    name: str,
+    notes: list[str],
+) -> bool:
     catalog = history._api_json(
         f"{api}/actions/artifacts?name={quote(name, safe='')}&per_page=100",
         token,
@@ -213,7 +249,7 @@ def choose_nightly_run(
             raise history.InvalidHistory(
                 "completed nightly run has no valid conclusion"
             )
-        if not _is_recorded(
+        if not _is_closed(
             arguments, api, token, bounded, run_id, run["run_attempt"], notes
         ):
             due.append(run)
@@ -227,6 +263,7 @@ def choose_nightly_run(
         oldest["conclusion"],
         pending,
         notes,
+        oldest["event"],
     )
 
 
@@ -246,6 +283,8 @@ def main(
     parser.add_argument("--branch", required=True)
     parser.add_argument("--artifact-prefix", required=True)
     parser.add_argument("--window-days", type=int, default=7)
+    parser.add_argument("--refusal-prefix")
+    parser.add_argument("--record-scope", choices=_RECORD_SCOPES, default="attempt")
     parser.add_argument("--github-output", type=Path)
     options = parser.parse_args(argv)
     arguments = NightlyArguments(
@@ -256,6 +295,8 @@ def main(
         branch=options.branch,
         artifact_prefix=options.artifact_prefix,
         window_days=options.window_days,
+        refusal_prefix=options.refusal_prefix,
+        record_scope=options.record_scope,
     )
     try:
         choice = choose_nightly_run(
@@ -271,6 +312,7 @@ def main(
                     f"nightly_run_attempt={choice.run_attempt}",
                     f"nightly_head_sha={choice.head_sha}",
                     f"nightly_conclusion={choice.conclusion}",
+                    f"nightly_event={choice.event}",
                 ]
             with options.github_output.open("a", encoding="utf-8") as stream:
                 stream.write("\n".join(lines) + "\n")
