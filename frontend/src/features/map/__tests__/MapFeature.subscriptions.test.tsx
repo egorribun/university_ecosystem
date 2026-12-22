@@ -261,3 +261,27 @@ describe("MapFeature building selection", () => {
     expect(screen.queryByText(enMap.roomTypes.lecture)).not.toBeInTheDocument()
   })
 })
+
+describe("MapFeature keyboard listener subscription", () => {
+  it("removes the window keydown listener it registered on unmount", async () => {
+    const keydownListeners = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
+      calls.filter(([type]) => type === "keydown").map(([, listener]) => listener)
+    const addSpy = vi.spyOn(window, "addEventListener")
+    const removeSpy = vi.spyOn(window, "removeEventListener")
+    try {
+      const view = await renderMap()
+      const addedListeners = keydownListeners(addSpy.mock.calls)
+      expect(addedListeners.length).toBeGreaterThan(0)
+
+      view.unmount()
+
+      const removedListeners = keydownListeners(removeSpy.mock.calls)
+      for (const listener of addedListeners) {
+        expect(removedListeners).toContain(listener)
+      }
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
+  })
+})
