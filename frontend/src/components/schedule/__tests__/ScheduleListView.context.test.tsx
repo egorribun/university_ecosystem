@@ -21,8 +21,9 @@ vi.mock("react-i18next", () => ({
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => undefined }))
 vi.mock("@/contexts/SchedulePageContext", () => ({ useSchedulePage: () => page.current }))
 vi.mock("@/components/schedule/LessonCard", () => ({
+  // Each card renders the place it was given in the list's entrance stagger.
   LessonCard: ({ lesson, index }: { lesson: { id: string }; index: number }) => (
-    <div data-testid={`card-${lesson.id}`}>{index}</div>
+    <div data-testid={`card-${lesson.id}`} data-stagger={index} />
   ),
 }))
 
@@ -86,10 +87,14 @@ describe("ScheduleListView with changing page actions and schedule", () => {
     expect(first.openDialog).not.toHaveBeenCalled()
   })
 
-  it("renumbers the lesson cards of later days when an earlier day gains a lesson", () => {
+  it("staggers the later days' cards behind a lesson added to an earlier day", () => {
+    const cards = () =>
+      screen.getAllByTestId(/^card-/).map(({ dataset }) => [dataset.testid, dataset.stagger])
     const { rerender } = render(<ScheduleListView {...baseProps} />)
-    expect(screen.getByTestId("card-l1")).toHaveTextContent("0")
-    expect(screen.getByTestId("card-l2")).toHaveTextContent("1")
+    expect(cards()).toEqual([
+      ["card-l1", "0"],
+      ["card-l2", "1"],
+    ])
 
     rerender(
       <ScheduleListView
@@ -102,8 +107,10 @@ describe("ScheduleListView with changing page actions and schedule", () => {
       />
     )
 
-    expect(screen.getByTestId("card-l1")).toHaveTextContent("0")
-    expect(screen.getByTestId("card-l3")).toHaveTextContent("1")
-    expect(screen.getByTestId("card-l2")).toHaveTextContent("2")
+    expect(cards()).toEqual([
+      ["card-l1", "0"],
+      ["card-l3", "1"],
+      ["card-l2", "2"],
+    ])
   })
 })

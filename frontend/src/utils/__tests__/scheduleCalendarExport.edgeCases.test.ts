@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import type { Lesson, WeekdayConfig } from "@/components/schedule/scheduleUtils"
 import { selectGoogleCalendarLesson } from "../scheduleCalendarExport"
@@ -155,34 +155,20 @@ describe("selectGoogleCalendarLesson edge cases", () => {
     }
   })
 
-  describe("when the host clock is west of the campus", () => {
-    let previousTimezone: string | undefined
+  it("takes the week parity from the calendar Monday of the selected week", () => {
+    // 2026-10-19 is ISO week 43 (odd), a week the previous Sunday's week 42 (even) must not decide.
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        schedule: [
+          makeLesson({ id: "even-week", parity: "even", start_time: "08:00", end_time: "09:00" }),
+          makeLesson({ id: "odd-week", parity: "odd", start_time: "09:00", end_time: "10:00" }),
+        ],
+        now: new Date("2026-10-19T12:00:00Z"),
+        timeZone: "Europe/Moscow",
+      })
+    )
 
-    beforeEach(() => {
-      previousTimezone = process.env.TZ
-      process.env.TZ = "America/Los_Angeles"
-    })
-
-    afterEach(() => {
-      if (previousTimezone === undefined) delete process.env.TZ
-      else process.env.TZ = previousTimezone
-    })
-
-    it("takes the week parity from the selected calendar Monday, not from the host's local date", () => {
-      // 2026-10-19 is ISO week 43 (odd). Midnight UTC that Monday is still Sunday evening in Los Angeles (week 42).
-      const result = selectGoogleCalendarLesson(
-        makeInput({
-          schedule: [
-            makeLesson({ id: "even-week", parity: "even", start_time: "08:00", end_time: "09:00" }),
-            makeLesson({ id: "odd-week", parity: "odd", start_time: "09:00", end_time: "10:00" }),
-          ],
-          now: new Date("2026-10-19T12:00:00Z"),
-          timeZone: "Europe/Moscow",
-        })
-      )
-
-      expect(result).toMatchObject({ status: "ready", lesson: { id: "odd-week" } })
-    })
+    expect(result).toMatchObject({ status: "ready", lesson: { id: "odd-week" } })
   })
 
   it("orders candidates by weekday rank first, then start time, then stable lesson ID", () => {

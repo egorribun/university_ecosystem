@@ -13,7 +13,6 @@ import Schedule from "@/pages/Schedule"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
-import { useScheduleURLSync } from "@/hooks/useScheduleURLSync"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
@@ -23,11 +22,11 @@ const {
   authState,
   scheduleState,
   uiState,
+  urlState,
   pageState,
   mediaState,
   keyboardState,
   settingsPanelState,
-  snackbarState,
   motionState,
   scrollToElement,
   baseLesson,
@@ -88,6 +87,11 @@ const {
       showPastLessons: true,
       hiddenWeekdays: [] as number[],
       resetPreferences: vi.fn(),
+      setWeekOffset: vi.fn(),
+    },
+    urlState: {
+      params: {} as { w?: number },
+      setParam: vi.fn(),
     },
     pageState: {
       activeDialog: null,
@@ -111,9 +115,6 @@ const {
         googleCalendarUrl: string | null
         googleCalendarDisabledReason?: string
       } | null,
-    },
-    snackbarState: {
-      props: null as { anchorOrigin?: { vertical: string; horizontal: string } } | null,
     },
     motionState: { real: false },
     scrollToElement: vi.fn(),
@@ -153,8 +154,8 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
-vi.mock("@/hooks/useScheduleURLSync", () => ({
-  useScheduleURLSync: vi.fn(),
+vi.mock("@/hooks/useURLState", () => ({
+  useURLState: () => ({ params: urlState.params, setParam: urlState.setParam }),
 }))
 
 vi.mock("@/hooks/useLessonNotes", () => ({
@@ -178,6 +179,9 @@ vi.mock("@/stores/scheduleUIStore", () => ({
   useScheduleDisplayPreferences: () => ({ showPastLessons: uiState.showPastLessons }),
   useScheduleUIActions: () => ({ resetPreferences: uiState.resetPreferences }),
   useHiddenWeekdays: () => uiState.hiddenWeekdays,
+  useScheduleUIStore: (
+    select: (state: { weekOffset: number; setWeekOffset: (offset: number) => void }) => unknown
+  ) => select({ weekOffset: uiState.weekOffset, setWeekOffset: uiState.setWeekOffset }),
 }))
 
 vi.mock("@/contexts/SchedulePageContext", () => ({
@@ -357,12 +361,15 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
 
 vi.mock("@/components/settings", async () => {
   const { Alert, Snackbar: RealSnackbar } = await import("@/components/settings/ui/Feedback")
-  const Snackbar = (props: ComponentProps<typeof RealSnackbar>) => {
-    useEffect(() => {
-      snackbarState.props = props
-    })
-    return <RealSnackbar {...props} />
-  }
+  // The real toast, inside a wrapper that renders the page edges it was asked to use.
+  const Snackbar = (props: ComponentProps<typeof RealSnackbar>) => (
+    <div
+      data-testid="toast"
+      data-anchor={`${props.anchorOrigin?.vertical} ${props.anchorOrigin?.horizontal}`}
+    >
+      <RealSnackbar {...props} />
+    </div>
+  )
   return { Alert, Snackbar }
 })
 
@@ -453,6 +460,9 @@ describe("Schedule page behavior", () => {
     uiState.weekOffset = 0
     uiState.showPastLessons = true
     uiState.hiddenWeekdays = []
+    uiState.setWeekOffset.mockClear()
+    urlState.params = {}
+    urlState.setParam.mockClear()
     mediaState.mobile = false
     mediaState.reduced = false
     mediaState.online = true
@@ -462,7 +472,6 @@ describe("Schedule page behavior", () => {
     pageState.snackbarSeverity = "success"
     keyboardState.options = null
     settingsPanelState.props = null
-    snackbarState.props = null
     motionState.real = false
     scrollToElement.mockClear()
     apiMocks.delete.mockResolvedValue({})
@@ -695,8 +704,10 @@ describe("Schedule page behavior", () => {
     mediaState.mobile = true
     uiState.showPastLessons = false
     scheduleState.hasToday = true
-    scheduleState.nowTick = new Date("2024-03-25T10:00:00.000Z")
-    scheduleState.schedule = [{ ...baseLesson, end_time: "09:30" }]
+    // Without a campus zone the page reads the browser's wall clock, so build the
+    // instant from local parts to keep the lesson in the past in any host zone.
+    scheduleState.nowTick = new Date(2024, 2, 25, 10, 15)
+    scheduleState.schedule = [{ ...baseLesson, end_time: "10:05" }]
     scheduleState.rawSchedule = [...scheduleState.schedule]
 
     await renderSchedule()
@@ -1050,10 +1061,26 @@ describe("Schedule page behavior", () => {
     act(() => keyboardState.options.onEdit())
     expect(pageState.openDialog).toHaveBeenCalledWith("edit", baseLesson)
   })
-  it("keeps the week offset in the address bar", async () => {
+  it("opens the week named in the address bar", async () => {
+    urlState.params = { w: 3 }
+
     await renderSchedule()
 
-    expect(useScheduleURLSync).toHaveBeenCalled()
+    expect(uiState.setWeekOffset).toHaveBeenCalledExactlyOnceWith(3)
+  })
+
+  it("writes a week chosen on the page to the address bar", async () => {
+    await renderSchedule(undefined, ScheduleRerenderHarness)
+    const rerender = rerenderMountedSchedule
+    if (!rerender) throw new Error("Schedule rerender harness is not mounted")
+    expect(urlState.setParam).not.toHaveBeenCalled()
+
+    act(() => {
+      uiState.weekOffset = 2
+      rerender()
+    })
+
+    expect(urlState.setParam).toHaveBeenCalledExactlyOnceWith("w", 2)
   })
 
   it("passes no keyboard column for today when the campus day is unavailable", async () => {
@@ -1108,16 +1135,24 @@ describe("Schedule page behavior", () => {
   })
 
   it("anchors the toast at the bottom centre of the page", async () => {
+    pageState.snackbarMessage = "Lesson saved"
+
     await renderSchedule()
 
-    expect(snackbarState.props?.anchorOrigin).toEqual({ vertical: "bottom", horizontal: "center" })
+    const toast = screen.getByTestId("toast")
+    expect(toast).toHaveTextContent("Lesson saved")
+    expect(toast).toHaveAttribute("data-anchor", "bottom center")
   })
 
-  it("shows the lesson view at full opacity on the first paint instead of fading it in", async () => {
-    motionState.real = true
-    await renderSchedule()
+  it.each([false, true])(
+    "shows the lesson view on the first paint, not faded in (reduced motion %s)",
+    async (reduced) => {
+      motionState.real = true
+      mediaState.reduced = reduced
+      await renderSchedule()
 
-    const view = screen.getByTestId("desktop-view").parentElement
-    expect(view).toHaveStyle({ opacity: "1" })
-  })
+      const view = screen.getByTestId("desktop-view").parentElement
+      expect(view).toHaveStyle({ opacity: "1" })
+    }
+  )
 })

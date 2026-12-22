@@ -34,7 +34,7 @@ async function renderHeader(props: Partial<HeaderProps>) {
     resources: { en: { schedule: enSchedule, common: enCommon } },
     interpolation: { escapeValue: false },
   })
-  render(
+  return render(
     <I18nextProvider i18n={i18n}>
       <ScheduleHeader
         user={testUser}
@@ -54,14 +54,7 @@ async function renderHeader(props: Partial<HeaderProps>) {
   )
 }
 
-/** The element holding the lesson's teacher, room and time (its own row for the current lesson). */
-function detailsRow(which: "current" | "next") {
-  const title = screen.getByRole("heading", { level: 2, name: "Linear Algebra" })
-  return which === "current" ? title.nextElementSibling : title.parentElement
-}
-
-const decorativeIcons = (row: Element | null) =>
-  row?.querySelectorAll("svg[aria-hidden='true']") ?? []
+const decorativeIcons = (root: ParentNode) => root.querySelectorAll("svg[aria-hidden='true']")
 
 const props = (which: "current" | "next", shown: Lesson): Partial<HeaderProps> =>
   which === "current" ? { currentLesson: shown } : { nextLesson: shown }
@@ -70,16 +63,21 @@ describe.each(["current", "next"] as const)("ScheduleHeader %s lesson details", 
   it("shows an icon beside the teacher, the room and the time", async () => {
     await renderHeader(props(which, lesson))
 
-    expect(decorativeIcons(detailsRow(which))).toHaveLength(3)
-    for (const text of ["Dr. Ivanova", "A-101"]) {
+    for (const text of ["Dr. Ivanova", "A-101", /11:00.12:30/]) {
       expect(screen.getByText(text).querySelector("svg[aria-hidden='true']")).not.toBeNull()
     }
   })
 
   it("leaves out the teacher and room icons when the lesson has neither", async () => {
-    await renderHeader(props(which, { ...lesson, teacher: undefined, room: undefined }))
+    const complete = await renderHeader(props(which, lesson))
+    const withMeta = decorativeIcons(complete.container).length
+    complete.unmount()
 
-    // Only the time keeps its icon.
-    expect(decorativeIcons(detailsRow(which))).toHaveLength(1)
+    const bare = await renderHeader(
+      props(which, { ...lesson, teacher: undefined, room: undefined })
+    )
+
+    // Only the teacher's and the room's icons go; the time keeps its own.
+    expect(decorativeIcons(bare.container)).toHaveLength(withMeta - 2)
   })
 })

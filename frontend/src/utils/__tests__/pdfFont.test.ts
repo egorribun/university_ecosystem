@@ -123,8 +123,19 @@ describe("registerPdfFont", () => {
         })
     )
     vi.stubGlobal("fetch", fetchMock)
-    const late = new Response(new Uint8Array([1, 2, 3]))
-    const arrayBuffer = vi.spyOn(late, "arrayBuffer")
+    let bodyRead = false
+    const late = new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            bodyRead = true
+            controller.enqueue(new Uint8Array([1, 2, 3]))
+            controller.close()
+          },
+        },
+        { highWaterMark: 0 }
+      )
+    )
     const { pdf, mocks } = recordingPdf()
 
     const caught = registerPdfFont(pdf, "Activity").catch((error: unknown) => error)
@@ -134,7 +145,7 @@ describe("registerPdfFont", () => {
     await vi.advanceTimersByTimeAsync(0)
 
     await expect(caught).resolves.toEqual(new Error("Activity PDF font load timed out"))
-    expect(arrayBuffer).not.toHaveBeenCalled()
+    expect(bodyRead).toBe(false)
     expect(mocks.addFileToVFS).not.toHaveBeenCalled()
   })
 
