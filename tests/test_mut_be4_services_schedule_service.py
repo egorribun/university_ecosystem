@@ -1,0 +1,387 @@
+"""Mutation tests for app.services.schedule_service."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, time, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from app.core.exceptions.domain import BusinessRuleViolation, EntityNotFound
+from app.schemas import schemas
+from app.services.schedule_optimizer import ScheduleItemInternal
+from app.services.schedule_service import (
+    InvalidScheduleTimeRangeError,
+    ScheduleService,
+    _ensure_utc,
+)
+
+_PLUS_THREE = timezone(timedelta(hours=3))
+
+
+def _make_uow() -> MagicMock:
+    uow = MagicMock()
+    uow.schedules = AsyncMock()
+    uow.schedules.lock_schedule_mutations = AsyncMock()
+    uow.schedules.get_conflict_candidates = AsyncMock(return_value=[])
+    uow.groups = AsyncMock()
+    uow.groups.get = AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
+    uow.session = MagicMock()
+    uow.__aenter__ = AsyncMock(return_value=uow)
+    uow.__aexit__ = AsyncMock(return_value=False)
+    uow.commit = AsyncMock()
+    return uow
+
+
+def _make_schedule(
+    group_id: uuid.UUID,
+    *,
+    schedule_id: uuid.UUID | None = None,
+    start_time: datetime | time | None = None,
+    end_time: datetime | time | None = None,
+    parity: str | None = "both",
+    room: str | None = "101",
+    teacher: str | None = "Dr. Ada",
+    weekday: str = "monday",
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=schedule_id or uuid.uuid4(),
+        group_id=group_id,
+        subject="Physics",
+        teacher=teacher,
+        room=room,
+        weekday=weekday,
+        start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC)
+        if start_time is None
+        else start_time,
+        end_time=datetime(2026, 9, 1, 10, 30, tzinfo=UTC)
+        if end_time is None
+        else end_time,
+        parity=parity,
+        lesson_type="lecture",
+    )
+
+
+def test_ensure_utc_converts_aware_datetime_to_utc_tzinfo() -> None:
+    aware = datetime(2026, 9, 1, 12, 0, tzinfo=_PLUS_THREE)
+
+    result = _ensure_utc(aware)
+
+    assert result == datetime(2026, 9, 1, 9, 0, tzinfo=UTC)
+    assert result.tzinfo is UTC
+
+
+@pytest.mark.asyncio
+async def test_create_schedule_missing_group_raises_exact_entity_not_found() -> None:
+    group_id = uuid.uuid4()
+    uow = _make_uow()
+    uow.groups.get = AsyncMock(return_value=None)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    service = ScheduleService(uow, optimizer)
+    data = schemas.ScheduleCreate(
+        group_id=group_id,
+        subject="Physics",
+        weekday="monday",
+        start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 10, 30, tzinfo=UTC),
+    )
+
+    with pytest.raises(EntityNotFound) as exc_info:
+        await service.create_schedule(data)
+
+    assert exc_info.value.message == f"Group with identifier {group_id} not found."
+    assert exc_info.value.details == {"entity": "Group", "identifier": str(group_id)}
+
+
+@pytest.mark.asyncio
+async def test_create_schedule_conflict_uses_default_en_and_explicit_ru_locale() -> (
+    None
+):
+    group_id = uuid.uuid4()
+    uow = _make_uow()
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[object()])
+    service = ScheduleService(uow, optimizer)
+    data = schemas.ScheduleCreate(
+        group_id=group_id,
+        subject="Physics",
+        weekday="monday",
+        start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 10, 30, tzinfo=UTC),
+    )
+
+    with pytest.raises(BusinessRuleViolation) as en_exc:
+        await service.create_schedule(data)
+    with pytest.raises(BusinessRuleViolation) as ru_exc:
+        await service.create_schedule(data, locale="ru")
+
+    assert en_exc.value.message == "Schedule entry conflicts with an existing event"
+    assert (
+        ru_exc.value.message == "Запись расписания конфликтует с существующим событием"
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_schedule_forwards_candidate_fields_and_creator_id() -> None:
+    group_id = uuid.uuid4()
+    creator_id = uuid.uuid4()
+    existing = _make_schedule(
+        group_id,
+        weekday="tuesday",
+        start_time=datetime(2026, 9, 2, 11, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 2, 12, 30, tzinfo=UTC),
+        parity="odd",
+    )
+    created = _make_schedule(group_id)
+    uow = _make_uow()
+    uow.schedules.get_conflict_candidates = AsyncMock(return_value=[existing])
+    uow.schedules.create = AsyncMock(return_value=created)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    service = ScheduleService(uow, optimizer)
+    data = schemas.ScheduleCreate(
+        group_id=group_id,
+        subject="Chemistry",
+        teacher="Dr. Curie",
+        weekday="tuesday",
+        start_time=datetime(2026, 9, 2, 13, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 2, 14, 30, tzinfo=UTC),
+        parity="even",
+    )
+    record_event = AsyncMock()
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = record_event
+        result = await service.create_schedule(data, creator_id=creator_id)
+
+    assert result is created
+    target, existing_items = optimizer.detect_conflicts.await_args.args
+    assert target.weekday == "tuesday"
+    assert existing_items == [
+        ScheduleItemInternal(
+            id=existing.id,
+            weekday="tuesday",
+            start_time=existing.start_time,
+            end_time=existing.end_time,
+            parity="odd",
+        )
+    ]
+    uow.schedules.create.assert_awaited_once_with(data, creator_id=creator_id)
+    record_event.assert_awaited_once()
+    assert record_event.await_args.kwargs["actor_id"] == creator_id
+
+
+@pytest.mark.asyncio
+async def test_get_by_id_forwards_schedule_id() -> None:
+    schedule_id = uuid.uuid4()
+    found = _make_schedule(uuid.uuid4(), schedule_id=schedule_id)
+    uow = _make_uow()
+    uow.schedules.get = AsyncMock(return_value=found)
+    service = ScheduleService(uow, MagicMock())
+
+    result = await service.get_by_id(schedule_id)
+
+    assert result is found
+    uow.schedules.get.assert_awaited_once_with(schedule_id)
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_not_found_raises_translated_message() -> None:
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=None)
+    service = ScheduleService(uow, MagicMock())
+
+    with pytest.raises(ValueError) as exc_info:
+        await service.update_schedule(uuid.uuid4(), schemas.ScheduleUpdate())
+
+    assert str(exc_info.value) == "Schedule entry not found"
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_normalizes_naive_time_but_keeps_aware_offset_payload() -> (
+    None
+):
+    group_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    current = _make_schedule(group_id, schedule_id=schedule_id)
+    updated = _make_schedule(group_id, schedule_id=schedule_id)
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=updated)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    service = ScheduleService(uow, optimizer)
+
+    naive_start = datetime(2026, 9, 1, 8, 30)
+    aware_start = datetime(2026, 9, 1, 11, 30, tzinfo=_PLUS_THREE)
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = AsyncMock()
+        await service.update_schedule(
+            schedule_id, schemas.ScheduleUpdate(start_time=naive_start)
+        )
+        naive_payload = uow.schedules.update.await_args.args[1]
+
+        await service.update_schedule(
+            schedule_id, schemas.ScheduleUpdate(start_time=aware_start)
+        )
+        aware_payload = uow.schedules.update.await_args.args[1]
+
+    assert naive_payload.start_time == datetime(2026, 9, 1, 8, 30, tzinfo=UTC)
+    assert naive_payload.start_time.tzinfo is UTC
+    assert aware_payload.start_time == aware_start
+    assert aware_payload.start_time.tzinfo == _PLUS_THREE
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_accepts_existing_time_objects_without_coercing_to_datetime() -> (
+    None
+):
+    group_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    current = _make_schedule(
+        group_id,
+        schedule_id=schedule_id,
+        start_time=time(9, 0),
+        end_time=time(10, 30),
+    )
+    updated = _make_schedule(group_id, schedule_id=schedule_id)
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=updated)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    service = ScheduleService(uow, optimizer)
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = AsyncMock()
+        await service.update_schedule(schedule_id, schemas.ScheduleUpdate(room="204"))
+
+    target, _ = optimizer.detect_conflicts.await_args.args
+    assert target.start_time == time(9, 0)
+    assert target.end_time == time(10, 30)
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_equal_start_and_end_raises_translated_time_range_error() -> (
+    None
+):
+    group_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    current = _make_schedule(group_id, schedule_id=schedule_id)
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    service = ScheduleService(uow, MagicMock())
+
+    with pytest.raises(InvalidScheduleTimeRangeError) as exc_info:
+        await service.update_schedule(
+            schedule_id, schemas.ScheduleUpdate(end_time=current.start_time)
+        )
+
+    assert str(exc_info.value) == "End time must be after start time"
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_missing_group_raises_exact_entity_not_found() -> None:
+    group_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    current = _make_schedule(group_id, schedule_id=schedule_id)
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.groups.get = AsyncMock(return_value=None)
+    service = ScheduleService(uow, MagicMock())
+
+    with pytest.raises(EntityNotFound) as exc_info:
+        await service.update_schedule(schedule_id, schemas.ScheduleUpdate(room="202"))
+
+    assert exc_info.value.message == f"Group with identifier {group_id} not found."
+    assert exc_info.value.details == {"entity": "Group", "identifier": str(group_id)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("existing_parity", "update_data", "expected_parity"),
+    [
+        ("even", schemas.ScheduleUpdate(parity="odd"), "odd"),
+        ("even", schemas.ScheduleUpdate(subject="Algebra"), "even"),
+        (None, schemas.ScheduleUpdate(subject="Algebra"), "both"),
+    ],
+)
+async def test_update_schedule_resolves_effective_parity(
+    existing_parity: str | None,
+    update_data: schemas.ScheduleUpdate,
+    expected_parity: str,
+) -> None:
+    group_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    current = _make_schedule(group_id, schedule_id=schedule_id, parity=existing_parity)
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=current)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    service = ScheduleService(uow, optimizer)
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = AsyncMock()
+        await service.update_schedule(schedule_id, update_data)
+
+    target, _ = optimizer.detect_conflicts.await_args.args
+    assert target.parity == expected_parity
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_forwards_candidate_room_teacher_and_exact_conflict_error() -> (
+    None
+):
+    group_id = uuid.uuid4()
+    schedule_id = uuid.uuid4()
+    current = _make_schedule(group_id, schedule_id=schedule_id)
+    other = _make_schedule(
+        group_id,
+        room="303",
+        teacher="Dr. Hopper",
+        weekday="monday",
+        parity="odd",
+    )
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.get_conflict_candidates = AsyncMock(return_value=[current, other])
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[other])
+    service = ScheduleService(uow, optimizer)
+
+    with pytest.raises(BusinessRuleViolation) as exc_info:
+        await service.update_schedule(schedule_id, schemas.ScheduleUpdate(room="102"))
+
+    _, existing_items = optimizer.detect_conflicts.await_args.args
+    assert existing_items == [
+        ScheduleItemInternal(
+            id=other.id,
+            weekday="monday",
+            start_time=other.start_time,
+            end_time=other.end_time,
+            parity="odd",
+            room="303",
+            teacher="Dr. Hopper",
+        )
+    ]
+    assert exc_info.value.message == "Schedule entry conflicts with an existing event"
+
+
+@pytest.mark.asyncio
+async def test_create_group_forwards_payload_and_commits() -> None:
+    payload = schemas.GroupCreate(name="CS-101")
+    created_group = SimpleNamespace(id=uuid.uuid4(), name="CS-101")
+    uow = _make_uow()
+    uow.groups.create = AsyncMock(return_value=created_group)
+    service = ScheduleService(uow, MagicMock())
+
+    result = await service.create_group(payload)
+
+    assert result is created_group
+    uow.groups.create.assert_awaited_once_with(payload)
+    uow.commit.assert_awaited_once_with()
