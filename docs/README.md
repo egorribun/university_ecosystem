@@ -94,7 +94,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [nightly test-order check](testing/ci-check-catalog-runbook.md#nightly-test-order-check)
   - [i18n gate](testing/i18n-gate.md)
   - [flaky-test audit runbook](testing/flaky-test-audit-runbook.md)
-  - [coverage ratchet and patch coverage (ADR-047 Q3, not wired yet)](testing/coverage-ratchet.md)
+  - [coverage ratchet (ADR-047 Q3, not wired yet)](testing/coverage-ratchet.md)
   - [performance regression baseline](testing/performance-regression-baseline.md)
   - [performance lab protocol (v1.1)](testing/performance-lab-protocol.md)
   - [React Compiler facade integration](testing/react-compiler-facade-integration.md)

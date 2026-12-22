@@ -9,6 +9,14 @@ from typing import Any
 import pytest
 
 from scripts.quality import coverage_ratchet as ratchet
+from tests.quality_normalizer_v2_testkit import (
+    CANONICAL_REPORT_ARGUMENTS,
+    TOOL_VERSION_ARGUMENTS,
+    write_all_strict_synthetic_contract,
+    write_complete_evidence,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
 
 HEAD = "a" * 40
 MAIN = "b" * 40
@@ -201,3 +209,81 @@ def test_a_baseline_that_is_not_a_main_push_run_is_refused(
     baseline = _manifest(MAIN, {"python": (1, 1)}, **provenance)
 
     assert _run(tmp_path, current, baseline) == 2
+
+
+def test_the_manifest_of_the_real_normalizer_is_accepted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "quality"))
+    import normalize_coverage_reports as normalizer
+
+    repository = tmp_path.resolve()
+    # main() points the shared normalizer module at the repository it measures.
+    for name in (
+        "COVERAGE_SCOPE_ROOTS",
+        "FRONTEND_COVERAGE_EXCLUDE",
+        "FRONTEND_COVERAGE_INCLUDE",
+        "SOURCE_ROOTS",
+    ):
+        monkeypatch.setattr(normalizer, name, getattr(normalizer, name))
+    monkeypatch.setattr(normalizer, "REPOSITORY_ROOT", repository)
+    quality = repository / "quality"
+    quality.mkdir()
+    write_all_strict_synthetic_contract(
+        ROOT / "quality/quality-contract.json", quality / "quality-contract.json"
+    )
+    for name in (
+        "coverage-manifest.schema.json",
+        "coverage-source-policy.json",
+        "ownership-mapping.json",
+    ):
+        (quality / name).write_bytes((ROOT / "quality" / name).read_bytes())
+    write_complete_evidence(repository)
+    for arguments in (
+        ["init", "-q"],
+        ["config", "user.email", "test@example.invalid"],
+        ["config", "user.name", "test"],
+        ["config", "commit.gpgsign", "false"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "evidence"],
+    ):
+        normalizer._git_output(arguments, "prepare the repository")
+    head = normalizer._current_git_head()
+    manifest = repository / "artifacts/coverage/quality-manifest.json"
+
+    normalized = normalizer.main(
+        [
+            f"--repository-root={repository}",
+            f"--contract={quality / 'quality-contract.json'}",
+            f"--commit-sha={head}",
+            f"--source-head-sha={head}",
+            f"--base-sha={head}",
+            "--base-ref=main",
+            "--generated-at=2026-08-25T12:00:00Z",
+            f"--output={manifest}",
+            "--provenance-mode=github-actions",
+            "--workflow-run-id=1",
+            "--workflow-run-attempt=1",
+            "--workflow-event=push",
+            "--workflow-repository=owner/repo",
+            f"--workflow-ref={MAIN_REF}",
+            "--workflow-job=coverage-policy-gate",
+            *TOOL_VERSION_ARGUMENTS,
+            *CANONICAL_REPORT_ARGUMENTS,
+        ]
+    )
+    assert normalized == 0, capsys.readouterr()
+
+    assert (
+        ratchet.main(
+            [
+                f"--current={manifest}",
+                f"--baseline={manifest}",
+                f"--expected-commit-sha={head}",
+                f"--expected-baseline-sha={head}",
+            ]
+        )
+        == 0
+    )
