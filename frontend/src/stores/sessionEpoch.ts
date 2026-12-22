@@ -314,8 +314,8 @@ export const beginBrowserSessionTransition = (
     // A sign-in may begin on its fresh marker, but its server's answer decides.
     signInRecovery = { attempt, nonce: requestedNonce }
   } else if (verified) {
+    // Not latched, so there is no failed-rotation state to clear.
     boundGeneration = requestedNonce
-    clearFailedRotation()
   } else {
     rememberFailedRotation(before, staleBefore, after, previousBoundGeneration)
   }
@@ -341,12 +341,11 @@ export const beginBrowserSessionTransition = (
     }
     if (isStaleBrowserSessionBindingAt(current)) return false
     if (status === "verified") {
+      // Not stale means no latch, and a present marker is then the bound one.
       return (
         current.status === "present" &&
         current.value.nonce === requestedNonce &&
-        current.value.hash === null &&
-        boundGeneration === requestedNonce &&
-        failedRotationGeneration === undefined
+        current.value.hash === null
       )
     }
     // Online-only: the failed write latched this tab on `before`. Only a later

@@ -1197,6 +1197,28 @@ describe("a confirmed sign-in after a failed rotation", () => {
     expect(isCurrentBrowserSession()).toBe(true)
   })
 
+  it.each(["logout", "unauthenticated-mfa"] as const)(
+    "refuses %s over a removed marker although the latched tab is signed out",
+    (operation) => {
+      latchFailedRotation()
+      localStorage.clear()
+      const epochBefore = getSessionEpoch()
+
+      expect(beginBrowserSessionTransition(operation, { signedOut: true }).status).toBe("denied")
+      expect(getSessionEpoch()).toBe(epochBefore)
+      expect(marker()).toBeNull()
+    }
+  )
+
+  it("lets nothing but the MFA step or a login follow a latched sign-in", () => {
+    latchFailedRotation()
+    expect(beginBrowserSessionTransition("login").status).toBe("verified")
+    const epochAfterLogin = getSessionEpoch()
+
+    expect(beginBrowserSessionTransition("logout").status).toBe("denied")
+    expect(getSessionEpoch()).toBe(epochAfterLogin)
+  })
+
   it("releases nothing for an online-only, a denied or an unlatched sign-in", () => {
     latchFailedRotation()
     const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
