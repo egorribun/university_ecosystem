@@ -457,4 +457,78 @@ describe("AdminAuditFeature closure", () => {
     expect(screen.getByRole("button", { name: "audit.pagination.previous" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "audit.pagination.next" })).toBeDisabled()
   })
+
+  it.each([
+    ["user.delete", ["bg-error-bg", "text-error-text"]],
+    ["user.create", ["bg-brand-subtle", "text-brand"]],
+    ["group.add", ["bg-brand-subtle", "text-brand"]],
+    ["user.update", ["bg-warning-bg", "text-warning-text"]],
+    ["profile.modify", ["bg-warning-bg", "text-warning-text"]],
+    ["user.login", ["bg-surface-hover", "text-text-secondary"]],
+  ] as const)("colours the %s action by what it does to the record", (action, expected) => {
+    const colours = ["bg-error-bg", "bg-brand-subtle", "bg-warning-bg", "bg-surface-hover"] as const
+    auditQuery.result = { data: { items: [makeLog({ action })], total: 1 }, isPending: false }
+
+    renderFeature()
+
+    const badge = screen.getByText(action.replace(".", " "))
+    expect(badge).toHaveClass(...expected)
+    const [background] = expected
+    for (const other of colours.filter((colour) => colour !== background)) {
+      expect(badge).not.toHaveClass(other)
+    }
+  })
+
+  it.each([
+    [
+      "audit.details.integrityCanonicalVerified",
+      { signature_scheme: "canonical_v2" },
+      "lucide-shield-check",
+      "text-success-text",
+    ],
+    [
+      "audit.details.integrityLegacyArrayVerified",
+      { signature_scheme: "legacy_json_array_v1" },
+      "lucide-shield-check",
+      "text-success-text",
+    ],
+    [
+      "audit.details.integrityLegacyPipeVerified",
+      { signature_scheme: "legacy_pipe_v1" },
+      "lucide-shield-check",
+      "text-success-text",
+    ],
+    [
+      "audit.details.integrityInvalid",
+      { signature_scheme: "canonical_v2", is_valid: false },
+      "lucide-shield-alert",
+      "text-error-text",
+    ],
+    [
+      "audit.details.integrityUnsigned",
+      { signature_scheme: "unsigned", is_valid: false },
+      "lucide-info",
+      "text-text-secondary",
+    ],
+    [
+      "audit.details.integrityUnknown",
+      { signature_scheme: "future_scheme" },
+      "lucide-info",
+      "text-text-secondary",
+    ],
+  ] as const)(
+    "marks the %s integrity state with its own icon and tone",
+    (title, overrides, icon, tone) => {
+      auditQuery.result = {
+        data: { items: [makeLog({ ...overrides })], total: 1 },
+        isPending: false,
+      }
+
+      renderFeature()
+
+      const marker = screen.getByTitle(title)
+      expect(marker.querySelector("svg")).toHaveClass(icon)
+      expect(marker).toHaveClass(tone)
+    }
+  )
 })
