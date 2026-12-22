@@ -24,7 +24,12 @@ import {
 } from "@/api/hooks/schedule"
 import { useAuth } from "@/contexts/AuthContext"
 import { useAnonymousReadMode } from "@/api/hooks/news"
-import { type Lesson, scheduleQueryKey, getTimeStr } from "@/components/schedule/scheduleUtils"
+import {
+  type Lesson,
+  scheduleQueryKey,
+  getTimeStr,
+  monthDayNumbers,
+} from "@/components/schedule/scheduleUtils"
 import { detectConflicts } from "@/utils/scheduleConflicts"
 import { nowParity } from "@/utils/scheduleUtils"
 import { getDatabaseLazily, type ScheduleDoc } from "@/db/lazy"
@@ -363,22 +368,19 @@ export function useScheduleData() {
     (month: Date) => {
       const year = month.getFullYear()
       const monthIdx = month.getMonth()
-      const days = new Set<number>()
-      const firstDay = new Date(year, monthIdx, 1).getDay()
-      const weekdayToOffset = new Map(
-        weekdayBackend.map((weekday, i): [string, number] => [weekday, i])
+      // Backend weekdays start on Monday, `Date#getDay` counts from Sunday.
+      const jsDayOfWeekday = new Map(
+        weekdayBackend.map((weekday, i): [string, number] => [weekday, (i + 1) % 7])
       )
-      const daysInMonth = new Date(year, monthIdx + 1, 0).getDate()
-      for (const lesson of filteredSchedule) {
-        const offset = weekdayToOffset.get(lesson.weekday)
-        if (offset === undefined) continue
-        const jsDay = (offset + 1) % 7
-        const firstOccurrence = 1 + ((jsDay - firstDay + 7) % 7)
-        for (let d = firstOccurrence; d <= daysInMonth; d += 7) {
-          days.add(d)
-        }
-      }
-      return days
+      const lessonJsDays = new Set(
+        filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
+      )
+      // Every day of this month that falls on the weekday of some lesson.
+      return new Set(
+        monthDayNumbers(year, monthIdx).filter((day) =>
+          lessonJsDays.has(new Date(year, monthIdx, day).getDay())
+        )
+      )
     },
     [filteredSchedule, weekdayBackend]
   )
