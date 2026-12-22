@@ -173,12 +173,14 @@ const ensurePaginatedResponse = (
   }
 }
 
+/** `holdsSession` says that the session `owner` was read under is still the current one. */
 const readPersistedNewsPage = (
   language: string,
   limit: number,
-  owner: string | null
+  owner: string | null,
+  holdsSession: () => boolean
 ): PaginatedResponse<NewsItem> | null => {
-  if (!owner || getCurrentConfirmedUserId() !== owner) return null
+  if (!owner || !holdsSession()) return null
   // Never adopt the legacy shared entry: its is_liked values have no owner.
   const persistedItems = new StorageItem<unknown>(newsListKey(owner, language)).get()
   if (!Array.isArray(persistedItems) || persistedItems.length === 0) return null
@@ -322,7 +324,12 @@ const createNewsListQueryFn =
       const cachedPage = ensurePaginatedResponse(cached?.pages?.[0], normalized.limit)
       if (cachedPage) return cachedPage
 
-      const persistedPage = readPersistedNewsPage(normalized.language, normalized.limit, owner)
+      const persistedPage = readPersistedNewsPage(
+        normalized.language,
+        normalized.limit,
+        owner,
+        ownsSession
+      )
       const fallbackPage = ensurePaginatedResponse(persistedPage, normalized.limit)
       if (fallbackPage) return fallbackPage
       throw new Error("News response was not modified without an available cached page")
@@ -403,32 +410,20 @@ const useStaleBrowserSessionBinding = (): boolean =>
 const useBrowserSessionGeneration = (): string | null =>
   useSyncExternalStore(subscribeSessionIdentity, getBrowserSessionGeneration, () => null)
 
-const subscribeToClientHydration = () => () => undefined
-// The client snapshot is only read in the browser, where `window` always exists.
-const getClientHydrationSnapshot = () => true
-const getServerHydrationSnapshot = () => false
-
-/** Hold the server snapshot for the hydration render, then use the live browser state. */
-const useClientHydrated = (): boolean =>
-  useSyncExternalStore(
-    subscribeToClientHydration,
-    getClientHydrationSnapshot,
-    getServerHydrationSnapshot
-  )
-
 /** Resolve public-read mode after auth settles or a stale session is observed. */
 export const useAnonymousReadMode = () => {
   const owner = useAuthStore(getConfirmedUserId)
   const loading = useAuthStore((state) => state.loading)
   const staleSessionBinding = useStaleBrowserSessionBinding()
-  const clientHydrated = useClientHydrated()
   return {
     owner,
-    // During the first client hydration, keep the request-scoped SSR cache
-    // identity. An unresolved auth bootstrap cannot make a credentialed read;
-    // it switches to the credentialless public path only after settling.
-    // A rotated browser session is different: hide old data immediately.
-    anonymous: clientHydrated && (staleSessionBinding || (!loading && owner === null)),
+    // The server render and the hydration render keep the request-scoped SSR
+    // cache identity: they read the auth store's initial state, which is still
+    // loading, and a server snapshot that is never stale. An unresolved auth
+    // bootstrap cannot make a credentialed read; it switches to the
+    // credentialless public path only after settling. A rotated browser session
+    // is different: hide old data immediately.
+    anonymous: staleSessionBinding || (!loading && owner === null),
   }
 }
 
@@ -460,12 +455,10 @@ export const useNewsListQuery = (
   // query with an empty/error result, in which case TanStack Query does not
   // apply `placeholderData`; the same snapshot is therefore also used below
   // as the final offline fallback.
+  // Anonymous mode has no owner, so it never reads an account's snapshot.
   const persistedPage = useMemo(
-    () =>
-      !anonymous && isCurrentSession()
-        ? readPersistedNewsPage(normalized.language, normalized.limit, owner)
-        : null,
-    [anonymous, normalized.language, normalized.limit, owner, isCurrentSession]
+    () => readPersistedNewsPage(normalized.language, normalized.limit, owner, isCurrentSession),
+    [normalized.language, normalized.limit, owner, isCurrentSession]
   )
 
   // Read from localStorage as fallback for offline mode

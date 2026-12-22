@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { Suspense } from "react"
 import { I18nextProvider } from "react-i18next"
@@ -154,6 +154,7 @@ afterEach(() => {
   cleanup()
   document.documentElement.removeAttribute("class")
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     configurable: true,
@@ -184,6 +185,59 @@ describe("MapFeature colour theme subscription", () => {
 
     expect(darkSchemeQuery().listenerCount).toBe(0)
   })
+
+  it("disconnects the document class observer on unmount so later class mutations do not notify", async () => {
+    const RealMutationObserver = globalThis.MutationObserver
+    let documentClassCallbacks = 0
+    let documentClassDisconnects = 0
+
+    class TrackingMutationObserver extends RealMutationObserver {
+      private readonly state: { watchesDocumentClass: boolean }
+
+      constructor(callback: MutationCallback) {
+        const state = { watchesDocumentClass: false }
+        super((records, observer) => {
+          if (state.watchesDocumentClass) documentClassCallbacks += 1
+          callback(records, observer)
+        })
+        this.state = state
+      }
+
+      override observe(target: Node, options?: MutationObserverInit): void {
+        if (target === document.documentElement && options?.attributeFilter?.includes("class")) {
+          this.state.watchesDocumentClass = true
+        }
+        super.observe(target, options)
+      }
+
+      override disconnect(): void {
+        if (this.state.watchesDocumentClass) documentClassDisconnects += 1
+        super.disconnect()
+      }
+    }
+
+    vi.stubGlobal("MutationObserver", TrackingMutationObserver)
+    try {
+      const view = await renderMap()
+      expect(screen.getByLabelText("Map theme")).toHaveTextContent("light")
+
+      act(() => {
+        document.documentElement.classList.add("dark")
+      })
+      await waitFor(() => expect(screen.getByLabelText("Map theme")).toHaveTextContent("dark"))
+      expect(documentClassCallbacks).toBeGreaterThan(0)
+
+      view.unmount()
+      expect(documentClassDisconnects).toBe(1)
+
+      const callbacksBeforeToggle = documentClassCallbacks
+      document.documentElement.classList.remove("dark")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(documentClassCallbacks).toBe(callbacksBeforeToggle)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("MapFeature building selection", () => {
@@ -205,5 +259,29 @@ describe("MapFeature building selection", () => {
       "true"
     )
     expect(screen.queryByText(enMap.roomTypes.lecture)).not.toBeInTheDocument()
+  })
+})
+
+describe("MapFeature keyboard listener subscription", () => {
+  it("removes the window keydown listener it registered on unmount", async () => {
+    const keydownListeners = (calls: ReadonlyArray<ReadonlyArray<unknown>>) =>
+      calls.filter(([type]) => type === "keydown").map(([, listener]) => listener)
+    const addSpy = vi.spyOn(window, "addEventListener")
+    const removeSpy = vi.spyOn(window, "removeEventListener")
+    try {
+      const view = await renderMap()
+      const addedListeners = keydownListeners(addSpy.mock.calls)
+      expect(addedListeners.length).toBeGreaterThan(0)
+
+      view.unmount()
+
+      const removedListeners = keydownListeners(removeSpy.mock.calls)
+      for (const listener of addedListeners) {
+        expect(removedListeners).toContain(listener)
+      }
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 })

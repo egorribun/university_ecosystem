@@ -394,4 +394,57 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(expectedAlert)
     expect(props.onClose).not.toHaveBeenCalled()
   })
+
+  it("resets all fields, cover picker label, and publish state on reopen and submits without defaultValues", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:reopen-pin")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    apiMocks.createNews.mockResolvedValueOnce(makeCreatedNewsResponse())
+
+    const { props, rerenderWithProps } = renderDialog()
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Draft title")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Draft content")
+    await user.type(screen.getByLabelText(enNews.form.title_en), "Draft title EN")
+    await user.type(screen.getByLabelText(enNews.form.content_en), "Draft content EN")
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    await user.upload(fileInput!, new File(["png"], "cover.png", { type: "image/png" }))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: enCommon.buttons.changePhoto })).toBeInTheDocument()
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    expect(screen.getByLabelText(/^Title(?! \()/i)).toHaveValue("")
+    expect(screen.getByLabelText(/^News text(?! \()/i)).toHaveValue("")
+    expect(screen.getByLabelText(enNews.form.title_en)).toHaveValue("")
+    expect(screen.getByLabelText(enNews.form.content_en)).toHaveValue("")
+    expect(screen.queryByRole("img", { name: enNews.alt.newCover })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: enCommon.buttons.uploadPhoto })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeDisabled()
+    })
+
+    await user.type(screen.getByLabelText(/^Title(?! \()/i), "Published title")
+    await user.type(screen.getByLabelText(/^News text(?! \()/i), "Published content")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
+
+    await waitFor(() => expect(props.onSuccess).toHaveBeenCalledTimes(1))
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.createNews).toHaveBeenCalledWith({
+      title: "Published title",
+      content: "Published content",
+      image_url: undefined,
+      title_en: undefined,
+      content_en: undefined,
+    })
+  })
 })

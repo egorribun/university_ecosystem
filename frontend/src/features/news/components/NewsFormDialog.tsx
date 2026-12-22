@@ -77,13 +77,6 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   } = useForm<NewsFormValues>({
     resolver: valibotResolver(newsFormSchema),
     mode: "onChange",
-    defaultValues: {
-      title: "",
-      content: "",
-      title_en: "",
-      content_en: "",
-      image: null,
-    },
   })
 
   // Watch image for preview
