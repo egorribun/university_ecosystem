@@ -184,9 +184,9 @@ export function useLessonNotes(lessonId: string | null | undefined) {
 
   useEffect(() => {
     const pending = pendingWriteRef.current
+    // Without an account or a lesson the key is null, while a pending write's
+    // snapshot always carries one, so the key and snapshot checks stop that pass.
     if (
-      !key ||
-      !lessonId ||
       loadingKey === key ||
       debounced.key !== key ||
       // A slow load can make the empty loading state the debounced value.
@@ -199,7 +199,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     lastSavedRef.current = debounced
     pendingWriteRef.current = null
     persistPendingNote(pending)
-  }, [debounced, state, key, lessonId, owner, loadingKey])
+  }, [debounced, state, key, loadingKey])
 
   const setNote = useCallback(
     (text: string) => {

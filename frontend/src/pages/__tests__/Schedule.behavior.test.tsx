@@ -360,16 +360,7 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
 }))
 
 vi.mock("@/components/settings", async () => {
-  const { Alert, Snackbar: RealSnackbar } = await import("@/components/settings/ui/Feedback")
-  // The real toast, inside a wrapper that renders the page edges it was asked to use.
-  const Snackbar = (props: ComponentProps<typeof RealSnackbar>) => (
-    <div
-      data-testid="toast"
-      data-anchor={`${props.anchorOrigin?.vertical} ${props.anchorOrigin?.horizontal}`}
-    >
-      <RealSnackbar {...props} />
-    </div>
-  )
+  const { Alert, Snackbar } = await import("@/components/settings/ui/Feedback")
   return { Alert, Snackbar }
 })
 
@@ -1139,9 +1130,11 @@ describe("Schedule page behavior", () => {
 
     await renderSchedule()
 
-    const toast = screen.getByTestId("toast")
-    expect(toast).toHaveTextContent("Lesson saved")
-    expect(toast).toHaveAttribute("data-anchor", "bottom center")
+    // The fixed box the shared Snackbar places the visible toast in.
+    const box = document.querySelector<HTMLElement>(".z-toast")
+    expect(box).toHaveTextContent("Lesson saved")
+    expect(box).toHaveClass("left-1/2", "-translate-x-1/2", "md:bottom-8")
+    expect(box).not.toHaveClass("top-1/2")
   })
 
   it.each([false, true])(
