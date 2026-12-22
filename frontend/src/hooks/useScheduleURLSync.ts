@@ -10,11 +10,14 @@ import { useScheduleUIStore } from "@/stores/scheduleUIStore"
  * user change while its router update is still pending.
  *
  * `?lesson=` (as the search dialog links it) hands the named lesson to
- * `onLessonRequest` once `lessons` contains it, then leaves the URL.
+ * `onLessonRequest` once `lessons` contains it, then leaves the URL. Pass
+ * `onLessonMissing` only while `lessons` is the whole, current schedule that
+ * would hold the lesson: it is then told that the link leads nowhere.
  */
 export function useScheduleURLSync(
   lessons?: readonly Lesson[],
-  onLessonRequest?: (lesson: Lesson) => void
+  onLessonRequest?: (lesson: Lesson) => void,
+  onLessonMissing?: () => void
 ): void {
   const { params, setParam } = useURLState<{ w?: number; lesson?: string }>()
   const urlWeek = params.w !== undefined ? String(params.w) : ""
@@ -28,6 +31,13 @@ export function useScheduleURLSync(
     onLessonRequest(requestedLesson)
     setParam("lesson", undefined)
   }, [requestedLesson, onLessonRequest, setParam])
+
+  const isLessonMissing = Boolean(params.lesson) && !requestedLesson
+  useEffect(() => {
+    if (!isLessonMissing || !onLessonMissing) return
+    onLessonMissing()
+    setParam("lesson", undefined)
+  }, [isLessonMissing, onLessonMissing, setParam])
 
   const isInitialSyncRef = useRef(true)
   const lastUrlWeekRef = useRef(urlWeek)

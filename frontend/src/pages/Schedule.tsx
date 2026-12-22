@@ -136,7 +136,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   // open a `?lesson=` from the search dialog. Every parity week is passed: the
   // requested lesson need not be in the shown one.
   const openLessonDetails = (lesson: Lesson) => openDialog("details", lesson)
-  useScheduleURLSync(scheduleData.rawSchedule, openLessonDetails)
+  const reportMissingLesson = () => showSnackbar(t("schedule:snackbar.lessonMissing"), "error")
+  useScheduleURLSync(
+    scheduleData.rawSchedule,
+    openLessonDetails,
+    scheduleData.isOwnScheduleSettled ? reportMissingLesson : undefined
+  )
 
   /* ── Confirm dialog + export state ─────────────────────── */
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)

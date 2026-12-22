@@ -207,7 +207,8 @@
     "addError": "Couldn't add the lesson",
     "deleted": "Lesson removed",
     "deleteError": "Couldn't remove the lesson",
-    "exportError": "Failed to export schedule"
+    "exportError": "Failed to export schedule",
+    "lessonMissing": "This lesson is no longer in the schedule."
   },
   "parity": {
     "odd": "Odd week",

@@ -77,6 +77,45 @@ describe("useScheduleURLSync ?lesson=", () => {
     expect(urlState.setParam).not.toHaveBeenCalledWith("lesson", undefined)
   })
 
+  it("says once that the link leads nowhere and removes it from the URL", () => {
+    urlState.params = { lesson: "gone" }
+    const open = vi.fn()
+    const missing = vi.fn()
+
+    renderHook(() => useScheduleURLSync(lessons, open, missing))
+
+    expect(missing).toHaveBeenCalledTimes(1)
+    expect(open).not.toHaveBeenCalled()
+    expect(urlState.setParam).toHaveBeenCalledExactlyOnceWith("lesson", undefined)
+  })
+
+  it("says nothing until the whole schedule is there", () => {
+    urlState.params = { lesson: "second" }
+    const open = vi.fn()
+    const missing = vi.fn()
+    const { rerender } = renderHook(
+      ({ loaded, settled }) => useScheduleURLSync(loaded, open, settled ? missing : undefined),
+      { initialProps: { loaded: [] as Lesson[], settled: false } }
+    )
+
+    rerender({ loaded: lessons, settled: true })
+
+    expect(missing).not.toHaveBeenCalled()
+    expect(open).toHaveBeenCalledExactlyOnceWith(lessons[1])
+  })
+
+  it.each([
+    ["no lesson is asked for", undefined],
+    ["the lesson is there", "first"],
+  ])("does not call the lesson missing when %s", (_why, id) => {
+    urlState.params = { lesson: id }
+    const missing = vi.fn()
+
+    renderHook(() => useScheduleURLSync(lessons, vi.fn(), missing))
+
+    expect(missing).not.toHaveBeenCalled()
+  })
+
   it("leaves the URL alone on a page that cannot open a lesson", () => {
     urlState.params = { lesson: "first" }
 

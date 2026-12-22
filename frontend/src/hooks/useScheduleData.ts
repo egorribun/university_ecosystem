@@ -441,6 +441,10 @@ export function useScheduleData() {
     groups,
     selectedGroup: activeGroupId,
     isOwnGroupSelected,
+    // The schedule on screen is the student's own as the server last answered
+    // it: only then is a lesson that is not in it really gone.
+    isOwnScheduleSettled:
+      isOwnGroupSelected && scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle",
     setSelectedGroup,
     currentParity,
     setCurrentParity,

@@ -625,6 +625,44 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     expect(result.current.isOwnGroupSelected).toBe(false)
   })
 
+  it("calls the own schedule settled only when the server's last answer is shown", async () => {
+    const student = makeUser({ id: "student-settled", role: "student", group_id: "group-1" })
+    useAuthStore.setState({ user: student, loading: false })
+    const client = makeClient()
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [
+      { id: "group-1", name: "Group 1" },
+      { id: "group-2", name: "Group 2" },
+    ])
+    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+
+    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
+    await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(true))
+
+    const response = deferred<{ data: unknown }>()
+    hoisted.apiGet.mockReturnValue(response.promise)
+    act(() => {
+      result.current.refresh()
+    })
+    await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(false))
+    await act(async () => {
+      response.resolve({ data: [] })
+    })
+    await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(true))
+
+    hoisted.apiGet.mockRejectedValue(new Error("unavailable"))
+    act(() => {
+      result.current.refresh()
+    })
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.isOwnScheduleSettled).toBe(false)
+
+    act(() => {
+      result.current.setSelectedGroup("group-2")
+    })
+    expect(result.current.isOwnScheduleSettled).toBe(false)
+  })
+
   it("tracks exact schedule query hashes even when a longer prefix-matching key is cached first", async () => {
     const owner = makeUser({ id: "owner-exact", role: "student", group_id: "group-1" })
     useAuthStore.setState({ user: owner, loading: false })
