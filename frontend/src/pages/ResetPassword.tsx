@@ -51,7 +51,6 @@ import {
 } from "@/utils/telemetryContext"
 
 const RESET_URL = "/password/reset"
-const MISSING_RESET_TOKEN_ERROR = "missing-token-source"
 const UNAVAILABLE_RESET_TOKEN_ERROR = "unavailable-at-submit"
 const LEGACY_RESET_TOKEN_TTL_MS = 45 * 60 * 1000
 const MAX_LEGACY_RESET_TOKEN_ENTRIES = 64
@@ -578,7 +577,7 @@ export default function ResetPassword() {
     const submittedToken = resolveCurrentResetToken(Date.now())
     if (!submittedToken) {
       setError("root", {
-        type: token ? UNAVAILABLE_RESET_TOKEN_ERROR : MISSING_RESET_TOKEN_ERROR,
+        type: token ? UNAVAILABLE_RESET_TOKEN_ERROR : undefined,
         message: t("auth:reset.invalidLink"),
       })
       return
@@ -639,9 +638,8 @@ export default function ResetPassword() {
 
   const reportMissingResetTokenError = useEffectEvent(() => {
     if (!tokenSourceReady || token || isSuccess) return
-    if (!errors.root || errors.root.type === MISSING_RESET_TOKEN_ERROR) {
+    if (!errors.root?.type) {
       setError("root", {
-        type: MISSING_RESET_TOKEN_ERROR,
         message: t("auth:reset.invalidLink"),
       })
     }
@@ -652,8 +650,7 @@ export default function ResetPassword() {
   }, [isSuccess, t, token, tokenSourceReady])
 
   const clearMissingResetTokenErrorOnTokenChange = useEffectEvent(() => {
-    if (!tokenSourceReady || isSuccess || !token) return
-    if (errors.root?.type === MISSING_RESET_TOKEN_ERROR) clearErrors("root")
+    if (token && errors.root && !errors.root.type) clearErrors("root")
   })
 
   useEffect(() => {
