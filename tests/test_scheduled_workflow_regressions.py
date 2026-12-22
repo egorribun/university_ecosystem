@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -145,14 +146,14 @@ def test_nightly_full_mutation_uses_audited_monotonic_test_reduction() -> None:
     assert "scripts/mutmut_shard_budget.py" in preflight
     assert "--max-children 8" in preflight
     assert "--control-cycle-reserve-seconds 1" in preflight
-    assert "--max-timeout-seconds 20970" in preflight
+    assert '--max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS"' in preflight
     assert "--metadata-startup-reserve-seconds 120" in preflight
     assert "plan-manifest.json" in preflight
     assert "cmp --silent" in run_script
     assert "scripts/plan_mutmut_shards.py" in run_script
     assert "--control-cycle-reserve-seconds 1" in run_script
     assert "--metadata-startup-reserve-seconds 120" in run_script
-    assert "--max-timeout-seconds 20970" in run_script
+    assert '--max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS"' in run_script
     assert "--max-children 8" in run_script
     # The primary pass executes the stats-reduced exact shard against the
     # already validated generated universe. Full-map confirmation below must
@@ -302,3 +303,39 @@ def test_quality_dashboard_limits_sha_named_history_by_evidence_time(
     assert f"`{snapshots[0][0][:12]}`" not in dashboard
     assert f"`{snapshots[1][0][:12]}`" in dashboard
     assert f"`{snapshots[2][0][:12]}`" in dashboard
+
+
+def test_planning_and_the_shard_share_one_mutation_budget_ceiling() -> None:
+    """A budget that planning accepts must also be one the shard agrees to start."""
+
+    path = Path(".github/workflows/reusable-full-backend-mutation.yml")
+    text = path.read_text(encoding="utf-8")
+    workflow = yaml.safe_load(text)
+    job = workflow["jobs"]["mutation-tests-full"]
+    runs = {step.get("name"): step.get("run", "") for step in job["steps"]}
+    shard = runs["Plan and run exact full mutation shard"]
+
+    def seconds(pattern: str) -> int:
+        match = re.search(pattern, shard)
+        assert match is not None, pattern
+        return int(match[1])
+
+    job_seconds = job["timeout-minutes"] * 60
+    upload = seconds(r"MUTMUT_POST_RUN_UPLOAD_RESERVE_SECONDS=(\d+)")
+    grace = seconds(r"MUTMUT_TIMEOUT_KILL_GRACE_SECONDS=(\d+)")
+    confirmation = seconds(r"FULL_MAP_BOX_SECONDS=(\d+)") + seconds(
+        r'FULL_MAP_TIMEOUT_SECONDS="\$\(\(FULL_MAP_BOX_SECONDS \+ (\d+)\)\)"'
+    )
+    # Checkout, dependencies, artifacts and the plan check run before the shard.
+    setup = 900
+    assert (
+        f"MUTMUT_JOB_STARTED_EPOCH + {job_seconds}"
+        in runs["Record mutmut job deadline"]
+    )
+    assert int(workflow["env"]["MUTMUT_SHARD_CEILING_SECONDS"]) == (
+        job_seconds - upload - (confirmation + grace) - grace - setup
+    )
+    assert (
+        re.findall(r"--max-timeout-seconds (\S+)", text)
+        == ['"$MUTMUT_SHARD_CEILING_SECONDS"'] * 4
+    )

@@ -63839,7 +63839,8 @@ def test_kindroute_rejects_unrecognized_source(path: str) -> None:
 
 # Boxed full-map confirmation (v1.1): the nightly backend mutation job confirms
 # all survivors of a shard in one time box, keeps the confirmation's time free in
-# its primary pass and reports incomplete shards. Two bound contract tests follow
+# its primary pass, bounds planning and the shard by one budget ceiling and
+# reports incomplete shards. Two bound contract tests follow
 # that workflow: the reviewed contract of the full backend run gains reverse
 # hunks and reads the batch command, and the quality contract checks that command
 # and the report step. That contract is a Semgrep row-13 companion, so its digest
@@ -63861,8 +63862,8 @@ _MUTBATCH_PINS = {
             " c4 37 7b 04 5c 3d 4f f6 a7 03 b0 1b 28 a3 73 3b"
         ),
         bytes.fromhex(
-            "11 fc 3a 38 f9 88 21 b4 c6 27 ea 00 b4 d6 38 18"
-            " 7f bb 52 fa e9 5e bd b1 13 b9 e9 f4 67 6c 2d 08"
+            "a7 d1 f4 a8 a4 92 5b 79 0b 24 32 2e 18 e2 d4 83"
+            " 21 f7 d3 64 58 36 5a 08 b5 b8 73 42 71 b2 15 ec"
         ),
     ),
     _MUTBATCH_FULL_CONTRACT: (
@@ -63871,8 +63872,8 @@ _MUTBATCH_PINS = {
             " fa 70 ea ca f3 b4 db af d8 79 6e 5f e1 65 0c 7d"
         ),
         bytes.fromhex(
-            "aa 6e e5 ee d2 86 b2 f8 ec b9 79 80 10 30 b9 08"
-            " 2d d4 14 15 cf 00 34 ee 8c b2 17 24 7f 78 93 4f"
+            "35 d1 c7 03 c0 d1 e2 f3 5b 63 3a 89 18 bc 41 33"
+            " 83 0e 61 7e 8b 39 94 c2 cc db e5 43 f2 ea 59 00"
         ),
     ),
     _MUTBATCH_LEDGER: (
@@ -63881,8 +63882,8 @@ _MUTBATCH_PINS = {
             " 65 15 eb ff 98 f0 bc 75 73 2f b2 7e d2 4c 93 89"
         ),
         bytes.fromhex(
-            "22 5e 90 7f 89 54 10 cd f9 db 26 55 29 b6 c2 f4"
-            " 24 6c f5 43 59 8c d4 87 92 eb 05 79 a2 e6 4d 44"
+            "88 0e 3f b0 9d 08 90 b8 ac bb ee ec 5b f5 aa ce"
+            " f4 ed c8 67 a0 94 2d 34 81 bb ed d6 1b d8 82 24"
         ),
     ),
     _MUTBATCH_POLICY: (
@@ -63891,8 +63892,8 @@ _MUTBATCH_PINS = {
             " 6e 8e 85 4e b5 fb 01 eb 19 2e 8f 39 ec 18 d6 71"
         ),
         bytes.fromhex(
-            "de 27 1c 34 88 18 d1 8d aa 5f 05 00 0c a9 cd 82"
-            " 3a 10 73 03 39 92 cd b6 19 92 3b 19 c1 06 45 95"
+            "87 45 1b 10 3d e7 ee 7e 34 c4 4d da bb ad 6b 1f"
+            " c2 7f 8b 17 85 a6 94 a2 78 6c 37 b1 7c ee db 01"
         ),
     ),
 }
@@ -63903,8 +63904,8 @@ _MUTBATCH_ROW = (
         " 1f 67 0e ac 3f 18 5e 51 81 0e 11 66 0f d1 4b 18"
     ),
     bytes.fromhex(
-        "07 be 26 0a d7 6c f4 22 79 59 ee 94 20 fa 12 b2"
-        " 46 1f ed 81 45 ef f6 7d 88 f4 b7 86 42 03 4e 8d"
+        "94 dd 9c 78 c9 1e 4e 79 e6 7b 39 18 98 44 23 0e"
+        " 29 7f 52 34 9a 73 e0 c1 bf 50 3a 1c 14 ba 81 3f"
     ),
 )
 # Blocks added whole: path -> ((first line, line that follows the block), ...).
@@ -63920,7 +63921,10 @@ _MUTBATCH_INSERTED = {
     ),
     _MUTBATCH_FULL_CONTRACT: (
         (
-            (b"        # The primary pass keeps the confirmation's time free.\n"),
+            (
+                b"        # One budget ceiling for planning and for the shard, "
+                b"declared once.\n"
+            ),
             (b"    ),\n}\n\n\n# The retry-safe shard selection"),
         ),
     ),
@@ -63942,8 +63946,27 @@ _MUTBATCH_REVERSALS = {
                 b"in run_script\n"
             ),
         ),
+        (
+            (
+                b"    assert '--max-timeout-seconds "
+                b'"$MUTMUT_SHARD_CEILING_SECONDS"\' in plan_step["run"]\n'
+            ),
+            (b'    assert "--max-timeout-seconds 20970" in plan_step["run"]\n'),
+        ),
     ),
     _MUTBATCH_FULL_CONTRACT: (
+        (
+            (
+                b'    current = b"timeout-minutes: 360"\n'
+                b"    assert current in source\n"
+                b'    changed = source.replace(current, b"timeout-minutes: 359", 1)\n'
+            ),
+            (
+                b'    current = b"--max-timeout-seconds 20970"\n'
+                b"    assert current in source\n"
+                b'    changed = source.replace(current, b"--max-timeout-seconds 20969", 1)\n'
+            ),
+        ),
         (
             (b'if "--confirm-survivors" in command\n'),
             (b'if "--max-children 2" in command\n'),

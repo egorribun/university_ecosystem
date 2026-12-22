@@ -2498,7 +2498,7 @@ def test_backend_mutation_evidence_remains_nightly_and_manual() -> None:
     plan_step = _step_named(plan, "Plan and budget every exact full mutation shard")
     assert "scripts/plan_mutmut_shards.py" in plan_step["run"]
     assert "--num-shards 128" in plan_step["run"]
-    assert "--max-timeout-seconds 20970" in plan_step["run"]
+    assert '--max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS"' in plan_step["run"]
     aggregate_step = _step_named(aggregate, "Merge and gate full mutation evidence")
     assert "--expected-shards 128" in aggregate_step["run"]
     assert "scripts/check_mutation_score.py --min-score 100" in aggregate_step["run"]

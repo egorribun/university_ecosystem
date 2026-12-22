@@ -15,6 +15,10 @@ permissions:
   actions: read
 env:
   REVOCATION_REDIS_URL: redis://localhost:6380/0
+  # The one ceiling of a shard's mutation budget, for planning and for the shard:
+  # the 21,600 s job less 600 s for the evidence upload, 2,130 s for the survivor
+  # confirmation, 30 s kill grace and 900 s of setup before the run.
+  MUTMUT_SHARD_CEILING_SECONDS: "17940"
 jobs:
   verify-full-mutation-provenance:
     name: Verify full mutation caller and source provenance
@@ -762,7 +766,7 @@ jobs:
             --max-children 8 \
             --control-cycle-reserve-seconds 1 \
             --metadata-startup-reserve-seconds 120 \
-            --max-timeout-seconds 20970 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
             --output-directory mutants/mutmut-full-plan
           for shard in $(seq 1 128); do
             printf -v shard_file 'shard-%02d.txt' "$shard"
@@ -776,7 +780,7 @@ jobs:
               --max-children 8 \
               --control-cycle-reserve-seconds 1 \
               --metadata-startup-reserve-seconds 120 \
-              --max-timeout-seconds 20970 \
+              --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
               --output "mutants/mutmut-full-plan/budget-${shard_file%.txt}.json"
           done
           test "$(find mutants/mutmut-full-plan -maxdepth 1 -name 'budget-shard-*.json' | wc -l)" -eq 128
@@ -1060,7 +1064,7 @@ jobs:
             --max-children 8 \
             --control-cycle-reserve-seconds 1 \
             --metadata-startup-reserve-seconds 120 \
-            --max-timeout-seconds 20970 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
             --output /tmp/mutmut-shard.txt
           printf -v preflight_shard_file 'shard-%02d.txt' "${SHARD_ID}"
           test -s "mutants/mutmut-full-plan/$preflight_shard_file"
@@ -1132,7 +1136,7 @@ jobs:
             --max-children 8 \
             --control-cycle-reserve-seconds 1 \
             --metadata-startup-reserve-seconds 120 \
-            --max-timeout-seconds 20970 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
             --output "$MUTMUT_EVIDENCE_DIR/shard-budget.json")"
           if ! [[ "$MUTMUT_BUDGET_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
             MUTMUT_FAILURE_REASON="mutation budget helper returned an unsafe timeout value"

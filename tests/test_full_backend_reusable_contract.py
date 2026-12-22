@@ -341,6 +341,63 @@ _REVIEWED_MUTATION_SHARD_HUNKS = {
             '          echo "Mutating full shard ${{ matrix.shard }}/128: '
             '${#MUTANT_NAMES[@]} exact mutants"\n',
         ),
+        # One budget ceiling for planning and for the shard, declared once.
+        (
+            r"""  REVOCATION_REDIS_URL: redis://localhost:6380/0
+  # The one ceiling of a shard's mutation budget, for planning and for the shard:
+  # the 21,600 s job less 600 s for the evidence upload, 2,130 s for the survivor
+  # confirmation, 30 s kill grace and 900 s of setup before the run.
+  MUTMUT_SHARD_CEILING_SECONDS: "17940"
+jobs:
+""",
+            r"""  REVOCATION_REDIS_URL: redis://localhost:6380/0
+jobs:
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --output-directory mutants/mutmut-full-plan
+""",
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds 20970 \
+            --output-directory mutants/mutmut-full-plan
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""              --metadata-startup-reserve-seconds 120 \
+              --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+              --output "mutants/mutmut-full-plan/budget-${shard_file%.txt}.json"
+""",
+            r"""              --metadata-startup-reserve-seconds 120 \
+              --max-timeout-seconds 20970 \
+              --output "mutants/mutmut-full-plan/budget-${shard_file%.txt}.json"
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --output /tmp/mutmut-shard.txt
+""",
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds 20970 \
+            --output /tmp/mutmut-shard.txt
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --output "$MUTMUT_EVIDENCE_DIR/shard-budget.json")"
+""",
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds 20970 \
+            --output "$MUTMUT_EVIDENCE_DIR/shard-budget.json")"
+""",
+        ),
         # The primary pass keeps the confirmation's time free.
         (
             r"""          MUTMUT_TIMEOUT_KILL_GRACE_SECONDS=30
@@ -3241,9 +3298,9 @@ def test_reviewed_mutation_shard_hunks_do_not_allow_other_source_changes(
         else "reusable_full_backend_mutation"
     )
     source = (WORKFLOWS / name).read_bytes()
-    current = b"--max-timeout-seconds 20970"
+    current = b"timeout-minutes: 360"
     assert current in source
-    changed = source.replace(current, b"--max-timeout-seconds 20969", 1)
+    changed = source.replace(current, b"timeout-minutes: 359", 1)
     normalized = _normalize_reviewed_workflow_pins(name, changed)
     baseline = yaml.safe_load(BASELINE.read_text(encoding="utf-8"))
     assert hashlib.sha256(normalized).hexdigest() != baseline["source_files"][identity]
