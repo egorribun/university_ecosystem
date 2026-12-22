@@ -667,6 +667,19 @@ describe("__root.tsx components", () => {
       expect(document.documentElement.className).not.toContain("dark")
     })
 
+    it("keeps the light class when the shell renders again after a theme switch", () => {
+      // The pre-paint asset selected dark; ThemeContext then switched to light.
+      document.documentElement.classList.add("dark")
+      const Shell = shellComponentOf(Route.options)
+      const view = renderDocumentShell(Shell, <div>Before the switch</div>)
+      expect(document.documentElement.className).toBe("dark")
+
+      document.documentElement.classList.replace("dark", "light")
+      view.rerender(<Shell>After the switch</Shell>)
+
+      expect(document.documentElement.className).toBe("light")
+    })
+
     it("combines dark and LHCI shell classes without false-value artifacts", () => {
       vi.stubGlobal("__ssrThemeGetter__", () => "dark")
       vi.stubEnv("VITE_LHCI", "true")

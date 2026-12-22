@@ -332,7 +332,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
   // Phase 2 — minimal SSR-rendered HTML scaffold.
   // Read per-request theme + language cookies via globalThis
   // getters populated by server.ts. Renders `<html lang={lang}
-  // class={isDark ? "dark" : undefined}>` server-side so cookie-bearing
+  // class={htmlClassName}>` server-side so cookie-bearing
   // returning users see SSR-rendered HTML matching their pre-paint state
   // no more hardcoded `<html lang="ru">` mismatch on dark-mode + English.
   //
@@ -365,9 +365,14 @@ function RootShell({ children }: { children: React.ReactNode }) {
   const themeInitScriptSrc = isStaticSpaDocumentMount ? undefined : getThemeInitScriptSrc()
   // On a client document mount, keep the attributes already selected by the
   // parser-run pre-paint asset. Hydration continues to prefer the request locale.
-  const browserIsDark =
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark")
-  const isDark = ssrTheme === undefined ? browserIsDark : ssrTheme === "dark"
+  // After the first render ThemeContext owns "light" / "dark". Repeating the
+  // class it set keeps a later shell render from removing it.
+  const browserThemeClass =
+    typeof document === "undefined"
+      ? undefined
+      : ["dark", "light"].find((name) => document.documentElement.classList.contains(name))
+  const serverThemeClass = ssrTheme === "dark" ? "dark" : undefined
+  const themeClass = ssrTheme === undefined ? browserThemeClass : serverThemeClass
   const isLhci = import.meta.env.VITE_LHCI === "true"
   const lang = getRootLanguage()
   // The server-rendered tree uses a role-only auth stub so authenticated
@@ -385,8 +390,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
       ? (document.getElementById("root")?.getAttribute("data-ssr-auth") ?? undefined)
       : undefined
   const ssrAuthMarker = shellAuthMarker ?? existingAuthMarker
-  const htmlClassName =
-    [isDark && "dark", isLhci && "lhci-mode"].filter(Boolean).join(" ") || undefined
+  const htmlClassName = [themeClass, isLhci && "lhci-mode"].filter(Boolean).join(" ") || undefined
 
   return (
     <SeoReadinessProvider>

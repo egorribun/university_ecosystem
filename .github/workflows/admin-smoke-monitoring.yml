@@ -14,11 +14,12 @@
 # branch for schedule and manual activation. A copy that exists only on a
 # feature branch is not an active scheduled workflow.
 #
-# The job starts PostgreSQL, Redis, and NATS services, runs migrations and
-# seeds a dedicated admin account, then starts the backend, Node SSR, and
-# Caddy. `/api/v1/*` and `/.well-known/*` route to the backend; other requests
-# route to Node SSR. The admin account is seeded server-side because public
-# registration cannot assign the admin role.
+# The job starts PostgreSQL, Redis (cache and a separate session-revocation
+# instance) and NATS services, runs migrations and seeds a dedicated admin
+# account, then starts the backend, Node SSR, and Caddy. `/api/v1/*` and
+# `/.well-known/*` route to the backend; other requests route to Node SSR.
+# The admin account is seeded server-side because public registration cannot
+# assign the admin role.
 #
 # Exit codes: 0 means all 20 captures pass with no hydration errors; 1 means a
 # bootstrap, route, locale, or screenshot check failed; 2 means a hydration
@@ -67,6 +68,9 @@ jobs:
       CACHE_REDIS_URL: "redis://127.0.0.1:6379/0"
       RATE_LIMIT_STORAGE_BACKEND: redis
       RATE_LIMIT_STORAGE_URI: "redis://127.0.0.1:6379/1"
+      # Session revocation has its own Redis (`revocation-redis` below). Without
+      # it every authenticated request fails closed with HTTP 503.
+      REVOCATION_REDIS_URL: "redis://127.0.0.1:6380/0"
     services:
       postgres:
         image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
@@ -85,6 +89,15 @@ jobs:
         image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
         ports:
           - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      revocation-redis:
+        image: redis:7-alpine@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2
+        ports:
+          - 6380:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -173,32 +186,23 @@ jobs:
       - name: Run database migrations
         run: uv run alembic upgrade head
 
-      - name: Build frontend (E2E reduced-chrome mode, NOT VITE_LHCI bypass)
-        # Use the same VITE_E2E_MODE=1 build as visual-audit.yml to keep the
-        # built app mode and tree-shake checks consistent between browser lanes.
-        #
-        # Tree-shake invariants verified post-build:
-        # 1. VITE_LHCI bypass STAYS tree-shaken (zero `lhci-mock-user` in dist
-        #    — admin smoke uses REAL admin user auth, not mock-user bypass)
-        # 2. VITE_E2E_MODE branch IS bundled (`data-e2e-stub` markers present)
+      - name: Build frontend (production bundle)
+        # The smoke reaches every admin page by clicking the app's own navigation,
+        # so it needs the ordinary production build: VITE_E2E_MODE=1 replaces the
+        # navbar with an empty placeholder, and VITE_LHCI=true fakes the signed-in
+        # user. Neither branch may be in the bundle.
         working-directory: frontend
         env:
           FRONTEND_BUILD_MAX_RSS_MB: "2048"
           FRONTEND_BUILD_MAX_OLD_SPACE_MB: "1536"
           VITE_BACKEND_ORIGIN: http://localhost:8080
-          VITE_E2E_MODE: "1"
         run: |
           npm run build
-          if find dist/client/assets -name "*.js" -exec grep -l "lhci-mock-user" {} + 2>/dev/null | grep -q .; then
-            echo "::error::VITE_LHCI tree-shake invariant violated — E2E build contains LHCI mock-user reference"
+          if find dist/client/assets -name "*.js" -exec grep -l -e "lhci-mock-user" -e "data-e2e-stub" {} + 2>/dev/null | grep -q .; then
+            echo "::error::The smoke bundle contains an LHCI or E2E test branch."
             exit 1
           fi
-          echo "OK: VITE_LHCI bypass tree-shaken cleanly"
-          if ! find dist/client/assets -name "*.js" -exec grep -l "data-e2e-stub" {} + 2>/dev/null | grep -q .; then
-            echo "::error::VITE_E2E_MODE flag did NOT take effect — dist lacks data-e2e-stub markers"
-            exit 1
-          fi
-          echo "OK: VITE_E2E_MODE=1 took effect (data-e2e-stub markers present in dist)"
+          echo "OK: production bundle without LHCI or E2E branches"
 
       - name: Install Playwright real Chrome
         # The smoke prefers real Chrome and keeps bundled Chromium installed as
