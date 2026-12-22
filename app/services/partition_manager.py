@@ -14,7 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import engine
 from app.core.logging import get_logger
-from app.services.runtime_grants import RuntimeGrantsError, narrow_runtime_grants
+from app.services.runtime_grants import (
+    RuntimeGrantsError,
+    lock_runtime_grants,
+    narrow_runtime_grants,
+)
 
 logger = get_logger(__name__)
 
@@ -188,14 +192,17 @@ async def _isolate_audit_partitions(conn: Any) -> None:
         {"table_name": _AUDIT_PARTITION_TABLE},
     )
     rows = result.all()
+    if not rows:
+        return
+    # Two replicas revoking on one leaf fail with 'tuple concurrently updated'.
+    await lock_runtime_grants(conn)
     for row in rows:
         relation = (
             f"{preparer.quote_identifier(row.child_schema)}."
             f"{preparer.quote_identifier(row.partition_name)}"
         )
         await _revoke_runtime_access(conn, relation)
-    if rows:
-        await conn.commit()
+    await conn.commit()
 
 
 @dataclass(frozen=True, slots=True)

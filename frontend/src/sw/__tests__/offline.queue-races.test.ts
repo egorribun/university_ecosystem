@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const raceState = vi.hoisted(() => ({
   queueSnapshotAction: null as null | "delete" | "change",
+  onQueueWrite: null as null | ((done: Promise<void>) => void),
 }))
 
 vi.mock("idb", async (importOriginal) => {
@@ -45,6 +46,21 @@ vi.mock("idb", async (importOriginal) => {
               return rows
             }
           }
+          if (property === "transaction") {
+            return (storeNames: string | string[], mode?: IDBTransactionMode) => {
+              const tx: { done: Promise<void> } = Reflect.get(target, property, target).call(
+                target,
+                storeNames,
+                mode
+              )
+              const hook = raceState.onQueueWrite
+              if (hook && mode === "readwrite" && [storeNames].flat().includes(STORES.MUTATION)) {
+                raceState.onQueueWrite = null
+                hook(tx.done)
+              }
+              return tx
+            }
+          }
           const value = Reflect.get(target, property, target)
           return typeof value === "function" ? value.bind(target) : value
         },
@@ -61,7 +77,12 @@ import {
   STORES,
 } from "@/sw/offline"
 import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_STORE } from "@/sw/replayLease"
-import { REPLAY_LEASE_POLL_MS } from "@/sw/replayPolicy"
+import { expectConsoleWarning } from "@/tests/strictConsole"
+import {
+  OTHER_SESSION_RECORD_TTL_MS,
+  REPLAY_LEASE_POLL_MS,
+  REPLAY_LEASE_TTL_MS,
+} from "@/sw/replayPolicy"
 import {
   NOTIFICATION_INTERACTIONS_DB_NAME,
   NOTIFICATION_INTERACTIONS_DB_VERSION,
@@ -124,6 +145,7 @@ async function openObserver() {
 describe("offline replay snapshot and attempt fences", () => {
   beforeEach(async () => {
     raceState.queueSnapshotAction = null
+    raceState.onQueueWrite = null
     now = NOW
     vi.stubGlobal("indexedDB", new IDBFactory())
     vi.stubGlobal("crypto", webcrypto)
@@ -299,5 +321,40 @@ describe("offline replay snapshot and attempt fences", () => {
     expect(await db.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toEqual(successor)
     expect(await readPendingMutations()).toHaveLength(1)
     db.close()
+  })
+
+  it("keeps the other expired records once it saw its lease lapse, even if the clock reads earlier again", async () => {
+    stubWindow()
+    for (const name of ["first", "second"]) {
+      await storePendingMutation({
+        url: `/api/v1/profile/${name}`,
+        method: "PATCH",
+        payload: { displayName: name },
+        mutationId: `queue-race-expired-${name}`,
+        idempotencyKey: `queue-race-expired-op-${name}`,
+        timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+        sessionNonce: "other-session",
+      })
+    }
+    // The clock jumps past the lease while the first record is dropped and is corrected
+    // again right after that transaction: the pass must not resume on the corrected time.
+    raceState.onQueueWrite = (done) => {
+      now = NOW + REPLAY_LEASE_TTL_MS
+      const correctClock = () => {
+        now = NOW
+      }
+      void done.then(correctClock, correctClock)
+    }
+
+    await processOfflineQueues()
+
+    expect(await readPendingMutations()).toHaveLength(2)
+    // A later pass holds a fresh lease and drops both.
+    await expectConsoleWarning(
+      (args) => args[1] === "Dropped expired offline record from another browser session",
+      () => processOfflineQueues(),
+      2
+    )
+    expect(await readPendingMutations()).toHaveLength(0)
   })
 })

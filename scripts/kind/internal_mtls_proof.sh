@@ -156,16 +156,16 @@ write_secret_file() {
 }
 
 write_values_file() {
-  local postgres_password redis_password revocation_redis_password nats_token
-  local backend_fields
-  postgres_password="$(random_hex)"
+  local postgres_password migrator_password app_password redis_password revocation_redis_password nats_token backend_fields
+  postgres_password="$(random_hex)" migrator_password="$(random_hex)" app_password="$(random_hex)"
   redis_password="$(random_hex)"
   revocation_redis_password="$(random_hex)"
   nats_token="$(random_hex)"
   write_secret_file "postgres-password" "$postgres_password"
   write_secret_file "redis-password" "$redis_password"
-  write_secret_file "database-url" "postgresql+asyncpg://ue_app:${postgres_password}@ue-postgres:5432/university"
-  write_secret_file "migration-database-url" "postgresql+asyncpg://ue_app:${postgres_password}@ue-postgres:5432/university"
+  write_secret_file "migrator-password" "$migrator_password"; write_secret_file "app-password" "$app_password"
+  write_secret_file "database-url" "postgresql+asyncpg://ue_app:${app_password}@ue-postgres:5432/university"
+  write_secret_file "migration-database-url" "postgresql+asyncpg://ue_migrator:${migrator_password}@ue-postgres:5432/university"
   write_secret_file "redis-backend-url" "redis://:${redis_password}@${RELEASE}-redis-master:6379/0"
   write_secret_file "redis-gateway-url" "redis://:${redis_password}@${RELEASE}-redis-master:6379/3"
   write_secret_file "rate-limit-storage-uri" "redis://:${redis_password}@${RELEASE}-redis-master:6379/1"
@@ -173,8 +173,8 @@ write_values_file() {
   write_secret_file "revocation-redis-password" "$revocation_redis_password"
   write_secret_file "nats-url" "nats://${RELEASE}-nats:4222"
   write_secret_file "nats-auth-token" "$nats_token"
-  write_secret_file "keda-postgresql-url" "postgresql://ue_app:${postgres_password}@ue-postgres:5432/university"
-  write_secret_file "backup-database-url" "postgresql://ue_app:${postgres_password}@ue-postgres:5432/university"
+  write_secret_file "keda-postgresql-url" "postgresql://ue_app:${app_password}@ue-postgres:5432/university"
+  write_secret_file "backup-database-url" "postgresql://ue_app:${app_password}@ue-postgres:5432/university"
   write_secret_file "gateway-jwt" "$(random_hex)"
   openssl genrsa -out "${WORK_DIR}/jwt-private.pem" 2048 2>/dev/null
   backend_fields="$(cat <<EOF
@@ -188,6 +188,7 @@ backend:
     internalHMACSecret: "$(random_hex)"
     wsHubInternalSecret: "$(random_hex)"
     csrfHMACSecret: "$(random_hex)"
+    # Every secret here is random and lives only as long as this proof.
     elasticsearchPassword: "$(random_hex)"
     spicedbPresharedKey: "$(random_hex)"
     auditLogSecret: "$(random_hex)"
@@ -556,6 +557,26 @@ wait_for_file_process_stream() {
   return 1
 }
 
+# Rollout status returns as soon as the Pods are Ready. kube-proxy programs their
+# Service a moment later and refuses connections until then. Wait until it routes
+# from the node; /health/live never reaches the backend, so the hop under test
+# stays untouched.
+wait_for_gateway_route() {
+  local node="${CLUSTER_NAME}-control-plane" address attempt
+  address="$(kubectl -n "$NAMESPACE" get service "$GATEWAY_SVC" \
+    -o jsonpath='{.spec.clusterIP}')" || return 1
+  [[ "$address" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  for ((attempt = 1; attempt <= 60; attempt++)); do
+    if timeout 15 docker exec "$node" curl --fail --silent --output /dev/null \
+      --max-time 2 --noproxy '*' "http://${address}:${GATEWAY_PORT}/health/live"; then
+      return 0
+    fi
+    sleep 1
+  done
+  log "the gateway Service did not route from the node"
+  return 1
+}
+
 # Read the existing reviewed pins rather than maintaining independent copies. Refuse
 # missing, malformed, or ambiguous sources instead of silently selecting a match.
 read_tracked_pin() {
@@ -758,6 +779,24 @@ register_workloads() {
   create_spire_entry "$agent_id" "$FILE_PROCESSOR_SPIFFE_ID" "${RELEASE}-file-processor"
 }
 
+# The logins of infrastructure/postgres-roles, as Compose and deploy/kind create them:
+# ue_migrator owns the schema and ue_app serves requests. Passwords travel on stdin
+# only, and the image trusts the local socket inside the pod.
+provision_database_roles() {
+  local script="${WORK_DIR}/secret-files/database-roles.psql" migrator_password app_password
+  migrator_password="$(<"${WORK_DIR}/secret-files/migrator-password")" || return 1
+  app_password="$(<"${WORK_DIR}/secret-files/app-password")" || return 1
+  {
+    printf '\\set db university\n'
+    printf "\\\\set migrator_password '%s'\n" "$migrator_password"
+    printf "\\\\set app_password '%s'\n" "$app_password"
+    printf "\\\\set worker_password '%s'\n" "$(random_hex)"
+    printf '\\i /bootstrap/bootstrap-app-roles.sql\n'
+  } > "$script"
+  kubectl -n "$NAMESPACE" exec -i deployment/ue-postgres -- \
+    psql -X -q -v ON_ERROR_STOP=1 -U postgres -d university -f - < "$script"
+}
+
 deploy_stack() {
   local postgres_image
   postgres_image="$(read_tracked_pin "${ROOT_DIR}/charts/university-ecosystem/values.yaml" 's|^[[:space:]]*postgresImage:[[:space:]]*"(pgvector/pgvector:pg17@sha256:[0-9a-f]{64})"[[:space:]]*$|\1|p')"
@@ -781,6 +820,9 @@ deploy_stack() {
     --from-file="nats-auth-token=${WORK_DIR}/secret-files/nats-auth-token" \
     --from-file="keda-postgresql-url=${WORK_DIR}/secret-files/keda-postgresql-url" \
     --from-file="backup-database-url=${WORK_DIR}/secret-files/backup-database-url" \
+    --dry-run=client --output=yaml | kubectl apply -f -
+  kubectl -n "$NAMESPACE" create configmap postgres-roles-bootstrap \
+    --from-file="${ROOT_DIR}/infrastructure/postgres-roles" \
     --dry-run=client --output=yaml | kubectl apply -f -
   install_grpc_mtls_secrets || return 1
   install_revocation_store || return 1
@@ -808,7 +850,7 @@ spec:
           image: ${postgres_image}
           env:
             - name: POSTGRES_USER
-              value: ue_app
+              value: postgres
             - name: POSTGRES_DB
               value: university
             - name: POSTGRES_PASSWORD
@@ -832,9 +874,15 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+            - name: bootstrap
+              mountPath: /bootstrap
+              readOnly: true
       volumes:
         - name: data
           emptyDir: {}
+        - name: bootstrap
+          configMap:
+            name: postgres-roles-bootstrap
 ---
 apiVersion: v1
 kind: Service
@@ -850,6 +898,7 @@ spec:
 EOF
   kubectl apply -f "${WORK_DIR}/postgres.yaml"
   kubectl -n "$NAMESPACE" rollout status deployment/ue-postgres --timeout=300s
+  provision_database_roles || return 1
   # This disposable database starts empty. Run the tracked migration before
   # installing the application; never bypass the ordinary Alembic entry point.
   cat > "${WORK_DIR}/fixture-migration.yaml" <<EOF
@@ -975,7 +1024,8 @@ EOF
     "deployment/${FILE_PROCESSOR_SVC}" --timeout=600s
   # Gateway readiness performs the existing authenticated FileProcessingService
   # gRPC health check over the file-backed CA and URI-SAN mTLS profile; do not substitute a synthetic responder.
-  kubectl -n "$NAMESPACE" rollout status "deployment/${GATEWAY_SVC}" --timeout=600s
+  kubectl -n "$NAMESPACE" rollout status "deployment/${GATEWAY_SVC}" --timeout=600s || return 1
+  wait_for_gateway_route
 }
 
 # Allow only this owned run's probes to reach the two tested listeners.  Do not

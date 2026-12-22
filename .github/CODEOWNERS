@@ -68,6 +68,7 @@ scripts/quality/zap_runner.py @egorribun
 scripts/quality/zap_sarif_producer.py @egorribun
 scripts/quality/select_coverage_producer_artifacts.py @egorribun
 scripts/quality/select_frontend_shard_artifacts.py @egorribun
+scripts/quality/select_mutation_shard_artifacts.py @egorribun
 scripts/quality/select_same_run_artifact_cli.py @egorribun
 scripts/quality/verify_dependency_review_scope.py @egorribun
 scripts/quality/sqlmap_scan_gate.py @egorribun

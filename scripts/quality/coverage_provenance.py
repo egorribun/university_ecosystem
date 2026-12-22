@@ -1658,17 +1658,22 @@ def verify_metadata(
     expected_event: str | None = None,
     producer_attempt_policy: str = "exact",
     expected_retry_provenance: Mapping[str, str] | None = None,
+    checked_out_commit: bool = True,
 ) -> list[dict[str, object]]:
     """Verify sidecars against current report bytes and the current run.
 
     Earlier producer attempts require the explicit ``at-or-before`` policy and
     a complete retry provenance identity.  The default remains exact attempt
     matching for all current callers.
+
+    ``checked_out_commit=False`` is for a consumer that never checks out the
+    producer commit (the mutation score recorder): every sidecar is still bound
+    to ``expected_sha``, only the repository HEAD is not compared with it.
     """
 
     root = _repository_root(repository_root)
     sha = _require_sha(expected_sha, "expected_sha")
-    if _git_head(root) != sha:
+    if checked_out_commit and _git_head(root) != sha:
         raise ProvenanceError("expected_sha does not match current repository HEAD")
     repository = _require_text(expected_repository, "expected_repository")
     run_id = _require_positive_decimal(expected_run_id, "expected_run_id")

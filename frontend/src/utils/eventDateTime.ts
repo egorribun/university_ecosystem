@@ -101,9 +101,13 @@ function readParts(formatter: Intl.DateTimeFormat, epochMilliseconds: number): D
  * matches). A minute of 60 or more rolls into the next hour of the same day,
  * so it is the one field bounded explicitly. The digits come from a fixed
  * pattern or from the zone formatter, so no field is ever negative.
+ *
+ * The pattern allows four year digits, so only an offset sample read at the end
+ * of year 9999 can carry a later year. Its offset is a real one and passes the
+ * same round trip as every other offset, so the year has no upper bound here.
  */
 function wallPartsToScalar(parts: DateTimeParts): number | null {
-  if (parts.year < 1 || parts.year > 9999 || parts.minute > 59) {
+  if (parts.year < 1 || parts.minute > 59) {
     return null
   }
 

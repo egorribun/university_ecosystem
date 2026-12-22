@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { eventsListQueryKey, useEventNavigation } from "@/api/hooks/events"
 import {
@@ -69,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   useAuthStore.setState({ user: null, loading: true })
   window.localStorage.clear()
 })
@@ -143,5 +144,43 @@ describe("useEventNavigation session handling", () => {
     expect(result.current.nextTitle).toBe("Title z")
     unmount()
     queryClient.clear()
+  })
+
+  it("ignores unrelated query cache updates and re-reads only for event list writes", async () => {
+    const { queryClient, wrapper } = makeClient()
+    const { result, unmount } = renderHook(() => useEventNavigation("b"), { wrapper })
+    expect(result.current).toEqual(neighbours)
+
+    const getQueriesDataSpy = vi.spyOn(queryClient, "getQueriesData")
+    try {
+      await act(async () => {
+        queryClient.setQueryData(["news", "list"], { pages: [] })
+        queryClient.setQueryData(["events", "detail", "b"], makeEvent("b"))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(getQueriesDataSpy).not.toHaveBeenCalled()
+      expect(result.current).toEqual(neighbours)
+
+      await act(async () => {
+        queryClient.setQueryData(eventsListQueryKey({ language: "en" }), {
+          pages: [{ items: [makeEvent("a"), makeEvent("b"), makeEvent("d")] }],
+          pageParams: [null],
+        })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(getQueriesDataSpy).toHaveBeenCalled()
+      expect(result.current).toEqual({
+        prevId: "a",
+        prevTitle: "Title a",
+        nextId: "d",
+        nextTitle: "Title d",
+      })
+    } finally {
+      getQueriesDataSpy.mockRestore()
+      unmount()
+      queryClient.clear()
+    }
   })
 })

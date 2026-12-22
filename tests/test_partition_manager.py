@@ -309,8 +309,16 @@ async def test_isolation_revokes_every_attached_audit_leaf() -> None:
         ),
     ]
     conn.execute.return_value = SimpleNamespace(all=lambda: rows)
+    order = MagicMock()
     with patch.object(manager, "_revoke_runtime_access", AsyncMock()) as revoke:
+        order.attach_mock(conn.execute, "execute")
+        order.attach_mock(revoke, "revoke")
         await manager._isolate_audit_partitions(conn)
+    # The lock comes before every REVOKE, so two replicas cannot overlap.
+    names = [name for name, _args, _kwargs in order.mock_calls]
+    assert names == ["execute", "execute", "revoke", "revoke"]
+    locked = str(order.mock_calls[1].args[0])
+    assert "pg_advisory_xact_lock(1868911986, 1)" in locked
     assert [call.args[1] for call in revoke.await_args_list] == [
         '"public"."data_access_logs_y2026m11"',
         '"archive"."data_access_logs_y2025m01"',

@@ -188,9 +188,9 @@ PURL_REMOVALS = Counter({"pkg:golang/github.com/klauspost/compress@1.20.1": 1})
 # Dependency Review action can only allow an advisory globally (allow-ghsas),
 # so each allowed GHSA is recorded here with its owner, expiry and exact scope.
 # The verifier fails any occurrence outside that manifest, package and version,
-# and fails on or after `expires`. The three original advisories were renewed
-# once to 2027-03-15 (owner decision 2026-12-06, ADR-047). GHSA-6mp9-8xrw-74r4,
-# added later, is not covered by that decision and keeps 2027-01-10.
+# and fails on or after `expires`. Renewed once to 2027-03-15 (owner decision
+# 2026-12-06, ADR-047; GHSA-6mp9-8xrw-74r4 by owner decision 2026-12-22), so
+# the exceptions are valid through 2027-03-14.
 GHSA_EXCEPTIONS: tuple[dict[str, Any], ...] = (
     {
         "ghsa": "GHSA-mgcc-cww5-fp2q",
@@ -249,7 +249,7 @@ GHSA_EXCEPTIONS: tuple[dict[str, Any], ...] = (
         # GO-2026-6813, added to the same exception by the owner on 2026-12-11.
         "ghsa": "GHSA-6mp9-8xrw-74r4",
         "owner": "egorribun",
-        "expires": date(2027, 1, 10),
+        "expires": date(2027, 3, 15),
         "manifest": "services/caddy/go.mod",
         "ecosystem": "gomod",
         "name": "github.com/go-jose/go-jose/v3",

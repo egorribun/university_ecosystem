@@ -341,6 +341,620 @@ _REVIEWED_MUTATION_SHARD_HUNKS = {
             '          echo "Mutating full shard ${{ matrix.shard }}/128: '
             '${#MUTANT_NAMES[@]} exact mutants"\n',
         ),
+        # One budget ceiling for planning and for the shard, declared once.
+        (
+            r"""  REVOCATION_REDIS_URL: redis://localhost:6380/0
+  # The one ceiling of a shard's mutation budget, for planning and for the shard:
+  # the 21,600 s job less 600 s for the evidence upload, 2,130 s for the survivor
+  # confirmation, 30 s kill grace and 900 s of setup before the run.
+  MUTMUT_SHARD_CEILING_SECONDS: "17940"
+jobs:
+""",
+            r"""  REVOCATION_REDIS_URL: redis://localhost:6380/0
+jobs:
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --output-directory mutants/mutmut-full-plan
+""",
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds 20970 \
+            --output-directory mutants/mutmut-full-plan
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""              --metadata-startup-reserve-seconds 120 \
+              --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+              --output "mutants/mutmut-full-plan/budget-${shard_file%.txt}.json"
+""",
+            r"""              --metadata-startup-reserve-seconds 120 \
+              --max-timeout-seconds 20970 \
+              --output "mutants/mutmut-full-plan/budget-${shard_file%.txt}.json"
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --output /tmp/mutmut-shard.txt
+""",
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds 20970 \
+            --output /tmp/mutmut-shard.txt
+""",
+        ),
+        # A budget is bounded by the one declared ceiling.
+        (
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --output "$MUTMUT_EVIDENCE_DIR/shard-budget.json")"
+""",
+            r"""            --metadata-startup-reserve-seconds 120 \
+            --max-timeout-seconds 20970 \
+            --output "$MUTMUT_EVIDENCE_DIR/shard-budget.json")"
+""",
+        ),
+        # The primary pass keeps the confirmation's time free.
+        (
+            r"""          MUTMUT_TIMEOUT_KILL_GRACE_SECONDS=30
+          # The confirmation of the survivors runs after the primary pass and keeps
+          # its time: its box, mutmut's start-up and the last workers.
+          FULL_MAP_BOX_SECONDS=1500
+          FULL_MAP_TIMEOUT_SECONDS="$((FULL_MAP_BOX_SECONDS + 600))"
+          MUTMUT_CONFIRMATION_RESERVE_SECONDS="$((FULL_MAP_TIMEOUT_SECONDS + MUTMUT_TIMEOUT_KILL_GRACE_SECONDS))"
+          MUTMUT_CURRENT_EPOCH="$(date -u +%s)"
+          MUTMUT_REMAINING_JOB_SECONDS="$((MUTMUT_JOB_DEADLINE_EPOCH - MUTMUT_CURRENT_EPOCH))"
+          MUTMUT_REMAINING_TIMEOUT_SECONDS="$((MUTMUT_REMAINING_JOB_SECONDS - MUTMUT_POST_RUN_UPLOAD_RESERVE_SECONDS - MUTMUT_CONFIRMATION_RESERVE_SECONDS - MUTMUT_TIMEOUT_KILL_GRACE_SECONDS))"
+          if [ "$MUTMUT_REMAINING_TIMEOUT_SECONDS" -lt 1 ]; then
+""",
+            r"""          MUTMUT_TIMEOUT_KILL_GRACE_SECONDS=30
+          MUTMUT_CURRENT_EPOCH="$(date -u +%s)"
+          MUTMUT_REMAINING_JOB_SECONDS="$((MUTMUT_JOB_DEADLINE_EPOCH - MUTMUT_CURRENT_EPOCH))"
+          MUTMUT_REMAINING_TIMEOUT_SECONDS="$((MUTMUT_REMAINING_JOB_SECONDS - MUTMUT_POST_RUN_UPLOAD_RESERVE_SECONDS - MUTMUT_TIMEOUT_KILL_GRACE_SECONDS))"
+          if [ "$MUTMUT_REMAINING_TIMEOUT_SECONDS" -lt 1 ]; then
+""",
+        ),
+        # One batch confirms the survivors inside its time box.
+        (
+            r"""              cp mutants/mutmut-stats-full.json mutants/mutmut-stats.json
+              # One run confirms the survivors against the full map. It starts a
+              # mutant only while the mutant's test set still fits the box;
+              # confirmation.json lists every survivor with its cost, and those
+              # outside the box stay without a verdict, so the shard is
+              # incomplete and gives no score. One budget per survivor cannot
+              # fit a job: a shard keeps hundreds of them and a hub function
+              # maps most of the suite.
+              mapfile -t FULL_MAP_SURVIVORS < "$MUTMUT_EVIDENCE_DIR/full-map-survivors.txt"
+              MUTMUT_CURRENT_EPOCH="$(date -u +%s)"
+              FULL_MAP_REMAINING_TIMEOUT_SECONDS="$((MUTMUT_JOB_DEADLINE_EPOCH - MUTMUT_CURRENT_EPOCH - MUTMUT_POST_RUN_UPLOAD_RESERVE_SECONDS - MUTMUT_TIMEOUT_KILL_GRACE_SECONDS))"
+              if [ "$FULL_MAP_REMAINING_TIMEOUT_SECONDS" -lt "$FULL_MAP_TIMEOUT_SECONDS" ]; then
+                MUTMUT_FAILURE_REASON="full-map survivor confirmation cannot fit the fail-closed job deadline"
+                echo "::error::Full-map confirmation needs ${FULL_MAP_TIMEOUT_SECONDS}s but the job deadline permits only ${FULL_MAP_REMAINING_TIMEOUT_SECONDS}s; refusing unconfirmed evidence."
+                exit 1
+              fi
+              MUTMUT_FAILURE_REASON="confirming survivors against their complete mapped test sets"
+              set +e
+              timeout --kill-after=30s "${FULL_MAP_TIMEOUT_SECONDS}s" \
+                uv run python scripts/run_mutmut_with_stats.py --confirm-survivors "$MUTMUT_EVIDENCE_DIR/confirmation.json" \
+                  --box-seconds "$FULL_MAP_BOX_SECONDS" \
+                  --max-children 4 "${FULL_MAP_SURVIVORS[@]}" \
+                2>&1 | tee -a "$MUTMUT_EVIDENCE_DIR/full-map-confirmation.log"
+              pipeline_status=("${PIPESTATUS[@]}")
+              mutmut_exit_code="${pipeline_status[0]}"
+              tee_exit_code="${pipeline_status[1]}"
+              set -e
+              if [ "$tee_exit_code" -ne 0 ]; then
+                MUTMUT_FAILURE_REASON="unable to persist full-map survivor confirmation output"
+                exit "$tee_exit_code"
+              fi
+              if [ "$mutmut_exit_code" -eq 124 ]; then
+                MUTMUT_FAILURE_REASON="full-map survivor confirmation exceeded its time limit"
+                echo "::error::Full-map confirmation exceeded its time limit."
+                exit 124
+              fi
+              if [ "$mutmut_exit_code" -ne 0 ]; then
+                MUTMUT_FAILURE_REASON="full-map survivor confirmation did not complete"
+                echo "::error::Full-map confirmation exited with ${mutmut_exit_code}."
+                exit "$mutmut_exit_code"
+              fi
+            fi
+
+            MUTMUT_FAILURE_REASON="verifying final exact execution; survivors outside the confirmation box stay unconfirmed (confirmation.json)"
+            uv run python scripts/export_mutmut_shard_stats.py \
+""",
+            r"""              cp mutants/mutmut-stats-full.json mutants/mutmut-stats.json
+              # Confirm one mutant per mutmut invocation, exactly as ci.yml does.
+              # Budgeting every survivor as a single shard multiplies each hub
+              # function's already-dominant mapped union, so a batch exceeds the
+              # six-hour envelope even when each mutant fits alone (run
+              # 35463029375 needed 21,446s for eight survivors against a 20,970s
+              # ceiling). Per-mutant budgets keep every confirmation individually
+              # bounded and fail closed.
+              mapfile -t FULL_MAP_SURVIVORS < "$MUTMUT_EVIDENCE_DIR/full-map-survivors.txt"
+              survivor_index=0
+              for survivor in "${FULL_MAP_SURVIVORS[@]}"; do
+                survivor_index=$((survivor_index + 1))
+                printf '%s\n' "$survivor" > "$MUTMUT_EVIDENCE_DIR/full-map-survivor.txt"
+                MUTMUT_FAILURE_REASON="deriving the full-map survivor confirmation budget for ${survivor}"
+                # The full map charges a survivor the union of EVERY test mapped
+                # to its function, so mutmut's own 15x watchdog is not derivable
+                # for a hub function: it exceeds GitHub's hard 21,600s job
+                # maximum. Confirmation therefore takes the largest multiplier
+                # that still fits and never less than 2; the producer sweep in
+                # ci.yml proves every function stays confirmable at that floor.
+                # Safe because 15x is a backstop that should never fire --
+                # pytest's --timeout=120 is the real hang detector -- and a
+                # preempted run exits 124 below before any export or scoring.
+                # Cap the derivation at the live remaining deadline, not a
+                # static ceiling: the watchdog bound is an upper bound on a
+                # child's wall cost rather than an estimate of it, and run
+                # 35517610350 measured app/core/logging.py confirmations
+                # deriving ~18,460s and finishing in 1,211-1,555s.  Charging the
+                # full ceiling against a shrinking deadline refuses survivors
+                # that fit with hours to spare.
+                MUTMUT_CURRENT_EPOCH="$(date -u +%s)"
+                FULL_MAP_REMAINING_TIMEOUT_SECONDS="$((MUTMUT_JOB_DEADLINE_EPOCH - MUTMUT_CURRENT_EPOCH - MUTMUT_POST_RUN_UPLOAD_RESERVE_SECONDS - MUTMUT_TIMEOUT_KILL_GRACE_SECONDS))"
+                if [ "$FULL_MAP_REMAINING_TIMEOUT_SECONDS" -lt 1 ]; then
+                  MUTMUT_FAILURE_REASON="full-map survivor confirmation cannot fit the fail-closed job deadline"
+                  echo "::error::Full-map confirmation of ${survivor} has no deadline headroom left after the required post-run reserve; refusing unconfirmed evidence."
+                  exit 1
+                fi
+                FULL_MAP_CONFIRMATION_CAP_SECONDS=20970
+                if [ "$FULL_MAP_REMAINING_TIMEOUT_SECONDS" -lt "$FULL_MAP_CONFIRMATION_CAP_SECONDS" ]; then
+                  FULL_MAP_CONFIRMATION_CAP_SECONDS="$FULL_MAP_REMAINING_TIMEOUT_SECONDS"
+                fi
+                if ! FULL_MAP_BUDGET_TIMEOUT_SECONDS="$(uv run python scripts/mutmut_shard_budget.py \
+                  --selected-file "$MUTMUT_EVIDENCE_DIR/full-map-survivor.txt" \
+                  --stats mutants/mutmut-stats-full.json \
+                  --max-children 2 \
+                  --control-cycle-reserve-seconds 5 \
+                  --metadata-startup-reserve-seconds 120 \
+                  --execution-multiplier auto \
+                  --min-execution-multiplier 2 \
+                  --max-timeout-seconds "$FULL_MAP_CONFIRMATION_CAP_SECONDS" \
+                  --output "$MUTMUT_EVIDENCE_DIR/full-map-survivor-budget-${survivor_index}.json")"; then
+                  MUTMUT_FAILURE_REASON="full-map survivor confirmation cannot fit the fail-closed job deadline"
+                  echo "::error::Full-map confirmation of ${survivor} could not derive a budget within the ${FULL_MAP_CONFIRMATION_CAP_SECONDS}s the job deadline still permits, even at the minimum execution multiplier; the helper error above states which; refusing unconfirmed evidence."
+                  exit 1
+                fi
+                if ! [[ "$FULL_MAP_BUDGET_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+                  MUTMUT_FAILURE_REASON="full-map survivor budget helper returned an unsafe timeout value for ${survivor}"
+                  echo "::error::Full-map survivor budget helper returned an unsafe timeout value for ${survivor}."
+                  exit 1
+                fi
+                if [ "$FULL_MAP_REMAINING_TIMEOUT_SECONDS" -lt "$FULL_MAP_BUDGET_TIMEOUT_SECONDS" ]; then
+                  MUTMUT_FAILURE_REASON="full-map survivor confirmation cannot fit the fail-closed job deadline"
+                  echo "::error::Full-map confirmation of ${survivor} requires ${FULL_MAP_BUDGET_TIMEOUT_SECONDS}s but the job deadline permits only ${FULL_MAP_REMAINING_TIMEOUT_SECONDS}s; refusing unconfirmed evidence."
+                  exit 1
+                fi
+
+                MUTMUT_FAILURE_REASON="confirming ${survivor} against its complete mapped test set"
+                # Every survivor appends to one log, so delimit them: after a
+                # timeout the reader must be able to tell where survivor N began.
+                FULL_MAP_BUDGET_MULTIPLIER="$(jq -r '.execution_multiplier' \
+                  "$MUTMUT_EVIDENCE_DIR/full-map-survivor-budget-${survivor_index}.json")"
+                echo "=== confirming ${survivor} (budget ${FULL_MAP_BUDGET_TIMEOUT_SECONDS}s at ${FULL_MAP_BUDGET_MULTIPLIER}x) ===" \
+                  | tee -a "$MUTMUT_EVIDENCE_DIR/full-map-confirmation.log"
+                set +e
+                timeout --kill-after=30s "${FULL_MAP_BUDGET_TIMEOUT_SECONDS}s" \
+                  uv run python scripts/run_mutmut_with_stats.py --max-children 2 "$survivor" \
+                  2>&1 | tee -a "$MUTMUT_EVIDENCE_DIR/full-map-confirmation.log"
+                pipeline_status=("${PIPESTATUS[@]}")
+                mutmut_exit_code="${pipeline_status[0]}"
+                tee_exit_code="${pipeline_status[1]}"
+                set -e
+                if [ "$tee_exit_code" -ne 0 ]; then
+                  MUTMUT_FAILURE_REASON="unable to persist full-map survivor confirmation output"
+                  exit "$tee_exit_code"
+                fi
+                if [ "$mutmut_exit_code" -eq 124 ]; then
+                  MUTMUT_FAILURE_REASON="full-map survivor confirmation of ${survivor} exceeded its stats-derived timeout"
+                  echo "::error::Full-map confirmation of ${survivor} exceeded its stats-derived budget."
+                  exit 124
+                fi
+                if [ "$mutmut_exit_code" -ne 0 ]; then
+                  MUTMUT_FAILURE_REASON="full-map survivor confirmation of ${survivor} did not complete"
+                  echo "::error::Full-map confirmation of ${survivor} exited with ${mutmut_exit_code}."
+                  exit "$mutmut_exit_code"
+                fi
+              done
+            fi
+
+            MUTMUT_FAILURE_REASON="verifying final exact full-map-confirmed mutation execution"
+            uv run python scripts/export_mutmut_shard_stats.py \
+""",
+        ),
+        # The shard artifact no longer repeats the plan's full map.
+        (
+            r"""            mutants/mutmut-primary-cicd-stats.json
+            mutants/mutmut-stats-reduction.json
+""",
+            r"""            mutants/mutmut-primary-cicd-stats.json
+            mutants/mutmut-stats-full.json
+            mutants/mutmut-stats-reduction.json
+""",
+        ),
+        # A failed shard still lets the aggregate fetch what to report.
+        (
+            r"""      - name: Checkout
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+""",
+            r"""      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+""",
+        ),
+        # A failed shard still lets the aggregate fetch what to report.
+        (
+            r"""      - name: Download full mutation shard evidence
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+""",
+            r"""      - name: Download full mutation shard evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+""",
+        ),
+        # The aggregate reports what incomplete shards measured before it gates.
+        (
+            r"""            --candidates mutmut-shard-candidates
+
+      - name: Summarize full mutation shard evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/summarize_mutmut_shards.py \
+            --input-root mutmut-shard-candidates \
+            --expected-shards 128 \
+            --output-dir mutants/mutmut-summary \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Merge and gate full mutation evidence
+        run: |
+""",
+            r"""            --candidates mutmut-shard-candidates
+
+      - name: Merge and gate full mutation evidence
+        run: |
+""",
+        ),
+        # That report is kept with the aggregate evidence.
+        (
+            r"""          name: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            mutants/mutmut-cicd-stats.json
+            mutants/mutmut-summary/
+          if-no-files-found: error
+""",
+            r"""          name: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mutants/mutmut-cicd-stats.json
+          if-no-files-found: error
+""",
+        ),
+    ),
+}
+
+
+# The retry-safe shard selection (partial reruns) replaced the attempt-exact
+# download and the inline shell checks. Reverse exactly those blocks so the
+# frozen v4 baseline stays immutable.
+_REVIEWED_RERUN_ARTIFACT_HUNKS = {
+    "manual-mutation-evidence.yml": (
+        (
+            """            --max-children 2
+
+      - name: Write manual mutmut stats shard provenance
+        if: steps.mutation_scope.outputs.has_python == 'true'
+        shell: bash
+        env:
+          ARTIFACT_NAME: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+        run: |
+          set -euo pipefail
+          uv run python -m scripts.quality.select_mutation_shard_artifacts write \\
+            --family manual-stats \\
+            --artifact "$ARTIFACT_NAME"
+
+      - name: Upload manual mutmut stats shard
+""",
+            """            --max-children 2
+
+      - name: Upload manual mutmut stats shard
+""",
+        ),
+        (
+            """          name: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+          path: |
+            mutants/mutmut-stats.json
+            mutants/mutmut-stats-provenance.json
+          if-no-files-found: error
+""",
+            """          name: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+          path: mutants/mutmut-stats.json
+          if-no-files-found: error
+""",
+        ),
+        (
+            """        with:
+          pattern: manual-mutmut-stats-${{ github.run_id }}-*
+          path: mutmut-stats-candidates
+          merge-multiple: false
+          digest-mismatch: error
+
+      # A rerun of failed jobs keeps the artifacts of the jobs that passed under
+      # their own attempt, so every shard uses its newest verified attempt.
+      - name: Require all manual mutmut stats shards
+        if: steps.mutation_scope.outputs.has_python == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m scripts.quality.select_mutation_shard_artifacts stats \\
+            --family manual-stats \\
+            --artifact-namespace manual \\
+            --candidates mutmut-stats-candidates
+
+""",
+            """        with:
+          pattern: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: mutmut-stats
+
+      - name: Require all manual mutmut stats shards
+        if: steps.mutation_scope.outputs.has_python == 'true'
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          expected=8
+          actual="$(find mutmut-stats -type f -name 'mutmut-stats.json' | wc -l)"
+          if [[ "$actual" -ne "$expected" ]]; then
+            echo "::error::Expected exactly $expected manual mutmut stats shards for run ${RUN_ID} attempt ${RUN_ATTEMPT}; found $actual."
+            exit 1
+          fi
+          for shard in $(seq 0 7); do
+            test -s "mutmut-stats/manual-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"
+          done
+
+""",
+        ),
+    ),
+    "reusable-full-backend-mutation.yml": (
+        (
+            """            --max-children 2
+
+      - name: Write full mutmut stats shard provenance
+        shell: bash
+        env:
+          ARTIFACT_NAME: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+        run: |
+          set -euo pipefail
+          uv run python -m scripts.quality.select_mutation_shard_artifacts write \\
+            --family full-stats \\
+            --artifact "$ARTIFACT_NAME"
+
+      - name: Upload full mutmut stats shard
+""",
+            """            --max-children 2
+
+      - name: Upload full mutmut stats shard
+""",
+        ),
+        (
+            """          name: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+          path: |
+            mutants/mutmut-stats.json
+            mutants/mutmut-stats-provenance.json
+          if-no-files-found: error
+""",
+            """          name: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+          path: mutants/mutmut-stats.json
+          if-no-files-found: error
+""",
+        ),
+        (
+            """        with:
+          pattern: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-*
+          path: mutmut-stats-candidates
+          merge-multiple: false
+          digest-mismatch: error
+
+      # A rerun of failed jobs keeps the artifacts of the jobs that passed under
+      # their own attempt, so every shard uses its newest verified attempt.
+      - name: Require all full mutmut stats shards
+        shell: bash
+        env:
+          ARTIFACT_NAMESPACE: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.quality.select_mutation_shard_artifacts stats \\
+            --family full-stats \\
+            --artifact-namespace "$ARTIFACT_NAMESPACE" \\
+            --candidates mutmut-stats-candidates
+
+""",
+            """        with:
+          pattern: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: mutmut-stats
+
+      - name: Require all full mutmut stats shards
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          ARTIFACT_NAMESPACE: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}
+        run: |
+          set -euo pipefail
+          expected=8
+          actual="$(find mutmut-stats -type f -name 'mutmut-stats.json' | wc -l)"
+          if [[ "$actual" -ne "$expected" ]]; then
+            echo "::error::Expected exactly $expected full mutmut stats shards for run ${RUN_ID} attempt ${RUN_ATTEMPT}; found $actual."
+            exit 1
+          fi
+          for shard in $(seq 0 7); do
+            test -s "mutmut-stats/${ARTIFACT_NAMESPACE}-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"
+          done
+
+""",
+        ),
+        (
+            """            mutants/mutmut-full-plan/plan-manifest.json > /dev/null
+
+      - name: Write preflighted full mutation plan provenance
+        shell: bash
+        env:
+          ARTIFACT_NAME: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          uv run python -m scripts.quality.select_mutation_shard_artifacts write \\
+            --family full-plan \\
+            --artifact "$ARTIFACT_NAME"
+
+      - name: Upload preflighted full mutation plan
+""",
+            """            mutants/mutmut-full-plan/plan-manifest.json > /dev/null
+
+      - name: Upload preflighted full mutation plan
+""",
+        ),
+        (
+            """            mutants/mutmut-full-plan/
+            mutants/mutmut-plan-provenance.json
+          if-no-files-found: error
+""",
+            """            mutants/mutmut-full-plan/
+          if-no-files-found: error
+""",
+        ),
+        (
+            """        with:
+          pattern: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-*
+          path: mutmut-plan-candidates
+          merge-multiple: false
+          digest-mismatch: error
+
+      - name: Verify preflighted full mutation plan
+        shell: bash
+        env:
+          ARTIFACT_NAMESPACE: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.quality.select_mutation_shard_artifacts plan \\
+            --artifact-namespace "$ARTIFACT_NAMESPACE" \\
+            --candidates mutmut-plan-candidates
+
+""",
+            """        with:
+          name: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mutants
+
+""",
+        ),
+        (
+            """          test -s mutants/mutmut-cicd-stats.json
+
+      - name: Write full mutation shard provenance
+        if: steps.run_full_mutmut.outcome == 'success'
+        shell: bash
+        env:
+          ARTIFACT_NAME: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          uv run python -m scripts.quality.select_mutation_shard_artifacts write \\
+            --family full-execution \\
+            --artifact "$ARTIFACT_NAME"
+
+      - name: Upload full mutation shard evidence
+""",
+            """          test -s mutants/mutmut-cicd-stats.json
+
+      - name: Upload full mutation shard evidence
+""",
+        ),
+        (
+            """            mutants/mutmut-exact-evidence/
+            mutants/mutmut-plan-provenance.json
+            mutants/mutmut-shard-provenance.json
+          if-no-files-found: error
+""",
+            """            mutants/mutmut-exact-evidence/
+          if-no-files-found: error
+""",
+        ),
+        (
+            """    timeout-minutes: 30
+    steps:
+      - name: Fail if a full mutation shard failed
+        if: ${{ needs.mutation-tests-full.result != 'success' }}
+        run: |
+          echo "::error::A full mutation shard did not succeed in its latest attempt."
+          exit 1
+
+      - name: Checkout
+""",
+            """    timeout-minutes: 30
+    steps:
+      - name: Checkout
+""",
+        ),
+        (
+            """        with:
+          pattern: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-{plan,shard}-${{ github.run_id }}-*
+          path: mutmut-shard-candidates
+          merge-multiple: false
+          digest-mismatch: error
+
+""",
+            """        with:
+          pattern: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-shard-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: mutmut-shards
+
+""",
+        ),
+        (
+            """        env:
+          ARTIFACT_NAMESPACE: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.quality.select_mutation_shard_artifacts aggregate \\
+            --artifact-namespace "$ARTIFACT_NAMESPACE" \\
+            --candidates mutmut-shard-candidates
+
+""",
+            """        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          ARTIFACT_NAMESPACE: ${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}
+        run: |
+          set -euo pipefail
+          expected=128
+          actual="$(find mutmut-shards -type f -name 'mutmut-cicd-stats.json' | wc -l)"
+          if [[ "$actual" -ne "$expected" ]]; then
+            echo "::error::Expected exactly $expected full mutmut execution shards for run ${RUN_ID} attempt ${RUN_ATTEMPT}; found $actual."
+            exit 1
+          fi
+          for shard in $(seq 1 128); do
+            test -s "mutmut-shards/${ARTIFACT_NAMESPACE}-mutmut-shard-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-cicd-stats.json"
+          done
+
+""",
+        ),
     ),
 }
 
@@ -717,6 +1331,12 @@ def _normalize_reviewed_workflow_pins(name: str, source: bytes) -> bytes:
         current_bytes, frozen_bytes = current.encode(), frozen.encode()
         assert source.count(current_bytes) == 1 and frozen_bytes not in source, (
             "reviewed mutation shard hunk changed"
+        )
+        source = source.replace(current_bytes, frozen_bytes, 1)
+    for current, frozen in _REVIEWED_RERUN_ARTIFACT_HUNKS.get(name, ()):
+        current_bytes, frozen_bytes = current.encode(), frozen.encode()
+        assert source.count(current_bytes) == 1 and frozen_bytes not in source, (
+            "reviewed rerun artifact hunk changed"
         )
         source = source.replace(current_bytes, frozen_bytes, 1)
     if name == "nightly-full-gate.yml":
@@ -1348,30 +1968,25 @@ def test_full_backend_is_a_trusted_reusable_workflow_with_same_run_artifacts() -
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step["with"]["ref"] == "${{ github.sha }}"
 
-    stats_upload = _step(stats, "Upload full mutmut stats shard")["with"]["name"]
-    stats_download = _step(plan, "Download full mutmut stats shards")["with"]["pattern"]
-    execute_upload = _step(execute, "Upload full mutation shard evidence")["with"][
-        "name"
-    ]
-    aggregate_download = _step(aggregate, "Download full mutation shard evidence")[
-        "with"
-    ]["pattern"]
-    for name in (stats_upload, stats_download, execute_upload, aggregate_download):
-        assert (
-            "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}"
-            in name
-        )
-        assert "${{ github.run_id }}-${{ github.run_attempt }}" in name
-    assert "expected=8" in _step(plan, "Require all full mutmut stats shards")["run"]
-    assert "seq 0 7" in _step(plan, "Require all full mutmut stats shards")["run"]
-    assert (
-        "expected=128"
-        in _step(aggregate, "Require all full mutmut execution shards")["run"]
-    )
-    assert (
-        "seq 1 128"
-        in _step(aggregate, "Require all full mutmut execution shards")["run"]
-    )
+    current = _jobs(_load_current(FULL_BACKEND))
+    for job_id, step_name in (
+        ("mutation-tests-full-stats", "Upload full mutmut stats shard"),
+        ("mutation-tests-full", "Upload full mutation shard evidence"),
+    ):
+        name = _step(current[job_id], step_name)["with"]["name"]
+        assert _GITHUB_ARTIFACT_NAMESPACE in name
+        assert f"{_GITHUB_RUN_ID}-{_GITHUB_RUN_ATTEMPT}" in name
+    for job_id, step_name, command in (
+        ("mutation-tests-full-plan", "Require all full mutmut stats shards", "stats"),
+        ("mutation-tests-full", "Verify preflighted full mutation plan", "plan"),
+        (
+            "mutation-tests-full-aggregate",
+            "Require all full mutmut execution shards",
+            "aggregate",
+        ),
+    ):
+        run = _step(current[job_id], step_name)["run"]
+        assert f"-m scripts.quality.select_mutation_shard_artifacts {command} " in run
     aggregate_script = _step(aggregate, "Merge and gate full mutation evidence")["run"]
     assert "scripts/merge_mutmut_cicd_stats.py" in aggregate_script
     assert "--expected-shards 128" in aggregate_script
@@ -1473,7 +2088,7 @@ def test_full_mutmut_generation_is_retry_bound_and_reused_by_eligible_phases() -
         command for command in mutation_commands if "--max-children 8" in command
     )
     confirmation_command = next(
-        command for command in mutation_commands if "--max-children 2" in command
+        command for command in mutation_commands if "--confirm-survivors" in command
     )
     assert "--reuse-generated-universe" in primary_command
     assert "--reuse-generated-universe" not in confirmation_command
@@ -1626,55 +2241,41 @@ def test_helm_provenance_guard_uses_closed_job_context_and_exact_attempt() -> No
     assert no_output == ""
 
 
-def test_mutation_shard_artifacts_stay_attempt_exact_and_fail_closed() -> None:
-    jobs = _jobs(_load(FULL_BACKEND))
+def test_mutation_shard_artifacts_are_run_bound_and_selected_per_attempt() -> None:
+    jobs = _jobs(_load_current(FULL_BACKEND))
     stats = jobs["mutation-tests-full-stats"]
     plan = jobs["mutation-tests-full-plan"]
     execute = jobs["mutation-tests-full"]
     aggregate = jobs["mutation-tests-full-aggregate"]
 
-    stats_upload = _step(stats, "Upload full mutmut stats shard")["with"]["name"]
-    stats_download = _step(plan, "Download full mutmut stats shards")["with"]["pattern"]
-    plan_upload = next(
-        step["with"]["name"]
-        for step in _steps(plan)
-        if step.get("uses", "").startswith("actions/upload-artifact@")
-    )
-    plan_download = next(
-        step["with"]["name"]
-        for step in _steps(execute)
-        if step.get("uses", "").startswith("actions/download-artifact@")
-        and "mutmut-plan" in step.get("with", {}).get("name", "")
-    )
-    shard_upload = _step(execute, "Upload full mutation shard evidence")["with"]["name"]
-    shard_download = _step(aggregate, "Download full mutation shard evidence")["with"][
-        "pattern"
-    ]
-
-    for artifact_name in (
-        stats_upload,
-        stats_download,
-        plan_upload,
-        plan_download,
-        shard_upload,
-        shard_download,
+    for job, step_name in (
+        (stats, "Upload full mutmut stats shard"),
+        (plan, "Upload preflighted full mutation plan"),
+        (execute, "Upload full mutation shard evidence"),
     ):
-        assert "${{ github.run_id }}" in artifact_name
-        assert "${{ github.run_attempt }}" in artifact_name
-    assert "current-or-earlier" not in stats_download
-    assert "current-or-earlier" not in plan_download
-    assert "current-or-earlier" not in shard_download
+        name = _step(job, step_name)["with"]["name"]
+        assert _GITHUB_RUN_ID in name
+        assert _GITHUB_RUN_ATTEMPT in name
+    for job, step_name in (
+        (plan, "Download full mutmut stats shards"),
+        (execute, "Download preflighted full mutation plan"),
+        (aggregate, "Download full mutation shard evidence"),
+    ):
+        settings = _step(job, step_name)["with"]
+        # All attempts of this run; the selector refuses anything else.
+        assert _GITHUB_RUN_ID in settings["pattern"]
+        assert _GITHUB_RUN_ATTEMPT not in settings["pattern"]
+        assert settings["merge-multiple"] is False
+        assert settings["digest-mismatch"] == "error"
+        assert not {"run-id", "repository", "github-token"} & set(settings)
 
-    stats_gate = _step(plan, "Require all full mutmut stats shards")["run"]
-    execution_gate = _step(aggregate, "Require all full mutmut execution shards")["run"]
-    assert "expected=8" in stats_gate
-    assert "seq 0 7" in stats_gate
-    assert "expected=128" in execution_gate
-    assert "seq 1 128" in execution_gate
+    guard = _steps(aggregate)[0]
+    assert guard["if"] == "${{ needs.mutation-tests-full.result != 'success' }}"
+    assert "exit 1" in guard["run"]
 
 
 def test_manual_incremental_mutation_artifacts_remain_run_attempt_bound() -> None:
-    jobs = _jobs(_load(MANUAL))
+    jobs = _jobs(_load_current(MANUAL))
     stats = jobs["manual-mutation-stats"]
     execution = jobs["manual-mutation-tests"]
     assert stats["if"] == "${{ inputs.backend_scope == 'incremental' }}"
@@ -1690,9 +2291,12 @@ def test_manual_incremental_mutation_artifacts_remain_run_attempt_bound() -> Non
         "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-"
         "${{ matrix.stats_shard }}"
     )
-    assert stats_download["pattern"] == (
-        "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*"
-    )
+    assert stats_download == {
+        "pattern": "manual-mutmut-stats-${{ github.run_id }}-*",
+        "path": "mutmut-stats-candidates",
+        "merge-multiple": False,
+        "digest-mismatch": "error",
+    }
     assert "if-no-artifact-found" not in stats_download
     assert mutation_upload["name"] == (
         "manual-mutation-evidence-${{ github.run_id }}-${{ github.run_attempt }}-"
@@ -1702,18 +2306,12 @@ def test_manual_incremental_mutation_artifacts_remain_run_attempt_bound() -> Non
     assert mutation_upload["if-no-files-found"] == "error"
 
     stats_gate = _step(execution, "Require all manual mutmut stats shards")["run"]
-    assert "set -euo pipefail" in stats_gate
-    assert "expected=8" in stats_gate
-    assert (
-        "actual=\"$(find mutmut-stats -type f -name 'mutmut-stats.json' | wc -l)\""
-        in stats_gate
-    )
-    assert '"$actual" -ne "$expected"' in stats_gate
-    assert "exit 1" in stats_gate
-    assert "for shard in $(seq 0 7)" in stats_gate
-    assert (
-        "manual-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"
-        in stats_gate
+    assert stats_gate == (
+        "set -euo pipefail\n"
+        "python3 -m scripts.quality.select_mutation_shard_artifacts stats \\\n"
+        "  --family manual-stats \\\n"
+        "  --artifact-namespace manual \\\n"
+        "  --candidates mutmut-stats-candidates\n"
     )
     run = _step(
         execution,
@@ -2178,21 +2776,18 @@ def test_parser_friendly_selector_bindings_preserve_values_and_shard_checks() ->
             strict=True,
         )
 
-    expected_namespace_env = {
-        "RUN_ID": _GITHUB_RUN_ID,
-        "RUN_ATTEMPT": _GITHUB_RUN_ATTEMPT,
-        "ARTIFACT_NAMESPACE": _GITHUB_ARTIFACT_NAMESPACE,
-    }
+    expected_namespace_env = {"ARTIFACT_NAMESPACE": _GITHUB_ARTIFACT_NAMESPACE}
     stats = _step(
         full["mutation-tests-full-plan"], "Require all full mutmut stats shards"
     )
     assert stats["shell"] == "bash"
     assert stats["env"] == expected_namespace_env
-    assert "expected=8\n" in stats["run"]
-    assert "for shard in $(seq 0 7); do" in stats["run"]
-    assert (
-        "mutmut-stats/${ARTIFACT_NAMESPACE}-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"
-        in stats["run"]
+    assert stats["run"] == (
+        "set -euo pipefail\n"
+        "python3 -m scripts.quality.select_mutation_shard_artifacts stats \\\n"
+        "  --family full-stats \\\n"
+        '  --artifact-namespace "$ARTIFACT_NAMESPACE" \\\n'
+        "  --candidates mutmut-stats-candidates\n"
     )
 
     execution = _step(
@@ -2201,11 +2796,11 @@ def test_parser_friendly_selector_bindings_preserve_values_and_shard_checks() ->
     )
     assert execution["shell"] == "bash"
     assert execution["env"] == expected_namespace_env
-    assert "expected=128\n" in execution["run"]
-    assert "for shard in $(seq 1 128); do" in execution["run"]
-    assert (
-        "mutmut-shards/${ARTIFACT_NAMESPACE}-mutmut-shard-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-cicd-stats.json"
-        in execution["run"]
+    assert execution["run"] == (
+        "set -euo pipefail\n"
+        "python3 -m scripts.quality.select_mutation_shard_artifacts aggregate \\\n"
+        '  --artifact-namespace "$ARTIFACT_NAMESPACE" \\\n'
+        "  --candidates mutmut-shard-candidates\n"
     )
 
 
@@ -2681,9 +3276,14 @@ def test_reviewed_mutation_shard_hunks_accept_only_exact_current_bytes(
     elif defect == "reverted":
         changed = source.replace(current_bytes, frozen_bytes, 1)
     else:
-        changed = source.replace(
-            current_bytes, current_bytes.replace(b"SHARD_ID", b"OTHER_ID", 1), 1
+        # Change one word of the hunk; the older hunks name the shard variable.
+        word = (
+            b"SHARD_ID" if b"SHARD_ID" in current_bytes else current_bytes.split()[-1]
         )
+        changed = source.replace(
+            current_bytes, current_bytes.replace(word, b"OTHER_ID", 1), 1
+        )
+    assert changed != source
     with pytest.raises(AssertionError, match="reviewed mutation shard hunk changed"):
         _normalize_reviewed_workflow_pins(name, changed)
 
@@ -2698,12 +3298,40 @@ def test_reviewed_mutation_shard_hunks_do_not_allow_other_source_changes(
         else "reusable_full_backend_mutation"
     )
     source = (WORKFLOWS / name).read_bytes()
-    current = b"--max-timeout-seconds 20970"
+    current = b"timeout-minutes: 360"
     assert current in source
-    changed = source.replace(current, b"--max-timeout-seconds 20969", 1)
+    changed = source.replace(current, b"timeout-minutes: 359", 1)
     normalized = _normalize_reviewed_workflow_pins(name, changed)
     baseline = yaml.safe_load(BASELINE.read_text(encoding="utf-8"))
     assert hashlib.sha256(normalized).hexdigest() != baseline["source_files"][identity]
+
+
+@pytest.mark.parametrize(
+    ("name", "index"),
+    [
+        (name, index)
+        for name, hunks in _REVIEWED_RERUN_ARTIFACT_HUNKS.items()
+        for index in range(len(hunks))
+    ],
+)
+@pytest.mark.parametrize("defect", ["missing", "duplicate", "reverted", "modified"])
+def test_reviewed_rerun_artifact_hunks_accept_only_exact_current_bytes(
+    name: str, index: int, defect: str
+) -> None:
+    current, frozen = _REVIEWED_RERUN_ARTIFACT_HUNKS[name][index]
+    current_bytes, frozen_bytes = current.encode("utf-8"), frozen.encode("utf-8")
+    source = (WORKFLOWS / name).read_bytes()
+    assert source.count(current_bytes) == 1
+    if defect == "missing":
+        changed = source.replace(current_bytes, b"", 1)
+    elif defect == "duplicate":
+        changed = source + current_bytes
+    elif defect == "reverted":
+        changed = source.replace(current_bytes, frozen_bytes, 1)
+    else:
+        changed = source.replace(current_bytes, current_bytes[:-1] + b" #\n", 1)
+    with pytest.raises(AssertionError, match="hunk changed"):
+        _normalize_reviewed_workflow_pins(name, changed)
 
 
 def test_reviewed_full_shard_step_digest_rejects_other_run_changes() -> None:

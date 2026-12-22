@@ -1,4 +1,4 @@
-import { blockBackgroundNetwork, expect, test } from "./test"
+import { blockBackgroundNetwork, expect, test, type Page } from "./test"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
@@ -16,10 +16,11 @@ import path from "node:path"
  *   - /register        — registration form
  *   - 404 / fallback   — error-route a11y
  *
- * Each route is scanned in both themes via emulated `prefers-color-scheme`
- * so light/dark contrast violations surface separately. The layout suite at
- * the end sets the application's own language and theme and checks that the
- * login and registration cards stay inside 390/768/1440 px viewports.
+ * Each route is scanned in both themes via emulated `prefers-color-scheme`,
+ * with axe's color-contrast rules off. The suites at the end set the
+ * application's own language and theme: one checks that the login and
+ * registration cards stay inside 390/768/1440 px viewports, the other scans
+ * the text contrast of both cards.
  *
  * Partial A11Y-113-04 closure (10 → 14 pass / 6 → 2 skip).
  * The WebKit skip (webkit /login × 2 + all mobile-webkit × 4) was mostly
@@ -298,6 +299,49 @@ function authCardLayoutIssues(geometry: AuthCardGeometry): string[] {
   return issues
 }
 
+/**
+ * Open a public auth screen in one language and theme and wait for its card. The
+ * application reads both from these keys; emulating the browser locale or color
+ * scheme alone does not prove which settings the app applied.
+ */
+async function openAuthCard(
+  page: Page,
+  baseURL: string | undefined,
+  {
+    route,
+    language,
+    theme,
+    label,
+  }: {
+    route: (typeof AUTH_LAYOUT_ROUTES)[number]
+    language: (typeof AUTH_LAYOUT_LANGUAGES)[number]
+    theme: (typeof THEMES)[number]
+    label: string
+  }
+) {
+  if (!baseURL) throw new Error("The auth card checks require a configured baseURL")
+  await page.context().addCookies([
+    { name: "ue:language", value: language, url: baseURL },
+    { name: "ue-mode", value: theme.name, url: baseURL },
+  ])
+  await page.addInitScript(
+    ({ savedLanguage, savedTheme }) => {
+      window.localStorage.setItem("ue:language", savedLanguage)
+      window.localStorage.setItem("ue-mode", savedTheme)
+    },
+    { savedLanguage: language, savedTheme: theme.name }
+  )
+  await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: "reduce" })
+  await page.goto(route.path, { waitUntil: "domcontentloaded", timeout: 30_000 })
+
+  const card = page.locator(route.card)
+  await expect(card, label).toBeVisible()
+  await expect(page.locator("html"), label).toHaveAttribute("lang", language)
+  await expect(page.locator("html"), label).toHaveClass(
+    theme.name === "dark" ? /\bdark\b/u : /\blight\b/u
+  )
+}
+
 test.describe("public auth form layout", () => {
   test.use({ serviceWorkers: "block" })
 
@@ -309,35 +353,11 @@ test.describe("public auth form layout", () => {
         for (const theme of THEMES) {
           test(`${route.name} card stays inside a ${width}px viewport (${language}, ${theme.name})`, async ({
             page,
-            context,
             baseURL,
           }) => {
-            if (!baseURL) throw new Error("The auth layout check requires a configured baseURL")
             await page.setViewportSize({ width, height: 900 })
             const label = `${route.name} ${width}px ${language} ${theme.name}`
-            // The application reads its saved language and theme from these
-            // keys; emulating the browser locale or color scheme alone does
-            // not prove which settings the app applied.
-            await context.addCookies([
-              { name: "ue:language", value: language, url: baseURL },
-              { name: "ue-mode", value: theme.name, url: baseURL },
-            ])
-            await page.addInitScript(
-              ({ savedLanguage, savedTheme }) => {
-                window.localStorage.setItem("ue:language", savedLanguage)
-                window.localStorage.setItem("ue-mode", savedTheme)
-              },
-              { savedLanguage: language, savedTheme: theme.name }
-            )
-            await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: "reduce" })
-            await page.goto(route.path, { waitUntil: "domcontentloaded", timeout: 30_000 })
-
-            const card = page.locator(route.card)
-            await expect(card, label).toBeVisible()
-            await expect(page.locator("html"), label).toHaveAttribute("lang", language)
-            await expect(page.locator("html"), label).toHaveClass(
-              theme.name === "dark" ? /\bdark\b/u : /\blight\b/u
-            )
+            await openAuthCard(page, baseURL, { route, language, theme, label })
 
             await expect
               .poll(
@@ -365,6 +385,68 @@ test.describe("public auth form layout", () => {
           })
         }
       }
+    }
+  }
+})
+
+type ContrastScan = {
+  violations: { id: string; nodes: { html: string; failureSummary?: string }[] }[]
+  incomplete: { id: string; nodes: { html: string; failureSummary?: string }[] }[]
+  passed: number
+}
+
+test.describe("@a11y public auth card contrast", () => {
+  test.use({ serviceWorkers: "block" })
+
+  for (const route of AUTH_LAYOUT_ROUTES) {
+    for (const theme of THEMES) {
+      test(`${route.name} card text meets WCAG AA contrast (${theme.name})`, async ({
+        page,
+        baseURL,
+      }) => {
+        await page.addInitScript({ content: AXE_SOURCE })
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const label = `${route.name} ${theme.name}`
+        await openAuthCard(page, baseURL, { route, language: "ru", theme, label })
+
+        // Below the `sm` breakpoint the card dissolves into the page background,
+        // so the same text is read against two surfaces.
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 })
+          const scan = await page.evaluate(async (selector): Promise<ContrastScan> => {
+            // A color still in transition would be measured between two themes.
+            await Promise.all(
+              document
+                .getAnimations()
+                .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+                .map((animation) => animation.finished.catch(() => undefined))
+            )
+            const { axe } = window as unknown as {
+              axe: {
+                run: (
+                  context: object,
+                  options: object
+                ) => Promise<Omit<ContrastScan, "passed"> & { passes: { nodes: unknown[] }[] }>
+              }
+            }
+            const result = await axe.run(
+              { include: [[selector]] },
+              { runOnly: { type: "rule", values: ["color-contrast"] } }
+            )
+            return {
+              violations: result.violations,
+              incomplete: result.incomplete,
+              passed: result.passes.reduce((count, rule) => count + rule.nodes.length, 0),
+            }
+          }, route.card)
+
+          const at = `${label} at ${width}px`
+          expect(scan.violations, `${at}: ${JSON.stringify(scan.violations, null, 2)}`).toEqual([])
+          // A node axe cannot judge, or an empty scan, would make the check vacuous.
+          expect(scan.incomplete, `${at}: ${JSON.stringify(scan.incomplete, null, 2)}`).toEqual([])
+          expect(scan.passed, `${at}: no text was checked`).toBeGreaterThan(0)
+        }
+      })
     }
   }
 })

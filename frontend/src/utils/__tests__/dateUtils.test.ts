@@ -46,7 +46,7 @@ describe("date utilities", () => {
     it("formats date with custom options", () => {
       const result = formatDate(
         "2024-06-15T12:00:00Z",
-        { year: "numeric", month: "long", day: "numeric" },
+        { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" },
         "en-US"
       )
       expect(result).toContain("June")

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import itertools
 import json
+import math
 import sys
+from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,6 +93,57 @@ def test_estimate_mutant_times_rejects_mutants_without_mapped_tests() -> None:
             {},
             {},
         )
+
+
+def test_estimate_mutant_times_names_every_unmapped_function_with_its_count() -> None:
+    with pytest.raises(ValueError) as error:
+        estimate_mutant_times(
+            [
+                "app.core.lifespan.x_shutdown__mutmut_2",
+                "app.core.lifespan.x_shutdown__mutmut_1",
+                "app.auth.security.x_login__mutmut_1",
+                "app.core.db.x_render__mutmut_1",
+            ],
+            {
+                "app.auth.security.x_login": ["tests/test_security.py::test"],
+                "app.core.db.x_render": [],
+            },
+            {"tests/test_security.py::test": 0.1},
+        )
+
+    assert str(error.value) == (
+        "mutmut stats contain no mapped tests for planned mutants of "
+        "2 function(s), 3 mutant(s):"
+        "\n  'app.core.db.x_render': 1 planned mutant(s)"
+        "\n  'app.core.lifespan.x_shutdown': 2 planned mutant(s)"
+    )
+
+
+def test_estimate_mutant_times_rejects_a_name_that_is_not_a_mutant() -> None:
+    with pytest.raises(ValueError, match="without __mutmut_"):
+        estimate_mutant_times(["app.core.lifespan.x_shutdown"], {}, {})
+
+
+def test_budget_aware_planner_names_every_unmapped_function() -> None:
+    with pytest.raises(ValueError) as error:
+        plan_mutant_shards_with_budget(
+            [
+                MutantEstimate("app.core.db.x_render__mutmut_1", 1.0),
+                MutantEstimate("app.core.db.x_compare__mutmut_1", 1.0),
+            ],
+            {},
+            {},
+            num_shards=1,
+            max_children=1,
+            control_cycle_reserve_seconds=1,
+            metadata_and_startup_reserve_seconds=0,
+            max_timeout_seconds=100,
+        )
+
+    assert str(error.value).splitlines()[1:] == [
+        "  'app.core.db.x_compare': 1 planned mutant(s)",
+        "  'app.core.db.x_render': 1 planned mutant(s)",
+    ]
 
 
 def test_estimate_mutant_times_rejects_missing_test_durations() -> None:
@@ -586,3 +641,196 @@ def test_budget_cost_projection_is_interned_and_reused(
         planner._add_budget_mutant(bucket, candidate, durations)
 
     assert len(from_float_calls) == normalized_conversion_count
+
+
+def _replayed_upper_bound(
+    bucket: object,
+    candidate: object,
+    *,
+    durations: object,
+    max_children: int,
+    control_cycle_reserve_seconds: int,
+    metadata_and_startup_reserve_seconds: int,
+) -> int:
+    """Reference bound: replay the whole fork schedule for every candidate.
+
+    This is the planner's original arithmetic, kept to prove that the closed
+    form selects exactly the same plans.
+    """
+
+    mutants = [*bucket.mutants, candidate]
+    worker_loads = [0] * max_children
+    for mutant in sorted(
+        mutants, key=lambda item: (item.estimate_exact_seconds, item.name)
+    ):
+        worker_index = min(
+            range(max_children), key=lambda index: (worker_loads[index], index)
+        )
+        worker_loads[worker_index] += mutant.watchdog_cap_seconds
+    new_costs = [
+        cost for cost in candidate.test_costs if cost.name not in bucket.test_names
+    ]
+    union_exact = bucket.union_exact_seconds + sum(
+        (cost.exact_seconds for cost in new_costs), start=Fraction()
+    )
+    union_fsum = math.fsum(
+        [bucket.union_fsum_seconds, *(cost.float_seconds for cost in new_costs)]
+    )
+    subset_controls = {mutant.test_names: mutant.control_seconds for mutant in mutants}
+    return (
+        metadata_and_startup_reserve_seconds
+        + max(math.ceil(union_exact), math.ceil(union_fsum))
+        + max(bucket.forced_fail_cap_seconds, candidate.forced_fail_cap_seconds)
+        + max(worker_loads)
+        + control_cycle_reserve_seconds * len(mutants)
+        + sum(subset_controls.values())
+    )
+
+
+def _draws(seed: int) -> Iterator[float]:
+    """Yield the same values in [0, 1) for a seed on every run and platform."""
+
+    for index in itertools.count():
+        digest = hashlib.sha256(f"{seed}:{index}".encode()).digest()
+        yield int.from_bytes(digest[:8], "big") / 2**64
+
+
+def _population(
+    shape: str, *, size: int
+) -> tuple[list[str], dict[str, list[str]], dict[str, float]]:
+    """Return a seeded mutant population with two mapped tests per function."""
+
+    draws = _draws(size)
+    test_names = [f"tests/test_{index}.py::test_case" for index in range(90)]
+    if shape == "ties":
+        durations = dict.fromkeys(test_names, 0.25)
+    elif shape == "zero":
+        durations = dict.fromkeys(test_names, 0.0)
+    else:
+        durations = {name: next(draws) ** 4 * 3.0 for name in test_names}
+        durations[test_names[0]] = 0.0
+    tests_by_function: dict[str, list[str]] = {}
+    for index in range(40):
+        first = int(next(draws) * 90)
+        second = (first + 1 + int(next(draws) * 89)) % 90
+        tests_by_function[f"app.module.x_function_{index}"] = [
+            test_names[first],
+            test_names[second],
+        ]
+    functions = list(tests_by_function)
+    names = [
+        f"{functions[int(next(draws) * len(functions))]}__mutmut_{index}"
+        for index in range(size)
+    ]
+    if shape == "dominant":
+        durations["tests/test_dominant.py::test_case"] = 90.0
+        tests_by_function["app.module.x_dominant"] = [
+            "tests/test_dominant.py::test_case"
+        ]
+        names.append("app.module.x_dominant__mutmut_1")
+    return names, tests_by_function, durations
+
+
+@pytest.mark.parametrize("max_children", [3, 8])
+@pytest.mark.parametrize("num_shards", [4, 16, 128])
+@pytest.mark.parametrize("shape", ["mixed", "ties", "zero", "dominant"])
+def test_budget_planner_matches_the_replayed_schedule_reference(
+    monkeypatch: pytest.MonkeyPatch, shape: str, num_shards: int, max_children: int
+) -> None:
+    from scripts import plan_mutmut_shards as planner
+    from scripts.mutmut_shard_budget import calculate_shard_budget
+
+    names, tests_by_function, durations = _population(shape, size=500)
+    estimates = estimate_mutant_times(names, tests_by_function, durations)
+    reserves = {
+        "max_children": max_children,
+        "control_cycle_reserve_seconds": 1,
+        "metadata_and_startup_reserve_seconds": 120,
+    }
+
+    def plan() -> tuple[list[list[str]], list[object]]:
+        shards = planner.plan_mutant_shards_with_budget(
+            estimates,
+            tests_by_function,
+            durations,
+            num_shards=num_shards,
+            max_timeout_seconds=20_970,
+            **reserves,
+        )
+        return shards, [
+            calculate_shard_budget(shard, tests_by_function, durations, **reserves)
+            for shard in shards
+            if shard
+        ]
+
+    planned = plan()
+    monkeypatch.setattr(planner, "_budget_bin_upper_bound", _replayed_upper_bound)
+
+    assert planned == plan()
+
+
+@pytest.mark.parametrize("max_children", [1, 2, 3, 8])
+def test_scheduled_makespan_equals_a_replay_for_any_candidate_position(
+    max_children: int,
+) -> None:
+    from scripts import plan_mutmut_shards as planner
+
+    draws = _draws(max_children)
+    for size in range(30):
+        caps = sorted(90 + int(next(draws) * 41) for _ in range(size))
+        for candidate in (89, 90 + int(next(draws) * 41), 131):
+            worker_loads = [0] * max_children
+            for cap in sorted([*caps, candidate]):
+                worker_loads[worker_loads.index(min(worker_loads))] += cap
+
+            assert planner._scheduled_makespan(caps, candidate, max_children) == max(
+                worker_loads
+            )
+
+
+class _WalkCountingList(list):
+    """A shard's mutant list that records every pass over its members."""
+
+    walks = 0
+
+    def __iter__(self):
+        type(self).walks += 1
+        return super().__iter__()
+
+
+def test_budget_planner_never_walks_a_shard_to_evaluate_a_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A walk per candidate is quadratic and does not fit the plan job."""
+
+    from scripts import plan_mutmut_shards as planner
+
+    names, tests_by_function, durations = _population("mixed", size=600)
+    estimates = estimate_mutant_times(names, tests_by_function, durations)
+    real_bin = planner._BudgetBin
+    monkeypatch.setattr(
+        planner,
+        "_BudgetBin",
+        lambda **fields: real_bin(
+            **{**fields, "mutants": _WalkCountingList(fields["mutants"])}
+        ),
+    )
+
+    def walks() -> int:
+        _WalkCountingList.walks = 0
+        planner.plan_mutant_shards_with_budget(
+            estimates,
+            tests_by_function,
+            durations,
+            num_shards=8,
+            max_children=8,
+            control_cycle_reserve_seconds=1,
+            metadata_and_startup_reserve_seconds=120,
+            max_timeout_seconds=20_970,
+        )
+        return _WalkCountingList.walks
+
+    assert walks() == 0
+    # The guard does see a replay: the reference walks a shard for each bound.
+    monkeypatch.setattr(planner, "_budget_bin_upper_bound", _replayed_upper_bound)
+    assert walks() >= len(estimates) - 8

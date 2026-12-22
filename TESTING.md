@@ -10,12 +10,12 @@ must not duplicate its thresholds as a second policy source.
 
 - Every native metric supported by a component's coverage tool must satisfy
   the component threshold in the quality contract.
-- Current patch coverage and per-component floors stay enforced until the
-  separately approved Q3 migration; unsupported counters retain their current
-  contract representation.
+- Changed lines and every measured component total stay at 100% (ADR-047 note
+  of 2026-12-22: no 90% floor and no separate ratchet is planned); unsupported
+  counters retain their current contract representation.
 - [ADR-047](docs/adr/ADR-047-risk-based-quality-policy.md) Q1/Q4 migrations are
   integrated. Full mutation runs remain nightly/manual and do not block release;
-  global 100% mutation closure is not an MVP task. Q2/Q3 follow-up is deferred
+  global 100% mutation closure is not an MVP task. Q2 follow-up is deferred
   to v1.1; required PR/main checks and current coverage floors remain blocking.
 - Tier 0 code must remain fully covered for every metric its source report can
   represent.
@@ -67,7 +67,12 @@ database, run `make db-validate` (`make alembic-check` is an alias); the baselin
 requires PostgreSQL and is irreversible, so there is no SQLite round-trip.
 `alembic check` does not see a column length that only the models declare or any
 CHECK constraint; `tests/integration/test_schema_agreement_postgres.py` compares
-both catalogs of a model-built and a migrated database for exactly those.
+the catalogs of a model-built and a migrated database: column types, nullability
+and server defaults, CHECK, primary key, unique and foreign key constraints,
+indexes with their options, ordered enum labels and scalar ORM defaults. The
+differences that exist today are listed one by one, each with its reason, in
+`tests/fixtures/schema_agreement.py`; any other difference, or a listed one that
+is gone, fails the test.
 
 The canonical release result is the required `Coverage & Quality Policy Gate`.
 It combines all four backend shard coverage artifacts with the `DB Migration

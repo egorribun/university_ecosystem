@@ -1019,6 +1019,16 @@ describe("logout", () => {
     expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
   })
 
+  it("says so here too when there was no account to ask the server about", async () => {
+    const w = makeWires({ user: null })
+    const { result } = renderApi(w)
+    await act(async () => {
+      await result.current.logout()
+    })
+    // The tab no longer hears its own broadcast, so it records this itself.
+    expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+  })
+
   it("continues confirmed current-session cleanup when generation persistence fails", async () => {
     const previousGeneration = localStorage.getItem(generationStorageKey)
     seedCurrentGeneration("current-generation")

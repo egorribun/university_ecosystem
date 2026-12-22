@@ -10,15 +10,17 @@ from __future__ import annotations
 
 import asyncio
 import signal
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import psycopg
 import pytest
 from alembic.config import Config
 from psycopg import errors, sql
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from alembic import command
 from app.services import partition_manager, runtime_grants
@@ -237,3 +239,70 @@ def test_the_runtime_login_cannot_narrow_its_own_grants(
         pytest.raises(psycopg.DatabaseError, match="as the runtime login ue_app"),
     ):
         runtime.execute(runtime_grants.SQL_FILE.read_text(encoding="utf-8"))
+
+
+class _HeldCommit:
+    """A connection whose commit waits, so that a second run overlaps the first."""
+
+    def __init__(self, connection: AsyncConnection) -> None:
+        self._connection = connection
+        self.reached = asyncio.Event()
+        self.release = asyncio.Event()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+    async def commit(self) -> None:
+        self.reached.set()
+        await self.release.wait()
+        await self._connection.commit()
+
+
+async def _overlap(url: str, run: Callable[[Any], Awaitable[object]]) -> None:
+    """Start a second run while the first one has not committed its changes."""
+    blocked = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    engine = create_async_engine(url)
+    try:
+        async with (
+            engine.connect() as first,
+            engine.connect() as second,
+            engine.connect() as watcher,
+        ):
+            held = _HeldCommit(first)
+            leader = asyncio.create_task(run(held))
+            await asyncio.wait_for(held.reached.wait(), timeout=60)
+            follower = asyncio.create_task(run(second))
+            async with asyncio.timeout(60):
+                while not follower.done() and not await watcher.scalar(blocked):
+                    await watcher.rollback()  # the next read sees fresh activity
+                    await asyncio.sleep(0.05)
+            assert not follower.done(), "the second run did not overlap the first"
+            held.release.set()
+            await asyncio.gather(leader, follower)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        partition_manager._isolate_audit_partitions,
+        runtime_grants.narrow_runtime_grants,
+    ],
+    ids=["leaf-isolation", "narrowing"],
+)
+def test_two_overlapping_runs_both_succeed(
+    fresh_server: OwnedPostgres,
+    monkeypatch: pytest.MonkeyPatch,
+    run: Callable[[Any], Awaitable[object]],
+) -> None:
+    # Two replicas start together: both revoke on the same catalog rows.
+    passwords = _provision(fresh_server)
+    _upgrade_and_maintain(fresh_server, passwords["ue_migrator"], monkeypatch)
+
+    asyncio.run(_overlap(_migrator_url(fresh_server, passwords["ue_migrator"]), run))
+
+    _assert_narrowed(fresh_server, passwords)
