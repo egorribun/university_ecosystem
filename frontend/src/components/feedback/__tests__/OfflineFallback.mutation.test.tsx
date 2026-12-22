@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 const state = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -146,6 +147,33 @@ describe("OfflineFallback mutation contracts", () => {
       "text-(--text-secondary)"
     )
     expect(motionDivs[1]).toHaveClass("flex", "flex-col", "gap-3", "sm:flex-row")
+  })
+
+  describe("when the user prefers reduced motion", () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it("shows every section at once instead of animating it in", () => {
+      mockReducedMotionMatchMedia()
+
+      render(<OfflineFallback />)
+
+      const motionDivs = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-motion-tag="div"]')
+      )
+      const sections = [
+        motionDivs[0]!,
+        screen.getByRole("heading", { name: "offlineFallback.title" }),
+        screen.getByText("offlineFallback.description"),
+        motionDivs[1]!,
+      ]
+      for (const section of sections) {
+        const { initial, transition } = motionProps(section)
+        expect(initial).toBe(false)
+        expect(transition).toEqual({ duration: 0 })
+      }
+    })
   })
 
   it("runs the supplied retry callback and navigates home with distinct button contracts", () => {

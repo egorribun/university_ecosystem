@@ -558,16 +558,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -rf -- frontend/.coverage-shard-candidates
+          rm -rf -- frontend/.vitest-report-candidates
           rm -rf -- frontend/.coverage-shards
           rm -rf -- frontend/.vitest-reports
           rm -rf -- frontend/coverage
 
+      # "Re-run failed jobs" executes only the failed shards again, so the newest
+      # evidence of the four shards can come from different attempts of this run.
+      # Download every attempt (current run only); the next step picks one
+      # attempt per shard and fails closed on anything ambiguous.
       - name: Download frontend coverage shards
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: frontend-coverage-shard-*-attempt-${{ github.run_attempt }}
-          path: ${{ inputs.working-directory }}/.coverage-shards
+          pattern: frontend-coverage-shard-*
+          path: ${{ inputs.working-directory }}/.coverage-shard-candidates
           merge-multiple: false
+          digest-mismatch: error
+
+      - name: Download Vitest shard reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: frontend-vitest-report-shard-*
+          path: ${{ inputs.working-directory }}/.vitest-report-candidates
+          merge-multiple: false
+          digest-mismatch: error
 
       - name: Verify frontend shard provenance
         working-directory: ${{ github.workspace }}
@@ -582,26 +597,20 @@ jobs:
           WORKFLOW_EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          test "$(find frontend/.coverage-shards -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 4
-          for shard in 1 2 3 4; do
-            artifact="frontend-coverage-shard-${shard}-attempt-${RUN_ATTEMPT}"
-            shard_root="frontend/.coverage-shards/$artifact"
-            test "$(find "$shard_root" -maxdepth 1 -type f | wc -l)" -eq 2
-            test -s "$shard_root/coverage-final.json"
-            test -s "$shard_root/coverage-provenance.json"
-            python3 scripts/quality/coverage_provenance.py verify \
-              --repository-root "$GITHUB_WORKSPACE" \
-              --expected-sha "$EXPECTED_SHA" \
-              --expected-repository "$WORKFLOW_REPOSITORY" \
-              --expected-run-id "$RUN_ID" \
-              --expected-run-attempt "$RUN_ATTEMPT" \
-              --expected-workflow-ref "$WORKFLOW_REF" \
-              --expected-workflow-sha "$WORKFLOW_SHA" \
-              --expected-event "$WORKFLOW_EVENT" \
-              --expected-job unit-tests-shard \
-              --expected-artifact "$artifact" \
-              --metadata "$shard_root/coverage-provenance.json"
-          done
+          python3 -m scripts.quality.select_frontend_shard_artifacts \
+            --repository-root "$GITHUB_WORKSPACE" \
+            --coverage-candidates frontend/.coverage-shard-candidates \
+            --report-candidates frontend/.vitest-report-candidates \
+            --coverage-destination frontend/.coverage-shards \
+            --report-destination frontend/.vitest-reports \
+            --expected-shards 4 \
+            --expected-sha "$EXPECTED_SHA" \
+            --expected-repository "$WORKFLOW_REPOSITORY" \
+            --expected-run-id "$RUN_ID" \
+            --expected-run-attempt "$RUN_ATTEMPT" \
+            --expected-workflow-ref "$WORKFLOW_REF" \
+            --expected-workflow-sha "$WORKFLOW_SHA" \
+            --expected-event "$WORKFLOW_EVENT"
 
       - name: Merge frontend coverage shards
         run: node scripts/merge-vitest-coverage.mjs --input=.coverage-shards --output=coverage --expected-shards=4
@@ -656,13 +665,6 @@ jobs:
           for (const row of rows.slice(0, 200)) console.log(JSON.stringify(row));
           console.log(JSON.stringify({ diagnostic: "frontend_branch_arms", total, zero: rows.length, unlocated, emitted: Math.min(rows.length, 200), truncated: Math.max(rows.length - 200, 0) }));
           NODE
-
-      - name: Download Vitest shard reports
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: frontend-vitest-report-shard-*-attempt-${{ github.run_attempt }}
-          path: ${{ inputs.working-directory }}/.vitest-reports
-          merge-multiple: false
 
       - name: Set up Python for differential coverage
         if: ${{ github.event_name == 'pull_request' }}

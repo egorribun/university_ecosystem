@@ -67,4 +67,23 @@ describe("notification contract URL and topic edge cases", () => {
   it.each(["", "   ", null, 42])("returns null for empty or non-string topics (%j)", (value) => {
     expect(normalizeNotificationTopic(value)).toBeNull()
   })
+
+  it("serves a plain-http origin its own pages but never another scheme's", () => {
+    expect(resolveOptionalSameOriginUrl("/schedule?day=1", "http://localhost:3000")).toBe(
+      "http://localhost:3000/schedule?day=1"
+    )
+    expect(resolveOptionalSameOriginUrl("/file", "ftp://campus.example")).toBeNull()
+  })
+
+  it("rejects a same-origin url whose path begins with a second slash but keeps a trailing one", () => {
+    expect(resolveOptionalSameOriginUrl("https://campus.example//evil/path", ORIGIN)).toBeNull()
+    expect(resolveOptionalSameOriginUrl("/news//", ORIGIN)).toBe("https://campus.example/news//")
+  })
+
+  it.each([undefined, "", "   ", "unknown.topic"])(
+    "does not take %j for a notification topic",
+    (value) => {
+      expect(normalizeNotificationTopic(value)).toBeNull()
+    }
+  )
 })
