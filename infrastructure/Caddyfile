@@ -20,6 +20,13 @@
 				regexp (?i)([?&])(?:c|%63)(?:o|%6f)(?:d|%64)(?:e|%65)=[^&]* ${1}code=REDACTED
 				regexp (?i)([?&])(?:p|%70)(?:a|%61)(?:s|%73)(?:s|%73)(?:w|%77)(?:o|%6f)(?:r|%72)(?:d|%64)=[^&]* ${1}password=REDACTED
 				regexp (?i)([?&])(?:s|%73)(?:t|%74)(?:a|%61)(?:t|%74)(?:e|%65)=[^&]* ${1}state=REDACTED
+				regexp (?i)([?&])(?:q|%71)=[^&]* ${1}q=REDACTED
+				regexp (?i)([?&])(?:s|%73)(?:e|%65)(?:a|%61)(?:r|%72)(?:c|%63)(?:h|%68)=[^&]* ${1}search=REDACTED
+				regexp (?i)([?&])(?:q|%71)(?:u|%75)(?:e|%65)(?:r|%72)(?:y|%79)=[^&]* ${1}query=REDACTED
+				regexp (?i)([?&])(?:f|%66)(?:u|%75)(?:l|%6c)(?:l|%6c)(?:_|%5f)(?:n|%6e)(?:a|%61)(?:m|%6d)(?:e|%65)=[^&]* ${1}full_name=REDACTED
+				regexp (?i)([?&])(?:l|%6c)(?:o|%6f)(?:c|%63)(?:a|%61)(?:t|%74)(?:i|%69)(?:o|%6f)(?:n|%6e)=[^&]* ${1}location=REDACTED
+				regexp (?i)([?&])(?:l|%6c)(?:o|%6f)(?:c|%63)=[^&]* ${1}loc=REDACTED
+				regexp (?i)((?:%3f|%26)(?:q|search|query|full_name|location|loc)%3d)(?:[^&#%]|%[^2&#]|%2[^36&#])* ${1}REDACTED
 			}
 			# The rewrite handler also logs its target URI as a top-level field.
 			uri multi_regexp {
@@ -29,6 +36,13 @@
 				regexp (?i)([?&])(?:c|%63)(?:o|%6f)(?:d|%64)(?:e|%65)=[^&]* ${1}code=REDACTED
 				regexp (?i)([?&])(?:p|%70)(?:a|%61)(?:s|%73)(?:s|%73)(?:w|%77)(?:o|%6f)(?:r|%72)(?:d|%64)=[^&]* ${1}password=REDACTED
 				regexp (?i)([?&])(?:s|%73)(?:t|%74)(?:a|%61)(?:t|%74)(?:e|%65)=[^&]* ${1}state=REDACTED
+				regexp (?i)([?&])(?:q|%71)=[^&]* ${1}q=REDACTED
+				regexp (?i)([?&])(?:s|%73)(?:e|%65)(?:a|%61)(?:r|%72)(?:c|%63)(?:h|%68)=[^&]* ${1}search=REDACTED
+				regexp (?i)([?&])(?:q|%71)(?:u|%75)(?:e|%65)(?:r|%72)(?:y|%79)=[^&]* ${1}query=REDACTED
+				regexp (?i)([?&])(?:f|%66)(?:u|%75)(?:l|%6c)(?:l|%6c)(?:_|%5f)(?:n|%6e)(?:a|%61)(?:m|%6d)(?:e|%65)=[^&]* ${1}full_name=REDACTED
+				regexp (?i)([?&])(?:l|%6c)(?:o|%6f)(?:c|%63)(?:a|%61)(?:t|%74)(?:i|%69)(?:o|%6f)(?:n|%6e)=[^&]* ${1}location=REDACTED
+				regexp (?i)([?&])(?:l|%6c)(?:o|%6f)(?:c|%63)=[^&]* ${1}loc=REDACTED
+				regexp (?i)((?:%3f|%26)(?:q|search|query|full_name|location|loc)%3d)(?:[^&#%]|%[^2&#]|%2[^36&#])* ${1}REDACTED
 			}
 			request>headers>Referer delete
 			resp_headers>Location delete
@@ -251,6 +265,13 @@
 				regexp (?i)([?&])(?:c|%63)(?:o|%6f)(?:d|%64)(?:e|%65)=[^&]* ${1}code=REDACTED
 				regexp (?i)([?&])(?:p|%70)(?:a|%61)(?:s|%73)(?:s|%73)(?:w|%77)(?:o|%6f)(?:r|%72)(?:d|%64)=[^&]* ${1}password=REDACTED
 				regexp (?i)([?&])(?:s|%73)(?:t|%74)(?:a|%61)(?:t|%74)(?:e|%65)=[^&]* ${1}state=REDACTED
+				regexp (?i)([?&])(?:q|%71)=[^&]* ${1}q=REDACTED
+				regexp (?i)([?&])(?:s|%73)(?:e|%65)(?:a|%61)(?:r|%72)(?:c|%63)(?:h|%68)=[^&]* ${1}search=REDACTED
+				regexp (?i)([?&])(?:q|%71)(?:u|%75)(?:e|%65)(?:r|%72)(?:y|%79)=[^&]* ${1}query=REDACTED
+				regexp (?i)([?&])(?:f|%66)(?:u|%75)(?:l|%6c)(?:l|%6c)(?:_|%5f)(?:n|%6e)(?:a|%61)(?:m|%6d)(?:e|%65)=[^&]* ${1}full_name=REDACTED
+				regexp (?i)([?&])(?:l|%6c)(?:o|%6f)(?:c|%63)(?:a|%61)(?:t|%74)(?:i|%69)(?:o|%6f)(?:n|%6e)=[^&]* ${1}location=REDACTED
+				regexp (?i)([?&])(?:l|%6c)(?:o|%6f)(?:c|%63)=[^&]* ${1}loc=REDACTED
+				regexp (?i)((?:%3f|%26)(?:q|search|query|full_name|location|loc)%3d)(?:[^&#%]|%[^2&#]|%2[^36&#])* ${1}REDACTED
 			}
 			request>headers>Referer delete
 			resp_headers>Location delete

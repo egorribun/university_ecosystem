@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -42,7 +43,7 @@ var (
 	tokenPattern              = regexp.MustCompile(`(?i)\b(?:access[_-]?|refresh[_-]?|id[_-]?|mfa[_-]?|csrf[_-]?)?token\s*[:=]\s*[^\s,;]+`)
 	camelBoundaryPattern      = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 	initialismBoundaryPattern = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
-	embeddedURLPattern        = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"']+`)
+	embeddedURLPattern        = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"]+`)
 )
 
 // NewJSONHandler returns a JSON slog handler with timestamp normalization and
@@ -194,7 +195,24 @@ func normalizeKey(key string) string {
 	return normalized
 }
 
+// encodedSearchParameter finds a search parameter of an address encoded into
+// another one, as a sign-in redirect carries the page it returns to. The value
+// ends at that address's own separator, "%26" or "%23".
+var encodedSearchParameter = regexp.MustCompile(
+	`(?i)((?:%3F|%26)(?:` + strings.Join(searchTextParameters, "|") + `)%3D)(?:[^&#%\s"]|%[^2&#\s"]|%2[^36&#\s"])*`,
+)
+
+// HideEncodedSearchText hides the typed words of an address encoded into another.
+func HideEncodedSearchText(value string) string {
+	return encodedSearchParameter.ReplaceAllString(value, "${1}"+redactedValue)
+}
+
 func redactString(value string) string {
+	// Last, because re-serialising an address above encodes its return address.
+	return HideEncodedSearchText(redactText(value))
+}
+
+func redactText(value string) string {
 	matches := embeddedURLPattern.FindAllStringIndex(value, -1)
 	if len(matches) == 0 {
 		return redactPlainText(value)
@@ -267,7 +285,9 @@ func redactURLToken(token string) string {
 func trimURLSuffix(value string) (string, string) {
 	end := len(value)
 	bracketBalance := strings.Count(value, "[") - strings.Count(value, "]")
-	for end > 0 && strings.ContainsRune(".,;:!?)]}", rune(value[end-1])) {
+	// An apostrophe stays part of an address (clients send it as it is), except
+	// at the very end, where it closes a quoted one.
+	for end > 0 && strings.ContainsRune(".,;:!?)]}'", rune(value[end-1])) {
 		// A balanced closing bracket belongs to an IPv6 authority (or a
 		// literal path), not surrounding prose punctuation.
 		if value[end-1] == ']' {
@@ -279,6 +299,12 @@ func trimURLSuffix(value string) (string, string) {
 		end--
 	}
 	return value[:end], value[end:]
+}
+
+// RedactQuery hides the values of sensitive parameters, the typed search words
+// among them, in a raw query string that leaves the process outside the logger.
+func RedactQuery(raw string) string {
+	return redactRawQuery(raw)
 }
 
 func redactRawQuery(raw string) string {
@@ -308,7 +334,7 @@ func redactRawQuery(raw string) string {
 		}
 		index = end + 1
 	}
-	return redacted.String()
+	return HideEncodedSearchText(redacted.String())
 }
 
 func isSensitiveQueryKey(key string) bool {
@@ -318,12 +344,26 @@ func isSensitiveQueryKey(key string) bool {
 	if isSensitiveKey(key) {
 		return true
 	}
-	switch normalizeKey(key) {
+	normalized := normalizeKey(key)
+	if slices.ContainsFunc(searchTextParameters, func(name string) bool {
+		return normalizeKey(name) == normalized
+	}) {
+		return true
+	}
+	switch normalized {
 	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp":
 		return true
 	default:
 		return false
 	}
+}
+
+// The one list of query parameters that carry words typed into a search box.
+var searchTextParameters = []string{"q", "search", "query", "full_name", "location", "loc"}
+
+// SearchTextParameters names the query parameters that carry typed words.
+func SearchTextParameters() []string {
+	return slices.Clone(searchTextParameters)
 }
 
 func resolveSlogValue(value slog.Value) (resolved slog.Value) {

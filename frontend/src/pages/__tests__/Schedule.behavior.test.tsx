@@ -13,6 +13,7 @@ import Schedule from "@/pages/Schedule"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
+import { useScheduleURLSync } from "@/hooks/useScheduleURLSync"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
@@ -34,7 +35,7 @@ const {
   const lesson = {
     id: "lesson-42",
     weekday: "Monday",
-    parity: "odd",
+    parity: "odd" as const,
     start_time: "08:00",
     end_time: "09:30",
     subject: "Linear Algebra",
@@ -670,6 +671,17 @@ describe("Schedule page behavior", () => {
     act(() => keyboardState.options.onOpen(0, 0))
 
     expect(pageState.openDialog).toHaveBeenCalledWith("details", baseLesson)
+  })
+
+  it("opens the details of the lesson the URL sync hands over", async () => {
+    await renderSchedule()
+    const [lessons, openLesson] = vi.mocked(useScheduleURLSync).mock.lastCall!
+    expect(lessons).toBe(scheduleState.rawSchedule)
+    expect(pageState.openDialog).not.toHaveBeenCalled()
+
+    act(() => openLesson!(baseLesson))
+
+    expect(pageState.openDialog).toHaveBeenCalledExactlyOnceWith("details", baseLesson)
   })
 
   it("maps keyboard columns to the visible weekdays", async () => {

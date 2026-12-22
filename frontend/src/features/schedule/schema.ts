@@ -11,6 +11,9 @@ import * as v from "valibot"
  *   w — signed integer offset from current week (0 = this week, -1 =
  *       previous, +1 = next). Absent when w=0 (clean URL).
  *
+ *   lesson — a lesson whose details to open once, as the search dialog links
+ *       it; the page removes it from the URL after opening them.
+ *
  * Accept BOTH number and numeric-string for `w`.
  *
  * Per the Map URL-sync gotcha (`tokens/map.ts schema.ts`),
@@ -30,6 +33,7 @@ import * as v from "valibot"
  */
 // `v.fallback` discards every validation issue, so the checks carry no messages.
 export const scheduleSearchSchema = v.object({
+  lesson: v.fallback(v.optional(v.string()), undefined),
   w: v.fallback(
     v.optional(
       v.union([

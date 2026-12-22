@@ -32,7 +32,15 @@
     "noResults": "No matching results",
     "hint": "Use the arrow keys to navigate",
     "navigate": "Navigate",
-    "select": "Select"
+    "select": "Select",
+    "offline": "No connection: news, events and chats were not searched.",
+    "groups": {
+      "sections": "Pages and settings",
+      "schedule": "My schedule",
+      "campus": "Campus",
+      "chats": "Chats",
+      "content": "News and events"
+    }
   },
   "ai": {
     "summaryBadge": "AI summary",

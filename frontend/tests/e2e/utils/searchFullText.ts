@@ -116,7 +116,10 @@ async function withControlledSearch(
 }
 
 async function requireRelevantResults(dialog: Locator): Promise<Locator> {
-  const results = dialog.locator("button[data-search-item]")
+  // The server's group: the browser also matches its own pages and campus places.
+  const results = dialog
+    .getByRole("group", { name: /^(News and events|Новости и события)$/u })
+    .locator("button[data-search-item]")
   await expect(results).toHaveCount(2)
   await expect(results.nth(0)).toBeVisible()
   await expect(results.nth(1)).toBeVisible()

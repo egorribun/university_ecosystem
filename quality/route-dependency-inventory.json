@@ -1234,6 +1234,7 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
+        "FromDishka[ChatQueryService]",
         "FromDishka[SearchService]",
         "inject"
       ],
