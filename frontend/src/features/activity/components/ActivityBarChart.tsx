@@ -37,8 +37,6 @@ export function ActivityBarChart({
   const [svgRef, svgWidth] = useChartWidth(BASE_WIDTH)
 
   const { bars, svgHeight, barAreaWidth } = useMemo(() => {
-    if (data.length === 0) return { bars: [], svgHeight: 0, barAreaWidth: 0 }
-
     const maxVal = Math.max(
       ...data.map((d) => {
         const v = d.max ?? d.value

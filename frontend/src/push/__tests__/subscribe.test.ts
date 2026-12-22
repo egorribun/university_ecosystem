@@ -3129,6 +3129,214 @@ describe("subscribe", () => {
       })
     })
 
+    describe("a subscription change notice that outlives its authorization", () => {
+      const markOwner = (owner: string) =>
+        localStorage.setItem("push:last_owner", JSON.stringify(owner))
+      let sessionIsCurrent = true
+      const revocations: Array<[string, () => void]> = [
+        [
+          "the browser session is replaced",
+          () => {
+            sessionIsCurrent = false
+          },
+        ],
+        ["the account changes", () => setIdentity("owner-b")],
+        ["another account becomes the stored owner", () => markOwner("owner-b")],
+        ["consent is withdrawn", () => mod.setPushConsent(false)],
+      ]
+      const staleSubscription = () => ({
+        ...makeSub(),
+        options: { applicationServerKey: new Uint8Array([0]).buffer },
+        unsubscribe: vi.fn().mockResolvedValue(true),
+      })
+      const startNotice = (registration?: unknown) =>
+        mod.ensurePushSubscription({
+          registration,
+          vapidPublicKey: KEY,
+          requestPermission: false,
+          subscriptionChange: true,
+          isCurrentSession: () => sessionIsCurrent,
+        })
+
+      beforeEach(() => {
+        sessionIsCurrent = true
+        mod.setPushConsent(true)
+        markOwner("owner-a")
+        setIdentity("owner-a")
+      })
+
+      it.each(revocations.filter(([label]) => !label.includes("account changes")))(
+        "does not even look for the worker registration when %s before it starts",
+        async (_label, revoke) => {
+          revoke()
+
+          await expect(startNotice()).resolves.toBeNull()
+          expect(mockSWContainer.getRegistration).not.toHaveBeenCalled()
+          expect(saveSubscription).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each(revocations)(
+        "does not read the push manager when %s while the registration is resolved",
+        async (_label, revoke) => {
+          const registration = makeReg()
+          const lookup = deferred<typeof registration>()
+          mockSWContainer.getRegistration.mockReturnValueOnce(lookup.promise)
+
+          const notice = startNotice()
+          await flushMicrotasks()
+          revoke()
+          lookup.resolve(registration)
+
+          await expect(notice).resolves.toBeNull()
+          expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
+          expect(saveSubscription).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each(revocations)(
+        "does not prompt for notification permission when %s while the registration is resolved",
+        async (_label, revoke) => {
+          const requestPermission = vi.fn().mockResolvedValue("granted")
+          vi.stubGlobal("Notification", { permission: "default", requestPermission })
+          const registration = makeReg()
+          const lookup = deferred<typeof registration>()
+          mockSWContainer.getRegistration.mockReturnValueOnce(lookup.promise)
+
+          const notice = mod.ensurePushSubscription({
+            vapidPublicKey: KEY,
+            requestPermission: true,
+            subscriptionChange: true,
+            isCurrentSession: () => sessionIsCurrent,
+          })
+          await flushMicrotasks()
+          revoke()
+          lookup.resolve(registration)
+
+          await expect(notice).resolves.toBeNull()
+          expect(requestPermission).not.toHaveBeenCalled()
+        }
+      )
+
+      it("fails closed when a change notice carries no session check", async () => {
+        const registration = makeReg()
+
+        await expect(
+          mod.ensurePushSubscription({
+            registration,
+            vapidPublicKey: KEY,
+            requestPermission: false,
+            subscriptionChange: true,
+          })
+        ).resolves.toBeNull()
+        expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
+        expect(saveSubscription).not.toHaveBeenCalled()
+      })
+
+      it.each(revocations)(
+        "leaves the stale subscription alone when %s while it is looked up",
+        async (_label, revoke) => {
+          const stale = staleSubscription()
+          const registration = makeReg(stale)
+          const lookup = deferred<unknown>()
+          registration.pushManager.getSubscription.mockReturnValueOnce(lookup.promise)
+
+          const notice = startNotice(registration)
+          await flushMicrotasks()
+          revoke()
+          lookup.resolve(stale)
+
+          await expect(notice).resolves.toBeNull()
+          expect(stale.unsubscribe).not.toHaveBeenCalled()
+          expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+          expect(saveSubscription).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each(revocations)(
+        "does not replace a removed subscription when %s while it is removed",
+        async (_label, revoke) => {
+          const removal = deferred<boolean>()
+          const stale = { ...staleSubscription(), unsubscribe: vi.fn(() => removal.promise) }
+          const registration = makeReg(stale)
+
+          const notice = startNotice(registration)
+          await flushMicrotasks()
+          expect(stale.unsubscribe).toHaveBeenCalledOnce()
+          revoke()
+          removal.resolve(true)
+
+          await expect(notice).resolves.toBeNull()
+          expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+          expect(saveSubscription).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each(revocations)(
+        "does not persist a new subscription when %s while the browser creates it",
+        async (_label, revoke) => {
+          const creation = deferred<unknown>()
+          const registration = makeReg(null)
+          registration.pushManager.subscribe.mockReturnValueOnce(creation.promise)
+
+          const notice = startNotice(registration)
+          await flushMicrotasks()
+          expect(registration.pushManager.subscribe).toHaveBeenCalledOnce()
+          revoke()
+          creation.resolve(makeSub())
+
+          await expect(notice).resolves.toBeNull()
+          expect(saveSubscription).not.toHaveBeenCalled()
+        }
+      )
+
+      it("does not ask the server who owns the session once the session is replaced while waiting for the identity", async () => {
+        const registration = makeReg()
+        const { invalidateSessionEpoch } = await import("@/stores/sessionEpoch")
+        setIdentity(null, true)
+
+        const notice = mod.syncPushForConfirmedIdentity({ registration, subscriptionChange: true })
+        await flushMicrotasks()
+        invalidateSessionEpoch()
+        setIdentity("owner-a")
+
+        await expect(notice).resolves.toBeNull()
+        expect(fetchSessionUserId).not.toHaveBeenCalled()
+        expect(saveSubscription).not.toHaveBeenCalled()
+      })
+
+      it("does nothing once the session is replaced while the server confirms who owns it", async () => {
+        const registration = makeReg(staleSubscription())
+        const { invalidateSessionEpoch } = await import("@/stores/sessionEpoch")
+        const verifiedIdentity = deferred<string>()
+        vi.mocked(fetchSessionUserId).mockReturnValueOnce(verifiedIdentity.promise)
+
+        const notice = mod.syncPushForConfirmedIdentity({ registration, subscriptionChange: true })
+        await flushMicrotasks()
+        expect(fetchSessionUserId).toHaveBeenCalledOnce()
+        invalidateSessionEpoch()
+        verifiedIdentity.resolve("owner-a")
+
+        await expect(notice).resolves.toBeNull()
+        expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
+        expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+        expect(saveSubscription).not.toHaveBeenCalled()
+      })
+
+      it("settles quietly in an environment without browser globals", async () => {
+        const registration = makeReg()
+        vi.stubGlobal("window", undefined)
+        vi.stubGlobal("navigator", undefined)
+        vi.stubGlobal("Notification", undefined)
+
+        // Without a window the owner marker cannot be read, so nothing is synced.
+        await withExpectedConsole("warn", "[Storage] Failed to parse key", () =>
+          expect(mod.syncPushForConfirmedIdentity({ registration })).resolves.toBeNull()
+        )
+        expect(saveSubscription).not.toHaveBeenCalled()
+      })
+    })
+
     describe("syncPushForConfirmedIdentity account boundary", () => {
       it("retires another account's browser endpoint when a different account signs in", async () => {
         const foreign = { ...makeSub(), unsubscribe: vi.fn().mockResolvedValue(true) }

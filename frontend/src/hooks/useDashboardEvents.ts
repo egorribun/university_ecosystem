@@ -74,7 +74,7 @@ const ensureEventList = (payload: PaginatedResponse<Event> | null | undefined): 
 
 const sortEventsByStart = (items: Event[]): Event[] => {
   return [...items]
-    .filter((event) => Boolean(event?.starts_at))
+    .filter((event) => Boolean(event.starts_at))
     .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
     .slice(0, 30)
 }
@@ -104,7 +104,7 @@ const createEventsQueryFn = (
       const items = sortEventsByStart(ensureEventList(response.data)).map(toDashboardEvent)
       return { items }
     } catch (error) {
-      if (signal?.aborted) throw error
+      if (signal.aborted) throw error
       const fallback = getSafePrevious(queryClient)
       if (fallback) return fallback
       throw error

@@ -101,7 +101,7 @@ const createStoriesQueryFn = (
 
       return projectDashboardStories(response.data) ?? []
     } catch (error) {
-      if (signal?.aborted) throw error
+      if (signal.aborted) throw error
       const fallback = projectDashboardStories(queryClient.getQueryData(dashboardStoriesQueryKey))
       if (fallback) return fallback
       throw error

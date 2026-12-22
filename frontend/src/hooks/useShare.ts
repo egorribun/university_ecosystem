@@ -35,6 +35,10 @@ export function resolveSiteShareUrl(path: string): string | undefined {
 
 const EMPTY_TRANSLATIONS: NonNullable<ShareOptions["translations"]> = {}
 
+const telegramAccentClassName = "text-brand"
+const whatsappAccentClassName = "text-(--success-text)"
+const emailAccentClassName = "text-brand/[calc(var(--opacity-hover)*100%)]"
+
 export function useShare({
   title,
   url,
@@ -65,21 +69,21 @@ export function useShare({
         label: translations.telegram || "Telegram",
         href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedTitle}`,
         icon: TelegramIcon,
-        accent: "text-brand",
+        accent: telegramAccentClassName,
       },
       {
         id: "whatsapp",
         label: translations.whatsapp || "WhatsApp",
         href: `https://api.whatsapp.com/send?text=${encodedTitle}%20${encodedUrl}`,
         icon: WhatsAppIcon,
-        accent: "text-(--success-text)",
+        accent: whatsappAccentClassName,
       },
       {
         id: "email",
         label: translations.email || "Email",
         href: `mailto:?subject=${encodedTitle}&body=${encodedTitle}%0A${encodedUrl}`,
         icon: AlternateEmailIcon,
-        accent: "text-brand/[calc(var(--opacity-hover)*100%)]",
+        accent: emailAccentClassName,
       },
     ]
   }, [shareUrl, title, translations])
@@ -113,13 +117,12 @@ export function useShare({
       }
     } catch (error) {
       if (!mountedRef.current) return
-      const message = (error as DOMException | Error)?.name ?? ""
-      if (message === "AbortError") return
+      if ((error as DOMException | Error)?.name === "AbortError") return
       logError(error)
       onNotify?.(translations.shareError || "Share failed")
     } finally {
       sharingRef.current = false
-      if (mountedRef.current) setSharing(false)
+      setSharing(false)
     }
   }, [shareUrl, title, translations, onNotify])
 
@@ -157,7 +160,7 @@ export function useShare({
       onNotify?.(translations.shareError || "Copy failed")
     } finally {
       copyingLinkRef.current = false
-      if (mountedRef.current) setCopyingLink(false)
+      setCopyingLink(false)
     }
   }, [shareUrl, translations, onNotify])
 

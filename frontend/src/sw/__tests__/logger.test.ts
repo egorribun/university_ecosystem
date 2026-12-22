@@ -12,8 +12,13 @@ describe("service-worker logger", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
 
+    const consoleSpies = (["log", "info", "debug"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined)
+    )
+
     vi.stubEnv("DEV", true)
     log("development")
+    for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled()
     warn("warning", 1)
     error("failure", 2)
     expect(warnSpy).toHaveBeenCalledWith("[SW]", "warning", 1)

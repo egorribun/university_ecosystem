@@ -138,7 +138,6 @@ const projectDehydratedQuery = (value: unknown): DashboardDehydratedQuery | unde
   const queryState = value.state
   if (
     queryState.status !== "success" ||
-    typeof value.queryHash !== "string" ||
     typeof value.dehydratedAt !== "number" ||
     typeof queryState.dataUpdateCount !== "number" ||
     typeof queryState.dataUpdatedAt !== "number" ||
