@@ -9,35 +9,43 @@ created a complete, same-revision stats map in a separate process, so reuse
 its test IDs for that discovery check and leave the clean baseline as this
 process's first pytest invocation. For an exact shard, the forced-fail check
 is scoped to the same mapped test union mutmut uses for its clean baseline and
-mutation children. Before the first mutant, one forked worker runs that union on
-unmutated code exactly as a mutant's worker would and has to pass it, and a
-worker in which no test itself failed is never reported as a kill.
+mutation children. Mutants run through ``scripts.mutmut_controlled_runner``: an
+unmutated control per test subset, and a kill only for a test that failed.
 ``--reuse-generated-universe`` additionally validates the
 planner's content-addressed source/metadata snapshot and skips only mutmut's
-duplicate source-generation phase. Watchdogs, exact selection, and result
-persistence remain mutmut's own dependency-pinned implementation.
+duplicate source-generation phase. ``--confirm-survivors`` is the second pass
+over the first pass's survivors under the full map, inside a time box. Watchdogs,
+exact selection, and result persistence remain mutmut's own dependency-pinned
+implementation.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
-import math
 import os
 import shutil
 import sys
 import tempfile
+import time
 import traceback
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.mutmut_controlled_runner import (
+    UNJUDGED_EXIT_CODE,
+    ControlledRunner,
+    FixtureErrors,
+    prepare_confirmation,
+    run_judged_tests,
+)
 from scripts.mutmut_universe import (
+    get_mutmut_config,
     load_reused_generation_stats,
     require_mutmut_fork_isolation,
     validate_universe_manifest,
@@ -69,19 +77,9 @@ _AUTO_DATABASE_URL_ENV = "UNIVERSITY_ECOSYSTEM_PYTEST_AUTO_DATABASE_URL"
 _AUTO_DATABASE_DIR_ENV = "UNIVERSITY_ECOSYSTEM_PYTEST_AUTO_DATABASE_DIR"
 _DATABASE_MODE_ENV = "UNIVERSITY_ECOSYSTEM_PYTEST_DATABASE_MODE"
 _MUTATION_CACHE_PREFIX = "mutmut-cache-"
+_CONFIRMATION_BOX_SECONDS = 1500
 _MUTATION_CACHE_DIR_BY_PID: dict[int, Path] = {}
 _MUTATION_OWNED_CACHE_DIR_BY_PID: dict[int, tuple[Path, Path]] = {}
-
-# mutmut reads a worker's exit code as the verdict on its mutant, and pytest exits
-# with 1 both when a test fails and when a fixture fails before any test ran. A
-# worker that could not judge the code reports mutmut's own "suspicious" code: it
-# is not a kill, and the score gate rejects it.
-_KILLED_EXIT_CODE = 1
-_UNJUDGED_EXIT_CODE = 35
-_PYTEST_PASSED_EXIT_CODES = frozenset({0, 5})
-_PYTEST_USAGE_ERROR_EXIT_CODE = 4
-# No trampoline matches the empty name, so this worker runs the original code.
-_CONTROL_MUTANT_NAME = ""
 
 
 def _callback_weak_references(callback: Any) -> tuple[weakref.ReferenceType[Any], ...]:
@@ -224,110 +222,6 @@ def _configure_process_local_pytest_cache(runner: Any) -> Path | None:
     return cache_dir
 
 
-class _WorkerVerdict:
-    """Pytest plugin of one mutation worker: did a test itself fail?"""
-
-    def __init__(self) -> None:
-        self.failed_test = False
-        self._session: Any = None
-
-    def pytest_sessionstart(self, session: Any) -> None:
-        self._session = session
-
-    def pytest_runtest_logreport(self, report: Any) -> None:
-        if report.when == "call" and report.failed:
-            self.failed_test = True
-            self._session.shouldfail = "stopping at the first failed test"
-
-    def exit_code(self, pytest_exit_code: int) -> int:
-        """Translate pytest's exit code into the verdict mutmut records."""
-
-        if self.failed_test:
-            return _KILLED_EXIT_CODE
-        if pytest_exit_code in _PYTEST_PASSED_EXIT_CODES:
-            return pytest_exit_code
-        return _UNJUDGED_EXIT_CODE
-
-
-def _run_judged_tests(
-    run_tests: Callable[..., Any],
-    runner: Any,
-    *,
-    mutant_name: str | None,
-    tests: Sequence[str],
-) -> int:
-    """Run a worker's tests and report a kill only for a test that failed."""
-
-    execute = runner.execute_pytest
-    verdict = _WorkerVerdict()
-
-    def execute_with_verdict(params: list[str], **kwargs: Any) -> int:
-        try:
-            return int(execute(params, plugins=[verdict], **kwargs))
-        except Exception:
-            # mutmut raises for pytest's usage error, which is also how a module
-            # that cannot be imported ends a run of named tests.
-            traceback.print_exc()
-            return _PYTEST_USAGE_ERROR_EXIT_CODE
-
-    runner.execute_pytest = execute_with_verdict
-    # ``--maxfail=0`` cancels mutmut's ``-x``: a failed setup must not end the run
-    # before a test had the chance to fail. The plugin stops at that test instead.
-    runner._pytest_add_cli_args = [*runner._pytest_add_cli_args, "--maxfail=0"]
-    try:
-        return verdict.exit_code(
-            int(run_tests(runner, mutant_name=mutant_name, tests=tests))
-        )
-    finally:
-        # The worker leaves through ``os._exit``, which drops buffered output.
-        for stream in (sys.stdout, sys.stderr):
-            with contextlib.suppress(OSError, ValueError):
-                stream.flush()
-
-
-def _require_passing_control(
-    cli: Any, runner: Any, mutant_names: Sequence[str]
-) -> None:
-    """Fail closed unless a forked worker passes the shard's tests unmutated.
-
-    The worker is started by the call that starts every mutant's worker, so its
-    fork, database, environment and pytest command line are theirs. mutmut's own
-    clean run stays in the parent and cannot see a fault that exists only in a
-    worker, which would be recorded as a kill of every mutant.
-    """
-
-    mapping = cli.state().tests_by_mangled_function_name
-    tests = sorted(
-        cli.tests_for_mutant_names(mutant_names)
-        if mutant_names
-        else set().union(*mapping.values())
-    )
-    if not tests:
-        raise RuntimeError("the unmutated-code control has no mapped tests to run")
-    durations = cli.state().duration_by_test
-    estimated = sum(durations[test] for test in tests)
-    config = cli.config()
-    cpu_limit = math.ceil(
-        (estimated + config.timeout_constant) * config.timeout_multiplier * 2
-    )
-    sys.stdout.flush()
-    sys.stderr.flush()
-    debug = runner.debug
-    runner.debug = True  # keep this worker's pytest output in the shard log
-    try:
-        runner.submit(_CONTROL_MUTANT_NAME, tests, cpu_limit, estimated)
-        exit_code = runner.wait_for_result().exit_code
-    finally:
-        runner.debug = debug
-    if exit_code != 0:
-        raise RuntimeError(
-            "the unmutated-code control failed in a mutation worker "
-            f"(exit code {exit_code}); no mutant was executed and this run has "
-            "no mutation score"
-        )
-    print(f"    unmutated-code control passed in a worker ({len(tests)} tests)")
-
-
 def _dispose_inherited_database() -> None:
     """Dispose inherited SQLAlchemy pools before a mutmut child rebinds SQLite."""
 
@@ -450,6 +344,18 @@ def _cleanup_mutation_child_resources(database_dir: Path | None) -> None:
         raise BaseExceptionGroup("mutmut child resource cleanup failed", failures)
 
 
+def _unjudged_worker(error: BaseException) -> int:
+    """End a real worker without a verdict.
+
+    Its exit code is the verdict, and an escaping exception would end it with
+    the code of a kill.
+    """
+
+    traceback.print_exception(error)
+    sys.stderr.flush()
+    return UNJUDGED_EXIT_CODE
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-children", type=int, default=2)
@@ -458,10 +364,28 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="reuse and validate the planner-created mutmut source universe",
     )
+    parser.add_argument(
+        "--confirm-survivors",
+        type=Path,
+        metavar="REPORT",
+        help="run the named survivors of the previous pass again, inside a time box",
+    )
+    parser.add_argument(
+        "--box-seconds",
+        type=int,
+        default=_CONFIRMATION_BOX_SECONDS,
+        help="time box of --confirm-survivors",
+    )
     parser.add_argument("mutant_names", nargs="*")
     args = parser.parse_args()
     if args.max_children < 1:
         parser.error("--max-children must be positive")
+    if args.box_seconds < 1:
+        parser.error("--box-seconds must be positive")
+    if args.confirm_survivors is not None and (
+        args.reuse_generated_universe or not args.mutant_names
+    ):
+        parser.error("--confirm-survivors needs survivor names and no reused universe")
     return args
 
 
@@ -512,8 +436,16 @@ def run_mutmut_from_stats(
     max_children: int,
     mutmut_cli: Any | None = None,
     reuse_generated_universe: bool = False,
+    confirmation_report: Path | None = None,
+    box_seconds: int = _CONFIRMATION_BOX_SECONDS,
 ) -> None:
-    """Run an exact mutmut shard with reused stats and matching forced-fail scope."""
+    """Run an exact mutmut shard with reused stats and matching forced-fail scope.
+
+    With ``confirmation_report`` the names are survivors of the previous pass:
+    their verdicts are reset, and only those the time box can hold are run.
+    """
+
+    deadline = None if confirmation_report is None else time.monotonic() + box_seconds
 
     if max_children < 1:
         raise ValueError("max_children must be positive")
@@ -553,14 +485,15 @@ def run_mutmut_from_stats(
                 setattr(cli, name, original)
 
     selected_mutants = tuple(mutant_names)
-    forced_fail_test: Any = getattr(cli, "run_forced_fail_test", None)
+    get_runner: Any = getattr(cli, "get_mutant_runner", None)
     if mutmut_cli is None and (
-        forced_fail_test is None or not hasattr(cli.PytestRunner, "execute_pytest")
+        get_runner is None or not hasattr(cli.PytestRunner, "execute_pytest")
     ):
         raise RuntimeError(
             "mutmut no longer offers the hooks of the unmutated-code control"
         )
-    control_passed = False
+    pools: list[ControlledRunner] = []
+    verdict_directories: list[tempfile.TemporaryDirectory[str]] = []
     original_list_all_tests = cli.PytestRunner.list_all_tests
     original_run_forced_fail = cli.PytestRunner.run_forced_fail
     original_run_tests = getattr(cli.PytestRunner, "run_tests", None)
@@ -597,8 +530,13 @@ def run_mutmut_from_stats(
             if original_run_tests is None:
                 raise RuntimeError("mutmut PytestRunner does not implement run_tests")
             if os.getpid() != parent_pid and hasattr(runner, "execute_pytest"):
-                result = _run_judged_tests(
-                    original_run_tests, runner, mutant_name=mutant_name, tests=tests
+                result = run_judged_tests(
+                    original_run_tests,
+                    runner,
+                    mutant_name=mutant_name,
+                    tests=tests,
+                    # The pool exists before the first worker is forked.
+                    fixture_errors=pools[-1].fixture_errors if pools else None,
                 )
             else:
                 result = int(
@@ -609,28 +547,39 @@ def run_mutmut_from_stats(
                 try:
                     _cleanup_mutation_child_resources(database_dir)
                 except BaseException as cleanup:
-                    raise BaseExceptionGroup(
+                    group = BaseExceptionGroup(
                         "mutmut test execution and cleanup failed", [primary, cleanup]
-                    ) from primary
+                    )
+                    if hasattr(runner, "execute_pytest"):
+                        return _unjudged_worker(group)
+                    raise group from primary
                 if hasattr(runner, "execute_pytest"):
-                    # A real worker's exit code is a verdict, and an escaping
-                    # exception would exit with the code of a kill.
-                    traceback.print_exc()
-                    return _UNJUDGED_EXIT_CODE
+                    return _unjudged_worker(primary)
             raise
         else:
             if os.getpid() != parent_pid:
-                _cleanup_mutation_child_resources(database_dir)
+                try:
+                    _cleanup_mutation_child_resources(database_dir)
+                except BaseException as cleanup:
+                    if not hasattr(runner, "execute_pytest"):
+                        raise
+                    return _unjudged_worker(cleanup)
             return result
 
-    def _forced_fail_then_control(runner: Any) -> None:
-        nonlocal control_passed
-        forced_fail_test(runner)
-        _require_passing_control(cli, runner, selected_mutants)
-        control_passed = True
+    def _controlled_runner(max_workers: int) -> ControlledRunner:
+        directory = tempfile.TemporaryDirectory(prefix="mutmut-verdicts-")
+        verdict_directories.append(directory)
+        pool = ControlledRunner(
+            get_runner(max_workers),
+            fixture_errors=FixtureErrors(Path(directory.name)),
+            allowance_seconds=get_mutmut_config(cli).timeout_constant,
+            deadline=deadline,
+        )
+        pools.append(pool)
+        return pool
 
-    if forced_fail_test is not None:
-        cli.run_forced_fail_test = _forced_fail_then_control
+    if get_runner is not None:
+        cli.get_mutant_runner = _controlled_runner
     cli.PytestRunner.list_all_tests = _reuse_precomputed_test_ids
     cli.PytestRunner.run_forced_fail = _run_selected_forced_fail
     if original_run_tests is not None:
@@ -640,17 +589,37 @@ def run_mutmut_from_stats(
         # phases. The temporary hooks reuse redundant collection and align
         # forced-fail with mutmut's exact clean/mutation test selection.
         with _reuse_universe():
+            if confirmation_report is not None:
+                selected_mutants = tuple(
+                    prepare_confirmation(
+                        cli,
+                        selected_mutants,
+                        stats=json.loads(_STATS_PATH.read_text(encoding="utf-8")),
+                        box_seconds=box_seconds,
+                        allowance_seconds=get_mutmut_config(cli).timeout_constant,
+                        report_path=confirmation_report,
+                    )
+                )
+                if not selected_mutants:
+                    return
             cli._run(selected_mutants, max_children=max_children)
     finally:
         cli.PytestRunner.list_all_tests = original_list_all_tests
         cli.PytestRunner.run_forced_fail = original_run_forced_fail
         if original_run_tests is not None:
             cli.PytestRunner.run_tests = original_run_tests
-        if forced_fail_test is not None:
-            cli.run_forced_fail_test = forced_fail_test
-    if forced_fail_test is not None and not control_passed:
+        if get_runner is not None:
+            cli.get_mutant_runner = get_runner
+        for directory in verdict_directories:
+            directory.cleanup()
+    if get_runner is not None and not pools:
         raise RuntimeError(
-            "mutmut finished without the unmutated-code control; refusing its results"
+            "mutmut finished without the controlled worker pool; refusing its results"
+        )
+    for pool in pools:
+        print(
+            f"    {pool.control_runs} unmutated-code controls passed; "
+            f"{len(pool.not_started)} mutants not started inside the box"
         )
 
 
@@ -663,6 +632,8 @@ def main() -> None:
         mutant_names=args.mutant_names,
         max_children=args.max_children,
         reuse_generated_universe=args.reuse_generated_universe,
+        confirmation_report=args.confirm_survivors,
+        box_seconds=args.box_seconds,
     )
 
 

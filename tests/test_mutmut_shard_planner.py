@@ -676,12 +676,14 @@ def _replayed_upper_bound(
     union_fsum = math.fsum(
         [bucket.union_fsum_seconds, *(cost.float_seconds for cost in new_costs)]
     )
+    subset_controls = {mutant.test_names: mutant.control_seconds for mutant in mutants}
     return (
         metadata_and_startup_reserve_seconds
         + max(math.ceil(union_exact), math.ceil(union_fsum))
         + max(bucket.forced_fail_cap_seconds, candidate.forced_fail_cap_seconds)
         + max(worker_loads)
         + control_cycle_reserve_seconds * len(mutants)
+        + sum(subset_controls.values())
     )
 
 

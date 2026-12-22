@@ -71,6 +71,7 @@ class _BudgetTestCosts:
     fsum_seconds: float
     watchdog_cap_seconds: int
     forced_fail_cap_seconds: int
+    control_seconds: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +86,7 @@ class _BudgetMutant:
     test_costs: tuple[_BudgetTestCost, ...]
     watchdog_cap_seconds: int
     forced_fail_cap_seconds: int
+    control_seconds: int
 
 
 @dataclass(slots=True)
@@ -100,6 +102,9 @@ class _BudgetBin:
     watchdog_cap_sum_seconds: int
     max_watchdog_cap_seconds: int
     ascending_watchdog_caps: list[int] = field(default_factory=list)
+    # Distinct test subsets of the shard: each costs one unmutated control run.
+    subsets: set[tuple[str, ...]] = field(default_factory=set)
+    control_run_seconds: int = 0
 
 
 ChangedLineRanges = Mapping[str, Sequence[tuple[int, int]]]
@@ -429,6 +434,10 @@ def _budget_mutants(
                 forced_fail_cap_seconds=max(
                     duration_ceilings[test_name] for test_name in ordered_tests
                 ),
+                control_seconds=max(
+                    math.ceil(exact_seconds + MUTMUT_WALL_TIMEOUT_GRACE_SECONDS),
+                    math.ceil(fsum_seconds + MUTMUT_WALL_TIMEOUT_GRACE_SECONDS),
+                ),
             )
             costs_by_test_tuple[ordered_tests] = cached_costs
 
@@ -442,6 +451,7 @@ def _budget_mutants(
                 test_costs=cached_costs.costs,
                 watchdog_cap_seconds=cached_costs.watchdog_cap_seconds,
                 forced_fail_cap_seconds=cached_costs.forced_fail_cap_seconds,
+                control_seconds=cached_costs.control_seconds,
             )
         )
     return normalized
@@ -498,6 +508,14 @@ def _union_with_candidate(
     return union_exact, union_fsum
 
 
+def _control_runs_with_candidate(bucket: _BudgetBin, candidate: _BudgetMutant) -> int:
+    """Return the shard's control-run reserve with ``candidate`` added."""
+
+    if candidate.test_names in bucket.subsets:
+        return bucket.control_run_seconds
+    return bucket.control_run_seconds + candidate.control_seconds
+
+
 def _budget_bin_upper_bound(
     bucket: _BudgetBin,
     candidate: _BudgetMutant,
@@ -523,6 +541,7 @@ def _budget_bin_upper_bound(
             max_children,
         )
         + control_cycle_reserve_seconds * (len(bucket.mutants) + 1)
+        + _control_runs_with_candidate(bucket, candidate)
     )
 
 
@@ -556,6 +575,7 @@ def _budget_bin_lower_bound(
         + max(bucket.forced_fail_cap_seconds, candidate.forced_fail_cap_seconds)
         + worker_floor
         + control_cycle_reserve_seconds * (len(bucket.mutants) + 1)
+        + _control_runs_with_candidate(bucket, candidate)
     )
 
 
@@ -590,6 +610,8 @@ def _add_budget_mutant(
     )
     bucket.watchdog_cap_sum_seconds += mutant.watchdog_cap_seconds
     bisect.insort(bucket.ascending_watchdog_caps, mutant.watchdog_cap_seconds)
+    bucket.control_run_seconds = _control_runs_with_candidate(bucket, mutant)
+    bucket.subsets.add(mutant.test_names)
     bucket.max_watchdog_cap_seconds = max(
         bucket.max_watchdog_cap_seconds, mutant.watchdog_cap_seconds
     )
@@ -1023,6 +1045,7 @@ def plan_mutant_shards_with_budget(
             max_children=max_children,
             control_cycle_reserve_seconds=control_cycle_reserve_seconds,
             metadata_and_startup_reserve_seconds=metadata_and_startup_reserve_seconds,
+            control_runs_per_subset=True,
         )
         if budget.outer_timeout_seconds > max_timeout_seconds:
             raise ValueError(

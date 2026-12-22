@@ -80,6 +80,7 @@ class ShardBudget:
     max_children: int
     selected_test_union_seconds: int
     forced_fail_test_seconds: int
+    control_run_reserve_seconds: int
     metadata_and_startup_reserve_seconds: int
     pre_mutation_reserve_seconds: int
     execution_multiplier: int
@@ -96,11 +97,13 @@ class ShardBudget:
         return {
             # 3: execution_cap_seconds is no longer reconstructible from the
             # mutmut watchdog multiplier alone; read execution_multiplier.
-            "schema_version": 3,
+            # 4: the outer timeout also holds one control run per test subset.
+            "schema_version": 4,
             "selected_count": self.selected_count,
             "max_children": self.max_children,
             "selected_test_union_seconds": self.selected_test_union_seconds,
             "forced_fail_test_seconds": self.forced_fail_test_seconds,
+            "control_run_reserve_seconds": self.control_run_reserve_seconds,
             "metadata_and_startup_reserve_seconds": (
                 self.metadata_and_startup_reserve_seconds
             ),
@@ -352,6 +355,41 @@ def _forced_fail_test_seconds(
     )
 
 
+def control_run_seconds(total: _DurationTotal) -> int:
+    """Bound one unmutated control run of a test subset, start-up included."""
+
+    return _conservative_ceil(
+        _DurationTotal(
+            exact_seconds=total.exact_seconds + MUTMUT_WALL_TIMEOUT_GRACE_SECONDS,
+            fsum_seconds=(
+                None
+                if total.fsum_seconds is None
+                else total.fsum_seconds + MUTMUT_WALL_TIMEOUT_GRACE_SECONDS
+            ),
+        )
+    )
+
+
+def _control_run_reserve(
+    selected_mutants: Iterable[str],
+    tests_by_function: Mapping[str, Sequence[str]],
+    durations: Mapping[str, float],
+) -> int:
+    """Reserve one control run for every distinct test subset of the mutants.
+
+    ``scripts/mutmut_controlled_runner.py`` runs each subset once on unmutated
+    code before its first mutant. The sum assumes no two controls overlap.
+    """
+
+    subsets = {
+        tuple(sorted(set(tests_by_function[name.partition("__mutmut_")[0]])))
+        for name in selected_mutants
+    }
+    return sum(
+        control_run_seconds(_duration_total(subset, durations)) for subset in subsets
+    )
+
+
 def _schedule_execution_caps(
     estimates: Iterable[tuple[str, _DurationTotal]],
     *,
@@ -443,8 +481,14 @@ def calculate_shard_budget(
     control_cycle_reserve_seconds: int = CONTROL_CYCLE_RESERVE_SECONDS,
     metadata_and_startup_reserve_seconds: int = METADATA_AND_STARTUP_RESERVE_SECONDS,
     execution_multiplier: int = MUTMUT_WALL_TIMEOUT_MULTIPLIER,
+    control_runs_per_subset: bool = False,
 ) -> ShardBudget:
-    """Derive a conservative, stats-backed whole-process timeout."""
+    """Derive a conservative, stats-backed whole-process timeout.
+
+    ``control_runs_per_subset`` adds the unmutated control runs of
+    ``scripts/run_mutmut_with_stats.py``. The command line and the planner, which
+    budget real runs, always ask for them.
+    """
     if max_children < 1:
         raise ValueError("max_children must be positive")
     if control_cycle_reserve_seconds < 1:
@@ -471,6 +515,11 @@ def calculate_shard_budget(
     forced_fail_test_seconds = _forced_fail_test_seconds(
         selected_mutants, tests_by_function, validated_durations
     )
+    control_run_reserve = (
+        _control_run_reserve(selected_mutants, tests_by_function, validated_durations)
+        if control_runs_per_subset
+        else 0
+    )
     pre_mutation_reserve = (
         metadata_and_startup_reserve_seconds
         + selected_test_union_seconds
@@ -485,7 +534,7 @@ def calculate_shard_budget(
         len(estimates),
         reserve_per_child_seconds=control_cycle_reserve_seconds,
     )
-    execution_cap = watchdog_execution_cap + control_cycle_reserve
+    execution_cap = watchdog_execution_cap + control_cycle_reserve + control_run_reserve
     outer_timeout = pre_mutation_reserve + execution_cap
     total_wall_cap = outer_timeout + TERMINATION_GRACE_SECONDS
     return ShardBudget(
@@ -493,6 +542,7 @@ def calculate_shard_budget(
         max_children=max_children,
         selected_test_union_seconds=selected_test_union_seconds,
         forced_fail_test_seconds=forced_fail_test_seconds,
+        control_run_reserve_seconds=control_run_reserve,
         metadata_and_startup_reserve_seconds=metadata_and_startup_reserve_seconds,
         pre_mutation_reserve_seconds=pre_mutation_reserve,
         execution_multiplier=execution_multiplier,
@@ -517,6 +567,7 @@ def resolve_execution_multiplier(
     control_cycle_reserve_seconds: int = CONTROL_CYCLE_RESERVE_SECONDS,
     metadata_and_startup_reserve_seconds: int = METADATA_AND_STARTUP_RESERVE_SECONDS,
     minimum_execution_multiplier: int = MUTMUT_MINIMUM_EXECUTION_MULTIPLIER,
+    control_runs_per_subset: bool = False,
 ) -> ShardBudget:
     """Return the budget for the largest multiplier that still fits the cap.
 
@@ -538,6 +589,7 @@ def resolve_execution_multiplier(
             control_cycle_reserve_seconds=control_cycle_reserve_seconds,
             metadata_and_startup_reserve_seconds=(metadata_and_startup_reserve_seconds),
             execution_multiplier=multiplier,
+            control_runs_per_subset=control_runs_per_subset,
         )
 
     # Reject the underivable shard before searching: if the floor overruns, no
@@ -651,6 +703,7 @@ def main() -> None:
                     args.metadata_startup_reserve_seconds
                 ),
                 minimum_execution_multiplier=args.min_execution_multiplier,
+                control_runs_per_subset=True,
             )
         else:
             budget = calculate_shard_budget(
@@ -663,6 +716,7 @@ def main() -> None:
                     args.metadata_startup_reserve_seconds
                 ),
                 execution_multiplier=args.execution_multiplier,
+                control_runs_per_subset=True,
             )
             if budget.outer_timeout_seconds > args.max_timeout_seconds:
                 raise ValueError(

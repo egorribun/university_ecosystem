@@ -60,10 +60,48 @@ def test_calculate_shard_budget_models_mutmut_watchdog_and_parallel_workers() ->
         budget.outer_timeout_seconds + TERMINATION_GRACE_SECONDS
     )
     serialized = budget.as_json(max_timeout_seconds=10_000)
-    assert serialized["schema_version"] == 3
+    assert serialized["schema_version"] == 4
     assert serialized["forced_fail_test_seconds"] == 3
     assert serialized["execution_multiplier"] == MUTMUT_WALL_TIMEOUT_MULTIPLIER
     assert serialized["mutmut_watchdog_multiplier"] == MUTMUT_WALL_TIMEOUT_MULTIPLIER
+
+
+def test_budget_reserves_one_control_run_for_every_distinct_test_subset() -> None:
+    selected = [
+        "app.module.x_fast__mutmut_1",
+        "app.module.x_slow__mutmut_1",
+        "app.module.x_slow__mutmut_2",
+        "app.module.x_twin__mutmut_1",
+    ]
+    tests_by_function = {
+        "app.module.x_fast": ["tests/test_fast.py::test_fast"],
+        "app.module.x_slow": ["tests/test_slow.py::test_slow"],
+        # The same subset as x_slow: one control covers both functions.
+        "app.module.x_twin": ["tests/test_slow.py::test_slow"],
+    }
+    durations = {
+        "tests/test_fast.py::test_fast": 1.0,
+        "tests/test_slow.py::test_slow": 3.5,
+    }
+
+    without = calculate_shard_budget(
+        selected, tests_by_function, durations, max_children=2
+    )
+    with_controls = calculate_shard_budget(
+        selected,
+        tests_by_function,
+        durations,
+        max_children=2,
+        control_runs_per_subset=True,
+    )
+
+    # ceil(1.0 + 6) for the fast subset and ceil(3.5 + 6) for the shared one.
+    assert without.control_run_reserve_seconds == 0
+    assert with_controls.control_run_reserve_seconds == 17
+    assert with_controls.execution_cap_seconds == without.execution_cap_seconds + 17
+    assert with_controls.outer_timeout_seconds == without.outer_timeout_seconds + 17
+    serialized = with_controls.as_json(max_timeout_seconds=20_970)
+    assert serialized["control_run_reserve_seconds"] == 17
 
 
 def test_calculate_shard_budget_scopes_clean_and_forced_fail_to_selected_test_union() -> (
@@ -609,8 +647,11 @@ def test_budget_cli_auto_records_both_the_request_and_the_resolution(
     main()
 
     payload = json.loads(output_file.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == 3
-    assert payload["execution_multiplier"] == MUTMUT_WALL_TIMEOUT_MULTIPLIER - 1
+    assert payload["schema_version"] == 4
+    # One step below the run without a control: the control of the hub's subset
+    # takes its share of the same ceiling.
+    assert payload["control_run_reserve_seconds"] == 1342
+    assert payload["execution_multiplier"] == MUTMUT_WALL_TIMEOUT_MULTIPLIER - 2
     assert payload["execution_multiplier_requested"] == "auto"
     assert payload["minimum_execution_multiplier"] == (
         MUTMUT_MINIMUM_EXECUTION_MULTIPLIER
