@@ -1,4 +1,4 @@
-import { useCallback } from "react"
+import { useCallback, useRef, useState } from "react"
 import api, { fetchAnonymousNewsInteractions, isValidAnonymousNewsCursor } from "@/api/client"
 import {
   useInfiniteQuery,
@@ -56,13 +56,27 @@ function requireCurrentSession(ownsSession: () => boolean) {
   if (!ownsSession()) throw new Error("News interaction session changed")
 }
 
-// Each page repeats the summary; only the comments differ between pages.
+// The server lists comments oldest first and breaks ties by id. One still being
+// sent stays last: its time is this device's.
+function inShownOrder(a: NewsComment, b: NewsComment) {
+  const pending = (c: NewsComment) => Number(c.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX))
+  return (
+    pending(a) - pending(b) ||
+    Date.parse(a.created_at) - Date.parse(b.created_at) ||
+    a.id.localeCompare(b.id)
+  )
+}
+
+// Each page repeats the summary; only the comments differ between pages. The
+// reader's own comment can be listed twice, kept from the post and on a page
+// loaded since: the later copy is the fresher one.
 function flattenInteractions(data: InteractionPages): NewsInteractions {
   const first = data.pages[0]
+  const byId = new Map(data.pages.flatMap((page) => page.comments).map((c) => [c.id, c]))
   return {
     likes_count: first?.likes_count ?? 0,
     is_liked: first?.is_liked ?? false,
-    comments: data.pages.flatMap((page) => page.comments),
+    comments: [...byId.values()].sort(inShownOrder),
     comments_count: first?.comments_count,
   }
 }
@@ -119,11 +133,6 @@ function flipLike(page: InteractionPage): InteractionPage {
   }
 }
 
-// The server lists comments oldest first and breaks ties by id.
-function byServerOrder(a: NewsComment, b: NewsComment) {
-  return Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id)
-}
-
 function holdsComment(data: InteractionPages, commentId: string) {
   return data.pages.some((page) => page.comments.some((comment) => comment.id === commentId))
 }
@@ -153,7 +162,7 @@ function withRestoredComment(
       const removed = previous.pages[index]?.comments.filter((c) => c.id === commentId) ?? []
       return {
         ...page,
-        comments: [...page.comments, ...removed].sort(byServerOrder),
+        comments: [...page.comments, ...removed],
         comments_count: (page.comments_count ?? loaded) + 1,
       }
     }),
@@ -277,12 +286,22 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
   }
   const joinFetch = (key: QueryKey) =>
     queryClient.refetchQueries({ queryKey: key }, { cancelRefetch: false })
+  const latestPress = useRef(0)
+  // The article whose next page waits for a refresh: its button stays busy while
+  // that refresh is running, not once it has failed or lost the connection.
+  const [waitingOn, setWaitingOn] = useState<string>()
   const loadMoreComments = () => {
+    const press = ++latestPress.current
     const ownsSession = captureSessionEpoch()
+    // A refresh is replacing the pages the next one is cut from: let it land.
+    const refreshing = fetching(queryKey) === "refresh"
+    setWaitingOn(refreshing ? newsId : undefined)
     void (async () => {
-      // A refresh is replacing the pages the next one is cut from: let it land.
-      if (fetching(queryKey) === "refresh") {
+      if (refreshing) {
         await joinFetch(queryKey)
+        // A later press has taken this one over.
+        if (press !== latestPress.current) return
+        setWaitingOn(undefined)
         // The reader may have signed out or left the article meanwhile.
         const open = queryClient.getQueryCache().find({ queryKey })?.isActive()
         if (!ownsSession() || !open) return
@@ -354,7 +373,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     meta: { persist: false },
     mutationFn: async ({ content, ownsSession }: MutationOwner & { content: string }) => {
       requireCurrentSession(ownsSession)
-      const res = await api.post(`/news/${newsId}/comment`, { content })
+      const res = await api.post<NewsComment>(`/news/${newsId}/comment`, { content })
       return res.data
     },
     onMutate: async ({ content, ownsSession }) => {
@@ -379,6 +398,18 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         })
       }
       return { ...write, optimisticId }
+    },
+    // Swapped in at once: the refresh that would do it may fail or have to wait.
+    onSuccess: (comment, _variables, context) => {
+      if (context.ownsSession()) {
+        const { optimisticId } = context
+        editCache(context.queryKey, (data) =>
+          mapPages(data, (page) => ({
+            ...page,
+            comments: page.comments.map((c) => (c.id === optimisticId ? comment : c)),
+          }))
+        )
+      }
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
@@ -467,7 +498,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     isRetryingComments: interactionsQuery.isFetching,
     retryComments,
     hasMoreComments: interactionsQuery.hasNextPage,
-    isLoadingMoreComments: interactionsQuery.isFetchingNextPage,
+    isLoadingMoreComments:
+      interactionsQuery.isFetchingNextPage ||
+      (waitingOn === newsId && interactionsQuery.isFetching),
     isLoadingMoreCommentsError: interactionsQuery.isFetchNextPageError,
     loadMoreComments,
     toggleLike: useCallback(() => likeMutate({ ownsSession: captureSessionEpoch() }), [likeMutate]),

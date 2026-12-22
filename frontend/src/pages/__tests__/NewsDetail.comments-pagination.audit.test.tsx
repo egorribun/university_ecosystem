@@ -1,5 +1,10 @@
 type _MockedModuleType1 = typeof import("@/hooks/useShare")
-import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  notifyManager,
+  onlineManager,
+} from "@tanstack/react-query"
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"
@@ -572,7 +577,8 @@ async function openArticle(paging: Paging, count: number) {
   const rows = Array.from({ length: count }, (_, index) => commentRow(index))
   const writes: ((accepted: boolean) => void)[] = []
   const heldReads: (() => void)[] = []
-  const gate = { holdReads: false }
+  const gate = { holdReads: false, readsToFail: 0 }
+  const asked: string[] = []
   let created = 0
   const answer = () => new Promise<boolean>((resolve) => writes.push(resolve))
   const rejected = () => HttpResponse.json({ detail: "Rejected" }, { status: 500 })
@@ -609,13 +615,30 @@ async function openArticle(paging: Paging, count: number) {
           ? { next_cursor: following.length > limit ? page.at(-1)!.id : null }
           : {}),
       }
+      asked.push(params.toString())
       if (gate.holdReads) await new Promise<void>((resolve) => heldReads.push(resolve))
+      if (gate.readsToFail > 0) {
+        gate.readsToFail -= 1
+        return rejected()
+      }
       return HttpResponse.json(body)
     }),
-    http.post(`*/news/${fixture.newsId}/comment`, async () => {
+    http.post(`*/news/${fixture.newsId}/comment`, async ({ request }) => {
+      const { content } = (await request.json()) as { content: string }
       if (!(await answer())) return rejected()
-      const row = { ...commentRow(count + created++), content: NEW_TEXT }
+      const row = { ...commentRow(count + created++), content }
       rows.push(row)
+      return HttpResponse.json(row)
+    }),
+    http.patch("*/news/comments/:commentId", async ({ params, request }) => {
+      const { content } = (await request.json()) as { content: string }
+      if (!(await answer())) return rejected()
+      const row = { ...rows.find((entry) => entry.id === params["commentId"])!, content }
+      rows.splice(
+        rows.findIndex((entry) => entry.id === row.id),
+        1,
+        row
+      )
       return HttpResponse.json(row)
     }),
     http.delete("*/news/comments/:commentId", async ({ params }) => {
@@ -654,6 +677,20 @@ async function openArticle(paging: Paging, count: number) {
     shown,
     idle,
     gate,
+    asked,
+    counter: () =>
+      screen.getByRole("heading", { name: "news:sections.comments" }).nextElementSibling
+        ?.textContent,
+    async edit(content: string, next: string) {
+      const sent = writes.length
+      const row = within(section).getByText(content).parentElement!
+      await user.click(within(row).getByRole("button", { name: "news:actions.editComment" }))
+      const editor = screen.getByRole("textbox", { name: "news:form.editCommentAriaLabel" })
+      await user.clear(editor)
+      await user.type(editor, next)
+      await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      await waitFor(() => expect(writes).toHaveLength(sent + 1))
+    },
     async loadMore() {
       await user.click(screen.getByRole("button", { name: MORE_LABEL }))
       await idle()
@@ -670,11 +707,11 @@ async function openArticle(paging: Paging, count: number) {
     async releaseHeld() {
       await act(async () => heldReads.splice(0).forEach((release) => release()))
     },
-    async post() {
+    async post(text = NEW_TEXT) {
       const sent = writes.length
       const draft = screen.getByRole("textbox", { name: "news:form.commentAriaLabel" })
       await user.clear(draft)
-      await user.type(draft, NEW_TEXT)
+      await user.type(draft, text)
       await user.click(screen.getByRole("button", { name: "news:actions.postComment" }))
       await waitFor(() => expect(writes).toHaveLength(sent + 1))
     },
@@ -975,6 +1012,155 @@ describe("NewsDetail comment pagination control", () => {
         expect(shownComments()).toEqual(firstComments(23))
         expect(posted()).toHaveLength(1)
       } finally {
+        await article.close()
+      }
+    }
+  )
+
+  const moreButton = () => screen.getByRole("button", { name: MORE_LABEL })
+  const SECOND_TEXT = "Second comment"
+  const EDITED_TEXT = "Edited comment"
+  const readerSees = () =>
+    screen
+      .getAllByText(/^(Comment number \d+|Fresh comment|Second comment|Edited comment)$/, {
+        selector: "p",
+      })
+      .map((node) => node.textContent)
+
+  it("show more pressed during a refresh looks busy and asks for one page", async () => {
+    const article = await openArticle("cursor", 45)
+    try {
+      await article.post()
+      article.gate.holdReads = true
+      await article.respond(0)
+      await article.waitForHeldRead()
+      const before = article.asked.length
+
+      await article.clickMore()
+      expect(moreButton()).toBeDisabled()
+      expect(moreButton()).toHaveAttribute("aria-busy", "true")
+      await article.clickMore()
+      await article.clickMore()
+
+      await article.releaseReads()
+      await screen.findByText("Comment number 39")
+      await article.idle()
+      expect(article.asked.slice(before)).toHaveLength(1)
+      expect(moreButton()).toBeEnabled()
+      expect(moreButton()).toHaveAttribute("aria-busy", "false")
+    } finally {
+      await article.close()
+    }
+  })
+
+  it("frees the show more button when the refresh it waits for fails", async () => {
+    const article = await openArticle("cursor", 45)
+    try {
+      await article.post()
+      article.gate.holdReads = true
+      await article.respond(0)
+      await article.waitForHeldRead()
+      await article.clickMore()
+      expect(moreButton()).toBeDisabled()
+
+      article.gate.readsToFail = 1
+      await article.releaseReads()
+      await screen.findByText("Comment number 39")
+      await article.idle()
+      expect(moreButton()).toBeEnabled()
+    } finally {
+      await article.close()
+    }
+  })
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: offline after posting, show more stays usable and the post shows once",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.post()
+        act(() => onlineManager.setOnline(false))
+        await article.respond(0)
+        await confirmed()
+
+        await article.clickMore()
+        expect(moreButton()).toBeEnabled()
+        act(() => onlineManager.setOnline(true))
+        await screen.findByText("Comment number 22")
+        await article.idle()
+        expect(readerSees()).toEqual([...firstComments(23), NEW_TEXT])
+        expect(article.counter()).toBe("24")
+      } finally {
+        onlineManager.setOnline(true)
+        await article.close()
+      }
+    }
+  )
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: a post whose refresh failed shows once and can be edited and deleted",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.post()
+        article.gate.readsToFail = 1
+        await article.respond(0)
+        await article.idle()
+        await article.loadMore()
+        expect(readerSees()).toEqual([...firstComments(23), NEW_TEXT])
+        expect(article.counter()).toBe("24")
+
+        article.gate.readsToFail = Infinity
+        await article.edit(NEW_TEXT, EDITED_TEXT)
+        await article.respond(1)
+        await article.idle()
+        expect(readerSees()).toEqual([...firstComments(23), EDITED_TEXT])
+        expect(article.counter()).toBe("24")
+
+        await article.remove(EDITED_TEXT)
+        await article.respond(2)
+        await article.idle()
+        expect(readerSees()).toEqual(firstComments(23))
+        expect(article.counter()).toBe("23")
+      } finally {
+        article.gate.readsToFail = 0
+        await article.close()
+      }
+    }
+  )
+
+  it.each(["edit", "delete"] as const)(
+    "keeps order and count when the reader does a %s while a second comment is being sent",
+    async (change) => {
+      const article = await openArticle("cursor", 23)
+      try {
+        await article.post()
+        article.gate.readsToFail = 1
+        await article.respond(0)
+        await article.idle()
+        await article.post(SECOND_TEXT)
+        await article.clickMore()
+        await screen.findByText("Comment number 22")
+        expect(readerSees()).toEqual([...firstComments(23), NEW_TEXT, SECOND_TEXT])
+        expect(article.counter()).toBe("25")
+
+        article.gate.readsToFail = Infinity
+        if (change === "edit") await article.edit(NEW_TEXT, EDITED_TEXT)
+        else await article.remove(NEW_TEXT)
+        await article.respond(2)
+        const first = change === "edit" ? [EDITED_TEXT] : []
+        const total = change === "edit" ? "25" : "24"
+        await waitFor(() =>
+          expect(readerSees()).toEqual([...firstComments(23), ...first, SECOND_TEXT])
+        )
+        expect(article.counter()).toBe(total)
+
+        await article.respond(1)
+        await article.idle()
+        expect(readerSees()).toEqual([...firstComments(23), ...first, SECOND_TEXT])
+        expect(article.counter()).toBe(total)
+      } finally {
+        article.gate.readsToFail = 0
         await article.close()
       }
     }

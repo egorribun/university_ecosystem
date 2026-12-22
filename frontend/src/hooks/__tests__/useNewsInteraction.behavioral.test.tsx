@@ -3,6 +3,7 @@ import {
   QueryClient,
   QueryClientProvider,
   notifyManager,
+  onlineManager,
   type InfiniteData,
 } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
@@ -1249,6 +1250,162 @@ describe("useNewsInteraction — a failed write takes back only its own change",
       expect(cached(view.client, NEWS_ID).comments).toEqual([makeComment(1, "Next reader's")])
     } finally {
       cancelGate.resolve()
+      view.close()
+    }
+  })
+
+  // Two comments of five loaded, and a client that retries a failed read once.
+  async function openWaiting() {
+    const first = serverData([makeComment(1), makeComment(2)], 5)
+    const later = serverData([makeComment(3), makeComment(4)], 5)
+    const reads = vi.spyOn(api, "get").mockResolvedValue(okResponse(first))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: 1, retryDelay: 0 } },
+    })
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const hook = renderHook(({ newsId }) => useNewsInteraction(newsId), {
+      wrapper,
+      initialProps: { newsId: NEWS_ID },
+    })
+    await waitFor(() => expect(hook.result.current.commentsStatus).toBe("ready"))
+    reads.mockImplementation(async (_url, config) =>
+      okResponse((config?.params as { offset?: number }).offset ? later : first)
+    )
+    return {
+      ...hook,
+      client,
+      reads,
+      busy: () => hook.result.current.isLoadingMoreComments,
+      nextPageReads: () =>
+        reads.mock.calls.filter(
+          ([, config]) => Number((config?.params as { offset?: number }).offset) > 0
+        ).length,
+      // A refresh that stays in flight until the test settles it.
+      startRefresh() {
+        const response = deferred<AxiosResponse<NewsInteractions>>()
+        reads.mockReturnValueOnce(response.promise)
+        act(() => {
+          void client.refetchQueries({ queryKey: key })
+        })
+        return response
+      },
+      async turn() {
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      },
+      close() {
+        onlineManager.setOnline(true)
+        hook.unmount()
+        client.clear()
+      },
+    }
+  }
+
+  it("asks once for a next page and is busy only until it lands", async () => {
+    const view = await openWaiting()
+    try {
+      const reads = view.reads.mock.calls.length
+      act(() => view.result.current.loadMoreComments())
+      await waitFor(() => expect(view.result.current.interactions?.comments).toHaveLength(4))
+      await waitFor(() => expect(view.busy()).toBe(false))
+      expect(view.reads.mock.calls.length).toBe(reads + 1)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("does not look busy for a later refresh once the waited page has landed", async () => {
+    const view = await openWaiting()
+    try {
+      const refresh = view.startRefresh()
+      act(() => view.result.current.loadMoreComments())
+      await waitFor(() => expect(view.busy()).toBe(true))
+      await act(async () =>
+        refresh.resolve(okResponse(serverData([makeComment(1), makeComment(2)], 5)))
+      )
+      await waitFor(() => expect(view.nextPageReads()).toBe(1))
+      await waitFor(() => expect(view.busy()).toBe(false))
+
+      const later = view.startRefresh()
+      await view.turn()
+      expect(view.busy()).toBe(false)
+      later.resolve(okResponse(serverData([makeComment(1), makeComment(2)], 5)))
+    } finally {
+      view.close()
+    }
+  })
+
+  it("does not show another article's button busy while this one waits", async () => {
+    const view = await openWaiting()
+    try {
+      view.startRefresh()
+      act(() => view.result.current.loadMoreComments())
+      await waitFor(() => expect(view.busy()).toBe(true))
+
+      view.reads.mockReturnValueOnce(new Promise<never>(() => {}))
+      view.rerender({ newsId: OTHER_NEWS_ID })
+      await view.turn()
+      expect(view.busy()).toBe(false)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("frees the button when the connection drops, and loads one page for two presses", async () => {
+    const view = await openWaiting()
+    try {
+      const refresh = view.startRefresh()
+      act(() => view.result.current.loadMoreComments())
+      await waitFor(() => expect(view.busy()).toBe(true))
+      // The request fails while offline, so its retry waits for the connection.
+      act(() => onlineManager.setOnline(false))
+      await act(async () => refresh.reject(new Error("Network Error")))
+      await waitFor(() => expect(view.busy()).toBe(false))
+
+      act(() => view.result.current.loadMoreComments())
+      await view.turn()
+      act(() => onlineManager.setOnline(true))
+      await waitFor(() => expect(view.result.current.interactions?.comments).toHaveLength(4))
+      await view.turn()
+      expect(view.nextPageReads()).toBe(1)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("keeps a comment still being sent last, whatever the clocks say", async () => {
+    const ahead = { ...makeComment(1), created_at: "2099-01-01T00:00:00Z" }
+    const view = await openHook(serverData([ahead]))
+    try {
+      await startWrite("post", () => view.result.current.addComment("draft"))
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "draft"]))
+    } finally {
+      view.close()
+    }
+  })
+
+  it("writes nothing for a session that ended before the post was confirmed", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const response = deferred<AxiosResponse<NewsComment>>()
+      const post = vi.spyOn(api, "post").mockReturnValueOnce(response.promise)
+      let outcome!: Promise<unknown>
+      await act(async () => {
+        outcome = view.result.current.addComment("draft")
+      })
+      await waitFor(() => expect(post).toHaveBeenCalledOnce())
+      act(() => invalidateSessionEpoch())
+      await act(async () => {
+        response.resolve(okResponse(makeComment(9, "server copy")))
+        await outcome
+      })
+
+      expect(cached(view.client, NEWS_ID).comments.map((comment) => comment.content)).toEqual([
+        "Comment 1",
+        "draft",
+      ])
+    } finally {
       view.close()
     }
   })
