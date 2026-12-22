@@ -15,7 +15,8 @@ import { useScheduleUIStore } from "@/stores/scheduleUIStore"
  * would hold the lesson: it is then told that the link leads nowhere.
  *
  * `?group=` names the timetable that holds the lesson. It is selected first;
- * `lessons` is read only once that group is the selected one.
+ * `lessons` is read only once that group is the selected one. The link is
+ * applied once: a viewer who then picks another group leaves it behind.
  */
 export interface LinkedGroupSelection {
   selected: string | null
@@ -48,16 +49,25 @@ export function useScheduleURLSync(
   const isGroupKnown = groupSelection?.groups.some((group) => group.id === linkedGroup)
   const isGroupUnknown = !isGroupSelected && !isGroupKnown && Boolean(groupSelection?.groups.length)
   const select = groupSelection?.select
-  useEffect(() => {
-    if (!linkedGroup || isGroupSelected || !isGroupKnown) return
-    select?.(linkedGroup)
-  }, [linkedGroup, isGroupSelected, isGroupKnown, select])
-
   // Both parameters leave together: the group only serves to find the lesson.
   const leaveURL = useCallback(() => {
     if (linkedGroup) setParams({ lesson: undefined, group: undefined })
     else setParam("lesson", undefined)
   }, [linkedGroup, setParam, setParams])
+
+  // The link whose group has been on screen: another group after that is the
+  // viewer's own pick, which the link must not undo.
+  const shownLinkRef = useRef<string | null>(null)
+  const link = linkedGroup ? `${linkedGroup}/${params.lesson}` : null
+  useEffect(() => {
+    if (!link || !linkedGroup) {
+      shownLinkRef.current = null
+      return
+    }
+    if (isGroupSelected) shownLinkRef.current = link
+    else if (shownLinkRef.current === link) leaveURL()
+    else if (isGroupKnown) select?.(linkedGroup)
+  }, [link, linkedGroup, isGroupSelected, isGroupKnown, select, leaveURL])
 
   // A link to a group alone is done once the group is shown.
   const isGroupDone = Boolean(linkedGroup) && !params.lesson && (isGroupSelected || isGroupUnknown)

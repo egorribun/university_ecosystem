@@ -11,7 +11,7 @@ from app.services.schedule_service import schedule_state
 
 
 def test_snapshot_lists_every_recorded_field_in_json_form() -> None:
-    group_id = uuid.uuid4()
+    group_id, teacher_id = uuid.uuid4(), uuid.uuid4()
     schedule = ScheduleDTO(
         id=uuid.uuid4(),
         group_id=group_id,
@@ -20,6 +20,7 @@ def test_snapshot_lists_every_recorded_field_in_json_form() -> None:
         end_time=time(10, 30),
         subject="Physics",
         teacher="Dr. Curie",
+        teacher_id=teacher_id,
         room="101",
         parity="odd",
         lesson_type="lecture",
@@ -31,6 +32,7 @@ def test_snapshot_lists_every_recorded_field_in_json_form() -> None:
         "group_id": str(group_id),
         "subject": "Physics",
         "teacher": "Dr. Curie",
+        "teacher_id": str(teacher_id),
         "room": "101",
         "weekday": "monday",
         "start_time": "2026-09-28T09:00:00+00:00",

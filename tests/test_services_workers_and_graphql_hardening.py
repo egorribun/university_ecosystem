@@ -421,6 +421,7 @@ async def test_be_svc_013_schedule_service_time_order_utc_and_locked_delete() ->
         group_id=group_id,
         subject="Math",
         teacher="Prof",
+        teacher_id=None,
         room="101",
         weekday="monday",
         start_time=datetime(2026, 9, 1, 10, 0, tzinfo=UTC),

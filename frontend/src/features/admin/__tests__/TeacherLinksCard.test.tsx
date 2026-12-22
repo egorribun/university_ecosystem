@@ -8,6 +8,8 @@ import api from "@/api/client"
 import { logError } from "@/app/logger"
 import { AuthContext } from "@/contexts/AuthContext"
 import enAdmin from "@/i18n/locales/en/admin.json"
+import enCommon from "@/i18n/locales/en/common.json"
+import enSchedule from "@/i18n/locales/en/schedule.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { TeacherLinksCard } from "../components/TeacherLinksCard"
@@ -29,7 +31,12 @@ let unlinked: typeof NAMES
 function renderCard(user: { id: string } | null = { id: "admin-1" }) {
   const client = createTestQueryClient()
   return render(
-    <I18nextProvider i18n={createLazyI18n({ admin: enAdmin }, { loading: "microtask" })}>
+    <I18nextProvider
+      i18n={createLazyI18n(
+        { admin: enAdmin, common: enCommon, schedule: enSchedule },
+        { loading: "microtask" }
+      )}
+    >
       <QueryClientProvider client={client}>
         <AuthContext value={{ user } as ContextType<typeof AuthContext>}>
           <TeacherLinksCard />
@@ -59,6 +66,9 @@ describe("TeacherLinksCard", () => {
     renderCard()
 
     expect(await screen.findByText("2 lessons · CS-101, CS-102")).toBeInTheDocument()
+    // The region that announces the outcome is there before the outcome.
+    const status = screen.getByRole("status")
+    expect(status).toBeEmptyDOMElement()
     const link = screen.getByRole("button", { name: "Link “A. Lovelace”" })
     expect(link).toBeDisabled()
     const select = screen.getByRole("combobox", { name: "Account for “A. Lovelace”" })
@@ -71,7 +81,8 @@ describe("TeacherLinksCard", () => {
       teacher: "A. Lovelace",
       teacher_id: "t-1",
     })
-    expect(await screen.findByRole("status")).toHaveTextContent("2 lessons linked")
+    await waitFor(() => expect(status).toHaveTextContent("2 lessons linked"))
+    expect(screen.getByRole("heading")).toHaveFocus()
     await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument())
   })
 
@@ -86,6 +97,28 @@ describe("TeacherLinksCard", () => {
 
     expect(await screen.findByText("Could not link the lessons.")).toBeInTheDocument()
     expect(logError).toHaveBeenCalled()
+  })
+
+  it("says that the accounts could not be loaded and asks for them again", async () => {
+    let fail = true
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === "/schedule/unlinked-teachers") return { data: unlinked }
+      if (fail) throw new Error("down")
+      return { data: ACCOUNTS }
+    })
+    const user = userEvent.setup()
+    renderCard()
+
+    // The query retries once on its own before it gives up.
+    const alert = await screen.findByRole("alert", {}, { timeout: 4000 })
+    expect(alert).toHaveTextContent("Could not load teacher accounts.")
+    fail = false
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+
+    expect(
+      await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("says that the names could not be loaded", async () => {

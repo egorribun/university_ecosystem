@@ -39,6 +39,7 @@ def schedule_state(schedule: ScheduleDTO) -> dict[str, Any]:
         "group_id": str(schedule.group_id),
         "subject": schedule.subject,
         "teacher": schedule.teacher,
+        "teacher_id": str(schedule.teacher_id) if schedule.teacher_id else None,
         "room": schedule.room,
         "weekday": _json_value(schedule.weekday),
         "start_time": _json_value(schedule.start_time),

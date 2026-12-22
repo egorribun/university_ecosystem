@@ -23,6 +23,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/extra/redisprometheus/v9"
@@ -669,8 +670,10 @@ func isPublicReadRoute(subPath, method string) bool {
 	if rest, ok := strings.CutPrefix(subPath, "/news/"); ok {
 		return isSinglePathSegment(rest) || isNewsInteractionsSubPath(rest)
 	}
+	// Only a group's timetable is public: its sibling routes name no group and
+	// answer a signed-in account.
 	if rest, ok := strings.CutPrefix(subPath, "/schedule/"); ok {
-		return isSinglePathSegment(rest)
+		return uuid.Validate(rest) == nil
 	}
 	return false
 }

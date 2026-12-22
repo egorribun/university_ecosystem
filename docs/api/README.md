@@ -79,6 +79,9 @@ no right to create, edit, delete or read anything else.
   `GET /schedule/unlinked-teachers` lists the names, and
   `POST /schedule/teacher-links` sets one account on every unlinked lesson with
   exactly that name. Nothing is matched automatically.
+- Lessons of namesakes share one name and are linked together. The list shows
+  the number of lessons and their groups before linking; check them first,
+  because there is no bulk undo (each lesson is then edited on its own).
 - Deleting or anonymising an account clears its links. An account that is no
   longer an active teacher gets no lessons from `GET /schedule/mine`.
 

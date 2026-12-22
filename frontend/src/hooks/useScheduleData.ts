@@ -17,6 +17,7 @@ import {
 import { CancelledError, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useHydrated } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
+import { OWN_LESSONS_QUERY_KEY } from "@/api/hooks/teacherSchedule"
 import {
   anonymousScheduleQueryKey,
   pageScheduleQueryOptions,
@@ -424,6 +425,8 @@ export function useScheduleData() {
       (!scheduleQueryScope || scheduleQueryScope.isCurrent(scheduleQueryScope.revision()))
     ) {
       queryClient.invalidateQueries({ queryKey: scheduleKey })
+      // A teacher finds the same lessons in search, through a query of its own.
+      queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY })
     }
   }, [queryClient, scheduleKey, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
 

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
@@ -18,7 +18,7 @@ import { useAuth } from "@/contexts/AuthContext"
  * automatically.
  */
 export function TeacherLinksCard() {
-  const { t } = useTranslation("admin")
+  const { t } = useTranslation(["admin", "schedule", "common"])
   const { user } = useAuth()
   const userId = user ? String(user.id) : null
   const queryClient = useQueryClient()
@@ -29,10 +29,15 @@ export function TeacherLinksCard() {
     enabled: rows.length > 0,
   })
   const [chosen, setChosen] = useState<Record<string, string>>({})
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const link = useMutation({
     mutationFn: async (body: TeacherLinkCreate) =>
       (await api.post<TeacherLinkOut>("/schedule/teacher-links", body)).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["schedule"] }),
+    onSuccess: () => {
+      // The pressed button leaves with its row; the heading keeps the place.
+      headingRef.current?.focus()
+      return queryClient.invalidateQueries({ queryKey: ["schedule"] })
+    },
     onError: (error) => logError("Failed to link a teacher name", error),
   })
 
@@ -42,18 +47,36 @@ export function TeacherLinksCard() {
 
   return (
     <SectionCard className="mt-6 gap-3">
-      <h2 className="text-lg font-semibold text-text-primary">{t("teacherLinks.title")}</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-text-primary">
+        {t("teacherLinks.title")}
+      </h2>
       <p className="text-sm text-text-secondary">{t("teacherLinks.description")}</p>
-      {link.data && (
-        <p role="status" className="text-sm text-text-primary">
-          {t("teacherLinks.linked", { count: link.data.linked })}
-        </p>
-      )}
+      {/* Mounted before it has text, so that the text is announced. */}
+      <p role="status" className={link.data ? "text-sm text-text-primary" : "sr-only"}>
+        {link.data && t("teacherLinks.linked", { count: link.data.linked })}
+      </p>
       {link.isError && <Alert severity="error">{t("teacherLinks.error")}</Alert>}
+      {accounts.isError && (
+        <Alert severity="error">
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span>{t("schedule:form.teacherAccountsError")}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={accounts.isFetching}
+              onClick={() => void accounts.refetch()}
+            >
+              {t("common:statuses.tryAgain")}
+            </Button>
+          </span>
+        </Alert>
+      )}
       <ul className="flex flex-col divide-y divide-border-subtle">
         {rows.map((row) => (
           <li key={row.teacher} className="flex flex-wrap items-center gap-3 py-3">
-            <div className="min-w-0 flex-1">
+            {/* A row of its own on a phone, where the list beside it left no room. */}
+            <div className="w-full min-w-0 sm:w-auto sm:flex-1">
               <p className="break-words text-sm font-medium text-text-primary">{row.teacher}</p>
               <p className="break-words text-xs text-text-secondary">
                 {[t("teacherLinks.lessons", { count: row.lessons }), row.groups.join(", ")]

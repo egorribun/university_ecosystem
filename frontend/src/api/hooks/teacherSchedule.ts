@@ -9,9 +9,11 @@ const STALE_TIME_MS = 60_000
 
 const listOf = <T>(data: unknown): T[] => (Array.isArray(data) ? (data as T[]) : [])
 
+export const OWN_LESSONS_QUERY_KEY = ["schedule", "own-lessons"] as const
+
 /** The lessons linked to the signed-in teacher, each named by its group. */
 export const ownLessonsQueryOptions = (userId: string | null, language: string) => ({
-  queryKey: ["schedule", "own-lessons", userId, language] as const,
+  queryKey: [...OWN_LESSONS_QUERY_KEY, userId, language] as const,
   queryFn: async ({ signal }: QueryFunctionContext): Promise<Lesson[]> =>
     listOf<Lesson>((await api.get("/schedule/mine", { signal })).data),
   staleTime: STALE_TIME_MS,

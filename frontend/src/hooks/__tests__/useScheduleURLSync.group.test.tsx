@@ -61,6 +61,38 @@ describe("useScheduleURLSync ?group=", () => {
     expect(urlState.setParams).toHaveBeenCalledWith({ lesson: undefined, group: undefined })
   })
 
+  it("leaves the link behind when the viewer picks another group", () => {
+    urlState.params = { group: "linked", lesson: "taught" }
+    const view = render({ isSettled: false }, [])
+    expect(select).toHaveBeenCalledExactlyOnceWith("linked")
+
+    // The linked group is shown, its lessons never arrive.
+    view.rerender({ current: selection({ selected: "linked", isSettled: false }), rows: [] })
+    view.rerender({ current: selection({ selected: "first", isSettled: false }), rows: [] })
+
+    expect(select).toHaveBeenCalledOnce()
+    expect(urlState.setParams).toHaveBeenCalledExactlyOnceWith({
+      lesson: undefined,
+      group: undefined,
+    })
+    expect(onMissing).not.toHaveBeenCalled()
+  })
+
+  it("applies a link again when it is followed again", () => {
+    urlState.params = { group: "linked", lesson: "taught" }
+    const view = render({ selected: "linked", isSettled: false }, [])
+    const rerender = (selected: string) =>
+      view.rerender({ current: selection({ selected, isSettled: false }), rows: [] })
+
+    urlState.params = {}
+    rerender("first")
+    urlState.params = { group: "linked", lesson: "taught" }
+    rerender("first")
+
+    expect(select).toHaveBeenCalledExactlyOnceWith("linked")
+    expect(urlState.setParams).not.toHaveBeenCalled()
+  })
+
   it("waits for the groups to arrive", () => {
     urlState.params = { group: "linked", lesson: "taught" }
     render({ selected: null, groups: [] })

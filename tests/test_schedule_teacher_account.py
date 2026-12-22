@@ -18,6 +18,7 @@ from app.cqrs.commands.schedule import (
     CreateScheduleCommand,
     CreateScheduleHandler,
 )
+from app.models.domain_events import StoredEvent
 from app.schemas import schemas
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -364,3 +365,35 @@ async def test_a_command_without_a_role_links_only_its_own_actor() -> None:
             CreateScheduleCommand(data=data, locale="en")
         )
     service.create_schedule.assert_not_awaited()
+
+
+async def test_lesson_events_record_who_linked_and_unlinked_the_account(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    created = await add(async_client, actors, "admin")
+    url = f"/schedule/{created['id']}"
+    headers = actors.headers["admin"]
+    for account in (actors.id("linked"), None):
+        response = await async_client.patch(
+            url, json={"teacher_id": account}, headers=headers
+        )
+        assert response.status_code == 200, response.text
+
+    rows = await actors.db.execute(
+        select(StoredEvent.payload, StoredEvent.metadata_)
+        .where(StoredEvent.aggregate_id == created["id"])
+        .where(StoredEvent.event_type == "SCHEDULE_UPDATED")
+        .order_by(StoredEvent.sequence_number)
+    )
+    recorded = [
+        (
+            payload["previous_state"]["teacher_id"],
+            payload["current_state"]["teacher_id"],
+            metadata["actor_id"],
+        )
+        for payload, metadata in rows.all()
+    ]
+    assert recorded == [
+        (None, actors.id("linked"), actors.id("admin")),
+        (actors.id("linked"), None, actors.id("admin")),
+    ]
