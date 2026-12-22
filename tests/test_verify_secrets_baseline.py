@@ -61492,6 +61492,8 @@ _SARIFRETIRE_REVERSALS = {
 
 
 def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer proof-roles layer restores its exact predecessor first.
+    actual = _proofroles_source_if_current(path, actual)
     pins = _SARIFRETIRE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -61511,6 +61513,8 @@ def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer proof-roles layer restores its exact predecessor first.
+    actual = _proofroles_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SARIFRETIRE_PINS
@@ -61668,3 +61672,548 @@ def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
     # ... which refuse it.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _deps3_source_predecessor(path, actual)
+
+
+# Kind proof database roles (review of 2026-12-22): the internal mTLS proof used one
+# superuser named ue_app for everything, which the narrowing of the runtime grants now
+# refuses. The proof creates the logins of infrastructure/postgres-roles, migrates as
+# ue_migrator, and its contract follows. This newest layer puts both files back to
+# their previous bytes before any older layer judges its own generation. It runs ahead
+# of the legacy ledger retirement layer. The lines that ledger evidence cites keep
+# their numbers, so no record changes and no identity is added: 524/242/27/15.
+# The chain knows the renamed script by the name it had before the cleanup.
+_PROOFROLES_SCRIPT = "scripts/kind/aud373_internal_mtls_proof.sh"
+_PROOFROLES_CONTRACT = "tests/test_internal_mtls_kind_contract.py"
+# path -> (exact predecessor digest, exact current digest)
+_PROOFROLES_PINS = {
+    _PROOFROLES_SCRIPT: (
+        bytes.fromhex(
+            "99 e6 f9 e0 84 46 f5 c8 b3 0a 68 c4 99 fa 4b 25"
+            " 8f 89 85 71 d9 8e a8 fe 92 b2 16 59 26 4f 2f c5"
+        ),
+        bytes.fromhex(
+            "4f 93 e7 b6 e3 ed 0d 8d 16 c1 66 27 2f 50 38 41"
+            " 94 2e 0f a0 44 1c 6b 6f da 44 e4 eb c9 9a 6c f5"
+        ),
+    ),
+    _PROOFROLES_CONTRACT: (
+        bytes.fromhex(
+            "64 e5 5b 92 dc 7b b1 5e 6f 95 2c 53 50 f6 ad a4"
+            " ac 18 3f 44 b9 dc 2c fb 6b 2b 22 39 68 d7 0f 59"
+        ),
+        bytes.fromhex(
+            "87 17 bc a1 85 e9 f2 09 0a af 02 39 f8 d3 fb 5d"
+            " 90 cb 15 a0 37 69 de 7b 9c bc 66 8b 8a 8a 2a c6"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, occurrences), ...)
+_PROOFROLES_REVERSALS = {
+    _PROOFROLES_SCRIPT: (
+        (
+            (
+                b"write_values_file() {\n"
+                b"  local postgres_password migrator_password app_password redis_password revocation_redis_password nats_token backend_fields\n"
+                b'  postgres_password="$(random_hex)" migrator_password="$(random_hex)" app_password="$(random_hex)"\n'
+                b'  redis_password="$(random_hex)"\n'
+            ),
+            (
+                b"write_values_file() {\n"
+                b"  local postgres_password redis_password revocation_redis_password nats_token\n"
+                b"  local backend_fields\n"
+                b'  postgres_password="$(random_hex)"\n'
+                b'  redis_password="$(random_hex)"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'  write_secret_file "redis-password" "$redis_password"\n'
+                b'  write_secret_file "migrator-password" "$migrator_password"; write_secret_file "app-password" "$app_password"\n'
+                b'  write_secret_file "database-url" "postgresql+asyncpg://ue_app:${app_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "migration-database-url" "postgresql+asyncpg://ue_migrator:${migrator_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "redis-backend-url" "redis://:${redis_password}@${RELEASE}-redis-master:6379/0"\n'
+            ),
+            (
+                b'  write_secret_file "redis-password" "$redis_password"\n'
+                b'  write_secret_file "database-url" "postgresql+asyncpg://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "migration-database-url" "postgresql+asyncpg://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "redis-backend-url" "redis://:${redis_password}@${RELEASE}-redis-master:6379/0"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'  write_secret_file "nats-auth-token" "$nats_token"\n'
+                b'  write_secret_file "keda-postgresql-url" "postgresql://ue_app:${app_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "backup-database-url" "postgresql://ue_app:${app_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "gateway-jwt" "$(random_hex)"\n'
+            ),
+            (
+                b'  write_secret_file "nats-auth-token" "$nats_token"\n'
+                b'  write_secret_file "keda-postgresql-url" "postgresql://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "backup-database-url" "postgresql://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "gateway-jwt" "$(random_hex)"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'  create_spire_entry "$agent_id" "$FILE_PROCESSOR_SPIFFE_ID" "${RELEASE}-file-processor"\n'
+                b"}\n"
+                b"\n"
+                b"# The logins of infrastructure/postgres-roles, as Compose and deploy/kind create them:\n"
+                b"# ue_migrator owns the schema and ue_app serves requests. Passwords travel on stdin\n"
+                b"# only, and the image trusts the local socket inside the pod.\n"
+                b"provision_database_roles() {\n"
+                b'  local script="${WORK_DIR}/secret-files/database-roles.psql" migrator_password app_password\n'
+                b'  migrator_password="$(<"${WORK_DIR}/secret-files/migrator-password")" || return 1\n'
+                b'  app_password="$(<"${WORK_DIR}/secret-files/app-password")" || return 1\n'
+                b"  {\n"
+                b"    printf '\\\\set db university\\n'\n"
+                b'    printf "\\\\\\\\set migrator_password \'%s\'\\n" "$migrator_password"\n'
+                b'    printf "\\\\\\\\set app_password \'%s\'\\n" "$app_password"\n'
+                b'    printf "\\\\\\\\set worker_password \'%s\'\\n" "$(random_hex)"\n'
+                b"    printf '\\\\i /bootstrap/bootstrap-app-roles.sql\\n'\n"
+                b'  } > "$script"\n'
+                b'  kubectl -n "$NAMESPACE" exec -i deployment/ue-postgres -- \\\n'
+                b'    psql -X -q -v ON_ERROR_STOP=1 -U postgres -d university -f - < "$script"\n'
+                b"}\n"
+                b"\n"
+                b"deploy_stack() {\n"
+                b"  local postgres_image\n"
+                b'  postgres_image="$(read_tracked_pin "${ROOT_DIR}/charts/university-ecosystem/values.yaml" \'s|^[[:space:]]*postgresImage:[[:space:]]*"(pgvector/pgvector:pg17@sha256:[0-9a-f]{64})"[[:space:]]*$|\\1|p\')"\n'
+            ),
+            (
+                b'  create_spire_entry "$agent_id" "$FILE_PROCESSOR_SPIFFE_ID" "${RELEASE}-file-processor"\n'
+                b"}\n"
+                b"\n"
+                b"deploy_stack() {\n"
+                b"  local postgres_image\n"
+                b'  postgres_image="$(read_tracked_pin "${ROOT_DIR}/charts/university-ecosystem/values.yaml" \'s|^[[:space:]]*postgresImage:[[:space:]]*"(pgvector/pgvector:pg17@sha256:[0-9a-f]{64})"[[:space:]]*$|\\1|p\')"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'    --from-file="keda-postgresql-url=${WORK_DIR}/secret-files/keda-postgresql-url" \\\n'
+                b'    --from-file="backup-database-url=${WORK_DIR}/secret-files/backup-database-url" \\\n'
+                b"    --dry-run=client --output=yaml | kubectl apply -f -\n"
+                b'  kubectl -n "$NAMESPACE" create configmap postgres-roles-bootstrap \\\n'
+                b'    --from-file="${ROOT_DIR}/infrastructure/postgres-roles" \\\n'
+                b"    --dry-run=client --output=yaml | kubectl apply -f -\n"
+                b"  install_grpc_mtls_secrets || return 1\n"
+            ),
+            (
+                b'    --from-file="keda-postgresql-url=${WORK_DIR}/secret-files/keda-postgresql-url" \\\n'
+                b'    --from-file="backup-database-url=${WORK_DIR}/secret-files/backup-database-url" \\\n'
+                b"    --dry-run=client --output=yaml | kubectl apply -f -\n"
+                b"  install_grpc_mtls_secrets || return 1\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"            - name: POSTGRES_USER\n"
+                b"              value: postgres\n"
+                b"            - name: POSTGRES_DB\n"
+            ),
+            (
+                b"            - name: POSTGRES_USER\n"
+                b"              value: ue_app\n"
+                b"            - name: POSTGRES_DB\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"              mountPath: /var/lib/postgresql/data\n"
+                b"            - name: bootstrap\n"
+                b"              mountPath: /bootstrap\n"
+                b"              readOnly: true\n"
+                b"      volumes:\n"
+            ),
+            (b"              mountPath: /var/lib/postgresql/data\n      volumes:\n"),
+            1,
+        ),
+        (
+            (
+                b"          emptyDir: {}\n"
+                b"        - name: bootstrap\n"
+                b"          configMap:\n"
+                b"            name: postgres-roles-bootstrap\n"
+                b"---\n"
+            ),
+            (b"          emptyDir: {}\n---\n"),
+            1,
+        ),
+        (
+            (
+                b'  kubectl -n "$NAMESPACE" rollout status deployment/ue-postgres --timeout=300s\n'
+                b"  provision_database_roles || return 1\n"
+                b"  # This disposable database starts empty. Run the tracked migration before\n"
+            ),
+            (
+                b'  kubectl -n "$NAMESPACE" rollout status deployment/ue-postgres --timeout=300s\n'
+                b"  # This disposable database starts empty. Run the tracked migration before\n"
+            ),
+            1,
+        ),
+    ),
+    _PROOFROLES_CONTRACT: (
+        (
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"provision_database_roles() {{ :; }}\n"
+                b"wait_for_file_process_stream() {{ :; }}\n"
+            ),
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"wait_for_file_process_stream() {{ :; }}\n"
+            ),
+            2,
+        ),
+        (
+            (
+                b"        return all(labels.get(key) == value for key, value in peer.items())\n"
+                b"\n"
+                b"    # The server's own superuser is neither runtime login, and it sees the tracked\n"
+                b"    # role bootstrap.\n"
+                b'    pod = deployment["spec"]["template"]["spec"]\n'
+                b'    container = pod["containers"][0]\n'
+                b'    env = {item["name"]: item.get("value") for item in container["env"]}\n'
+                b'    assert env["POSTGRES_USER"] == "postgres"\n'
+                b"    assert {\n"
+                b'        "name": "bootstrap",\n'
+                b'        "mountPath": "/bootstrap",\n'
+                b'        "readOnly": True,\n'
+                b'    } in container["volumeMounts"]\n'
+                b"    assert {\n"
+                b'        "name": "bootstrap",\n'
+                b'        "configMap": {"name": "postgres-roles-bootstrap"},\n'
+                b'    } in pod["volumes"]\n'
+                b'    assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"\n'
+                b'    assert not matches({"app": "ue-postgres"})\n'
+            ),
+            (
+                b"        return all(labels.get(key) == value for key, value in peer.items())\n"
+                b"\n"
+                b'    assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"\n'
+                b'    assert not matches({"app": "ue-postgres"})\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b"FILE_PROCESSOR_SPIFFE_ID=file-processor\n"
+                b"seen_admin= seen_migrator= seen_app=\n"
+                b"migration_seen=0 runtime_seen=0\n"
+                b"write_secret_file() {{\n"
+                b'  case "$1" in\n'
+                b'    postgres-password) seen_admin="$2" ;;\n'
+                b'    migrator-password) seen_migrator="$2" ;;\n'
+                b'    app-password) seen_app="$2" ;;\n'
+                b"    database-url)\n"
+                b'      [[ -n "$seen_app" ]]\n'
+                b'      [[ "$2" == "postgresql+asyncpg://ue_app:${{seen_app}}@ue-postgres:5432/university" ]]\n'
+                b"      runtime_seen=1 ;;\n"
+                b"    migration-database-url)\n"
+                b'      [[ -n "$seen_migrator" ]]\n'
+                b'      [[ "$2" == "postgresql+asyncpg://ue_migrator:${{seen_migrator}}@ue-postgres:5432/university" ]]\n'
+                b"      migration_seen=1 ;;\n"
+            ),
+            (
+                b"FILE_PROCESSOR_SPIFFE_ID=file-processor\n"
+                b"postgres_password=\n"
+                b"migration_seen=0\n"
+                b"write_secret_file() {{\n"
+                b'  case "$1" in\n'
+                b'    postgres-password) postgres_password="$2" ;;\n'
+                b"    migration-database-url)\n"
+                b'      [[ -n "$postgres_password" ]]\n'
+                b'      [[ "$2" == "postgresql+asyncpg://ue_app:${{postgres_password}}@ue-postgres:5432/university" ]]\n'
+                b"      migration_seen=1 ;;\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"write_values_file\n"
+                b'test "$migration_seen$runtime_seen" = 11\n'
+                b'test "$seen_admin" != "$seen_migrator"\n'
+                b'test "$seen_admin" != "$seen_app"\n'
+                b'test "$seen_migrator" != "$seen_app"\n'
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b'    assert result.returncode == 0, "migration target must match the owned database"\n'
+                b"\n"
+                b"\n"
+                b'@pytest.mark.parametrize("psql_exit", [0, 3])\n'
+                b"def test_proof_logins_come_from_the_tracked_role_bootstrap(\n"
+                b"    tmp_path: Path, psql_exit: int\n"
+                b") -> None:\n"
+                b'    command = f"""set -euo pipefail\n'
+                b'{_shell_function("random_hex")}\n'
+                b'{_shell_function("random_fernet")}\n'
+                b'{_shell_function("write_secret_file")}\n'
+                b'{_shell_function("write_values_file")}\n'
+                b'{_shell_function("provision_database_roles")}\n'
+                b"WORK_DIR={shlex.quote(_bash_path(tmp_path))}\n"
+                b"LOCAL_REGISTRY_ADDRESS=127.0.0.1:32768\n"
+                b"IMAGE_TAG=proof\n"
+                b"NAMESPACE=university-ecosystem\n"
+                b"RELEASE=ue\n"
+                b"BACKEND_SVC=backend\n"
+                b"GATEWAY_SVC=gateway\n"
+                b"FILE_PROCESSOR_SVC=processor\n"
+                b"TRUST_DOMAIN=university.ecosystem\n"
+                b"BACKEND_SPIFFE_ID=backend\n"
+                b"GATEWAY_SPIFFE_ID=gateway\n"
+                b"WS_HUB_SPIFFE_ID=ws-hub\n"
+                b"FILE_PROCESSOR_SPIFFE_ID=file-processor\n"
+                b"openssl() {{\n"
+                b'  if [[ "$1" == genrsa ]]; then :; else command openssl "$@"; fi\n'
+                b"}}\n"
+                b"kubectl() {{\n"
+                b'  printf \'%s\\\\n\' "$*" > "$WORK_DIR/kubectl-arguments"\n'
+                b'  cat > "$WORK_DIR/kubectl-stdin"\n'
+                b"  return {psql_exit}\n"
+                b"}}\n"
+                b"write_values_file\n"
+                b"provision_database_roles\n"
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b'    assert result.returncode == psql_exit, "a refused bootstrap must stop the proof"\n'
+                b"\n"
+                b"    def read(name: str) -> str:\n"
+                b'        return (tmp_path / name).read_text(encoding="utf-8")\n'
+                b"\n"
+                b'    arguments = read("kubectl-arguments")\n'
+                b"    assert arguments.strip() == (\n"
+                b'        "-n university-ecosystem exec -i deployment/ue-postgres -- "\n'
+                b'        "psql -X -q -v ON_ERROR_STOP=1 -U postgres -d university -f -"\n'
+                b"    )\n"
+                b'    script = read("kubectl-stdin").splitlines()\n'
+                b"    values = dict(\n"
+                b'        line.removeprefix("\\\\set ").split(" ", 1)\n'
+                b"        for line in script\n"
+                b'        if line.startswith("\\\\set ")\n'
+                b"    )\n"
+                b"    assert set(values) == {\n"
+                b'        "db",\n'
+                b'        "migrator_password",\n'
+                b'        "app_password",\n'
+                b'        "worker_password",\n'
+                b"    }\n"
+                b'    assert values["db"] == "university"\n'
+                b"    for name, url, login in (\n"
+                b'        ("migrator_password", "migration-database-url", "ue_migrator"),\n'
+                b'        ("app_password", "database-url", "ue_app"),\n'
+                b"    ):\n"
+                b'        password = values[name].strip("\'")\n'
+                b'        assert re.fullmatch(r"[0-9a-f]{64}", password)\n'
+                b"        assert password not in arguments\n"
+                b'        assert read(f"secret-files/{url}") == (\n'
+                b'            f"postgresql+asyncpg://{login}:{password}@ue-postgres:5432/university"\n'
+                b"        )\n"
+                b'    assert script[-1] == "\\\\i /bootstrap/bootstrap-app-roles.sql"\n'
+                b'    assert (ROOT / "infrastructure/postgres-roles/bootstrap-app-roles.sql").is_file()\n'
+                b"\n"
+                b"\n"
+            ),
+            (
+                b"write_values_file\n"
+                b'test "$migration_seen" = 1\n'
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b'    assert result.returncode == 0, "migration target must match the owned database"\n'
+                b"\n"
+                b"\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"provision_database_roles() {{ printf 'ROLES\\\\n' >> \"$TRACE\"; }}\n"
+                b"wait_for_file_process_stream() {{ printf 'STREAM_READY\\\\n' >> \"$TRACE\"; }}\n"
+            ),
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"wait_for_file_process_stream() {{ printf 'STREAM_READY\\\\n' >> \"$TRACE\"; }}\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"    trace = trace_source.splitlines()\n"
+                b'    assert trace[:4] == ["===TRACE===", "POSTGRES_READY", "ROLES", "MIGRATION_APPLIED"]\n'
+                b'    if failure == "apply":\n'
+                b"        assert trace[4:] == []\n"
+                b'    elif failure == "wait":\n'
+                b'        assert trace[4:] == ["MIGRATION_WAIT"]\n'
+                b"    else:\n"
+                b"        assert trace[4:] == [\n"
+                b'            "MIGRATION_WAIT",\n'
+            ),
+            (
+                b"    trace = trace_source.splitlines()\n"
+                b'    assert trace[:3] == ["===TRACE===", "POSTGRES_READY", "MIGRATION_APPLIED"]\n'
+                b'    if failure == "apply":\n'
+                b"        assert trace[3:] == []\n"
+                b'    elif failure == "wait":\n'
+                b'        assert trace[3:] == ["MIGRATION_WAIT"]\n'
+                b"    else:\n"
+                b"        assert trace[3:] == [\n"
+                b'            "MIGRATION_WAIT",\n'
+            ),
+            1,
+        ),
+    ),
+}
+
+
+def _proofroles_source_predecessor(path: str, actual: bytes) -> bytes:
+    key = _cleanup1212_previous_path(path)
+    pins = _PROOFROLES_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _PROOFROLES_REVERSALS[key]:
+        assert restored.count(current_fragment) == count, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _proofroles_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _PROOFROLES_PINS.get(_cleanup1212_previous_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _proofroles_source_predecessor(path, actual)
+    return actual
+
+
+def _proofroles_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+
+
+def test_proofroles_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _PROOFROLES_PINS.items():
+        live = _proofroles_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _proofroles_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _proofroles_source_predecessor(path, restored) == restored
+        assert _proofroles_source_if_current(path, live) == restored
+        assert _proofroles_source_if_current(path, restored) == restored
+        renamed = _cleanup1212_live_path(path)
+        assert _proofroles_source_if_current(renamed, live) == restored
+    assert _proofroles_source_predecessor("unrelated", b"same") == b"same"
+    assert _proofroles_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_proofroles_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _PROOFROLES_PINS.items():
+        live = _proofroles_live_bytes(path)
+        restored = _proofroles_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+            _shard_rerun_source_if_current,
+            _e2exvfb_source_if_current,
+            _deps3_source_if_current,
+            _backup12_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_proofroles_keeps_the_lines_that_ledger_evidence_cites() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    script = _cleanup1212_live_path(_PROOFROLES_SCRIPT)
+    lines = (_CLEANUP1212_ROOT / script).read_text("utf-8").splitlines()
+    live_policy = json.loads((_CLEANUP1212_ROOT / _CLEANUP1212_POLICY).read_bytes())
+    cited = [
+        int(match[1])
+        for record in live_policy["records"]
+        if (match := re.search(re.escape(script) + r":(\d+)", record["evidence"]))
+    ]
+    assert cited == [246, 248]
+    assert all("existingSecret" in lines[number - 1] for number in cited)
+
+
+@pytest.mark.parametrize("path", sorted(_PROOFROLES_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "reintroduced"])
+def test_proofroles_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _proofroles_live_bytes(path)
+    current_fragment, predecessor_fragment, _count = _PROOFROLES_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _proofroles_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_PROOFROLES_REVERSALS)
+        for index in range(len(_PROOFROLES_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_proofroles_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _proofroles_live_bytes(path)
+    current_fragment, predecessor_fragment, count = _PROOFROLES_REVERSALS[path][index]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual + predecessor_fragment
+    previous, _ = _PROOFROLES_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PROOFROLES_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _proofroles_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_PROOFROLES_PINS))
+def test_proofroles_rejects_unrecognized_source(path: str) -> None:
+    actual = _proofroles_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _proofroles_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _cleanup1212_source_predecessor(path, actual)
