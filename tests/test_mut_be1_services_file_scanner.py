@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import io
 import logging
 import struct
@@ -745,47 +744,20 @@ async def test_scan_upload_with_clamd_default_30s_timeout_enforced(
     monkeypatch: pytest.MonkeyPatch,
     settings_obj: SimpleNamespace,
 ) -> None:
-    loop = asyncio.get_running_loop()
-    real_call_at = loop.call_at
-    now = loop.time()
-    scheduled: list[
-        tuple[float, asyncio.TimerHandle, Callable[..., object], tuple[object, ...]]
-    ] = []
+    real_timeout = asyncio.timeout
+    delays: list[float | None] = []
 
-    def fake_time() -> float:
-        return now
-
-    def tracking_call_at(
-        when: float,
-        callback: Callable[..., object],
-        *args: object,
-        context: contextvars.Context | None = None,
-    ) -> asyncio.TimerHandle:
-        handle = real_call_at(when, callback, *args, context=context)
-        scheduled.append((when, handle, callback, args))
-        return handle
+    def expired_timeout(delay: float | None) -> asyncio.Timeout:
+        delays.append(delay)
+        return real_timeout(0)
 
     async def stalling_connect(
         host: str, port: int
     ) -> tuple[_ChunkedReader, _MemoryWriter]:
-        nonlocal now
-        now += 30.0
-        for when, handle, callback, args in list(scheduled):
-            if when <= now and not handle.cancelled():
-                handle.cancel()
-                callback(*args)
-        gate: asyncio.Future[None] = loop.create_future()
-
-        def finish_gate() -> None:
-            if not gate.done():
-                gate.set_result(None)
-
-        loop.call_soon(finish_gate)
-        await gate
+        await asyncio.sleep(0)
         return _ChunkedReader([b"stream: OK\0"]), _MemoryWriter()
 
-    monkeypatch.setattr(loop, "time", fake_time)
-    monkeypatch.setattr(loop, "call_at", tracking_call_at)
+    monkeypatch.setattr(asyncio, "timeout", expired_timeout)
     monkeypatch.setattr(asyncio, "open_connection", stalling_connect)
     monkeypatch.setattr(file_scanner, "settings", settings_obj)
 
@@ -795,6 +767,7 @@ async def test_scan_upload_with_clamd_default_30s_timeout_enforced(
             size_limit=0,
         )
     assert str(exc_info.value) == "clamd scan timed out"
+    assert delays == [30.0]
 
 
 # ---------------------------------------------------------------------------
