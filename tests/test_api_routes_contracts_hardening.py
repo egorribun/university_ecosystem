@@ -823,11 +823,14 @@ async def test_api_034_unified_search_validation_logging_and_locale(
         headers=[(b"accept-language", b"en")],
     )
     user = SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")
+    listing = MagicMock()
+    listing.keep_listed = AsyncMock(side_effect=lambda _search_type, hits: hits)
 
     invalid_res = await search_api.unified_search.__dishka_orig_func__(
         request=req,
         response=Response(),
         search_svc=search_svc,
+        listing=listing,
         chat_svc=MagicMock(),
         q="math",
         type="invalid_type",
@@ -844,6 +847,7 @@ async def test_api_034_unified_search_validation_logging_and_locale(
         request=req,
         response=Response(),
         search_svc=search_svc,
+        listing=listing,
         chat_svc=MagicMock(),
         q="math",
         type="news",

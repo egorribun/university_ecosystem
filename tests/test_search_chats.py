@@ -20,6 +20,7 @@ from app.models.chat import Chat, Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
 from app.services.chat.query_service import ChatQueryService
 from app.services.search import SearchService
+from app.services.search_listing import SearchListingService
 
 _BASE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
@@ -215,6 +216,13 @@ class _SearchProvider(Provider):
     @provide(scope=Scope.APP)
     def chat_svc(self) -> ChatQueryService:
         return self._chat_svc
+
+    @provide(scope=Scope.APP)
+    def listing(self) -> SearchListingService:
+        # Elasticsearch is down in these tests, so there is nothing to check.
+        service = AsyncMock(spec=SearchListingService)
+        service.keep_listed.return_value = []
+        return service
 
 
 @pytest.fixture

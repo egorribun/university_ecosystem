@@ -12,6 +12,14 @@ from app.api.deps import get_current_user_from_dishka
 from app.main import app
 from app.services.chat.query_service import ChatQueryService
 from app.services.search import SearchService
+from app.services.search_listing import SearchListingService
+
+
+def _listing_of_everything() -> SearchListingService:
+    """Every hit counts as listed: these documents have no rows behind them."""
+    service = AsyncMock(spec=SearchListingService)
+    service.keep_listed.side_effect = lambda _search_type, hits: hits
+    return service
 
 
 class _NoChatsProvider(Provider):
@@ -20,6 +28,10 @@ class _NoChatsProvider(Provider):
         service = AsyncMock(spec=ChatQueryService)
         service.search_chats.return_value = []
         return service
+
+    @provide(scope=Scope.APP)
+    def listing(self) -> SearchListingService:
+        return _listing_of_everything()
 
 
 @pytest.fixture

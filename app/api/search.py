@@ -22,6 +22,7 @@ from app.core.ratelimit import sensitive_route_limit
 from app.repositories.chat_repository import ChatSearchRow
 from app.services.chat.query_service import ChatQueryService
 from app.services.search import SearchService
+from app.services.search_listing import SearchListingService
 
 logger = get_logger(__name__)
 
@@ -63,6 +64,7 @@ async def unified_search(
     request: Request,
     response: Response,
     search_svc: FromDishka[SearchService],
+    listing: FromDishka[SearchListingService],
     chat_svc: FromDishka[ChatQueryService],
     q: str = QueryParam(..., min_length=1, max_length=256, description="Search query"),
     type: str = QueryParam(
@@ -95,14 +97,15 @@ async def unified_search(
                     size=limit,
                     highlight=True,
                 )
-                results["news"] = _format_hits(raw, "news", locale=locale)
+                hits = _format_hits(raw, "news", locale=locale)
             except _SEARCH_UNAVAILABLE as exc:
                 logger.warning(
                     "unified_search_es_unavailable",
                     search_type="news",
                     error_type=exc.__class__.__name__,
                 )
-                results["news"] = []
+                hits = []
+            results["news"] = await listing.keep_listed("news", hits)
 
         elif search_type == "events":
             try:
@@ -113,14 +116,15 @@ async def unified_search(
                     size=limit,
                     highlight=True,
                 )
-                results["events"] = _format_hits(raw, "events", locale=locale)
+                hits = _format_hits(raw, "events", locale=locale)
             except _SEARCH_UNAVAILABLE as exc:
                 logger.warning(
                     "unified_search_es_unavailable",
                     search_type="events",
                     error_type=exc.__class__.__name__,
                 )
-                results["events"] = []
+                hits = []
+            results["events"] = await listing.keep_listed("events", hits)
 
         elif search_type == "chats":
             try:
