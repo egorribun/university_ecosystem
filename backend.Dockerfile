@@ -102,6 +102,9 @@ RUN /opt/venv/bin/python -c "import fastapi, sqlalchemy, urllib3; assert urllib3
 COPY --chown=app:app app ./app
 COPY --chown=app:app alembic ./alembic
 COPY --chown=app:app alembic.ini ./alembic.ini
+# The grant narrowing that app.services.runtime_grants applies after Alembic.
+COPY --chown=app:app infrastructure/postgres-roles/bootstrap-narrow-grants.sql \
+    ./infrastructure/postgres-roles/bootstrap-narrow-grants.sql
 
 # Ensure cache directory exists with correct permissions
 RUN mkdir -p /app/cache && chown -R app:app /app/cache

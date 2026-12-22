@@ -1,6 +1,8 @@
 import { renderHook, act } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest"
 
+import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
+
 const { idbGet, idbSet, idbKeys, idbDel, logError, campus } = vi.hoisted(() => ({
   idbGet: vi.fn(),
   idbSet: vi.fn(),
@@ -57,11 +59,11 @@ const flush = () =>
     await Promise.resolve()
   })
 
-let previousTimezone: string | undefined
+let browser: ReturnType<typeof mockBrowserTimeZone> | undefined
 
 /** The browser's own zone; reminders must not depend on it. */
 function setBrowserZone(timeZone: string) {
-  process.env.TZ = timeZone
+  browser = mockBrowserTimeZone(timeZone)
 }
 
 beforeEach(() => {
@@ -75,15 +77,14 @@ beforeEach(() => {
   MockNotification.permission = "default"
   vi.stubGlobal("Notification", MockNotification)
   campus.timeZone = "UTC"
-  previousTimezone = process.env.TZ
 })
 
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
-  if (previousTimezone === undefined) delete process.env.TZ
-  else process.env.TZ = previousTimezone
+  browser?.restore()
+  browser = undefined
 })
 
 describe("useScheduleReminders", () => {
