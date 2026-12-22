@@ -384,8 +384,10 @@ compose exec backup-agent python -m scripts.backup_agent healthcheck   # says wh
 
 - A dump whose name is dated more than 5 minutes ahead of the clock is neither
   counted nor removed by retention, here or off-host, and the last successful dump
-  is always kept. `db-backup` logs `dated in the future`; remove such a dump and its
-  `.sha256` by hand once a later backup is good.
+  is always kept. `db-backup` logs `dated ahead of the server clock`.
+  Check the server clock first: if it is behind, this is a good dump.
+  Only when `date -u` is right and a later backup is good does such a dump come
+  from a clock that ran ahead; then remove it and its `.sha256` by hand.
 - Files manifests carry a sequence number that only grows. The one taken last stays
   the newest whatever date its name carries, and it rotates like any other.
 
@@ -527,8 +529,9 @@ drops nothing: each database is restored beside the live one and then takes its
 name.
 
 1. **Collect the backup.** Pick one round: the four dumps with the newest common
-   date, not counting a date in the future ([wrong clock](#a-wrong-clock)), and
-   copy them to `./restore`. On the same server:
+   date, and copy them to `./restore`. If dates lie ahead of the server clock,
+   check the clock before you pass them over ([a wrong clock](#a-wrong-clock)).
+   On the same server:
 
    ```bash
    mkdir -p restore
@@ -568,10 +571,11 @@ name.
      python -m scripts.backup_agent restore-files --source /restore/files
    ```
 
-   The manifest taken last is used, whatever date its name carries. When you
-   restore an older application dump, pass
-   `--manifest files-<stamp>.json` of the oldest manifest whose `database_dumps`
-   names that dump.
+   The manifest taken last is used, whatever date its name carries; the command
+   logs which one and why. If a damaged manifest is or may be the last one,
+   nothing is restored: choose one yourself with `--manifest`. When you restore an
+   older application dump, pass `--manifest files-<stamp>.json` of the oldest
+   manifest whose `database_dumps` names that dump.
 
 4. **Databases: application, SpiceDB, then Temporal.** `university` is the default
    of `POSTGRES_USER` and `POSTGRES_DB`; use your values. Each new database gets

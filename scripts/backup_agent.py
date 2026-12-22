@@ -587,13 +587,19 @@ def _named_time(name: str) -> int:
     return int(moment.timestamp())
 
 
-def _sequence(payload: str | bytes, name: str) -> int:
-    """The sequence number of a manifest; one without it is placed by its name."""
+def _recorded_sequence(payload: str | bytes) -> int | None:
+    """The sequence number written in a manifest, if it can still be read."""
     try:
         value = json.loads(payload).get("sequence")
     except (AttributeError, ValueError):
-        value = None
-    return value if type(value) is int and value > 0 else _named_time(name)
+        return None
+    return value if type(value) is int and value > 0 else None
+
+
+def _sequence(payload: str | bytes, name: str) -> int:
+    """The sequence number of a manifest; one without it is placed by its name."""
+    recorded = _recorded_sequence(payload)
+    return _named_time(name) if recorded is None else recorded
 
 
 def _file_order(path: Path) -> tuple[int, str]:
@@ -1183,13 +1189,51 @@ async def restore_files(config: AgentConfig, source: Path, name: str | None) -> 
         await _restore_files(config, source, name)
 
 
+def _latest_manifest_to_restore(manifests: Path, names: list[str]) -> str:
+    """The manifest taken last, for a restore that names none.
+
+    A damaged manifest is never passed over in silence when it is, or may be, the
+    latest: one without a readable sequence number is placed by its name, which a
+    wrong clock can have dated too early.
+    """
+    readable: list[str] = []
+    suspects: list[str] = []
+    for name in names:
+        try:
+            read_manifest(manifests / name)
+        except (BackupArtifactError, OSError, ValueError):
+            try:
+                placed = _recorded_sequence((manifests / name).read_bytes())
+            except OSError:
+                placed = None
+            if name == names[-1] or placed is None:
+                suspects.append(name)
+        else:
+            readable.append(name)
+    if suspects:
+        raise BackupArtifactError(
+            f"damaged and possibly the latest: {', '.join(suspects)}; nothing was "
+            "restored. Choose a manifest with --manifest (readable, newest first: "
+            f"{', '.join(reversed(readable[-3:])) or 'none'})"
+        )
+    chosen = names[-1]
+    dated = max(names, key=_named_time)
+    reason = "it was taken last"
+    if _named_time(dated) > _named_time(chosen):
+        reason += f"; {dated} carries a later date from a wrong clock"
+    log(f"restoring {chosen}: {reason}")
+    return chosen
+
+
 async def _restore_files(config: AgentConfig, source: Path, name: str | None) -> None:
     names = manifest_names(source / "manifests")
     if name is None:
         if not names:
             raise BackupArtifactError("there is no files manifest to restore")
-        name = names[-1]
-    if name not in names:
+        name = _latest_manifest_to_restore(source / "manifests", names)
+    elif name in names:
+        log(f"restoring {name}: chosen with --manifest")
+    else:
         raise BackupArtifactError("no such files manifest")
     manifest = read_manifest(source / "manifests" / name)
     # Verify every blob before the first upload, so nothing is restored partially

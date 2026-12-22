@@ -269,7 +269,7 @@ prune_old_dumps() {
     excess=$((0 - DB_BACKUP_KEEP))
     for old_dump in "$@"; do
         if dated_after "$old_dump" "$latest"; then
-            log "retention: ${old_dump##*/} is dated in the future; not counted, remove it by hand"
+            log "retention: ${old_dump##*/} is dated ahead of the server clock; not counted and not removed. Check the server clock first: if it is behind, this is a good dump."
         else
             excess=$((excess + 1))
         fi

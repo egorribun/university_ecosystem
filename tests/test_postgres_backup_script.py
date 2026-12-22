@@ -1179,6 +1179,9 @@ def test_a_marker_from_the_future_is_unhealthy_and_does_not_suppress_dumps(
     assert len(sandbox.dumps()) == 1
 
 
+CHECK_THE_CLOCK = "Check the server clock first: if it is behind, this is a good dump."
+
+
 def test_dumps_named_in_the_future_are_neither_counted_nor_removed(
     sandbox: Sandbox,
 ) -> None:
@@ -1192,7 +1195,18 @@ def test_dumps_named_in_the_future_are_neither_counted_nor_removed(
     kept = set(sandbox.dumps())
     assert older not in kept and previous in kept
     assert future <= kept and len(kept) == 4
-    assert "dated in the future" in result.stdout
+    # A clock set back makes good dumps look like these: no deletion before a check.
+    lines = [
+        line for line in result.stdout.splitlines() if "ahead of the server" in line
+    ]
+    assert len(lines) == 2, result.stdout
+    assert all(line.endswith(CHECK_THE_CLOCK) for line in lines)
+    assert "remove it" not in result.stdout
+    runbook = ROOT / "docs" / "runbooks" / "database-backup-restore.md"
+    wrong_clock = runbook.read_text(encoding="utf-8").split("### A wrong clock")[1]
+    wrong_clock = " ".join(wrong_clock.split("\n### ")[0].split())
+    assert CHECK_THE_CLOCK in wrong_clock
+    assert wrong_clock.index(CHECK_THE_CLOCK) < wrong_clock.index("remove it")
 
 
 def test_the_reference_is_counted_from_the_last_successful_dump(

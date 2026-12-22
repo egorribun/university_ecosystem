@@ -1150,3 +1150,65 @@ def test_the_last_successful_dump_is_copied_even_with_an_older_name(
     assert _copied(config)
 
     assert f"university-backup/databases/{name}" in stack.remote.objects
+
+
+def _under_a_fast_then_a_right_clock(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, config: agent.AgentConfig
+) -> tuple[str, str]:
+    """Two snapshots; returns the names of the stale future one and the latest."""
+    now = int(time.time())
+    for moment, data in ((now + 86_400, b"stale"), (now, b"current")):
+        _stamped(monkeypatch, moment)
+        stack.source.put("a", data)
+        assert _backed_up(config)
+    stale, latest = stack.manifests()
+    stack.source.objects.clear()
+    return stale, latest
+
+
+def test_a_restore_says_which_snapshot_it_takes_and_why(
+    stack: Stack,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = stack.config()
+    stale, latest = _under_a_fast_then_a_right_clock(stack, monkeypatch, config)
+    capsys.readouterr()
+
+    asyncio.run(agent.restore_files(config, stack.files, None))
+
+    assert (
+        f"restoring {latest}: it was taken last; {stale} carries a later date "
+        "from a wrong clock"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("damage", ["cut off", "zeroed", "another layout"])
+def test_a_damaged_latest_snapshot_is_never_replaced_in_silence(
+    stack: Stack,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    damage: str,
+) -> None:
+    config = stack.config()
+    stale, latest = _under_a_fast_then_a_right_clock(stack, monkeypatch, config)
+    path = stack.files / "manifests" / latest
+    content = path.read_bytes()
+    path.write_bytes(
+        {
+            "cut off": content[: len(content) // 3],
+            "zeroed": bytes(len(content)),
+            "another layout": content.replace(b'"bucket"', b'"basket"'),
+        }[damage]
+    )
+
+    with pytest.raises(agent.BackupArtifactError, match="--manifest") as refusal:
+        asyncio.run(agent.restore_files(config, stack.files, None))
+    assert latest in str(refusal.value)
+    assert stale in str(refusal.value)
+    assert not stack.source.objects
+
+    capsys.readouterr()
+    asyncio.run(agent.restore_files(config, stack.files, stale))
+    assert stack.source.objects["a"][0] == b"stale"
+    assert f"restoring {stale}: chosen with --manifest" in capsys.readouterr().out
