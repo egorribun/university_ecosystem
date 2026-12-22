@@ -952,8 +952,11 @@ async def test_only_an_accepted_login_upgrades_an_outdated_hash(
     assert await _stored_sources(db_session, user.email) == []
 
 
-async def test_guesses_during_a_broker_outage_do_not_show_which_accounts_exist(
-    db_session, user_factory, lockout_clock, monkeypatch
+@pytest.mark.parametrize(
+    "broker_error", [None, TimeoutError()], ids=["slow", "slow-then-down"]
+)
+async def test_a_slow_or_failing_broker_does_not_show_which_accounts_exist(
+    db_session, user_factory, lockout_clock, monkeypatch, broker_error
 ):
     monkeypatch.setattr(auth_models, "datetime", lockout_clock)
     password = make_test_password()
@@ -973,16 +976,24 @@ async def test_guesses_during_a_broker_outage_do_not_show_which_accounts_exist(
             answers.append((error.status_code, error.detail, error.headers))
         return answers
 
-    outage = AsyncMock(side_effect=TimeoutError())
-    with patch("app.tasks.email.send_lockout_alert.kick", new=outage):
+    async def take_five_seconds(*_args: object) -> None:
+        lockout_clock.advance(5)
+        if broker_error is not None:
+            raise broker_error
+
+    broker = AsyncMock(side_effect=take_five_seconds)
+    with patch("app.tasks.email.send_lockout_alert.kick", new=broker):
         known = await five_guesses(user.email)
         unknown = await five_guesses(_email())
 
+    # Retry-After included: the time the e-mail takes is not subtracted from it.
     assert known == unknown
     assert [answer[0] for answer in known] == [401, 401, 401, 401, 423]
-    outage.assert_awaited_once()
-    # No marker is left behind: the next lock sends the notice.
-    assert await _stored_sources(db_session, user.email) == [ATTACKER_IP] * 5
+    assert known[-1][2] == {"Retry-After": "30"}
+    broker.assert_awaited_once()
+    # A notice that was not queued leaves no marker: the next lock sends it.
+    marker = [] if broker_error else ["owner-alert"]
+    assert await _stored_sources(db_session, user.email) == [ATTACKER_IP] * 5 + marker
 
 
 async def test_unreadable_lockout_history_stops_login_before_the_password_check(

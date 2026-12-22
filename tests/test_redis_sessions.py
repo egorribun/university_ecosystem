@@ -301,7 +301,7 @@ async def test_revocation_tombstones_the_token_drops_the_cache_and_announces_it(
             AsyncMock(return_value=revocation),
         )
         await cache.hset("session:v2:gone", mapping={"is_active": "1"})
-        announce = AsyncMock(wraps=revocation.publish)
+        announce = AsyncMock()
         monkeypatch.setattr(revocation, "publish", announce)
 
         await RedisSessionService(redis_url="redis://cache.test").revoke_session("gone")

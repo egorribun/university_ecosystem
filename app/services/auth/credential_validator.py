@@ -161,15 +161,19 @@ class CredentialValidator:
             extra={"lock_until": lock_until.isoformat()},
         )
         metrics.record_login_failure(reason="locked")
-        self._raise_lockout_response(locale, lock_until)
+        self._raise_lockout_response(locale, self._retry_after(locale, lock_until))
 
-    def _raise_lockout_response(self, locale: str, lock_until: datetime) -> NoReturn:
-        """Reject a login with the uniform request-locale 423 lockout response."""
-        from app.api.validation import raise_http_error
-
+    def _retry_after(self, locale: str, lock_until: datetime) -> int:
+        """Return the seconds of the lock that are left now."""
         _detail, retry_after = self.lockout_service.get_lockout_message(
             locale, lock_until
         )
+        return retry_after
+
+    def _raise_lockout_response(self, locale: str, retry_after: int) -> NoReturn:
+        """Reject a login with the uniform request-locale 423 lockout response."""
+        from app.api.validation import raise_http_error
+
         raise_http_error(
             status.HTTP_423_LOCKED,
             "errors.auth.account_locked",
@@ -210,7 +214,7 @@ class CredentialValidator:
             # This email is only an unverified login identifier, not a trusted
             # account address; notifying it would let attackers send arbitrary
             # lockout messages by submitting nonexistent accounts.
-            self._raise_lockout_response(locale, lock_until)
+            self._raise_lockout_response(locale, self._retry_after(locale, lock_until))
 
         from app.api.validation import raise_unauthorized
 
@@ -265,11 +269,14 @@ class CredentialValidator:
                 reason="lockout",
                 until=lock_until.isoformat(),
             )
+            # Read the time left before the e-mail is queued: a slow or failing
+            # broker must not make this answer differ from an unknown e-mail's.
+            retry_after = self._retry_after(locale, lock_until)
             # Do not send a security notification to an address the account has
             # not proven it controls.
             if getattr(user, "email_verified_at", None) is not None:
                 await self._alert_owner_once(user, email, locale)
-            self._raise_lockout_response(locale, lock_until)
+            self._raise_lockout_response(locale, retry_after)
 
         from app.api.validation import raise_unauthorized
 

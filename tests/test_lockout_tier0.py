@@ -375,16 +375,18 @@ def test_the_lockout_message_names_the_time_left_in_the_request_language(
 async def test_every_change_to_the_history_locks_that_email_first(operation) -> None:
     from app.services.auth.lockout import LockoutService
 
-    db = AsyncMock()
-    service = LockoutService(db)
+    calls = AsyncMock()
+    service = LockoutService(calls.db)
     service._is_postgresql = True
-    service.repo = AsyncMock()
-    service.repo.get_failed_attempts.return_value = []
+    service.repo = calls.repo
+    calls.repo.get_failed_attempts.return_value = []
 
     await operation(service, "locked@example.com")
 
-    db.execute.assert_awaited_once()
-    assert db.execute.await_args.args[1] == {"email": "locked@example.com"}
+    calls.db.execute.assert_awaited_once()
+    assert calls.db.execute.await_args.args[1] == {"email": "locked@example.com"}
+    # The lock is the first statement: nothing is read or written before it.
+    assert calls.mock_calls[0][0] == "db.execute"
 
 
 def test_active_lockout_message_includes_retry_details(monkeypatch) -> None:
