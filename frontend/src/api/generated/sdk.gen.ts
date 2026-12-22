@@ -3287,6 +3287,8 @@ export const unifiedSearchApiV1SearchGet = <ThrowOnError extends boolean = false
  * Spotify Auth Url
  *
  * Spotify Auth Url
+ *
+ * @deprecated
  */
 export const spotifyAuthUrlApiV1SpotifyAuthUrlGet = <ThrowOnError extends boolean = false>(
   options?: Options<SpotifyAuthUrlApiV1SpotifyAuthUrlGetData, ThrowOnError>
@@ -3310,6 +3312,8 @@ export const spotifyAuthUrlApiV1SpotifyAuthUrlGet = <ThrowOnError extends boolea
  * Spotify Callback
  *
  * Spotify Callback
+ *
+ * @deprecated
  */
 export const spotifyCallbackApiV1SpotifyCallbackGet = <ThrowOnError extends boolean = false>(
   options: Options<SpotifyCallbackApiV1SpotifyCallbackGetData, ThrowOnError>
@@ -3333,6 +3337,8 @@ export const spotifyCallbackApiV1SpotifyCallbackGet = <ThrowOnError extends bool
  * Disconnect
  *
  * Disconnect
+ *
+ * @deprecated
  */
 export const disconnectApiV1SpotifyDisconnectPost = <ThrowOnError extends boolean = false>(
   options?: Options<DisconnectApiV1SpotifyDisconnectPostData, ThrowOnError>
@@ -3356,6 +3362,8 @@ export const disconnectApiV1SpotifyDisconnectPost = <ThrowOnError extends boolea
  * Now Playing
  *
  * Now Playing
+ *
+ * @deprecated
  */
 export const nowPlayingApiV1SpotifyNowPlayingGet = <ThrowOnError extends boolean = false>(
   options?: Options<NowPlayingApiV1SpotifyNowPlayingGetData, ThrowOnError>
@@ -3379,6 +3387,8 @@ export const nowPlayingApiV1SpotifyNowPlayingGet = <ThrowOnError extends boolean
  * List Playlists
  *
  * List Playlists
+ *
+ * @deprecated
  */
 export const listPlaylistsApiV1SpotifyPlaylistsGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListPlaylistsApiV1SpotifyPlaylistsGetData, ThrowOnError>
