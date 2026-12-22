@@ -338,6 +338,22 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
     expect(view.count()).toBe(3)
   })
 
+  it("does not bring back a removed comment when an edit of it fails", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+    const id = view.id("mine")
+    server.remove("mine")
+    await view.more()
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("Rejected"))
+
+    await act(async () => {
+      await expect(view.result.current.updateCommentAsync(id, "edited")).rejects.toThrow()
+    })
+
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 3"])
+  })
+
   it.each([500, undefined])("keeps a comment whose deletion failed with %s", async (status) => {
     const server = fakeServer(3)
     const view = await open()
