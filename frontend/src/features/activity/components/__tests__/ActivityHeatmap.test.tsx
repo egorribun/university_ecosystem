@@ -105,6 +105,26 @@ describe("ActivityHeatmap", () => {
     expect(valueFor(dateOffset(-5))).toBe("0")
   })
 
+  it("labels a day before the covered range as having no data", async () => {
+    await renderWithRouter({
+      ui: () => (
+        <ActivityHeatmap
+          ariaLabel="Activity heatmap"
+          period="30d"
+          data={new Map([[todayIso(), 2]])}
+          coveredFrom={dateOffset(-10)}
+        />
+      ),
+      authProvider: false,
+    })
+
+    const label = `${dateOffset(-29)}: no data`
+    const cell = screen.getByRole("img", { name: label })
+    expect(cell).toHaveAttribute("aria-label", label)
+    expect(cell).toHaveAttribute("title", label)
+    expect(cell).toHaveClass("activity-heatmap-cell--unknown")
+  })
+
   it("renders without throwing when the data map is empty", async () => {
     await renderWithRouter({
       ui: () => <ActivityHeatmap ariaLabel="Empty heatmap" period="30d" data={new Map()} />,

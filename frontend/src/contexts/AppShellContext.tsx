@@ -30,7 +30,6 @@ const AppShellContext = createContext<AppShellContextValue | undefined>(undefine
 const isBrowser = () => typeof window !== "undefined"
 
 const prefersReducedMotionGlobal = () => {
-  if (!isBrowser() || typeof window.matchMedia !== "function") return false
   try {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches
   } catch {
@@ -110,7 +109,6 @@ const markScrollTopNext = () => {
 }
 
 const consumeScrollTopNext = (): boolean => {
-  if (!isBrowser()) return false
   try {
     const value = window.sessionStorage.getItem("__scrollTopNext")
     if (value === "1") {
@@ -118,7 +116,7 @@ const consumeScrollTopNext = (): boolean => {
       return true
     }
   } catch {
-    return false
+    /* noop */
   }
   return false
 }
