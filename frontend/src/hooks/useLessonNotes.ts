@@ -25,12 +25,20 @@ const noteId = lessonNoteId
 const selectOwner = getConfirmedUserId
 
 // Serialize each namespace so a late write can be rolled back without deleting
-// a newer note. Different accounts never share a persistence key.
-const writes = new Map<string, Promise<void>>()
+// a newer note. Different accounts never share a persistence key. A key's set
+// holds its writes in queue order until each settles; a load walks the live set,
+// so it also waits for a write queued after it started.
+const writes = new Map<string, Set<Promise<void>>>()
+function writesFor(key: string) {
+  const queued = writes.get(key) ?? new Set<Promise<void>>()
+  writes.set(key, queued)
+  return queued
+}
 function persistNote(key: string, lesson: string, note: LessonNote | null, owns: () => boolean) {
   const session = captureSessionEpoch()
   const isCurrent = () => session() && owns()
-  const pending = (writes.get(key) ?? Promise.resolve()).then(async () => {
+  const queued = writesFor(key)
+  const pending = ([...queued].pop() ?? Promise.resolve()).then(async () => {
     if (!isCurrent()) return
     try {
       const db = await getDatabaseLazily()
@@ -62,10 +70,8 @@ function persistNote(key: string, lesson: string, note: LessonNote | null, owns:
       logError("[schedule:notes]", err)
     }
   })
-  writes.set(key, pending)
-  void pending.finally(() => {
-    if (writes.get(key) === pending) writes.delete(key)
-  })
+  queued.add(pending)
+  void pending.finally(() => queued.delete(pending))
 }
 
 function persistPendingNote(pending: PendingNoteWrite) {
@@ -110,22 +116,23 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     if (!key) return
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
-      const owns: () => boolean = () => ownsAccount() && sessionIsCurrent()
+      const owns = () => ownsAccount() && sessionIsCurrent()
+      // True when this pass must stop: its effect is gone or its account changed,
+      // or the session was renewed and a new pass has taken over.
       const restartIfStale = () => {
-        if (owns()) return false
-        if (ownsAccount()) {
-          if (editSessionRef.current && !editSessionRef.current()) {
-            if (pendingWriteRef.current?.key === key) pendingWriteRef.current = null
-            editRevisionAtStart = editRevisionRef.current
-            setState({ key, note: null })
-          }
-          void load()
+        if (!ownsAccount()) return true
+        if (sessionIsCurrent()) return false
+        // A draft typed under the session that has ended is dropped.
+        if (editSessionRef.current && !editSessionRef.current()) {
+          if (pendingWriteRef.current?.key === key) pendingWriteRef.current = null
+          editRevisionAtStart = editRevisionRef.current
+          setState({ key, note: null })
         }
+        void load()
         return true
       }
-      while (owns()) {
-        const pendingWrite = writes.get(key!)
-        if (!pendingWrite) break
+      for (const pendingWrite of writesFor(key!)) {
+        if (!owns()) break
         await pendingWrite
       }
       if (restartIfStale()) return
@@ -251,7 +258,7 @@ export function useLessonNotesMap(lessonIds: string[]) {
     const ownsAccount = () => active && selectOwner(useAuthStore.getState()) === owner
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
-      const owns: () => boolean = () => ownsAccount() && sessionIsCurrent()
+      const owns = () => ownsAccount() && sessionIsCurrent()
       const restartIfStale = () => {
         if (owns()) return false
         if (ownsAccount()) void load()
