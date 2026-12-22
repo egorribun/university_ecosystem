@@ -241,25 +241,24 @@ jobs:
 
       - name: Start SpiceDB
         # The image pin of the Compose stack; a contract test keeps them equal.
-        # Healthy means its gRPC server answers the health probe.
+        # Ready means its gRPC server answers the health probe. The image has no
+        # shell, so the probe runs through `docker exec`, not `--health-cmd`.
         env:
           SPICEDB_GRPC_PRESHARED_KEY: ${{ steps.service_keys.outputs.spicedb }}
         run: |
           docker run -d --name spicedb -p 127.0.0.1:50051:50051 \
             -e SPICEDB_GRPC_PRESHARED_KEY -e SPICEDB_GRPC_NO_TLS=true \
-            --health-cmd="grpc_health_probe -addr=:50051" \
-            --health-interval=2s --health-timeout=5s --health-retries=15 \
             authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764 \
             serve --datastore-engine memory \
             --telemetry-endpoint= --skip-release-check=true
           for _ in {1..30}; do
-            if [[ "$(docker inspect --format '{{.State.Health.Status}}' spicedb)" == "healthy" ]]; then
+            if docker exec spicedb grpc_health_probe -addr=:50051; then
               echo "OK: SpiceDB ready"
               exit 0
             fi
             sleep 2
           done
-          echo "::error::SpiceDB did not become healthy within 60s"
+          echo "::error::SpiceDB did not become ready within 60s"
           docker logs spicedb || true
           exit 1
 

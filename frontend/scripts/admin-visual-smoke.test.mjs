@@ -1158,14 +1158,15 @@ test("every admin route has a seeded value to show and the API it comes from", a
     assert.match(api, /^\/api\/v1\//u)
     for (const locale of ["en", "ru"]) assert.ok([markers[locale]].flat().every(Boolean))
   }
-  assert.equal(deniedToNormalUser.length, 3)
+  assert.equal(deniedToNormalUser.length, 4)
 })
 
 function studentContext({ denied = 403, users = [{ id: "1" }], finalPath = "/dashboard" }) {
   const context = new EventEmitter()
   context.request = {
-    get: async (url) =>
-      url.endsWith("/api/v1/users")
+    // A student's only allowed user query is a search by name.
+    get: async (url, options) =>
+      options?.params?.full_name
         ? { status: () => 200, json: async () => users }
         : { status: () => denied },
   }
@@ -1192,6 +1193,7 @@ async function studentViolations(options) {
 test("the access check fails when a student gets anything meant for admins", async () => {
   assert.deepEqual(await studentViolations({}), [])
   assert.deepEqual(await studentViolations({ denied: 200 }), [
+    "admin_data_not_denied",
     "admin_data_not_denied",
     "admin_data_not_denied",
     "admin_data_not_denied",

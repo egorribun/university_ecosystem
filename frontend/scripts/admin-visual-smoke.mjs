@@ -253,9 +253,9 @@ async function showsSeededData(main, markers) {
 }
 
 /**
- * A signed-in student must be refused by every admin-only API, must not receive
- * e-mail addresses from the shared user search and must be turned away from an
- * admin page.
+ * A signed-in student must be refused by every admin-only API and the full user
+ * list, must not receive e-mail addresses from a name search and must be turned
+ * away from an admin page.
  */
 export async function verifyNormalUserGetsNoAdminData({
   context,
@@ -279,7 +279,10 @@ export async function verifyNormalUserGetsNoAdminData({
   }
 
   const usersPath = expectations.routes["/admin/users"].api
-  const usersResponse = await context.request.get(`${origin}${usersPath}`)
+  // The one user query a student is allowed: a search by name.
+  const usersResponse = await context.request.get(`${origin}${usersPath}`, {
+    params: { full_name: expectations.normalUserSearch },
+  })
   const users = usersResponse.status() === 200 ? await usersResponse.json() : null
   if (!Array.isArray(users) || users.length === 0 || users.some((user) => "email" in user)) {
     guard.record("admin_fields_exposed", {
@@ -1173,15 +1176,17 @@ async function main() {
 
       if (failed.length > 0 || summaries.length !== expectedCaptureCount) {
         throw setVisualExitCode(
-          new Error(
-            `${failed.length} failed capture(s); completed ${summaries.length}/${expectedCaptureCount} expected locale/route/theme combinations`
+          new AdminSmokeCheckError(
+            `${failed.length} failed capture(s); completed ${summaries.length}/${expectedCaptureCount} expected locale/route/theme combinations; ${guard.violations.length} violation(s)`
           ),
           1
         )
       }
       if (hydrationIssues.length > 0) {
         throw setVisualExitCode(
-          new Error(`${hydrationIssues.length}/${summaries.length} captures had hydration errors`),
+          new AdminSmokeCheckError(
+            `${hydrationIssues.length}/${summaries.length} captures had hydration errors`
+          ),
           2
         )
       }
@@ -1194,7 +1199,7 @@ async function main() {
         )
       }
       console.log(
-        `\nOK All ${summaries.length} admin captures verified /dashboard bootstrap, requested URL, locale, main landmark, admin theme, and route heading`
+        `\nOK All ${summaries.length} admin captures verified /dashboard bootstrap, requested URL, locale, main landmark, admin theme, route heading, and seeded data with no violations`
       )
       console.log(
         captureMatrix

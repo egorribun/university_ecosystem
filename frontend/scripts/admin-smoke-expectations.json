@@ -1,9 +1,11 @@
 {
   "normalUserEmail": "test@university.dev",
+  "normalUserSearch": "Анна",
   "deniedToNormalUser": [
     "/api/v1/admin/audit",
     "/api/v1/admin/feature-flags",
-    "/api/v1/notifications/admin/dead-letter"
+    "/api/v1/notifications/admin/dead-letter",
+    "/api/v1/users"
   ],
   "routes": {
     "/admin/audit": {

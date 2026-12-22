@@ -94,7 +94,9 @@ def test_admin_smoke_runs_the_compose_spicedb_with_the_canonical_grant() -> None
     )
     assert f" {compose['services']['spicedb']['image']} " in start["run"]
     assert "-p 127.0.0.1:50051:50051" in start["run"]
-    assert "{{.State.Health.Status}}" in start["run"]
+    # The image has no shell: `--health-cmd` would never report healthy.
+    assert "docker exec spicedb grpc_health_probe -addr=:50051" in start["run"]
+    assert "--health-cmd" not in start["run"]
     assert job["env"]["SPICEDB_ENDPOINT"] == "127.0.0.1:50051"
     assert grant["run"] == "uv run python scripts/seed_live_authorization.py"
     assert start_index < _smoke_step("Start backend")[0]
@@ -135,4 +137,8 @@ def test_admin_smoke_expectations_name_rows_the_seeds_create() -> None:
     )
     emails = {entry[0] for entry in seed_admin_data.EXTRA_USERS}
     assert set(routes["/admin/users"]["markers"].values()) <= emails
+    assert any(
+        entry[2].startswith(expectations["normalUserSearch"])
+        for entry in seed_admin_data.EXTRA_USERS
+    )
     assert expectations["normalUserEmail"] == seed_demo_data.DEMO_PRIMARY_USER_EMAIL
