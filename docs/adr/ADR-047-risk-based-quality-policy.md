@@ -4238,3 +4238,82 @@ requires the previous digests. No gate, threshold, required check or hook
 changes, and the active ledger is untouched. The inventory remains 242 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record is not scanner, hosted-check or release evidence.
+
+### Expiry renewal: disposition ledger, verifier and dated scanner exceptions (owner approved 2026-12-06)
+
+The owner approved renewing the dated exceptions that lapse on 2027-01-09 or
+2027-01-10 once, for one 90-day cycle, to one shared review day 2026-12-15 and
+expiry 2027-03-15, and on 2026-12-07 kept that review day even if the change
+lands later. Nothing else in an exception changes.
+
+- **Frozen-RC record.** It is not renewed. v1.0.0 and v1.0.1 are tagged, so
+  `quality/frozen-rc.json` returns to `null` and the record in the reserved
+  525th slot is deleted: the ledger holds 524 records again.
+- **Disposition ledger.** All 524 records of
+  `quality/security-false-positive-dispositions.json` move `reviewed_on` to
+  2026-12-15 and `expires_on` to 2027-03-15 (from 2027-01-10, and from
+  2027-01-09 for five records reviewed on 2026-11-02). As the owner decided,
+  records whose finding no longer exists are renewed unchanged too; a later
+  cleanup deletes them after 2027-01-10, with liveness recomputed on its own
+  base. Order, paths, detector types, categories, owners, approval status and
+  evidence are unchanged. Only records 306 and 505 change their identity.
+- **Verifier.** `scripts/verify_secrets_baseline.py` holds one shared renewal
+  constant, `_DISPOSITION_RENEWAL_EXPIRY` = 2027-03-15, with the review day 90
+  days earlier. Every rule that pinned an original review day or approval pair,
+  or capped the expiry at 2027-01-10, accepts either its original approval or
+  exactly the shared renewal pair, nothing in between. The general rules are
+  unchanged: approved status, a review day no later than the check day and an
+  expiry at most 90 days after the review.
+- **Semgrep ledger.** The 15 rows of `quality/semgrep-dispositions.json` move
+  `approved` from 2026-11-05 to 2026-12-15 and `expires` from 2027-01-10 to
+  2027-03-15. The Kyverno fixture assertion in
+  `tests/test_quality_workflow_contract.py` now expects the renewed Trivy
+  expiry. That file is a companion of row 13, so its digest moves from
+  `93965c29…` to `6172b75a…` and the public-integrity identity in record 505 is
+  rebound one-to-one to the SHA-1 of the new digest hex.
+- **Trivy and the Kyverno fixture.** The ten KSV entries and the three entries
+  of the original go-jose exception in `.trivyignore.yaml` expire on
+  2027-03-15. The file's SHA-256 moves from `74478c32…` to
+  `d16d14c7…`; `EXPECTED_IGNORE_POLICY_SHA256` and
+  `EXPECTED_IGNORE_EXPIRY` in
+  `scripts/quality/validate_trivy_kyverno_fixture.py` follow, and its 90-day
+  limit is unchanged. The identity of record 306 is rebound one-to-one to the
+  SHA-1 of the new digest hex, in the ledger and in the verifier.
+- **Dependency Review, OSV and govulncheck.** The go-jose/v3 v3.0.5 exception
+  for its three original advisories and the TruffleHog licence exception for
+  the same pin expire on 2027-03-15 in
+  `scripts/quality/verify_dependency_review_scope.py`, which the OSV and
+  govulncheck gates also read. Scopes, pins and decision dates are unchanged.
+- **Not covered: GHSA-6mp9-8xrw-74r4.** This advisory was added to the go-jose
+  exception on 2026-12-11, after the approval. It keeps 2027-01-10 in
+  `GHSA_EXCEPTIONS` and in `.trivyignore.yaml`. From that day the Dependency
+  Review preflight, and the OSV, govulncheck and Trivy gates wherever they
+  report the advisory, fail until the owner renews or removes it.
+- **ZAP.** Rules 40026, 10106, 10202, 20012 and 10055-6 in
+  `quality/zap-dispositions.json` carry approval 2026-12-15 and expiry
+  2027-03-15. The other eight rows of that ledger (10015, 10017, 10027, 10054,
+  10063, 40012, 40014 and 90022), whose expiry was set on 2026-12-08, are not
+  covered by the approval and keep 2027-01-10. From 2027-01-11 the ZAP disposition gate, and
+  with it `tests/test_zap_workflow.py` in the backend tests, fails until the
+  owner renews or removes them.
+- **Review dates without a check.** The actionlint pre-commit pin
+  `5dc52e8daa4ef51bfd76a648128474bd41d65df0` (rhysd/actionlint#745) and the
+  ADR-048 review move to 2027-03-15. Their scopes and exit criteria are
+  unchanged.
+
+A newest `_renewal` layer in `tests/test_verify_secrets_baseline.py` heads the
+source chain. It reverses exactly these edits in the two ledgers,
+`.trivyignore.yaml`, the Trivy validator and the quality workflow contract, and
+each result must match its pinned predecessor digest, so every older layer
+judges the bytes it pinned. The seven `main` tests that commit records and run
+on the real clock commit them with the renewal pair.
+
+On 2027-03-15 the Trivy, Kyverno fixture, Dependency Review, OSV and
+govulncheck checks fail, and on 2027-03-16 the ledger, Semgrep, ZAP and npm
+checks; the next renewal or removal must be on `main` by 2027-03-12. The
+frozen-RC test layer still expects a freeze record to expire on 2027-01-10, so
+a release freeze after that day needs an owner decision on the record's expiry.
+The inventory remains 242 baseline identities, 524 dispositions, 27 Gitleaks
+fingerprints and 15 Semgrep rows. This record adds no identity, inline
+allowlist pragma, wildcard or automatic approval and is not scanner,
+hosted-check or release evidence.
