@@ -25,7 +25,7 @@ import { ActivityUnavailableCard } from "./components/ActivityUnavailableCard"
 // The attendance trend is a daily share in percent.
 const PERCENT_DOMAIN = [0, 100] as const
 
-const RETRY_BUTTON_CLASS =
+const retryButtonClassName =
   "min-h-[44px] rounded-lg border border-border-subtle bg-surface px-5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 
 /**
@@ -180,7 +180,7 @@ export function ActivityFeature() {
           <Card role="alert" padding="none" className="mb-8 items-center gap-3 p-6 text-center">
             <h2 className="text-lg font-semibold text-text-primary">{t("activity:error.title")}</h2>
             <p className="text-sm text-text-secondary">{t("activity:error.description")}</p>
-            <button type="button" onClick={() => void refetch()} className={RETRY_BUTTON_CLASS}>
+            <button type="button" onClick={() => void refetch()} className={retryButtonClassName}>
               {t("activity:error.retry")}
             </button>
           </Card>
@@ -206,7 +206,7 @@ export function ActivityFeature() {
             <button
               type="button"
               onClick={() => void refetch()}
-              className={cn(RETRY_BUTTON_CLASS, "shrink-0")}
+              className={cn(retryButtonClassName, "shrink-0")}
             >
               {t("activity:partial.retry")}
             </button>

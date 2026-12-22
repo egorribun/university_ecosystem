@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/Card"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusDateKey } from "@/utils/campusTimezone"
 import { ActivityTimelineItem } from "./ActivityTimelineItem"
+import { compareNewestFirst } from "./timelineOrder"
 import type { AttendanceStats, GradeStats, ParticipationStats, TimelineEntry } from "../types"
 
 type ActivityTimelineProps = {
@@ -66,14 +67,7 @@ export const ActivityTimeline = memo(function ActivityTimeline({
     }
 
     // Sort descending by date
-    entries.sort((a, b) => {
-      const da = new Date(a.date).getTime()
-      const db = new Date(b.date).getTime()
-      if (Number.isNaN(da) && Number.isNaN(db)) return 0
-      if (Number.isNaN(da)) return 1
-      if (Number.isNaN(db)) return -1
-      return db - da
-    })
+    entries.sort(compareNewestFirst)
 
     return entries
   }, [attendance?.recent, grades?.recent, participation?.recent])
