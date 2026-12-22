@@ -66,14 +66,8 @@ function nextCommentsPage(
   _allPages: InteractionPage[],
   lastPageParam: CommentPageParam
 ): CommentPageParam | undefined {
-  const serverCount = lastPage.serverCommentsCount ?? lastPage.comments_count
   if (Object.hasOwn(lastPage, "next_cursor")) {
-    // A full page gets a cursor even when it is the last one. If it holds every
-    // comment the server counted, there is no next page to offer.
-    const holdsEveryComment = lastPage.serverCommentsLength === serverCount
-    return lastPage.next_cursor && !holdsEveryComment
-      ? { cursor: lastPage.next_cursor, requiresCursor: true }
-      : undefined
+    return lastPage.next_cursor ? { cursor: lastPage.next_cursor, requiresCursor: true } : undefined
   }
   // Only the initial probe may fall back when an older server omits cursors.
   // Numeric page parameters also preserve already-loaded legacy cache entries.
@@ -83,7 +77,7 @@ function nextCommentsPage(
     lastPage.comments.filter((comment) => !comment.id.startsWith(OPTIMISTIC_COMMENT_ID_PREFIX))
       .length
   const loaded = lastOffset + serverLength
-  const total = serverCount ?? loaded
+  const total = lastPage.serverCommentsCount ?? lastPage.comments_count ?? loaded
   return serverLength > 0 && loaded < total ? loaded : undefined
 }
 

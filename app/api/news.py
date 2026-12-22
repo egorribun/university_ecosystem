@@ -414,18 +414,25 @@ async def get_news_interact(
     if not news:
         raise_not_found("news", locale, resource_id=id)
 
+    # Cursor paging reads one row past the page to learn whether another page exists.
+    fetch_limit = limit if cursor is None else limit + 1
     if cursor_key is None:
         interactions = await service.get_interactions(
-            id, user.id if user else None, limit=limit, offset=offset
+            id, user.id if user else None, limit=fetch_limit, offset=offset
         )
     else:
         interactions = await service.get_interactions(
-            id, user.id if user else None, limit=limit, offset=offset, cursor=cursor_key
+            id,
+            user.id if user else None,
+            limit=fetch_limit,
+            offset=offset,
+            cursor=cursor_key,
         )
     response = schemas.NewsInteractionsOut.model_validate(interactions)
     if cursor is not None:
         response.next_cursor = None
-        if len(response.comments) == limit:
+        if len(response.comments) > limit:
+            del response.comments[limit:]
             last_comment = response.comments[-1]
             response.next_cursor = encode_datetime_cursor(
                 last_comment.created_at, str(last_comment.id)

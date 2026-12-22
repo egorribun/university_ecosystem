@@ -44,10 +44,7 @@ class NewsInteractionsOut(BaseModel):
     comments_count: int
     next_cursor: str | None = Field(
         default=None,
-        description=(
-            "Present only for cursor paging. A full final page may require one "
-            "additional empty request before this becomes null."
-        ),
+        description="Present only for cursor paging; null when no comment follows this page.",
     )
 
 

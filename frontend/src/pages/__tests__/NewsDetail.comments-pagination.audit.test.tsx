@@ -563,7 +563,7 @@ type Paging = "cursor" | "offset"
 
 /**
  * An article whose writes stay pending until the test answers them. "cursor" is the
- * current backend: every full page gets a cursor, even the last one. "offset" is a
+ * current backend: a page has a cursor only when a comment follows it. "offset" is a
  * server without cursors, where the comment count decides whether more remain.
  */
 async function openArticle(paging: Paging, count: number) {
@@ -596,17 +596,18 @@ async function openArticle(paging: Paging, count: number) {
       const limit = Number(params.get("limit"))
       const cursor = params.get("cursor")
       const offset = Number(params.get("offset"))
-      const page =
+      const following =
         paging === "cursor" && cursor !== "start"
-          ? rows.filter((row) => row.id > cursor!).slice(0, limit)
-          : rows.slice(offset, offset + limit)
+          ? rows.filter((row) => row.id > cursor!)
+          : rows.slice(offset)
+      const page = following.slice(0, limit)
       return HttpResponse.json({
         likes_count: 0,
         is_liked: false,
         comments: page,
         comments_count: rows.length,
         ...(paging === "cursor"
-          ? { next_cursor: page.length === limit ? page.at(-1)!.id : null }
+          ? { next_cursor: following.length > limit ? page.at(-1)!.id : null }
           : {}),
       })
     }),
@@ -705,6 +706,7 @@ describe("NewsDetail comment pagination control", () => {
     ["cursor", 23, 1, true, [true]],
     ["cursor", 23, 1, false, [true]],
     ["cursor", 23, 2, true, [false]],
+    ["cursor", 40, 2, true, [false, true]],
     ["offset", 0, 1, true, [false]],
     ["offset", 5, 1, true, [false]],
     ["offset", 5, 1, false, [false]],
