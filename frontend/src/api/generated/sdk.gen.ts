@@ -3260,10 +3260,11 @@ export const updateScheduleApiV1ScheduleIdPatch = <ThrowOnError extends boolean 
 /**
  * Unified Search
  *
- * Unified search across news and events.
+ * Unified search across news, events and the caller's own chats.
  *
- * Combines Elasticsearch full-text search.
- * Results are grouped by type for the frontend SearchDialog.
+ * News and events come from Elasticsearch full-text search. Chats are matched
+ * by title and participant names only, among the chats the caller is a member
+ * of. Results are grouped by type for the frontend SearchDialog.
  */
 export const unifiedSearchApiV1SearchGet = <ThrowOnError extends boolean = false>(
   options: Options<UnifiedSearchApiV1SearchGetData, ThrowOnError>

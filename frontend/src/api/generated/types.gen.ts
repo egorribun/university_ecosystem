@@ -7387,7 +7387,7 @@ export type UnifiedSearchApiV1SearchGetData = {
     /**
      * Type
      *
-     * Search type: news, events, or all
+     * Search type: news, events, chats, or all
      */
     type?: string
     /**

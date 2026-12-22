@@ -12755,7 +12755,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Unified search across news and events.\n\nCombines Elasticsearch full-text search.\nResults are grouped by type for the frontend SearchDialog.",
+        "description": "Unified search across news, events and the caller's own chats.\n\nNews and events come from Elasticsearch full-text search. Chats are matched\nby title and participant names only, among the chats the caller is a member\nof. Results are grouped by type for the frontend SearchDialog.",
         "operationId": "unified_search_api_v1_search_get",
         "parameters": [
           {
@@ -12772,13 +12772,13 @@
             }
           },
           {
-            "description": "Search type: news, events, or all",
+            "description": "Search type: news, events, chats, or all",
             "in": "query",
             "name": "type",
             "required": false,
             "schema": {
               "default": "all",
-              "description": "Search type: news, events, or all",
+              "description": "Search type: news, events, chats, or all",
               "title": "Type",
               "type": "string"
             }

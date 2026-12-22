@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 from app.api.validation import ensure_exists, raise_forbidden, raise_not_found
 from app.api.ws.presence import build_presence_map
-from app.repositories.chat_repository import ChatRepository
+from app.repositories.chat_repository import ChatRepository, ChatSearchRow
 from app.schemas.chat import (
     ChatParticipant,
     ChatResponse,
@@ -78,6 +78,10 @@ def _without_deleted_attachments(message: MessageDTO) -> MessageDTO:
     if message.deleted_at is None or not message.attachments:
         return message
     return message.model_copy(update={"attachments": []})
+
+
+# Bounds the number of LIKE conditions one search can add.
+_SEARCH_MAX_WORDS = 8
 
 
 class ChatQueryService:
@@ -212,6 +216,15 @@ class ChatQueryService:
             has_more=has_more,
             next_cursor=next_cursor,
         )
+
+    async def search_chats(
+        self, user_id: uuid.UUID, query: str, limit: int
+    ) -> list[ChatSearchRow]:
+        """Search the user's chats by title and participant names."""
+        words = query.lower().replace("ё", "е").split()[:_SEARCH_MAX_WORDS]
+        if not words:
+            return []
+        return await self.repository.search_chats(user_id, words, limit)
 
     async def get_chat_details(
         self, chat_id: uuid.UUID, user: User, locale: str

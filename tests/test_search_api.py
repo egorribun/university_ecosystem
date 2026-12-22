@@ -10,7 +10,16 @@ from httpx import AsyncClient
 import app.models as models
 from app.api.deps import get_current_user_from_dishka
 from app.main import app
+from app.services.chat.query_service import ChatQueryService
 from app.services.search import SearchService
+
+
+class _NoChatsProvider(Provider):
+    @provide(scope=Scope.APP)
+    def chat_svc(self) -> ChatQueryService:
+        service = AsyncMock(spec=ChatQueryService)
+        service.search_chats.return_value = []
+        return service
 
 
 @pytest.fixture
@@ -75,7 +84,9 @@ async def test_unified_search_all_success(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
@@ -87,6 +98,7 @@ async def test_unified_search_all_success(
         assert data["query"] == "test"
         assert "news" in data["results"]
         assert "events" in data["results"]
+        assert data["results"]["chats"] == []
 
         news_results = data["results"]["news"]
         assert len(news_results) == 1
@@ -141,7 +153,9 @@ async def test_unified_search_only_news(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
@@ -180,7 +194,9 @@ async def test_unified_search_connection_error_fallback(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
@@ -227,7 +243,9 @@ async def test_unified_search_only_events(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
@@ -259,7 +277,9 @@ async def test_unified_search_invalid_type(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
@@ -301,7 +321,9 @@ async def test_unified_search_non_string_fallback(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
@@ -350,7 +372,9 @@ async def test_unified_search_sdk_failures_fall_back_to_empty_results(
             return mock_search_service
 
     original_container = getattr(app.state, "dishka_container", None)
-    app.state.dishka_container = make_async_container(TestProvider())
+    app.state.dishka_container = make_async_container(
+        TestProvider(), _NoChatsProvider()
+    )
 
     try:
         resp = await async_client.get(
