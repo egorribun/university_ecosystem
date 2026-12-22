@@ -13,7 +13,7 @@ import enMapData from "../i18n/locales/en/map.json"
 import ruMapData from "../i18n/locales/ru/map.json"
 import { CAMPUS_STRUCTURE_ACADEMIC } from "./campusBuildingsStructureAcademic"
 import { CAMPUS_STRUCTURE_ADMINISTRATIVE } from "./campusBuildingsStructureAdministrative"
-import { CAMPUS_STRUCTURE_RESIDENTIAL } from "./campusBuildingsStructureResidential"
+import { createResidentialStructure } from "./campusBuildingsStructureResidential"
 import type { BuildingStructure } from "./campusBuildingsStructureTypes"
 
 /* ── Type Definitions ──────────────────────────── */
@@ -151,11 +151,14 @@ export const BUILDING_COLORS: Record<
  * Floor counts from totadres.ru building registry data.
  * Rooms are representative samples — will be expanded.
  */
-const CAMPUS_STRUCTURE: BuildingStructure[] = [
-  ...CAMPUS_STRUCTURE_ACADEMIC,
-  ...CAMPUS_STRUCTURE_ADMINISTRATIVE,
-  ...CAMPUS_STRUCTURE_RESIDENTIAL,
-]
+function campusStructure(): BuildingStructure[] {
+  return [
+    ...CAMPUS_STRUCTURE_ACADEMIC,
+    ...CAMPUS_STRUCTURE_ADMINISTRATIVE,
+    ...createResidentialStructure(),
+  ]
+}
+
 /* ── Locale-aware data loading ────────────────────── */
 
 interface LocalizedBuildingMeta {
@@ -208,7 +211,7 @@ export function getCampusBuildings(locale?: string): CampusBuilding[] {
 
   const localeData = resolveLocaleData(locale)
 
-  const result = CAMPUS_STRUCTURE.map((struct) => {
+  const result = campusStructure().map((struct) => {
     const meta = localeData.buildings[struct.letter]
     const colors = BUILDING_COLORS[struct.letter]
 

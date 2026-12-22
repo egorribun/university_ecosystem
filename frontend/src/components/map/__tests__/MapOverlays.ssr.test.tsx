@@ -15,14 +15,14 @@ vi.mock("@/contexts/CampusTimezoneContext", () => ({
 import { MapShortcutsOverlay } from "@/components/map/MapShortcutsOverlay"
 import { MapSidebar } from "@/components/map/MapSidebar"
 
-const BUILDING = getCampusBuildings("ru")[0]!
-
 function sidebar(isMobile: boolean) {
+  // Read inside the test: a load-time call would turn the campus data mutants static.
+  const building = getCampusBuildings("ru")[0]!
   return renderToString(
     <AppShellProvider>
       <MapSidebar
-        building={BUILDING}
-        floor={BUILDING.floors[0]}
+        building={building}
+        floor={building.floors[0]}
         selectedFloor={1}
         selectedRoom={null}
         onFloorChange={() => {}}

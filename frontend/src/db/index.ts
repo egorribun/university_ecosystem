@@ -3,11 +3,11 @@ import { getRxStorageDexie } from "rxdb/plugins/storage-dexie"
 import { disableWarnings, RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 
-import { scheduleSchema, type ScheduleDoc } from "./schemas/schedule"
-import { notesSchema, type NoteDoc } from "./schemas/notes"
-import { messagesSchema, type MessageDoc } from "./schemas/messages"
+import { createScheduleSchema, type ScheduleDoc } from "./schemas/schedule"
+import { createNotesSchema, type NoteDoc } from "./schemas/notes"
+import { createMessagesSchema, type MessageDoc } from "./schemas/messages"
 import {
-  OFFLINE_DATABASE_NAME,
+  offlineDatabaseName,
   pendingOfflineDatabasePurge,
   registerOfflineDatabaseCloser,
 } from "./purge"
@@ -46,16 +46,16 @@ export async function getDatabase(): Promise<AppDatabase> {
   }
   if (!dbPromise) {
     const pending: Promise<AppDatabase> = createRxDatabase<AppCollections>({
-      name: OFFLINE_DATABASE_NAME,
+      name: offlineDatabaseName(),
       // The Ajv validator compiles with new Function, which the production CSP blocks.
       storage: wrappedValidateZSchemaStorage({ storage: getRxStorageDexie() }),
     }).then(
       async (db) => {
         try {
           await db.addCollections({
-            schedule: { schema: scheduleSchema },
-            notes: { schema: notesSchema },
-            messages: { schema: messagesSchema },
+            schedule: { schema: createScheduleSchema() },
+            notes: { schema: createNotesSchema() },
+            messages: { schema: createMessagesSchema() },
           })
           return db
         } catch (error) {
