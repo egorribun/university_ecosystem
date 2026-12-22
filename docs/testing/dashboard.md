@@ -27,9 +27,9 @@ The renderer (`scripts/quality/generate_dashboard.py`) also publishes the
 nightly mutation scores when it is given `--mutation-history-dir`, a directory
 of score records written by `scripts/quality/mutation_regression.py build`. A
 record holds the exact `killed / viable` counters of one nightly run per file,
-and the `total`, `component:<name>` and `tier0` scopes derived from them. A run
-with a missing or unverifiable shard produces an incomplete record: it carries
-no score, never passes the regression check and is never a baseline.
+and the `total`, `component:<name>` and `tier0` scopes derived from them. An
+incomplete record carries no score, never passes the regression check and is
+never a baseline.
 
 `mutation_regression.py compare` fails when any scope falls by more than one
 percentage point against the previous complete run (ADR-047 decision 3). The
@@ -43,7 +43,29 @@ nightly workflow. Each invocation records the oldest finished nightly run that
 has no record yet (a run that is still running waits for the next invocation),
 for the frontend (Stryker) and backend (mutmut) lanes separately. The record is
 uploaded as `mutation-score-record-<tool>-<nightly run>-<attempt>`; its presence
-is the "already recorded" guard. An incomplete nightly is recorded as incomplete
-and the job fails. The workflow does nothing until the repository variable
+is the "already recorded" guard. Only nightly runs of the last 7 days are
+considered. The workflow does nothing until the repository variable
 `MUTATION_SCORE_RECORD_ENABLED` is set to `true`; switching it on is the owner's
-decision, and the trend stays empty until then.
+decision, and the trend stays empty until then. Switch it on 7 or more days after
+this recorder has reached `main`: earlier backend runs carry no provenance, and
+each of them would end in a red job.
+
+**Frontend.** An incomplete nightly is recorded as incomplete: the job fails and
+the trend shows a row that says why. A later attempt of the run is recorded
+again.
+
+**Backend.** Each shard comes from its newest verified attempt, so "Re-run failed
+jobs" on the nightly run completes it. If a shard is missing, or does not belong
+to that run, commit and plan, nothing is recorded:
+
+- the `mutmut` recorder job is red and the trend gets no row;
+- the reason is the error annotation of that job. It is also in the refusal note,
+  the artifact `mutation-score-refusal-mutmut-<nightly run>-<attempt>` of the
+  recorder run, kept for 7 days;
+- that attempt is not chosen again. A new attempt of the nightly run is picked up
+  by itself. To retry the same attempt, delete the note; its evidence does not
+  change, so this helps only if the recorder was at fault.
+
+A backend run is recorded once. That includes a first record that is incomplete
+(for example because of a stale equivalent-mutant entry): no later attempt is
+recorded until that record artifact is deleted.
