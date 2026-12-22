@@ -98,7 +98,7 @@ async def get_user_from_token(token: str) -> tuple[User | UserDTO | None, str | 
             if active_session is None or not session_is_usable(active_session, user):
                 return None, None
 
-            return cast("User | UserDTO", user), session_jti
+            return user, session_jti
     except _JWT_DECODE_ERRORS as exc:
         logger.debug("websocket.jwt_rejected", error_type=type(exc).__name__)
         return None, None

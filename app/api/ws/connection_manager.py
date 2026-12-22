@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Request, WebSocket
 from fastapi.encoders import jsonable_encoder
@@ -519,7 +519,7 @@ manager: ConnectionManager = ConnectionManager()
 
 def get_connection_manager(request: Request) -> ConnectionManager:
     """FastAPI dependency — returns the app-state ConnectionManager."""
-    cm = getattr(request.app.state, "connection_manager", None)
-    if cm is None:
-        return manager
-    return cast(ConnectionManager, cm)
+    cm: ConnectionManager | None = getattr(
+        request.app.state, "connection_manager", None
+    )
+    return manager if cm is None else cm

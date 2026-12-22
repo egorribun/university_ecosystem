@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 from fastapi import HTTPException
 
+from app.core.localization import translate
 from app.repositories.chat_repository import LockedChatMembership
 from app.services.chat.command_service import (
     ChatMaintenanceService,
@@ -1528,3 +1529,281 @@ async def test_remove_participant_reads_other_members_current_presence_audience(
     observer_audience = await presence._get_presence_audience(observer.id)
     if observer_audience != {owner.id}:
         raise AssertionError("remaining_member_audience_refresh_contract")
+
+
+# ---------------------------------------------------------------------------
+# ChatMaintenanceService — refusal contract and live frames
+# ---------------------------------------------------------------------------
+
+_CHAT_NOT_FOUND = (404, "Чат не найден")
+_NOT_PARTICIPANT = (403, "Вы не участник этого чата")
+_MESSAGE_NOT_FOUND = (404, "Сообщение не найдено")
+
+
+_ADMIN_ONLY_KEYS = {
+    "clear_history": "errors.chat.history_clear_forbidden_non_admin",
+    "delete_chat": "errors.chat.deletion_forbidden_non_admin",
+}
+
+
+def _invoke_maintenance(service, operation: str, chat_id, message_id, user):
+    arguments = {
+        "mark_read": (chat_id, user),
+        "edit_message": (chat_id, message_id, user, "text"),
+        "soft_delete_message": (chat_id, message_id, user),
+        "add_reaction": (chat_id, message_id, user, "👍"),
+        "remove_reaction": (chat_id, message_id, user, "👍"),
+        "broadcast_typing": (chat_id, user),
+        "rename_chat": (chat_id, user, "New name"),
+        "clear_history": (chat_id, user),
+        "delete_chat": (chat_id, user),
+    }[operation]
+    return getattr(service, operation)(*arguments, "ru")
+
+
+def _maintenance_setup(*, member: bool = True, role: str = "student"):
+    uow = _mock_uow()
+    user = _mock_user(role)
+    other = uuid.uuid4()
+    chat = _mock_chat(user.id if member else uuid.uuid4(), other, chat_type="group")
+    uow.chats.get_by_id = AsyncMock(return_value=chat)
+    uow.chats.check_participant = AsyncMock(return_value=member)
+    uow.chats.message_exists_in_chat = AsyncMock(return_value=True)
+    uow.chats.edit_message = AsyncMock(return_value=(None, 1))
+    uow.chats.soft_delete_message = AsyncMock(return_value=(None, 1))
+    uow.chats.add_reaction = AsyncMock(return_value=True)
+    uow.chats.remove_reaction = AsyncMock(return_value=1)
+    uow.chats.rename_chat = AsyncMock()
+    uow.chats.update_timestamp_by_id = AsyncMock()
+    uow.chats.delete_chat = AsyncMock()
+    _mock_maintenance_repository(uow, chat)
+    service = ChatMaintenanceService(uow, _mock_attachment_service())
+    return uow, user, chat, service
+
+
+async def _assert_refused(call, expected: tuple[int, str], uow) -> None:
+    with pytest.raises(HTTPException) as refused:
+        await call
+    assert (refused.value.status_code, refused.value.detail) == expected
+    uow.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "mark_read",
+        "edit_message",
+        "soft_delete_message",
+        "add_reaction",
+        "remove_reaction",
+        "rename_chat",
+        "clear_history",
+        "delete_chat",
+    ],
+)
+async def test_maintenance_reports_a_missing_chat(operation: str) -> None:
+    uow, user, _, service = _maintenance_setup(role="admin")
+    uow.chats.get_by_id = AsyncMock(return_value=None)
+    chat_id = uuid.uuid4()
+
+    await _assert_refused(
+        _invoke_maintenance(service, operation, chat_id, uuid.uuid4(), user),
+        _CHAT_NOT_FOUND,
+        uow,
+    )
+
+    uow.chats.get_by_id.assert_awaited_once_with(chat_id)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "mark_read",
+        "edit_message",
+        "soft_delete_message",
+        "add_reaction",
+        "remove_reaction",
+        "broadcast_typing",
+        "rename_chat",
+        "clear_history",
+        "delete_chat",
+    ],
+)
+async def test_maintenance_refuses_a_non_participant(operation: str) -> None:
+    uow, user, chat, service = _maintenance_setup(member=False)
+
+    await _assert_refused(
+        _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user),
+        _NOT_PARTICIPANT,
+        uow,
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "repository_method", "result"),
+    [
+        ("edit_message", "edit_message", (None, 0)),
+        ("soft_delete_message", "soft_delete_message", (None, 0)),
+        ("add_reaction", "message_exists_in_chat", False),
+    ],
+)
+async def test_maintenance_reports_a_missing_message(
+    operation: str, repository_method: str, result: object
+) -> None:
+    uow, user, chat, service = _maintenance_setup()
+    setattr(uow.chats, repository_method, AsyncMock(return_value=result))
+
+    await _assert_refused(
+        _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user),
+        _MESSAGE_NOT_FOUND,
+        uow,
+    )
+
+
+@pytest.mark.parametrize("operation", ["clear_history", "delete_chat"])
+async def test_destructive_maintenance_is_admin_only(operation: str) -> None:
+    uow, user, chat, service = _maintenance_setup()
+
+    await _assert_refused(
+        _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user),
+        (403, translate(_ADMIN_ONLY_KEYS[operation], locale="ru")),
+        uow,
+    )
+    uow.chats.get_orm_for_update.assert_not_awaited()
+
+
+@pytest.mark.parametrize("operation", ["clear_history", "delete_chat"])
+async def test_destructive_maintenance_rechecks_the_locked_chat(
+    operation: str,
+) -> None:
+    uow, user, chat, service = _maintenance_setup(member=False, role="admin")
+    uow.chats.get_orm_for_update = AsyncMock(return_value=None)
+
+    await _assert_refused(
+        _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user),
+        _CHAT_NOT_FOUND,
+        uow,
+    )
+    uow.rollback.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize("operation", ["clear_history", "delete_chat"])
+async def test_destructive_maintenance_refuses_a_chat_without_members(
+    operation: str,
+) -> None:
+    uow, user, chat, service = _maintenance_setup(member=False, role="admin")
+    uow.chats.lock_participant_ids_for_maintenance = AsyncMock(return_value=[])
+
+    await _assert_refused(
+        _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user),
+        _NOT_PARTICIPANT,
+        uow,
+    )
+    uow.rollback.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize(
+    ("operation", "member", "role"),
+    [
+        ("clear_history", True, "admin"),
+        ("clear_history", False, "admin"),
+        ("delete_chat", True, "admin"),
+        ("delete_chat", False, "admin"),
+    ],
+)
+async def test_admin_maintenance_reads_as_a_current_participant(
+    operation: str, member: bool, role: str
+) -> None:
+    uow, user, chat, service = _maintenance_setup(member=member, role=role)
+    expected_reader = user.id if member else chat.participants[0].id
+
+    with (
+        patch(
+            "app.services.chat.command_service.invalidate_chat_participants_cache",
+            AsyncMock(),
+        ),
+        patch(
+            "app.services.chat.command_service.invalidate_presence_audience_cache",
+            AsyncMock(),
+        ),
+        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()),
+    ):
+        await _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user)
+
+    assert uow.chats.get_messages.await_args.kwargs["user_id"] == expected_reader
+    uow.commit.assert_awaited_once_with()
+
+
+async def test_clear_history_moves_the_chat_to_the_current_time() -> None:
+    uow, user, chat, service = _maintenance_setup(role="admin")
+    started = datetime.now(UTC)
+
+    await service.clear_history(chat.id, user, "ru")
+
+    chat_id, stamp = uow.chats.update_timestamp_by_id.await_args.args
+    assert chat_id == chat.id
+    assert started <= stamp <= datetime.now(UTC)
+
+
+@pytest.mark.parametrize(
+    ("operation", "event"),
+    [
+        ("clear_history", "chat_clear_history_rollback_failed"),
+        ("delete_chat", "chat_delete_rollback_failed"),
+    ],
+)
+async def test_failed_maintenance_rollback_is_reported(
+    operation: str, event: str
+) -> None:
+    uow, user, chat, service = _maintenance_setup(role="admin")
+    uow.commit = AsyncMock(side_effect=OSError("commit lost"))
+    uow.rollback = AsyncMock(side_effect=OSError("rollback lost"))
+
+    with (
+        patch("app.services.chat.command_service.logger") as log,
+        pytest.raises(OSError, match="commit lost"),
+    ):
+        await _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user)
+
+    log.warning.assert_called_once_with(event)
+
+
+@pytest.mark.parametrize(
+    ("operation", "frame"),
+    [
+        (
+            "add_reaction",
+            {"type": "reaction_changed", "emoji": "👍", "action": "added"},
+        ),
+        (
+            "remove_reaction",
+            {"type": "reaction_changed", "emoji": "👍", "action": "removed"},
+        ),
+    ],
+)
+async def test_reaction_changes_are_pushed_to_the_other_members(
+    operation: str, frame: dict[str, str]
+) -> None:
+    uow, user, chat, service = _maintenance_setup()
+    message_id = uuid.uuid4()
+    broadcast = AsyncMock()
+
+    with patch(
+        "app.services.chat.command_service.ws_manager.broadcast_to_chat", broadcast
+    ):
+        await _invoke_maintenance(service, operation, chat.id, message_id, user)
+
+    broadcast.assert_awaited_once_with(
+        chat.id,
+        {
+            **frame,
+            "chat_id": str(chat.id),
+            "message_id": str(message_id),
+            "user_id": str(user.id),
+        },
+        exclude_user_id=user.id,
+    )
+    getattr(uow.chats, operation).assert_awaited_once_with(message_id, user.id, "👍")
+    uow.chats.message_exists_in_chat.assert_awaited_once_with(
+        message_id, chat.id, user_id=user.id
+    )

@@ -11,8 +11,10 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.core.localization import translate
 from app.schemas.chat import ChatParticipant, MessageResponse, PresenceStatus
 from app.services.chat.query_service import ChatQueryService
 
@@ -586,3 +588,27 @@ def test_message_sender_output_filters_legacy_producer_fields():
         }
         assert "email" not in public_sender
         assert "is_active" not in public_sender
+
+
+@pytest.mark.parametrize("operation", ["details", "messages", "reactors"])
+async def test_outsiders_are_refused_in_their_language(operation: str) -> None:
+    viewer = _mock_user()
+    chat = _mock_chat(uuid.uuid4())
+    repository = MagicMock()
+    repository.get_by_id = AsyncMock(return_value=chat)
+    service = ChatQueryService(AsyncMock(), repository)
+    call = {
+        "details": lambda: service.get_chat_details(chat.id, viewer, "ru"),
+        "messages": lambda: service.get_messages(chat.id, viewer, None, 5, "ru"),
+        "reactors": lambda: service.get_reactors(
+            chat.id, uuid.uuid4(), "👍", viewer, "ru"
+        ),
+    }[operation]
+
+    with pytest.raises(HTTPException) as refused:
+        await call()
+
+    assert (refused.value.status_code, refused.value.detail) == (
+        403,
+        translate("errors.chat.not_participant", locale="ru"),
+    )

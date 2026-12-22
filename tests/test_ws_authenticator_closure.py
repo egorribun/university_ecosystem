@@ -24,9 +24,13 @@ def _websocket(
 def test_allowed_origins_normalize_trailing_slash_and_empty_setting():
     with patch(
         "app.core.config.settings",
-        SimpleNamespace(frontend_origins_list=["https://ui.example/"]),
+        SimpleNamespace(
+            frontend_origins_list=["https://ui.example/", "https://ui.exampleX"]
+        ),
     ):
-        assert _get_allowed_ws_origins() == frozenset({"https://ui.example"})
+        assert _get_allowed_ws_origins() == frozenset(
+            {"https://ui.example", "https://ui.exampleX"}
+        )
     with patch("app.core.config.settings", SimpleNamespace(frontend_origins_list=[])):
         assert _get_allowed_ws_origins() == frozenset()
 
