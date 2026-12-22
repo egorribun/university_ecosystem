@@ -16,7 +16,7 @@ export async function broadcastMessage(message: unknown): Promise<void> {
 const BLOCKED_SANITIZE_KEYS = new Set(["__proto__", "constructor", "prototype"])
 
 export function sanitizeValue(value: unknown, depth = 0): unknown {
-  if (value === null || value === undefined) return value
+  if (value === null) return value
   if (depth > 5) return undefined
 
   const type = typeof value

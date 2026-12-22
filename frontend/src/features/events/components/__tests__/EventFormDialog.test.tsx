@@ -159,7 +159,11 @@ describe("EventFormDialog", () => {
     render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
     await expect(
       mocks.props?.onCreated(draft, { imageFile: file, createdEventId: null })
-    ).rejects.toMatchObject({ name: "EventImageAttachError", eventId: "uuid-empty-url" })
+    ).rejects.toMatchObject({
+      name: "EventImageAttachError",
+      eventId: "uuid-empty-url",
+      cause: new Error("Image upload returned an empty URL"),
+    })
     expect(mocks.apiPatch).not.toHaveBeenCalled()
 
     const patchError = new Error("patch failed")

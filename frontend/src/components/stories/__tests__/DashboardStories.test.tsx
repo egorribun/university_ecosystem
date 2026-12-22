@@ -226,4 +226,21 @@ describe("DashboardStories behavioral edge cases", () => {
     )
     expect(Number(activeSegment?.getAttribute("aria-valuenow"))).toBeGreaterThan(0)
   })
+
+  it("sizes the strip to whole circles only when the dashboard asks for it", () => {
+    const i18n = createLazyI18n({ dashboard: enDashboard })
+    const renderStrip = (fitWholeStories?: boolean) => (
+      <I18nextProvider i18n={i18n}>
+        <AppShellProvider>
+          <DashboardStories stories={[storyOne, storyTwo]} fitWholeStories={fitWholeStories} />
+        </AppShellProvider>
+      </I18nextProvider>
+    )
+
+    const { rerender } = render(renderStrip())
+    expect(screen.getByRole("list")).not.toHaveClass("story-strip-whole")
+
+    rerender(renderStrip(true))
+    expect(screen.getByRole("list")).toHaveClass("story-strip-whole")
+  })
 })

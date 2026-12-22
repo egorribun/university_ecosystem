@@ -358,6 +358,51 @@ describe("useBookmarks behavioral guarantees", () => {
     })
   })
 
+  it("keeps a newer record over a stale operation even when storage cannot hold the newer one", async () => {
+    await withTrackedBroadcastChannels(async () => {
+      vi.resetModules()
+      const tab = await import("../useBookmarks")
+      const { result, unmount } = renderHook(() => tab.useBookmarks())
+      const publisher = new BroadcastChannel(CHANNEL_NAME)
+      const quota = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("The quota has been exceeded", "QuotaExceededError")
+      })
+      try {
+        act(() => {
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "stale-op",
+            bookmarked: true,
+            clock: 10,
+            actor: "actor-a",
+          })
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "stale-op",
+            bookmarked: false,
+            clock: 7,
+            actor: "actor-z",
+          })
+          publisher.postMessage({
+            type: "bookmark-state",
+            id: "stale-op-done",
+            bookmarked: true,
+            clock: 11,
+            actor: "sentinel",
+          })
+        })
+
+        await waitFor(() => expect(result.current.isBookmarked("stale-op-done")).toBe(true))
+
+        expect(result.current.isBookmarked("stale-op")).toBe(true)
+      } finally {
+        quota.mockRestore()
+        publisher.close()
+        unmount()
+      }
+    })
+  })
+
   it("lets a higher actor unbookmark beat a lower actor bookmark at the same clock", async () => {
     await withTrackedBroadcastChannels(async () => {
       vi.resetModules()

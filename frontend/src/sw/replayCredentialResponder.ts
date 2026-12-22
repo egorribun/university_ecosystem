@@ -111,7 +111,7 @@ export function installReplayCredentialResponder(container: ServiceWorkerContain
     if (!port || !container.controller || event.source !== container.controller) return
     if (type === REQUEST_OFFLINE_REPLAY_CREDENTIALS) {
       void answerReplayCredentials(port)
-    } else if (event.data?.version === 2) {
+    } else if (event.data.version === 2) {
       const requestingWorker = container.controller
       void answerRefreshedReplayCredentials(
         port,

@@ -286,6 +286,36 @@ describe("__root.tsx components", () => {
     expect(getMeta("og:locale").content).toBe("en_US")
   })
 
+  it("resolves the metadata language from the browser selection, then the document, then Russian", () => {
+    const localeOf = () => {
+      const head = Reflect.get(Route.options, "head") as unknown as (context: { matches: [] }) => {
+        meta: { property?: string; content?: string }[]
+      }
+      return head({ matches: [] }).meta.find((entry) => entry.property === "og:locale")?.content
+    }
+
+    expect(localeOf()).toBe("ru_RU")
+
+    // A language the user picked wins over what the document still says.
+    document.documentElement.lang = "en"
+    window.__UE_SELECTED_LANG__ = "ru"
+    expect(localeOf()).toBe("ru_RU")
+
+    // An unsupported selection is ignored in favour of the document language.
+    Reflect.set(window, "__UE_SELECTED_LANG__", "fr")
+    expect(localeOf()).toBe("en_US")
+
+    // Without any selection the document language decides.
+    Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
+    expect(localeOf()).toBe("en_US")
+    document.documentElement.lang = "ru"
+    expect(localeOf()).toBe("ru_RU")
+
+    // An unsupported document language falls back to Russian.
+    document.documentElement.lang = "fr"
+    expect(localeOf()).toBe("ru_RU")
+  })
+
   describe("RootShell component", () => {
     it("renders root shell markup using global theme/lang cookie variables", async () => {
       const initialDocumentClass = document.documentElement.className
@@ -679,6 +709,29 @@ describe("__root.tsx components", () => {
 
       expect(document.documentElement.className).toBe("light")
     })
+
+    it.each([
+      ["a light request theme", "light", true, undefined],
+      ["a dark request theme", "dark", false, "dark"],
+      ["no request theme and a dark browser", undefined, true, "dark"],
+      ["no request theme and a light browser", undefined, false, undefined],
+    ] as const)(
+      "marks the document dark from %s",
+      (_label, requestTheme, browserIsDark, expectedClassName) => {
+        vi.stubGlobal(
+          "__ssrThemeGetter__",
+          requestTheme === undefined ? undefined : () => requestTheme
+        )
+        document.documentElement.classList.toggle("dark", browserIsDark)
+        const Shell = Reflect.get(Route.options, "shellComponent") as (props: {
+          children: ReactNode
+        }) => ReactNode
+
+        const html = shellDocumentElement(Shell({ children: null }))
+
+        expect(html.props.className).toBe(expectedClassName)
+      }
+    )
 
     it("combines dark and LHCI shell classes without false-value artifacts", () => {
       vi.stubGlobal("__ssrThemeGetter__", () => "dark")
@@ -1218,6 +1271,56 @@ describe("__root.tsx components", () => {
         { routeId: "__root__", status: "pending", meta: [{ charSet: "UTF-8" }] },
         { routeId: "/_auth/news/", status: "success", meta: [{ title: "Not yet managed" }] },
       ],
+      true,
+      false,
+      true,
+    ],
+    [
+      "when a later successful match supplies the title",
+      [
+        { routeId: "__root__", status: "success", meta: [{ charSet: "UTF-8" }] },
+        { routeId: "/_auth/news/", status: "success", meta: [{ title: "News" }] },
+      ],
+      true,
+      false,
+      false,
+    ],
+    [
+      "when one entry among several carries the title",
+      [
+        {
+          routeId: "__root__",
+          status: "success",
+          meta: [{ charSet: "UTF-8" }, { title: "University Ecosystem" }],
+        },
+      ],
+      true,
+      false,
+      false,
+    ],
+    [
+      "when a pending match carries the title itself",
+      [{ routeId: "__root__", status: "pending", meta: [{ title: "Loading page" }] }],
+      true,
+      false,
+      false,
+    ],
+    [
+      "when no meta entry is a usable title",
+      [
+        {
+          routeId: "__root__",
+          status: "success",
+          meta: [null, "title", { title: "" }, { title: undefined }, { charSet: "UTF-8" }],
+        },
+      ],
+      true,
+      false,
+      true,
+    ],
+    [
+      "when the matches have no meta at all",
+      [{ routeId: "__root__", status: "success" }],
       true,
       false,
       true,

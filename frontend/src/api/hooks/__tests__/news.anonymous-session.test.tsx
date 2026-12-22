@@ -2,6 +2,7 @@ import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tans
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useLayoutEffect, type PropsWithChildren } from "react"
+import { createRoot } from "react-dom/client"
 
 import type { NewsItem } from "@/api/news"
 import {
@@ -12,6 +13,7 @@ import {
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { isReleased } from "@/tests/helpers/garbageCollection"
 import type { UserState } from "@/types/Auth"
 import type { PaginatedResponse } from "@/types/Pagination"
 
@@ -111,6 +113,27 @@ const makeClient = () =>
   new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   })
+
+// A bare root: Testing Library keeps its mounted roots until the test ends, which
+// would hold the client whether or not the feed let go of it.
+function mountAndUnmountFeed(): WeakRef<object> {
+  const client = makeClient()
+  client.setQueryData(newsListQueryKey(filters), infinite(accountAItem))
+  const root = createRoot(document.createElement("div"))
+  function Feed() {
+    useNewsListQuery(filters, { enabled: false })
+    return null
+  }
+  act(() => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <Feed />
+      </QueryClientProvider>
+    )
+  })
+  act(() => root.unmount())
+  return new WeakRef(client)
+}
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -295,6 +318,7 @@ describe("anonymous news during a stale cross-tab session", () => {
       await waitFor(() =>
         expect(client.getQueryState(anonymousKey)?.error?.name).toBe("AbortError")
       )
+      expect(client.getQueryState(anonymousKey)?.error?.message).toBe("Session changed")
       expect(client.getQueryData(anonymousKey)).toEqual(infinite(publicItem))
       expect(fetchSpy).toHaveBeenCalledOnce()
       expect(apiRequests.news).not.toHaveBeenCalled()
@@ -415,10 +439,12 @@ describe("news session-epoch fences", () => {
     })
     const exposedNewsIds: string[][] = []
     const selectedNewsIds: string[][] = []
+    const selectedData: unknown[] = []
     try {
       const { result } = renderHook(
         () => {
           const feed = useNewsListQuery(filters, { enabled: false })
+          selectedData.push(feed.data)
           exposedNewsIds.push(feed.news.map((item) => item.id))
           selectedNewsIds.push(
             feed.data?.pages.flatMap((newsPage) => newsPage.items.map((item) => item.id)) ?? []
@@ -431,6 +457,8 @@ describe("news session-epoch fences", () => {
       expect(published).toBe(true)
       expect(hasStaleBrowserSessionBinding()).toBe(true)
       expect(result.current.news).toEqual([])
+      // The first render read the snapshot while the marker changed, so it selected nothing.
+      expect(selectedData[0]).toEqual({ pages: [], pageParams: [] })
       expect(exposedNewsIds.every((ids) => !ids.includes(accountAItem.id))).toBe(true)
       expect(selectedNewsIds.every((ids) => !ids.includes(accountAItem.id))).toBe(true)
       expect(storageWrite.mock.calls.filter(([key]) => key === accountAKey)).toEqual([])
@@ -620,7 +648,7 @@ describe("news session-epoch fences", () => {
       expect(hasStaleBrowserSessionBinding()).toBe(false)
       if (!refetchOutcome) throw new Error("public anonymous refetch did not start")
       const outcome = await refetchOutcome
-      expect(outcome.error).toMatchObject({ name: "AbortError" })
+      expect(outcome.error).toMatchObject({ name: "AbortError", message: "Session changed" })
 
       expect(client.getQueryState(anonymousKey)?.error?.name).toBe("AbortError")
       expect(client.getQueryData(anonymousKey)).toEqual(infinite(publicItem))
@@ -755,6 +783,108 @@ describe("news feed after another tab replaces the session marker", () => {
       await Promise.resolve()
     })
     expect(renders).toBe(settled)
+  })
+
+  it("re-reads the session marker only for its own key or a storage clear", async () => {
+    const client = makeClient()
+    const authenticatedKey = newsListQueryKey(filters)
+    client.setQueryData(authenticatedKey, infinite(accountAItem))
+    const { result } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
+      wrapper: wrapperFor(client),
+    })
+    expect(result.current.queryKey).toEqual(authenticatedKey)
+
+    // Another tab replaced the marker; the browser has not announced it yet.
+    window.localStorage.setItem(
+      generationStorageKey,
+      JSON.stringify({ nonce: "generation-b", hash: "hash-b" })
+    )
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "unrelated-key", newValue: "x" }))
+      await Promise.resolve()
+    })
+    expect(result.current.queryKey).toEqual(authenticatedKey)
+
+    // A storage clear can drop any key, so it re-reads the marker right away.
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: null }))
+    })
+    expect(result.current.queryKey).toEqual(anonymousNewsListQueryKey(filters))
+  })
+
+  it("hides the offline snapshot of a failed account request when the marker changes while reading it", async () => {
+    window.localStorage.setItem(accountAKey, JSON.stringify([accountAItem]))
+    const client = makeClient()
+    await client
+      .fetchInfiniteQuery({
+        queryKey: newsListQueryKey(filters),
+        queryFn: () => Promise.reject(new Error("offline")),
+        initialPageParam: null,
+        getNextPageParam: () => undefined,
+      })
+      .catch(() => undefined)
+    expect(client.getQueryState(newsListQueryKey(filters))?.status).toBe("error")
+
+    const originalGetItem = Storage.prototype.getItem
+    const originalSetItem = Storage.prototype.setItem
+    let published = false
+    const storageRead = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+      this: Storage,
+      key: string
+    ) {
+      const value = originalGetItem.call(this, key)
+      if (!published && key === accountAKey) {
+        published = true
+        // Another tab publishes a new generation while this tab reads the snapshot.
+        originalSetItem.call(
+          this,
+          generationStorageKey,
+          JSON.stringify({ nonce: "generation-b", hash: "hash-b" })
+        )
+      }
+      return value
+    })
+    const exposedNewsIds: string[][] = []
+    try {
+      renderHook(
+        () => {
+          const feed = useNewsListQuery(filters, { enabled: false })
+          exposedNewsIds.push(feed.news.map((item) => item.id))
+          return feed
+        },
+        { wrapper: wrapperFor(client) }
+      )
+
+      expect(published).toBe(true)
+      expect(exposedNewsIds.length).toBeGreaterThan(0)
+      expect(exposedNewsIds.flat()).toEqual([])
+    } finally {
+      storageRead.mockRestore()
+    }
+  })
+
+  it("lets go of the QueryClient once the feed has unmounted", async () => {
+    expect(await isReleased(mountAndUnmountFeed())).toBe(true)
+  })
+
+  it("does not store the feed of an account that another account replaced before the write", () => {
+    const client = makeClient()
+    client.setQueryData(newsListQueryKey(filters), infinite(accountAItem))
+
+    renderHook(
+      () => {
+        const feed = useNewsListQuery(filters, { enabled: false })
+        // Layout effects run before the feed's own effect of the same commit.
+        useLayoutEffect(() => {
+          useAuthStore.setState({ user: { id: "account-b" } as UserState, loading: false })
+        }, [])
+        return feed
+      },
+      { wrapper: wrapperFor(client) }
+    )
+
+    expect(window.localStorage.getItem(accountAKey)).toBeNull()
   })
 })
 

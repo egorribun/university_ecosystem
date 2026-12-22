@@ -62,6 +62,18 @@ describe("activity parsers edge cases", () => {
     expect(Object.hasOwn(parsed[4]!, "max")).toBe(false)
   })
 
+  it("rejects callable entries in grade records even when they carry valid fields", () => {
+    const callableRecord = Object.assign(() => undefined, {
+      course: "Algorithms",
+      score: 5,
+      date: "2026-02-10",
+    })
+
+    expect(
+      parseGradeRecent([callableRecord, { course: "Databases", score: 4, date: "2026-02-11" }])
+    ).toStrictEqual([{ course: "Databases", score: 4, date: "2026-02-11" }])
+  })
+
   it("rejects callable entries and omits missing or non-string role keys in participation records", () => {
     const callableRecord = Object.assign(() => undefined, {
       title: "Science Fair",

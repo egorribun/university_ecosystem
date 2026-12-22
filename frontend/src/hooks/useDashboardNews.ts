@@ -41,7 +41,6 @@ export const prefetchDashboardNews = async (
   _language: SupportedLanguage
 ) => {
   // Prefetching optimization temporarily disabled during refactor
-  return Promise.resolve()
 }
 
 export const dashboardNewsQueryKey = (language: SupportedLanguage) => {

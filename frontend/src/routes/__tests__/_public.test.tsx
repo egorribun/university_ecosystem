@@ -220,12 +220,31 @@ describe("public route beforeLoad auth source", () => {
     "/reset-password/token",
     "/%2e%2e/login",
     "/%6cogin",
+    "/events\\path",
+    "//app.example/events",
+    " https://app.example/events",
   ])("falls back for unsafe or looping SSR redirect %s", async (destination) => {
     vi.stubEnv("SSR", true)
     vi.stubGlobal("__ssrOriginGetter__", () => "https://app.example")
 
     await expect(
       runPublicBeforeLoad(requestAuth("student"), { redirect: destination })
+    ).resolves.toBe("/dashboard")
+  })
+
+  it("accepts an absolute plain-http redirect to the request's own plain-http origin", async () => {
+    vi.stubEnv("SSR", true)
+    vi.stubGlobal("__ssrOriginGetter__", () => "http://app.example")
+
+    await expect(
+      runPublicBeforeLoad(requestAuth("student"), {
+        redirect: "http://app.example/events?tab=1#section",
+      })
+    ).resolves.toBe("/events?tab=1#section")
+    await expect(
+      runPublicBeforeLoad(requestAuth("student"), {
+        redirect: "https://app.example/events",
+      })
     ).resolves.toBe("/dashboard")
   })
 
@@ -429,5 +448,7 @@ describe("PublicLayout reactive redirect", () => {
     expect(router.state.location.pathname).toBe("/settings")
     expect(router.state.location.search).toEqual({ tab: "security" })
     expect(router.state.location.hash).toBe("mfa")
+    // The public page is replaced, so Back does not return an authenticated user to it.
+    expect(router.history.length).toBe(1)
   })
 })

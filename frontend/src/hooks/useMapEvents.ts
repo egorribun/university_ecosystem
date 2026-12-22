@@ -8,7 +8,7 @@ import { useCallback, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { useEventsListQuery } from "@/api/hooks/events"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
-import { getCampusBuildings, BUILDING_IDS, type BuildingId } from "@/data/campusBuildings"
+import { getCampusBuildings, type BuildingId, type CampusBuilding } from "@/data/campusBuildings"
 
 /** Geo-positioned event for map rendering */
 export interface MapEvent {
@@ -48,7 +48,7 @@ export function useMapEvents(): {
 
   const events = useMemo(() => {
     const buildings = getCampusBuildings(i18n.language)
-    const buildingMap = new Map(buildings.map((b) => [b.letter, b]))
+    const buildingMap = new Map<string, CampusBuilding>(buildings.map((b) => [b.letter, b]))
     const result: MapEvent[] = []
 
     for (const event of rawEvents) {
@@ -58,11 +58,8 @@ export function useMapEvents(): {
       const parsed = parseBuildingRoom(location)
       if (!parsed) continue
 
-      // Validate building ID before narrowing type
-      if (!(BUILDING_IDS as readonly string[]).includes(parsed.building)) continue
-      const buildingId = parsed.building as BuildingId
-
-      const building = buildingMap.get(buildingId)
+      // Only the nine campus buildings are in the map, so any other building text is skipped.
+      const building = buildingMap.get(parsed.building)
       if (!building) continue
 
       result.push({
@@ -70,7 +67,7 @@ export function useMapEvents(): {
         title: event.title,
         startsAt: event.starts_at,
         endsAt: event.ends_at,
-        buildingId,
+        buildingId: building.letter,
         participantCount: event.participant_count ?? undefined,
         location,
         geoCoords: building.geoCoords,
