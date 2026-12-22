@@ -79,7 +79,8 @@ def _room_label_prefixes() -> set[str]:
 
 _ROOM_LABEL_PREFIXES = _room_label_prefixes()
 
-_TAG_RE = re.compile(r"<[^>]+>")
+# Only what can open a tag: "a < b" and "<3" are words.
+_TAG_RE = re.compile(r"<[A-Za-z!/?][^>]*>")
 
 
 def _plain_text(value: Any, *, limit: int | None = None) -> str | None:

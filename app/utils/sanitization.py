@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from html.entities import html5
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,56 @@ _RICH_TEXT_ATTRIBUTES: dict[str, set[str]] = {
 _SAFE_URL_SCHEMES: set[str] = {"http", "https"}
 
 
+# nh3 serializes text for HTML, so it writes ``&``, ``<``, ``>`` and U+00A0 as
+# character references. News bodies are Markdown and are also shown as plain
+# text, so the reference is turned back into the character wherever an HTML
+# parser reads that character exactly like the reference. A ``<`` that could
+# open a tag, comment or declaration and an ``&`` that could start a reference
+# stay escaped; a control character or BOM counts as such, because removing it
+# later would join its neighbours. The result therefore parses to the same
+# document as the nh3 output. Migration 202612220005 applies the same patterns.
+_HIDDEN = r"\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f\ufeff"
+_LEGACY_REFERENCES = "|".join(
+    sorted((name for name in html5 if not name.endswith(";")), reverse=True)
+)
+_RESTORABLE_REFERENCES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(rf"&lt;(?![A-Za-z!/?{_HIDDEN}])"), "<"),
+    (re.compile("&gt;"), ">"),
+    (re.compile("&nbsp;"), "\u00a0"),
+    (
+        re.compile(
+            rf"&amp;(?!#[0-9]|#[xX][0-9A-Fa-f]|[A-Za-z][A-Za-z0-9]*;"
+            rf"|[{_HIDDEN}]|({_LEGACY_REFERENCES}))"
+        ),
+        "&",
+    ),
+)
+_CONTROL_AND_BOM = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff]")
+# A parser can repair a malformed fragment differently on a second pass.
+_MAX_CLEAN_PASSES = 8
+
+
+def _restore_literal_characters(cleaned: str) -> str:
+    """Undo the serializer's escapes that an HTML parser does not need."""
+    for pattern, character in _RESTORABLE_REFERENCES:
+        cleaned = pattern.sub(character, cleaned)
+    return cleaned
+
+
+def _clean_rich_text(source: str) -> str:
+    """One allow-list pass; control characters and BOM never survive it."""
+    cleaned = nh3.clean(
+        _CONTROL_AND_BOM.sub("", source),
+        tags=set(ALLOWED_RICH_TEXT_TAGS),
+        attributes=_RICH_TEXT_ATTRIBUTES,
+        url_schemes=_SAFE_URL_SCHEMES,
+        strip_comments=True,
+        # nh3 automatically adds rel="noopener noreferrer" to every <a> tag.
+        link_rel="noopener noreferrer",
+    )
+    return _CONTROL_AND_BOM.sub("", cleaned)
+
+
 def sanitize_html(text: str, allow_basic_tags: bool = False) -> str:
     """Sanitize HTML from user input.
 
@@ -90,7 +141,7 @@ def sanitize_html(text: str, allow_basic_tags: bool = False) -> str:
 
 
 def sanitize_rich_text(html_content: str) -> str:
-    """Sanitize rich-text HTML content using a whitelist approach.
+    """Sanitize a Markdown or rich-text body using a whitelist approach.
 
     Allows a limited set of safe HTML tags for rich-text editors while
     stripping all dangerous elements and attributes.  URL schemes are
@@ -99,23 +150,24 @@ def sanitize_rich_text(html_content: str) -> str:
     ``nh3`` and can never appear in the output.
 
     Args:
-        html_content: Raw HTML from user input.
+        html_content: Raw text from user input.
 
     Returns:
-        Sanitized HTML containing only allowed tags and attributes.
+        The text as typed, containing only allowed tags and attributes. It is
+        not HTML-escaped beyond what a parser needs, so a consumer that builds
+        HTML from it must sanitize or escape it itself. Saving the result again
+        returns it unchanged.
     """
     if not html_content:
         return ""
     try:
-        return nh3.clean(
-            html_content,
-            tags=set(ALLOWED_RICH_TEXT_TAGS),
-            attributes=_RICH_TEXT_ATTRIBUTES,
-            url_schemes=_SAFE_URL_SCHEMES,
-            strip_comments=True,
-            # nh3 automatically adds rel="noopener noreferrer" to every <a> tag.
-            link_rel="noopener noreferrer",
-        )
+        cleaned = _clean_rich_text(html_content)
+        for _ in range(_MAX_CLEAN_PASSES - 1):
+            again = _clean_rich_text(cleaned)
+            if again == cleaned:
+                break
+            cleaned = again
+        return _restore_literal_characters(cleaned)
     except Exception as e:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts nh3 errors to HTTPException
         import structlog
         from fastapi import HTTPException

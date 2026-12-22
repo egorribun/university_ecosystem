@@ -189,13 +189,14 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612220002 (head)\nParent: 202612220001\n" in result.stdout
+    assert "Rev: 202612220005 (head)\nParent: 202612220002\n" in result.stdout
+    assert "Rev: 202612220002\nParent: 202612220001\n" in result.stdout
     assert "Rev: 202612220001\nParent: 202612140001\n" in result.stdout
     assert "Rev: 202612140001\nParent: 202612130001\n" in result.stdout
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 6
+    assert result.stdout.count("Rev: ") == 7
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -292,6 +293,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612140001_add_chat_participants_joined_at.py",
         "202612220001_erase_spotify_integration_data.py",
         "202612220002_drop_spotify_integration.py",
+        "202612220005_store_news_bodies_unescaped.py",
     ]
 
 
