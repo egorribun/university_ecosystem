@@ -194,13 +194,15 @@ def _build_login_service(
     lockout_service = create_autospec(LockoutService, instance=True, spec_set=True)
     lockout_service.get_active_lockout = AsyncMock(return_value=None)
     lockout_service.clear_failed_attempts = AsyncMock(return_value=0)
+    session_manager = MagicMock()
+    session_manager.extract_client_info.return_value = (IP, "pytest")
     validator = CredentialValidator(
         uow,
         repo,
         profile_service,
         lockout_service,
         MagicMock(),
-        MagicMock(),
+        session_manager,
     )
     coordinator = MfaCoordinator(uow, AuthRepository(db_session), service)
     return LoginService(validator, coordinator, MagicMock(), db_session)

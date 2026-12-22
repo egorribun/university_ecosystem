@@ -4,9 +4,15 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
+import nats.errors
 from fastapi import BackgroundTasks, Request, status
 
-from app.auth.security import verify_and_update_password, verify_dummy_password
+from app.auth.security import (
+    argon2_hasher,
+    get_password_hash,
+    verify_dummy_password,
+    verify_password,
+)
 from app.core import metrics
 from app.core.logging import get_logger
 
@@ -52,12 +58,16 @@ class CredentialValidator:
         Raises HTTPException if validation fails or account is locked.
         """
         normalized_email = email.strip().lower()
+        # The trusted-proxy resolver's address; the lockout is per source.
+        client_ip, _ = self.session_manager.extract_client_info(request)
 
         # locale from request ignores user preferences initially for lockout checks
         user = await self.profile_service.get_auth_user_by_email(normalized_email)
 
         # 1. Check Lockout
-        lock_until = await self.lockout_service.get_active_lockout(normalized_email)
+        lock_until = await self.lockout_service.get_active_lockout(
+            normalized_email, client_ip
+        )
         if lock_until:
             self._raise_locked(user, request, locale, lock_until)
 
@@ -73,9 +83,7 @@ class CredentialValidator:
             await verify_dummy_password(password)
             await self._handle_invalid_user(normalized_email, request, locale, bg_tasks)
 
-        verified, new_hash = await verify_and_update_password(
-            password, str(user.hashed_password)
-        )
+        verified = await verify_password(password, str(user.hashed_password))
 
         if not verified:
             from app.core.localization import resolve_locale
@@ -85,27 +93,22 @@ class CredentialValidator:
                 user, normalized_email, request, user_locale, bg_tasks
             )
 
-        if new_hash:
-            upgraded = await self.user_repo.rehash_password_if_current(
-                user.id, expected_hash=str(user.hashed_password), new_hash=new_hash
-            )
-            if not upgraded:
-                # A password change/reset won the account lock after credential
-                # verification. Never restore the old credential through rehash.
-                from app.api.validation import raise_unauthorized
-
-                raise_unauthorized(locale, "errors.auth.credentials_invalid")
-            await self.uow.commit()
-
         # Failures recorded while this login waited for its hash slot may have
-        # activated the lockout (ADR-056). Re-read it under the per-email lock in
+        # activated the lockout (ADR-063). Re-read it under the per-email lock in
         # the transaction that clears the history, so a concurrent success can
         # neither bypass that lockout nor erase the failures that triggered it.
-        lock_until = await self.lockout_service.get_active_lockout(normalized_email)
+        lock_until = await self.lockout_service.get_active_lockout(
+            normalized_email, client_ip
+        )
         if lock_until:
+            # Release the per-email lock before answering, as a failure does.
+            await self.uow.commit()
             self._raise_locked(user, request, locale, lock_until)
 
-        if await self.lockout_service.clear_failed_attempts(normalized_email) > 0:
+        cleared = await self.lockout_service.clear_failed_attempts(
+            normalized_email, client_ip
+        )
+        if cleared > 0:
             self.audit.log(
                 "auth.login.unlocked",
                 request,
@@ -113,7 +116,33 @@ class CredentialValidator:
                 reason="successful_login",
             )
 
+        # Only an accepted login upgrades its hash. Under a lock the correct
+        # password must cost what a wrong one costs and change nothing.
+        await self._upgrade_password_hash(user, password, locale)
+
         return user
+
+    async def _upgrade_password_hash(
+        self, user: UserAuthDTO, password: str, locale: str
+    ) -> None:
+        """Rehash a verified password whose Argon2id parameters are outdated."""
+        current_hash = str(user.hashed_password)
+        if not (
+            current_hash.startswith("$argon2id$")
+            and argon2_hasher.check_needs_rehash(current_hash)
+        ):
+            return
+        new_hash = await get_password_hash(password, validate_policy=False)
+        upgraded = await self.user_repo.rehash_password_if_current(
+            user.id, expected_hash=current_hash, new_hash=new_hash
+        )
+        if not upgraded:
+            # A password change/reset won the account lock after credential
+            # verification. Never restore the old credential through rehash.
+            from app.api.validation import raise_unauthorized
+
+            raise_unauthorized(locale, "errors.auth.credentials_invalid")
+        await self.uow.commit()
 
     def _raise_locked(
         self,
@@ -155,19 +184,23 @@ class CredentialValidator:
         locale: str,
         bg_tasks: BackgroundTasks,
     ) -> NoReturn:
-        (
-            lock_until,
-            triggered,
-            _,
-        ) = await self.lockout_service.register_failed_attempt(email, None)
+        client_ip, _ = self.session_manager.extract_client_info(request)
+        lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
+            email, None, client_ip
+        )
+        if lock_until and not triggered:
+            # Decided under a lock: answered, audited and counted exactly as the
+            # correct password is at this moment (ADR-063).
+            self._raise_locked(None, request, locale, lock_until)
         self.audit.log(
             "auth.login.failure",
             request,
             level=logging.WARNING,
             reason="invalid_credentials",
         )
+        metrics.record_login_failure(reason="invalid_credentials")
 
-        if triggered and lock_until:
+        if lock_until:
             duration_text = self.lockout_service.format_duration(
                 locale, int((lock_until - datetime.now(UTC)).total_seconds())
             )
@@ -194,8 +227,6 @@ class CredentialValidator:
                 duration=duration_text,
             )
 
-        metrics.record_login_failure(reason="invalid_credentials")
-
         from app.api.validation import raise_unauthorized
 
         raise_unauthorized(
@@ -212,11 +243,22 @@ class CredentialValidator:
         locale: str,
         bg_tasks: BackgroundTasks,
     ) -> NoReturn:
+        client_ip, user_agent = self.session_manager.extract_client_info(request)
         (
             lock_until,
             triggered,
             attempts,
-        ) = await self.lockout_service.register_failed_attempt(email, user.id)
+        ) = await self.lockout_service.register_failed_attempt(
+            email, user.id, client_ip
+        )
+        if lock_until and not triggered:
+            # Decided under a lock: answered, audited and counted exactly as the
+            # correct password is at this moment (ADR-063).
+            from app.core.localization import resolve_locale
+
+            self._raise_locked(
+                user, request, resolve_locale(request=request), lock_until
+            )
         self.audit.log(
             "auth.login.failure",
             request,
@@ -224,8 +266,16 @@ class CredentialValidator:
             user_id=user.id,
             reason="invalid_credentials",
         )
+        metrics.record_login_failure(reason="invalid_credentials")
+        bg_tasks.add_task(
+            self.session_manager.record_login_history_bg,
+            user.id,
+            client_ip,
+            user_agent,
+            "failure",
+        )
 
-        if triggered and lock_until:
+        if lock_until:
             duration_text = self.lockout_service.format_duration(
                 locale, int((lock_until - datetime.now(UTC)).total_seconds())
             )
@@ -243,9 +293,7 @@ class CredentialValidator:
             # Do not send a security notification to an address the account has
             # not proven it controls.
             if getattr(user, "email_verified_at", None) is not None:
-                await self._trigger_lockout_alert(
-                    email, user.full_name or "", lock_until, attempts, locale
-                )
+                await self._alert_owner_once(user, email, lock_until, attempts, locale)
             from app.api.validation import raise_http_error
 
             raise_http_error(
@@ -256,16 +304,6 @@ class CredentialValidator:
                 duration=duration_text,
             )
 
-        metrics.record_login_failure(reason="invalid_credentials")
-        client_ip, user_agent = self.session_manager.extract_client_info(request)
-        bg_tasks.add_task(
-            self.session_manager.record_login_history_bg,
-            user.id,
-            client_ip,
-            user_agent,
-            "failure",
-        )
-
         from app.api.validation import raise_unauthorized
 
         raise_unauthorized(
@@ -273,6 +311,32 @@ class CredentialValidator:
             "errors.auth.credentials_invalid",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    async def _alert_owner_once(
+        self,
+        user: Any,
+        email: str,
+        lock_until: datetime,
+        attempts: int,
+        locale: str,
+    ) -> None:
+        """E-mail the owner unless one was already sent in the cooldown period."""
+        if not await self.lockout_service.claim_owner_alert(email, user.id):
+            return
+        queued = False
+        try:
+            await self._trigger_lockout_alert(
+                email, user.full_name or "", lock_until, attempts, locale
+            )
+            queued = True
+        except (OSError, RuntimeError, nats.errors.Error) as exc:
+            # The broker is unavailable (RuntimeError: JetStream is not ready).
+            # The login keeps its ordinary answer: a different one would show
+            # which accounts are sent e-mail.
+            logger.warning("lockout_alert_not_queued", error_type=type(exc).__name__)
+        finally:
+            if not queued:
+                await self.lockout_service.release_owner_alert(email)
 
     async def _trigger_lockout_alert(
         self,

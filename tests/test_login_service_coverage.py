@@ -129,16 +129,16 @@ async def test_perform_login_success_no_mfa(
     password = "password"
     user = MagicMock()
     user.id = uuid4()
-    user.hashed_password = "$argon2id$..."  # Mock hash
+    # The mocked user's stored hash is never parsed.
     user.mfa_required = False
 
     mock_profile_service.get_auth_user_by_email.return_value = user
 
     # Mock password verification
     with patch(
-        "app.services.auth.credential_validator.verify_and_update_password",
+        "app.services.auth.credential_validator.verify_password",
         new_callable=AsyncMock,
-        return_value=(True, None),
+        return_value=True,
     ):
         # Mock mfa check
         with patch.object(
@@ -220,9 +220,9 @@ async def test_perform_login_invalid_password(
     mock_profile_service.get_auth_user_by_email.return_value = user
 
     with patch(
-        "app.services.auth.credential_validator.verify_and_update_password",
+        "app.services.auth.credential_validator.verify_password",
         new_callable=AsyncMock,
-        return_value=(False, None),
+        return_value=False,
     ):
         # Should raise 401
         from fastapi import HTTPException
@@ -250,9 +250,9 @@ async def test_perform_login_mfa_required_no_factors(
     mock_profile_service.get_auth_user_by_email.return_value = user
 
     with patch(
-        "app.services.auth.credential_validator.verify_and_update_password",
+        "app.services.auth.credential_validator.verify_password",
         new_callable=AsyncMock,
-        return_value=(True, None),
+        return_value=True,
     ):
         with patch.object(
             login_service.mfa_coord, "_resolve_mfa_capabilities", new_callable=AsyncMock
@@ -291,9 +291,9 @@ async def test_perform_login_mfa_required_success(
     mock_profile_service.get_auth_user_by_email.return_value = user
 
     with patch(
-        "app.services.auth.credential_validator.verify_and_update_password",
+        "app.services.auth.credential_validator.verify_password",
         new_callable=AsyncMock,
-        return_value=(True, None),
+        return_value=True,
     ):
         with patch.object(
             login_service.mfa_coord, "_resolve_mfa_capabilities", new_callable=AsyncMock
