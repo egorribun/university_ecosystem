@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.models import ActiveSession, User
+from app.services.auth.known_devices import KnownDevices
 
 logger = get_logger(__name__)
 
@@ -98,6 +99,7 @@ class AuthFingerprintService:
                     except (RedisError, RuntimeError, OSError):
                         await db.rollback()
                         raise
+                    await KnownDevices(db).forget_all(user.id)
                     await db.commit()
 
                     raise_forbidden(self.locale, "errors.auth.session_compromised")

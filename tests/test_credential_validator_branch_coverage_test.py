@@ -10,6 +10,7 @@ from fastapi import BackgroundTasks, HTTPException, Request
 from app.auth.security import argon2_hasher, verify_password
 from app.core.localization import translate
 from app.services.auth.credential_validator import CredentialValidator
+from app.services.auth.known_devices import device_claim
 from tests.helpers.synthetic_credentials import make_test_password
 
 
@@ -88,7 +89,10 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
 
         assert exc.value.status_code == 423
         mocks["lockout_service"].register_failed_attempt.assert_awaited_once_with(
-            "test@example.com", None, "192.0.2.1"
+            "test@example.com",
+            None,
+            "192.0.2.1",
+            device_claim(None, mocks["request"]),
         )
         mock_kick.assert_not_awaited()
 
@@ -425,6 +429,8 @@ def _account(*, locale: str | None = None) -> SimpleNamespace:
         full_name="Known User",
         email_verified_at=None,
         preferred_locale=locale,
+        tenant_id=None,
+        mfa_epoch=0,
     )
 
 
@@ -467,7 +473,7 @@ async def test_an_active_lock_is_answered_and_audited_before_the_password(
     _locked_response(error)
     lockout = mocks["lockout_service"]
     lockout.get_active_lockout.assert_awaited_once_with(
-        "known@example.test", "192.0.2.1"
+        "known@example.test", "192.0.2.1", device_claim(user, request)
     )
     lockout.get_lockout_message.assert_called_once_with("ru", _LOCK_UNTIL)
     assert mocks["audit"].log.call_args_list == [

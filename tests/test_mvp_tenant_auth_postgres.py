@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import signal
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -37,6 +38,7 @@ from tests.fixtures.owned_baseline_postgres import (
     initialize_database_for_tests as initialize_database_for_tests,
 )
 from tests.fixtures.owned_baseline_postgres import prepare_database as prepare_database
+from tests.helpers.owned_migrations import upgrade_to_head
 
 pytestmark = [
     pytest.mark.integration,
@@ -65,6 +67,8 @@ async def test_owned_registration_login_token_and_rls_isolation(
     monkeypatch.setattr(settings, "algorithm", "RS256")
     register_tenant_listeners()
     with owned_postgres_server() as server, committed_baseline(server) as baseline:
+        # The sign-in reads tables that revisions after the baseline add.
+        await asyncio.to_thread(upgrade_to_head, baseline)
         role_password = uuid4().hex
         admin = sa.create_engine(baseline.url, hide_parameters=True)
         try:

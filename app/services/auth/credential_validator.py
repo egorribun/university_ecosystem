@@ -15,6 +15,7 @@ from app.auth.security import (
 )
 from app.core import metrics
 from app.core.logging import get_logger
+from app.services.auth.known_devices import DeviceClaim, device_claim
 
 if TYPE_CHECKING:
     from app.repositories.unit_of_work import UnitOfWork
@@ -63,10 +64,12 @@ class CredentialValidator:
 
         # locale from request ignores user preferences initially for lockout checks
         user = await self.profile_service.get_auth_user_by_email(normalized_email)
+        # A device that has signed in does not wait for the account delay.
+        device = device_claim(user, request)
 
         # 1. Check Lockout
         lock_until = await self.lockout_service.get_active_lockout(
-            normalized_email, client_ip
+            normalized_email, client_ip, device
         )
         if lock_until:
             self._raise_locked(user, request, locale, lock_until)
@@ -81,7 +84,7 @@ class CredentialValidator:
         if not user:
             # Equalise timing with the known-user path (no account enumeration).
             await verify_dummy_password(password)
-            await self._handle_invalid_user(normalized_email, request, locale)
+            await self._handle_invalid_user(normalized_email, request, locale, device)
 
         verified = await verify_password(password, str(user.hashed_password))
 
@@ -90,7 +93,7 @@ class CredentialValidator:
 
             user_locale = resolve_locale(request=request, user=user)
             await self._handle_invalid_password(
-                user, normalized_email, request, user_locale, bg_tasks
+                user, normalized_email, request, user_locale, bg_tasks, device
             )
 
         # Failures recorded while this login waited for its hash slot may have
@@ -98,7 +101,7 @@ class CredentialValidator:
         # the transaction that clears the history, so a concurrent success can
         # neither bypass that lockout nor erase the failures that triggered it.
         lock_until = await self.lockout_service.get_active_lockout(
-            normalized_email, client_ip
+            normalized_email, client_ip, device
         )
         if lock_until:
             # Release the per-email lock before answering, as a failure does.
@@ -186,10 +189,11 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
+        device: DeviceClaim | None = None,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
-            email, None, client_ip
+            email, None, client_ip, device
         )
         if lock_until and not triggered:
             # Decided under a lock: answered, audited and counted exactly as the
@@ -231,10 +235,11 @@ class CredentialValidator:
         request: Request,
         locale: str,
         bg_tasks: BackgroundTasks,
+        device: DeviceClaim | None = None,
     ) -> NoReturn:
         client_ip, user_agent = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
-            email, user.id, client_ip
+            email, user.id, client_ip, device
         )
         if lock_until and not triggered:
             # Decided under a lock: answered, audited and counted exactly as the

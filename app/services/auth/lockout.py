@@ -16,6 +16,7 @@ from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.models import FailedLoginAttempt
 from app.repositories.auth_repository import AuthRepository, FailedAttemptSummary
+from app.services.auth.known_devices import DeviceClaim, KnownDevices
 
 logger = get_logger(__name__)
 
@@ -72,6 +73,7 @@ class LockoutService:
     def __init__(self, db: AsyncDatabaseSession) -> None:
         self.db = db
         self.repo = AuthRepository(db)
+        self.devices = KnownDevices(db)
         # Detect PostgreSQL dialect from the database URL at construction time.
         # AsyncSession.bind was removed in SQLAlchemy 2.0; we must not access it.
         try:
@@ -135,6 +137,18 @@ class LockoutService:
         return await self.repo.summarize_failed_attempts(
             email, source_cap=cap, ignored_source=OWNER_ALERT_MARKER
         )
+
+    async def _known_mark(self, device: DeviceClaim | None) -> UUID | None:
+        """Return the live mark of a device that has signed in to the account."""
+        return await self.devices.find(device) if device else None
+
+    async def _delay_summary(
+        self, email: str, mark: UUID | None
+    ) -> FailedAttemptSummary:
+        """Summarize the failures that delay this caller: none for a known device."""
+        if mark:
+            return FailedAttemptSummary(0, None)
+        return await self._account_summary(email)
 
     async def _acquire_email_transaction_lock(self, email: str) -> None:
         """Serialize PostgreSQL mutations to one email's failed-attempt history."""
@@ -200,9 +214,16 @@ class LockoutService:
         return max(filter(None, deadlines), default=None)
 
     async def get_active_lockout(
-        self, email: str, client_ip: str | None
+        self,
+        email: str,
+        client_ip: str | None,
+        device: DeviceClaim | None = None,
     ) -> datetime | None:
-        """Return the deadline that rejects this email from this address now."""
+        """Return the deadline that rejects this email from this address now.
+
+        A device that has signed in to the account does not wait for the
+        account-wide delay; the lock of its own address applies to it.
+        """
         source_rules = self._lockout_rules()
         if not source_rules and not self._account_rules():
             return None
@@ -218,12 +239,16 @@ class LockoutService:
                 self._max_lockout_threshold(),
                 source=lockout_source(client_ip),
             )
-        summary = await self._account_summary(email)
+        summary = await self._delay_summary(email, await self._known_mark(device))
         # Read operation must not commit — caller manages transaction lifecycle
         return self._active_lock_until(attempts, summary, datetime.now(UTC))
 
     async def register_failed_attempt(
-        self, email: str, user_id: UUID | None, client_ip: str | None
+        self,
+        email: str,
+        user_id: UUID | None,
+        client_ip: str | None,
+        device: DeviceClaim | None = None,
     ) -> tuple[datetime | None, bool, int]:
         """Record a failed login attempt, atomically with per-email serialization.
 
@@ -250,7 +275,9 @@ class LockoutService:
 
         await self._prune_stale_attempts(email)
         existing = await self._fetch_recent_attempts(email, limit, source=source)
-        summary = await self._account_summary(email)
+        # Read under the lock: a mark that reached its limit meanwhile is gone.
+        mark = await self._known_mark(device)
+        summary = await self._delay_summary(email, mark)
         # Read the clock after the per-email lock: a failure that waited for it
         # must see the lock that another failure started meanwhile.
         now = datetime.now(UTC)
@@ -263,8 +290,10 @@ class LockoutService:
             email=email, user_id=user_id, ip_address=source
         )
         await self.db.flush()
+        if mark:
+            await self.devices.count_failure(mark)
         updated = ([*existing, attempt])[-limit:]
-        summary = await self._account_summary(email)
+        summary = await self._delay_summary(email, mark)
         lock_until = self._active_lock_until(updated, summary, now)
         await self.db.commit()
         return lock_until, lock_until is not None, len(updated)

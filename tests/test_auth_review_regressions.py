@@ -183,7 +183,7 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
             self.db = session
 
         async def get_active_lockout(
-            self, email: str, client_ip: str | None
+            self, email: str, client_ip: str | None, device: object = None
         ) -> datetime | None:
             return None
 
@@ -333,7 +333,7 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
             self.db = session
 
         async def get_active_lockout(
-            self, email: str, client_ip: str | None
+            self, email: str, client_ip: str | None, device: object = None
         ) -> datetime | None:
             return None
 

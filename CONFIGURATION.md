@@ -393,7 +393,7 @@ and are not part of this inventory.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `AUTH_LOCKOUT_ACCOUNT_THRESHOLDS` | Delay rules `failures:seconds` for one email across all client addresses, against distributed guessing (ADR-063). One address adds at most as many failures as lock it. Failures must be at least 2 and increase, delays must be 1-300 seconds and never decrease, or startup fails. Empty disables them. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `20:10,40:30,80:60` |
+| `AUTH_LOCKOUT_ACCOUNT_THRESHOLDS` | Delay rules `failures:seconds` for one email across all client addresses, against distributed guessing (ADR-063). One address adds at most as many failures as lock it. Failures must be at least 2 and increase, delays must be 1-300 seconds and never decrease, or startup fails. Empty disables them. A browser that has signed in to the account does not wait: it holds the `known_device` cookie (90 days, five per account), and the server keeps a hash bound to the account, no address or user agent (ADR-063). Defined in `app/core/config/mixins/rate_limit_settings.py`. | `20:10,40:30,80:60` |
 | `AUTH_LOCKOUT_HISTORY_MINUTES` | Auth lockout history (minutes). Defined in `app/core/config/mixins/rate_limit_settings.py`. | `1440` |
 | `RATE_LIMIT_AUTH_LOGIN` | Rate limit auth login. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |
 | `RATE_LIMIT_AUTH_MFA` | Rate limit auth MFA. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |

@@ -17,6 +17,7 @@ from app.core.logging import get_logger
 from app.models import ActiveSession
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.dtos import ActiveSessionDTO
+from app.services.auth.known_devices import KnownDevices
 
 logger = get_logger(__name__)
 
@@ -314,6 +315,8 @@ class SessionService:
 
         session.revoked_at = session.revoked_at or now
         session.signing_key = secrets.token_urlsafe(32)
+        # Whoever held this session may hold its device's mark too (ADR-063).
+        await KnownDevices(self.db).forget_all(session.user_id)
 
         from app.auth.redis_session import get_session_backend
 
@@ -346,5 +349,6 @@ class SessionService:
         revoked = await revoke_sessions_matching(
             db=self.db, whereclause=and_(*where_parts)
         )
+        await KnownDevices(self.db).forget_all(user_id)
         await self.db.commit()
         return revoked

@@ -484,6 +484,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   new memberships get `now()` from the column default. Downgrade drops the column
   and the heir rule reverts to the lowest user id; stop the updated application
   first.
+- For databases already at `202612220001`, apply `202612220002` before starting
+  the upgraded application. The revision creates `known_login_devices` (the marks
+  of devices that have signed in, ADR-063) and takes a brief
+  `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
+  after the upgrade. Downgrade drops the table, so devices are unknown until their
+  next sign-in; stop the upgraded application first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

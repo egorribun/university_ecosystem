@@ -48,7 +48,7 @@ async def test_unknown_login_lockout_does_not_email_unverified_address() -> None
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
-        email, None, _CLIENT_IP
+        email, None, _CLIENT_IP, None
     )
     send_alert.assert_not_awaited()
 
@@ -73,7 +73,7 @@ async def test_known_user_lockout_still_sends_alert() -> None:
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
-        email, user.id, _CLIENT_IP
+        email, user.id, _CLIENT_IP, None
     )
     send_alert.assert_awaited_once_with(email, user.full_name, "en")
     validator.lockout_service.claim_owner_alert.assert_awaited_once_with(email, user.id)
@@ -100,7 +100,7 @@ async def test_unverified_user_lockout_does_not_email_unverified_address() -> No
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
-        email, user.id, _CLIENT_IP
+        email, user.id, _CLIENT_IP, None
     )
     send_alert.assert_not_awaited()
     # No e-mail is possible, so the account's one e-mail stays unclaimed.
