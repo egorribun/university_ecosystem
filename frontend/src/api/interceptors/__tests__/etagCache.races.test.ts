@@ -221,4 +221,26 @@ describe("ETag cache session ownership", () => {
     await pending
     expect(responseCache.get(KEY)).toBeUndefined()
   })
+
+  it("does not publish a 200 after logout even when the new ETag was immediately LRU-evicted", async () => {
+    let now = 1_700_000_100_000
+    vi.spyOn(Date, "now").mockImplementation(() => now)
+
+    for (let index = 0; index < 200; index += 1) {
+      etagCache.set(`warm:${index}`, `"warm-${index}"`)
+    }
+    now -= 1_000
+
+    const pause = pauseNextSign()
+    const pending = handleEtagResponse(response(1), KEY)
+    await pause.entered
+    try {
+      clearCachesOnLogout()
+    } finally {
+      pause.release()
+      await pending
+    }
+
+    expect(responseCache.get(KEY)).toBeUndefined()
+  })
 })
