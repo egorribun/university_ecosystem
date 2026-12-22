@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "6172b75adf326eb69f49894adbd434dfdc830dc79bd36c75116e286c97369ef6"
+          "sha256": "840056cc450ada398e251388576e0caeec2176c49f6a78ce6d4c40193e9272de"
         }
       ],
       "expires": "2027-03-15",

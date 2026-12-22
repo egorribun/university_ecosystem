@@ -4372,3 +4372,23 @@ these files and of both ledgers. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record adds
 no identity, inline allowlist pragma, wildcard or automatic approval and is not
 scanner, hosted-check or release evidence.
+
+### One-to-one ledger rebinds for v1.1 (owner approved 2026-12-22)
+
+The owner approved on 2026-12-22 one-to-one ledger rebinds for all of v1.1: a
+record may follow the content it is bound to, with no new exception and no
+longer term.
+
+- **@fontsource/onest 5.3.2 (2026-12-22).** The release ships byte-identical
+  font files, so the committed PDF font is unchanged. Policy records 270 and 272
+  are rebound to the SHA-1 of the new package integrity string and each gains a
+  dated note. A restore-only `_onest532` layer in
+  `tests/test_verify_secrets_baseline.py` returns the manifest, the generator,
+  the provenance record and the policy to their previous bytes. The inventory
+  stays 524/242/27/15.
+- **codeql-action/upload-sarif 4.39.7 (2026-12-22).** The quality workflow
+  contract names the pinned action, so its companion digest in Semgrep row 13
+  and the identity of policy record 505 are rebound, and the record gains a
+  dated note. A restore-only `_upsarif` layer returns the contract, both
+  ledgers and the two bound workflows to their previous bytes. The inventory
+  stays 524/242/27/15.

@@ -51,6 +51,9 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SARIFRETIRE_PINS") or {}),
         **(globals().get("_RENEWAL_PINS") or {}),
         **(globals().get("_SPOTIFY_PINS") or {}),
+        **(globals().get("_DEPS4_PINS") or {}),
+        **(globals().get("_ONEST532_PINS") or {}),
+        **(globals().get("_UPSARIF_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -63023,6 +63026,8 @@ def _spotify_rebound_predecessor(path: str, actual: bytes, message: str) -> byte
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer dependency-update layer restores its exact predecessor first.
+    actual = _deps4_source_if_current(path, actual)
     # The cleanup layer asks for a renamed source by its path before the rename.
     bound = _cleanup1212_live_path(path)
     pins = _SPOTIFY_PINS.get(bound)
@@ -63047,6 +63052,8 @@ def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer dependency-update layer restores its exact predecessor first.
+    actual = _deps4_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -63058,7 +63065,9 @@ def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _spotify_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer dependency-update layer restores its predecessor first.
+    return _deps4_source_if_current(path, live)
 
 
 def test_spotify_rebind_restores_exact_predecessors() -> None:
@@ -63292,3 +63301,843 @@ def test_spotify_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _spotify_source_predecessor(path, changed)
+
+
+# Dependabot updates adopted as owner commits (the PRs cannot pass the policy
+# gate). Bound sources moved only the version references listed below, so the
+# older layers keep judging the generation they pinned. No ledger or policy
+# record changes.
+# path -> (exact predecessor digest, exact current digest)
+_DEPS4_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "2c 5b 47 f7 60 51 46 4b 98 83 c3 51 e2 76 55 8f"
+            " 38 bf d3 11 24 0f 4e e7 9b 3a 25 a2 f6 74 b4 69"
+        ),
+        bytes.fromhex(
+            "57 3a 22 91 c2 d2 c1 3c a1 fb 65 0d 78 aa fe 5b"
+            " af b5 de 77 0b d9 a2 b7 ee 3d 4f 15 81 23 cd 16"
+        ),
+    ),
+    "frontend/package.json": (
+        bytes.fromhex(
+            "5c ca 79 4f 72 ee 2e 6d 0c c1 f6 ce 5c e1 7a 5d"
+            " 33 d4 23 d6 00 d1 ab cc 5e 72 e5 b4 5f ff 33 b0"
+        ),
+        bytes.fromhex(
+            "c1 5b d4 23 f9 72 5a 63 35 6a 83 ca 97 d1 5e 52"
+            " c5 69 9b 94 7c eb 82 53 c5 80 5e b7 06 f4 2e 22"
+        ),
+    ),
+}
+# (current text, predecessor text, occurrences) per path
+_DEPS4_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            b"taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1",
+            b"taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0",
+            2,
+        ),
+    ),
+    "frontend/package.json": (
+        (
+            b'"@fontsource-variable/onest": "^5.3.2",',
+            b'"@fontsource-variable/onest": "^5.3.1",',
+            1,
+        ),
+        (
+            b'"@hookform/resolvers": "^7.0.16",',
+            b'"@hookform/resolvers": "^7.0.10",',
+            1,
+        ),
+        (b'"@babel/core": "^8.1.7",', b'"@babel/core": "^8.1.4",', 1),
+        (b'"@babel/parser": "^8.1.7",', b'"@babel/parser": "^8.1.3",', 1),
+        (b'"prettier": "^3.10.3",', b'"prettier": "^3.10.1",', 1),
+        (
+            b'"knip": "6.56.0",',
+            b'"knip": "6.55.0",',
+            1,
+        ),
+        (
+            b'"@rollup/plugin-node-resolve": "16.1.0",',
+            b'"@rollup/plugin-node-resolve": "16.0.3",',
+            1,
+        ),
+        (
+            b'"@rollup/plugin-node-resolve@16.1.0": {',
+            b'"@rollup/plugin-node-resolve@16.0.3": {',
+            1,
+        ),
+    ),
+}
+
+
+def _deps4_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Onest rebind layer restores its exact predecessor first.
+    actual = _onest532_source_if_current(path, actual)
+    pins = _DEPS4_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_text, predecessor_text, count in _DEPS4_REVERSALS[path]:
+        assert restored.count(current_text) == count, message
+        assert restored.count(predecessor_text) == 0, message
+        restored = restored.replace(current_text, predecessor_text)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _deps4_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Onest rebind layer restores its exact predecessor first.
+    actual = _onest532_source_if_current(path, actual)
+    pins = _DEPS4_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _deps4_source_predecessor(path, actual)
+    return actual
+
+
+def _deps4_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer Onest rebind layer restores its predecessor first.
+    return _onest532_source_if_current(path, live)
+
+
+def test_deps4_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPS4_PINS.items():
+        live = _deps4_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _deps4_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _deps4_source_predecessor(path, restored) == restored
+        assert _deps4_source_if_current(path, live) == restored
+        assert _deps4_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _deps4_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _deps4_source_predecessor("unrelated", b"same") == b"same"
+    assert _deps4_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_deps4_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _DEPS4_PINS:
+        live = _deps4_live_bytes(path)
+        restored = _deps4_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _spotify_source_if_current,
+            _spotify_source_predecessor,
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _e2exvfb_source_if_current,
+            _e2exvfb_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert _spotify_live_bytes(path) == restored
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_deps4_manifest_edit_keeps_the_sanitizer_projection() -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    path = "frontend/package.json"
+    projection = "npm-manifest-sanitizer/v1"
+    live = _deps4_live_bytes(path)
+    restored = _deps4_source_predecessor(path, live)
+    # Only version ranges moved: no line was added or removed.
+    assert len(live.split(b"\n")) == len(restored.split(b"\n"))
+    assert gate.projected_companion_digest(projection, live) == (
+        gate.projected_companion_digest(projection, restored)
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_DEPS4_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_deps4_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _deps4_live_bytes(path)
+    current_text, predecessor_text, _count = _DEPS4_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_text, current_text * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_text, b"", 1)
+    else:
+        changed = actual.replace(current_text, predecessor_text, 1)
+        changed += current_text
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deps4_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_DEPS4_REVERSALS)
+        for index in range(len(_DEPS4_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_deps4_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _deps4_live_bytes(path)
+    current_text, predecessor_text, count = _DEPS4_REVERSALS[path][index]
+    assert actual.count(current_text) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_text, current_text * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_text, b"", 1)
+    else:
+        changed = actual.replace(current_text, predecessor_text, 1)
+        changed += current_text
+    previous, _current = _DEPS4_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(_DEPS4_PINS, path, (previous, hashlib.sha256(changed).digest()))
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deps4_source_predecessor(path, changed)
+
+
+# One-to-one ledger rebind (owner approved 2026-12-22 for all of v1.1, ADR-047):
+# @fontsource/onest moves from 5.3.1 to 5.3.2 with byte-identical font files. Only
+# the package integrity string changes, so the identities of policy records 270
+# (generator) and 272 (provenance) are rebound one-to-one and each gains a dated
+# note; path, type, category, owner, dates and expiry stay. This newest
+# restore-only layer gives every older layer the exact predecessor bytes. No
+# identity is added: the inventory stays 524/242/27/15.
+_ONEST532_GENERATOR = "frontend/scripts/generate-activity-pdf-font.py"
+_ONEST532_PROVENANCE = (
+    "frontend/src/assets/fonts/onest-latin-cyrillic-400.provenance.json"
+)
+_ONEST532_MANIFEST = "frontend/package.json"
+_ONEST532_POLICY = "quality/security-false-positive-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_ONEST532_PINS = {
+    _ONEST532_MANIFEST: (
+        bytes.fromhex(
+            "c1 5b d4 23 f9 72 5a 63 35 6a 83 ca 97 d1 5e 52"
+            " c5 69 9b 94 7c eb 82 53 c5 80 5e b7 06 f4 2e 22"
+        ),
+        bytes.fromhex(
+            "25 af a1 a4 50 fc 7c 28 5e 56 8b df 74 ee 04 5b"
+            " 6a c1 45 20 cf b4 2d d5 90 82 e3 4f 0b a6 d5 a0"
+        ),
+    ),
+    _ONEST532_GENERATOR: (
+        bytes.fromhex(
+            "96 84 04 0f 3e b5 31 1e 7c 47 0b 63 ae 53 7d c4"
+            " 06 c0 f0 6c 90 2b 87 43 09 d6 12 5a d5 9e 10 f4"
+        ),
+        bytes.fromhex(
+            "f1 71 f0 c3 ca 6e 5e ef 8a 13 f4 ba 87 45 85 c6"
+            " 5a d9 9f f6 65 de 3f 27 ea d7 d1 47 63 f0 25 f4"
+        ),
+    ),
+    _ONEST532_PROVENANCE: (
+        bytes.fromhex(
+            "0e 16 7b cb 3e 10 d9 eb 84 7a 40 0b 9b 2f c5 13"
+            " ad d4 48 4c d8 7c 5b 5f ad 03 71 f4 04 a1 78 49"
+        ),
+        bytes.fromhex(
+            "29 f4 fe 9d a1 28 17 a1 7b 5d c3 9a e9 c6 19 71"
+            " f8 ae 9d ea a0 7d 40 e3 76 18 56 28 63 7f 58 50"
+        ),
+    ),
+    _ONEST532_POLICY: (
+        bytes.fromhex(
+            "3b 73 da 0c 41 67 ae 38 f0 96 d3 73 a2 a4 e3 18"
+            " 65 5f 4d f0 99 bd 5d a3 d4 26 63 d0 00 f7 55 61"
+        ),
+        bytes.fromhex(
+            "ec e4 58 70 70 14 e6 c4 8c 0b e3 fa 55 07 b9 88"
+            " dc a9 d8 97 b7 3b 11 fe f1 a3 b3 da 57 49 78 c6"
+        ),
+    ),
+}
+# Package integrity strings (predecessor, current), built from their SHA-512.
+_ONEST532_SRI = tuple(
+    "sha512-" + base64.b64encode(digest).decode("ascii")
+    for digest in (
+        bytes.fromhex(
+            "da e0 3d 1d 4c d0 1c 10 7c 1f b4 f6 47 a8 a7 9a"
+            " b9 ea 3e 87 c1 eb eb 2f 01 31 cc fe 1b 88 1b ae"
+            " 34 76 e2 6b e2 b9 be b9 a9 e6 00 88 5e 4d 39 5b"
+            " 66 f4 42 d2 e8 cc b5 fd 93 e1 4e 11 5f 9d 68 11"
+        ),
+        bytes.fromhex(
+            "ef 52 ad 2a d3 4c 0b ef 6e 29 7e c0 eb 2e 29 3a"
+            " 77 ce f5 22 9f 88 86 fb ce 93 a9 4c 59 9e d5 99"
+            " d3 a3 75 76 93 18 0c ae cc 3d f7 49 00 a2 0b ad"
+            " 50 15 2a 5b 49 27 b4 0e 7d ae e0 e5 ff 4c f6 a7"
+        ),
+    )
+)
+# (current fragment, predecessor fragment) per path, each exactly once
+_ONEST532_REVERSALS = {
+    _ONEST532_MANIFEST: (
+        (b'"@fontsource/onest": "5.3.2",', b'"@fontsource/onest": "5.3.1",'),
+    ),
+    _ONEST532_GENERATOR: (
+        (b'LOCKED_ONEST_VERSION = "5.3.2"', b'LOCKED_ONEST_VERSION = "5.3.1"'),
+        (_ONEST532_SRI[1].encode("ascii"), _ONEST532_SRI[0].encode("ascii")),
+    ),
+    _ONEST532_PROVENANCE: (
+        (b'"version": "5.3.2",', b'"version": "5.3.1",'),
+        (b"onest/-/onest-5.3.2.tgz", b"onest/-/onest-5.3.1.tgz"),
+        (_ONEST532_SRI[1].encode("ascii"), _ONEST532_SRI[0].encode("ascii")),
+    ),
+}
+_ONEST532_NOTE = (
+    " Rebound one-to-one on 2026-12-22 for @fontsource/onest 5.3.2 (font files "
+    "byte-identical) under the owner approval of that day for v1.1."
+)
+# record -> (bound path, canonical row SHA-256 before, after)
+_ONEST532_ROWS = {
+    270: (
+        _ONEST532_GENERATOR,
+        bytes.fromhex(
+            "9d 78 af 74 62 77 c4 c3 a0 02 bb 02 f1 8d 75 52"
+            " fa 81 c2 27 69 7b 44 b2 42 79 60 47 4b 1b 1e a9"
+        ),
+        bytes.fromhex(
+            "de a3 6a 2b 88 1f 6a 4a 53 19 0e e0 23 91 cf 94"
+            " aa d3 60 13 d6 fa 7f c6 85 6a 1b 12 96 21 8e a9"
+        ),
+    ),
+    272: (
+        _ONEST532_PROVENANCE,
+        bytes.fromhex(
+            "fd 08 be a6 fd a6 a3 43 fc 40 69 df 4b 8f a0 17"
+            " 15 6b 71 3e fe 66 5c 12 33 81 6a 18 eb 07 45 9b"
+        ),
+        bytes.fromhex(
+            "63 a7 ee f6 e7 0f 40 f7 da 52 a7 e4 dc 2d ae 7a"
+            " 25 f1 a1 85 13 b7 e7 7b d4 ff 7a ce 24 cc 0f 38"
+        ),
+    ),
+}
+
+
+def _onest532_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = (_nov15_identity(value) for value in _ONEST532_SRI)
+    for record, (_path, before, after) in _ONEST532_ROWS.items():
+        if (
+            len(records) <= record
+            or records[record]["identity"]["hashed_secret_bytes"] != current
+        ):
+            # Historical layers validate any earlier or unrecognized identity.
+            continue
+        assert len(records) == 524, "Onest 5.3.2 disposition count changed"
+        row = records[record]
+        assert _mvp_rebind_row_digest(row) == after, (
+            "Onest 5.3.2 disposition approval metadata changed"
+        )
+        row["identity"]["hashed_secret_bytes"] = previous
+        row["evidence"] = row["evidence"].removesuffix(_ONEST532_NOTE)
+        assert _mvp_rebind_row_digest(row) == before, (
+            "Onest 5.3.2 predecessor approval metadata changed"
+        )
+    return policy
+
+
+def _onest532_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer upload-sarif rebind layer restores its exact predecessor first.
+    actual = _upsarif_source_if_current(path, actual)
+    pins = _ONEST532_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _ONEST532_POLICY:
+        restored = _email_change_mail_policy_text(
+            _onest532_restore_rows(json.loads(actual))
+        )
+    else:
+        restored = actual
+        for current_fragment, predecessor_fragment in _ONEST532_REVERSALS[path]:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _onest532_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer upload-sarif rebind layer restores its exact predecessor first.
+    actual = _upsarif_source_if_current(path, actual)
+    pins = _ONEST532_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _onest532_source_predecessor(path, actual)
+    return actual
+
+
+def _onest532_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _ONEST532_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    # The newer upload-sarif rebind layer restores its predecessor first.
+    return _upsarif_source_if_current(path, live)
+
+
+def test_onest532_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _ONEST532_PINS.items():
+        live = _onest532_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _onest532_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _onest532_source_predecessor(path, restored) == restored
+        assert _onest532_source_if_current(path, live) == restored
+        assert _onest532_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _onest532_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _onest532_source_predecessor("unrelated", b"same") == b"same"
+    assert _onest532_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_onest532_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _ONEST532_PINS:
+        live = _onest532_live_bytes(path)
+        restored = _onest532_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _deps4_source_if_current,
+            _deps4_source_predecessor,
+            _spotify_source_if_current,
+            _spotify_source_predecessor,
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_onest532_rebind_binds_the_locked_package() -> None:
+    lock = json.loads(
+        pathlib.Path.read_bytes(_CLEANUP1212_ROOT / "frontend/package-lock.json")
+    )
+    entry = lock["packages"]["node_modules/@fontsource/onest"]
+    assert (entry["version"], entry["integrity"]) == ("5.3.2", _ONEST532_SRI[1])
+    records = json.loads(_onest532_live_bytes(_ONEST532_POLICY))["records"]
+    for record, (path, _before, _after) in _ONEST532_ROWS.items():
+        assert records[record]["identity"]["path"] == path
+        assert records[record]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            _ONEST532_SRI[1]
+        )
+        assert _ONEST532_SRI[1].encode("ascii") in _onest532_live_bytes(path)
+
+
+def test_onest532_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_onest532_live_bytes(_ONEST532_POLICY))
+    restored = _onest532_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == sorted(_ONEST532_ROWS)
+    for record in _ONEST532_ROWS:
+        live_row = copy.deepcopy(policy["records"][record])
+        before = restored["records"][record]
+        assert live_row["evidence"] == before["evidence"] + _ONEST532_NOTE
+        assert live_row["expires_on"] == "2027-03-15"
+        # Path, type, category, owner, dates and expiry are unchanged.
+        live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+            "hashed_secret_bytes"
+        ]
+        live_row["evidence"] = before["evidence"]
+        assert live_row == before
+    assert _onest532_restore_rows(copy.deepcopy(restored)) == restored
+    assert _onest532_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize("record", sorted(_ONEST532_ROWS))
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_onest532_policy_rebind_rejects_approval_drift(record: int, field: str) -> None:
+    policy = json.loads(_onest532_live_bytes(_ONEST532_POLICY))
+    policy["records"][record][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _onest532_restore_rows(policy)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_ONEST532_REVERSALS)
+        for index in range(len(_ONEST532_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_onest532_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _onest532_live_bytes(path)
+    current_fragment, predecessor_fragment = _ONEST532_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _onest532_source_predecessor(path, changed)
+    previous, _current = _ONEST532_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _ONEST532_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _onest532_source_predecessor(path, changed)
+
+
+def test_onest532_manifest_edit_keeps_the_sanitizer_projection() -> None:
+    from scripts.quality import semgrep_dispositions_gate as gate
+
+    projection = "npm-manifest-sanitizer/v1"
+    live = _onest532_live_bytes(_ONEST532_MANIFEST)
+    restored = _onest532_source_predecessor(_ONEST532_MANIFEST, live)
+    assert len(live.split(b"\n")) == len(restored.split(b"\n"))
+    assert gate.projected_companion_digest(projection, live) == (
+        gate.projected_companion_digest(projection, restored)
+    )
+
+
+# One-to-one ledger rebind (owner approved 2026-12-22 for all of v1.1, ADR-047):
+# codeql-action/upload-sarif moves from v4.39.6 to v4.39.7. The quality workflow
+# contract names the pinned action and is a Semgrep companion, so its digest in the
+# ledger and the identity of policy record 505 (the SHA-1 of that hex) are rebound
+# one-to-one and the record gains a dated note; path, type, category, owner, dates
+# and expiry stay. This newest restore-only layer gives every older layer the exact
+# predecessor bytes of the contract, both ledgers and the two bound workflows. No
+# identity is added: the inventory stays 524/242/27/15.
+_UPSARIF_CONTRACT = "tests/test_quality_workflow_contract.py"
+_UPSARIF_LEDGER = "quality/semgrep-dispositions.json"
+_UPSARIF_POLICY = "quality/security-false-positive-dispositions.json"
+_UPSARIF_CI = ".github/workflows/ci.yml"
+_UPSARIF_AUDIT = ".github/workflows/reusable-security-audit.yml"
+_UPSARIF_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_UPSARIF_PINS = {
+    _UPSARIF_CONTRACT: (
+        bytes.fromhex(
+            "61 72 b7 5a df 32 6e b6 9f 49 89 4a db d4 34 df"
+            " dc 83 0d c7 9b d3 6c 75 11 6e 28 6c 97 36 9e f6"
+        ),
+        bytes.fromhex(
+            "84 00 56 cc 45 0a da 39 8e 25 13 88 57 6e 0c ae"
+            " ec 21 76 c4 9f 6a 78 ce 6d 4c 40 19 3e 92 72 de"
+        ),
+    ),
+    _UPSARIF_LEDGER: (
+        bytes.fromhex(
+            "f5 84 ab 8b 95 79 a6 78 c1 d8 37 d1 4c 18 15 06"
+            " 60 56 e8 e6 74 a5 51 dc 45 1a 21 d7 eb 79 93 b9"
+        ),
+        bytes.fromhex(
+            "df 4f be 9e e8 31 da cd 88 21 8d 2c c2 1d e0 74"
+            " 39 6c c0 44 8a 46 e9 88 fc 57 cc d4 97 4b f1 b4"
+        ),
+    ),
+    _UPSARIF_POLICY: (
+        bytes.fromhex(
+            "ec e4 58 70 70 14 e6 c4 8c 0b e3 fa 55 07 b9 88"
+            " dc a9 d8 97 b7 3b 11 fe f1 a3 b3 da 57 49 78 c6"
+        ),
+        bytes.fromhex(
+            "1e 81 23 75 6d db 3a f5 91 6d 55 66 1e 0b f9 32"
+            " 58 d9 0a 5a b0 be 08 2b 72 3a 64 bb c6 95 31 19"
+        ),
+    ),
+    _UPSARIF_CI: (
+        bytes.fromhex(
+            "57 3a 22 91 c2 d2 c1 3c a1 fb 65 0d 78 aa fe 5b"
+            " af b5 de 77 0b d9 a2 b7 ee 3d 4f 15 81 23 cd 16"
+        ),
+        bytes.fromhex(
+            "29 de f0 62 c6 44 21 35 97 34 66 2c 8f 0c 7a ac"
+            " 64 03 fb d9 a9 58 39 f0 58 94 40 b0 bd 10 fa 36"
+        ),
+    ),
+    _UPSARIF_AUDIT: (
+        bytes.fromhex(
+            "e0 54 8d 7a ac 88 e4 35 c8 0b ba 60 6e 91 5f 7c"
+            " ef bf e0 85 7b d1 53 49 d0 5c a6 9b 1b 11 ea c1"
+        ),
+        bytes.fromhex(
+            "fd b5 34 da 64 40 e4 0d 0c 0b e8 cd 12 2e 05 f3"
+            " f6 c3 f2 ef ef be 27 da ea 02 4c 8e d3 b9 b1 db"
+        ),
+    ),
+}
+_UPSARIF_CURRENT = (
+    "github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
+)
+_UPSARIF_PREVIOUS = (
+    "github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3"
+)
+# path -> (current fragment, predecessor fragment, occurrences)
+_UPSARIF_REVERSALS = {
+    _UPSARIF_CONTRACT: (
+        _UPSARIF_CURRENT.encode("ascii"),
+        _UPSARIF_PREVIOUS.encode("ascii"),
+        1,
+    ),
+    _UPSARIF_CI: (
+        f"{_UPSARIF_CURRENT} # v4.39.7".encode("ascii"),
+        f"{_UPSARIF_PREVIOUS} # v4.39.6".encode("ascii"),
+        3,
+    ),
+    _UPSARIF_AUDIT: (
+        f"{_UPSARIF_CURRENT} # v4.39.7".encode("ascii"),
+        f"{_UPSARIF_PREVIOUS} # v4.39.6".encode("ascii"),
+        5,
+    ),
+}
+_UPSARIF_NOTE = (
+    " Rebound one-to-one on 2026-12-22 for upload-sarif 4.39.7 under the owner "
+    "approval of that day for v1.1."
+)
+# canonical SHA-256 of policy record 505 (before, after)
+_UPSARIF_ROW = (
+    bytes.fromhex(
+        "2d f7 d5 72 de e5 4c 3a 9b fc 45 0a 87 20 81 30"
+        " da 3f 1d 94 7e a0 71 30 4e 00 66 f1 70 5a 4c fe"
+    ),
+    bytes.fromhex(
+        "de 47 dc ea 95 f1 4b 2b 00 91 13 e9 35 ed ad fa"
+        " dd fd c0 27 19 c6 19 77 d3 aa 43 ce 9f 26 e5 48"
+    ),
+)
+
+
+def _upsarif_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+    if len(records) <= _UPSARIF_RECORD or records[_UPSARIF_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "upload-sarif disposition count changed"
+    before, after = _UPSARIF_ROW
+    row = records[_UPSARIF_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "upload-sarif disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    row["evidence"] = row["evidence"].removesuffix(_UPSARIF_NOTE)
+    assert _mvp_rebind_row_digest(row) == before, (
+        "upload-sarif predecessor approval metadata changed"
+    )
+    return policy
+
+
+def _upsarif_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _UPSARIF_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _UPSARIF_POLICY:
+        restored = _email_change_mail_policy_text(
+            _upsarif_restore_rows(json.loads(actual))
+        )
+    else:
+        if path == _UPSARIF_LEDGER:
+            old_source, new_source = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+            current_fragment = new_source.hex().encode("ascii")
+            predecessor_fragment = old_source.hex().encode("ascii")
+            count = 1
+        else:
+            current_fragment, predecessor_fragment, count = _UPSARIF_REVERSALS[path]
+        assert actual.count(current_fragment) == count, message
+        assert actual.count(predecessor_fragment) == 0, message
+        restored = actual.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _upsarif_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _UPSARIF_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _upsarif_source_predecessor(path, actual)
+    return actual
+
+
+def _upsarif_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _UPSARIF_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def test_upsarif_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _UPSARIF_PINS.items():
+        live = _upsarif_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _upsarif_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _upsarif_source_predecessor(path, restored) == restored
+        assert _upsarif_source_if_current(path, live) == restored
+        assert _upsarif_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _upsarif_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _upsarif_source_predecessor("unrelated", b"same") == b"same"
+    assert _upsarif_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_upsarif_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _UPSARIF_PINS:
+        live = _upsarif_live_bytes(path)
+        restored = _upsarif_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _onest532_source_if_current,
+            _onest532_source_predecessor,
+            _deps4_source_if_current,
+            _deps4_source_predecessor,
+            _spotify_source_if_current,
+            _spotify_source_predecessor,
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_upsarif_ledger_binds_the_live_contract() -> None:
+    previous, current = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+    live = _upsarif_live_bytes(_UPSARIF_LEDGER)
+    restored = _upsarif_source_predecessor(_UPSARIF_LEDGER, live)
+    assert (
+        restored.replace(
+            previous.hex().encode("ascii"), current.hex().encode("ascii"), 1
+        )
+        == live
+    )
+    assert [
+        item["sha256"]
+        for disposition in json.loads(live)["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _UPSARIF_CONTRACT
+    ] == [current.hex()]
+    contract = _upsarif_live_bytes(_UPSARIF_CONTRACT)
+    assert hashlib.sha256(contract).digest() == current
+    # Only the pinned action moved: every line reference stays valid.
+    older = _upsarif_source_predecessor(_UPSARIF_CONTRACT, contract)
+    assert len(older.split(b"\n")) == len(contract.split(b"\n"))
+
+
+def test_upsarif_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_upsarif_live_bytes(_UPSARIF_POLICY))
+    restored = _upsarif_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_UPSARIF_RECORD]
+    live_row = copy.deepcopy(policy["records"][_UPSARIF_RECORD])
+    before = restored["records"][_UPSARIF_RECORD]
+    _previous, current = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert live_row["identity"]["path"] == _UPSARIF_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["evidence"] == before["evidence"] + _UPSARIF_NOTE
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    live_row["evidence"] = before["evidence"]
+    assert live_row == before
+    assert _upsarif_restore_rows(copy.deepcopy(restored)) == restored
+    assert _upsarif_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_upsarif_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_upsarif_live_bytes(_UPSARIF_POLICY))
+    policy["records"][_UPSARIF_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _upsarif_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_UPSARIF_REVERSALS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_upsarif_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _upsarif_live_bytes(path)
+    current_fragment, predecessor_fragment, count = _UPSARIF_REVERSALS[path]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _upsarif_source_predecessor(path, changed)
+    previous, _current = _UPSARIF_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _UPSARIF_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _upsarif_source_predecessor(path, changed)
