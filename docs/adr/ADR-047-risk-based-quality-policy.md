@@ -4271,31 +4271,29 @@ lands later. Nothing else in an exception changes.
   expiry. That file is a companion of row 13, so its digest moves from
   `93965c29…` to `6172b75a…` and the public-integrity identity in record 505 is
   rebound one-to-one to the SHA-1 of the new digest hex.
-- **Trivy and the Kyverno fixture.** The ten KSV entries and the three entries
-  of the original go-jose exception in `.trivyignore.yaml` expire on
-  2027-03-15. The file's SHA-256 moves from `74478c32…` to
-  `d16d14c7…`; `EXPECTED_IGNORE_POLICY_SHA256` and
+- **Trivy and the Kyverno fixture.** The ten KSV entries and the four go-jose
+  entries in `.trivyignore.yaml` expire on 2027-03-15 (GHSA-6mp9-8xrw-74r4
+  under the separate approval below). The file's SHA-256 moves from
+  `74478c32…` to `5b79f90b…`; `EXPECTED_IGNORE_POLICY_SHA256` and
   `EXPECTED_IGNORE_EXPIRY` in
   `scripts/quality/validate_trivy_kyverno_fixture.py` follow, and its 90-day
   limit is unchanged. The identity of record 306 is rebound one-to-one to the
   SHA-1 of the new digest hex, in the ledger and in the verifier.
 - **Dependency Review, OSV and govulncheck.** The go-jose/v3 v3.0.5 exception
-  for its three original advisories and the TruffleHog licence exception for
-  the same pin expire on 2027-03-15 in
+  (its three original advisories and, under the separate approval below,
+  GHSA-6mp9-8xrw-74r4, added on 2026-12-11 with the same scope) and the
+  TruffleHog licence exception for the same pin expire on 2027-03-15 in
   `scripts/quality/verify_dependency_review_scope.py`, which the OSV and
   govulncheck gates also read. Scopes, pins and decision dates are unchanged.
-- **Not covered: GHSA-6mp9-8xrw-74r4.** This advisory was added to the go-jose
-  exception on 2026-12-11, after the approval. It keeps 2027-01-10 in
-  `GHSA_EXCEPTIONS` and in `.trivyignore.yaml`. From that day the Dependency
-  Review preflight, and the OSV, govulncheck and Trivy gates wherever they
-  report the advisory, fail until the owner renews or removes it.
 - **ZAP.** Rules 40026, 10106, 10202, 20012 and 10055-6 in
   `quality/zap-dispositions.json` carry approval 2026-12-15 and expiry
-  2027-03-15. The other eight rows of that ledger (10015, 10017, 10027, 10054,
-  10063, 40012, 40014 and 90022), whose expiry was set on 2026-12-08, are not
-  covered by the approval and keep 2027-01-10. From 2027-01-11 the ZAP disposition gate, and
-  with it `tests/test_zap_workflow.py` in the backend tests, fails until the
-  owner renews or removes them.
+  2027-03-15. The other eight rows of that ledger move to the same expiry under
+  the separate approval below.
+- **Separate approval.** The 2026-12-06 approval does not cover
+  GHSA-6mp9-8xrw-74r4, added to the go-jose exception on 2026-12-11, or the
+  ZAP rows for rules 10015, 10017, 10027, 10054, 10063, 40012, 40014 and
+  90022. The owner approved these on 2026-12-22; see
+  [the record below](#expiry-extension-of-ghsa-6mp9-8xrw-74r4-and-eight-zap-rules-owner-approved-2026-12-22).
 - **Review dates without a check.** The actionlint pre-commit pin
   `5dc52e8daa4ef51bfd76a648128474bd41d65df0` (rhysd/actionlint#745) and the
   ADR-048 review move to 2027-03-15. Their scopes and exit criteria are
@@ -4317,6 +4315,19 @@ The inventory remains 242 baseline identities, 524 dispositions, 27 Gitleaks
 fingerprints and 15 Semgrep rows. This record adds no identity, inline
 allowlist pragma, wildcard or automatic approval and is not scanner,
 hosted-check or release evidence.
+
+### Expiry extension of GHSA-6mp9-8xrw-74r4 and eight ZAP rules (owner approved 2026-12-22)
+
+On 2026-12-22 the owner approved moving these expiries from 2027-01-10 to
+2027-03-15:
+
+- GHSA-6mp9-8xrw-74r4, the go-jose/v3 v3.0.5 advisory in
+  `services/caddy/go.mod` (`GHSA_EXCEPTIONS` and `.trivyignore.yaml`). No
+  patched go-jose/v3 release exists.
+- ZAP rules 10015, 10017, 10027, 10054, 10063, 40012, 40014 and 90022
+  (`quality/zap-dispositions.json`), which carry approval 2026-12-22.
+
+Scopes, actions, owners and reasons are unchanged, and no exception is added.
 
 ### Pillow ImageMath advisory without a fixed release (owner approved 2026-12-22)
 
