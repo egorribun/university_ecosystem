@@ -175,9 +175,10 @@ describe("anonymous News transport lifetime", () => {
       message: "Anonymous news request timed out",
     })
     await vi.advanceTimersByTimeAsync(8_000)
+    // Asserted before awaiting: without the abort the request never settles.
+    expect(requestSignal?.aborted).toBe(true)
     await rejection
 
-    expect(requestSignal?.aborted).toBe(true)
     expect(requestSignal?.reason).toMatchObject({ name: "TimeoutError" })
     expect(caller.signal.aborted).toBe(false)
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function))
@@ -199,9 +200,9 @@ describe("anonymous News transport lifetime", () => {
     const rejection = expect(request).rejects.toBe(reason)
 
     caller.abort(reason)
+    expect(requestSignal?.aborted).toBe(true)
     await rejection
 
-    expect(requestSignal?.aborted).toBe(true)
     expect(requestSignal?.reason).toBe(reason)
     expect(vi.getTimerCount()).toBe(0)
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function))
@@ -288,7 +289,11 @@ describe("anonymous News transport lifetime", () => {
       name: "TimeoutError",
       message: "Anonymous news request timed out",
     })
+    let outcome: unknown = "pending"
+    void request.catch((error: unknown) => (outcome = error))
     await vi.advanceTimersByTimeAsync(8_000)
+    // Asserted before awaiting: a body that nothing rejects never settles.
+    expect(outcome).toMatchObject({ name: "TimeoutError" })
     await rejection
 
     expect(requestSignal?.aborted).toBe(true)
@@ -316,8 +321,13 @@ describe("anonymous News transport lifetime", () => {
     await vi.waitFor(() => expect(json).toHaveBeenCalledOnce())
     const reason = new DOMException("Caller cancelled body read", "AbortError")
     const rejection = expect(request).rejects.toBe(reason)
+    let outcome: unknown = "pending"
+    void request.catch((error: unknown) => (outcome = error))
 
     caller.abort(reason)
+    await vi.advanceTimersByTimeAsync(0)
+    // Asserted before awaiting: a body that nothing rejects never settles.
+    expect(outcome).toBe(reason)
     await rejection
 
     expect(requestSignal?.aborted).toBe(true)

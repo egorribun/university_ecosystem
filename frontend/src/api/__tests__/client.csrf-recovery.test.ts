@@ -551,9 +551,12 @@ describe("marked CSRF recovery", () => {
     const options = { headers: { "Idempotency-Key": "csrf-then-rate-limit" } }
     const first = client.post("/api/v1/events", { title: "one" }, options)
     await vi.waitFor(() => expect(calls).toBe(2))
-    const duplicate = await client
+    let duplicate: unknown = "pending"
+    void client
       .post("/api/v1/events", { title: "one" }, options)
-      .catch((error: unknown) => error)
+      .catch((error: unknown) => (duplicate = error))
+    // Refused at once: a released key would leave the copy waiting out the pause.
+    await vi.advanceTimersByTimeAsync(0)
     expect(isCancel(duplicate)).toBe(true)
     expect(calls).toBe(2)
     await vi.advanceTimersByTimeAsync(1_000)

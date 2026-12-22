@@ -821,7 +821,7 @@ api.interceptors.request.use(async (config) => {
   // cookie. Keep only the two read-only requests required to identify and
   // establish the current profile. Missing generation without an unresolved
   // failed-rotation receipt retains live-network auth behavior.
-  if (!isSsrRuntime) assertCurrentRequestSession(config)
+  assertCurrentRequestSession(config)
 
   // Keep the sent multipart fields reproducible even if their caller later
   // changes the original FormData while the first request is in flight.
@@ -950,7 +950,7 @@ api.interceptors.request.use(async (config) => {
     if (config.timeout === API_TIMEOUT_MS) config.timeout = UPLOAD_TIMEOUT_MS
   }
 
-  if (!isSsrRuntime) assertCurrentRequestSession(config)
+  assertCurrentRequestSession(config)
 
   return config
 })
@@ -1014,7 +1014,7 @@ api.interceptors.response.use(
       }
       try {
         assertCurrentRequestSession(config)
-        if (config.signal?.aborted) throw new axios.CanceledError("Request aborted", config)
+        // An aborted signal refreshes nothing; the check below rejects the request.
         const refreshed = await forceRefreshCsrfCookie(config.signal as AbortSignal | undefined)
         assertCurrentRequestSession(config)
         if (config.signal?.aborted) throw new axios.CanceledError("Request aborted", config)

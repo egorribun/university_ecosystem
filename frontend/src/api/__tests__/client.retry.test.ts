@@ -201,10 +201,11 @@ describe("API client 429 retry loop", () => {
       await vi.advanceTimersByTimeAsync(0)
     }
 
+    // 1 initial attempt + RATE_LIMIT_MAX_RETRY retries. Asserted before awaiting:
+    // a client that keeps retrying never settles.
+    expect(adapter).toHaveBeenCalledTimes(RATE_LIMIT_MAX_RETRY + 1)
     const result = await settled
     expect(result).toMatchObject({ response: { status: 429 } })
-    // 1 initial attempt + RATE_LIMIT_MAX_RETRY retries.
-    expect(adapter).toHaveBeenCalledTimes(RATE_LIMIT_MAX_RETRY + 1)
   })
 
   it("aborts during the rate-limit backoff wait and rejects with an AbortError", async () => {
