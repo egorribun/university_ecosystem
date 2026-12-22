@@ -45,6 +45,14 @@ REVIEWED_SEMGREP_IGNORE_PATTERNS = (
 )
 
 
+class _TodayClock:
+    """Stands in for ``datetime`` where the gate reads the day: ``TODAY``."""
+
+    @staticmethod
+    def now(tz: object) -> datetime:
+        return datetime(TODAY.year, TODAY.month, TODAY.day, 12, tzinfo=UTC)
+
+
 def _disposition(**overrides: Any) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "check_id": CHECK,
@@ -55,9 +63,7 @@ def _disposition(**overrides: Any) -> dict[str, Any]:
         "reason": "reviewed false positive for a fixed argv call",
         "owner": "egorribun",
         "approved": "2026-11-04",
-        # The shared expiry of the 2026-12 renewal (ADR-047): the main() tests
-        # below run on the real clock.
-        "expires": "2027-03-15",
+        "expires": "2027-01-10",
     }
     entry.update(overrides)
     return entry
@@ -1593,8 +1599,11 @@ def _main_args(tmp_path: Path, repo: Path, dispositions: Path) -> list[str]:
 
 
 def test_main_returns_zero_when_the_gate_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setattr(gate, "datetime", _TodayClock)
     repo = _repo(tmp_path)
     args = _main_args(tmp_path, repo, _dispositions(tmp_path, [_disposition()]))
     assert gate.main(args) == 0
@@ -1678,6 +1687,8 @@ def test_script_entry_point_exits_with_the_gate_result(
     repo = _repo(tmp_path)
     args = _main_args(tmp_path, repo, _dispositions(tmp_path, [_disposition()]))
     monkeypatch.setattr(sys, "argv", ["semgrep_dispositions_gate.py", *args])
+    # The script runs as a fresh module: fix the day where it imports the clock.
+    monkeypatch.setattr("datetime.datetime", _TodayClock)
     with pytest.raises(SystemExit) as exit_info:
         runpy.run_path(str(gate.__file__), run_name="__main__")
     assert exit_info.value.code == 0
@@ -1718,8 +1729,11 @@ def test_prefix_that_leaves_an_empty_check_id_fails_closed(tmp_path: Path) -> No
 
 
 def test_main_accepts_the_strip_prefix_option(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setattr(gate, "datetime", _TodayClock)
     repo = _repo(tmp_path)
     results = _write(
         tmp_path / "prefixed.json",

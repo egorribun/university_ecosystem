@@ -54898,6 +54898,7 @@ _FROZEN_RC_EVIDENCE = (
     "Literal omitted."
 )
 _FROZEN_RC_FIRST_REVIEW = "2026-12-03"
+# v1.1 freeze after 2027-01-10: the owner must approve a new expiry here first.
 _FROZEN_RC_EXPIRY = "2027-01-10"
 
 
