@@ -188,6 +188,7 @@ jobs:
               scripts/quality/zap_runner.py|\
               scripts/quality/zap_sarif_producer.py|\
               scripts/quality/select_coverage_producer_artifacts.py|\
+              scripts/quality/select_frontend_shard_artifacts.py|\
               scripts/quality/select_same_run_artifact_cli.py|\
               scripts/quality/verify_dependency_review_scope.py|\
               scripts/quality/sqlmap_scan_gate.py|\

@@ -6944,13 +6944,13 @@ def test_frontend_shards_are_verified_before_coverage_merge() -> None:
 
     merge_job = frontend["jobs"]["unit-tests"]
     download = _provenance_step(merge_job, "Download frontend coverage shards")
-    assert download["with"]["pattern"].endswith("-attempt-${{ github.run_attempt }}")
+    assert download["with"]["pattern"] == "frontend-coverage-shard-*"
     verify = _provenance_step(merge_job, "Verify frontend shard provenance")
     verify_run = str(verify["run"])
-    assert "for shard in 1 2 3 4" in verify_run
-    assert "coverage_provenance.py verify" in verify_run
-    assert "--expected-job unit-tests-shard" in verify_run
-    assert '--expected-artifact "$artifact"' in verify_run
+    assert "scripts.quality.select_frontend_shard_artifacts" in verify_run
+    assert "--expected-shards 4" in verify_run
+    assert '--expected-sha "$EXPECTED_SHA"' in verify_run
+    assert '--expected-run-attempt "$RUN_ATTEMPT"' in verify_run
     merge = _provenance_step(merge_job, "Merge frontend coverage shards")
     assert merge_job["steps"].index(verify) < merge_job["steps"].index(merge)
     merged_upload = _provenance_step(merge_job, "Upload coverage artifacts")

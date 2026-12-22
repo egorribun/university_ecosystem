@@ -418,6 +418,39 @@ describe("useNotifications — service worker push messages and client swaps", (
     expect(client.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
   })
 
+  it("ignores a push that names no recipient while nobody is signed in", async () => {
+    const sw = installServiceWorker()
+    const client = createQueryClient()
+
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    act(() => {
+      setConfirmedUser(null)
+    })
+    client.setQueryData(NOTIFICATIONS_QUERY_KEY, {
+      pages: [{ items: [makeEntry("1")], unread: 1, hasMore: false, nextCursor: null }],
+      pageParams: [undefined],
+    })
+    expect(client.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
+
+    act(() => {
+      for (const [notificationId, recipientUserId] of [
+        ["live-no-recipient-null", null],
+        ["live-no-recipient-number", 0],
+        ["live-no-recipient-object", {}],
+      ] as const) {
+        sw.dispatchEvent(
+          new MessageEvent("message", {
+            data: { type: "PUSH_NOTIFICATION", notificationId, recipientUserId },
+          })
+        )
+      }
+    })
+
+    expect(client.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
+  })
+
   it("retains earlier notification ids across distinct live pushes and invalidates only the list query", async () => {
     const sw = installServiceWorker()
     const siblingFetch = vi.fn<() => Promise<string>>().mockResolvedValue("sibling-ok")

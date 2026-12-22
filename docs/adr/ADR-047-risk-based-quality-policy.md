@@ -4269,7 +4269,7 @@ lands later. Nothing else in an exception changes.
   2027-03-15. The Kyverno fixture assertion in
   `tests/test_quality_workflow_contract.py` now expects the renewed Trivy
   expiry. That file is a companion of row 13, so its digest moves from
-  `97550623…` to `d4a13cd7…` and the public-integrity identity in record 505 is
+  `93965c29…` to `6172b75a…` and the public-integrity identity in record 505 is
   rebound one-to-one to the SHA-1 of the new digest hex.
 - **Trivy and the Kyverno fixture.** The ten KSV entries and the four go-jose
   entries in `.trivyignore.yaml` expire on 2027-03-15. The file's SHA-256 moves
