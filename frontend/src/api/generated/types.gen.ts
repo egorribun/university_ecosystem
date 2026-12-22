@@ -1493,7 +1493,7 @@ export type NewsInteractionsOut = {
   /**
    * Next Cursor
    *
-   * Present only for cursor paging. A full final page may require one additional empty request before this becomes null.
+   * Present only for cursor paging; null when no comment follows this page.
    */
   next_cursor?: string | null
 }
