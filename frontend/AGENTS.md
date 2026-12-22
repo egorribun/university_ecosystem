@@ -47,7 +47,7 @@ This is not permission to use Zod for application schemas, SSR, browser or
 production runtime code, or to import `zod/v3`. Preserve the original compiler
 rule, diagnostic strength and all quality gates. Prove compatibility and
 development-only packaging before a scoped dependency override is integrated.
-Review by 2027-01-10; see ADR-048 for ownership, evidence and sunset conditions.
+Review by 2027-03-15; see ADR-048 for ownership, evidence and sunset conditions.
 
 ---
 

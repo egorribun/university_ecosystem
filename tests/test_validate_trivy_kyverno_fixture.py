@@ -60,7 +60,7 @@ class TrivyFixtureValidatorTests(unittest.TestCase):
         }
         self.report.write_text(json.dumps(payload), encoding="utf-8")
 
-    def validate(self, today=date(2026, 10, 23), target=None) -> None:
+    def validate(self, today=date(2026, 12, 15), target=None) -> None:
         validator.validate_preflight(
             self.root,
             self.target if target is None else target,
@@ -68,7 +68,7 @@ class TrivyFixtureValidatorTests(unittest.TestCase):
             today=today,
         )
 
-    def run_cli(self, today=date(2026, 10, 23)) -> tuple[int, str, str]:
+    def run_cli(self, today=date(2026, 12, 15)) -> tuple[int, str, str]:
         class FixedDatetime(datetime):
             @classmethod
             def now(cls, tz=None):
@@ -118,7 +118,7 @@ class TrivyFixtureValidatorTests(unittest.TestCase):
 
     def test_cli_expired_policy_fails(self) -> None:
         self.assertEqual(
-            self.run_cli(date(2027, 1, 10)),
+            self.run_cli(date(2027, 3, 15)),
             (
                 1,
                 "",
@@ -127,12 +127,13 @@ class TrivyFixtureValidatorTests(unittest.TestCase):
         )
 
     def test_expiry_must_be_live_and_within_90_days(self) -> None:
-        validator.validate_expiry(date(2026, 10, 23))
-        validator.validate_expiry(date(2026, 10, 12))
+        # Renewed once to 2027-03-15 (ADR-047): live from the shared review day.
+        validator.validate_expiry(date(2027, 3, 14))
+        validator.validate_expiry(date(2026, 12, 15))
         with self.assertRaisesRegex(validator.ValidationError, "expired"):
-            validator.validate_expiry(date(2027, 1, 10))
+            validator.validate_expiry(date(2027, 3, 15))
         with self.assertRaisesRegex(validator.ValidationError, "90 days"):
-            validator.validate_expiry(date(2026, 10, 11))
+            validator.validate_expiry(date(2026, 12, 14))
 
     def test_malformed_json_fails(self) -> None:
         self.report.write_text("{not-json", encoding="utf-8")

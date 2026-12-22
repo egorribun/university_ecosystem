@@ -377,7 +377,7 @@ describe("Login page", () => {
         HttpResponse.json(
           {
             detail:
-              "Too many failed attempts. Your account is temporarily locked. Try again in 2 minutes.",
+              "Too many failed attempts. Sign-in is temporarily limited. Try again in 2 minutes.",
           },
           { status: 423, headers: { "Retry-After": "120" } }
         )
@@ -402,7 +402,7 @@ describe("Login page", () => {
 
     const message = await screen.findByText(
       (content) =>
-        content.includes("temporarily locked") && content.includes("Try again in 2 minutes")
+        content.includes("temporarily limited") && content.includes("Try again in 2 minutes")
     )
     expect(message).toBeInTheDocument()
   })

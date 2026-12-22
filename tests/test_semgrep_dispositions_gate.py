@@ -45,6 +45,14 @@ REVIEWED_SEMGREP_IGNORE_PATTERNS = (
 )
 
 
+class _TodayClock:
+    """Stands in for ``datetime`` where the gate reads the day: ``TODAY``."""
+
+    @staticmethod
+    def now(tz: object) -> datetime:
+        return datetime(TODAY.year, TODAY.month, TODAY.day, 12, tzinfo=UTC)
+
+
 def _disposition(**overrides: Any) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "check_id": CHECK,
@@ -1059,6 +1067,57 @@ def test_live_repository_semgrepignore_matches_the_reviewed_pattern_set() -> Non
     assert (gate.validate_semgrep_ignore_policy(gate.REPOSITORY_ROOT)) is None
 
 
+# These sources had "no suppression exception" guarantees in the legacy SARIF
+# ledger, retired by the owner decision of 2026-12-05 (ADR-047).  They now bind
+# the active ledger.  The gate keys every finding and disposition by (check_id,
+# path, line digest), so a finding can match only a row with its own rule and
+# path; with no such row, no finding there can be accepted.  The checks read the
+# ledger without the gate's date logic, so they do not depend on the current date.
+_INLINE_SEMGREP_MARKER = "nosem" + "grep"
+
+
+def _live_disposition_identities() -> set[tuple[str, str]]:
+    loaded = json.loads(gate.DEFAULT_DISPOSITIONS.read_text(encoding="utf-8"))
+    return {
+        (row["check_id"], gate.normalize_path(row["path"]))
+        for row in loaded["dispositions"]
+    }
+
+
+def _live_source_without_inline_suppression(repository_path: str) -> str:
+    source = (gate.REPOSITORY_ROOT / repository_path).read_text(encoding="utf-8")
+    assert _INLINE_SEMGREP_MARKER not in source
+    return source
+
+
+def test_cdc_publication_has_no_semgrep_disposition() -> None:
+    source_path = "app/workers/cdc_outbox.py"
+    _live_source_without_inline_suppression(source_path)
+    assert source_path not in {path for _rule, path in _live_disposition_identities()}
+
+
+def test_database_creation_has_no_semgrep_raw_query_disposition() -> None:
+    source_path = "scripts/backup_db.py"
+    rule_id = (
+        "python.sqlalchemy.security.sqlalchemy-execute-raw-query."
+        "sqlalchemy-execute-raw-query"
+    )
+    source = _live_source_without_inline_suppression(source_path)
+    assert 'sql.SQL("CREATE DATABASE {}")' not in source
+    assert '"createdb"' in source
+    assert (rule_id, source_path) not in _live_disposition_identities()
+
+
+def test_websocket_origin_has_no_semgrep_disposition() -> None:
+    source_path = "services/ws-hub/pkg/hub/handlers.go"
+    rule_id = (
+        "go.gorilla.security.audit.websocket-missing-origin-check."
+        "websocket-missing-origin-check"
+    )
+    _live_source_without_inline_suppression(source_path)
+    assert (rule_id, source_path) not in _live_disposition_identities()
+
+
 @pytest.mark.parametrize(
     ("results", "errors", "message"),
     [
@@ -1540,8 +1599,11 @@ def _main_args(tmp_path: Path, repo: Path, dispositions: Path) -> list[str]:
 
 
 def test_main_returns_zero_when_the_gate_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setattr(gate, "datetime", _TodayClock)
     repo = _repo(tmp_path)
     args = _main_args(tmp_path, repo, _dispositions(tmp_path, [_disposition()]))
     assert gate.main(args) == 0
@@ -1625,6 +1687,8 @@ def test_script_entry_point_exits_with_the_gate_result(
     repo = _repo(tmp_path)
     args = _main_args(tmp_path, repo, _dispositions(tmp_path, [_disposition()]))
     monkeypatch.setattr(sys, "argv", ["semgrep_dispositions_gate.py", *args])
+    # The script runs as a fresh module: fix the day where it imports the clock.
+    monkeypatch.setattr("datetime.datetime", _TodayClock)
     with pytest.raises(SystemExit) as exit_info:
         runpy.run_path(str(gate.__file__), run_name="__main__")
     assert exit_info.value.code == 0
@@ -1665,8 +1729,11 @@ def test_prefix_that_leaves_an_empty_check_id_fails_closed(tmp_path: Path) -> No
 
 
 def test_main_accepts_the_strip_prefix_option(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setattr(gate, "datetime", _TodayClock)
     repo = _repo(tmp_path)
     results = _write(
         tmp_path / "prefixed.json",

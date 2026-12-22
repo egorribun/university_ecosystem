@@ -41,6 +41,8 @@ import pytest
 
 from app.services.auth.lockout import LockoutService
 
+_CLIENT_IP = "192.0.2.1"
+
 
 @pytest.mark.asyncio
 async def test_register_failed_attempt_succeeds_for_nonexistent_email(db_session):
@@ -50,6 +52,7 @@ async def test_register_failed_attempt_succeeds_for_nonexistent_email(db_session
     _lock_until, triggered, count = await service.register_failed_attempt(
         email="nonexistent@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
 
     # Single attempt typically doesn't trigger lockout (default thresholds
@@ -69,6 +72,7 @@ async def test_register_failed_attempt_succeeds_for_existing_user(
     _lock_until, triggered, count = await service.register_failed_attempt(
         email=test_user.email,
         user_id=test_user.id,
+        client_ip=_CLIENT_IP,
     )
 
     assert count >= 1
@@ -85,14 +89,17 @@ async def test_register_failed_attempt_accumulates_for_nonexistent_email(
     _, _, count1 = await service.register_failed_attempt(
         email="repeat-attacker@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
     _, _, count2 = await service.register_failed_attempt(
         email="repeat-attacker@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
     _, _, count3 = await service.register_failed_attempt(
         email="repeat-attacker@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
 
     # Counts are clamped to max(_max_lockout_threshold(), 1) per
@@ -110,14 +117,17 @@ async def test_register_failed_attempt_separate_emails_isolated(db_session):
     _, _, count_a_first = await service.register_failed_attempt(
         email="alpha@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
     _, _, count_b_first = await service.register_failed_attempt(
         email="bravo@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
     _, _, count_a_second = await service.register_failed_attempt(
         email="alpha@example.com",
         user_id=None,
+        client_ip=_CLIENT_IP,
     )
 
     # alpha's count should be 2; bravo's should be 1 (independent buckets)

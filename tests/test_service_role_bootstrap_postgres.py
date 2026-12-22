@@ -108,6 +108,7 @@ def _run_roles_bootstrap(
         for filename in (
             "bootstrap-from-environment.sql",
             "bootstrap-app-roles.sql",
+            "bootstrap-narrow-grants.sql",
             "bootstrap-service-roles.sql",
             "bootstrap-backup-role.sql",
             "bootstrap-backup-grants.sql",

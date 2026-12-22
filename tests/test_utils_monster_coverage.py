@@ -150,9 +150,9 @@ async def test_monster_coverage_run():
 
     with (
         patch(
-            "app.services.auth.credential_validator.verify_and_update_password",
+            "app.services.auth.credential_validator.verify_password",
             new_callable=AsyncMock,
-            return_value=(True, None),
+            return_value=True,
         ),
         patch(
             "app.services.auth.mfa_coordinator.mfa.user_has_active_factor",

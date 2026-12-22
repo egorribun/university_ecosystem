@@ -3,6 +3,9 @@
 // may live in the same file or in another frontend module reached by a named import.
 // The sources are parsed with the TypeScript compiler API so that a string match or a
 // comment cannot satisfy the census.
+//
+// The same pass rejects test files that write or delete process.env.TZ: Stryker runs
+// Vitest in worker threads, where that changes the variable but not the zone of Date.
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import ts from "typescript"
@@ -461,6 +464,87 @@ export function repoRelative(frontendRoot: string, path: string): string {
   return relative(frontendRoot, path).replaceAll("\\", "/")
 }
 
+const ZONE_WRITE_ADVICE =
+  "writes process.env.TZ, which leaves Date unchanged in a worker thread; " +
+  "use mockBrowserTimeZone from src/tests/helpers/browserTimeZone.ts"
+
+function unwrapExpression(node: ts.Expression): ts.Expression {
+  let current = node
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current)
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+// `object.name` and `object["name"]` are the same member.
+function memberOf(node: ts.Expression): { object: ts.Expression; name: string } | undefined {
+  const target = unwrapExpression(node)
+  if (ts.isPropertyAccessExpression(target)) {
+    return { object: unwrapExpression(target.expression), name: target.name.text }
+  }
+  if (ts.isElementAccessExpression(target) && ts.isStringLiteralLike(target.argumentExpression)) {
+    return {
+      object: unwrapExpression(target.expression),
+      name: target.argumentExpression.text,
+    }
+  }
+  return undefined
+}
+
+function isNamed(node: ts.Expression, name: string): boolean {
+  return ts.isIdentifier(node) && node.text === name
+}
+
+function isProcessEnv(node: ts.Expression): boolean {
+  const member = memberOf(node)
+  return member?.name === "env" && isNamed(member.object, "process")
+}
+
+function isZoneVariable(node: ts.Expression): boolean {
+  const member = memberOf(node)
+  return member?.name === "TZ" && isProcessEnv(member.object)
+}
+
+function namesZone({ name }: ts.ObjectLiteralElementLike): boolean {
+  if (name === undefined) return false
+  if (ts.isComputedPropertyName(name)) {
+    return ts.isStringLiteralLike(name.expression) && name.expression.text === "TZ"
+  }
+  return (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === "TZ"
+}
+
+/** An assignment, delete, `Object.assign` or `vi.stubEnv` that changes process.env.TZ. */
+export function writesZoneVariable(node: ts.Node): boolean {
+  if (ts.isBinaryExpression(node)) {
+    const { kind } = node.operatorToken
+    return (
+      kind >= ts.SyntaxKind.FirstAssignment &&
+      kind <= ts.SyntaxKind.LastAssignment &&
+      isZoneVariable(node.left)
+    )
+  }
+  if (ts.isDeleteExpression(node)) return isZoneVariable(node.expression)
+  if (!ts.isCallExpression(node)) return false
+  const callee = memberOf(node.expression)
+  const [first, ...rest] = node.arguments
+  if (callee === undefined || first === undefined) return false
+  if (callee.name === "stubEnv" && isNamed(callee.object, "vi")) {
+    return ts.isStringLiteralLike(first) && first.text === "TZ"
+  }
+  if (callee.name !== "assign" || !isNamed(callee.object, "Object") || !isProcessEnv(first)) {
+    return false
+  }
+  return rest.some((argument) => {
+    const literal = unwrapExpression(argument)
+    return ts.isObjectLiteralExpression(literal) && literal.properties.some(namesZone)
+  })
+}
+
 export interface AssertionCensus {
   readonly frontendRoot: string
   fileHelpers(source: ts.SourceFile, path: string): Set<string>
@@ -471,6 +555,7 @@ export interface AssertionCensus {
     blocks: number
     flagged: string[]
     unsupported: string[]
+    zoneWrites: string[]
   }
 }
 
@@ -576,7 +661,12 @@ export function createAssertionCensus(frontendRoot: string): AssertionCensus {
     return helpers
   }
 
-  function censusFile(path: string): { blocks: number; flagged: string[]; unsupported: string[] } {
+  function censusFile(path: string): {
+    blocks: number
+    flagged: string[]
+    unsupported: string[]
+    zoneWrites: string[]
+  } {
     const source = parseTypeScript(path, readFileSync(path, "utf8"))
     const offsets = parserDiagnosticOffsets(source)
     if (offsets === undefined) {
@@ -586,6 +676,7 @@ export function createAssertionCensus(frontendRoot: string): AssertionCensus {
         unsupported: [
           `${repoRelative(frontendRoot, path)}:1: unsupported parser diagnostics shape`,
         ],
+        zoneWrites: [],
       }
     }
     if (offsets.length > 0) {
@@ -593,13 +684,18 @@ export function createAssertionCensus(frontendRoot: string): AssertionCensus {
         const { line } = source.getLineAndCharacterOfPosition(offset)
         return `${repoRelative(frontendRoot, path)}:${line + 1}: parse diagnostic`
       })
-      return { blocks: 0, flagged: [], unsupported }
+      return { blocks: 0, flagged: [], unsupported, zoneWrites: [] }
     }
     const helpers = fileHelpers(source, path)
     const flagged: string[] = []
     const unsupported: string[] = []
+    const zoneWrites: string[] = []
     let blocks = 0
     const visit = (node: ts.Node) => {
+      if (writesZoneVariable(node)) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))
+        zoneWrites.push(`${repoRelative(frontendRoot, path)}:${line + 1}: ${ZONE_WRITE_ADVICE}`)
+      }
       if (ts.isCallExpression(node)) {
         const callback = testCallback(node)
         if (callback) {
@@ -621,7 +717,7 @@ export function createAssertionCensus(frontendRoot: string): AssertionCensus {
       ts.forEachChild(node, visit)
     }
     visit(source)
-    return { blocks, flagged, unsupported }
+    return { blocks, flagged, unsupported, zoneWrites }
   }
 
   function unassertedTests(path: string): string[] {
@@ -639,6 +735,7 @@ export function createAssertionCensus(frontendRoot: string): AssertionCensus {
       blocks: reports.reduce((total, report) => total + report.blocks, 0),
       flagged: reports.flatMap((report) => report.flagged),
       unsupported: reports.flatMap((report) => report.unsupported),
+      zoneWrites: reports.flatMap((report) => report.zoneWrites),
     }
   }
 

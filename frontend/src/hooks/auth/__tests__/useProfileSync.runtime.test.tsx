@@ -168,6 +168,32 @@ describe("useProfileSync runtime defensive paths", () => {
     expect(getSpy).not.toHaveBeenCalled()
   })
 
+  it("stays signed out on a public auth page of the LHCI build", async () => {
+    vi.stubEnv("VITE_LHCI", "true")
+    const previousPath = window.location.pathname
+    window.history.replaceState(null, "", "/login/")
+    const getSpy = vi.spyOn(api, "get")
+
+    try {
+      const view = renderRuntime(
+        vi.fn(async () => null),
+        null
+      )
+      expect(view.result.current.user).toBeNull()
+      expect(view.result.current.loading).toBe(false)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      view.rerender({ ensureSessionSigningKey: vi.fn(async () => null) })
+      expect(view.result.current.user).toBeNull()
+      expect(view.result.current.loading).toBe(false)
+      expect(getSpy).not.toHaveBeenCalled()
+      view.unmount()
+    } finally {
+      window.history.replaceState(null, "", previousPath)
+    }
+  })
+
   it("restores the synthetic user when an LHCI render was replaced", async () => {
     vi.stubEnv("VITE_LHCI", "true")
     const queryClient = createQueryClient()

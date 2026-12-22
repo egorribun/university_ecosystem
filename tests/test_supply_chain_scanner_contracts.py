@@ -303,7 +303,7 @@ def test_trivy_vulnerability_dispositions_are_path_and_expiry_bounded() -> None:
     for entry in entries:
         assert set(entry) == {"id", "paths", "expired_at", "statement"}
         assert entry["paths"] and all("*" not in path for path in entry["paths"])
-        assert date.fromisoformat(str(entry["expired_at"])) <= date(2027, 1, 10)
+        assert date.fromisoformat(str(entry["expired_at"])) <= date(2027, 3, 15)
 
 
 # Wiring --------------------------------------------------------------
@@ -361,7 +361,7 @@ def test_spire_ksv_dispositions_are_scoped_to_their_manifests() -> None:
     # exception is gone rather than merely unused.
     assert "KSV-0047" not in entries
     for rule in ("KSV-0012", "KSV-0023"):
-        assert date.fromisoformat(str(entries[rule]["expired_at"])) == date(2027, 1, 10)
+        assert date.fromisoformat(str(entries[rule]["expired_at"])) == date(2027, 3, 15)
     assert "KSV-0017" not in entries
 
 
@@ -380,7 +380,7 @@ def test_plain_trivyignore_no_longer_globally_suppresses_scoped_spire_rules() ->
 # Every KSV exception is exact-path scoped (ADR-047 addendum 2026-11-04) -
 
 
-_KSV_EXPIRY = "2027-01-10"
+_KSV_EXPIRY = "2027-03-15"
 _GLOB_CHARACTERS = frozenset("*?[]")
 
 

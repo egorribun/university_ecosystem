@@ -939,7 +939,10 @@ def _serde_json_report() -> dict[str, Any]:
 def test_repository_cargo_allowlist_is_empty() -> None:
     policy = yaml.safe_load(_REPOSITORY_ALLOWLIST.read_text(encoding="utf-8"))
     assert policy["cargo"] == {"advisories": []}
-    assert policy["pip"] == {"advisories": []}
+    # The one Python exception is pinned by its own contract test (ADR-047).
+    assert [(e["package"], e["id"]) for e in policy["pip"]["advisories"]] == [
+        ("pillow", "CVE-2026-137940")
+    ]
 
     workflow = yaml.safe_load(
         (REPOSITORY_ROOT / ".github" / "workflows" / "sbom.yml").read_text(

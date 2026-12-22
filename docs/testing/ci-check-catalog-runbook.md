@@ -76,6 +76,35 @@ behind.
   timeout or skip the test; see the reliability rules in
   [TESTING.md](../../TESTING.md#reliability-rules).
 
+## Weekly test duration refresh
+
+`weekly-test-durations.yml` runs the measurable Python suite every Monday at
+04:00 UTC in four shards and rebuilds `quality/test-durations.json`, the input of
+the pytest shard planner. GitHub Actions may not open pull requests in this
+repository, so the workflow holds no write permission and creates no branch: it
+publishes the refreshed map as the artifact
+`weekly-test-duration-map-<run id>-attempt-<n>`. The artifact holds
+`test-durations.json` and `provenance.json` (run id and attempt, source commit
+SHA, SHA-256 of the map and of the merged JUnit report, number of test files,
+and whether the map differs from the source commit). The job summary repeats the
+run, the source SHA and the map checksum. A run off schedule is a `repository_dispatch` of type
+`run-weekly-test-durations`.
+
+To land a refreshed map through an ordinary pull request:
+
+1. Take the latest successful run and download its artifact into a new, empty
+   directory outside the checkout:
+   `gh run download <run id> --name weekly-test-duration-map-<run id>-attempt-<n> --dir <directory>`.
+2. Check that `sha256sum <directory>/test-durations.json` equals `sha256` in
+   `provenance.json`, that `run_id` is the run you chose and that `source_sha` is
+   on `main` (`git merge-base --is-ancestor <source_sha> origin/main`).
+3. If `differs_from_source` is `false`, stop: there is nothing to land.
+4. If `quality/test-durations.json` changed after `source_sha`, do not copy over
+   it: wait for the next run, or start one.
+5. Copy the file over `quality/test-durations.json` on your working branch,
+   commit it as `chore(quality): refresh pytest duration map` with the run id in
+   the body, and open the pull request as usual.
+
 ## Password migration CI image preflight
 
 The existing required `DB Migration Gate (Postgres)` context also verifies the

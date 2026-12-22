@@ -10,6 +10,8 @@ from pydantic import field_validator, model_validator
 
 from app.core.config.base import _coerce_str_list
 
+_MAX_ACCOUNT_LOCKOUT_SECONDS = 300
+
 
 class RateLimitSettingsMixin:
     """Rate limiting thresholds and storage backend configuration.
@@ -60,8 +62,12 @@ class RateLimitSettingsMixin:
     rate_limit_storage_uri: str = "memory://"
     rate_limit_headers_enabled: bool = True
 
+    # Lockout rules "failures:seconds" for one (email, client address) pair.
     auth_lockout_thresholds: str | list[str] = "5:30,8:300,10:3600"
     auth_lockout_history_minutes: int = 1_440
+    # Softer rules "failures:delay-seconds" for one email across all client
+    # addresses, against distributed guessing (ADR-063). Empty disables them.
+    auth_lockout_account_thresholds: str | list[str] = "20:10,40:30,80:60"
     # Email OTP issue, verify and resend each allow this many actions per
     # client IP within one OTP lifetime; the per-user budget stays at five.
     # Operators behind a shared NAT, and the owned live stand whose browsers
@@ -75,6 +81,34 @@ class RateLimitSettingsMixin:
             raise ValueError(
                 "RATE_LIMIT_MFA_EMAIL_OTP_CLIENT_IP must be greater than zero"
             )
+        return value
+
+    @field_validator("auth_lockout_account_thresholds")
+    @classmethod
+    def _validate_auth_lockout_account_thresholds(
+        cls, value: str | list[str]
+    ) -> str | list[str]:
+        # Anyone who knows an email can reach these rules, so they must stay a
+        # short delay: a long account-wide lock would deny the owner again.
+        previous_failures, previous_seconds = 1, 1
+        for rule in _coerce_str_list(value):
+            failures_text, _, seconds_text = rule.partition(":")
+            try:
+                failures, seconds = int(failures_text), int(seconds_text)
+            except ValueError:
+                raise ValueError(
+                    "AUTH_LOCKOUT_ACCOUNT_THRESHOLDS rules must look like "
+                    "'failures:seconds'"
+                ) from None
+            if failures <= previous_failures or not (
+                previous_seconds <= seconds <= _MAX_ACCOUNT_LOCKOUT_SECONDS
+            ):
+                raise ValueError(
+                    "AUTH_LOCKOUT_ACCOUNT_THRESHOLDS needs failures of at least 2 "
+                    "that increase from rule to rule, and delays between 1 and "
+                    f"{_MAX_ACCOUNT_LOCKOUT_SECONDS} seconds that never decrease"
+                )
+            previous_failures, previous_seconds = failures, seconds
         return value
 
     @field_validator("rate_limit_storage_backend")
