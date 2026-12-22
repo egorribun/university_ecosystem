@@ -33,7 +33,6 @@ import {
   RATE_LIMIT_MAX_RETRY,
 } from "./interceptors/rateLimit"
 
-export const API_UNAUTHORIZED_EVENT = "auth:unauthorized"
 export const SKIP_UNAUTHORIZED_HEADER = "X-Client-Skip-Unauthorized"
 const API_TIMEOUT_MS = 8000
 /**
