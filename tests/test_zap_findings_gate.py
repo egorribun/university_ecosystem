@@ -437,11 +437,11 @@ def test_repository_zap_dispositions_match_rules_tsv_and_enforce_expiry() -> Non
         rules_path, dispositions_path, today=date(2026, 12, 8)
     )
     gate.validate_zap_dispositions(
-        rules_path, dispositions_path, today=date(2027, 1, 10)
+        rules_path, dispositions_path, today=date(2027, 3, 15)
     )
     with pytest.raises(gate.ReportError, match="expired"):
         gate.validate_zap_dispositions(
-            rules_path, dispositions_path, today=date(2027, 1, 11)
+            rules_path, dispositions_path, today=date(2027, 3, 16)
         )
 
     payload = json.loads(dispositions_path.read_text(encoding="utf-8"))

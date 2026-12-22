@@ -91,14 +91,8 @@ def test_all_four_go_jose_findings_are_accepted_in_one_report() -> None:
     assert validate(_report(*results), 1, TODAY) == sorted(
         f"{ghsa} services/caddy/go.mod" for _primary, ghsa in CADDY_GOJOSE_ALL
     )
-    # GHSA-6mp9-8xrw-74r4 was not renewed and lapses first; the three others
-    # hold through 2027-03-14 (ADR-047).
-    with pytest.raises(OsvResultError, match="GHSA-6mp9-8xrw-74r4 expired"):
-        validate(_report(*results), 1, date(2027, 1, 10))
-    renewed = results[:3]
-    assert len(validate(_report(*renewed), 1, date(2027, 3, 14))) == 3
     with pytest.raises(OsvResultError, match="expired"):
-        validate(_report(*renewed), 1, date(2027, 3, 15))
+        validate(_report(*results), 1, date(2027, 3, 15))
     other_version = _result(
         "Package 'github.com/go-jose/go-jose/v3@3.0.6' is vulnerable to "
         "'GO-2026-6813' (also known as 'GHSA-6mp9-8xrw-74r4')."
