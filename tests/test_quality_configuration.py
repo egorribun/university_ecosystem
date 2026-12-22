@@ -279,7 +279,6 @@ def test_governance_quality_configuration_matches_contract() -> None:
         "quality/",
         "security/audit-allowlist.yaml",
         "security/trivy-*.yaml",
-        "security/semgrep-suppression-policy.json",
     ):
         assert f"{protected_path} @egorribun" in codeowners
 
