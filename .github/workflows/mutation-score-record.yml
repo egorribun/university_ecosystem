@@ -7,10 +7,16 @@ name: Mutation Score Record
 #
 # Each run records at most one nightly run per tool: the oldest finished run
 # without a record. A nightly that is still running is left for a later run, and
-# an incomplete nightly is recorded as incomplete (the job then fails and the
-# dashboard row says why). Overlapping schedules are serialised by the
+# an incomplete frontend nightly is recorded as incomplete (the job then fails and
+# the dashboard row says why). Overlapping schedules are serialised by the
 # concurrency group, and the exact-name artifact check makes the second one a
 # no-op.
+#
+# The backend shards of a run are the newest verified attempt of each shard, so a
+# rerun of failed jobs completes a night. Evidence that is incomplete, foreign or
+# of another commit or plan records nothing: the job fails with the reason and
+# leaves a refusal note, so that attempt is not chosen again (delete the note to
+# retry it) and newer runs are not held back. A backend run is recorded once.
 #
 # Switched off until the owner sets the repository variable
 # MUTATION_SCORE_RECORD_ENABLED to "true"; merging this file starts nothing.
@@ -45,13 +51,22 @@ jobs:
           - tool: stryker
             expected_shards: "96"
             shard_pattern: nightly-frontend-mutation-shard-{run}-*
+            evidence_path: mutation-evidence
+            input_root: mutation-evidence
+            record_scope: attempt
           - tool: mutmut
             expected_shards: "128"
-            shard_pattern: nightly-mutmut-shard-{run}-{attempt}-*
+            shard_pattern: nightly-mutmut-{plan,shard}-{run}-*
+            evidence_path: mutmut-shard-candidates
+            input_root: mutmut-shards
+            record_scope: run
     env:
       TOOL: ${{ matrix.tool }}
       EXPECTED_SHARDS: ${{ matrix.expected_shards }}
       SHARD_PATTERN: ${{ matrix.shard_pattern }}
+      EVIDENCE_PATH: ${{ matrix.evidence_path }}
+      INPUT_ROOT: ${{ matrix.input_root }}
+      RECORD_SCOPE: ${{ matrix.record_scope }}
     steps:
       - name: Checkout the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,6 +93,8 @@ jobs:
             --nightly-event workflow_dispatch \
             --branch main \
             --artifact-prefix "mutation-score-record-${TOOL}-" \
+            --refusal-prefix "mutation-score-refusal-${TOOL}-" \
+            --record-scope "$RECORD_SCOPE" \
             --window-days 7 \
             --github-output "$GITHUB_OUTPUT"
 
@@ -86,24 +103,70 @@ jobs:
         if: ${{ steps.pick.outputs.has_run == 'true' }}
         env:
           NIGHTLY_RUN_ID: ${{ steps.pick.outputs.nightly_run_id }}
-          NIGHTLY_RUN_ATTEMPT: ${{ steps.pick.outputs.nightly_run_attempt }}
         run: |
           set -euo pipefail
           pattern="${SHARD_PATTERN//\{run\}/$NIGHTLY_RUN_ID}"
-          pattern="${pattern//\{attempt\}/$NIGHTLY_RUN_ATTEMPT}"
           echo "pattern=$pattern" >> "$GITHUB_OUTPUT"
-          mkdir -p mutation-evidence
+          mkdir -p "$EVIDENCE_PATH"
 
       - name: Download the shard evidence of that nightly run
         if: ${{ steps.pick.outputs.has_run == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ${{ steps.shards.outputs.pattern }}
-          path: mutation-evidence
+          path: ${{ matrix.evidence_path }}
           merge-multiple: false
+          digest-mismatch: error
           repository: ${{ github.repository }}
           run-id: ${{ steps.pick.outputs.nightly_run_id }}
           github-token: ${{ github.token }}
+
+      # Status 3 is a refusal of the evidence itself; any other failure stops the
+      # job here and leaves the nightly run to be chosen again.
+      - name: Select the newest verified mutmut shard evidence
+        id: evidence
+        if: ${{ steps.pick.outputs.has_run == 'true' && matrix.tool == 'mutmut' }}
+        env:
+          NIGHTLY_RUN_ID: ${{ steps.pick.outputs.nightly_run_id }}
+          NIGHTLY_RUN_ATTEMPT: ${{ steps.pick.outputs.nightly_run_attempt }}
+          NIGHTLY_HEAD_SHA: ${{ steps.pick.outputs.nightly_head_sha }}
+          NIGHTLY_EVENT: ${{ steps.pick.outputs.nightly_event }}
+        run: |
+          set -euo pipefail
+          status=0
+          python3 -m scripts.quality.select_mutation_shard_artifacts record \
+            --artifact-namespace nightly \
+            --candidates "$EVIDENCE_PATH" \
+            --workflow-path ".github/workflows/nightly-full-gate.yml" \
+            --branch main \
+            --refusal-output mutation-record/refusal.json || status=$?
+          if [[ "$status" -ne 0 && "$status" -ne 3 ]]; then
+            exit "$status"
+          fi
+          usable=true
+          if [[ "$status" -eq 3 ]]; then
+            usable=false
+          fi
+          echo "usable=$usable" >> "$GITHUB_OUTPUT"
+
+      # Not a record: it only stops the schedule from choosing this attempt again.
+      - name: Mark the nightly attempt as refused
+        if: ${{ steps.pick.outputs.has_run == 'true' && steps.evidence.outputs.usable == 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-score-refusal-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}
+          path: mutation-record/refusal.json
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 7
+
+      - name: Record nothing for unusable evidence
+        if: ${{ steps.pick.outputs.has_run == 'true' && steps.evidence.outputs.usable == 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "No score was recorded; the selection step and the refusal note give the reason." >&2
+          exit 1
 
       # The equivalent-mutant registry (ADR-061) and the sources its fingerprints
       # cover are those of the commit the nightly run tested, not those of the
@@ -182,7 +245,7 @@ jobs:
           set -euo pipefail
           python3 scripts/quality/mutation_regression.py build \
             --tool "$TOOL" \
-            --input-root mutation-evidence \
+            --input-root "$INPUT_ROOT" \
             --expected-shards "$EXPECTED_SHARDS" \
             --workflow-run-id "$NIGHTLY_RUN_ID" \
             --run-attempt "$NIGHTLY_RUN_ATTEMPT" \
@@ -258,7 +321,7 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the mutation score trend
-        if: ${{ !cancelled() && steps.pick.outputs.has_run == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.has_run == 'true' && steps.evidence.outputs.usable != 'false' }}
         shell: bash
         run: |
           set -euo pipefail

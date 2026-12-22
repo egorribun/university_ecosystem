@@ -207,6 +207,9 @@ test("a chat message and a display name with HTML payloads render as literal tex
 
     await test.step("news article body XSS payload renders sanitized without running script", () =>
       verifyNewsArticleBodyXssSanitized(adminPage, page, marker, viewerDialogs))
+
+    await test.step("Markdown news body keeps no unsafe link or image", () =>
+      verifyMarkdownNewsBodyUrlsNeutralized(adminPage, page, marker, viewerDialogs))
   } finally {
     try {
       await senderContext?.close()
@@ -283,6 +286,64 @@ async function verifyNewsArticleBodyXssSanitized(
         "DELETE"
       )
       expect([200, 204], "cleanup deletes only the generated XSS news article").toContain(
+        deletion.status
+      )
+    }
+  }
+}
+
+// The server removes unsafe HTML before it stores an article, but it does not read
+// Markdown: these destinations reach the browser as written, and only the client
+// renderer stands between them and the reader.
+async function verifyMarkdownNewsBodyUrlsNeutralized(
+  adminPage: Page,
+  viewerPage: Page,
+  marker: string,
+  viewerDialogs: string[]
+): Promise<void> {
+  const title = `Live Markdown XSS News ${marker}`
+  const lead = `Safe Markdown lead ${marker}`
+  const linkText = `Script link ${marker}`
+  const scriptImage = `Script image ${marker}`
+  const externalImage = `External image ${marker}`
+  const content = [
+    `# Markdown heading ${marker}`,
+    `**${lead}**`,
+    `[${linkText}](javascript:alert('${marker}-md-link'))`,
+    `![${scriptImage}](javascript:alert('${marker}-md-image'))`,
+    `![${externalImage}](https://unsafe.invalid/${marker}.png)`,
+  ].join("\n\n")
+  let articleId: string | null = null
+
+  try {
+    const created = await fetchWithBrowserCsrf(adminPage, "/api/v1/news", "POST", {
+      title,
+      content,
+    })
+    if (typeof created.body?.id === "string" || typeof created.body?.id === "number") {
+      articleId = String(created.body.id)
+    }
+    expect([200, 201], "admin creates a synthetic Markdown news article").toContain(created.status)
+    expect(created.body?.content, "the backend stores the Markdown verbatim").toBe(content)
+    if (!articleId) throw new Error("Synthetic Markdown news creation returned no article id")
+
+    await viewerPage.goto(`/news/${encodeURIComponent(articleId)}`)
+    await expect(viewerPage.getByRole("heading", { name: title })).toBeVisible()
+    const body = viewerPage.locator(".news-article-body")
+    await expect(body.locator("strong"), "the body is rendered as Markdown").toHaveText(lead)
+    for (const text of [linkText, scriptImage, externalImage]) {
+      await expect(body.getByText(text), "the unsafe element is replaced by its text").toBeVisible()
+    }
+    await expect(body.locator("a, img, script"), "no unsafe element survives").toHaveCount(0)
+    expect(viewerDialogs, "no script ran in the viewer's page").toEqual([])
+  } finally {
+    if (articleId) {
+      const deletion = await fetchWithBrowserCsrf(
+        adminPage,
+        `/api/v1/news/${encodeURIComponent(articleId)}`,
+        "DELETE"
+      )
+      expect([200, 204], "cleanup deletes only the generated Markdown news article").toContain(
         deletion.status
       )
     }

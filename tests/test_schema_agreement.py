@@ -1,12 +1,17 @@
-"""The model-versus-migration comparison reports every length and CHECK drift."""
+"""The model-versus-migration comparison reports every catalog difference."""
 
 from __future__ import annotations
 
+import pytest
+
 from tests.fixtures.schema_agreement import (
     ALLOWED_MIGRATION_ONLY_CHECKS,
+    KNOWN_DIFFERENCES,
     SchemaFacts,
     disagreements,
     normalize_check,
+    split_index,
+    unexplained,
 )
 
 _ANY_BARE = (
@@ -24,7 +29,8 @@ def _facts(
     columns: dict[tuple[str, str], str] | None = None,
     checks: dict[tuple[str, str], tuple[str, bool]] | None = None,
 ) -> SchemaFacts:
-    return SchemaFacts(text_columns=columns or {}, checks=checks or {})
+    objects = {("column", *key): value for key, value in (columns or {}).items()}
+    return SchemaFacts(objects=objects, checks=checks or {})
 
 
 def test_both_deparsed_spellings_of_an_in_list_compare_equal() -> None:
@@ -121,3 +127,47 @@ def test_a_check_left_not_valid_is_reported() -> None:
     assert disagreements(model, migrated) == [
         "check events.ck_events_title_max_length: migrations leave it NOT VALID"
     ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [
+        (
+            "CREATE INDEX a ON ONLY public.t USING btree (x)",
+            ("CREATE INDEX a ON public.t USING btree (x)", "none"),
+        ),
+        (
+            "CREATE INDEX a ON public.t USING btree (x) WHERE (x IS NOT NULL)",
+            ("CREATE INDEX a ON public.t USING btree (x)", "WHERE (x IS NOT NULL)"),
+        ),
+        (
+            "CREATE INDEX a ON public.t USING hnsw (x) WITH (m='16') WHERE (x > 0)",
+            (
+                "CREATE INDEX a ON public.t USING hnsw (x)",
+                "WITH (m='16') WHERE (x > 0)",
+            ),
+        ),
+    ],
+)
+def test_an_index_definition_splits_into_structure_and_options(
+    definition: str, expected: tuple[str, str]
+) -> None:
+    assert split_index(definition) == expected
+
+
+def test_enum_labels_are_compared_in_their_order() -> None:
+    model = SchemaFacts(objects={("enum", "role", ""): "student, admin"}, checks={})
+    migrated = SchemaFacts(objects={("enum", "role", ""): "admin, student"}, checks={})
+
+    assert disagreements(model, migrated) == [
+        "enum role: models student, admin, migrations admin, student"
+    ]
+
+
+def test_only_the_listed_differences_are_explained() -> None:
+    listed = list(KNOWN_DIFFERENCES)
+    new = "primary key proof_log: models PRIMARY KEY (id), migrations absent"
+
+    assert unexplained(listed) == []
+    assert unexplained([*listed, new]) == [new]
+    assert unexplained(listed[1:]) == [f"listed but not found: {listed[0]}"]

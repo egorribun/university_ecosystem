@@ -791,7 +791,6 @@
     "tests/test_mutation_regression.py": 3.896,
     "tests/test_mutation_regressions.py": 1.133,
     "tests/test_mutation_score_record_workflow_contract.py": 1.055,
-    "tests/test_mutmut_confirmation_budget_sweep.py": 1.027,
     "tests/test_mutmut_copy_contract.py": 10.663,
     "tests/test_mutmut_group_budgets.py": 1.01,
     "tests/test_mutmut_retry_artifacts.py": 1.875,
