@@ -33,18 +33,20 @@ let dbPromise: Promise<AppDatabase> | null = null
 
 // A purge deletes the database from under this module, so it releases the
 // instance first and the next getDatabase() opens a fresh one.
-registerOfflineDatabaseCloser(async () => {
+async function closeDatabase(): Promise<void> {
   const pending = dbPromise
   dbPromise = null
   const db = await pending?.catch(() => null)
   await db?.close()
-})
+}
 
 export async function getDatabase(): Promise<AppDatabase> {
   for (let purge = pendingOfflineDatabasePurge(); purge; purge = pendingOfflineDatabasePurge()) {
     await purge
   }
   if (!dbPromise) {
+    // Registered here, not while the module loads: until a database opens there is nothing to close.
+    registerOfflineDatabaseCloser(closeDatabase)
     const pending: Promise<AppDatabase> = createRxDatabase<AppCollections>({
       name: offlineDatabaseName(),
       // The Ajv validator compiles with new Function, which the production CSP blocks.
