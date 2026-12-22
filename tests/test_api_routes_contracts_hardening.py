@@ -826,6 +826,7 @@ async def test_api_034_unified_search_validation_logging_and_locale(
 
     invalid_res = await search_api.unified_search.__dishka_orig_func__(
         request=req,
+        response=Response(),
         search_svc=search_svc,
         chat_svc=MagicMock(),
         q="math",
@@ -841,6 +842,7 @@ async def test_api_034_unified_search_validation_logging_and_locale(
     )
     res = await search_api.unified_search.__dishka_orig_func__(
         request=req,
+        response=Response(),
         search_svc=search_svc,
         chat_svc=MagicMock(),
         q="math",

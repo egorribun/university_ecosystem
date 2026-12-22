@@ -107,7 +107,7 @@ describe("MapFeature ?place=", () => {
     expect(panel()).toBeInTheDocument()
     expect(mapProps.current).toMatchObject({
       selectedBuilding: main!.letter,
-      focusedPoi: null,
+      requestedPlace: { kind: "building", room: upperRoom.id },
       activeCategory: "all",
       urlInitialViewport: {
         latitude: main!.geoCoords[0],
@@ -126,7 +126,10 @@ describe("MapFeature ?place=", () => {
     await renderMap({ place: main!.letter })
 
     expect(panel()).toBeInTheDocument()
-    expect(mapProps.current).toMatchObject({ selectedBuilding: main!.letter, focusedPoi: null })
+    expect(mapProps.current).toMatchObject({
+      selectedBuilding: main!.letter,
+      requestedPlace: { kind: "building", building: main!.letter },
+    })
   })
 
   it("asks the map for a place outside the buildings and closes an open building", async () => {
@@ -137,7 +140,7 @@ describe("MapFeature ?place=", () => {
     expect(panel()).not.toBeInTheDocument()
     expect(mapProps.current).toMatchObject({
       selectedBuilding: null,
-      focusedPoi: { id: poi.id },
+      requestedPlace: { kind: "poi", id: poi.id },
     })
   })
 
@@ -155,6 +158,19 @@ describe("MapFeature ?place=", () => {
       [{ place: undefined }],
       [{ place: undefined }],
     ])
+  })
+
+  it("asks the map again for the building that is already open", async () => {
+    const { navigate } = await renderMap({ place: main!.letter })
+    const first = mapProps.current!.requestedPlace
+    navigate({})
+    expect(mapProps.current!.requestedPlace).toBe(first)
+
+    navigate({ place: main!.letter })
+
+    expect(panel()).toBeInTheDocument()
+    expect(mapProps.current!.requestedPlace).not.toBe(first)
+    expect(mapProps.current!.requestedPlace).toEqual(first)
   })
 
   it("keeps what the reader closed while the URL still names the place", async () => {
@@ -196,7 +212,7 @@ describe("MapFeature ?place=", () => {
     expect(panel()).not.toBeInTheDocument()
     expect(mapProps.current).toMatchObject({
       selectedBuilding: null,
-      focusedPoi: null,
+      requestedPlace: null,
       urlInitialViewport: null,
     })
     expect(urlState.setParams).toHaveBeenCalledExactlyOnceWith({ place: undefined })

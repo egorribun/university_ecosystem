@@ -65,7 +65,7 @@ function renderSearch(open: boolean, query: string) {
   })
 }
 
-const rowsOf = (groups: ReturnType<typeof useLocalSearch>) =>
+const rowsOf = ({ groups }: ReturnType<typeof useLocalSearch>) =>
   Object.fromEntries(groups.map((group) => [group.id, group.items.map((item) => item.title)]))
 
 beforeEach(() => {
@@ -84,7 +84,7 @@ describe("useLocalSearch", () => {
     view.rerender({ open: true, query: "г" })
     await act(() => vi.dynamicImportSettled())
 
-    expect(view.result.current).toEqual([])
+    expect(view.result.current.groups).toEqual([])
     expect(campusLoaded).not.toHaveBeenCalled()
     expect(apiGet).not.toHaveBeenCalled()
 
@@ -113,9 +113,9 @@ describe("useLocalSearch", () => {
     await waitFor(() => expect(rowsOf(view.result.current).schedule).toEqual(["Linear algebra"]))
 
     view.rerender({ open: true, query: "a" })
-    expect(view.result.current).toEqual([])
+    expect(view.result.current.groups).toEqual([])
 
     view.rerender({ open: false, query: "al" })
-    expect(view.result.current).toEqual([])
+    expect(view.result.current.groups).toEqual([])
   })
 })

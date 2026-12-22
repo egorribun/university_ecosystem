@@ -16,7 +16,18 @@ import { getScheduleEntries } from "./scheduleEntries"
 import { rankEntries, type SearchGroup } from "./searchItems"
 import { getSectionEntries } from "./sectionEntries"
 
-export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
+export interface LocalSearch {
+  groups: SearchGroup[]
+  /** A source has not answered yet. */
+  isPending: boolean
+  /** The own schedule was never loaded and waits for the network. */
+  isPaused: boolean
+  /** A source failed to load; `retry` asks for it again. */
+  isError: boolean
+  retry: () => void
+}
+
+export function useLocalSearch(open: boolean, query: string): LocalSearch {
   // `useScheduleConfig` below loads the schedule texts.
   const { t, i18n } = useTranslation(["navigation", "settings", "map", "messenger"])
   const language = i18n.resolvedLanguage ?? i18n.language
@@ -31,19 +42,25 @@ export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
       : null
   )
 
-  const { data: lessons } = useQuery({
+  const schedule = useQuery({
     ...pageScheduleQueryOptions(groupId, false, language),
     // Without a group the answer is an empty list and no request is made.
     enabled: active,
   })
+  const lessons = schedule.data
   const { normalizeLessons, getDayLabel, weekdayBackend, lessonTypeLabels } = useScheduleConfig()
 
   const [campus, setCampus] = useState<typeof import("./campusEntries") | null>(null)
+  const [campusFailed, setCampusFailed] = useState(false)
   // The campus data is a chunk of its own, fetched for the first query that can
   // use it. A repeated import answers from the module cache.
   useEffect(() => {
-    if (active) import("./campusEntries").then(setCampus).catch(logError)
-  }, [active])
+    if (!active || campusFailed) return
+    import("./campusEntries").then(setCampus).catch((error: unknown) => {
+      logError(error)
+      setCampusFailed(true)
+    })
+  }, [active, campusFailed])
 
   const sectionEntries = useMemo(
     () => (active ? getSectionEntries(t, role) : []),
@@ -71,5 +88,16 @@ export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
     { id: "schedule", items: rankEntries(scheduleEntries, query) },
     { id: "campus", items: rankEntries(campusEntries, query) },
   ]
-  return groups.filter((group) => group.items.length > 0)
+  // Without a group there is no schedule to wait for.
+  const ownSchedule = active && groupId !== null
+  return {
+    groups: groups.filter((group) => group.items.length > 0),
+    isPending: (ownSchedule && schedule.isLoading) || (active && !campus && !campusFailed),
+    isPaused: ownSchedule && schedule.isPaused && !lessons,
+    isError: (ownSchedule && schedule.isLoadingError) || (active && campusFailed),
+    retry: () => {
+      setCampusFailed(false)
+      if (schedule.isLoadingError) void schedule.refetch()
+    },
+  }
 }

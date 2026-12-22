@@ -29,6 +29,7 @@ import {
 } from "@/constants/campus"
 import { getCampusBuildings, type BuildingId, type MapCategory } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
+import type { MapPlace } from "@/features/map/place"
 import type { MapViewport } from "@/features/map/schema"
 import { BuildingMarker } from "./BuildingMarker"
 import { POIMarker } from "./POIMarker"
@@ -215,8 +216,8 @@ function MapImageryOverlay({ children }: { children: ReactNode }) {
 
 interface MapLibreMapProps {
   selectedBuilding: BuildingId | null
-  /** A POI asked for from outside the map; a new object asks again. */
-  focusedPoi?: { id: string } | null
+  /** A place asked for from outside the map; a new object asks again. */
+  requestedPlace?: MapPlace | null
   activeCategory: MapCategory
   highlightedBuilding: BuildingId | null
   onSelectBuilding: (letter: BuildingId) => void
@@ -243,7 +244,7 @@ interface MapLibreMapProps {
 
 export function MapLibreMapComponent({
   selectedBuilding,
-  focusedPoi = null,
+  requestedPlace = null,
   activeCategory,
   highlightedBuilding,
   onSelectBuilding,
@@ -272,10 +273,10 @@ export function MapLibreMapComponent({
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
-  const [openedPoi, setOpenedPoi] = useState<{ id: string } | null>(null)
-  if (focusedPoi !== openedPoi) {
-    setOpenedPoi(focusedPoi)
-    if (focusedPoi) setActivePopupId(`poi-${focusedPoi.id}`)
+  const [openedPlace, setOpenedPlace] = useState<MapPlace | null>(null)
+  if (requestedPlace !== openedPlace) {
+    setOpenedPlace(requestedPlace)
+    if (requestedPlace?.kind === "poi") setActivePopupId(`poi-${requestedPlace.id}`)
   }
   // pixelRatio is a MapLibre init option, so read it once when the map mounts.
   // A server render has no devicePixelRatio, which getMapPixelRatio maps to 1.
@@ -323,8 +324,8 @@ export function MapLibreMapComponent({
   }, [selectedBuilding, buildings, panTo])
 
   useEffect(() => {
-    panTo(CAMPUS_POIS.find((poi) => poi.id === focusedPoi?.id)?.coords)
-  }, [focusedPoi, panTo])
+    panTo(requestedPlace?.coords)
+  }, [requestedPlace, panTo])
 
   /* ── POI data — hardcoded campus POIs (Overpass integration removed) ── */
 

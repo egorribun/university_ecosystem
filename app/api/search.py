@@ -10,7 +10,7 @@ from typing import Any
 from dishka import FromDishka
 from dishka.integrations.fastapi import inject
 from elasticsearch import ApiError, TransportError
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi import Query as QueryParam
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -61,6 +61,7 @@ _MAX_RESULTS = 10
 @inject
 async def unified_search(
     request: Request,
+    response: Response,
     search_svc: FromDishka[SearchService],
     chat_svc: FromDishka[ChatQueryService],
     q: str = QueryParam(..., min_length=1, max_length=256, description="Search query"),
@@ -78,6 +79,8 @@ async def unified_search(
     by title and participant names only, among the chats the caller is a member
     of. Results are grouped by type for the frontend SearchDialog.
     """
+    # The answer names the caller's own chats: no cache may keep it.
+    response.headers["Cache-Control"] = "private, no-store"
     locale = resolve_locale(request=request, user=_user)
     results: dict[str, list[dict[str, Any]]] = {}
     search_types = [type] if type != "all" else ["news", "events", "chats"]

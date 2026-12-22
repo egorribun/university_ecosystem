@@ -128,6 +128,18 @@ afterEach(() => {
 })
 
 describe("private API session isolation", () => {
+  it("never stores a search answer, which names the user's own chats", async () => {
+    api.setSessionHash("session-a")
+
+    const found = await request("/api/v1/search?q=ann&type=all")
+    await request("/api/v1/events")
+
+    expect(await found.text()).toBe("private A")
+    expect([...entries.values()].flatMap((cache) => [...cache.keys()])).toEqual([
+      "https://app.test/api/v1/events",
+    ])
+  })
+
   it("keeps two protected requests in flight across a same-session page bootstrap", async () => {
     localStorage.clear()
     vi.spyOn(cryptoWorker, "pbkdf2").mockImplementation(async ({ value }) => `hash-${value}`)

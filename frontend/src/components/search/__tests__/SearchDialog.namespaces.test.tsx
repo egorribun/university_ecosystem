@@ -15,7 +15,15 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("@/components/search/useLocalSearch", () => ({ useLocalSearch: () => [] }))
+vi.mock("@/components/search/useLocalSearch", () => ({
+  useLocalSearch: () => ({
+    groups: [],
+    isPending: false,
+    isPaused: false,
+    isError: false,
+    retry: () => {},
+  }),
+}))
 vi.mock("@/api/client", () => ({
   default: {
     get: () =>

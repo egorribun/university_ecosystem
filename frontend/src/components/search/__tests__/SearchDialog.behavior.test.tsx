@@ -46,7 +46,15 @@ const apiGet = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({ default: { get: apiGet } }))
 // This file's contracts are about the server's answer. The sources the browser
 // matches itself are covered by SearchDialog.local-sources.test.tsx.
-vi.mock("@/components/search/useLocalSearch", () => ({ useLocalSearch: () => [] }))
+vi.mock("@/components/search/useLocalSearch", () => ({
+  useLocalSearch: () => ({
+    groups: [],
+    isPending: false,
+    isPaused: false,
+    isError: false,
+    retry: () => {},
+  }),
+}))
 
 const RECENT_SEARCHES_KEY = "ue:recent-searches:user-1"
 const signIn = (id = "user-1") =>

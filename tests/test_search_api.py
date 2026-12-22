@@ -99,6 +99,8 @@ async def test_unified_search_all_success(
         assert "news" in data["results"]
         assert "events" in data["results"]
         assert data["results"]["chats"] == []
+        # The answer can name the caller's own chats: no cache may keep it.
+        assert resp.headers["Cache-Control"] == "private, no-store"
 
         news_results = data["results"]["news"]
         assert len(news_results) == 1

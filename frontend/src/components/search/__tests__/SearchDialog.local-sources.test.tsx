@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react"
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import i18n from "@/i18n/config"
@@ -308,8 +309,9 @@ describe("search dialog: own schedule", () => {
 
     expect(rows(await group("My schedule"))).toEqual(["Linear algebra"])
     const note = "No connection: news, events and chats were not searched."
+    // The note is the announcement too, once the campus data has arrived.
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(note))
     expect(screen.getAllByText(note)).toHaveLength(2)
-    expect(screen.getByRole("status")).toHaveTextContent(note)
     expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
     expect(requestedUrls()).toEqual([])
   })
@@ -387,6 +389,8 @@ describe("search dialog: own chats", () => {
     serverResults = {}
     act(() => signIn({ id: "user-2", group_id: undefined }))
     expect(screen.queryByText("Secret club")).not.toBeInTheDocument()
+    // The new account starts with an empty field and searches for itself.
+    type(input, "club")
     await screen.findByText("No matching results")
     expect(screen.queryByText("Secret club")).not.toBeInTheDocument()
 
@@ -421,6 +425,7 @@ describe("search dialog: cached answers offline", () => {
   })
 
   it("says that a cached empty answer matched nothing", async () => {
+    signIn({ group_id: undefined })
     searchOfflineWithCached({})
 
     expect(await screen.findByText("No matching results")).toBeInTheDocument()
@@ -482,7 +487,7 @@ describe("search dialog: groups together", () => {
     expect(headings()).toEqual(["My schedule"])
 
     press(input, "ArrowDown")
-    expect(screen.getByRole("status")).toHaveTextContent("Searching…")
+    expect(screen.getByRole("status")).toHaveTextContent("Selected result: Algebra basics")
     act(() => answer())
     await group("Chats")
 
@@ -540,5 +545,261 @@ describe("search dialog: groups together", () => {
     await group("Chats")
 
     await checkA11y(screen.getByRole("dialog"))
+  })
+})
+
+const announced = () => screen.getByRole("status").textContent
+
+/** Every text the server was asked to search, in order. */
+const searchedTexts = () =>
+  apiGet.mock.calls
+    .filter((call) => call[0] === "/search")
+    .map((call) => (call[1] as { params: { q: string } }).params.q)
+
+/** Longer than the dialog waits before it asks. */
+const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+
+/** The schedule answers when the test says so; the server search answers at once. */
+function holdSchedule() {
+  let release = () => {}
+  apiGet.mockImplementation((url: string) =>
+    url === "/search"
+      ? answerSearch()
+      : new Promise((resolve) => {
+          release = () => resolve({ data: LESSONS })
+        })
+  )
+  return () => act(async () => release())
+}
+
+describe("search dialog: the selected row", () => {
+  it("stays selected when a group arrives above it", async () => {
+    const releaseSchedule = holdSchedule()
+    serverResults = { chats: [chat("c1", "Algebra club")] }
+    const { input, client } = renderDialog()
+    type(input, "algebra")
+    await group("Chats")
+    press(input, "ArrowDown")
+
+    await releaseSchedule()
+    await group("My schedule")
+    expect(announced()).toContain("Selected result: Algebra club")
+
+    // The row leaves: its place, counted where the row last was, goes to a neighbour.
+    serverResults = {}
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+    await waitFor(() => expect(announced()).toContain("Selected result: Linear algebra"))
+  })
+
+  it("opens what was selected, not what moved into its place", async () => {
+    const releaseSchedule = holdSchedule()
+    serverResults = { chats: [chat("c1", "Algebra club")] }
+    const { input } = renderDialog()
+    type(input, "algebra")
+    await group("Chats")
+    press(input, "ArrowDown")
+    await releaseSchedule()
+    await group("My schedule")
+
+    press(input, "Enter")
+
+    expect(openedUrl()).toBe("/messenger/c1")
+  })
+
+  it("passes to the row now in its place when the selected one disappears", async () => {
+    const [one, two, three] = ["one", "two", "three"].map((n) => chat(n, `Zzzz ${n}`))
+    serverResults = { chats: [one!, two!, three!] }
+    const { input, client } = renderDialog()
+    const answer = async (chats: object[]) => {
+      serverResults = { chats }
+      await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+    }
+    type(input, "zzzz")
+    await group("Chats")
+    press(input, "ArrowDown")
+    press(input, "ArrowDown")
+
+    await answer([one!, three!])
+    await waitFor(() => expect(announced()).toContain("Selected result: Zzzz three"))
+
+    // The last row has no successor: the one before it takes over, and keeps the
+    // selection when the others come back.
+    await answer([one!])
+    await waitFor(() => expect(announced()).toContain("Selected result: Zzzz one"))
+    await answer([two!, one!, three!])
+    await waitFor(() => expect(rows(screen.getByRole("group"))).toHaveLength(3))
+    expect(announced()).toContain("Selected result: Zzzz one")
+  })
+
+  it.each([
+    ["is still waiting for the server", () => new Promise<never>(() => {})],
+    ["has failed on the server", () => Promise.reject(new Error("503"))],
+  ])("announces the selection while the search %s", async (_state, answer) => {
+    answerSearch = answer
+    const { input } = renderDialog()
+    type(input, "password")
+    await group("Pages and settings")
+
+    press(input, "ArrowDown")
+
+    await waitFor(() => expect(announced()).toContain("Selected result: Password"))
+  })
+
+  it("announces each of two lessons with the same title", async () => {
+    apiGet.mockImplementation((url: string) =>
+      url === "/search"
+        ? answerSearch()
+        : Promise.resolve({ data: LESSONS.map((l) => ({ ...l, subject: "Mathematics" })) })
+    )
+    const { input } = renderDialog()
+    type(input, "mathem")
+    const summaries = within(await group("My schedule"))
+      .getAllByRole("button")
+      .map((row) => row.querySelectorAll("p")[1]!.textContent)
+
+    press(input, "ArrowDown")
+    expect(announced()).toBe(`Selected result: Mathematics, ${summaries[0]}`)
+    press(input, "ArrowDown")
+    expect(announced()).toBe(`Selected result: Mathematics, ${summaries[1]}`)
+  })
+
+  it("announces a highlighted summary as plain text", async () => {
+    serverResults = {
+      news: [
+        {
+          id: "n1",
+          type: "news",
+          title: "Olympiad",
+          summary: "\u0000MARK_OPEN\u0000Alg\u0000MARK_CLOSE\u0000ebra rules",
+          score: 1,
+          url: "/news/n1",
+        },
+      ],
+    }
+    const { input } = renderDialog()
+    type(input, "zzzz")
+    await group("News and events")
+
+    press(input, "ArrowDown")
+
+    expect(announced()).toBe("Selected result: Olympiad, Algebra rules")
+  })
+})
+
+describe("search dialog: the typed text belongs to its account", () => {
+  it.each([
+    ["another account signs in", () => signIn({ id: "user-2", group_id: undefined })],
+    ["the user signs out", () => useAuthStore.setState({ user: null, loading: false })],
+  ])("forgets the text, and does not send it again, when %s", async (_change, change) => {
+    const { input } = renderDialog()
+    type(input, "secret plan")
+    await waitFor(() => expect(searchedTexts()).toEqual(["secret plan"]))
+    apiGet.mockClear()
+
+    act(() => {
+      change()
+    })
+    await pause()
+
+    expect(input).toHaveValue("")
+    expect(searchedTexts()).toEqual([])
+  })
+
+  it("keeps the text, and sends nothing, while the account is verified again", async () => {
+    const { input } = renderDialog()
+    type(input, "zzzz")
+    await screen.findByText("No matching results")
+    apiGet.mockClear()
+
+    act(() => useAuthStore.setState({ loading: true }))
+    await pause()
+
+    expect(input).toHaveValue("zzzz")
+    expect(announced()).toBe("Searching…")
+    expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
+    expect(searchedTexts()).toEqual([])
+
+    act(() => useAuthStore.setState({ loading: false }))
+    expect(await screen.findByText("No matching results")).toBeInTheDocument()
+    expect(input).toHaveValue("zzzz")
+  })
+
+  it("keeps what was typed before the first account was confirmed", async () => {
+    useAuthStore.setState({ user: null, loading: true })
+    const { input } = renderDialog()
+    type(input, "zzzz")
+
+    act(() => signIn())
+    await screen.findByText("No matching results")
+
+    expect(input).toHaveValue("zzzz")
+  })
+
+  it("accepts no more text than the server does", async () => {
+    const user = userEvent.setup()
+    const { input } = renderDialog()
+
+    await user.click(input)
+    await user.paste("a".repeat(300))
+
+    expect(input).toHaveValue("a".repeat(256))
+  })
+})
+
+describe("search dialog: sources that have not answered", () => {
+  const nothing = () => screen.queryByText("No matching results")
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("keeps searching while the schedule is on its way", async () => {
+    const releaseSchedule = holdSchedule()
+    const { input } = renderDialog()
+    type(input, "zzzz")
+    await waitFor(() => expect(searchedTexts()).toEqual(["zzzz"]))
+    await pause()
+
+    expect(nothing()).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Searching…", { selector: "[aria-busy]" })).toBeInTheDocument()
+    expect(announced()).toBe("Searching…")
+
+    await releaseSchedule()
+    await waitFor(() => expect(nothing()).toBeInTheDocument())
+  })
+
+  it("says that a schedule that failed to load was not searched, and retries it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let broken = true
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/search") return answerSearch()
+      return broken ? Promise.reject(new Error("500")) : Promise.resolve({ data: LESSONS })
+    })
+    const { input } = renderDialog()
+    type(input, "algebra")
+    // Two retries follow the first attempt, a second and then two seconds apart.
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("An error occurred")
+    expect(nothing()).not.toBeInTheDocument()
+    expect(announced()).toBe("")
+
+    broken = false
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+
+    expect(rows(await group("My schedule"))).toContain("Algebra basics")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("says offline that a schedule never loaded was not searched", async () => {
+    onlineManager.setOnline(false)
+    const { input, client } = renderDialog()
+    client.setQueryData(["search", "zzzz", "user-1"], { query: "zzzz", results: {} })
+    type(input, "zzzz")
+
+    expect(
+      await screen.findByText("No connection: news, events and chats were not searched.")
+    ).toBeInTheDocument()
+    expect(nothing()).not.toBeInTheDocument()
   })
 })

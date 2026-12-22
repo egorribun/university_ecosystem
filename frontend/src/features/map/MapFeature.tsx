@@ -40,7 +40,7 @@ import {
   type MapViewport,
 } from "@/features/map/schema"
 import { isSameMapViewportSearch } from "@/features/map/viewportSearch"
-import { findMapPlace, placeViewport } from "@/features/map/place"
+import { findMapPlace, placeViewport, type MapPlace } from "@/features/map/place"
 import { WidgetErrorBoundary } from "@/components/error"
 import FadeSection from "@/components/motion/FadeSection"
 import type { MapRef } from "react-map-gl/maplibre"
@@ -126,16 +126,17 @@ export function MapFeature() {
 
   /* ── A place opened from the search dialog (?place=) ── */
   const [appliedPlace, setAppliedPlace] = useState<string>()
-  const [focusedPoi, setFocusedPoi] = useState<{ id: string } | null>(null)
+  const [requestedPlace, setRequestedPlace] = useState<MapPlace | null>(null)
   if (urlParams.place !== appliedPlace) {
     setAppliedPlace(urlParams.place)
     const place = urlParams.place ? findMapPlace(buildings, urlParams.place) : null
     if (place) {
       // A category filter could hide the marker of the requested building.
       setActiveCategory("all")
+      // A new object every time: asking again for the place on show pans back to it.
+      setRequestedPlace(place)
       if (place.kind === "poi") {
         setSelectedBuilding(null)
-        setFocusedPoi({ id: place.id })
       } else {
         setSelectedBuilding(place.building)
         setSelectedFloor(place.floor)
@@ -331,7 +332,7 @@ export function MapFeature() {
                 >
                   <MapLibreMapComponent
                     selectedBuilding={selectedBuilding}
-                    focusedPoi={focusedPoi}
+                    requestedPlace={requestedPlace}
                     activeCategory={activeCategory}
                     highlightedBuilding={nextLessonInfo?.building ?? null}
                     onSelectBuilding={handleBuildingClick}
