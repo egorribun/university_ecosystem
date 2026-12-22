@@ -433,6 +433,9 @@ _BASELINE_SQUAWK_EXCLUSIONS = (
 )
 
 
+_DROP_SQUAWK_PATH = "alembic/versions/202612220002_drop_spotify_integration.py"
+
+
 def _assert_squawk_live_scope(step: str) -> None:
     assert "python -m scripts.quality.render_live_alembic_sql" in step
     assert "alembic upgrade" not in step
@@ -447,16 +450,22 @@ def _assert_squawk_live_scope(step: str) -> None:
         *(f"--exclude {rule}" for rule in _BASELINE_SQUAWK_EXCLUSIONS),
         ")",
         "fi",
+        f'if [[ "$migration" == "{_DROP_SQUAWK_PATH}" ]]; then',
+        "squawk_args=(",
+        "--exclude ban-drop-table",
+        ")",
+        "fi",
     ]
     normalized = "\n".join(lines)
     exception = "\n".join(scoped)
     assert normalized.count(exception) == 1
-    # Removing the one exact reset-and-baseline block must leave no exception.
+    # Removing the exact reset block with its two path-bound exceptions must
+    # leave no exception.
     # All other changed migrations retain every original rule, including index,
     # foreign-key and timeout rules. No extra assignment may leak baseline args.
     ordinary = normalized.replace(exception, "", 1)
     assert "--exclude" not in ordinary
-    assert step.count("squawk_args") == 3
+    assert step.count("squawk_args") == 4
     for rule in _SQUAWK_RULES_THAT_MUST_LINT:
         assert f"--exclude {rule}" not in ordinary
     for rule in (
@@ -469,8 +478,8 @@ def _assert_squawk_live_scope(step: str) -> None:
     assert '"$squawk_binary_path" "${squawk_args[@]}" "$sql_file"' in step
 
 
-def test_squawk_lints_live_sql_with_only_the_approved_baseline_exception() -> None:
-    """Exact baseline exception; other changed revisions keep all rules."""
+def test_squawk_lints_live_sql_with_only_the_approved_exceptions() -> None:
+    """Two exact path exceptions; other changed revisions keep all rules."""
     step = _squawk_step(Path(".github/workflows/ci.yml").read_text(encoding="utf-8"))
     _assert_squawk_live_scope(step)
 
@@ -484,6 +493,9 @@ def test_squawk_lints_live_sql_with_only_the_approved_baseline_exception() -> No
         "extra-rule",
         "timeout",
         "leaked-args",
+        "drop-wrong-path",
+        "drop-extra-rule",
+        "drop-unguarded",
     ],
 )
 def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
@@ -504,6 +516,20 @@ def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
         changed = step.replace(
             "--exclude prefer-text-field",
             f"--exclude prefer-text-field --exclude {rule}",
+            1,
+        )
+    elif defect == "drop-wrong-path":
+        changed = step.replace(_DROP_SQUAWK_PATH, "alembic/versions/other.py")
+    elif defect == "drop-extra-rule":
+        changed = step.replace(
+            "--exclude ban-drop-table",
+            "--exclude ban-drop-table --exclude ban-drop-column",
+            1,
+        )
+    elif defect == "drop-unguarded":
+        changed = step.replace(
+            f'if [[ "$migration" == "{_DROP_SQUAWK_PATH}" ]]; then',
+            "if true; then",
             1,
         )
     else:

@@ -484,11 +484,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             "record_book_number",
         }
     )
-    # The user schemas still declare these fields of the removed Spotify
-    # integration (ADR-062); the model has no attribute for them.
-    _RETIRED_KEYS: frozenset[str] = frozenset(
-        {"spotify_connected", "spotify_display_name"}
-    )
 
     def _extract_cqrs_data(
         self, data: dict[str, Any]
@@ -503,8 +498,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         core_data = {}
 
         for k, v in data.items():
-            if k in self._RETIRED_KEYS:
-                continue
             if k in profile_keys:
                 if k == "profile_status":
                     profile_data["status"] = v

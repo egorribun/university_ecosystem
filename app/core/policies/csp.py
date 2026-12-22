@@ -6,11 +6,9 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# Left over from the removed Spotify integration (ADR-062): nothing loads images
-# from this host any more. It leaves img-src together with the frontend server's
-# copy of the policy, which waits for a disposition rebind.
-SPOTIFY_IMAGE_ORIGIN = "https://i.scdn.co"
-_IMG_SRC = f"img-src 'self' data: blob: {SPOTIFY_IMAGE_ORIGIN}; "
+# No third-party image origin: img-src lists first-party, data: and blob: sources
+# only, never every https: source (ADR-047, ADR-062).
+_IMG_SRC = "img-src 'self' data: blob:; "
 
 
 class ContentSecurityPolicy:

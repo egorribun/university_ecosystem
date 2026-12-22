@@ -61990,7 +61990,9 @@ def _renewal_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _renewal_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer Spotify removal layer restores its predecessor first.
+    return _spotify_source_if_current(path, live)
 
 
 def _renewal_live_policy() -> dict[str, Any]:
@@ -62237,8 +62239,9 @@ def test_renewal_adds_no_identity() -> None:
 
 
 # The Spotify integration was removed (ADR-062). The bound deployment sources and
-# contracts lost only its secret wiring, so the older layers keep judging the
-# generation they pinned.
+# contracts lost its secret wiring, three Semgrep companions lost their Spotify
+# text, and the migration lint step gained its one table-drop exclusion
+# (ADR-047). The layer restores the generation the older layers pinned.
 # path -> (exact predecessor digest, exact current digest)
 _SPOTIFY_PINS = {
     ".github/workflows/ci.yml": (
@@ -62247,8 +62250,8 @@ _SPOTIFY_PINS = {
             " 6b 42 ea ec 4e aa 85 1c 9e 52 ad 39 1c b1 6b 62"
         ),
         bytes.fromhex(
-            "77 be 68 a4 3e df ce 18 49 95 2f 68 4c 46 d4 2c"
-            " 93 da 08 3f 93 4e ef 16 61 6c 1f 36 df cf 7d 90"
+            "2c 5b 47 f7 60 51 46 4b 98 83 c3 51 e2 76 55 8f"
+            " 38 bf d3 11 24 0f 4e e7 9b 3a 25 a2 f6 74 b4 69"
         ),
     ),
     "charts/university-ecosystem/templates/backend-deployment.yaml": (
@@ -62327,8 +62330,8 @@ _SPOTIFY_PINS = {
             " ac 18 3f 44 b9 dc 2c fb 6b 2b 22 39 68 d7 0f 59"
         ),
         bytes.fromhex(
-            "f7 00 b6 a2 27 4c d7 bc 51 12 15 91 77 0b ae 14"
-            " b7 fa 55 2b 04 fe 72 41 63 c9 71 c8 de ef ec 2b"
+            "ea 67 9c 81 a8 59 52 13 aa 23 f6 ce c3 0e 8d 39"
+            " 0c 01 42 e7 26 84 9b a6 32 3a f8 6a 09 93 a2 60"
         ),
     ),
     "tests/test_mfa_helm_contract.py": (
@@ -62341,12 +62344,110 @@ _SPOTIFY_PINS = {
             " 0b 37 7e 73 b7 7e b2 77 0a 19 12 8e 4c c3 e8 2e"
         ),
     ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "c1 56 62 f3 c0 12 22 7f 71 33 0d 65 b9 27 e5 d4"
+            " e4 45 1f e0 cc 11 bd b8 b0 43 37 d5 1a 45 f0 ee"
+        ),
+        bytes.fromhex(
+            "c9 ee c1 41 4b 98 f9 2e 6d 04 ce 9b e3 0d af c2"
+            " df b8 f6 2e 69 52 0c 7e 4c 2b aa fb 0d 3c 39 87"
+        ),
+    ),
+    "app/core/config/mixins/mfa_settings.py": (
+        bytes.fromhex(
+            "1f f4 a3 a9 76 0d 1a 77 86 4a 86 ea ba ab c3 25"
+            " 6d 44 cd 2e 3a 2e e1 b1 15 28 3c 56 1c 6e 25 82"
+        ),
+        bytes.fromhex(
+            "8e ab 05 0a f0 eb 6c 70 11 df 2a ad 55 31 8b dc"
+            " c2 af ce 44 87 81 c9 62 68 58 46 96 45 81 ef 51"
+        ),
+    ),
+    "app/schemas/users.py": (
+        bytes.fromhex(
+            "9c a7 2e 40 13 37 cb 17 ae ab c6 7a d1 93 4d b4"
+            " 22 18 83 e3 aa 4b 2a e7 3d f5 e7 c9 81 cd 79 bd"
+        ),
+        bytes.fromhex(
+            "67 cf ed d0 65 15 ff bf 68 11 d0 c9 c2 11 d3 b2"
+            " 2b 5a dd 7d f8 40 cc 8e b5 30 5e 40 6a 6a 2e ab"
+        ),
+    ),
+    "frontend/scripts/server-csp.mjs": (
+        bytes.fromhex(
+            "31 e8 4e 12 7c 5c dc 74 12 e5 ba c1 45 3e 66 c4"
+            " cd 25 4b 4d 3d b1 21 bc f8 52 de 00 0f e6 b2 da"
+        ),
+        bytes.fromhex(
+            "0b 4a 22 53 5b e4 4a 97 c9 b3 4c a7 5b 7e 15 2b"
+            " 34 01 98 3b bd 30 7c 75 13 41 2f f0 4a b0 41 8e"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "51 bd 11 3f 88 cc 1d 8b 42 e5 88 e1 1c a6 63 4a"
+            " b2 e4 99 7b 4e 7c 47 92 05 67 bb a9 3e 54 06 81"
+        ),
+        bytes.fromhex(
+            "3b 73 da 0c 41 67 ae 38 f0 96 d3 73 a2 a4 e3 18"
+            " 65 5f 4d f0 99 bd 5d a3 d4 26 63 d0 00 f7 55 61"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "4c ff c8 72 79 a1 2d dc 2d d0 d9 f0 9f 6d 92 44"
+            " 8b 92 1b 7d a1 a4 a6 ed 7a 66 1e 26 49 43 0a 30"
+        ),
+        bytes.fromhex(
+            "f5 84 ab 8b 95 79 a6 78 c1 d8 37 d1 4c 18 15 06"
+            " 60 56 e8 e6 74 a5 51 dc 45 1a 21 d7 eb 79 93 b9"
+        ),
+    ),
 }
 # Source edits per path, current text first, applied in order. Each current
 # fragment occurs once in its source.
 # Name and file name of a secret stay split: joined, the scanner reads a credential.
 _SPOTIFY_REVERSALS = {
     ".github/workflows/ci.yml": (
+        (
+            b"          # guards render nothing. Only the exact "
+            b"empty-schema baseline receives\n"
+            b"          # its five owner-approved rules, and only the "
+            b"revision that drops the\n"
+            b"          # emptied Spotify table may drop a table (owner "
+            b"approved 2026-12-22,\n"
+            b"          # ADR-047); timeout rules remain enabled.\n"
+            b'          sql_dir="$(mktemp -d)"\n',
+            b"          # guards render nothing. Only the exact "
+            b"empty-schema baseline receives\n"
+            b"          # its five owner-approved rules; timeout rules "
+            b"remain enabled.\n"
+            b'          sql_dir="$(mktemp -d)"\n',
+        ),
+        (
+            b"                --exclude adding-foreign-key-constraint\n"
+            b"                --exclude prefer-text-field\n"
+            b"                --exclude prefer-bigint-over-int\n"
+            b"              )\n"
+            b"            fi\n"
+            b'            if [[ "$migration" == '
+            b'"alembic/versions/202612220002_drop_spotify_integration.py" '
+            b"]]; then\n"
+            b"              squawk_args=(\n"
+            b"                --exclude ban-drop-table\n"
+            b"              )\n"
+            b"            fi\n"
+            b'            migration_mode="$(git ls-tree '
+            b'--format=\'%(objectmode)\' HEAD -- "$migration")"\n',
+            b"                --exclude adding-foreign-key-constraint\n"
+            b"                --exclude prefer-text-field\n"
+            b"                --exclude prefer-bigint-over-int\n"
+            b"              )\n"
+            b"            fi\n"
+            b'            migration_mode="$(git ls-tree '
+            b'--format=\'%(objectmode)\' HEAD -- "$migration")"\n',
+        ),
         (
             b"            tests/test_owned_nats_transport_port.py \\\n"
             b"            tests/test_api_dlq.py \\\n",
@@ -62674,6 +62775,14 @@ _SPOTIFY_REVERSALS = {
             b'            mfa_totp_active_encryption_key_id=config["mfaTotpActiveEncryptionKeyId"],\n'
             b"        )\n",
         ),
+        (
+            b"        rejected_reuse = any(\n"
+            b'            "must not be derived from SECRET_KEY" in item["msg"]\n'
+            b"            for item in error.errors(include_input=False)\n",
+            b"        rejected_reuse = any(\n"
+            b'            "must be independent" in item["msg"]\n'
+            b"            for item in error.errors(include_input=False)\n",
+        ),
     ),
     "tests/test_mfa_helm_contract.py": (
         (
@@ -62683,7 +62792,234 @@ _SPOTIFY_REVERSALS = {
             b'    "elasticsearch-password",\n',
         ),
     ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            b"SQUAWK_BASELINE_PATH = "
+            b'"alembic/versions/202611020000_mvp_baseline.py"\n'
+            b"# The one revision that may drop a table: the emptied "
+            b"Spotify table (ADR-047).\n"
+            b'SQUAWK_DROP_PATH = "alembic/versions/202612220002_drop_spotify_integration.py"\n'
+            b'SQUAWK_DROP_RULE = "ban-drop-table"\n'
+            b"\n",
+            b"SQUAWK_BASELINE_PATH = "
+            b'"alembic/versions/202611020000_mvp_baseline.py"\n'
+            b"\n",
+        ),
+        (
+            b'        *(f"--exclude {rule}" for rule in SQUAWK_EXCLUSIONS),\n'
+            b'        ")",\n'
+            b'        "fi",\n'
+            b'        f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+            b'        "squawk_args=(",\n'
+            b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+            b'        ")",\n'
+            b'        "fi",\n'
+            b"    ]\n"
+            b"    width = len(expected)\n"
+            b"    matches = sum(\n",
+            b'        *(f"--exclude {rule}" for rule in SQUAWK_EXCLUSIONS),\n'
+            b'        ")",\n'
+            b'        "fi",\n'
+            b"    ]\n"
+            b"    width = len(expected)\n"
+            b"    matches = sum(\n",
+        ),
+        (
+            b"        matches != 1\n"
+            b'        or run.count("squawk_args") != 4\n'
+            b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 1\n'
+            b"    ):\n",
+            b"        matches != 1\n"
+            b'        or run.count("squawk_args") != 3\n'
+            b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS)\n'
+            b"    ):\n",
+        ),
+        (
+            b'    "defect",\n'
+            b"    [\n"
+            b'        "missing-reset",\n'
+            b'        "wrong-path",\n'
+            b'        "extra-rule",\n'
+            b'        "extra-assignment",\n'
+            b'        "unguarded",\n'
+            b'        "drop-wrong-path",\n'
+            b'        "drop-extra-rule",\n'
+            b'        "drop-unguarded",\n'
+            b"    ],\n"
+            b")\n",
+            b'    "defect",\n'
+            b'    ["missing-reset", "wrong-path", "extra-rule", '
+            b'"extra-assignment", "unguarded"],\n'
+            b")\n",
+        ),
+        (
+            b'        changed = run + "\\nsquawk_args=(--exclude '
+            b'ban-drop-table)\\n"\n'
+            b'    elif defect == "drop-wrong-path":\n'
+            b"        changed = run.replace(SQUAWK_DROP_PATH, "
+            b'"alembic/versions/other.py", 1)\n'
+            b'    elif defect == "drop-extra-rule":\n'
+            b"        changed = run.replace(\n"
+            b'            "--exclude ban-drop-table",\n'
+            b'            "--exclude ban-drop-table --exclude ban-drop-column",\n'
+            b"            1,\n"
+            b"        )\n"
+            b'    elif defect == "drop-unguarded":\n'
+            b"        changed = run.replace(\n"
+            b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" '
+            b"]]; then',\n"
+            b'            "if true; then",\n'
+            b"            1,\n"
+            b"        )\n"
+            b"    else:\n",
+            b'        changed = run + "\\nsquawk_args=(--exclude '
+            b'ban-drop-table)\\n"\n'
+            b"    else:\n",
+        ),
+    ),
+    "app/core/config/mixins/mfa_settings.py": (
+        (
+            b"            )\n"
+            b"        # Earlier releases could encrypt TOTP enrollments "
+            b"with a key derived from\n"
+            b"        # SECRET_KEY, so that key is never the active one "
+            b"(ADR-062).\n"
+            b'        secret_key = str(getattr(self, "secret_key", "") or '
+            b'"").strip()\n',
+            b"            )\n"
+            b"        spotify_keys = {\n"
+            b"            key.strip()\n"
+            b"            for key in str(getattr(self, "
+            b'"spotify_token_secret", "") or "").split(",")\n'
+            b"            if key.strip()\n"
+            b"        }\n"
+            b"        # The historical fallback remains an encryption key "
+            b"even when an\n"
+            b"        # explicit Spotify key ring is configured, so keep "
+            b"it in the separation\n"
+            b"        # check for every TOTP active key.\n"
+            b'        secret_key = str(getattr(self, "secret_key", "") or '
+            b'"").strip()\n',
+        ),
+        (
+            b"        if secret_key:\n"
+            b"            derived_key = base64.urlsafe_b64encode(\n"
+            b'                hashlib.sha256(secret_key.encode("utf-8")).digest()\n'
+            b'            ).decode("ascii")\n'
+            b"            if _decode_totp_fernet_key(keys[active_id]) == "
+            b"_decode_totp_fernet_key(\n"
+            b"                derived_key\n"
+            b"            ):\n"
+            b"                raise ValueError(\n"
+            b'                    "The active MFA_TOTP encryption key '
+            b'must not be derived from "\n'
+            b'                    "SECRET_KEY"\n'
+            b"                )\n"
+            b"        return self\n",
+            b"        if secret_key:\n"
+            b"            spotify_keys.add(\n"
+            b"                base64.urlsafe_b64encode(\n"
+            b'                    hashlib.sha256(secret_key.encode("utf-8"'
+            b")).digest()\n"
+            b'                ).decode("ascii")\n'
+            b"            )\n"
+            b"        spotify_key_materials = "
+            b"{_decode_totp_fernet_key(key) for key in spotify_keys}\n"
+            b"        active_key_material = "
+            b"_decode_totp_fernet_key(keys[active_id])\n"
+            b"        if active_key_material in spotify_key_materials:\n"
+            b"            raise ValueError(\n"
+            b'                "The active MFA_TOTP encryption key must be '
+            b'independent of "\n'
+            b'                "SPOTIFY_TOKEN_SECRET"\n'
+            b"            )\n"
+            b"        return self\n",
+        ),
+    ),
+    "app/schemas/users.py": (
+        (
+            b"    cover_url: str | None = None\n\n",
+            b"    cover_url: str | None = None\n"
+            b"    spotify_connected: bool = False\n"
+            b"    spotify_display_name: str | None = None\n"
+            b"\n",
+        ),
+        (
+            b"    email_mfa_enabled_at: datetime | None = None\n"
+            b"    mfa_required: bool = False\n",
+            b"    email_mfa_enabled_at: datetime | None = None\n"
+            b"    spotify_is_connected: bool | None = None\n"
+            b"    mfa_required: bool = False\n",
+        ),
+    ),
+    "frontend/scripts/server-csp.mjs": (
+        (
+            b'  "https://api.open-meteo.com",\n  "https://fcm.googleapis.com",\n',
+            b'  "https://api.open-meteo.com",\n'
+            b'  "https://api.spotify.com",\n'
+            b'  "https://fcm.googleapis.com",\n',
+        ),
+        (
+            b"    \"style-src 'self' 'unsafe-inline' "
+            b'https://fonts.googleapis.com",\n'
+            b"    // No third-party image origin (ADR-047, ADR-062).\n"
+            b"    \"img-src 'self' data: blob:\",\n"
+            b"    `connect-src ${connectSources}`,\n",
+            b"    \"style-src 'self' 'unsafe-inline' "
+            b'https://fonts.googleapis.com",\n'
+            b"    // Spotify album art is the only third-party image "
+            b"(ADR-047, 2026-11-21).\n"
+            b"    \"img-src 'self' data: blob: https://i.scdn.co\",\n"
+            b"    `connect-src ${connectSources}`,\n",
+        ),
+    ),
 }
+
+
+# Semgrep rows 14 and 15 bind these files by digest; the ledger and the policy
+# record of each digest were rebound one to one (owner approved 2026-12-22).
+_SPOTIFY_COMPANIONS = (
+    "app/core/config/mixins/mfa_settings.py",
+    "app/schemas/users.py",
+    "frontend/scripts/server-csp.mjs",
+)
+_SPOTIFY_LEDGER = "quality/semgrep-dispositions.json"
+_SPOTIFY_POLICY = "quality/security-false-positive-dispositions.json"
+# The two sources whose edit adds the table-drop exclusion instead of removing text.
+_SPOTIFY_TABLE_DROP = (
+    ".github/workflows/ci.yml",
+    "tests/test_security_hardening_workflow_contract.py",
+)
+
+
+def _spotify_identity(digest: bytes) -> list[int]:
+    return _nov15_identity(digest.hex())
+
+
+def _spotify_rebound_predecessor(path: str, actual: bytes, message: str) -> bytes:
+    """Put the companion digests back into the Semgrep ledger or the policy."""
+    rows = [_SPOTIFY_PINS[companion] for companion in _SPOTIFY_COMPANIONS]
+    if path == _SPOTIFY_LEDGER:
+        restored = actual
+        for previous, current in rows:
+            old, new = previous.hex().encode("ascii"), current.hex().encode("ascii")
+            assert restored.count(new) == 1, message
+            assert restored.count(old) == 0, message
+            restored = restored.replace(new, old, 1)
+        return restored
+    policy = json.loads(actual)
+    for previous, current in rows:
+        holders = [
+            record
+            for record in policy["records"]
+            if record["identity"]["path"] == _SPOTIFY_LEDGER
+            and record["identity"]["hashed_secret_bytes"] == _spotify_identity(current)
+        ]
+        assert len(holders) == 1, message
+        holders[0]["identity"]["hashed_secret_bytes"] = _spotify_identity(previous)
+    return (
+        json.dumps(policy, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -62698,11 +63034,14 @@ def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
         return actual
     message = f"conditional disposition source file SHA-256 changed: {path}"
     assert digest == current, message
-    restored = actual
-    for current_fragment, predecessor_fragment in _SPOTIFY_REVERSALS[bound]:
-        assert restored.count(current_fragment) == 1, message
-        assert restored.count(predecessor_fragment) == 0, message
-        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    if bound in (_SPOTIFY_LEDGER, _SPOTIFY_POLICY):
+        restored = _spotify_rebound_predecessor(bound, actual, message)
+    else:
+        restored = actual
+        for current_fragment, predecessor_fragment in _SPOTIFY_REVERSALS[bound]:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
     assert hashlib.sha256(restored).digest() == previous, message
     return restored
 
@@ -62786,7 +63125,9 @@ def test_spotify_layer_heads_the_source_chain() -> None:
         ):
             assert layer(path, live) == layer(path, restored)
         # The disk readers of the layers below hand out the generation before the edit.
-        assert _e2exvfb_live_bytes(path) == restored
+        assert _e2exvfb_live_bytes(path) == (
+            _shard_rerun_source_if_current(path, restored)
+        )
 
 
 def test_spotify_layer_answers_to_the_path_before_a_rename() -> None:
@@ -62800,23 +63141,90 @@ def test_spotify_layer_answers_to_the_path_before_a_rename() -> None:
 
 
 def test_spotify_bound_source_reader_maps_every_pinned_file() -> None:
-    for path in _SPOTIFY_PINS:
+    for path in _SPOTIFY_REVERSALS:
         live = _spotify_live_bytes(path)
         # The bound-source reader hands the older layers the oldest generation.
         assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
             _cleanup1212_source_if_current(path, live)
         )
-        assert b"spotify" in Path(_CLEANUP1212_ROOT / path).read_bytes().lower()
+        if path != "tests/test_security_hardening_workflow_contract.py":
+            assert b"spotify" in Path(_CLEANUP1212_ROOT / path).read_bytes().lower()
 
 
 def test_spotify_edit_drops_the_secret_wiring() -> None:
-    for path in _SPOTIFY_PINS:
+    for path in sorted(set(_SPOTIFY_REVERSALS) - set(_SPOTIFY_TABLE_DROP)):
         live = _spotify_live_bytes(path)
         restored = _spotify_source_predecessor(path, live)
         assert live.lower().count(b"spotify") < restored.lower().count(b"spotify")
         if not path.startswith("tests/"):
             assert b"SPOTIFY_TOKEN_SECRET" not in live
             assert b"spotify-token-secret" not in live
+
+
+def test_spotify_migration_lint_gains_one_table_drop_exclusion() -> None:
+    for path in _SPOTIFY_TABLE_DROP:
+        live = _spotify_live_bytes(path)
+        restored = _spotify_source_predecessor(path, live)
+        assert b"ban-drop-table" in live
+        assert b"202612220002_drop_spotify_integration.py" not in restored
+    step = _spotify_live_bytes(".github/workflows/ci.yml")
+    assert step.count(b"--exclude ban-drop-table") == 1
+    assert b"SPOTIFY_TOKEN_SECRET" not in step
+
+
+def test_spotify_rebind_changes_three_identities_and_three_digests() -> None:
+    live = _spotify_live_bytes(_SPOTIFY_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_spotify_source_predecessor(_SPOTIFY_POLICY, live))["records"]
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == [433, 434, 443]
+    for index in changed:
+        new, old = after[index], before[index]
+        assert {**new, "identity": None} == {**old, "identity": None}
+        assert {**new["identity"], "hashed_secret_bytes": None} == {
+            **old["identity"],
+            "hashed_secret_bytes": None,
+        }
+    ledger = _spotify_live_bytes(_SPOTIFY_LEDGER)
+    for companion in _SPOTIFY_COMPANIONS:
+        current = hashlib.sha256(_spotify_live_bytes(companion)).hexdigest()
+        assert ledger.count(current.encode("ascii")) == 1
+
+
+@pytest.mark.parametrize("path", [_SPOTIFY_LEDGER, _SPOTIFY_POLICY])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing"])
+def test_spotify_rebound_ledger_checks_decide(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _spotify_live_bytes(path)
+    current = _SPOTIFY_PINS[_SPOTIFY_COMPANIONS[0]][1]
+    if path == _SPOTIFY_LEDGER:
+        token = current.hex().encode("ascii")
+        changed = actual.replace(token, token * 2 if mutation == "duplicate" else b"")
+    else:
+        policy = json.loads(actual)
+        index = next(
+            position
+            for position, record in enumerate(policy["records"])
+            if record["identity"]["hashed_secret_bytes"] == _spotify_identity(current)
+        )
+        if mutation == "duplicate":
+            policy["records"].append(policy["records"][index])
+        else:
+            del policy["records"][index]
+        changed = (
+            json.dumps(policy, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        ).encode("utf-8")
+    # Pin the edited bytes as current so only the structural checks decide.
+    monkeypatch.setitem(
+        _SPOTIFY_PINS, path, (_SPOTIFY_PINS[path][0], hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spotify_source_predecessor(path, changed)
 
 
 def test_spotify_chart_values_keep_every_line_in_place() -> None:
@@ -62837,7 +63245,7 @@ def test_spotify_rebind_adds_no_identity() -> None:
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
-@pytest.mark.parametrize("path", sorted(_SPOTIFY_PINS))
+@pytest.mark.parametrize("path", sorted(_SPOTIFY_REVERSALS))
 @pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
 def test_spotify_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
     actual = _spotify_live_bytes(path)

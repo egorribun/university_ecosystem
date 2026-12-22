@@ -2859,14 +2859,6 @@ export type UserCreate = {
   record_book_number?: string | null
   role?: UserRole
   /**
-   * Spotify Connected
-   */
-  spotify_connected?: boolean
-  /**
-   * Spotify Display Name
-   */
-  spotify_display_name?: string | null
-  /**
    * Telegram
    */
   telegram?: string | null
@@ -3062,18 +3054,6 @@ export type UserOut = {
    */
   recovery_codes_left?: number
   role?: UserRole
-  /**
-   * Spotify Connected
-   */
-  spotify_connected?: boolean
-  /**
-   * Spotify Display Name
-   */
-  spotify_display_name?: string | null
-  /**
-   * Spotify Is Connected
-   */
-  spotify_is_connected?: boolean | null
   /**
    * Telegram
    */

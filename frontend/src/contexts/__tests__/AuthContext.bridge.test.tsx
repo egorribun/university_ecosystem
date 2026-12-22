@@ -287,7 +287,6 @@ describe("useProfileSync bridge", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     }
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,

@@ -654,7 +654,6 @@ describe("useProfileSync focused mutation survivor contracts", () => {
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as unknown as CachedUserSnapshot,
     }
     const secondPayload: CacheSignaturePayload = {
@@ -833,7 +832,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as unknown as CachedUserSnapshot,
       mockSigningKey
     )
@@ -866,7 +864,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as unknown as CachedUserSnapshot,
       mockSigningKey
     )
@@ -1009,7 +1006,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
           avatar_url: null,
           cover_url: null,
           is_active: true,
-          spotify_connected: false,
         } as unknown as CachedUserSnapshot,
       }
       return JSON.stringify({ ...payload, signature: signSync(payload, key) })
@@ -2555,7 +2551,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       avatar_url: "https://cdn.example/avatar.png",
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
       mfa_required: true,
       mfa_default_method: "totp",
       mfa_last_verified_at: "2026-08-01T00:00:00Z",
@@ -3276,7 +3271,6 @@ describe("useProfileSync crypto failure paths", () => {
     avatar_url: null,
     cover_url: null,
     is_active: true,
-    spotify_connected: false,
   } as unknown as CachedUserSnapshot
 
   it("returns null when key import is unavailable", async () => {
@@ -3525,7 +3519,6 @@ it.each([PROFILE_CACHE_STORAGE_KEY, PROFILE_CACHE_VERSION_KEY])(
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as CachedUserSnapshot,
     }
     const secondPayload: CacheSignaturePayload = {

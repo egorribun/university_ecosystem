@@ -1552,7 +1552,9 @@ jobs:
           # Lint the DDL each changed revision executes against a live
           # PostgreSQL scratch database. Offline --sql has no inspector, so drop
           # guards render nothing. Only the exact empty-schema baseline receives
-          # its five owner-approved rules; timeout rules remain enabled.
+          # its five owner-approved rules, and only the revision that drops the
+          # emptied Spotify table may drop a table (owner approved 2026-12-22,
+          # ADR-047); timeout rules remain enabled.
           sql_dir="$(mktemp -d)"
           while IFS= read -r migration; do
             [ -z "$migration" ] && continue
@@ -1564,6 +1566,11 @@ jobs:
                 --exclude adding-foreign-key-constraint
                 --exclude prefer-text-field
                 --exclude prefer-bigint-over-int
+              )
+            fi
+            if [[ "$migration" == "alembic/versions/202612220002_drop_spotify_integration.py" ]]; then
+              squawk_args=(
+                --exclude ban-drop-table
               )
             fi
             migration_mode="$(git ls-tree --format='%(objectmode)' HEAD -- "$migration")"

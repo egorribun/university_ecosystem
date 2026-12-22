@@ -4670,15 +4670,6 @@ export function getLoginApiV1AuthLoginPost200Response() {
           "superuser",
           "anonymous",
         ]),
-        spotify_connected: faker.datatype.boolean(),
-        spotify_display_name: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
-        spotify_is_connected: faker.helpers.arrayElement([
-          faker.datatype.boolean(),
-          null,
-        ]),
         telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
         timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
         totp_enrollments: (() => {
@@ -4952,15 +4943,6 @@ export function getLoginJsonApiV1AuthLoginJsonPost200Response() {
           "admin",
           "superuser",
           "anonymous",
-        ]),
-        spotify_connected: faker.datatype.boolean(),
-        spotify_display_name: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
-        spotify_is_connected: faker.helpers.arrayElement([
-          faker.datatype.boolean(),
-          null,
         ]),
         telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
         timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -5587,15 +5569,6 @@ export function getVerifyMfaChallengeApiV1AuthMfaVerifyPost200Response() {
         "admin",
         "superuser",
         "anonymous",
-      ]),
-      spotify_connected: faker.datatype.boolean(),
-      spotify_display_name: faker.helpers.arrayElement([
-        faker.lorem.words(),
-        null,
-      ]),
-      spotify_is_connected: faker.helpers.arrayElement([
-        faker.datatype.boolean(),
-        null,
       ]),
       telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
       timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -11255,15 +11228,6 @@ export function getGetUsersApiV1UsersGet200Response() {
             "superuser",
             "anonymous",
           ]),
-          spotify_connected: faker.datatype.boolean(),
-          spotify_display_name: faker.helpers.arrayElement([
-            faker.lorem.words(),
-            null,
-          ]),
-          spotify_is_connected: faker.helpers.arrayElement([
-            faker.datatype.boolean(),
-            null,
-          ]),
           telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
           timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
           totp_enrollments: (() => {
@@ -11478,15 +11442,6 @@ export function getCreateUserApiV1UsersPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -11735,15 +11690,6 @@ export function getMeApiV1UsersMeGet200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -11920,15 +11866,6 @@ export function getUpdateMeApiV1UsersMePut200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -12140,15 +12077,6 @@ export function getDeleteAvatarApiV1UsersMeAvatarDelete200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -12325,15 +12253,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -12545,15 +12464,6 @@ export function getDeleteCoverApiV1UsersMeCoverDelete200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -12730,15 +12640,6 @@ export function getUploadCoverApiV1UsersMeCoverPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -12990,15 +12891,6 @@ export function getChangeEmailApiV1UsersMeEmailPost200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -13208,15 +13100,6 @@ export function getVerifyEmailChangeApiV1UsersMeEmailConfirmPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -13543,15 +13426,6 @@ export function getUpdateUserAdminApiV1UsersUserIdPatch200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),

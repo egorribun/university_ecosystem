@@ -5098,22 +5098,6 @@
             "$ref": "#/components/schemas/UserRole",
             "default": "student"
           },
-          "spotify_connected": {
-            "default": false,
-            "title": "Spotify Connected",
-            "type": "boolean"
-          },
-          "spotify_display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spotify Display Name"
-          },
           "telegram": {
             "anyOf": [
               {
@@ -5601,33 +5585,6 @@
           "role": {
             "$ref": "#/components/schemas/UserRole",
             "default": "student"
-          },
-          "spotify_connected": {
-            "default": false,
-            "title": "Spotify Connected",
-            "type": "boolean"
-          },
-          "spotify_display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spotify Display Name"
-          },
-          "spotify_is_connected": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spotify Is Connected"
           },
           "telegram": {
             "anyOf": [

@@ -1524,7 +1524,7 @@ def test_generated_proof_settings_validate_real_totp_keys(
         )
     except ValidationError as error:
         rejected_reuse = any(
-            "must be independent" in item["msg"]
+            "must not be derived from SECRET_KEY" in item["msg"]
             for item in error.errors(include_input=False)
         )
     else:

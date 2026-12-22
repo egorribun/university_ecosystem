@@ -46,10 +46,12 @@ active TOTP key.
 
 ## Consequences
 
-- Revision `202612220002` ships only after a release that carries `202612220001`
-  has replaced every instance that still had the integration: such an instance
-  reads the table and fails once it is gone
-  ([deployment guide](../DEPLOY.en.md)).
+- Note of 2026-12-22: both revisions ship in one release, so that upgrade is not
+  a rolling one. Every instance of a release that still had the integration stops
+  before the migration runs, because it reads the table and fails once the table
+  is gone ([deployment guide](../DEPLOY.en.md)). Rows such an instance wrote
+  after the erase go with the table. The migration lint allows the drop for this
+  one revision only ([ADR-047](ADR-047-risk-based-quality-policy.md)).
 - Deleted rows stay in the database files until vacuum reuses the space, and in
   WAL archives and backups until those expire.
 - A frontend of an earlier release that is still open gets HTTP 404 from the
@@ -61,22 +63,5 @@ active TOTP key.
 - Spotify was the only client that used HTTP/2, so the `http2` extra of `httpx`
   is gone and `h2`, `hpack` and `hyperframe` are no longer installed. The `h2`
   security floor stays in the constraints for the day the package returns.
-
-## Known leftovers
-
-Each sits in a file that a Semgrep disposition binds, so they wait for one owner
-approval of the rebinding.
-
-- The Content-Security-Policy still allows the two Spotify origins
-  (`frontend/scripts/server-csp.mjs` is the bound file).
-- The user schema (`app/schemas/users.py`) still declares three `spotify_*` fields
-  that always carry their defaults, so the shape of v1 user responses does not
-  change.
-- `app/core/config/mixins/mfa_settings.py` still reads `spotify_token_secret`. No
-  setting of that name exists and unknown variables are ignored, so the read
-  yields nothing: an active TOTP key equal to a former `SPOTIFY_TOKEN_SECRET`
-  value is no longer refused, while the key derived from `SECRET_KEY` still is.
-  The refusal still says "The active MFA_TOTP encryption key must be independent
-  of SPOTIFY_TOKEN_SECRET", although no such setting exists any more.
-  `tests/test_encryption.py` tests the former refusal through a probe class that
-  still declares the field, so those tests pass although the setting is gone.
+- User responses no longer carry the three `spotify_*` fields; a v1 client treats a
+  missing field as not connected. No served policy allows a Spotify origin.

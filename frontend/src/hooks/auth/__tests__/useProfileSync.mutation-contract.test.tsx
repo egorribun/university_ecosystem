@@ -1147,7 +1147,6 @@ describe("useProfileSync mutation contracts", () => {
       group_id: "group-1",
       avatar_url: "https://cdn.example.test/avatar.png",
       cover_url: "https://cdn.example.test/cover.png",
-      spotify_connected: true,
       preferences: {
         dnd_enabled: true,
         timezone: "Europe/Moscow",

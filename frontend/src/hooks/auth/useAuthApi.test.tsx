@@ -175,7 +175,6 @@ const fullUser = (extra: Partial<User> = {}): User =>
     email: "a@b.dev",
     full_name: "A",
     role: "student",
-    spotify_connected: false,
     ...extra,
   }) as unknown as User
 

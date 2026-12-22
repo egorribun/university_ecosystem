@@ -402,11 +402,11 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "1ff4a3a9760d1a77864a86eabaabc3256d44cd2e3a2ee1b115283c561c6e2582"
+          "sha256": "8eab050af0eb6c7011df2aad55318bdcc2afce448781c962685846964581ef51"
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "9ca72e401337cb17aeabc67ad1934db4221883e3aa4b2ae73df5e7c981cd79bd"
+          "sha256": "67cfedd06515ffbf6811d0c9c211d3b22b5add7df840cc8eb5305e406a6a2eab"
         },
         {
           "path": "app/schemas/identity.py",
@@ -446,7 +446,7 @@
         },
         {
           "path": "frontend/scripts/server-csp.mjs",
-          "sha256": "31e84e127c5cdc7412e5bac1453e66c4cd254b4d3db121bcf852de000fe6b2da"
+          "sha256": "0b4a22535be44a97c9b34ca75b7e152b3401983bbd307c7513412ff04ab0418e"
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",

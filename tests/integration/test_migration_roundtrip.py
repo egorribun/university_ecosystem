@@ -162,14 +162,12 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
         command.upgrade(config, "202612140001")
         spotify_shape = _spotify_table_shape(inspection_engine)
         assert any("ck_spotify_integrations_" in item for item in spotify_shape)
+        stored_row = sa.text(
+            "INSERT INTO spotify_integrations (user_id, refresh_token) "
+            "VALUES (:user_id, 'ciphertext')"
+        ).bindparams(sa.bindparam("user_id", type_=sa.Uuid()))
         with inspection_engine.begin() as connection:
-            connection.execute(
-                sa.text(
-                    "INSERT INTO spotify_integrations (user_id, refresh_token) "
-                    "VALUES (:user_id, 'ciphertext')"
-                ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
-                {"user_id": user_id},
-            )
+            connection.execute(stored_row, {"user_id": user_id})
 
         rows = sa.text("SELECT count(*) FROM spotify_integrations")
         command.upgrade(config, "202612220001")
@@ -177,8 +175,22 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
         assert _spotify_table_shape(inspection_engine) == spotify_shape
         with inspection_engine.connect() as connection:
             assert connection.execute(rows).scalar_one() == 0
+        # An instance of an earlier release can write again before the drop, which
+        # then takes that row with the table and leaves the account.
+        with inspection_engine.begin() as connection:
+            connection.execute(stored_row, {"user_id": user_id})
         command.upgrade(config, "head")
         assert _spotify_table_shape(inspection_engine) == []
+        with inspection_engine.connect() as connection:
+            assert (
+                connection.execute(
+                    sa.text(
+                        "SELECT count(*) FROM users WHERE id = :user_id"
+                    ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
+                    {"user_id": user_id},
+                ).scalar_one()
+                == 1
+            )
         command.downgrade(config, "202612140001")
         # Downgrade restores the schema; the stored tokens do not come back.
         assert _spotify_table_shape(inspection_engine) == spotify_shape
