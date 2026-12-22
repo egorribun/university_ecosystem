@@ -92,6 +92,12 @@ describe("rankEntries", () => {
     expect(titles(entries, "ab")).toEqual(["Annex"])
   })
 
+  it("gives no head start to a short name that was not typed", () => {
+    const entries = [entry("The annex building", { alias: "x" }), entry("Building main")]
+
+    expect(titles(entries, "building")).toEqual(["Building main", "The annex building"])
+  })
+
   it("finds nothing for a query of spaces", () => {
     expect(rankEntries([entry("Anything")], "   ")).toEqual([])
   })

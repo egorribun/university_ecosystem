@@ -150,7 +150,11 @@ describe("MapFeature ?place=", () => {
     navigate({ place: main!.letter })
 
     expect(panel()).toBeInTheDocument()
-    expect(urlState.setParams.mock.calls).toEqual([[{ place: undefined }], [{ place: undefined }]])
+    // Strict: the parameter is named, with no value, so that the URL drops it.
+    expect(urlState.setParams.mock.calls).toStrictEqual([
+      [{ place: undefined }],
+      [{ place: undefined }],
+    ])
   })
 
   it("keeps what the reader closed while the URL still names the place", async () => {
