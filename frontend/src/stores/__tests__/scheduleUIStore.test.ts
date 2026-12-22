@@ -127,6 +127,7 @@ describe("scheduleUIStore in Redux DevTools", () => {
       send: vi.fn(),
       subscribe: vi.fn(() => vi.fn()),
       unsubscribe: vi.fn(),
+      error: vi.fn(),
     }
     const connect = vi.fn(() => connection)
     host.__REDUX_DEVTOOLS_EXTENSION__ = { connect }
