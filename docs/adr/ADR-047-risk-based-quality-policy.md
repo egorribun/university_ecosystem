@@ -4331,3 +4331,9 @@ longer term.
   `tests/test_verify_secrets_baseline.py` returns the manifest, the generator,
   the provenance record and the policy to their previous bytes. The inventory
   stays 524/242/27/15.
+- **codeql-action/upload-sarif 4.39.7 (2026-12-22).** The quality workflow
+  contract names the pinned action, so its companion digest in Semgrep row 13
+  and the identity of policy record 505 are rebound, and the record gains a
+  dated note. A restore-only `_upsarif` layer returns the contract, both
+  ledgers and the two bound workflows to their previous bytes. The inventory
+  stays 524/242/27/15.

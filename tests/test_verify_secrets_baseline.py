@@ -53,6 +53,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SPOTIFY_PINS") or {}),
         **(globals().get("_DEPS4_PINS") or {}),
         **(globals().get("_ONEST532_PINS") or {}),
+        **(globals().get("_UPSARIF_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -63248,6 +63249,8 @@ def _onest532_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
 
 
 def _onest532_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer upload-sarif rebind layer restores its exact predecessor first.
+    actual = _upsarif_source_if_current(path, actual)
     pins = _ONEST532_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -63272,6 +63275,8 @@ def _onest532_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _onest532_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer upload-sarif rebind layer restores its exact predecessor first.
+    actual = _upsarif_source_if_current(path, actual)
     pins = _ONEST532_PINS.get(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -63287,7 +63292,8 @@ def _onest532_live_bytes(path: str) -> bytes:
     if path == _ONEST532_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer upload-sarif rebind layer restores its predecessor first.
+    return _upsarif_source_if_current(path, live)
 
 
 def test_onest532_rebind_restores_exact_predecessors() -> None:
@@ -63423,3 +63429,309 @@ def test_onest532_manifest_edit_keeps_the_sanitizer_projection() -> None:
     assert gate.projected_companion_digest(projection, live) == (
         gate.projected_companion_digest(projection, restored)
     )
+
+
+# One-to-one ledger rebind (owner approved 2026-12-22 for all of v1.1, ADR-047):
+# codeql-action/upload-sarif moves from v4.39.6 to v4.39.7. The quality workflow
+# contract names the pinned action and is a Semgrep companion, so its digest in the
+# ledger and the identity of policy record 505 (the SHA-1 of that hex) are rebound
+# one-to-one and the record gains a dated note; path, type, category, owner, dates
+# and expiry stay. This newest restore-only layer gives every older layer the exact
+# predecessor bytes of the contract, both ledgers and the two bound workflows. No
+# identity is added: the inventory stays 524/242/27/15.
+_UPSARIF_CONTRACT = "tests/test_quality_workflow_contract.py"
+_UPSARIF_LEDGER = "quality/semgrep-dispositions.json"
+_UPSARIF_POLICY = "quality/security-false-positive-dispositions.json"
+_UPSARIF_CI = ".github/workflows/ci.yml"
+_UPSARIF_AUDIT = ".github/workflows/reusable-security-audit.yml"
+_UPSARIF_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_UPSARIF_PINS = {
+    _UPSARIF_CONTRACT: (
+        bytes.fromhex(
+            "61 72 b7 5a df 32 6e b6 9f 49 89 4a db d4 34 df"
+            " dc 83 0d c7 9b d3 6c 75 11 6e 28 6c 97 36 9e f6"
+        ),
+        bytes.fromhex(
+            "84 00 56 cc 45 0a da 39 8e 25 13 88 57 6e 0c ae"
+            " ec 21 76 c4 9f 6a 78 ce 6d 4c 40 19 3e 92 72 de"
+        ),
+    ),
+    _UPSARIF_LEDGER: (
+        bytes.fromhex(
+            "4c ff c8 72 79 a1 2d dc 2d d0 d9 f0 9f 6d 92 44"
+            " 8b 92 1b 7d a1 a4 a6 ed 7a 66 1e 26 49 43 0a 30"
+        ),
+        bytes.fromhex(
+            "06 75 eb 62 6d a6 41 12 d0 24 0a 43 41 44 9c 2f"
+            " df b1 c1 db 15 68 5e 21 e9 c7 c0 43 4b 95 96 78"
+        ),
+    ),
+    _UPSARIF_POLICY: (
+        bytes.fromhex(
+            "dd d4 85 3b 6c 31 12 9a 4b e9 a5 26 b8 df 1b ca"
+            " ed 02 47 c6 4a 26 84 89 b5 b1 41 25 a4 25 96 8c"
+        ),
+        bytes.fromhex(
+            "d8 8a 24 cc fb 4e 13 ed f5 31 da b3 1a e8 d9 59"
+            " 5f eb 68 fd 23 df a8 6a da 1f 11 fd 82 29 7e 1c"
+        ),
+    ),
+    _UPSARIF_CI: (
+        bytes.fromhex(
+            "07 82 d8 54 db de 66 90 63 79 62 71 70 80 39 b6"
+            " 14 57 be 0c 39 f9 31 9f e4 2d 86 29 26 c7 dd ea"
+        ),
+        bytes.fromhex(
+            "e5 18 26 fe 57 ec 97 83 89 1e ea aa b1 06 6f 71"
+            " 87 34 f1 22 b1 71 09 62 e6 dc 63 de 99 eb 65 d5"
+        ),
+    ),
+    _UPSARIF_AUDIT: (
+        bytes.fromhex(
+            "e0 54 8d 7a ac 88 e4 35 c8 0b ba 60 6e 91 5f 7c"
+            " ef bf e0 85 7b d1 53 49 d0 5c a6 9b 1b 11 ea c1"
+        ),
+        bytes.fromhex(
+            "fd b5 34 da 64 40 e4 0d 0c 0b e8 cd 12 2e 05 f3"
+            " f6 c3 f2 ef ef be 27 da ea 02 4c 8e d3 b9 b1 db"
+        ),
+    ),
+}
+_UPSARIF_CURRENT = (
+    "github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
+)
+_UPSARIF_PREVIOUS = (
+    "github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3"
+)
+# path -> (current fragment, predecessor fragment, occurrences)
+_UPSARIF_REVERSALS = {
+    _UPSARIF_CONTRACT: (
+        _UPSARIF_CURRENT.encode("ascii"),
+        _UPSARIF_PREVIOUS.encode("ascii"),
+        1,
+    ),
+    _UPSARIF_CI: (
+        f"{_UPSARIF_CURRENT} # v4.39.7".encode("ascii"),
+        f"{_UPSARIF_PREVIOUS} # v4.39.6".encode("ascii"),
+        3,
+    ),
+    _UPSARIF_AUDIT: (
+        f"{_UPSARIF_CURRENT} # v4.39.7".encode("ascii"),
+        f"{_UPSARIF_PREVIOUS} # v4.39.6".encode("ascii"),
+        5,
+    ),
+}
+_UPSARIF_NOTE = (
+    " Rebound one-to-one on 2026-12-22 for upload-sarif 4.39.7 under the owner "
+    "approval of that day for v1.1."
+)
+# canonical SHA-256 of policy record 505 (before, after)
+_UPSARIF_ROW = (
+    bytes.fromhex(
+        "2d f7 d5 72 de e5 4c 3a 9b fc 45 0a 87 20 81 30"
+        " da 3f 1d 94 7e a0 71 30 4e 00 66 f1 70 5a 4c fe"
+    ),
+    bytes.fromhex(
+        "de 47 dc ea 95 f1 4b 2b 00 91 13 e9 35 ed ad fa"
+        " dd fd c0 27 19 c6 19 77 d3 aa 43 ce 9f 26 e5 48"
+    ),
+)
+
+
+def _upsarif_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+    if len(records) <= _UPSARIF_RECORD or records[_UPSARIF_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "upload-sarif disposition count changed"
+    before, after = _UPSARIF_ROW
+    row = records[_UPSARIF_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "upload-sarif disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    row["evidence"] = row["evidence"].removesuffix(_UPSARIF_NOTE)
+    assert _mvp_rebind_row_digest(row) == before, (
+        "upload-sarif predecessor approval metadata changed"
+    )
+    return policy
+
+
+def _upsarif_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _UPSARIF_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _UPSARIF_POLICY:
+        restored = _email_change_mail_policy_text(
+            _upsarif_restore_rows(json.loads(actual))
+        )
+    else:
+        if path == _UPSARIF_LEDGER:
+            old_source, new_source = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+            current_fragment = new_source.hex().encode("ascii")
+            predecessor_fragment = old_source.hex().encode("ascii")
+            count = 1
+        else:
+            current_fragment, predecessor_fragment, count = _UPSARIF_REVERSALS[path]
+        assert actual.count(current_fragment) == count, message
+        assert actual.count(predecessor_fragment) == 0, message
+        restored = actual.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _upsarif_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _UPSARIF_PINS.get(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _upsarif_source_predecessor(path, actual)
+    return actual
+
+
+def _upsarif_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _UPSARIF_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def test_upsarif_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _UPSARIF_PINS.items():
+        live = _upsarif_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _upsarif_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _upsarif_source_predecessor(path, restored) == restored
+        assert _upsarif_source_if_current(path, live) == restored
+        assert _upsarif_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _upsarif_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _upsarif_source_predecessor("unrelated", b"same") == b"same"
+    assert _upsarif_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_upsarif_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _UPSARIF_PINS:
+        live = _upsarif_live_bytes(path)
+        restored = _upsarif_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _onest532_source_if_current,
+            _onest532_source_predecessor,
+            _deps4_source_if_current,
+            _deps4_source_predecessor,
+            _spotify_source_if_current,
+            _spotify_source_predecessor,
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_upsarif_ledger_binds_the_live_contract() -> None:
+    previous, current = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+    live = _upsarif_live_bytes(_UPSARIF_LEDGER)
+    restored = _upsarif_source_predecessor(_UPSARIF_LEDGER, live)
+    assert (
+        restored.replace(
+            previous.hex().encode("ascii"), current.hex().encode("ascii"), 1
+        )
+        == live
+    )
+    assert [
+        item["sha256"]
+        for disposition in json.loads(live)["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _UPSARIF_CONTRACT
+    ] == [current.hex()]
+    contract = _upsarif_live_bytes(_UPSARIF_CONTRACT)
+    assert hashlib.sha256(contract).digest() == current
+    # Only the pinned action moved: every line reference stays valid.
+    older = _upsarif_source_predecessor(_UPSARIF_CONTRACT, contract)
+    assert len(older.split(b"\n")) == len(contract.split(b"\n"))
+
+
+def test_upsarif_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_upsarif_live_bytes(_UPSARIF_POLICY))
+    restored = _upsarif_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_UPSARIF_RECORD]
+    live_row = copy.deepcopy(policy["records"][_UPSARIF_RECORD])
+    before = restored["records"][_UPSARIF_RECORD]
+    _previous, current = _UPSARIF_PINS[_UPSARIF_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert live_row["identity"]["path"] == _UPSARIF_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["evidence"] == before["evidence"] + _UPSARIF_NOTE
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    live_row["evidence"] = before["evidence"]
+    assert live_row == before
+    assert _upsarif_restore_rows(copy.deepcopy(restored)) == restored
+    assert _upsarif_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_upsarif_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_upsarif_live_bytes(_UPSARIF_POLICY))
+    policy["records"][_UPSARIF_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _upsarif_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_UPSARIF_REVERSALS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_upsarif_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _upsarif_live_bytes(path)
+    current_fragment, predecessor_fragment, count = _UPSARIF_REVERSALS[path]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _upsarif_source_predecessor(path, changed)
+    previous, _current = _UPSARIF_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _UPSARIF_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _upsarif_source_predecessor(path, changed)
