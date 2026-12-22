@@ -1210,7 +1210,6 @@
     "tests/test_semgrep_dispositions_gate.py": 11.386,
     "tests/test_semgrep_fixpoint_confirmation.py": 4.442,
     "tests/test_semgrep_mts_supplement.py": 1.524,
-    "tests/test_semgrep_sarif_validator.py": 1.654,
     "tests/test_service_fixture_annotations.py": 1.278,
     "tests/test_service_notifications_extra.py": 0.36,
     "tests/test_service_role_bootstrap_contract.py": 0.296,
