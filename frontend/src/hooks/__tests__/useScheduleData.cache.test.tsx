@@ -1576,7 +1576,7 @@ describe("useScheduleData (factory integration)", () => {
     } as UserState)
 
     const { result } = renderHook(() => useScheduleData(), {
-      wrapper: campusWrapper(client, Intl.DateTimeFormat().resolvedOptions().timeZone),
+      wrapper: campusWrapper(client, "UTC"),
     })
 
     await waitFor(() => expect(result.current.selectedGroup).toBe("group-today"))
@@ -1626,7 +1626,7 @@ describe("useScheduleData (factory integration)", () => {
     } as UserState)
 
     const { result } = renderHook(() => useScheduleData(), {
-      wrapper: campusWrapper(client, Intl.DateTimeFormat().resolvedOptions().timeZone),
+      wrapper: campusWrapper(client, "UTC"),
     })
 
     await waitFor(() => expect(result.current.selectedGroup).toBe("group-even"))

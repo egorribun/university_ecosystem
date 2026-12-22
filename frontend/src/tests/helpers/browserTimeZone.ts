@@ -17,16 +17,36 @@ const LOCAL_READERS = [
 
 const LOCALE_FORMATTERS = ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"] as const
 
+// Setters whose result depends on the zone. No product code calls them under
+// this helper, so they throw instead of being modelled.
+const LOCAL_SETTERS = ["setFullYear", "setMonth", "setDate", "setHours", "setMinutes"] as const
+
+const MOCKED_METHODS = [
+  ...LOCAL_READERS.map(([local]) => local),
+  "getTimezoneOffset" as const,
+  ...LOCALE_FORMATTERS,
+  ...LOCAL_SETTERS,
+]
+
 /**
  * Put the browser in an IANA time zone. Assigning `process.env.TZ` cannot do
  * that everywhere: Stryker runs Vitest in worker threads, where the assignment
  * leaves Date in the host's zone.
  *
  * Covers what the app reads from the browser's zone: Date's local getters, the
- * `toLocale*` methods and the default zone of `Intl.DateTimeFormat`. Local-time
- * construction (`new Date(y, m, d)`, offset-less strings) keeps the host zone.
+ * `toLocale*` methods and the default zone of `Intl.DateTimeFormat`. The local
+ * setters throw. Local-time construction (`new Date(y, m, d)`, offset-less
+ * strings) keeps the host zone. One zone at a time: `moveTo` changes it.
  */
 export function mockBrowserTimeZone(initialZone: string) {
+  // A second set of spies would wrap itself and overflow the stack.
+  const taken = MOCKED_METHODS.find((name) => vi.isMockFunction(NativeDatePrototype[name]))
+  if (taken !== undefined || vi.isMockFunction(Intl.DateTimeFormat)) {
+    throw new Error(
+      `mockBrowserTimeZone: ${taken ? `Date#${taken}` : "Intl.DateTimeFormat"} is already ` +
+        "mocked; call restore() first, or moveTo() to change the zone."
+    )
+  }
   let zone = initialZone
   const formatters = new Map<string, Intl.DateTimeFormat>()
 
@@ -88,6 +108,11 @@ export function mockBrowserTimeZone(initialZone: string) {
       return native.call(this, locales, inZone(options))
     })
   })
+  const setters = LOCAL_SETTERS.map((name) =>
+    vi.spyOn(NativeDatePrototype, name).mockImplementation(() => {
+      throw new Error(`mockBrowserTimeZone does not model Date#${name}: it uses the host zone.`)
+    })
+  )
   // Whatever is installed now: fake timers may have put their own in place.
   const InstalledDateTimeFormat = Intl.DateTimeFormat
   const intl = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (
@@ -102,7 +127,9 @@ export function mockBrowserTimeZone(initialZone: string) {
       zone = nextZone
     },
     restore() {
-      for (const spy of [...readers, offset, ...localeFormatters, intl]) spy.mockRestore()
+      for (const spy of [...readers, offset, ...localeFormatters, ...setters, intl]) {
+        spy.mockRestore()
+      }
     },
   }
 }

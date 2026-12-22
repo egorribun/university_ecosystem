@@ -18,7 +18,7 @@ import {
   rootIdentifier,
   testCallback,
   testFiles,
-  writesZoneVariable,
+  zoneWriteDetector,
 } from "../testAssertionCensus"
 
 // npm runs vitest from the frontend package root; the census walks its test sources.
@@ -514,12 +514,14 @@ describe("census on temporary repositories", () => {
 
 describe("census of time-zone writes", () => {
   const writes = (code: string): boolean => {
+    const source = parseTypeScript("zone.test.ts", code)
+    const writesZone = zoneWriteDetector(source)
     let found = false
     const visit = (node: ts.Node) => {
-      found ||= writesZoneVariable(node)
+      found ||= writesZone(node)
       ts.forEachChild(node, visit)
     }
-    visit(parseTypeScript("zone.test.ts", code))
+    visit(source)
     return found
   }
 
@@ -536,6 +538,11 @@ describe("census of time-zone writes", () => {
     "Object.assign(process.env, { TZ })",
     'Object.assign(process.env, { ["TZ"]: zone })',
     'vi.stubEnv("TZ", "UTC")',
+    'process.env = { ...process.env, TZ: "UTC" }',
+    "process.env = { ...saved, TZ }",
+    'const env = process.env; env.TZ = "UTC"',
+    'const env = process.env; delete env["TZ"]',
+    'const env = process.env; Object.assign(env, { TZ: "UTC" })',
   ])("rejects %s", (code) => {
     expect(writes(code)).toBe(true)
   })
@@ -550,6 +557,10 @@ describe("census of time-zone writes", () => {
     'Object.assign(childEnv, { TZ: "UTC" })',
     'vi.stubEnv("NODE_ENV", "production")',
     "const note = 'process.env.TZ = 1'",
+    "process.env = savedEnv",
+    'process.env = { ...process.env, LANG: "C" }',
+    'const env = { ...process.env }; env.TZ = "UTC"',
+    'const env = process.env; env.LANG = "C"',
   ])("allows %s", (code) => {
     expect(writes(code)).toBe(false)
   })
