@@ -17,6 +17,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import i18n from "@/i18n/config"
 import { dashboardEventsQueryKey, type DashboardEvent } from "@/hooks/useDashboardEvents"
+import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
 
 import { EventsCard } from "../EventsCard"
 
@@ -39,7 +40,7 @@ const SEEDED_EVENT: DashboardEvent = {
 const queryClients: QueryClient[] = []
 let hydratedRoot: Root | undefined
 let hydrationContainer: HTMLDivElement | undefined
-let previousTimezone: string | undefined
+let browser: ReturnType<typeof mockBrowserTimeZone> | undefined
 let previousLanguage: string | null = null
 let previousSelectedLanguage: typeof window.__UE_SELECTED_LANG__
 let previousI18nLanguage = "ru"
@@ -107,9 +108,8 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
     queryClients.splice(0).forEach((client) => client.clear())
     vi.useRealTimers()
 
-    if (previousTimezone === undefined) delete process.env.TZ
-    else process.env.TZ = previousTimezone
-    previousTimezone = undefined
+    browser?.restore()
+    browser = undefined
 
     if (typeof window !== "undefined") {
       if (previousLanguage === null) window.localStorage.removeItem("ue:language")
@@ -122,7 +122,6 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
   })
 
   it("uses the same campus event-time string in the server and first browser render", async () => {
-    previousTimezone = process.env.TZ
     previousLanguage = window.localStorage.getItem("ue:language")
     previousSelectedLanguage = window.__UE_SELECTED_LANG__
     previousI18nLanguage = i18n.language
@@ -134,7 +133,7 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
     window.__UE_SELECTED_LANG__ = "ru"
     await i18n.changeLanguage("ru")
 
-    process.env.TZ = "UTC"
+    browser = mockBrowserTimeZone("UTC")
     const serverSetup = createDashboardTree(createQueryClient())
     await serverSetup.router.load()
 
@@ -150,7 +149,7 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
 
     expect(serverMarkup).toContain("18:00")
 
-    process.env.TZ = "Europe/Istanbul"
+    browser.moveTo("Europe/Istanbul")
     const browserSetup = createDashboardTree(createQueryClient())
     await browserSetup.router.load()
 
@@ -176,7 +175,6 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
   })
 
   it("keeps the server and first client event-day filter on the campus calendar", async () => {
-    previousTimezone = process.env.TZ
     previousLanguage = window.localStorage.getItem("ue:language")
     previousSelectedLanguage = window.__UE_SELECTED_LANG__
     previousI18nLanguage = i18n.language
@@ -188,7 +186,7 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
     window.__UE_SELECTED_LANG__ = "ru"
     await i18n.changeLanguage("ru")
 
-    process.env.TZ = "UTC"
+    browser = mockBrowserTimeZone("UTC")
     const serverSetup = createDashboardTree(createQueryClient([MIDNIGHT_EVENT]))
     await serverSetup.router.load()
 
@@ -204,7 +202,7 @@ describe("EventsCard SSR hydration with the serialized campus timezone", () => {
 
     expect(serverMarkup).toContain(MIDNIGHT_EVENT.title)
 
-    process.env.TZ = "Europe/Istanbul"
+    browser.moveTo("Europe/Istanbul")
     const browserSetup = createDashboardTree(createQueryClient([MIDNIGHT_EVENT]))
     await browserSetup.router.load()
 
