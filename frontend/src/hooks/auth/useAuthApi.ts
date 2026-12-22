@@ -410,6 +410,9 @@ export const useAuthApi = (
           logWarning("Logout request failed after the current session was revoked")
         } else if (serverConfirmed) {
           clearLogoutNotice()
+        } else {
+          // No account here to send a request for, so the server confirmed nothing.
+          markLogoutUnconfirmed()
         }
         markSignedOut()
         // Sibling tabs share the cookies, so a sign-out the server did not
