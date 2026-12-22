@@ -4,7 +4,6 @@ import ipaddress
 import math
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import text
@@ -25,6 +24,11 @@ logger = get_logger(__name__)
 UNKNOWN_SOURCE = "unknown"
 # An IPv6 host is normally given a whole /64 and can rotate addresses inside it.
 _IPV6_SOURCE_PREFIX = 64
+# Stored in place of a source on the row that remembers an account's last lockout
+# e-mail. No address maps to it, and no rule counts it.
+OWNER_ALERT_MARKER = "owner-alert"
+# At most one lockout e-mail per account in this period, from any addresses.
+_OWNER_ALERT_COOLDOWN = timedelta(hours=24)
 
 
 def lockout_source(client_ip: str | None) -> str:
@@ -66,28 +70,6 @@ def _parse_rules(raw: str | Sequence[object]) -> list[tuple[int, int]]:
             rules.append((threshold, duration))
     rules.sort(key=lambda item: item[0])
     return rules
-
-
-class FailedLoginOutcome(NamedTuple):
-    """What recording one failed login changed."""
-
-    # Deadline of the lock that applies once this failure is counted.
-    lock_until: datetime | None
-    # True when no lock was active before this failure.
-    triggered: bool
-    # Retained failures of this source, capped at the highest threshold.
-    attempts: int
-    # True when the account owner should be told about it.
-    alert_owner: bool
-
-
-class _LockState(NamedTuple):
-    source_until: datetime | None
-    account_until: datetime | None
-
-    @property
-    def until(self) -> datetime | None:
-        return max(filter(None, self), default=None)
 
 
 class LockoutService:
@@ -155,16 +137,14 @@ class LockoutService:
         """
         account_rules = self._account_rules()
         if not account_rules:
-            return FailedAttemptSummary(0, 0, None)
+            return FailedAttemptSummary(0, None)
         cap = account_rules[0][0] - 1
         source_rules = self._lockout_rules()
         if source_rules:
             cap = min(cap, source_rules[0][0])
         cap = max(cap, 1)
         return await self.repo.summarize_failed_attempts(
-            email,
-            source_cap=cap,
-            source_threshold=source_rules[0][0] if source_rules else cap,
+            email, source_cap=cap, ignored_source=OWNER_ALERT_MARKER
         )
 
     async def _acquire_email_transaction_lock(self, email: str) -> None:
@@ -220,16 +200,18 @@ class LockoutService:
         candidate = newest + timedelta(seconds=max(delays))
         return candidate if candidate > now else None
 
-    def _lock_state(
+    def _active_lock_until(
         self,
         attempts: Sequence[FailedLoginAttempt],
         summary: FailedAttemptSummary,
         now: datetime,
-    ) -> _LockState:
-        return _LockState(
+    ) -> datetime | None:
+        """Return the later of the source lock and the account delay."""
+        deadlines = (
             self._calculate_lock_until(attempts, now),
             self._calculate_account_lock_until(summary, now),
         )
+        return max(filter(None, deadlines), default=None)
 
     async def get_active_lockout(
         self, email: str, client_ip: str | None
@@ -252,24 +234,27 @@ class LockoutService:
             )
         summary = await self._account_summary(email)
         # Read operation must not commit — caller manages transaction lifecycle
-        return self._lock_state(attempts, summary, datetime.now(UTC)).until
+        return self._active_lock_until(attempts, summary, datetime.now(UTC))
 
     async def register_failed_attempt(
         self, email: str, user_id: UUID | None, client_ip: str | None
-    ) -> FailedLoginOutcome:
+    ) -> tuple[datetime | None, bool, int]:
         """Record a failed login attempt, atomically with per-email serialization.
 
-        Uses a PostgreSQL advisory transaction lock keyed on the email hash to
-        prevent race conditions in concurrent login scenarios. Without this,
-        two simultaneous failed logins for the same email both read the same
-        attempt count, both compute the same ``previous_lock``, and the lockout
-        trigger may fire twice or not at all.
+        Returns the deadline of the lock that answers this failure, whether this
+        failure started it, and the retained failures of this source.
 
-        The advisory lock is automatically released when the transaction commits.
+        A failure that finds a lock already active records nothing and returns
+        that lock's deadline, which is what a correct password is told at the
+        same moment. Parallel guesses therefore cannot be told apart, add no
+        rows and do not extend the lock.
+
+        Uses a PostgreSQL advisory transaction lock keyed on the email hash to
+        prevent race conditions in concurrent login scenarios. The advisory lock
+        is automatically released when the transaction commits.
         """
         source = lockout_source(client_ip)
         limit = max(self._max_lockout_threshold(), 1)
-        now = datetime.now(UTC)
 
         # Serialize all operations for this email within the transaction.
         # pg_advisory_xact_lock() is PostgreSQL-specific; skip on SQLite (used in tests).
@@ -283,36 +268,51 @@ class LockoutService:
         existing = await self._fetch_recent_attempts(
             email, limit, source=source, for_update=True
         )
-        summary_before = await self._account_summary(email)
+        summary = await self._account_summary(email)
+        # Read the clock after the per-email lock: a failure that waited for it
+        # must see the lock that another failure started meanwhile.
+        now = datetime.now(UTC)
+        active = self._active_lock_until(existing, summary, now)
+        if active:
+            await self.db.commit()  # Advisory lock released automatically on commit
+            return active, False, len(existing)
+
         attempt = await self.repo.create_failed_attempt(
             email=email, user_id=user_id, ip_address=source
         )
         await self.db.flush()
         updated = ([*existing, attempt])[-limit:]
-        summary_after = await self._account_summary(email)
-        before = self._lock_state(existing, summary_before, now)
-        after = self._lock_state(updated, summary_after, now)
-        await self.db.commit()  # Advisory lock released automatically on commit
+        summary = await self._account_summary(email)
+        lock_until = self._active_lock_until(updated, summary, now)
+        await self.db.commit()
+        return lock_until, lock_until is not None, len(updated)
 
-        triggered = before.until is None and after.until is not None
-        # One e-mail per locked source would let a distributed attacker flood
-        # the owner: only a sole locked source and the first account-wide
-        # delay are reported.
-        only_locked_source = (
-            before.source_until is None
-            and after.source_until is not None
-            and summary_after.sources_at_threshold <= 1
+    async def claim_owner_alert(self, email: str, user_id: UUID) -> bool:
+        """Reserve this account's lockout e-mail for the cooldown period.
+
+        False when one was already claimed within it, by any address or
+        instance. The first claim of a period always succeeds.
+        """
+        await self._acquire_email_transaction_lock(email)
+        since = datetime.now(UTC) - _OWNER_ALERT_COOLDOWN
+        latest = await self.repo.get_failed_attempts(
+            email, 1, source=OWNER_ALERT_MARKER
         )
-        account_rules = self._account_rules()
-        account_delay_started = bool(account_rules) and (
-            summary_before.counted < account_rules[0][0] <= summary_after.counted
+        claimed = (
+            not latest or self._normalize_timestamp(latest[0].attempted_at) <= since
         )
-        return FailedLoginOutcome(
-            after.until,
-            triggered,
-            len(updated),
-            triggered and (only_locked_source or account_delay_started),
-        )
+        if claimed:
+            await self.repo.create_failed_attempt(
+                email=email, user_id=user_id, ip_address=OWNER_ALERT_MARKER
+            )
+        await self.db.commit()
+        return claimed
+
+    async def release_owner_alert(self, email: str) -> None:
+        """Undo a claim whose e-mail was not queued, so the next lock sends it."""
+        await self._acquire_email_transaction_lock(email)
+        await self.repo.clear_failed_attempts(email, source=OWNER_ALERT_MARKER)
+        await self.db.commit()
 
     async def clear_failed_attempts(self, email: str, client_ip: str | None) -> int:
         """Forget this source's failures after it logged in successfully.

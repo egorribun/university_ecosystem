@@ -49,20 +49,30 @@ delay sixteen. Delays are limited to 300 seconds by configuration validation.
 
 Under the source lock alone one source gets about 33 password checks a day (ten
 in the first twelve minutes, then one an hour), and nothing limits the number of
-sources. Once 80 failures are counted, every further failure starts a 60-second
-delay, so all sources together get about one round of guesses a minute, about
-1,500 rounds a day. A round is normally one guess; guesses sent in parallel can
-add the few that finish before the first failure is recorded. Ten to sixty
-seconds is short enough for an owner to wait.
+sources. Once 80 failures are counted, every recorded failure starts a 60-second
+delay and only the next guess decided after it gets an answer about the password,
+so all sources together get about one guess a minute, about 1,500 a day. Ten to
+sixty seconds is short enough for an owner to wait.
 
 ### Answers
 
 Both rule sets reject with the same HTTP 423, problem detail and `Retry-After`
-for known and unknown emails, after the same queries. As before, a locked login
-is rejected before the password is verified, and a verified login re-reads the
-lockout before it succeeds. A wrong password that finds a lock already active,
-set while it was being verified, now answers 423 as well. A guess decided after
-a lock became active therefore reveals nothing about the password.
+for known and unknown emails. As before, a locked login is rejected before the
+password is verified, and a verified login re-reads the lockout before it
+succeeds.
+
+Guesses that pass the first check together are decided one at a time under the
+per-email lock. A wrong password that finds a lock already active records nothing
+and is answered by the same code as a correct password that finds it: the same
+status, body and `Retry-After` (the remaining time of that lock), the same audit
+event and metric, no login history entry and no e-mail. Only guesses decided
+while no lock is active therefore say anything about the password, and sending
+them in parallel yields no more such answers than sending them one by one.
+
+Nothing is added while a lock is active, so a burst neither extends the lock nor
+grows the history. With the defaults an attack leaves at most about 1,500 rows
+for one email in the 24-hour window, which bounds the query that sums them. That
+query finds them through an index on the email.
 
 ### Successful login
 
@@ -73,10 +83,15 @@ count towards the account delay and expire with the history window.
 
 ### E-mail to the owner
 
-A verified address is told when a source becomes locked and no other source of
-that email has reached the first lock threshold, and when the account total
-reaches the first account threshold. Further locked sources send nothing, so
-guessing from many addresses does not flood the mailbox.
+A verified address is told when a failure starts a lock or a delay, at most once
+per account in 24 hours, whatever the number of addresses or application
+instances. One message a day is enough to prompt a password change; without the
+limit a single address could cause 29 messages a day. The first lock of a period
+always sends. The limit is a marker row in the lockout history (`ip_address` set
+to `owner-alert`), written under the per-email lock and removed again if the
+message cannot be queued. No rule counts it and a successful login does not
+delete it. A history window shorter than a day shortens the pause with it,
+because the marker is pruned with the history.
 
 ### Storage
 
@@ -84,9 +99,22 @@ The history stays in PostgreSQL (`failed_login_attempts`), serialized per email
 by an advisory transaction lock. The existing `ip_address` column now holds the
 source; no migration is needed. The lockout does not use Redis, and no global
 Redis rate limit is added. If the history cannot be read, login fails before the
-password is verified. Rows older than `AUTH_LOCKOUT_HISTORY_MINUTES` are pruned
-at the next attempt for the email, the retention cleanup removes the rest and
-account deletion removes the account's rows.
+password is verified.
+
+### Stored addresses and retention
+
+The client address (an IPv4 address or an IPv6 `/64`) is now stored with each
+recorded failure, also for emails that are not registered. ADR-056 stored no
+address. The pair lock needs it, and unregistered emails are recorded the same
+way so that answers do not reveal which emails exist. The lockout needs a row for
+one history window (`AUTH_LOCKOUT_HISTORY_MINUTES`, 24 hours by default):
+
+- rows older than the window are pruned at the next attempt for the same email;
+- the daily privacy cleanup deletes rows that belong to no account once they are
+  older than the window, so addresses tried against unregistered emails are kept
+  for about 48 hours at most;
+- rows of registered accounts keep `FAILED_LOGIN_RETENTION_DAYS` (30) and are
+  removed with the account.
 
 ### Rolling deployment
 
@@ -94,7 +122,8 @@ Earlier versions stored no address. The new version counts such rows against no
 source; together they add at most five failures to the account total. A lock set
 by an old instance is therefore not enforced by a new one, which gives each
 source one fresh set of attempts, once. Old instances still key on the email and
-count the rows of both versions, so they keep the old behaviour until replaced.
+count the rows of both versions, the e-mail marker included, so they keep the old
+behaviour until replaced.
 
 ## Consequences and residual risk
 
@@ -115,8 +144,10 @@ count the rows of both versions, so they keep the old behaviour until replaced.
 - **A wrong `TRUSTED_PROXIES` value fails towards locking.** All clients then
   appear as the proxy and share one source, as under ADR-056. Staging and
   production refuse an empty list.
-- The lockout history now stores the client address next to the email, data the
-  login history already holds.
+- **Response time still differs for one kind of account.** If the Argon2
+  parameters in code are raised, a correct password for a not yet upgraded hash
+  also computes the new hash, whether or not a lock is active, and so answers
+  later than a wrong one. This predates the decision.
 
 ## References
 
@@ -124,4 +155,6 @@ count the rows of both versions, so they keep the old behaviour until replaced.
 - [Credential validation](../../app/services/auth/credential_validator.py)
 - [Settings and validation](../../app/core/config/mixins/rate_limit_settings.py)
 - [Contract tests](../../tests/test_login_lockout_contract.py)
+- [PostgreSQL concurrency tests](../../tests/integration/test_login_lockout_postgres.py)
+- [Retention cleanup](../../app/services/privacy_cleanup.py)
 - [ADR-053: MVP authentication](ADR-053-operator-scoped-mvp-authentication.md)

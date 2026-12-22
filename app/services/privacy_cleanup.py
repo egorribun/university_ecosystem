@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, delete, or_
 
+from app.core.config import settings
 from app.core.database import async_session
 from app.core.logging import get_logger
 from app.core.observability import get_periodic_task_metrics
@@ -72,8 +73,20 @@ async def _cleanup_trusted_devices(db: AsyncSession, retention_days: int) -> int
 
 
 async def _cleanup_failed_logins(db: AsyncSession, retention_days: int) -> int:
-    cutoff = _cutoff(retention_days)
-    stmt = delete(FailedLoginAttempt).where(FailedLoginAttempt.attempted_at < cutoff)
+    expired = FailedLoginAttempt.attempted_at < _cutoff(retention_days)
+    window_minutes = settings.auth_lockout_history_minutes
+    if window_minutes > 0:
+        # An unregistered email's rows (no account) serve only the login lockout,
+        # so they go as soon as its history window has passed (ADR-063).
+        expired = or_(
+            expired,
+            and_(
+                FailedLoginAttempt.user_id.is_(None),
+                FailedLoginAttempt.attempted_at
+                < _now() - timedelta(minutes=window_minutes),
+            ),
+        )
+    stmt = delete(FailedLoginAttempt).where(expired)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
 

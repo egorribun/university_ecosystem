@@ -317,7 +317,7 @@ async def test_register_failed_attempt_uses_postgres_advisory_lock(monkeypatch) 
     service.repo.create_failed_attempt = AsyncMock(return_value=attempt)
 
     email = "postgres@example.com"
-    lock_until, triggered, count, _ = await service.register_failed_attempt(
+    lock_until, triggered, count = await service.register_failed_attempt(
         email, None, _CLIENT_IP
     )
 

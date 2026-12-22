@@ -151,7 +151,9 @@ async def test_concurrent_failures_lock_out_a_verified_password(
     history = await db_session.scalars(
         select(FailedLoginAttempt.id).where(FailedLoginAttempt.email == email)
     )
-    assert len(history.all()) == 6
+    # Four earlier failures and the one that started the lock. The failure that
+    # found the lock active is answered but not recorded (ADR-063).
+    assert len(history.all()) == 5
 
     # The verified login received the same public 423 as the pre-check.
     async with database.async_session() as later:

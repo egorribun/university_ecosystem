@@ -89,17 +89,13 @@ class CredentialValidator:
                 user, normalized_email, request, user_locale, bg_tasks
             )
 
+        upgraded = True
         if new_hash:
             upgraded = await self.user_repo.rehash_password_if_current(
                 user.id, expected_hash=str(user.hashed_password), new_hash=new_hash
             )
-            if not upgraded:
-                # A password change/reset won the account lock after credential
-                # verification. Never restore the old credential through rehash.
-                from app.api.validation import raise_unauthorized
-
-                raise_unauthorized(locale, "errors.auth.credentials_invalid")
-            await self.uow.commit()
+            if upgraded:
+                await self.uow.commit()
 
         # Failures recorded while this login waited for its hash slot may have
         # activated the lockout (ADR-063). Re-read it under the per-email lock in
@@ -109,7 +105,18 @@ class CredentialValidator:
             normalized_email, client_ip
         )
         if lock_until:
+            # Release the per-email lock before answering, as a failure does.
+            await self.uow.commit()
             self._raise_locked(user, request, locale, lock_until)
+
+        if not upgraded:
+            # A password change/reset won the account lock after credential
+            # verification. Never restore the old credential through rehash.
+            # Checked after the lockout, so that two parallel copies of one
+            # correct password are not told apart from wrong guesses.
+            from app.api.validation import raise_unauthorized
+
+            raise_unauthorized(locale, "errors.auth.credentials_invalid")
 
         cleared = await self.lockout_service.clear_failed_attempts(
             normalized_email, client_ip
@@ -165,9 +172,13 @@ class CredentialValidator:
         bg_tasks: BackgroundTasks,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
-        lock_until, triggered, *_ = await self.lockout_service.register_failed_attempt(
+        lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
             email, None, client_ip
         )
+        if lock_until and not triggered:
+            # Decided under a lock: answered, audited and counted exactly as the
+            # correct password is at this moment (ADR-063).
+            self._raise_locked(None, request, locale, lock_until)
         self.audit.log(
             "auth.login.failure",
             request,
@@ -176,8 +187,6 @@ class CredentialValidator:
         )
         metrics.record_login_failure(reason="invalid_credentials")
 
-        # A lock that another failure activated while this password was being
-        # verified answers the same 423, so parallel guesses reveal nothing.
         if lock_until:
             duration_text = self.lockout_service.format_duration(
                 locale, int((lock_until - datetime.now(UTC)).total_seconds())
@@ -185,14 +194,13 @@ class CredentialValidator:
             _detail, retry_after = self.lockout_service.get_lockout_message(
                 locale, lock_until
             )
-            if triggered:
-                self.audit.log(
-                    "auth.login.locked",
-                    request,
-                    level=logging.WARNING,
-                    reason="lockout",
-                    until=lock_until.isoformat(),
-                )
+            self.audit.log(
+                "auth.login.locked",
+                request,
+                level=logging.WARNING,
+                reason="lockout",
+                until=lock_until.isoformat(),
+            )
             # This email is only an unverified login identifier, not a trusted
             # account address; notifying it would let attackers send arbitrary
             # lockout messages by submitting nonexistent accounts.
@@ -227,10 +235,17 @@ class CredentialValidator:
             lock_until,
             triggered,
             attempts,
-            alert_owner,
         ) = await self.lockout_service.register_failed_attempt(
             email, user.id, client_ip
         )
+        if lock_until and not triggered:
+            # Decided under a lock: answered, audited and counted exactly as the
+            # correct password is at this moment (ADR-063).
+            from app.core.localization import resolve_locale
+
+            self._raise_locked(
+                user, request, resolve_locale(request=request), lock_until
+            )
         self.audit.log(
             "auth.login.failure",
             request,
@@ -254,21 +269,18 @@ class CredentialValidator:
             _detail, retry_after = self.lockout_service.get_lockout_message(
                 locale, lock_until
             )
-            if triggered:
-                self.audit.log(
-                    "auth.login.locked",
-                    request,
-                    level=logging.WARNING,
-                    user_id=user.id,
-                    reason="lockout",
-                    until=lock_until.isoformat(),
-                )
+            self.audit.log(
+                "auth.login.locked",
+                request,
+                level=logging.WARNING,
+                user_id=user.id,
+                reason="lockout",
+                until=lock_until.isoformat(),
+            )
             # Do not send a security notification to an address the account has
             # not proven it controls.
-            if alert_owner and getattr(user, "email_verified_at", None) is not None:
-                await self._trigger_lockout_alert(
-                    email, user.full_name or "", lock_until, attempts, locale
-                )
+            if getattr(user, "email_verified_at", None) is not None:
+                await self._alert_owner_once(user, email, lock_until, attempts, locale)
             from app.api.validation import raise_http_error
 
             raise_http_error(
@@ -286,6 +298,27 @@ class CredentialValidator:
             "errors.auth.credentials_invalid",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    async def _alert_owner_once(
+        self,
+        user: Any,
+        email: str,
+        lock_until: datetime,
+        attempts: int,
+        locale: str,
+    ) -> None:
+        """E-mail the owner unless one was already sent in the cooldown period."""
+        if not await self.lockout_service.claim_owner_alert(email, user.id):
+            return
+        queued = False
+        try:
+            await self._trigger_lockout_alert(
+                email, user.full_name or "", lock_until, attempts, locale
+            )
+            queued = True
+        finally:
+            if not queued:
+                await self.lockout_service.release_owner_alert(email)
 
     async def _trigger_lockout_alert(
         self,

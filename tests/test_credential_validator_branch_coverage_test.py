@@ -68,7 +68,6 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
         lock_until,
         True,
         5,
-        True,
     )
     mocks["lockout_service"].get_lockout_message.return_value = ("locked", 300)
     mocks["lockout_service"].format_duration.return_value = "5 minutes"
@@ -92,12 +91,7 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
 async def test_validate_credentials_invalid_user_no_lockout(validator, mocks):
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = None
-    mocks["lockout_service"].register_failed_attempt.return_value = (
-        None,
-        False,
-        1,
-        False,
-    )
+    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
 
     mocks["session_manager"].extract_client_info.return_value = ("1.2.3.4", "UA")
 
@@ -128,7 +122,6 @@ async def test_validate_credentials_invalid_password_triggers_lockout(
         lock_until,
         True,
         5,
-        True,
     )
     mocks["lockout_service"].get_lockout_message.return_value = ("locked", 300)
     mocks["lockout_service"].format_duration.return_value = "5 minutes"
@@ -157,12 +150,7 @@ async def test_validate_credentials_invalid_password_no_lockout(
     user = MagicMock(id="123", full_name="John Doe", hashed_password="hash")
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = user
-    mocks["lockout_service"].register_failed_attempt.return_value = (
-        None,
-        False,
-        1,
-        False,
-    )
+    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
 
     mocks["session_manager"].extract_client_info.return_value = ("1.2.3.4", "UA")
 
@@ -232,12 +220,7 @@ async def test_unknown_account_dummy_argon2_check_uses_submitted_password(
     attempted = uuid4().hex
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = None
-    mocks["lockout_service"].register_failed_attempt.return_value = (
-        None,
-        False,
-        1,
-        False,
-    )
+    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
     mocks["session_manager"].extract_client_info.return_value = (
         "127.0.0.1",
         "test-agent",
@@ -312,6 +295,43 @@ async def test_rehash_compare_and_swap_loser_gets_generic_unauthorized(
 
 
 @pytest.mark.asyncio
+async def test_a_lost_rehash_answers_the_lock_before_the_stale_credential(
+    validator: CredentialValidator,
+    mocks: dict[str, AsyncMock | MagicMock],
+) -> None:
+    # Two parallel copies of one correct password: the second loses the
+    # compare-and-swap. Under a lock it must be answered like any other guess.
+    from uuid import uuid4
+
+    user = MagicMock(id=uuid4(), hashed_password=uuid4().hex)
+    mocks["lockout_service"].get_active_lockout.side_effect = [
+        None,
+        datetime.now(UTC) + timedelta(seconds=30),
+    ]
+    mocks["lockout_service"].get_lockout_message.return_value = ("locked", 30)
+    mocks["profile_service"].get_auth_user_by_email.return_value = user
+    mocks["user_repo"].rehash_password_if_current.return_value = False
+
+    with patch(
+        "app.services.auth.credential_validator.verify_and_update_password",
+        return_value=(True, uuid4().hex),
+    ):
+        with pytest.raises(HTTPException) as rejected:
+            await validator.validate_credentials(
+                "test@example.invalid",
+                uuid4().hex,
+                mocks["request"],
+                "en",
+                mocks["bg_tasks"],
+            )
+
+    assert rejected.value.status_code == 423
+    # The lookup transaction and the one that holds the per-email lock.
+    assert mocks["uow"].commit.await_count == 2
+    mocks["lockout_service"].clear_failed_attempts.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("known_user", [True, False])
 async def test_lookup_transaction_is_released_before_any_password_hashing(
     validator: CredentialValidator,
@@ -324,12 +344,7 @@ async def test_lookup_transaction_is_released_before_any_password_hashing(
     mocks["lockout_service"].get_active_lockout.return_value = None
     mocks["profile_service"].get_auth_user_by_email.return_value = user
     mocks["lockout_service"].clear_failed_attempts.return_value = 0
-    mocks["lockout_service"].register_failed_attempt.return_value = (
-        None,
-        False,
-        1,
-        False,
-    )
+    mocks["lockout_service"].register_failed_attempt.return_value = (None, False, 1)
     mocks["session_manager"].extract_client_info.return_value = ("127.0.0.1", "ua")
     mocks["uow"].commit.side_effect = lambda: events.append("commit")
 

@@ -49,7 +49,7 @@ async def test_register_failed_attempt_succeeds_for_nonexistent_email(db_session
     """user_id=None is accepted; no NotNullViolation."""
     service = LockoutService(db=db_session)
 
-    _lock_until, triggered, count, _alert = await service.register_failed_attempt(
+    _lock_until, triggered, count = await service.register_failed_attempt(
         email="nonexistent@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,
@@ -69,7 +69,7 @@ async def test_register_failed_attempt_succeeds_for_existing_user(
     """user_id=UUID is accepted; behaviour identical to None case."""
     service = LockoutService(db=db_session)
 
-    _lock_until, triggered, count, _alert = await service.register_failed_attempt(
+    _lock_until, triggered, count = await service.register_failed_attempt(
         email=test_user.email,
         user_id=test_user.id,
         client_ip=_CLIENT_IP,
@@ -86,17 +86,17 @@ async def test_register_failed_attempt_accumulates_for_nonexistent_email(
     """Repeated INSERTs for same non-existent email accumulate count."""
     service = LockoutService(db=db_session)
 
-    _, _, count1, _ = await service.register_failed_attempt(
+    _, _, count1 = await service.register_failed_attempt(
         email="repeat-attacker@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,
     )
-    _, _, count2, _ = await service.register_failed_attempt(
+    _, _, count2 = await service.register_failed_attempt(
         email="repeat-attacker@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,
     )
-    _, _, count3, _ = await service.register_failed_attempt(
+    _, _, count3 = await service.register_failed_attempt(
         email="repeat-attacker@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,
@@ -114,17 +114,17 @@ async def test_register_failed_attempt_separate_emails_isolated(db_session):
     """Failed attempts on different emails don't cross-pollute."""
     service = LockoutService(db=db_session)
 
-    _, _, count_a_first, _ = await service.register_failed_attempt(
+    _, _, count_a_first = await service.register_failed_attempt(
         email="alpha@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,
     )
-    _, _, count_b_first, _ = await service.register_failed_attempt(
+    _, _, count_b_first = await service.register_failed_attempt(
         email="bravo@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,
     )
-    _, _, count_a_second, _ = await service.register_failed_attempt(
+    _, _, count_a_second = await service.register_failed_attempt(
         email="alpha@example.com",
         user_id=None,
         client_ip=_CLIENT_IP,

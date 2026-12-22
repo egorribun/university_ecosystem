@@ -27,6 +27,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.auth import credential_validator, lockout
 from app.services.auth.credential_validator import CredentialValidator
 from app.services.auth.lockout import LockoutService, lockout_source
+from app.services.privacy_cleanup import _cleanup_failed_logins
 from tests.fixtures.infrastructure.infrastructure import _configure_csrf_client
 from tests.helpers.synthetic_credentials import make_test_password
 
@@ -455,31 +456,71 @@ async def test_address_behind_a_trusted_proxy_is_the_source(
     assert await _stored_sources(db_session, email) == [ATTACKER_IP]
 
 
-async def test_owner_is_told_about_one_locked_address_and_one_account_delay(
-    db_session, lockout_clock, monkeypatch
+async def test_one_address_can_send_the_owner_one_email_a_day(
+    db_session, user_factory, lockout_clock, monkeypatch
 ):
     monkeypatch.setattr(auth_models, "datetime", lockout_clock)
-    email = _email()
+    user = await user_factory()
     service = LockoutService(db_session)
+    started = lockout_clock.current
+    guesses = emails = 0
 
-    async def fail(source: str, times: int = 1) -> list[bool]:
-        return [
-            (await service.register_failed_attempt(email, None, source)).alert_owner
-            for _ in range(times)
-        ]
+    # Guess as fast as the source lock allows for a whole day.
+    while lockout_clock.current - started < timedelta(hours=24):
+        deadline = await _lock_of(db_session, user.email, ATTACKER_IP)
+        if deadline:
+            lockout_clock.current = deadline
+            continue
+        _, triggered, _ = await service.register_failed_attempt(
+            user.email, user.id, ATTACKER_IP
+        )
+        guesses += 1
+        if triggered and await service.claim_owner_alert(user.email, user.id):
+            emails += 1
+        lockout_clock.advance(1)
 
-    first, second, third, fourth, fifth = _sources(5)
-    # One guessing address alerts on every new lock, as before.
-    assert await fail(first, 5) == [False, False, False, False, True]
-    lockout_clock.advance(31)
-    assert await fail(first) == [True]
-    # Further locked addresses do not add e-mails.
-    assert await fail(second, 5) == [False] * 5
-    assert await fail(third, 5) == [False] * 5
-    # The account-wide delay is reported once, when it starts.
-    assert await fail(fourth, 5) == [False, False, False, False, True]
-    lockout_clock.advance(11)
-    assert await fail(fifth, 5) == [False] * 5
+    assert (guesses, emails) == (33, 1)
+
+
+async def test_the_email_cooldown_is_shared_by_all_addresses_and_instances(
+    db_session, user_factory, lockout_clock, monkeypatch
+):
+    monkeypatch.setattr(auth_models, "datetime", lockout_clock)
+    user = await user_factory()
+    other = await user_factory()
+
+    async with database.async_session() as second_instance:
+        first = LockoutService(db_session)
+        second = LockoutService(second_instance)
+
+        assert await first.claim_owner_alert(user.email, user.id) is True
+        assert await second.claim_owner_alert(user.email, user.id) is False
+        # Another account's first notice is not held back.
+        assert await second.claim_owner_alert(other.email, other.id) is True
+
+        # A successful login from any address does not restart the period.
+        await first.clear_failed_attempts(user.email, ATTACKER_IP)
+        lockout_clock.advance(24 * 3600 - 1)
+        assert await second.claim_owner_alert(user.email, user.id) is False
+        lockout_clock.advance(1)
+        assert await second.claim_owner_alert(user.email, user.id) is True
+
+        # A released claim lets the next lock send the notice.
+        await second.release_owner_alert(user.email)
+        assert await first.claim_owner_alert(user.email, user.id) is True
+
+
+async def test_the_email_marker_is_not_a_failure(
+    db_session, user_factory, lockout_clock
+):
+    user = await user_factory()
+    for source in _sources(3):
+        await _seed(db_session, user.email, source, lockout_clock.current, count=5)
+    await _seed(db_session, user.email, ATTACKER_IP, lockout_clock.current, count=4)
+
+    assert await LockoutService(db_session).claim_owner_alert(user.email, user.id)
+    # Nineteen failures: a counted marker would start the delay at twenty.
+    assert await _lock_of(db_session, user.email, OWNER_IP) is None
 
 
 def _validator(session, client_ip: str) -> CredentialValidator:
@@ -496,8 +537,8 @@ def _validator(session, client_ip: str) -> CredentialValidator:
     )
 
 
-async def _validate(session, client_ip: str, email: str, password: str):
-    request = Request(
+def _request() -> Request:
+    return Request(
         {
             "type": "http",
             "headers": [(b"accept-language", b"en")],
@@ -506,8 +547,11 @@ async def _validate(session, client_ip: str, email: str, password: str):
             "method": "POST",
         }
     )
+
+
+async def _validate(session, client_ip: str, email: str, password: str):
     return await _validator(session, client_ip).validate_credentials(
-        email, password, request, "en", BackgroundTasks()
+        email, password, _request(), "en", BackgroundTasks()
     )
 
 
@@ -569,7 +613,225 @@ async def test_parallel_guesses_from_many_addresses_reveal_one_answer_per_delay(
 
     assert all(isinstance(outcome, HTTPException) for outcome in outcomes), outcomes
     assert [outcome.status_code for outcome in outcomes] == [423, 423, 423]
-    assert len(await _stored_sources(db_session, email)) == 22
+    # The first failure started the delay; the second added nothing.
+    assert len(await _stored_sources(db_session, email)) == 21
+
+
+_STEP_SECONDS = 2
+
+
+async def _released_in_order(
+    db_session, user, lockout_clock, monkeypatch, scenario, plan
+):
+    """Let guesses that all passed the first lockout read finish one at a time.
+
+    ``plan`` says, in order of completion, which guess carries the correct
+    password. Returns each guess's public answer and the traces it left.
+    """
+    monkeypatch.setattr(auth_models, "datetime", lockout_clock)
+    correct = make_test_password()
+    passwords: list[str] = []
+    for is_correct in plan:
+        passwords.append(
+            correct
+            if is_correct
+            else make_test_password(excluding=(correct, *passwords))
+        )
+    now = lockout_clock.current
+    if scenario == "source_lock":
+        # Four failures of one address: the next one locks it for 30 seconds.
+        addresses = [ATTACKER_IP] * len(plan)
+        await _seed(db_session, user.email, ATTACKER_IP, now, count=4, user_id=user.id)
+    else:
+        # Twenty failures of four addresses whose ten-second delay has passed.
+        addresses = [f"203.0.113.{index}" for index in range(1, len(plan) + 1)]
+        earlier = now - timedelta(seconds=11)
+        for source in _sources(4):
+            await _seed(
+                db_session, user.email, source, earlier, count=5, user_id=user.id
+            )
+
+    entered = 0
+    all_entered = asyncio.Event()
+    turns = {password: asyncio.Event() for password in passwords}
+
+    async def gated_verify(password: str, _encoded: str) -> tuple[bool, None]:
+        nonlocal entered
+        entered += 1
+        if entered == len(plan):
+            all_entered.set()
+        await asyncio.wait_for(turns[password].wait(), _GATE_TIMEOUT_SECONDS)
+        return password == correct, None
+
+    monkeypatch.setattr(
+        credential_validator, "verify_and_update_password", gated_verify
+    )
+    counted = MagicMock()
+    monkeypatch.setattr(credential_validator.metrics, "record_login_failure", counted)
+
+    async def guess(address: str, password: str):
+        audit, background = MagicMock(), BackgroundTasks()
+        async with database.async_session() as session:
+            validator = _validator(session, address)
+            validator.audit = audit
+            try:
+                await validator.validate_credentials(
+                    user.email, password, _request(), "en", background
+                )
+                answer = ("signed in", None, None, False)
+            except HTTPException as error:
+                # An open transaction would still hold the per-email lock.
+                answer = (
+                    error.status_code,
+                    error.detail,
+                    error.headers,
+                    session.in_transaction(),
+                )
+            await session.commit()
+        audited = [
+            (call.args[0], call.kwargs.get("reason"))
+            for call in audit.log.call_args_list
+        ]
+        return answer, audited, len(background.tasks)
+
+    answers = []
+    with patch("app.tasks.email.send_lockout_alert.kick", new=AsyncMock()) as mail:
+        tasks = [
+            asyncio.create_task(guess(address, password))
+            for address, password in zip(addresses, passwords, strict=True)
+        ]
+        await asyncio.wait_for(all_entered.wait(), _GATE_TIMEOUT_SECONDS)
+        for task, password in zip(tasks, passwords, strict=True):
+            turns[password].set()
+            answer, audited, history = await task
+            metric = [call.kwargs["reason"] for call in counted.call_args_list]
+            counted.reset_mock()
+            answers.append((answer, audited, history, metric, mail.await_count))
+            mail.reset_mock()
+            lockout_clock.advance(_STEP_SECONDS)
+    return answers, await _stored_sources(db_session, user.email)
+
+
+@pytest.mark.parametrize(
+    "correct_at", [1, 2, 3, None], ids=["first", "middle", "last", "none"]
+)
+@pytest.mark.parametrize(
+    ("scenario", "duration", "stored"),
+    [("source_lock", 30, 5), ("account_delay", 10, 21)],
+)
+async def test_a_correct_password_cannot_be_told_from_a_wrong_one_under_a_lock(
+    db_session,
+    user_factory,
+    lockout_clock,
+    monkeypatch,
+    scenario,
+    duration,
+    stored,
+    correct_at,
+):
+    # The first guess to finish is wrong and starts the lock; three follow it.
+    plan = [position == correct_at for position in range(4)]
+
+    answers, sources = await _released_in_order(
+        db_session, await user_factory(), lockout_clock, monkeypatch, scenario, plan
+    )
+
+    detail = translate("errors.auth.account_locked", locale="en")
+    for position, (answer, audited, history, metric, mails) in enumerate(answers):
+        retry_after = str(duration - _STEP_SECONDS * position)
+        assert answer == (423, detail, {"Retry-After": retry_after}, False), position
+        if position:
+            assert audited == [("auth.login.failure", "locked")], position
+            assert (history, metric, mails) == (0, ["locked"], 0), position
+    assert len(sources) == stored
+
+
+@pytest.mark.parametrize("scenario", ["source_lock", "account_delay"])
+async def test_a_correct_password_that_finishes_before_any_lock_signs_in(
+    db_session, user_factory, lockout_clock, monkeypatch, scenario
+):
+    answers, _ = await _released_in_order(
+        db_session,
+        await user_factory(),
+        lockout_clock,
+        monkeypatch,
+        scenario,
+        [True, False, False],
+    )
+
+    assert answers[0][0] == ("signed in", None, None, False)
+
+
+@pytest.mark.parametrize("scenario", ["source_lock", "account_delay"])
+async def test_a_burst_under_a_lock_adds_no_rows_and_does_not_extend_it(
+    db_session, lockout_clock, monkeypatch, scenario
+):
+    monkeypatch.setattr(auth_models, "datetime", lockout_clock)
+    email = _email()
+    now = lockout_clock.current
+    if scenario == "source_lock":
+        await _seed(db_session, email, ATTACKER_IP, now, count=5)
+        addresses, duration = [ATTACKER_IP] * 50, 30
+    else:
+        for source in _sources(4):
+            await _seed(db_session, email, source, now, count=5)
+        addresses, duration = [f"198.51.100.{index}" for index in range(50)], 10
+    service = LockoutService(db_session)
+    stored = len(await _stored_sources(db_session, email))
+
+    for window in range(3):
+        deadline = await _lock_of(db_session, email, addresses[0])
+        assert deadline == now + timedelta(seconds=duration)
+        lockout_clock.advance(duration - 1)
+        for address in addresses:
+            lock_until, triggered, _ = await service.register_failed_attempt(
+                email, None, address
+            )
+            assert (lock_until, triggered) == (deadline, False)
+        assert len(await _stored_sources(db_session, email)) == stored + window
+
+        # Once the lock ends, a whole burst records exactly one more failure.
+        lockout_clock.advance(1)
+        now = lockout_clock.current
+        outcomes = [
+            (await service.register_failed_attempt(email, None, address))[1]
+            for address in addresses
+        ]
+        assert outcomes == [True] + [False] * 49
+        assert len(await _stored_sources(db_session, email)) == stored + window + 1
+
+
+async def test_cleanup_drops_unregistered_emails_once_the_lockout_window_passed(
+    db_session, user_factory, lockout_clock, monkeypatch
+):
+    user = await user_factory()
+    unknown, fresh, registered, ancient = (_email() for _ in range(4))
+    now = datetime.now(UTC)
+    await _seed(db_session, unknown, ATTACKER_IP, now - timedelta(hours=25))
+    await _seed(db_session, fresh, ATTACKER_IP, now - timedelta(hours=23))
+    await _seed(
+        db_session, registered, ATTACKER_IP, now - timedelta(days=29), user_id=user.id
+    )
+    await _seed(
+        db_session, ancient, ATTACKER_IP, now - timedelta(days=31), user_id=user.id
+    )
+
+    async def stored() -> list[bool]:
+        return [
+            bool(await _stored_sources(db_session, email))
+            for email in (unknown, fresh, registered, ancient)
+        ]
+
+    # Without a lockout window only the general retention applies.
+    monkeypatch.setattr(settings, "auth_lockout_history_minutes", 0)
+    await _cleanup_failed_logins(db_session, 30)
+    await db_session.commit()
+    assert await stored() == [True, True, True, False]
+
+    monkeypatch.setattr(settings, "auth_lockout_history_minutes", 1_440)
+    await _cleanup_failed_logins(db_session, 30)
+    await db_session.commit()
+    assert await stored() == [False, True, True, False]
 
 
 async def test_unreadable_lockout_history_stops_login_before_the_password_check(

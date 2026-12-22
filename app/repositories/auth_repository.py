@@ -17,7 +17,6 @@ class FailedAttemptSummary(NamedTuple):
     """One email's retained login failures across all client sources."""
 
     counted: int
-    sources_at_threshold: int
     newest_at: datetime | None
 
 
@@ -328,28 +327,31 @@ class AuthRepository(
         return list(result.scalars().all())
 
     async def summarize_failed_attempts(
-        self, email: str, *, source_cap: int, source_threshold: int
+        self, email: str, *, source_cap: int, ignored_source: str
     ) -> FailedAttemptSummary:
-        """Count an email's failures, each source adding at most ``source_cap``."""
+        """Count an email's failures, each source adding at most ``source_cap``.
+
+        Rows stored under ``ignored_source`` are not failures and do not count.
+        """
         per_source = (
             select(
                 func.count().label("failures"),
                 func.max(models.FailedLoginAttempt.attempted_at).label("newest_at"),
             )
             .where(models.FailedLoginAttempt.email == email)
+            .where(
+                models.FailedLoginAttempt.ip_address.is_distinct_from(ignored_source)
+            )
             .group_by(models.FailedLoginAttempt.ip_address)
             .subquery()
         )
         failures = per_source.c.failures
         stmt = select(
             func.sum(case((failures > source_cap, source_cap), else_=failures)),
-            func.sum(case((failures >= source_threshold, 1), else_=0)),
             func.max(per_source.c.newest_at),
         )
-        counted, at_threshold, newest_at = (await self.db.execute(stmt)).one()
-        return FailedAttemptSummary(
-            int(counted or 0), int(at_threshold or 0), newest_at
-        )
+        counted, newest_at = (await self.db.execute(stmt)).one()
+        return FailedAttemptSummary(int(counted or 0), newest_at)
 
     async def prune_stale_failed_attempts(self, email: str, cutoff: datetime) -> None:
         """Delete stale failed login attempts."""
