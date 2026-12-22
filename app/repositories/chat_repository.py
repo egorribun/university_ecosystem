@@ -1514,8 +1514,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .order_by(rank, Chat.updated_at.desc(), Chat.id.desc())
             .limit(limit)
         )
+        # A database error quotes the bound search words: the span must not.
         with _tracer.start_as_current_span(
-            "chat_repository.search_chats", attributes={"user.id": str(user_id)}
+            "chat_repository.search_chats",
+            attributes={"user.id": str(user_id)},
+            record_exception=False,
+            set_status_on_exception=False,
         ):
             result = await self.db.execute(stmt)
         found: list[ChatSearchRow] = []

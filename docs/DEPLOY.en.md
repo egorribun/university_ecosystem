@@ -546,6 +546,9 @@ reconciliation proof, and an explicit rollout applies the new values.
 
 ### Search indices
 
+- The search text (`q`) is hidden from the Caddy and gateway logs, and the
+  backend and gateway keep it out of traces and Sentry reports; the browser's
+  telemetry and the ingress-nginx access log still record it.
 - `GET /api/v1/search` reads the Elasticsearch indices `news` and `events`. The
   workers create them with the Russian and English analyzer mappings (and the
   `title.suggest` field) when they first index a document, so a fresh deployment

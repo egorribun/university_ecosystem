@@ -281,6 +281,12 @@ func trimURLSuffix(value string) (string, string) {
 	return value[:end], value[end:]
 }
 
+// RedactQuery hides the values of sensitive parameters, the search text "q"
+// among them, in a raw query string that leaves the process outside the logger.
+func RedactQuery(raw string) string {
+	return redactRawQuery(raw)
+}
+
 func redactRawQuery(raw string) string {
 	if raw == "" {
 		return raw
@@ -319,7 +325,7 @@ func isSensitiveQueryKey(key string) bool {
 		return true
 	}
 	switch normalizeKey(key) {
-	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp":
+	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp", "q":
 		return true
 	default:
 		return false

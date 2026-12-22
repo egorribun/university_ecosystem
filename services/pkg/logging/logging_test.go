@@ -424,3 +424,17 @@ func assertNotContains(t *testing.T, value string, needles ...string) {
 		}
 	}
 }
+
+func TestRedactQueryHidesSearchTextAndSecrets(t *testing.T) {
+	for raw, want := range map[string]string{
+		"q=anna+petrova&limit=8":     "q=[REDACTED]&limit=8",
+		"type=all&q=anna%26petrov":   "type=all&q=[REDACTED]",
+		"%71=anna&ticket=abc":        "%71=[REDACTED]&ticket=[REDACTED]",
+		"faq=a&query=b&sequence=c&q": "faq=a&query=b&sequence=c&q",
+		"":                           "",
+	} {
+		if got := RedactQuery(raw); got != want {
+			t.Errorf("RedactQuery(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

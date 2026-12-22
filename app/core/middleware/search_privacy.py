@@ -1,0 +1,145 @@
+"""Keep the search text out of traces and error reports.
+
+The unified search takes its text in ``?q=``, and so do the pages with a search
+box of their own. Access logs are filtered at the edge; this covers the two
+other places a request URL is exported from this process: the OpenTelemetry
+server span and the Sentry event, including the ``Referer`` header of a request
+made from a page whose address carries the text.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote_plus
+
+import sentry_sdk
+from opentelemetry import trace
+from sentry_sdk._types import AnnotatedValue
+from starlette.datastructures import Headers
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from opentelemetry.trace import Span
+    from sentry_sdk._types import Event, Hint
+    from starlette.types import ASGIApp, Receive, Scope, Send
+
+_PARAMETER = "q"
+_HIDDEN = f"{_PARAMETER}=REDACTED"
+# An address as a browser sends it: the value ends at the next separator.
+_ADDRESS_PARAMETER = re.compile(rf"([?&]){_PARAMETER}=[^&#'\"\s]*")
+# A breadcrumb holds the text already decoded, so where it ends is unknown.
+_DECODED_PARAMETER = re.compile(rf"(^|[?&]){_PARAMETER}=.*", re.DOTALL)
+_URL_ATTRIBUTES = ("http.url", "http.target", "url.full")
+_QUERY_ATTRIBUTE = "url.query"
+
+
+def redact_query(query: str) -> str:
+    """Hide the value of every ``q`` in an encoded query string."""
+    pairs = query.split("&")
+    for index, pair in enumerate(pairs):
+        name, separator, _ = pair.partition("=")
+        if separator and unquote_plus(name) == _PARAMETER:
+            pairs[index] = f"{name}=REDACTED"
+    return "&".join(pairs)
+
+
+def _carries_text(scope: Scope) -> tuple[str | None, bool]:
+    """The request's query without the text, and whether its Referer has any."""
+    sent = scope.get("query_string", b"").decode("latin-1")
+    query = redact_query(sent)
+    referer = Headers(scope=scope).get("referer", "")
+    return (
+        query if query != sent else None,
+        _ADDRESS_PARAMETER.search(referer) is not None,
+    )
+
+
+def _rewrite_span(span: Span, query: str) -> None:
+    """Replace the query the instrumentation has put on the server span."""
+    attributes = getattr(span, "attributes", None) or {}
+    for name in _URL_ATTRIBUTES:
+        value = attributes.get(name)
+        if isinstance(value, str) and "?" in value:
+            span.set_attribute(name, f"{value.partition('?')[0]}?{query}")
+    if _QUERY_ATTRIBUTE in attributes:
+        span.set_attribute(_QUERY_ATTRIBUTE, query)
+
+
+def _entries(event: Event, section: str) -> list[Any]:
+    """The ``values`` of an event section, or nothing when it is absent."""
+    content: Any = event.get(section)
+    if isinstance(content, AnnotatedValue):  # Sentry's truncation wrapper
+        content = content.value
+    return (content or {}).get("values") or []
+
+
+def _drop_frame_variables(event: Event) -> None:
+    """Locals of the search handlers hold the text under any name."""
+    for section in ("exception", "threads"):
+        for entry in _entries(event, section):
+            for frame in (entry.get("stacktrace") or {}).get("frames") or []:
+                frame.pop("vars", None)
+
+
+def _redact_breadcrumbs(event: Event) -> None:
+    for crumb in _entries(event, "breadcrumbs"):
+        for holder in (crumb, crumb.get("data") or {}):
+            for name, value in holder.items():
+                if isinstance(value, str):
+                    holder[name] = _DECODED_PARAMETER.sub(rf"\1{_HIDDEN}", value)
+
+
+def _redact_addresses(value: Any) -> Any:
+    """Hide the text in every address an event quotes, headers and locals alike."""
+    if isinstance(value, str):
+        return _ADDRESS_PARAMETER.sub(rf"\1{_HIDDEN}", value)
+    if isinstance(value, dict):
+        for name, item in value.items():
+            value[name] = _redact_addresses(item)
+    elif isinstance(value, list):
+        value[:] = [_redact_addresses(item) for item in value]
+    elif isinstance(value, AnnotatedValue):
+        value.value = _redact_addresses(value.value)
+    return value
+
+
+def _event_processor(query: str | None) -> Callable[[Event, Hint], Event]:
+    """``query`` is the request's own, already redacted, when it had the text."""
+
+    def process(event: Event, hint: Hint) -> Event:
+        if query is not None:
+            request: Any = event.get("request") or {}
+            if "query_string" in request:
+                request["query_string"] = query
+            _drop_frame_variables(event)
+            _redact_breadcrumbs(event)
+        _redact_addresses(event)
+        return event
+
+    return process
+
+
+def _protect(scope: Scope) -> None:
+    query, in_referer = _carries_text(scope)
+    if query is None and not in_referer:
+        return
+    if query is not None:
+        _rewrite_span(trace.get_current_span(), query)
+    # The Sentry ASGI integration gives every request an isolation scope; without
+    # a client there is none, and a processor would outlive the request.
+    if sentry_sdk.get_client().is_active():
+        sentry_sdk.get_isolation_scope().add_event_processor(_event_processor(query))
+
+
+class SearchTextPrivacyMiddleware:
+    """Hide the search text from the request's span and error reports."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            _protect(scope)
+        await self.app(scope, receive, send)
