@@ -3,6 +3,7 @@ import type { ChangeEventHandler, ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
+import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
 import type { StoryItem } from "@/types/Story"
 import StoriesAdmin from "../StoriesAdmin"
 
@@ -169,20 +170,13 @@ function fillNewStory(publishedAt: string, expiresAt: string) {
   fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
 }
 
-let previousTimezone: string | undefined
+let browser: ReturnType<typeof mockBrowserTimeZone>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(FROZEN_NOW)
-  // The browser's own clock: native local-time parsing and the display fallback zone.
-  previousTimezone = process.env.TZ
-  process.env.TZ = BROWSER_ZONE
-  const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions
-  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
-    this: Intl.DateTimeFormat
-  ) {
-    return { ...resolvedOptions.call(this), timeZone: BROWSER_ZONE }
-  })
+  // The browser's own clock: its local reads and the display fallback zone.
+  browser = mockBrowserTimeZone(BROWSER_ZONE)
 
   mocks.stories = []
   mocks.getStories.mockImplementation(async () => ({ data: mocks.stories }))
@@ -194,10 +188,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  browser.restore()
   vi.restoreAllMocks()
   vi.useRealTimers()
-  if (previousTimezone === undefined) delete process.env.TZ
-  else process.env.TZ = previousTimezone
 })
 
 describe("StoriesAdmin campus wall times", () => {
