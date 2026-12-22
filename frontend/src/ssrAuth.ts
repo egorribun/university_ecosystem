@@ -20,6 +20,7 @@
  */
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { resolveSsrBackendOrigin } from "@/api/backendOrigin"
+import { isLhciSignedOutPath } from "@/utils/lhciAuth"
 
 export interface SsrAuthState {
   isAuth: boolean
@@ -208,7 +209,8 @@ export async function validateJwt(token: string): Promise<SsrAuthState> {
  * into the router context for that request.
  *
  * Order of precedence:
- * 1. VITE_LHCI bypass (test/perf measurement — synthetic mock user).
+ * 1. VITE_LHCI bypass (test/perf measurement — synthetic mock user, except on
+ *    the public auth pages, which stay signed out).
  * 2. `access_token_v2` cookie present + valid JWT → real auth from JWT claims.
  * 3. Otherwise → SSR_AUTH_UNAUTH (route guards see isAuth:false → redirect).
  *
@@ -219,7 +221,7 @@ export async function validateJwt(token: string): Promise<SsrAuthState> {
  */
 export async function extractAuthFromRequest(request: Request): Promise<SsrAuthState> {
   if (import.meta.env.VITE_LHCI === "true") {
-    return SSR_AUTH_LHCI_MOCK
+    return isLhciSignedOutPath(new URL(request.url).pathname) ? SSR_AUTH_UNAUTH : SSR_AUTH_LHCI_MOCK
   }
   const cookieHeader = request.headers.get("cookie")
   // Browser-mocked E2E sessions cannot set the real HttpOnly auth cookie.

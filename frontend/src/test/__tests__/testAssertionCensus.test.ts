@@ -18,6 +18,7 @@ import {
   rootIdentifier,
   testCallback,
   testFiles,
+  writesZoneVariable,
 } from "../testAssertionCensus"
 
 // npm runs vitest from the frontend package root; the census walks its test sources.
@@ -466,6 +467,7 @@ describe("census on temporary repositories", () => {
         blocks: 1,
         flagged: ["src/unchecked.test.ts:1"],
         unsupported: [],
+        zoneWrites: [],
       })
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -480,6 +482,7 @@ describe("census on temporary repositories", () => {
         blocks: 0,
         flagged: [],
         unsupported: [],
+        zoneWrites: [],
       })
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -509,6 +512,67 @@ describe("census on temporary repositories", () => {
   })
 })
 
+describe("census of time-zone writes", () => {
+  const writes = (code: string): boolean => {
+    let found = false
+    const visit = (node: ts.Node) => {
+      found ||= writesZoneVariable(node)
+      ts.forEachChild(node, visit)
+    }
+    visit(parseTypeScript("zone.test.ts", code))
+    return found
+  }
+
+  it.each([
+    'process.env.TZ = "UTC"',
+    'process.env["TZ"] = "UTC"',
+    'process["env"].TZ = zone',
+    'process.env.TZ ??= "UTC"',
+    '(process.env as Record<string, string>).TZ = "UTC"',
+    "delete process.env.TZ",
+    'delete process.env["TZ"]',
+    'Object.assign(process.env, { TZ: "UTC" })',
+    'Object.assign(process.env, { LANG: "C" }, { "TZ": zone })',
+    "Object.assign(process.env, { TZ })",
+    'Object.assign(process.env, { ["TZ"]: zone })',
+    'vi.stubEnv("TZ", "UTC")',
+  ])("rejects %s", (code) => {
+    expect(writes(code)).toBe(true)
+  })
+
+  it.each([
+    "const zone = process.env.TZ",
+    'if (process.env["TZ"] === "UTC") run()',
+    'spawnSync(node, args, { env: { ...process.env, TZ: "UTC" } })',
+    'process.env.LANG = "C"',
+    "delete process.env.JWT_ISSUER",
+    'Object.assign(process.env, { LANG: "C" })',
+    'Object.assign(childEnv, { TZ: "UTC" })',
+    'vi.stubEnv("NODE_ENV", "production")',
+    "const note = 'process.env.TZ = 1'",
+  ])("allows %s", (code) => {
+    expect(writes(code)).toBe(false)
+  })
+
+  it("reports the file, the line and the helper to use instead", () => {
+    const root = mkdtempSync(join(tmpdir(), "census-zone-"))
+    try {
+      mkdirSync(join(root, "src"))
+      writeFileSync(
+        join(root, "src", "zone.test.ts"),
+        "it('moves the clock', () => {\n  process.env.TZ = 'UTC'\n  expect(run()).toBe(1)\n})\n"
+      )
+
+      expect(createAssertionCensus(root).run(["src"]).zoneWrites).toStrictEqual([
+        "src/zone.test.ts:2: writes process.env.TZ, which leaves Date unchanged in a worker thread; " +
+          "use mockBrowserTimeZone from src/tests/helpers/browserTimeZone.ts",
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("TypeScript test result census", () => {
   // One whole-repository parse is shared by both assertions. It takes about
   // 30 s on a coverage-instrumented CI shard, so the hook gets its own budget
@@ -528,5 +592,9 @@ describe("TypeScript test result census", () => {
   it("has no unasserted test block in frontend test sources", () => {
     expect(result.flagged).toStrictEqual([])
     expect(result.unsupported).toStrictEqual([])
+  })
+
+  it("has no time-zone write in frontend test sources", () => {
+    expect(result.zoneWrites).toStrictEqual([])
   })
 })

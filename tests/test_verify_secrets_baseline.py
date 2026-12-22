@@ -49,6 +49,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_E2EXVFB_PINS") or {}),
         **(globals().get("_SHARD_RERUN_PINS") or {}),
         **(globals().get("_SARIFRETIRE_PINS") or {}),
+        **(globals().get("_RENEWAL_PINS") or {}),
         **(globals().get("_MUTRERUN_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
@@ -998,8 +999,11 @@ def _nov4_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rebound = copy.deepcopy(records)
     else:
         rebound = _nov4_trivy_ignore_policy_digest_rebind(records)
-    # The live verifier pins only the current minimum-length copy identity too.
-    return _min_length_copy_current_view(_nov13_trivy_current_view(rebound))
+    # The live verifier pins only the current minimum-length copy identity and
+    # the renewal Trivy identity too.
+    return _renewal_current_view(
+        _min_length_copy_current_view(_nov13_trivy_current_view(rebound))
+    )
 
 
 # STEP5 owner-authored 1:1 rebind of the Trivy fixture ignore-policy digest after
@@ -1073,9 +1077,13 @@ def _nov13_verify_dispositions(
         # live paths and digest literals of the cleanup rebind.
         policy_or_document = {
             **policy_or_document,
-            "records": _nightly96_current_view(
-                _cleanup1212_current_view(
-                    _min_length_copy_current_view(_nov13_trivy_current_view(records))
+            "records": _renewal_current_view(
+                _nightly96_current_view(
+                    _cleanup1212_current_view(
+                        _min_length_copy_current_view(
+                            _nov13_trivy_current_view(records)
+                        )
+                    )
                 )
             ),
         }
@@ -1093,9 +1101,7 @@ def _nov13_trivy_predecessor_identities() -> frozenset[
     tuple[str, str, tuple[int, ...]]
 ]:
     """Return the verifier's Trivy identities with the live digest made predecessor."""
-    current = tuple(
-        _nov13_trivy_identity_bytes(_DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST)
-    )
+    current = tuple(_renewal_identity(_RENEWAL_IGNORE, 1))
     previous = tuple(
         _nov13_trivy_identity_bytes(_NOV13_TRIVY_PREVIOUS_IGNORE_POLICY_DIGEST)
     )
@@ -1282,15 +1288,18 @@ def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
     )
     assert len(validated) == 509
     assert all(finding.path not in _RETIRED_DISPOSITION_PATHS for finding in validated)
-    live_today = verifier.date(2026, 11, 16)
+    # ADR-047: the shared expiry renewal reviewed the 524 records on 2026-12-15.
+    live_today = verifier.date(2026, 12, 15)
     frozen = _frozen_rc_manifest_sha() is not None
     if frozen:
-        # ADR-047: the frozen-RC record is reviewed at freeze time, after the
-        # 2026-11-16 reference date of the other 524 records.
-        live_today = verifier.date.fromisoformat(
-            json.loads((root / _FROZEN_RC_POLICY).read_bytes())["records"][
-                _FROZEN_RC_SLOT
-            ]["reviewed_on"]
+        # The frozen-RC record is reviewed at freeze time.
+        live_today = max(
+            live_today,
+            verifier.date.fromisoformat(
+                json.loads((root / _FROZEN_RC_POLICY).read_bytes())["records"][
+                    _FROZEN_RC_SLOT
+                ]["reviewed_on"]
+            ),
         )
     live_validated = _cleanup1212_load_candidate(repository_root=root, today=live_today)
     assert len(live_validated) == 524 + frozen
@@ -8998,6 +9007,25 @@ def _disposition_document(*records: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _with_shared_renewal(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copies of ``records`` that carry the shared renewal pair.
+
+    ``verifier.main`` checks approvals against the real clock, so the records
+    these tests commit carry the shared renewal dates of ADR-047 (owner
+    approved 2026-12-06) instead of their original approval, which lapses on
+    2027-01-10.
+    """
+
+    return [
+        {
+            **copy.deepcopy(record),
+            "reviewed_on": verifier._DISPOSITION_RENEWAL_REVIEW.isoformat(),
+            "expires_on": verifier._DISPOSITION_RENEWAL_EXPIRY.isoformat(),
+        }
+        for record in records
+    ]
+
+
 def _reviewed_exact_disposition(
     path: str,
     finding_type: str,
@@ -10467,7 +10495,9 @@ def test_main_uses_trusted_exact_dispositions(
     tmp_path: Path,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -10497,7 +10527,10 @@ def test_owner_authored_candidate_disposition_is_explicit_opt_in(
     policy_path = repository / "quality" / "security-false-positive-dispositions.json"
     policy_path.parent.mkdir(parents=True)
     policy_path.write_text(
-        json.dumps(_disposition_document(_reviewed_disposition())), encoding="utf-8"
+        json.dumps(
+            _disposition_document(*_with_shared_renewal([_reviewed_disposition()]))
+        ),
+        encoding="utf-8",
     )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
@@ -10552,7 +10585,9 @@ def test_push_can_use_accepted_head_policy_while_source_diff_uses_before_sha(
     tmp_path: Path,
 ) -> None:
     repository, before_sha = _new_git_fixture(tmp_path)
-    current_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    current_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -10581,7 +10616,9 @@ def test_trusted_disposition_does_not_allow_new_baseline_suppression(
     tmp_path: Path,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -10611,7 +10648,9 @@ def test_trusted_disposition_does_not_allow_added_inline_pragma(
     tmp_path: Path,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     marker_path = repository / "new_source.py"
     marker_path.write_text(
         f"value = 'synthetic'  # {_inline_pragma_marker()}\n", encoding="utf-8"
@@ -11542,8 +11581,7 @@ def test_fixture_digests_are_bound_to_embedded_powershell_literals() -> None:
 
 
 def test_trivy_checksum_digests_are_bound_to_validator_constants() -> None:
-    root = Path(__file__).resolve().parents[1]
-    source = ast.parse((root / _TRIVY_DISPOSITION_PATH).read_text(encoding="utf-8"))
+    source = ast.parse(_renewal_live_bytes(_TRIVY_DISPOSITION_PATH))
     values: dict[str, str] = {}
     for node in ast.walk(source):
         if not isinstance(node, ast.Assign):
@@ -32101,7 +32139,9 @@ def test_nov9_wasm_cli_trusted_scan_rejects_unmatched_findings(
     mutation: str,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, _NOV9_WASM_CLI_EXPECTED_RECORDS)
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal(_NOV9_WASM_CLI_EXPECTED_RECORDS)
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -32597,7 +32637,9 @@ def test_nov11_go_image_trusted_scan_refuses_unmatched_findings(
     mutation: str,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_NOV11_GO_IMAGE_APPROVED_RECORD])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_NOV11_GO_IMAGE_APPROVED_RECORD])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -54857,6 +54899,7 @@ _FROZEN_RC_EVIDENCE = (
     "Literal omitted."
 )
 _FROZEN_RC_FIRST_REVIEW = "2026-12-03"
+# v1.1 freeze after 2027-01-10: the owner must approve a new expiry here first.
 _FROZEN_RC_EXPIRY = "2027-01-10"
 
 
@@ -61493,8 +61536,8 @@ _SARIFRETIRE_REVERSALS = {
 
 
 def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
-    # The newer mutation rerun layer restores its exact predecessor first.
-    actual = _mutrerun_source_if_current(path, actual)
+    # The newer expiry renewal layer restores its exact predecessor first.
+    actual = _renewal_source_if_current(path, actual)
     pins = _SARIFRETIRE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -61514,8 +61557,8 @@ def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newer mutation rerun layer restores its exact predecessor first.
-    actual = _mutrerun_source_if_current(path, actual)
+    # The newer expiry renewal layer restores its exact predecessor first.
+    actual = _renewal_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SARIFRETIRE_PINS
@@ -61526,9 +61569,7 @@ def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_live_bytes(path: str) -> bytes:
-    live = (_CLEANUP1212_ROOT / path).read_bytes()
-    # The newer mutation rerun layer restores its predecessor first.
-    return _mutrerun_source_if_current(path, live)
+    return (_CLEANUP1212_ROOT / path).read_bytes()
 
 
 def test_sarifretire_rebind_restores_exact_predecessors() -> None:
@@ -61677,6 +61718,524 @@ def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
         _deps3_source_predecessor(path, actual)
 
 
+# Expiry renewal 2026-12 (owner approved 2026-12-06, ADR-047): every dated
+# exception that lapsed on 2027-01-09 or 2027-01-10 moves once to review day
+# 2026-12-15 and expiry 2027-03-15. All 524 policy records and the 15 Semgrep
+# rows carry the shared pair. The renewed Trivy ignore policy and Kyverno
+# assertion changed their source digests, so the identities of records 306 and
+# 505 and the row-13 companion are rebound one-to-one. This newest layer heads
+# the source chain and gives every older layer the exact pre-renewal bytes. No
+# identity is added: the inventory stays 524/242/27/15.
+_RENEWAL_POLICY = "quality/security-false-positive-dispositions.json"
+_RENEWAL_LEDGER = "quality/semgrep-dispositions.json"
+_RENEWAL_IGNORE = ".trivyignore.yaml"
+_RENEWAL_VALIDATOR = "scripts/quality/validate_trivy_kyverno_fixture.py"
+_RENEWAL_CONTRACT = "tests/test_quality_workflow_contract.py"
+_RENEWAL_DATES = ("2026-12-15", "2027-03-15")
+_RENEWAL_ROWS = 15
+# rebound record -> (source whose digest its identity holds, file holding it)
+_RENEWAL_IDENTITIES = {
+    306: (_RENEWAL_IGNORE, _RENEWAL_VALIDATOR),
+    505: (_RENEWAL_CONTRACT, _RENEWAL_LEDGER),
+}
+# path -> (exact predecessor digest, exact current digest)
+_RENEWAL_PINS = {
+    _RENEWAL_POLICY: (
+        bytes.fromhex(
+            "23 68 06 c1 b2 0c a8 7f a8 78 47 3d 64 02 a4 2d"
+            " 85 d4 46 22 45 f1 71 0c f0 2b b9 33 85 0b 0a c1"
+        ),
+        bytes.fromhex(
+            "51 bd 11 3f 88 cc 1d 8b 42 e5 88 e1 1c a6 63 4a"
+            " b2 e4 99 7b 4e 7c 47 92 05 67 bb a9 3e 54 06 81"
+        ),
+    ),
+    _RENEWAL_LEDGER: (
+        bytes.fromhex(
+            "33 2f ff cb c4 27 ae 66 79 b3 41 23 12 eb fb d8"
+            " 1c 30 94 8d 14 a8 ed 00 08 e3 7f 03 36 dd 33 bf"
+        ),
+        bytes.fromhex(
+            "4c ff c8 72 79 a1 2d dc 2d d0 d9 f0 9f 6d 92 44"
+            " 8b 92 1b 7d a1 a4 a6 ed 7a 66 1e 26 49 43 0a 30"
+        ),
+    ),
+    _RENEWAL_IGNORE: (
+        bytes.fromhex(
+            "74 47 8c 32 c9 3d 5e 07 e5 6f 8c c1 b3 cf df 6e"
+            " 9e 4b 61 90 93 c7 6c da d2 e0 30 33 d2 4b 1f 2b"
+        ),
+        bytes.fromhex(
+            "d1 6d 14 c7 d5 21 7a dc 59 09 e7 64 d0 4e 59 ef"
+            " 65 a5 7a be 1a 88 4d ff 31 af 51 97 07 6a dc 43"
+        ),
+    ),
+    _RENEWAL_VALIDATOR: (
+        bytes.fromhex(
+            "c3 b5 35 60 81 26 29 d9 3d af fc 90 69 df e8 71"
+            " 68 5c cf f1 63 d1 82 79 8f fd 0b 49 0c c3 33 c3"
+        ),
+        bytes.fromhex(
+            "0a 0d 10 b0 c4 27 16 fe ff a6 d9 91 c8 06 0e e9"
+            " e4 70 ee 50 50 8b 1e dc a5 71 10 e9 65 49 fb 63"
+        ),
+    ),
+    _RENEWAL_CONTRACT: (
+        bytes.fromhex(
+            "93 96 5c 29 55 f0 3e d0 ab 60 14 59 0c a4 87 7f"
+            " a1 ee fa 59 d8 49 9c ff 64 9d c7 31 3f 1b d1 74"
+        ),
+        bytes.fromhex(
+            "61 72 b7 5a df 32 6e b6 9f 49 89 4a db d4 34 df"
+            " dc 83 0d c7 9b d3 6c 75 11 6e 28 6c 97 36 9e f6"
+        ),
+    ),
+}
+# The predecessor (reviewed_on, expires_on) of every record, as ordered runs.
+_RENEWAL_ORIGINAL_DATES = (
+    (85, "2026-10-12", "2027-01-10"),
+    (32, "2026-10-13", "2027-01-10"),
+    (17, "2026-10-14", "2027-01-10"),
+    (78, "2026-10-15", "2027-01-10"),
+    (1, "2026-10-21", "2027-01-10"),
+    (37, "2026-10-15", "2027-01-10"),
+    (11, "2026-10-16", "2027-01-10"),
+    (2, "2026-10-18", "2027-01-10"),
+    (19, "2026-10-20", "2027-01-10"),
+    (11, "2026-10-21", "2027-01-10"),
+    (4, "2026-10-22", "2027-01-10"),
+    (8, "2026-10-23", "2027-01-10"),
+    (2, "2026-11-04", "2027-01-10"),
+    (9, "2026-10-23", "2027-01-10"),
+    (14, "2026-10-24", "2027-01-10"),
+    (7, "2026-10-25", "2027-01-10"),
+    (2, "2026-10-26", "2027-01-10"),
+    (2, "2026-10-30", "2027-01-10"),
+    (2, "2026-10-31", "2027-01-10"),
+    (3, "2026-11-01", "2027-01-10"),
+    (5, "2026-11-02", "2027-01-09"),
+    (10, "2026-11-02", "2027-01-10"),
+    (2, "2026-11-04", "2027-01-10"),
+    (106, "2026-11-05", "2027-01-10"),
+    (36, "2026-11-06", "2027-01-10"),
+    (1, "2026-11-07", "2027-01-10"),
+    (3, "2026-11-09", "2027-01-10"),
+    (2, "2026-11-11", "2027-01-10"),
+    (1, "2026-11-12", "2027-01-10"),
+    (12, "2026-11-16", "2027-01-10"),
+)
+
+
+def _renewal_hex(path: str, generation: int) -> bytes:
+    return _RENEWAL_PINS[path][generation].hex().encode("ascii")
+
+
+def _renewal_identity(path: str, generation: int) -> list[int]:
+    return _nov15_identity(_RENEWAL_PINS[path][generation].hex())
+
+
+# path -> ((current fragment, predecessor fragment, occurrences, predecessor
+# fragments that were never renewed), ...)
+_RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int, int], ...]] = {
+    _RENEWAL_LEDGER: (
+        (
+            _renewal_hex(_RENEWAL_CONTRACT, 1),
+            _renewal_hex(_RENEWAL_CONTRACT, 0),
+            1,
+            0,
+        ),
+        (b'"approved": "2026-12-15"', b'"approved": "2026-11-05"', _RENEWAL_ROWS, 0),
+        (b'"expires": "2027-03-15"', b'"expires": "2027-01-10"', _RENEWAL_ROWS, 0),
+    ),
+    _RENEWAL_IGNORE: (
+        (
+            b"(ADR-047 addendum).\n"
+            b"  # Renewed once to 2027-03-15 (owner decision 2026-12-06, ADR-047).\n"
+            b"  - id: KSV-0012\n",
+            b"(ADR-047 addendum).\n  - id: KSV-0012\n",
+            1,
+            0,
+        ),
+        # GHSA-6mp9-8xrw-74r4 keeps its date in the live file.
+        (b"expired_at: 2027-03-15", b"expired_at: 2027-01-10", 13, 1),
+        (b"expiry 2027-03-15", b"expiry 2027-01-10", 3, 1),
+        (
+            b"verify_dependency_review_scope.py (renewed\n"
+            b"# once to 2027-03-15, owner decision 2026-12-06, ADR-047). The finding"
+            b" has no\n"
+            b"# patched release; it is pulled in through services/caddy only.\n",
+            b"verify_dependency_review_scope.py. The\n"
+            b"# finding has no patched release; it is pulled in through"
+            b" services/caddy only.\n",
+            1,
+            0,
+        ),
+    ),
+    _RENEWAL_VALIDATOR: (
+        (_renewal_hex(_RENEWAL_IGNORE, 1), _renewal_hex(_RENEWAL_IGNORE, 0), 1, 0),
+        (
+            b"# Owner decision 2026-12-06 (ADR-047): renewed once, for one 90-day"
+            b" cycle, to\n"
+            b"# the shared expiry 2027-03-15.\n"
+            b"EXPECTED_IGNORE_EXPIRY = date(2027, 3, 15)\n",
+            b"EXPECTED_IGNORE_EXPIRY = date(2027, 1, 10)\n",
+            1,
+            0,
+        ),
+    ),
+    _RENEWAL_CONTRACT: (
+        (
+            b'scoped_fixture_entries] == [\n        "2027-03-15",\n'
+            b'        "2027-03-15",\n',
+            b'scoped_fixture_entries] == [\n        "2027-01-10",\n'
+            b'        "2027-01-10",\n',
+            1,
+            0,
+        ),
+    ),
+}
+
+
+def _renewal_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy with the pre-renewal dates and identities restored."""
+
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    original = [
+        (reviewed_on, expires_on)
+        for count, reviewed_on, expires_on in _RENEWAL_ORIGINAL_DATES
+        for _ in range(count)
+    ]
+    assert len(records) == len(original), "renewed disposition count changed"
+    for row, dates in zip(records, original, strict=True):
+        assert (row["reviewed_on"], row["expires_on"]) == _RENEWAL_DATES, (
+            "renewed disposition approval metadata changed"
+        )
+        row["reviewed_on"], row["expires_on"] = dates
+    for record, (source, holder) in _RENEWAL_IDENTITIES.items():
+        identity = records[record]["identity"]
+        assert identity["path"] == holder, "renewed disposition identity changed"
+        assert identity["hashed_secret_bytes"] == _renewal_identity(source, 1), (
+            "renewed disposition identity changed"
+        )
+        identity["hashed_secret_bytes"] = _renewal_identity(source, 0)
+    return restored
+
+
+def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the pre-renewal Trivy identity to the live one.
+
+    The verifier pins only the live digest identity; a slice without the
+    predecessor is returned unchanged. Dates are not moved: the verifier still
+    accepts each original approval until its own expiry.
+    """
+
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if row["identity"]["path"] == _RENEWAL_VALIDATOR
+        and row["identity"]["hashed_secret_bytes"]
+        == _renewal_identity(_RENEWAL_IGNORE, 0)
+    ]
+    assert len(holders) <= 1, (
+        "predecessor renewal ignore-policy digest must appear at most once"
+    )
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
+    return rebound
+
+
+def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer mutation rerun layer restores its exact predecessor first.
+    actual = _mutrerun_source_if_current(path, actual)
+    pins = _RENEWAL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _RENEWAL_POLICY:
+        policy = _renewal_policy_predecessor(json.loads(actual))
+        restored = (
+            json.dumps(policy, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        ).encode("utf-8")
+    else:
+        restored = actual
+        for current_fragment, predecessor_fragment, count, kept in _RENEWAL_REVERSALS[
+            path
+        ]:
+            assert restored.count(current_fragment) == count, message
+            assert restored.count(predecessor_fragment) == kept, message
+            restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _renewal_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer mutation rerun layer restores its exact predecessor first.
+    actual = _mutrerun_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _RENEWAL_PINS
+        and hashlib.sha256(actual).digest() == _RENEWAL_PINS[path][1]
+    ):
+        return _renewal_source_predecessor(path, actual)
+    return actual
+
+
+def _renewal_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer mutation rerun layer restores its predecessor first.
+    return _mutrerun_source_if_current(path, live)
+
+
+def _renewal_live_policy() -> dict[str, Any]:
+    return json.loads(_renewal_live_bytes(_RENEWAL_POLICY))
+
+
+def test_renewal_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _RENEWAL_PINS.items():
+        live = _renewal_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _renewal_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _renewal_source_predecessor(path, restored) == restored
+        assert _renewal_source_if_current(path, live) == restored
+        assert _renewal_source_if_current(path, restored) == restored
+    assert _renewal_source_predecessor("unrelated", b"same") == b"same"
+    assert _renewal_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_renewal_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _RENEWAL_PINS:
+        live = _renewal_live_bytes(path)
+        restored = _renewal_source_predecessor(path, live)
+        for layer in (
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+        ):
+            assert layer(path, live) == restored
+        assert _e2exvfb_source_if_current(path, live) == (
+            _e2exvfb_source_if_current(path, restored)
+        )
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_renewal_changes_only_dates_and_the_rebound_digests() -> None:
+    policy = _renewal_live_policy()
+    unchanged = copy.deepcopy(policy)
+    before = _renewal_policy_predecessor(policy)
+    assert policy == unchanged
+    for index, (row, prior) in enumerate(
+        zip(policy["records"], before["records"], strict=True)
+    ):
+        changed = {key for key in row if row[key] != prior[key]}
+        expected = {"reviewed_on", "expires_on"}
+        if index in _RENEWAL_IDENTITIES:
+            expected.add("identity")
+            assert {
+                key
+                for key in row["identity"]
+                if row["identity"][key] != prior["identity"][key]
+            } == {"hashed_secret_bytes"}
+        assert changed == expected, index
+    ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
+    old_ledger = json.loads(
+        _renewal_source_predecessor(
+            _RENEWAL_LEDGER, _renewal_live_bytes(_RENEWAL_LEDGER)
+        )
+    )
+    rows = ledger["dispositions"]
+    assert len(rows) == len(old_ledger["dispositions"]) == _RENEWAL_ROWS
+    for index, (row, prior) in enumerate(
+        zip(rows, old_ledger["dispositions"], strict=True)
+    ):
+        expected = {"approved", "expires"} | ({"companions"} if index == 12 else set())
+        assert {key for key in row if row[key] != prior[key]} == expected, index
+        assert (row["approved"], row["expires"]) == _RENEWAL_DATES
+    assert [
+        (item["path"], item["sha256"])
+        for item, prior in zip(
+            rows[12]["companions"],
+            old_ledger["dispositions"][12]["companions"],
+            strict=True,
+        )
+        if item != prior
+    ] == [(_RENEWAL_CONTRACT, _RENEWAL_PINS[_RENEWAL_CONTRACT][1].hex())]
+
+
+def test_renewal_binds_the_live_trivy_ignore_policy() -> None:
+    ignore_policy = _renewal_live_bytes(_RENEWAL_IGNORE)
+    # Only GHSA-6mp9-8xrw-74r4, which the renewal does not cover, keeps the
+    # first expiry.
+    assert ignore_policy.count(b"expired_at: 2027-03-15") == 13
+    assert ignore_policy.count(b"expired_at: 2027-01-10") == 1
+    unrenewed = ignore_policy[ignore_policy.index(b"  - id: GHSA-6mp9-8xrw-74r4\n") :]
+    assert unrenewed.count(b"2027-01-10") == 2 and b"2027-03-15" not in unrenewed
+    validator = _renewal_live_bytes(_RENEWAL_VALIDATOR)
+    assert validator.count(_renewal_hex(_RENEWAL_IGNORE, 1)) == 1
+    assert _renewal_hex(_RENEWAL_IGNORE, 0) not in validator
+    live = (
+        _RENEWAL_VALIDATOR,
+        "Hex High Entropy String",
+        tuple(_renewal_identity(_RENEWAL_IGNORE, 1)),
+    )
+    retired = (live[0], live[1], tuple(_renewal_identity(_RENEWAL_IGNORE, 0)))
+    pins = verifier._TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES
+    assert live in pins and retired not in pins
+    assert len(pins) == 2
+    assert live in verifier._TRIVY_KYVERNO_EXACT_EVIDENCE_MARKERS
+    assert retired not in verifier._TRIVY_KYVERNO_EXACT_EVIDENCE_MARKERS
+    before = _renewal_policy_predecessor(_renewal_live_policy())["records"]
+    assert (
+        _renewal_current_view(before)[306]["identity"]
+        == _renewal_live_policy()["records"][306]["identity"]
+    )
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _renewal_current_view([*before, before[306]])
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_RENEWAL_REVERSALS)
+        for index in range(len(_RENEWAL_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_renewal_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _renewal_live_bytes(path)
+    current_fragment, predecessor_fragment, count, _ = _RENEWAL_REVERSALS[path][index]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    previous, _ = _RENEWAL_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _RENEWAL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _renewal_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_RENEWAL_PINS))
+def test_renewal_rejects_unrecognized_source(path: str) -> None:
+    actual = _renewal_live_bytes(path) + b"\n"
+    # The layer passes an unknown generation on to the older layers ...
+    assert _renewal_source_if_current(path, actual) == actual
+    # ... and refuses to restore it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _renewal_source_predecessor(path, actual)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["partial", "date", "identity", "missing", "extra"]
+)
+def test_renewal_rejects_policy_drift(mutation: str) -> None:
+    policy = _renewal_live_policy()
+    records = policy["records"]
+    if mutation == "partial":
+        records[7]["expires_on"] = "2027-01-10"
+    elif mutation == "date":
+        records[7]["reviewed_on"] = "2026-12-16"
+    elif mutation == "identity":
+        records[306]["identity"]["hashed_secret_bytes"][0] ^= 1
+    elif mutation == "missing":
+        records.pop()
+    else:
+        records.append(copy.deepcopy(records[-1]))
+    with pytest.raises(AssertionError, match="renewed disposition"):
+        _renewal_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize(
+    "today",
+    [verifier.date(2026, 12, 14), verifier.date(2027, 3, 16)],
+)
+def test_renewal_is_valid_only_inside_its_window(today: Any) -> None:
+    policy = _renewal_live_policy()
+    with pytest.raises(verifier.BaselineArtifactError, match="date range is invalid"):
+        verifier.validate_false_positive_dispositions(policy, today=today)
+    for inside in (verifier.date(2026, 12, 15), verifier.date(2027, 3, 15)):
+        assert (
+            len(verifier.validate_false_positive_dispositions(policy, today=inside))
+            == 524
+        )
+
+
+@pytest.mark.parametrize(
+    ("number", "message"),
+    [
+        (507, "November-9 WASM CLI identity or approval changed"),
+        (498, "November-6 zlib APK identity or approval changed"),
+        (322, "public source metadata approval changed"),
+        (331, "Node React Compiler approval metadata changed"),
+        (301, "AUD-253 private env fixture exceeds approved expiry"),
+        (338, "public Git blob approval metadata changed"),
+        (298, "auth validation UI copy exceeds approved expiry"),
+        (344, "November-1 v4 binding approval metadata changed"),
+        (306, "Trivy Kyverno checksum renewal exceeds approval"),
+        (308, "page title route identifier exceeds approved expiry"),
+        (315, "AUD-495 cache-key fixture exceeds proposed expiry cap"),
+        (318, "October 24 public digest approval metadata changed"),
+        (340, "October-30 integrity identity or approval changed scope"),
+        (342, "AUD-447 CI allocation approval metadata changed"),
+        (347, "November-2 integrity identity or approval changed"),
+        (350, "November-2 chart reference identity or approval changed"),
+        (264, "public Compose sentinel exceeds approved expiry"),
+        (294, "synthetic achievement URL fixture exceeds approved expiry"),
+        (317, "immutable policy-prefix digest exceeds proposed expiry"),
+        (339, "AUD-247 Squawk checksum approval metadata changed"),
+        (349, "November-2 workflow binding identity or approval changed"),
+    ],
+)
+def test_renewal_rules_accept_only_original_or_renewal_dates(
+    number: int, message: str
+) -> None:
+    # Each verifier rule that pinned an original approval accepts the renewal
+    # pair and rejects any other later expiry or review day.
+    policy = _renewal_live_policy()
+    today = verifier.date(2026, 12, 20)
+    for reviewed_on, expires_on in (
+        ("2026-12-15", "2027-03-14"),
+        ("2026-12-16", "2027-03-15"),
+    ):
+        changed = copy.deepcopy(policy)
+        changed["records"][number - 1]["reviewed_on"] = reviewed_on
+        changed["records"][number - 1]["expires_on"] = expires_on
+        with pytest.raises(verifier.BaselineArtifactError, match=message):
+            verifier.validate_false_positive_dispositions(changed, today=today)
+
+
+def test_renewal_adds_no_identity() -> None:
+    assert len(_renewal_live_policy()["records"]) == 524
+    ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
+    assert len(ledger["dispositions"]) == _RENEWAL_ROWS
+    baseline = json.loads(_renewal_live_bytes(".secrets.baseline"))
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in _renewal_live_bytes(".gitleaksignore").decode().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+
+
 # Partial reruns of the mutation workflows (2026-12-22): "Re-run failed jobs" keeps the
 # artifacts of the jobs that passed under their own attempt, so the plan, execution
 # and aggregate consumers now select the newest verified attempt of each shard. The
@@ -61685,10 +62244,11 @@ def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
 # that keep its frozen v4 baseline immutable. The quality contract is a Semgrep
 # companion, so its digest in the ledger and the SHA-1 identity of that hex (policy
 # record 505) are rebound one-to-one in place; reason, category, owner, dates and
-# expiry are kept. This newest layer restores the exact predecessor bytes of both
-# contracts, the ledger and the policy before any older layer judges its own
-# generation. It is newer than the retired-ledger layer and runs ahead of it. No
-# identity is added: 524/242/27/15.
+# expiry are kept (the owner approved one-to-one rebinds for v1.1 on 2026-12-22).
+# This newest layer is newer than the expiry renewal and runs ahead of it: it
+# restores the exact predecessor bytes of both contracts, the ledger and the policy
+# before any older layer judges its own generation. No identity is added:
+# 524/242/27/15.
 _MUTRERUN_CONTRACT = "tests/test_quality_workflow_contract.py"
 _MUTRERUN_FULL_CONTRACT = "tests/test_full_backend_reusable_contract.py"
 _MUTRERUN_LEDGER = "quality/semgrep-dispositions.json"
@@ -61698,12 +62258,12 @@ _MUTRERUN_RECORD = 505
 _MUTRERUN_PINS = {
     _MUTRERUN_CONTRACT: (
         bytes.fromhex(
-            "93 96 5c 29 55 f0 3e d0 ab 60 14 59 0c a4 87 7f"
-            " a1 ee fa 59 d8 49 9c ff 64 9d c7 31 3f 1b d1 74"
+            "61 72 b7 5a df 32 6e b6 9f 49 89 4a db d4 34 df"
+            " dc 83 0d c7 9b d3 6c 75 11 6e 28 6c 97 36 9e f6"
         ),
         bytes.fromhex(
-            "94 c9 37 8d 08 91 79 e7 74 ec 8a 4c 6c ce 28 08"
-            " 93 9c 25 c8 54 0a 2f 3a 0f da 85 44 6c 28 02 ed"
+            "14 5d e3 fa cb 94 dc 55 eb 72 47 c0 77 21 35 58"
+            " c4 37 7b 04 5c 3d 4f f6 a7 03 b0 1b 28 a3 73 3b"
         ),
     ),
     _MUTRERUN_FULL_CONTRACT: (
@@ -61718,34 +62278,34 @@ _MUTRERUN_PINS = {
     ),
     _MUTRERUN_LEDGER: (
         bytes.fromhex(
-            "33 2f ff cb c4 27 ae 66 79 b3 41 23 12 eb fb d8"
-            " 1c 30 94 8d 14 a8 ed 00 08 e3 7f 03 36 dd 33 bf"
+            "4c ff c8 72 79 a1 2d dc 2d d0 d9 f0 9f 6d 92 44"
+            " 8b 92 1b 7d a1 a4 a6 ed 7a 66 1e 26 49 43 0a 30"
         ),
         bytes.fromhex(
-            "27 74 26 75 de d2 75 be 75 9a 87 fb 10 89 0f 41"
-            " 5b 79 c6 9b d6 29 33 78 e8 19 18 78 e7 c6 c9 4f"
+            "92 f4 a0 96 5e 1f 3c 0e d8 fa 74 f6 c5 4c d1 1d"
+            " 65 15 eb ff 98 f0 bc 75 73 2f b2 7e d2 4c 93 89"
         ),
     ),
     _MUTRERUN_POLICY: (
         bytes.fromhex(
-            "23 68 06 c1 b2 0c a8 7f a8 78 47 3d 64 02 a4 2d"
-            " 85 d4 46 22 45 f1 71 0c f0 2b b9 33 85 0b 0a c1"
+            "51 bd 11 3f 88 cc 1d 8b 42 e5 88 e1 1c a6 63 4a"
+            " b2 e4 99 7b 4e 7c 47 92 05 67 bb a9 3e 54 06 81"
         ),
         bytes.fromhex(
-            "f3 00 99 2c e1 7d 80 ce 45 e5 99 02 18 ef 41 5e"
-            " 8d 37 33 91 b4 ea e6 ba da bb 37 38 ec 42 4d 32"
+            "ad 14 ca 3a 24 02 6c c6 11 dd 88 56 fd 23 45 68"
+            " 45 f0 d9 a5 6b 47 3b 41 e8 ec dd 75 ad 48 c7 c5"
         ),
     ),
 }
 # canonical SHA-256 of policy record 505 (before, after)
 _MUTRERUN_ROW = (
     bytes.fromhex(
-        "98 04 ec c9 9d b4 41 45 f6 79 a3 5e 65 07 de 3f"
-        " 86 f5 98 de 0b 52 36 af 68 a1 f5 40 f6 36 90 f0"
+        "2d f7 d5 72 de e5 4c 3a 9b fc 45 0a 87 20 81 30"
+        " da 3f 1d 94 7e a0 71 30 4e 00 66 f1 70 5a 4c fe"
     ),
     bytes.fromhex(
-        "11 3e 6d d9 a0 3a 24 a7 71 92 92 16 51 4e a4 29"
-        " 88 00 66 b2 85 39 ab 15 9c d4 c2 d7 c5 59 77 ad"
+        "60 a3 d4 17 73 d5 35 71 a3 73 8e af b4 d7 7f 4d"
+        " 1f 67 0e ac 3f 18 5e 51 81 0e 11 66 0f d1 4b 18"
     ),
 )
 # Blocks added whole: path -> ((first line, line that follows the block), ...).
@@ -62209,6 +62769,8 @@ def test_mutrerun_layer_heads_the_source_chain() -> None:
         restored = _mutrerun_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
         for layer in (
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
             _sarifretire_source_if_current,
             _sarifretire_source_predecessor,
             _shard_rerun_source_if_current,
@@ -62286,7 +62848,7 @@ def test_mutrerun_policy_rebind_changes_only_one_identity() -> None:
     assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(previous.hex())
     assert live_row["identity"]["path"] == _MUTRERUN_LEDGER
     assert live_row["category"] == "public_integrity_digest"
-    assert live_row["expires_on"] == "2027-01-10"
+    assert live_row["expires_on"] == "2027-03-15"
     # Path, type, category, reason, owner, dates and expiry are unchanged.
     live_row["identity"]["hashed_secret_bytes"] = before["identity"][
         "hashed_secret_bytes"

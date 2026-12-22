@@ -89,7 +89,7 @@ async def test_login_lockout_enforced(
         select(FailedLoginAttempt).where(FailedLoginAttempt.email == user.email)
     )
     attempts = result.scalars().all()
-    assert len(attempts) == 2
+    assert sum(a.ip_address != "owner-alert" for a in attempts) == 2
 
     locked_event = _find_event(caplog, "auth.login.locked")
     assert locked_event is not None

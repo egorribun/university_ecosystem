@@ -850,3 +850,11 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, ...). Each job can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`. Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total`.
 
 Successful logout and session-revocation operations mark existing session rows with `revoked_at` rather than deleting them immediately. `/auth/sessions` filters out revoked rows. Scheduled or manual session cleanup removes expired or revoked rows; the presence of a revoked row alone does not mean revocation failed.
+
+### "Weekly cleanup" workflow before the first deployment
+
+The GitHub Actions workflow `weekly-cleanup.yml` runs `python -m app.management.weekly_cleanup`: it verifies the push-subscription foreign key and deletes subscriptions unused for 180 days. There is no deployed database yet, so the workflow runs only by hand. Without the `DATABASE_URL` and `SECRET_KEY` secrets it fails on purpose. At the first deployment:
+
+1. add the repository secrets `DATABASE_URL` and `SECRET_KEY` of that deployment (the database must be reachable from a GitHub-hosted runner);
+2. run the workflow by hand from `main` (`gh workflow run weekly-cleanup.yml --ref main`) and read its log;
+3. restore the weekly trigger (`schedule` with `cron: "0 3 * * 1"`), the `schedule` event and `nightly` profile in `quality/ci-check-catalog.json`, and update the contract test `tests/test_workflow_gate_hardening_contract.py`.

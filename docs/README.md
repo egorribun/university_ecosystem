@@ -24,7 +24,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 - How the records grew:
   - At the integration snapshot on 2026-11-06, the working tree held 495 records. They were 363 previously active records, 106 previously owner-approved identities now materialized, 21 previously approved exact identities, and five newly approved exact identities.
   - The later owner-approved additions are recorded in [ADR-047](adr/ADR-047-risk-based-quality-policy.md) and in the [audit index](audits/INDEX.md).
-  - Every addition expires 2027-01-10.
+  - Every addition originally expired on 2027-01-10 (five on 2027-01-09). The owner renewed all 524 records once, to review day 2026-12-15 and expiry 2027-03-15 ([ADR-047](adr/ADR-047-risk-based-quality-policy.md#expiry-renewal-disposition-ledger-verifier-and-dated-scanner-exceptions-owner-approved-2026-12-06)).
 - The inventory is not evidence of a passing scan or required checks; each source SHA requires its own validation.
 - All 78 required context/app pairs, blocking CodeQL, hooks and quality floors remain in force.
 
@@ -81,12 +81,13 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [ADR-053 single-organization authentication](adr/ADR-053-operator-scoped-mvp-authentication.md)
   - [ADR-054 Docker Compose deployment target](adr/ADR-054-mvp-docker-compose-deployment-target.md)
   - [ADR-055 retention under tenant RLS](adr/ADR-055-retention-cleanup-under-tenant-rls.md)
-  - [ADR-056 account lockout keyed on email](adr/ADR-056-account-lockout-keyed-on-email.md)
+  - [ADR-056 account lockout keyed on email](adr/ADR-056-account-lockout-keyed-on-email.md) (superseded by ADR-063)
   - [ADR-057 flat, minimal design system](adr/ADR-057-flat-minimal-design-system.md)
   - [ADR-058 production-mode Go services and internal TLS](adr/ADR-058-production-internal-tls.md)
   - [ADR-059 verified copies of the exact Alpine package pins](adr/ADR-059-alpine-apk-mirror.md)
   - [ADR-060 Envoy Gateway and Gateway API for the v1.1 kind deployment (proposed)](adr/ADR-060-envoy-gateway-kind-deployment.md)
   - [ADR-061 per-mutant equivalent registry](adr/ADR-061-per-mutant-equivalent-registry.md)
+  - [ADR-063 login lockout by email and client address](adr/ADR-063-login-lockout-email-and-client-address.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)

@@ -37,6 +37,7 @@ import { clearLegacyAccessToken } from "./legacyTokenCleanup"
 import { startProfileBootstrap } from "./profileBootstrapActivity"
 import { logError, logWarning } from "@/app/logger"
 import { extractApiError } from "@/utils/error"
+import { isLhciSignedOutPath, isLhciSignedOutRender } from "@/utils/lhciAuth"
 import {
   captureSessionEpoch,
   invalidateSessionEpoch,
@@ -1100,7 +1101,9 @@ export const useProfileSync = (
     // then substitute the compile-time flag and remove the LHCI-only mock
     // identity from ordinary E2E/production bundles.
     if (import.meta.env.VITE_LHCI === "true") {
-      initialUser = buildLhciMockUser()
+      initialUser = isLhciSignedOutRender(globalThis.window?.location?.pathname, ssrAuthHint)
+        ? null
+        : buildLhciMockUser()
     } else {
       // Keep all non-LHCI decisions in the pure, directly-tested resolver so
       // SSR, hydration, signing-key and cache behavior cannot drift between the
@@ -1671,7 +1674,12 @@ export const useProfileSync = (
     // populate the store with a synthetic user so _auth.tsx beforeLoad
     // sees isAuth=true. Tree-shakes in prod (CI builds without the flag).
     if (import.meta.env.VITE_LHCI === "true") {
-      if (userStateRef.current?.id !== "lhci-mock-user") setUser(buildLhciMockUser())
+      if (
+        !isLhciSignedOutPath(window.location?.pathname ?? "/") &&
+        userStateRef.current?.id !== "lhci-mock-user"
+      ) {
+        setUser(buildLhciMockUser())
+      }
       setBootstrapPending(false)
       setInitializing(false)
       return
