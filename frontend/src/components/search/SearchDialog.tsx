@@ -270,22 +270,19 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     [navigate, owner, query]
   )
 
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLInputElement>) => {
-      if (!showResults || (isError && allResults.length === 0)) return
-      if (e.key === "ArrowDown") {
-        e.preventDefault()
-        setActiveIndex((prev) => Math.min(prev + 1, allResults.length - 1))
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault()
-        setActiveIndex((prev) => Math.max(prev - 1, -1))
-      } else if (e.key === "Enter" && allResults[activeIndex]) {
-        e.preventDefault()
-        handleSelect(allResults[activeIndex])
-      }
-    },
-    [activeIndex, allResults, handleSelect, isError, showResults]
-  )
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!showResults || (isError && allResults.length === 0)) return
+    if (e.key === "ArrowDown") {
+      e.preventDefault()
+      setActiveIndex((prev) => Math.min(prev + 1, allResults.length - 1))
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault()
+      setActiveIndex((prev) => Math.max(prev - 1, -1))
+    } else if (e.key === "Enter" && allResults[activeIndex]) {
+      e.preventDefault()
+      handleSelect(allResults[activeIndex])
+    }
+  }
 
   // Scroll active item into view
   useEffect(() => {
