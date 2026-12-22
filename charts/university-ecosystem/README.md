@@ -199,9 +199,26 @@ contract.
 `database-url` is the runtime `ue_app` login (`NOSUPERUSER NOBYPASSRLS`, DML grants
 only, no `ue_rls_bypass` membership) used by the backend and outbox worker, so the
 tenant row-level-security policies apply to every request. `migration-database-url`
-is the schema-owner `ue_migrator` login. Only the migration Job projects it, and the
-chart fails rendering when the two keys are equal. The chart does not create these
-roles; provision them with the same grants as `infrastructure/postgres-roles/`.
+is the schema-owner `ue_migrator` login. Only the migration Job and the
+partition-maintenance CronJob project it, and the chart fails rendering when the two
+keys are equal. The chart does not create these roles; provision them with the same
+grants as `infrastructure/postgres-roles/`.
+
+After the partition-maintenance CronJob has created and pruned the partitions, it
+takes away the privileges that `ue_app` and `ue_worker` must not hold on the audit,
+event, tenant and migration-ledger tables. If one stays, the run exits 1, logs
+`Partition maintenance failed: runtime grants cannot be narrowed` and
+`PartitionMaintenanceJobFailed` fires. The partitions were maintained, but the wide
+grant remains until you act:
+
+- `these stay: ...` names each login and table. Remove the role membership, the
+  superuser attribute or the grant from another role that gives the privilege.
+- `this runs as the runtime login` means `migration-database-url` holds a runtime
+  login. Point it at `ue_migrator`.
+
+Then start a run with `kubectl create job --from=cronjob/<fullname>-partition-maintenance`
+and a new Job name, check that it completes, and delete the failed Job so that the
+alert clears.
 
 The backend rate limiter is explicitly configured to use Redis through the
 `rate-limit-storage-uri` key (or the key selected by
