@@ -672,20 +672,13 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/hooks/auth/useProfileSync.ts", 600],
   ["src/hooks/auth/useSessionCrypto.ts", 260],
 ])
-// Nightly run 49791420658 (source 750b0f7be) shard 45/64 held 237 module-level
-// mutants in the sources below (the same plan reproduces them offline) and was
-// stopped by its 255-minute deadline: 98% of its time went to static mutants,
-// each of which reloads the test environment.  The sources are weighted here
-// and listed as static hotspots below so that a plan with room for them
-// isolates them in bounded static lanes instead of packing them behind their
-// alphabetical neighbours.  They are part of the v1.1 tuning only (see
-// firstAttemptTuningFor): a 64-shard plan has no such room.
+// Every static (module-level) mutant reloads the test environment.  Nightly run
+// 49791420658 lost a shard to its 255-minute deadline that way, so sources with
+// such mutants are weighted here and listed as static hotspots below: a plan
+// with room for them isolates them in bounded static lanes instead of packing
+// them behind their alphabetical neighbours.  They are part of the v1.1 tuning
+// only (see firstAttemptTuningFor): a 64-shard plan has no such room.
 const firstAttemptV11SourceCostWeights = new Map([
-  ["src/data/campusBuildingsStructureResidential.ts", 16], // 104 static mutants
-  ["src/db/purge.ts", 16], // 47 mutants, 7 static
-  ["src/db/schemas/messages.ts", 16], // 46 static mutants
-  ["src/db/schemas/notes.ts", 16], // 22 static mutants
-  ["src/db/schemas/schedule.ts", 16], // 41 static mutants
   // Run 50587831615 (main 0f5aa45e5): each of these holds module-level mutants
   // of a source whose related-test graph is wide, and was packed with ordinary
   // work in a regular lane; see firstAttemptV11StaticMeasurements.
@@ -771,13 +764,8 @@ const firstAttemptStaticHotspotFiles = new Set([
   "src/components/ui/Textarea.tsx",
   "src/components/ui/table.tsx",
 ])
-// Shard 45/64 of nightly run 49791420658; see firstAttemptV11SourceCostWeights.
+// The static hotspots of the v1.1 tuning; see firstAttemptV11SourceCostWeights.
 const firstAttemptV11StaticHotspotFiles = [
-  "src/data/campusBuildingsStructureResidential.ts",
-  "src/db/purge.ts",
-  "src/db/schemas/messages.ts",
-  "src/db/schemas/notes.ts",
-  "src/db/schemas/schedule.ts",
   "src/i18n/config.ts",
   "src/stores/sessionEpoch.ts",
   "src/app/queryClient.ts",
@@ -820,7 +808,9 @@ const firstAttemptV11StaticHotspotFiles = [
 // reserve takes static lanes (ADR-039, amendment of 2026-12-20, has the sizes), and
 // describeStaticReloadBudget reports every lane above it.  The measurements are a
 // snapshot of main 0f5aa45e5 and only influence placement, never the mutant
-// denominator; a source that is not listed counts as no reload.
+// denominator; a source that is not listed counts as no reload.  The message,
+// note and schedule schemas, the offline purge and the residential campus data
+// have since stopped running at module load and are no longer listed.
 const firstAttemptV11ReloadsPerLane = 40
 const firstAttemptV11WholeSuiteTests = 11_000
 const firstAttemptV11BroadGraphTests = 1_000
@@ -835,19 +825,15 @@ const firstAttemptV11MutantsPerReload = 30
 // is a static hotspot or a dedicated source above; the others are listed so that
 // estimateStaticReloads can check every lane of a plan.
 const firstAttemptV11StaticMeasurements = [
-  ["src/db/schemas/messages.ts", 46, 11_500],
   ["src/i18n/config.ts", 41, 11_500],
-  ["src/db/schemas/schedule.ts", 41, 11_500],
   ["src/stores/sessionEpoch.ts", 32, 11_500],
   ["src/api/interceptors/etagCache.ts", 26, 11_500],
   ["src/api/client.ts", 77, 3_152],
-  ["src/db/schemas/notes.ts", 22, 11_500],
   ["src/app/queryClient.ts", 53, 2_036],
   ["src/hooks/auth/useProfileSync.ts", 40, 1_530],
   ["src/api/hooks/events.ts", 35, 1_156],
   ["src/api/hooks/news.ts", 29, 1_296],
   ["src/utils/accountLocalData.ts", 29, 2_569],
-  ["src/db/purge.ts", 8, 11_500],
   ["src/utils/media.ts", 26, 1_695],
   ["src/utils/campusTimezone.ts", 23, 1_601],
   ["src/api/interceptors/rateLimit.ts", 22, 3_237],
