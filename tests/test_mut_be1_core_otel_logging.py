@@ -241,3 +241,51 @@ def test_outbox_deferred_record_strips_extras_and_overlapping_exception_keys() -
         }
         assert "custom_extra" not in log_record.attributes
         assert not any(key.startswith("exception.") for key in log_record.attributes)
+
+
+def test_formatter_reads_reset_transport_fields_on_every_export_path() -> None:
+    """A layout may name any record field: the exported copy shows them as unset."""
+    interpolated = logging.LogRecord(
+        "otel.layout.interpolated",
+        logging.INFO,
+        __file__,
+        1,
+        "worker %s",
+        ("one",),
+        None,
+    )
+    native = logging.LogRecord(
+        "otel.layout.native",
+        logging.INFO,
+        __file__,
+        1,
+        {"message": "ready"},
+        (),
+        None,
+    )
+    native._logger = logging.getLogger("otel.layout.native")
+    native._name = "info"
+    deferred = logging.LogRecord(
+        "app.workers.outbox",
+        logging.INFO,
+        __file__,
+        1,
+        {"logger": "app.workers.outbox", "message": "outbox_event_deferred"},
+        (),
+        None,
+    )
+    deferred._logger = logging.getLogger("app.workers.outbox")
+    deferred._name = "info"
+
+    with _handler() as (handler, exporter):
+        handler.setFormatter(
+            logging.Formatter(
+                "args=%(args)s exc_info=%(exc_info)s exc_text=%(exc_text)s"
+            )
+        )
+        for record in (interpolated, native, deferred):
+            handler.handle(record)
+
+        assert [item.log_record.body for item in exporter.get_finished_logs()] == [
+            "args=() exc_info=None exc_text=None"
+        ] * 3

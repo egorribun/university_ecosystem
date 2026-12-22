@@ -25,19 +25,13 @@ from sqlalchemy.schema import CreateTable
 
 import app.models as models
 from alembic import context as alembic_context
+from app.core.db import alembic_json_server_defaults as PLUGIN_MODULE
 from app.core.db import retained_table_metadata, schema_drift
 from app.core.db.retained_table_metadata import build_migration_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / "alembic" / "env.py"
 BASELINE_FILE = ROOT / "alembic" / "versions" / "202611020000_mvp_baseline.py"
-PLUGIN_FILE = ROOT / "app" / "core" / "db" / "alembic_json_server_defaults.py"
-_PLUGIN_MODULE_NAME = "candidate_json_server_default_plugin"
-_PLUGIN_SPEC = importlib.util.spec_from_file_location(_PLUGIN_MODULE_NAME, PLUGIN_FILE)
-assert _PLUGIN_SPEC is not None and _PLUGIN_SPEC.loader is not None
-PLUGIN_MODULE: Any = importlib.util.module_from_spec(_PLUGIN_SPEC)
-sys.modules[_PLUGIN_MODULE_NAME] = PLUGIN_MODULE
-_PLUGIN_SPEC.loader.exec_module(PLUGIN_MODULE)
 PLUGIN_NAME: str = PLUGIN_MODULE.PLUGIN_NAME
 compare_json_server_default = PLUGIN_MODULE.compare_json_server_default
 
@@ -310,7 +304,6 @@ def test_plugin_register_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_candidate_env_registers_plugin_and_keeps_native_comparator_options(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    module_name = "app.core.db.alembic_json_server_defaults"
     registrations: list[tuple[Any, str]] = []
 
     def _record_registration(module: Any, plugin_name: str) -> None:
@@ -322,7 +315,6 @@ def test_candidate_env_registers_plugin_and_keeps_native_comparator_options(
         SimpleNamespace(setup_plugin_from_module=_record_registration),
     )
     monkeypatch.setattr(PLUGIN_MODULE, "_registered", False)
-    monkeypatch.setitem(sys.modules, module_name, PLUGIN_MODULE)
     configured: list[dict[str, Any]] = []
     metadata = object()
     include_object = object()
