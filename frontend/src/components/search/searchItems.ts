@@ -33,7 +33,7 @@ const normalize = (value: string): string => value.toLowerCase().replaceAll("ё"
  * order of `entries`.
  */
 export function rankEntries(entries: readonly SearchEntry[], query: string): SearchItem[] {
-  const words = normalize(query).split(/\s+/).filter(Boolean)
+  const words = normalize(query).split(/\s/).filter(Boolean)
   const [first] = words
   if (first === undefined) return []
   const phrase = words.join(" ")
@@ -41,13 +41,13 @@ export function rankEntries(entries: readonly SearchEntry[], query: string): Sea
   const ranked: { item: SearchItem; rank: number }[] = []
   for (const { keywords, alias, ...item } of entries) {
     const title = normalize(item.title)
-    const short = normalize(alias ?? "")
-    const text = `${title} ${short} ${normalize(keywords ?? "")}`
+    // A missing alias or keyword line joins as nothing.
+    const text = normalize([item.title, alias, keywords].join(" "))
     if (!words.every((word) => text.includes(word))) continue
     let rank = 3
-    if (title.startsWith(phrase) || short === phrase) rank = 0
+    if (title.startsWith(phrase) || (alias !== undefined && normalize(alias) === phrase)) rank = 0
     else if (words.every((word) => title.includes(word)))
-      rank = title.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(first)) ? 1 : 2
+      rank = title.split(/[^\p{L}\p{N}]/u).some((part) => part.startsWith(first)) ? 1 : 2
     ranked.push({ item, rank })
   }
   return ranked

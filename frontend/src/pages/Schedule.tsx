@@ -135,10 +135,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   // refresh/share both preserve the selected week (mirror of Events/News), and
   // open a `?lesson=` from the search dialog. Every parity week is passed: the
   // requested lesson need not be in the shown one.
-  const openLessonDetails = useCallback(
-    (lesson: Lesson) => openDialog("details", lesson),
-    [openDialog]
-  )
+  const openLessonDetails = (lesson: Lesson) => openDialog("details", lesson)
   useScheduleURLSync(scheduleData.rawSchedule, openLessonDetails)
 
   /* ── Confirm dialog + export state ─────────────────────── */

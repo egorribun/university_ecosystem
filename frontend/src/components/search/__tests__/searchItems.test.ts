@@ -55,6 +55,13 @@ describe("rankEntries", () => {
     expect(titles(entries, "main library")).toEqual(["City library of Main street", "Main"])
   })
 
+  it("does not join the end of one field to the start of the next", () => {
+    const entries = [entry("Abc", { keywords: "def" }), entry("Ghi", { alias: "jkl" })]
+
+    expect(titles(entries, "cd")).toEqual([])
+    expect(titles(entries, "ij")).toEqual([])
+  })
+
   it("starts words after any punctuation", () => {
     const entries = [entry("Корпус x101"), entry("ГУК-101 · Зал")]
 

@@ -277,16 +277,19 @@ function captureReadinessFrames() {
 /** Scoped spy + mockRestore: restoreAllMocks would wipe the global setupTests
  *  matchMedia vi.fn() implementation for later tests. */
 function preferReducedMotion() {
-  return vi.spyOn(window, "matchMedia").mockReturnValue({
-    matches: true,
-    media: "(prefers-reduced-motion: reduce)",
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  } as unknown as MediaQueryList)
+  return vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) =>
+      ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }) as unknown as MediaQueryList
+  )
 }
 
 const CAMPUS_INTRO_FLIGHT = {
@@ -1709,6 +1712,30 @@ describe("MapLibreMap focused POI", () => {
 
     rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} focusedPoi={{ id: poi.id }} />)
     expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
+  })
+
+  it("jumps to the requested place for a reader who asked for less motion", () => {
+    const matchMedia = preferReducedMotion()
+    const ref = makeRef(makeMap())
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} focusedPoi={{ id: poi.id }} />)
+
+    expect(easeSpy(ref)).toHaveBeenCalledExactlyOnceWith({
+      center: [poi.coords[1], poi.coords[0]],
+      duration: 0,
+    })
+    matchMedia.mockRestore()
+  })
+
+  it("pans with the map it currently holds", () => {
+    const [first, second] = [makeRef(makeMap()), makeRef(makeMap())]
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={first} />)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={second} focusedPoi={{ id: poi.id }} />)
+
+    expect(easeSpy(second)).toHaveBeenCalledOnce()
+    expect(easeSpy(first)).not.toHaveBeenCalled()
   })
 
   it("keeps an open popup when the request is withdrawn", () => {

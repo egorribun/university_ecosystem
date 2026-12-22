@@ -160,6 +160,10 @@ describe("search dialog: pages and settings", () => {
     const sections = await group("Pages and settings")
     const row = within(sections).getByRole("button", { name: /^Password/u })
     expect(row).toHaveTextContent("Settings · Security")
+    // A source that answered with nothing gets no heading of its own.
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results found: 1"))
+    expect(headings()).toEqual(["Pages and settings"])
+    expect(screen.queryByText(/No connection/u)).not.toBeInTheDocument()
     fireEvent.click(row)
 
     expect(openedUrl()).toBe("/settings?tab=security")
@@ -209,6 +213,37 @@ describe("search dialog: pages and settings", () => {
 
     fireEvent.click(within(await group("Pages and settings")).getByRole("button"))
     expect(openedUrl()).toBe("/admin/feature-flags")
+  })
+
+  it("lets the arrow keys move the caret when a failed search lists nothing", async () => {
+    answerSearch = () => Promise.reject(new Error("boom"))
+    const { input } = renderDialog()
+    type(input, "zzzz")
+    await screen.findByRole("alert")
+
+    // `fireEvent` answers false when the default action was prevented.
+    expect(fireEvent.keyDown(input, { key: "ArrowDown" })).toBe(true)
+    expect(fireEvent.keyDown(input, { key: "ArrowUp" })).toBe(true)
+  })
+
+  it("lists the browser's rows from the second character on", async () => {
+    const { input } = renderDialog()
+    type(input, "se")
+
+    expect(rows(await group("Pages and settings"))[0]).toBe("Settings")
+  })
+
+  it.each([
+    ["admin pages", "feature flags"],
+    ["a schedule", "algebra"],
+  ])("offers no %s before the account is confirmed", async (_what, query) => {
+    signIn({ id: "ssr-stub", role: query === "algebra" ? "student" : "admin" })
+    const { input } = renderDialog()
+    type(input, query)
+
+    await screen.findByText("No matching results")
+    expect(screen.queryByRole("group")).not.toBeInTheDocument()
+    expect(requestedUrls()).toEqual(["/search"])
   })
 
   it("does not list anything, or load the schedule, for a single character", async () => {
@@ -361,6 +396,38 @@ describe("search dialog: own chats", () => {
   })
 })
 
+describe("search dialog: cached answers offline", () => {
+  const offlineNote = "No connection: news, events and chats were not searched."
+
+  /** An answer the dialog already holds, old enough to be asked for again. */
+  function searchOfflineWithCached(results: ServerResults) {
+    onlineManager.setOnline(false)
+    const view = renderDialog()
+    view.client.setQueryData(
+      ["search", "zzzz", "user-1"],
+      { query: "zzzz", results },
+      { updatedAt: 1 }
+    )
+    type(view.input, "zzzz")
+    return view
+  }
+
+  it("shows the cached rows without calling them unsearched", async () => {
+    searchOfflineWithCached({ chats: [chat("c1", "Zzzz club")] })
+
+    expect(rows(await group("Chats"))).toEqual(["Zzzz club"])
+    expect(screen.queryByText(offlineNote)).not.toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("Results found: 1")
+  })
+
+  it("says that a cached empty answer matched nothing", async () => {
+    searchOfflineWithCached({})
+
+    expect(await screen.findByText("No matching results")).toBeInTheDocument()
+    expect(screen.queryByText(offlineNote)).not.toBeInTheDocument()
+  })
+})
+
 describe("search dialog: groups together", () => {
   const news = {
     id: "n1",
@@ -370,6 +437,36 @@ describe("search dialog: groups together", () => {
     score: 1,
     url: "/news/n1",
   }
+
+  it("marks every row with the icon of what it is", async () => {
+    serverResults = {
+      news: [news],
+      events: [{ ...news, id: "e1", type: "events", title: "Algebra night", url: "/events/e1" }],
+      chats: [chat("c1", "Algebra club")],
+    }
+    const { input } = renderDialog()
+    const icon = (name: string | RegExp) =>
+      screen.getByRole("button", { name }).querySelector("svg")?.getAttribute("class")
+    type(input, "algebra")
+    await group("Chats")
+
+    expect(icon(/^Algebra basics/u)).toContain("lucide-calendar-clock")
+    expect(icon("Algebra club")).toContain("lucide-message-square")
+    expect(icon("Algebra olympiad")).toContain("lucide-file-text")
+    expect(icon("Algebra night")).toContain("lucide-calendar ")
+
+    type(input, "password")
+    await group("Pages and settings")
+    expect(icon(/^Password/u)).toContain("lucide-compass")
+
+    type(input, "гук")
+    await group("Campus")
+    expect(icon(/^Main Building/u)).toContain("lucide-building")
+    expect(icon(/^ГУК-101/u)).toContain("lucide-door-open")
+
+    type(input, "vykhino")
+    await waitFor(() => expect(icon(/^Vykhino/u)).toContain("lucide-map-pin"))
+  })
 
   it("orders the groups and keeps the selected row while the server answers", async () => {
     let answer: () => void = () => {}

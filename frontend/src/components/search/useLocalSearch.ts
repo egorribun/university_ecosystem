@@ -17,7 +17,8 @@ import { rankEntries, type SearchGroup } from "./searchItems"
 import { getSectionEntries } from "./sectionEntries"
 
 export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
-  const { t, i18n } = useTranslation(["navigation", "settings", "schedule", "map", "messenger"])
+  // `useScheduleConfig` below loads the schedule texts.
+  const { t, i18n } = useTranslation(["navigation", "settings", "map", "messenger"])
   const language = i18n.resolvedLanguage ?? i18n.language
   const active = open && query.length >= 2
 
@@ -32,23 +33,17 @@ export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
 
   const { data: lessons } = useQuery({
     ...pageScheduleQueryOptions(groupId, false, language),
-    enabled: active && groupId !== null,
+    // Without a group the answer is an empty list and no request is made.
+    enabled: active,
   })
   const { normalizeLessons, getDayLabel, weekdayBackend, lessonTypeLabels } = useScheduleConfig()
 
   const [campus, setCampus] = useState<typeof import("./campusEntries") | null>(null)
+  // The campus data is a chunk of its own, fetched for the first query that can
+  // use it. A repeated import answers from the module cache.
   useEffect(() => {
-    if (!active || campus) return
-    let current = true
-    import("./campusEntries")
-      .then((loaded) => {
-        if (current) setCampus(loaded)
-      })
-      .catch(logError)
-    return () => {
-      current = false
-    }
-  }, [active, campus])
+    if (active) import("./campusEntries").then(setCampus).catch(logError)
+  }, [active])
 
   const sectionEntries = useMemo(
     () => (active ? getSectionEntries(t, role) : []),
@@ -56,7 +51,7 @@ export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
   )
   const scheduleEntries = useMemo(
     () =>
-      active && groupId !== null && lessons
+      active && lessons
         ? getScheduleEntries(normalizeLessons(lessons), {
             weekdays: weekdayBackend,
             day: getDayLabel,
@@ -64,7 +59,7 @@ export function useLocalSearch(open: boolean, query: string): SearchGroup[] {
             parity: (parity) => t(`schedule:parity.${parity}`),
           })
         : [],
-    [active, groupId, lessons, normalizeLessons, weekdayBackend, getDayLabel, lessonTypeLabels, t]
+    [active, lessons, normalizeLessons, weekdayBackend, getDayLabel, lessonTypeLabels, t]
   )
   const campusEntries = useMemo(
     () => (active && campus ? campus.getCampusEntries(language, t) : []),

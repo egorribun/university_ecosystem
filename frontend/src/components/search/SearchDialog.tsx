@@ -440,25 +440,23 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
               )}
 
               {/* Search Results */}
-              {groups.length > 0 && (
-                <div className="p-2">
-                  {groups.map((group) => (
-                    <div
-                      key={group.id}
-                      role="group"
-                      aria-labelledby={`${groupHeadingId}-${group.id}`}
+              <div className="p-2 empty:hidden">
+                {groups.map((group) => (
+                  <div
+                    key={group.id}
+                    role="group"
+                    aria-labelledby={`${groupHeadingId}-${group.id}`}
+                  >
+                    <h3
+                      id={`${groupHeadingId}-${group.id}`}
+                      className="px-3 py-1.5 text-xs font-medium text-text-tertiary"
                     >
-                      <h3
-                        id={`${groupHeadingId}-${group.id}`}
-                        className="px-3 py-1.5 text-xs font-medium text-text-tertiary"
-                      >
-                        {groupLabels[group.id]}
-                      </h3>
-                      {group.items.map(renderResult)}
-                    </div>
-                  ))}
-                </div>
-              )}
+                      {groupLabels[group.id]}
+                    </h3>
+                    {group.items.map(renderResult)}
+                  </div>
+                ))}
+              </div>
 
               {/* Loading */}
               {isLoading && showResults && (
