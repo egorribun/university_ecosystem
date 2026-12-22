@@ -658,6 +658,10 @@ async function openArticle(paging: Paging, count: number) {
       await idle()
       history.splice(0, history.length, shown())
     },
+    // While a write is pending: the next page is asked for and left to arrive.
+    async clickMore() {
+      await user.click(screen.getByRole("button", { name: MORE_LABEL }))
+    },
     async post() {
       const sent = writes.length
       const draft = screen.getByRole("textbox", { name: "news:form.commentAriaLabel" })
@@ -807,6 +811,57 @@ describe("NewsDetail comment pagination control", () => {
         await article.respond(0)
         await article.idle()
         expect(article.history).toEqual(expected)
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  const shownComments = () =>
+    screen.getAllByText(/^Comment number \d+$/).map((node) => node.textContent)
+  const firstComments = (count: number) =>
+    Array.from({ length: count }, (_, index) => `Comment number ${index}`)
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: a page loaded during a post stays when the post fails",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.post()
+        await article.clickMore()
+        await screen.findByText("Comment number 22")
+
+        article.gate.holdReads = true
+        await article.respond(0, false)
+        await waitFor(() => expect(screen.queryByText(NEW_TEXT, { selector: "p" })).toBeNull())
+        expect(shownComments()).toEqual(firstComments(23))
+        await article.releaseReads()
+        await article.idle()
+        expect(shownComments()).toEqual(firstComments(23))
+        expect(article.history).toEqual([true, false])
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
+  it.each(["cursor", "offset"] as const)(
+    "%s paging: a page loaded during a deletion stays when the deletion fails",
+    async (paging) => {
+      const article = await openArticle(paging, 23)
+      try {
+        await article.remove("Comment number 0")
+        await article.clickMore()
+        await screen.findByText("Comment number 22")
+
+        article.gate.holdReads = true
+        await article.respond(0, false)
+        await screen.findByText("Comment number 0")
+        expect(shownComments()).toEqual(firstComments(23))
+        await article.releaseReads()
+        await article.idle()
+        expect(shownComments()).toEqual(firstComments(23))
+        expect(article.history).toEqual([true, false])
       } finally {
         await article.close()
       }

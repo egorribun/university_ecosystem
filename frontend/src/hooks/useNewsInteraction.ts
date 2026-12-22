@@ -91,6 +91,47 @@ function mapPages(
   }
 }
 
+// The server lists comments oldest first and breaks ties by id.
+function byServerOrder(a: NewsComment, b: NewsComment) {
+  return Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id)
+}
+
+function holdsComment(data: InteractionPages, commentId: string) {
+  return data.pages.some((page) => page.comments.some((comment) => comment.id === commentId))
+}
+
+// The count follows the comment: data that no longer holds it stays as it is.
+function withoutComment(data: InteractionPages, commentId: string): InteractionPages {
+  if (!holdsComment(data, commentId)) return data
+  const loaded = flattenInteractions(data).comments.length
+  return mapPages(data, (page) => ({
+    ...page,
+    comments: page.comments.filter((c) => c.id !== commentId),
+    comments_count: Math.max(0, (page.comments_count ?? loaded) - 1),
+  }))
+}
+
+// Puts a comment back on its page, unless a refetch has already returned it.
+function withRestoredComment(
+  data: InteractionPages,
+  previous: InteractionPages,
+  commentId: string
+): InteractionPages {
+  if (holdsComment(data, commentId) || !holdsComment(previous, commentId)) return data
+  const loaded = flattenInteractions(data).comments.length
+  return {
+    ...data,
+    pages: data.pages.map((page, index) => {
+      const removed = previous.pages[index]?.comments.filter((c) => c.id === commentId) ?? []
+      return {
+        ...page,
+        comments: [...page.comments, ...removed].sort(byServerOrder),
+        comments_count: (page.comments_count ?? loaded) + 1,
+      }
+    }),
+  }
+}
+
 interface NewsInteractionOptions {
   /**
    * Summary already known from the news payload. It is shown at once, but it
@@ -205,6 +246,13 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     void refetch()
   }, [refetch])
 
+  // A failed write takes back only its own change from what is shown now. Putting
+  // the earlier snapshot back would also drop what arrived since it was taken,
+  // such as a page that "show more" loaded or another pending write.
+  const undoInCache = (undo: (current: InteractionPages) => InteractionPages) => {
+    queryClient.setQueryData<InteractionPages>(queryKey, (current) => current && undo(current))
+  }
+
   const likeMutation = useMutation({
     networkMode: "always",
     meta: { persist: false },
@@ -234,7 +282,8 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
-        queryClient.setQueryData(queryKey, context.previous)
+        const { is_liked, likes_count } = flattenInteractions(context.previous)
+        undoInCache((current) => mapPages(current, (page) => ({ ...page, is_liked, likes_count })))
       }
     },
     onSettled: (_data, _error, _variables, context) => {
@@ -255,10 +304,11 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       await queryClient.cancelQueries({ queryKey })
       if (!ownsSession()) return { previous: undefined, ownsSession }
       const previous = queryClient.getQueryData<InteractionPages>(queryKey)
+      const optimisticId = OPTIMISTIC_COMMENT_ID_PREFIX + crypto.randomUUID()
       if (previous) {
         // Optimistic comment
         const optimisticComment: NewsComment = {
-          id: OPTIMISTIC_COMMENT_ID_PREFIX + crypto.randomUUID(),
+          id: optimisticId,
           content,
           user_id: user?.id ?? "",
           user_name: user?.full_name ?? "You",
@@ -274,11 +324,12 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           }))
         )
       }
-      return { previous, ownsSession }
+      return { previous, ownsSession, optimisticId }
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
-        queryClient.setQueryData(queryKey, context.previous)
+        const { optimisticId } = context
+        undoInCache((current) => withoutComment(current, optimisticId))
       }
     },
     onSettled: (_data, _error, _variables, context) => {
@@ -314,9 +365,17 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       }
       return { previous, ownsSession }
     },
-    onError: (_err, _variables, context) => {
+    onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
-        queryClient.setQueryData(queryKey, context.previous)
+        const original = flattenInteractions(context.previous).comments.find(
+          (c) => c.id === commentId
+        )
+        undoInCache((current) =>
+          mapPages(current, (page) => ({
+            ...page,
+            comments: page.comments.map((c) => (c.id === commentId ? (original ?? c) : c)),
+          }))
+        )
       }
     },
     onSettled: (_data, _error, _variables, context) => {
@@ -337,21 +396,14 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       if (!ownsSession()) return { previous: undefined, ownsSession }
       const previous = queryClient.getQueryData<InteractionPages>(queryKey)
       if (previous) {
-        const loaded = flattenInteractions(previous).comments.length
-        queryClient.setQueryData<InteractionPages>(
-          queryKey,
-          mapPages(previous, (page) => ({
-            ...page,
-            comments: page.comments.filter((c) => c.id !== commentId),
-            comments_count: Math.max(0, (page.comments_count ?? loaded) - 1),
-          }))
-        )
+        queryClient.setQueryData<InteractionPages>(queryKey, withoutComment(previous, commentId))
       }
       return { previous, ownsSession }
     },
-    onError: (_err, _variables, context) => {
+    onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
-        queryClient.setQueryData(queryKey, context.previous)
+        const { previous } = context
+        undoInCache((current) => withRestoredComment(current, previous, commentId))
       }
     },
     onSettled: (_data, _error, _variables, context) => {

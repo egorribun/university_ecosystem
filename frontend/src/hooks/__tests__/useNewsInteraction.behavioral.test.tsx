@@ -819,3 +819,175 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
     }
   })
 })
+
+describe("useNewsInteraction — a failed write takes back only its own change", () => {
+  const key = interactionKey(NEWS_ID)
+  const serverData = (comments: NewsComment[], count = comments.length): NewsInteractions => ({
+    likes_count: 3,
+    is_liked: false,
+    comments,
+    comments_count: count,
+  })
+
+  async function openHook(initial: NewsInteractions) {
+    const reads = vi.spyOn(api, "get").mockResolvedValue(okResponse(initial))
+    const { client, wrapper } = createWrapper()
+    const hook = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
+    await waitFor(() => expect(hook.result.current.commentsStatus).toBe("ready"))
+    // From here on reads stay unanswered unless a test answers one, so whatever
+    // is shown after a failed write is what the rollback itself left.
+    reads.mockReturnValue(new Promise<never>(() => {}))
+    return {
+      ...hook,
+      client,
+      reads,
+      texts: () => hook.result.current.interactions?.comments.map((comment) => comment.content),
+      count: () => hook.result.current.interactions?.comments_count,
+      async refetch(data: NewsInteractions) {
+        reads.mockResolvedValueOnce(okResponse(data))
+        await act(() => client.refetchQueries({ queryKey: key }))
+      },
+      close() {
+        hook.unmount()
+        client.clear()
+      },
+    }
+  }
+
+  // Starts a write and returns how to fail it; the request stays pending until then.
+  async function startWrite(method: "post" | "patch" | "delete", start: () => Promise<unknown>) {
+    const response = deferred<AxiosResponse>()
+    const request = vi.spyOn(api, method).mockReturnValueOnce(response.promise)
+    const sent = request.mock.calls.length
+    let outcome!: Promise<unknown>
+    await act(async () => {
+      outcome = start().catch((error: unknown) => error)
+    })
+    await waitFor(() => expect(request.mock.calls.length).toBe(sent + 1))
+    return async () => {
+      const failure = new Error("Rejected")
+      await act(async () => {
+        response.reject(failure)
+        expect(await outcome).toBe(failure)
+      })
+    }
+  }
+
+  it("removes only the failed post while another one is still pending", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const failFirst = await startWrite("post", () => view.result.current.addComment("first"))
+      await startWrite("post", () => view.result.current.addComment("second"))
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "first", "second"]))
+      expect(view.count()).toBe(3)
+
+      await failFirst()
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "second"]))
+      expect(view.count()).toBe(2)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("leaves fresh server data alone when the post it replaced fails", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const fail = await startWrite("post", () => view.result.current.addComment("draft"))
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "draft"]))
+      await view.refetch(serverData([makeComment(1), makeComment(2)]))
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "Comment 2"]))
+
+      await fail()
+      expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
+      expect(view.count()).toBe(2)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("puts a comment whose deletion failed back in the server's order", async () => {
+    // Listed oldest first; the ids run the other way, so only time gives this order.
+    const at = (second: number, id: number) => ({
+      ...makeComment(id),
+      created_at: `2026-08-09T12:00:0${second}Z`,
+    })
+    const comments = [at(1, 9), at(2, 5), at(3, 1)]
+    const view = await openHook(serverData(comments, 7))
+    try {
+      const fail = await startWrite("delete", () =>
+        view.result.current.deleteCommentAsync(comments[1]!.id)
+      )
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 9", "Comment 1"]))
+      expect(view.count()).toBe(6)
+
+      await fail()
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 9", "Comment 5", "Comment 1"]))
+      expect(view.count()).toBe(7)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("does not add a second copy when a refetch already returned the comment", async () => {
+    const initial = serverData([makeComment(1), makeComment(2)])
+    const view = await openHook(initial)
+    try {
+      const fail = await startWrite("delete", () =>
+        view.result.current.deleteCommentAsync(makeComment(1).id)
+      )
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 2"]))
+      await view.refetch(initial)
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "Comment 2"]))
+
+      await fail()
+      expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
+      expect(view.count()).toBe(2)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("keeps the count when the list never held the comment", async () => {
+    const view = await openHook(serverData([makeComment(1)], 5))
+    try {
+      const fail = await startWrite("delete", () =>
+        view.result.current.deleteCommentAsync(makeComment(9).id)
+      )
+      expect(view.count()).toBe(5)
+
+      await fail()
+      expect(view.texts()).toEqual(["Comment 1"])
+      expect(view.count()).toBe(5)
+    } finally {
+      view.close()
+    }
+  })
+
+  it.each(["edit", "like"] as const)(
+    "keeps a page loaded during a pending %s when it fails",
+    async (write) => {
+      // The first comment already says what the draft says: it must not change.
+      const initial = serverData([makeComment(1, "draft"), makeComment(2)], 3)
+      const view = await openHook(initial)
+      try {
+        const fail = await startWrite(write === "edit" ? "patch" : "post", () =>
+          write === "edit"
+            ? view.result.current.updateCommentAsync(makeComment(2).id, "draft")
+            : view.result.current.toggleLikeAsync()
+        )
+        view.reads.mockResolvedValueOnce(okResponse(serverData([makeComment(3)], 3)))
+        act(() => view.result.current.loadMoreComments())
+        await waitFor(() => expect(view.texts()).toHaveLength(3))
+
+        await fail()
+        await waitFor(() =>
+          expect(view.result.current.interactions).toEqual(
+            serverData([makeComment(1, "draft"), makeComment(2), makeComment(3)], 3)
+          )
+        )
+      } finally {
+        view.close()
+      }
+    }
+  )
+})
