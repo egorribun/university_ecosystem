@@ -365,8 +365,10 @@ function RootShell({ children }: { children: React.ReactNode }) {
   const themeInitScriptSrc = isStaticSpaDocumentMount ? undefined : getThemeInitScriptSrc()
   // On a client document mount, keep the attributes already selected by the
   // parser-run pre-paint asset. Hydration continues to prefer the request locale.
-  // After the first render ThemeContext owns "light" / "dark". Repeating the
-  // class it set keeps a later shell render from removing it.
+  // After the first render ThemeContext owns the theme class and LanguageContext
+  // owns `lang`. The React Compiler computes htmlClassName and `lang` once per
+  // mounted shell, so React does not write either attribute again. Without the
+  // compiler (vitest) a later render reads the DOM and repeats what it finds.
   const browserThemeClass =
     typeof document === "undefined"
       ? undefined

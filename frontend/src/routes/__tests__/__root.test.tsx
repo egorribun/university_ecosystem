@@ -697,17 +697,25 @@ describe("__root.tsx components", () => {
       expect(document.documentElement.className).not.toContain("dark")
     })
 
-    it("keeps the light class when the shell renders again after a theme switch", () => {
-      // The pre-paint asset selected dark; ThemeContext then switched to light.
+    it("keeps the chosen theme class and lang through a later navigation", () => {
+      // The pre-paint asset selected dark and Russian.
       document.documentElement.classList.add("dark")
+      document.documentElement.setAttribute("lang", "ru")
       const Shell = shellComponentOf(Route.options)
-      const view = renderDocumentShell(Shell, <div>Before the switch</div>)
+      const view = renderDocumentShell(Shell, <div>First page</div>)
       expect(document.documentElement.className).toBe("dark")
+      expect(document.documentElement.getAttribute("lang")).toBe("ru")
 
+      // What ThemeContext writes on a theme change.
       document.documentElement.classList.replace("dark", "light")
-      view.rerender(<Shell>After the switch</Shell>)
+      // What LanguageContext writes on a language change.
+      window.__UE_SELECTED_LANG__ = "en"
+      document.documentElement.setAttribute("lang", "en")
+      // A client navigation renders the shell again with the next page.
+      view.rerender(<Shell>Second page</Shell>)
 
       expect(document.documentElement.className).toBe("light")
+      expect(document.documentElement.getAttribute("lang")).toBe("en")
     })
 
     it.each([

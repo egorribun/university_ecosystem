@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
 import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -26,12 +27,20 @@ def test_admin_smoke_checkout_does_not_persist_checkout_credentials() -> None:
     assert checkouts[0].get("with", {}).get("persist-credentials") is False
 
 
-def test_admin_smoke_runs_a_separate_session_revocation_redis() -> None:
+@pytest.mark.parametrize(
+    ("workflow_file", "job_name"),
+    [
+        (WORKFLOW_FILE, "admin-smoke"),
+        (DEFAULT_WORKFLOW_FILE.with_name("visual-audit.yml"), "visual-audit"),
+    ],
+    ids=["admin-smoke", "visual-audit"],
+)
+def test_signed_in_browser_workflows_run_a_separate_session_revocation_redis(
+    workflow_file: Path, job_name: str
+) -> None:
     # Authenticated requests fail closed with HTTP 503 when the revocation Redis
-    # is unreachable, so the smoke needs its own instance beside the cache one.
-    job = yaml.safe_load(WORKFLOW_FILE.read_text(encoding="utf-8"))["jobs"][
-        "admin-smoke"
-    ]
+    # is unreachable, so these jobs need their own instance beside the cache one.
+    job = yaml.safe_load(workflow_file.read_text(encoding="utf-8"))["jobs"][job_name]
     cache = urlsplit(job["env"]["CACHE_REDIS_URL"])
     revocation = urlsplit(job["env"]["REVOCATION_REDIS_URL"])
     services = job["services"]

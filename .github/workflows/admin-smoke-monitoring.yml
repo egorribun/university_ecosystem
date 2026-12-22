@@ -9,6 +9,11 @@
 # errors fail the run. Artifacts contain sanitized sidecars and screenshots
 # from this invocation only.
 #
+# What a passing run does not prove: that admin data loads. The job starts no
+# SpiceDB, so admin API requests that ask it for permission (audit log, feature
+# flags, notification dead letters) answer HTTP 503 and the smoke still passes:
+# a capture checks the page shell and its heading, not the API responses.
+#
 # Manual runs use `workflow_dispatch`; scheduled runs use Monday 03:00 UTC.
 # GitHub requires this workflow file to be present on the repository's default
 # branch for schedule and manual activation. A copy that exists only on a
