@@ -49,7 +49,8 @@ active TOTP key.
   depends on the old token key ([deployment guide](../DEPLOY.en.md)).
 - Users who want the integration back have no migration path: it would be a new
   feature.
-- The Content-Security-Policy still allows the two Spotify origins, and the user
-  schema still declares three `spotify_*` fields that always carry their
-  defaults. The files that hold them are bound by Semgrep dispositions, so they
-  change together with the next rebinding of those dispositions.
+- The Content-Security-Policy still allows the two Spotify origins. The files
+  that hold them are bound by Semgrep dispositions, so they change together with
+  the next rebinding of those dispositions.
+- The user schema still declares three `spotify_*` fields that always carry
+  their defaults, so the shape of v1 user responses does not change.
