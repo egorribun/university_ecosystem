@@ -210,6 +210,36 @@ def test_valid_policy_includes_production_and_excludes_tests(
     assert _tier0_errors(tier0_case) == []
 
 
+def test_every_tier0_python_source_keeps_its_function_measurement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Python's component floor for functions is 0, so the validator also accepts
+    # "unsupported" for a Tier 0 file. The producer reports that only for a source
+    # it cannot parse, so no Tier 0 source may be one.
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/quality"))
+    producer = importlib.import_module("normalize_coverage_reports")
+    monkeypatch.setattr(producer, "REPOSITORY_ROOT", ROOT)
+    rules, error = producer._load_tier0_rules()
+    assert error is None
+    contract = json.loads(
+        (ROOT / "quality/quality-contract.json").read_text(encoding="utf-8")
+    )
+    tier0 = [
+        source
+        for root in contract["coverage_scope"]["python"]
+        for path in (ROOT / root).rglob("*.py")
+        for source in [path.relative_to(ROOT).as_posix()]
+        if any(producer._tier0_rule_matches(source, rule) for rule in rules)
+    ]
+
+    assert TRACKED_PYTHON_TIER0 in tier0
+    assert [
+        source
+        for source in tier0
+        if producer._derive_python_function_metric(source, {}) is None
+    ] == []
+
+
 def test_repository_policy_matches_coverage_producer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

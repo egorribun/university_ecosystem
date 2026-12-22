@@ -66,6 +66,18 @@ describe("eventDateTime edge cases", () => {
     })
   })
 
+  it.each([
+    ["Europe/Moscow", "9999-12-31T20:00:00.000Z"],
+    ["America/New_York", "+010000-01-01T04:00:00.000Z"],
+  ])("resolves the last evening of year 9999 in %s", (timeZone, iso) => {
+    // The offsets are sampled around the typed time, partly in year 10000.
+    expect(resolveCampusWallTime("9999-12-31T23:00", timeZone)).toEqual({
+      status: "valid",
+      epochMilliseconds: Date.parse(iso),
+      iso,
+    })
+  })
+
   it("rejects skipped date-line days, 30-minute DST gaps, and sub-minute LMT gaps as nonexistent", () => {
     // Pacific/Apia skipped 2011-12-30 completely when crossing the International Date Line (+24h).
     expect(resolveCampusWallTime("2011-12-30T10:00", "Pacific/Apia")).toEqual({

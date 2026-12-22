@@ -4,7 +4,7 @@
 // The sources are parsed with the TypeScript compiler API so that a string match or a
 // comment cannot satisfy the census.
 //
-// The same pass rejects test files that write or delete process.env.TZ: Stryker runs
+// The same pass rejects test files that change process.env.TZ: Stryker runs
 // Vitest in worker threads, where that changes the variable but not the zone of Date.
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
@@ -505,11 +505,6 @@ function isProcessEnv(node: ts.Expression): boolean {
   return member?.name === "env" && isNamed(member.object, "process")
 }
 
-function isZoneVariable(node: ts.Expression): boolean {
-  const member = memberOf(node)
-  return member?.name === "TZ" && isProcessEnv(member.object)
-}
-
 function namesZone({ name }: ts.ObjectLiteralElementLike): boolean {
   if (name === undefined) return false
   if (ts.isComputedPropertyName(name)) {
@@ -518,31 +513,67 @@ function namesZone({ name }: ts.ObjectLiteralElementLike): boolean {
   return (ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === "TZ"
 }
 
-/** An assignment, delete, `Object.assign` or `vi.stubEnv` that changes process.env.TZ. */
-export function writesZoneVariable(node: ts.Node): boolean {
-  if (ts.isBinaryExpression(node)) {
-    const { kind } = node.operatorToken
-    return (
-      kind >= ts.SyntaxKind.FirstAssignment &&
-      kind <= ts.SyntaxKind.LastAssignment &&
-      isZoneVariable(node.left)
-    )
+function objectNamesZone(node: ts.Expression): boolean {
+  const literal = unwrapExpression(node)
+  return ts.isObjectLiteralExpression(literal) && literal.properties.some(namesZone)
+}
+
+// Names the file binds straight to process.env: `const env = process.env`.
+function processEnvAliases(sourceFile: ts.SourceFile): Set<string> {
+  const aliases = new Set<string>()
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined &&
+      isProcessEnv(node.initializer)
+    ) {
+      aliases.add(node.name.text)
+    }
+    ts.forEachChild(node, visit)
   }
-  if (ts.isDeleteExpression(node)) return isZoneVariable(node.expression)
-  if (!ts.isCallExpression(node)) return false
-  const callee = memberOf(node.expression)
-  const [first, ...rest] = node.arguments
-  if (callee === undefined || first === undefined) return false
-  if (callee.name === "stubEnv" && isNamed(callee.object, "vi")) {
-    return ts.isStringLiteralLike(first) && first.text === "TZ"
+  visit(sourceFile)
+  return aliases
+}
+
+/**
+ * Tells whether a node of this file changes process.env.TZ: an assignment (of the
+ * variable or of a whole new process.env), a delete, `Object.assign` or
+ * `vi.stubEnv`.
+ */
+export function zoneWriteDetector(sourceFile: ts.SourceFile): (node: ts.Node) => boolean {
+  const aliases = processEnvAliases(sourceFile)
+  const isEnv = (node: ts.Expression): boolean => {
+    const target = unwrapExpression(node)
+    return isProcessEnv(target) || (ts.isIdentifier(target) && aliases.has(target.text))
   }
-  if (callee.name !== "assign" || !isNamed(callee.object, "Object") || !isProcessEnv(first)) {
-    return false
+  const isZoneVariable = (node: ts.Expression): boolean => {
+    const member = memberOf(node)
+    return member?.name === "TZ" && isEnv(member.object)
   }
-  return rest.some((argument) => {
-    const literal = unwrapExpression(argument)
-    return ts.isObjectLiteralExpression(literal) && literal.properties.some(namesZone)
-  })
+
+  return (node) => {
+    if (ts.isBinaryExpression(node)) {
+      const { kind } = node.operatorToken
+      return (
+        kind >= ts.SyntaxKind.FirstAssignment &&
+        kind <= ts.SyntaxKind.LastAssignment &&
+        (isZoneVariable(node.left) || (isProcessEnv(node.left) && objectNamesZone(node.right)))
+      )
+    }
+    if (ts.isDeleteExpression(node)) return isZoneVariable(node.expression)
+    if (!ts.isCallExpression(node)) return false
+    const callee = memberOf(node.expression)
+    const [first, ...rest] = node.arguments
+    if (callee === undefined || first === undefined) return false
+    if (callee.name === "stubEnv" && isNamed(callee.object, "vi")) {
+      return ts.isStringLiteralLike(first) && first.text === "TZ"
+    }
+    if (callee.name !== "assign" || !isNamed(callee.object, "Object") || !isEnv(first)) {
+      return false
+    }
+    return rest.some(objectNamesZone)
+  }
 }
 
 export interface AssertionCensus {
@@ -690,9 +721,10 @@ export function createAssertionCensus(frontendRoot: string): AssertionCensus {
     const flagged: string[] = []
     const unsupported: string[] = []
     const zoneWrites: string[] = []
+    const writesZone = zoneWriteDetector(source)
     let blocks = 0
     const visit = (node: ts.Node) => {
-      if (writesZoneVariable(node)) {
+      if (writesZone(node)) {
         const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))
         zoneWrites.push(`${repoRelative(frontendRoot, path)}:${line + 1}: ${ZONE_WRITE_ADVICE}`)
       }

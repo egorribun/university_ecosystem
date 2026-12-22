@@ -295,6 +295,35 @@ describe("transition receipts", () => {
     expect(login.isCleared()).toBe(false)
   })
 
+  it("covers nothing when storage silently drops the write", () => {
+    expect(beginBrowserSessionTransition("login").status).toBe("verified")
+    const owned = storedNonce()
+    const writes = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => undefined)
+    let logout: ReturnType<typeof beginBrowserSessionTransition>
+    try {
+      logout = beginBrowserSessionTransition("logout")
+    } finally {
+      writes.mockRestore()
+    }
+
+    expect(logout.status).toBe("denied")
+    // The marker is still the one the tab owned: only the denial refuses it.
+    expect(storedNonce()).toBe(owned)
+    expect(logout.isCurrent()).toBe(false)
+  })
+
+  it("stays retired after the tab adopts another tab's marker", () => {
+    const login = beginBrowserSessionTransition("login")
+    expect(login.isCurrent()).toBe(true)
+
+    writeMarker({ nonce: "another-tab", hash: null })
+    expect(login.isCurrent()).toBe(false)
+    acceptBrowserSessionGeneration()
+
+    expect(isCurrentBrowserSession()).toBe(true)
+    expect(login.isCurrent()).toBe(false)
+  })
+
   it("binds a healthy tab to the marker that a keep-latch rotation writes", () => {
     rotateBrowserSession({ keepFailedRotation: true })
 

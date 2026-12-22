@@ -14,7 +14,7 @@ export const EventCardSkeleton: FC = () => {
       aria-busy="true"
       className="events-card-container flex h-full w-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs"
     >
-      <Skeleton rounded={false} className="h-48 w-full shrink-0 sm:h-52" />
+      <Skeleton className="h-48 w-full shrink-0 rounded-none sm:h-52" />
 
       <div className="flex flex-1 flex-col gap-2.5 p-4 pt-3">
         {/* Title */}

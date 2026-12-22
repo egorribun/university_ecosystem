@@ -99,8 +99,8 @@ def test_dashboard_distinguishes_configured_mutation_value_from_release_gate() -
 
     assert "Configured current patch-coverage floor: **100%**" in output
     assert "Tier 0 keeps 100% coverage" in output
-    assert "component floors remain blocking until" in output
-    assert "90% non-Tier 0 patch floor are not implemented" in output
+    assert "floors for measured component totals and for changed lines stay" in output
+    assert "no 90% floor or separate ratchet is planned" in output
     assert "Configured viable-mutation score value: **100%**" in output
     assert "nightly/manual lanes" in output
     assert "mutation jobs from the MVP release gate" in output

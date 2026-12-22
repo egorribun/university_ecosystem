@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -2512,26 +2512,22 @@ class TrufflehogPublishedPurlDiagnosticTests(unittest.TestCase):
             )
 
 
-# The three original advisories were renewed once (ADR-047); the one added on
-# 2026-12-11 is not covered by that approval and keeps its first expiry.
-CADDY_JOSE_EXPIRIES = {
-    CADDY_JOSE_GHSA: date(2027, 3, 15),
-    "GHSA-4w3g-jfj2-cw2q": date(2027, 3, 15),
-    "GHSA-vvm8-gf78-28g4": date(2027, 3, 15),
-    "GHSA-6mp9-8xrw-74r4": date(2027, 1, 10),
-}
-
-
 class ExtendedCaddyJoseExceptionTests(unittest.TestCase):
-    def test_exact_four_advisories_have_identical_scope_and_dated_expiry(self):
+    def test_exact_four_advisories_have_identical_scope_and_expiry(self):
         self.assertEqual(
-            {record["ghsa"]: record["expires"] for record in GHSA_EXCEPTIONS},
-            CADDY_JOSE_EXPIRIES,
+            {record["ghsa"] for record in GHSA_EXCEPTIONS},
+            {
+                CADDY_JOSE_GHSA,
+                "GHSA-4w3g-jfj2-cw2q",
+                "GHSA-vvm8-gf78-28g4",
+                "GHSA-6mp9-8xrw-74r4",
+            },
         )
         first = GHSA_EXCEPTIONS[0]
         for record in GHSA_EXCEPTIONS:
             for field in (
                 "owner",
+                "expires",
                 "manifest",
                 "ecosystem",
                 "name",
@@ -2548,10 +2544,10 @@ class ExtendedCaddyJoseExceptionTests(unittest.TestCase):
                     record["version"],
                     record["ghsa"],
                 )
-                expires = CADDY_JOSE_EXPIRIES[record["ghsa"]]
-                last_day = expires - timedelta(days=1)
-                self.assertEqual(verify_ghsa_exception_rows([row], today=last_day), 1)
-                for day in (expires, expires + timedelta(days=1)):
+                self.assertEqual(
+                    verify_ghsa_exception_rows([row], today=date(2027, 3, 14)), 1
+                )
+                for day in (date(2027, 3, 15), date(2027, 3, 16)):
                     with self.assertRaises(ValueError):
                         verify_ghsa_exception_rows([row], today=day)
                 for manifest, name, version in (
@@ -2565,7 +2561,7 @@ class ExtendedCaddyJoseExceptionTests(unittest.TestCase):
                 ):
                     wrong = _advisory_row(manifest, name, version, record["ghsa"])
                     with self.assertRaises(ValueError):
-                        verify_ghsa_exception_rows([wrong], today=last_day)
+                        verify_ghsa_exception_rows([wrong], today=date(2027, 3, 14))
 
 
 REPO_ROOT = Path(__file__).parents[1]

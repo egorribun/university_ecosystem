@@ -254,6 +254,38 @@ describe("LoginCredentialForm — caps lock", () => {
     await mountWithStub(() => ({ caps: true }))
     expect(screen.getByText(/caps/i)).toBeInTheDocument()
   })
+
+  it("preserves the password input styling and adds right padding when Caps Lock is active", async () => {
+    function CapsHarness(): ReactNode {
+      const [caps, setCaps] = useState(false)
+      const stub = useFormStub({ caps, setCaps })
+      return <LoginCredentialForm form={stub} />
+    }
+
+    await renderWithRouter({
+      ui: CapsHarness,
+      authProvider: false,
+      extraRoutes: [
+        { path: "/forgot-password", Component: () => <div>forgot</div> },
+        { path: "/register", Component: () => <div>register</div> },
+      ],
+    })
+
+    const password = screen.getByLabelText(/password/i, { selector: "input" })
+    const classesWithoutCaps = password.className.split(/\s+/u).filter(Boolean)
+    expect(password).not.toHaveClass("pr-24")
+
+    fireEvent.keyDown(password, { key: "A", modifierCapsLock: true })
+
+    expect(screen.getByText(/caps/i)).toBeInTheDocument()
+    expect(password).toHaveClass(...classesWithoutCaps, "pr-24")
+
+    fireEvent.keyUp(password, { key: "A", modifierCapsLock: false })
+
+    expect(screen.queryByText(/caps/i)).toBeNull()
+    expect(password).toHaveClass(...classesWithoutCaps)
+    expect(password).not.toHaveClass("pr-24")
+  })
 })
 
 // ── 4. Show / hide password toggle ──────────────────────────────────────────

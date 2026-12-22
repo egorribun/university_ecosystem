@@ -60,6 +60,33 @@ describe("mockBrowserTimeZone", () => {
     expect(before.getFullYear()).toBe(2027)
   })
 
+  it.each(["setFullYear", "setMonth", "setDate", "setHours", "setMinutes"] as const)(
+    "throws on Date#%s instead of writing in the host zone",
+    (setter) => {
+      browser = mockBrowserTimeZone("Pacific/Kiritimati")
+      const instant = new Date(INSTANT)
+
+      expect(() => instant[setter](15)).toThrow(`does not model Date#${setter}`)
+      expect(instant.toISOString()).toBe(INSTANT)
+
+      browser.restore()
+      instant[setter](15)
+      expect(instant.toISOString()).not.toBe(INSTANT)
+    }
+  )
+
+  it("refuses to stack a second zone and leaves the first one working", () => {
+    browser = mockBrowserTimeZone("Europe/Moscow")
+
+    expect(() => mockBrowserTimeZone("Pacific/Honolulu")).toThrow("call restore() first")
+    expect(new Date(INSTANT).getHours()).toBe(1)
+    expect(new Date(INSTANT).toLocaleDateString("en-US")).toBe("1/1/2027")
+
+    browser.restore()
+    browser = mockBrowserTimeZone("Pacific/Honolulu")
+    expect(new Date(INSTANT).getHours()).toBe(12)
+  })
+
   it("keeps an explicit zone, moves to another browser zone and restores the host", () => {
     const hostHour = new Date(INSTANT).getHours()
     const hostZone = new Intl.DateTimeFormat().resolvedOptions().timeZone

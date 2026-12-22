@@ -67,9 +67,6 @@ export default function ForgotPassword() {
     reset,
   } = useForm<ResetPasswordValues>({
     resolver: valibotResolver(resetPasswordSchema),
-    defaultValues: {
-      email: "",
-    },
     mode: "onChange",
   })
 
