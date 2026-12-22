@@ -452,3 +452,17 @@ func TestRedactQueryHidesSearchTextAndSecrets(t *testing.T) {
 		}
 	}
 }
+
+// An address quoted inside a message is found whole, and its closing quote is kept.
+func TestJSONLoggerHidesTheWholeSearchValueOfAnAddressInText(t *testing.T) {
+	for _, value := range []string{
+		"O'Brien(b)!c*d~e-f_g.h:i$j,k+l",
+		"O'Brien(b)!c*d~e-f_g.h%3Ai%24j%2Ck%2Bl",
+	} {
+		var output bytes.Buffer
+		NewJSONLogger(&output, nil).Info("request", "message", "Get 'https://host.test/api/v1/search?q="+value+"' failed")
+
+		assertNotContains(t, output.String(), "Brien", "c*d", "g.h", "k+l")
+		assertContains(t, output.String(), "Get 'https://host.test/api/v1/search?q=%5BREDACTED%5D' failed")
+	}
+}

@@ -339,6 +339,31 @@ async def test_the_objects_the_application_logged_are_not_changed() -> None:
     assert crumb_data == {"url": address, "nested": {"url": address}}
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        # What encodeURIComponent leaves as it is, and `: $ , +` as axios sends them.
+        "O'Brien(b)!c*d~e-f_g.h:i$j,k+l",
+        # The same words after encodeURIComponent: the apostrophe stays raw.
+        "O'Brien(b)!c*d~e-f_g.h%3Ai%24j%2Ck%2Bl",
+    ],
+)
+async def test_punctuation_never_ends_the_hidden_value(
+    reported: _Capture, value: str
+) -> None:
+    await _get(
+        _failing_application(),
+        "/api/v1/users/me",
+        referer=f"http://testserver/news?q={value}&page=2",
+    )
+
+    assert b"Brien" not in reported.sent()
+    (error,) = reported.payloads("event")
+    assert error["request"]["headers"]["referer"] == (
+        "http://testserver/news?q=REDACTED&page=2"
+    )
+
+
 async def test_a_page_address_in_the_referer_is_hidden_on_other_requests(
     reported: _Capture,
 ) -> None:

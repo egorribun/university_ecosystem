@@ -183,3 +183,26 @@ func TestSearchTextFreeWriterHidesEverySearchParameter(t *testing.T) {
 		}
 	}
 }
+
+// What encodeURIComponent leaves as it is and `: $ , +` as axios sends them, and
+// the same words after encodeURIComponent: the apostrophe stays raw there.
+func TestSearchTextIsHiddenWhateverTheClientLeftUnencoded(t *testing.T) {
+	for _, value := range []string{
+		"O'Brien(b)!c*d~e-f_g.h:i$j,k+l",
+		"O'Brien(b)!c*d~e-f_g.h%3Ai%24j%2Ck%2Bl",
+	} {
+		event := &sentry.Event{Request: &sentry.Request{Headers: map[string]string{
+			"Referer": "https://host.test/news?q=" + value + "&page=2",
+		}}}
+		if got, want := ScrubSentryEvent(event, nil).Request.Headers["Referer"], "https://host.test/news?q=[REDACTED]&page=2"; got != want {
+			t.Errorf("referer = %q, want %q", got, want)
+		}
+		var output bytes.Buffer
+		if _, err := SearchTextFreeWriter(&output).Write([]byte("GET /api/v1/items?q=" + value + " HTTP/1.1")); err != nil {
+			t.Fatal(err)
+		}
+		if want := "GET /api/v1/items?q=[REDACTED] HTTP/1.1"; output.String() != want {
+			t.Errorf("written %q, want %q", output.String(), want)
+		}
+	}
+}

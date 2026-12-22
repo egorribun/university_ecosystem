@@ -43,7 +43,7 @@ var (
 	tokenPattern              = regexp.MustCompile(`(?i)\b(?:access[_-]?|refresh[_-]?|id[_-]?|mfa[_-]?|csrf[_-]?)?token\s*[:=]\s*[^\s,;]+`)
 	camelBoundaryPattern      = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 	initialismBoundaryPattern = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
-	embeddedURLPattern        = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"']+`)
+	embeddedURLPattern        = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"]+`)
 )
 
 // NewJSONHandler returns a JSON slog handler with timestamp normalization and
@@ -268,7 +268,9 @@ func redactURLToken(token string) string {
 func trimURLSuffix(value string) (string, string) {
 	end := len(value)
 	bracketBalance := strings.Count(value, "[") - strings.Count(value, "]")
-	for end > 0 && strings.ContainsRune(".,;:!?)]}", rune(value[end-1])) {
+	// An apostrophe stays part of an address (clients send it as it is), except
+	// at the very end, where it closes a quoted one.
+	for end > 0 && strings.ContainsRune(".,;:!?)]}'", rune(value[end-1])) {
 		// A balanced closing bracket belongs to an IPv6 authority (or a
 		// literal path), not surrounding prose punctuation.
 		if value[end-1] == ']' {

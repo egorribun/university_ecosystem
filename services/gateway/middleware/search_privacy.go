@@ -16,7 +16,7 @@ import (
 // The search boxes put the typed text in the query string.
 // addressSearchParameter finds it in a request line or a Referer header.
 var addressSearchParameter = regexp.MustCompile(
-	`(?i)([?&](?:` + strings.Join(logging.SearchTextParameters(), "|") + `)=)[^&#\s"']*`,
+	`(?i)([?&](?:` + strings.Join(logging.SearchTextParameters(), "|") + `)=)[^&#\s"]*`,
 )
 
 var hiddenSearchParameter = []byte("${1}[REDACTED]")
