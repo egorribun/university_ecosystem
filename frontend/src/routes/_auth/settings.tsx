@@ -38,7 +38,7 @@ export const Route = createFileRoute("/_auth/settings")({
   loader: async ({ context, location }) => {
     const userResult = await context.queryClient
       .ensureQueryData(currentUserQueryOptions())
-      .catch(() => null)
+      .catch(() => undefined)
 
     const routeSearch = v.parse(settingsSearchSchema, location.search)
 
