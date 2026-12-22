@@ -53,6 +53,13 @@ describe("sanitizeArticleHtml edge cases", () => {
     )
   })
 
+  it("keeps an inline image whose data URL is wrapped in whitespace", () => {
+    expect(sanitizeArticleUrl("src", "\n  data:image/png;base64,iVBORw0KGgo=\t ")).toBe(
+      "data:image/png;base64,iVBORw0KGgo="
+    )
+    expect(sanitizeArticleUrl("src", " data:text/html;base64,PGI+")).toBeNull()
+  })
+
   it("preserves raw CRLF text without entity references and preserves < in decoded attributes", () => {
     expect(decodeArticleText("line1\r\nline2")).toBe("line1\r\nline2")
     expect(decodeArticleAttribute("&amp;<tag>")).toBe("&<tag>")

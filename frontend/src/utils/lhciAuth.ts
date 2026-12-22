@@ -1,0 +1,30 @@
+/**
+ * @fileoverview The signed-in identity of the Lighthouse build.
+ *
+ * `VITE_LHCI=true` fakes a signed-in student so that protected pages render
+ * their content. The public auth pages send a signed-in visitor to the
+ * dashboard, so that build audits them signed out. Otherwise the server answers
+ * `/login` with a 307 and the readiness warm-up never sees the page.
+ *
+ * Every caller sits behind `import.meta.env.VITE_LHCI`, so ordinary builds drop
+ * this module.
+ */
+
+// Matches the routes under `_public`; the router ignores case as well.
+const SIGNED_OUT_PATH = /^\/(?:login|register|forgot-password|reset-password)(?:\/|$)/i
+
+export function isLhciSignedOutPath(pathname: string): boolean {
+  return SIGNED_OUT_PATH.test(pathname)
+}
+
+/**
+ * The server decides from the request path and hands the answer to its render
+ * as the auth hint; the browser reads its own address.
+ */
+export function isLhciSignedOutRender(
+  pathname: string | undefined,
+  ssrAuthHint: { isAuth: boolean } | undefined
+): boolean {
+  if (pathname === undefined) return ssrAuthHint?.isAuth === false
+  return isLhciSignedOutPath(pathname)
+}

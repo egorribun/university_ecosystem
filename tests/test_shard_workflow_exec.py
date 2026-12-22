@@ -13,7 +13,7 @@ pytest_plugins = ("pytester",)
 
 
 @pytest.mark.parametrize(
-    ("filename", "job_id", "step_name", "shards", "program", "expected"),
+    ("filename", "job_id", "step_name", "shards", "program", "expected", "extra_env"),
     [
         (
             "reusable-frontend-tests.yml",
@@ -31,6 +31,24 @@ pytest_plugins = ("pytester",)
                 "--coverage.thresholds.functions=0",
                 "--coverage.thresholds.statements=0",
             ],
+            {},
+        ),
+        (
+            "nightly-test-order.yml",
+            "shuffled-unit-tests",
+            "Run the unit-test shard in shuffled order",
+            [1, 2, 3, 4],
+            "npm",
+            [
+                "run",
+                "test",
+                "--",
+                "--shard={shard}/4",
+                "--sequence.shuffle",
+                "--sequence.seed=20261221",
+                "--maxWorkers=4",
+            ],
+            {"SHUFFLE_SEED": "20261221"},
         ),
         (
             "weekly-test-durations.yml",
@@ -52,6 +70,7 @@ pytest_plugins = ("pytester",)
                 "--num-shards=4",
                 "--junitxml=pytest-report.xml",
             ],
+            {},
         ),
     ],
 )
@@ -62,6 +81,7 @@ def test_shard_commands_preserve_arguments_and_exit_status(
     shards: list[int],
     program: str,
     expected: list[str],
+    extra_env: dict[str, str],
     pytester: pytest.Pytester,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -83,6 +103,8 @@ def test_shard_commands_preserve_arguments_and_exit_status(
             monkeypatch.delenv("BASH_ENV", raising=False)
             monkeypatch.delenv("ENV", raising=False)
             monkeypatch.setenv("SHARD_ID", str(shard))
+            for name, value in extra_env.items():
+                monkeypatch.setenv(name, value)
             monkeypatch.setenv("MOCK_STATUS", str(command_status))
             script = (
                 f'{program}() {{ printf "%s\\n" "$@"; return "$MOCK_STATUS"; }}\n'

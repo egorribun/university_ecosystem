@@ -645,14 +645,8 @@ export const useMessengerController = () => {
     // read, so only THAT one renders the "Seen · HH:MM" marker (Telegram 1-on-1
     // style). Survives a newer *unread* sent message: the marker stays on the
     // last *read* one. Single reverse scan (≤200 buffered messages).
-    let lastReadId: string | null = null
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i]
-      if (m && m.sender_id === user?.id && m.read_at) {
-        lastReadId = m.id
-        break
-      }
-    }
+    const lastReadId =
+      [...messages].reverse().find((m) => m.sender_id === user?.id && m.read_at)?.id ?? null
     const now = new Date()
     return messages.map((m, i) => {
       const isMe = m.sender_id === user?.id
@@ -671,7 +665,7 @@ export const useMessengerController = () => {
       // memo run — intentionally NOT in the dep array (it would defeat
       // memoization; the relative labels refresh on the next message/auth/
       // language/zone change, which is sufficient).
-      const prev = i > 0 ? messages[i - 1] : undefined
+      const prev = messages[i - 1]
       const createdAt = new Date(m.created_at)
       const showDateDivider =
         !prev ||

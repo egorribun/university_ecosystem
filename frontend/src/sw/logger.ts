@@ -1,10 +1,9 @@
 /**
- * Unified logger for the Service Worker.
+ * Unified logger for the Service Worker. `log` is deliberately silent: diagnostics go through
+ * `warn` and `error`, which print in development builds only.
  */
 export const log = (..._args: unknown[]) => {
-  if (import.meta.env.DEV) {
-    // Development-only logging
-  }
+  // Intentionally empty.
 }
 
 export const warn = (...args: unknown[]) => {

@@ -379,6 +379,21 @@ describe("Service Worker push handler edge cases", () => {
       )
     })
 
+    it("ignores an own __proto__ actionUrls entry when event.action is __proto__", async () => {
+      // JSON.parse creates a real own `__proto__` property, as a hostile payload would.
+      const actionUrls: unknown = JSON.parse('{"__proto__": "/proto-action"}')
+      expect(Object.hasOwn(actionUrls as object, "__proto__")).toBe(true)
+
+      await dispatchNotificationClick({
+        action: "__proto__",
+        data: { url: "/default", actionUrls },
+      })
+
+      expect(mockClients.openWindow).toHaveBeenCalledExactlyOnceWith(
+        `${window.location.origin}/default`
+      )
+    })
+
     it("ignores non-object actionUrls values such as strings or callable objects", async () => {
       await dispatchNotificationClick({
         action: "0",

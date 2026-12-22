@@ -111,7 +111,6 @@ export function useEventRegistration({
     })
 
     return () => {
-      if (activeScopeRef.current === null) return
       setPendingOperations((current) => {
         const next = new Map(current)
         const tokens = new Set(next.get(operationScope))
@@ -334,7 +333,7 @@ export function useEventRegistration({
             (error.code === "ECONNABORTED" ||
               error.code === "ERR_NETWORK" ||
               !error.response ||
-              (typeof error.response?.status === "number" && error.response.status >= 500))
+              (typeof error.response.status === "number" && error.response.status >= 500))
 
           if (shouldResync) {
             const restored = await sync()
@@ -349,7 +348,7 @@ export function useEventRegistration({
 
           const detail =
             (isAxiosError(error) && typeof error.response?.data?.detail === "string"
-              ? error.response?.data?.detail
+              ? error.response.data.detail
               : null) || t("events:card.messages.registerFailure")
           onNotify?.(detail)
         }
@@ -396,7 +395,7 @@ export function useEventRegistration({
             (error.code === "ECONNABORTED" ||
               error.code === "ERR_NETWORK" ||
               !error.response ||
-              (typeof error.response?.status === "number" && error.response.status >= 500))
+              (typeof error.response.status === "number" && error.response.status >= 500))
 
           if (shouldResync) {
             const restored = await sync()
@@ -410,7 +409,7 @@ export function useEventRegistration({
 
           const detail =
             (isAxiosError(error) && typeof error.response?.data?.detail === "string"
-              ? error.response?.data?.detail
+              ? error.response.data.detail
               : null) || t("events:card.messages.unregisterFailure")
           onNotify?.(detail)
         }

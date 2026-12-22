@@ -188,6 +188,7 @@ jobs:
               scripts/quality/zap_runner.py|\
               scripts/quality/zap_sarif_producer.py|\
               scripts/quality/select_coverage_producer_artifacts.py|\
+              scripts/quality/select_frontend_shard_artifacts.py|\
               scripts/quality/select_same_run_artifact_cli.py|\
               scripts/quality/verify_dependency_review_scope.py|\
               scripts/quality/sqlmap_scan_gate.py|\
@@ -228,8 +229,7 @@ jobs:
               scripts/quality/semgrep_dispositions_gate.py|\
               scripts/quality/run_semgrep_gate.py|\
               scripts/quality/helm_rendered_target_overlay.py|\
-              scripts/quality/helm_semgrep_profile_registry.json|\
-              scripts/quality/validate_semgrep_sarif.py)
+              scripts/quality/helm_semgrep_profile_registry.json)
                 protected_paths+=("$path")
                 ;;
             esac

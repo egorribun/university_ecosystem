@@ -200,7 +200,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
       return
     }
     setCoverFile(file)
-    if (coverPreview) URL.revokeObjectURL(coverPreview)
+    // The effect cleanup revokes the preview this one replaces.
     setCoverPreview(URL.createObjectURL(file))
   }
 
@@ -273,7 +273,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
             <div className="flex-1 flex flex-col gap-3">
               <div className="space-y-1">
                 <p className="text-xs font-medium text-text-secondary">
-                  {t("stories:list.details.published", { date: "" }).split(":")[0]}
+                  {t("stories:list.details.published").split(":")[0]}
                 </p>
                 <p className="text-sm font-medium text-text-primary">
                   {formatCampusDate(
@@ -286,7 +286,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
               </div>
               <div className="space-y-1">
                 <p className="text-xs font-medium text-text-secondary">
-                  {t("stories:list.details.expires", { date: "" }).split(":")[0]}
+                  {t("stories:list.details.expires").split(":")[0]}
                 </p>
                 <p className="text-sm font-medium text-text-primary">
                   {formatCampusDate(
@@ -521,7 +521,6 @@ function StoriesAdminSession({
       if (!isCurrent()) return
       const data = Array.isArray(response.data) ? response.data : []
       setStories(data)
-      setListError(null)
     } catch (error: unknown) {
       if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
     } finally {
@@ -547,7 +546,7 @@ function StoriesAdminSession({
       return
     }
     setCoverFile(file)
-    if (coverPreview) URL.revokeObjectURL(coverPreview)
+    // The effect cleanup revokes the preview this one replaces.
     setCoverPreview(URL.createObjectURL(file))
   }
 

@@ -36,7 +36,7 @@ export const formatDate = (
   value: Date | string | number,
   options: DateTimeFormatOptions = { preset: "date" }
 ) => {
-  const parsed = typeof value === "string" || typeof value === "number" ? new Date(value) : value
+  const parsed = new Date(value)
   const locale = getLocaleCode(language)
   const { preset, ...rest } = options
   const merged: Intl.DateTimeFormatOptions = {

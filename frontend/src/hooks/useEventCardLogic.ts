@@ -16,7 +16,7 @@ import { useMinuteClock } from "@/hooks/useMinuteClock"
 
 const parseDate = (d?: string | null) => {
   if (!d) return new Date(NaN)
-  return new Date(d.includes(" ") && !d.includes("T") ? d.replace(" ", "T") : d)
+  return new Date(d.includes("T") ? d : d.replace(" ", "T"))
 }
 
 interface UseEventCardLogicProps extends Partial<Event> {
@@ -203,7 +203,7 @@ export function useEventCardLogic({
           api.post<{ url: string }>(`/events/upload_image`, data)
         )
         imgUrl = uploadRes.data.url
-        if (mountedRef.current) setImageLoading(false)
+        setImageLoading(false)
       }
       const payload = {
         ...editData,
@@ -233,10 +233,8 @@ export function useEventCardLogic({
     } finally {
       // Only this save could claim the slot: every other save returns while it is held.
       activeSaveSessionRef.current = null
-      if (mountedRef.current) {
-        setImageLoading(false)
-        setLoading(false)
-      }
+      setImageLoading(false)
+      setLoading(false)
     }
   }
 
@@ -251,9 +249,9 @@ export function useEventCardLogic({
       telemetryContext.run(() => onChange?.())
       setSnackbar(t("events:card.messages.deleteSuccess"))
     } catch {
-      if (mountedRef.current) setSnackbar(t("events:card.messages.deleteFailure"))
+      setSnackbar(t("events:card.messages.deleteFailure"))
     } finally {
-      if (mountedRef.current) setLoading(false)
+      setLoading(false)
     }
   }
 

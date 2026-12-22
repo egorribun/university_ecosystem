@@ -39,6 +39,72 @@ outdated event or workflow SHA before updating the issue or sending Slack.
 Use the failed run and its logs in Actions; retrying the same obsolete source
 does not make it eligible to send an alert.
 
+## Nightly test-order check
+
+`nightly-test-order.yml` runs the whole frontend Vitest suite every day at
+06:40 UTC in the same four shards as the PR unit-test job, with the file and test
+order shuffled (`--sequence.shuffle`). It is an advisory nightly lane: it
+collects no coverage, is not a required check and does not change the PR gate.
+Its job is to catch a test that only passes because an earlier test left state
+behind.
+
+- **Seed.** The seed is derived from the run id (`(run id mod 999999999) + 1`)
+  and resolved once by the `Resolve shuffle seed` job, so every night explores a
+  new order and every shard shares one seed. Both "Re-run failed jobs" and
+  "Re-run all jobs" keep the run id and the commit, so any rerun of a run replays
+  the same order. The seed and the commit (`github.sha`) are printed in each shard
+  log, annotated on the run and written to the run summary with the exact
+  reproduction commands.
+- **Replay or pin a seed.** Send a `repository_dispatch` of type
+  `run-nightly-test-order` with an optional `client_payload.seed` of 1-10 digits
+  without a leading zero (other values are rejected before any test runs):
+  `gh api repos/egorribun/university_ecosystem/dispatches -f event_type=run-nightly-test-order -f 'client_payload[seed]=20261221'`.
+  The run uses the default-branch head. There is no `workflow_dispatch` trigger
+  (as in the other scheduled lanes), and no seed input because Checkov
+  `CKV_GHA_7` forbids one.
+- **Reproduce locally.** The order is fixed by the seed and the shard only for
+  the same commit, so first check out the `Commit` from the run summary, then
+  run, from `frontend/` after `npm ci`,
+  `npm run test -- --shard=<n>/4 --sequence.shuffle --sequence.seed=<seed>`.
+- **Failure kinds.** `Shuffled unit tests failed` means a test failed under the
+  seed; if it passes in the default order it depends on order. `Shard setup
+  failed` means checkout, Node setup, `npm ci` (whose `preinstall` hook also
+  verifies the committed WASM packages) or the seed announcement failed before
+  any test ran; it is not an order finding, so rerun the failed job.
+- **Fix the cause.** Make the failing test own its state (reset modules, restore
+  spies and globals, wait for the observable event). Do not add retries, widen a
+  timeout or skip the test; see the reliability rules in
+  [TESTING.md](../../TESTING.md#reliability-rules).
+
+## Weekly test duration refresh
+
+`weekly-test-durations.yml` runs the measurable Python suite every Monday at
+04:00 UTC in four shards and rebuilds `quality/test-durations.json`, the input of
+the pytest shard planner. GitHub Actions may not open pull requests in this
+repository, so the workflow holds no write permission and creates no branch: it
+publishes the refreshed map as the artifact
+`weekly-test-duration-map-<run id>-attempt-<n>`. The artifact holds
+`test-durations.json` and `provenance.json` (run id and attempt, source commit
+SHA, SHA-256 of the map and of the merged JUnit report, number of test files,
+and whether the map differs from the source commit). The job summary repeats the
+run, the source SHA and the map checksum. A run off schedule is a `repository_dispatch` of type
+`run-weekly-test-durations`.
+
+To land a refreshed map through an ordinary pull request:
+
+1. Take the latest successful run and download its artifact into a new, empty
+   directory outside the checkout:
+   `gh run download <run id> --name weekly-test-duration-map-<run id>-attempt-<n> --dir <directory>`.
+2. Check that `sha256sum <directory>/test-durations.json` equals `sha256` in
+   `provenance.json`, that `run_id` is the run you chose and that `source_sha` is
+   on `main` (`git merge-base --is-ancestor <source_sha> origin/main`).
+3. If `differs_from_source` is `false`, stop: there is nothing to land.
+4. If `quality/test-durations.json` changed after `source_sha`, do not copy over
+   it: wait for the next run, or start one.
+5. Copy the file over `quality/test-durations.json` on your working branch,
+   commit it as `chore(quality): refresh pytest duration map` with the run id in
+   the body, and open the pull request as usual.
+
 ## Password migration CI image preflight
 
 The existing required `DB Migration Gate (Postgres)` context also verifies the

@@ -85,28 +85,28 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         ),
     },
     "email.lockout.subject": {
-        "ru": "Учетная запись заблокирована — Экосистема ГУУ",
-        "en": "Account locked — GUU Ecosystem",
+        "ru": "Неудачные попытки входа — Экосистема ГУУ",
+        "en": "Failed sign-in attempts — GUU Ecosystem",
     },
     "email.lockout.heading": {
-        "ru": "Учетная запись заблокирована",
-        "en": "Account Locked",
+        "ru": "Неудачные попытки входа",
+        "en": "Failed sign-in attempts",
     },
     "email.lockout.greeting": {
         "ru": "Здравствуйте{name}!",
         "en": "Hello{name}!",
     },
     "email.lockout.body": {
-        "ru": "Ваша учетная запись была временно заблокирована из-за слишком большого количества неудачных попыток входа.",
-        "en": "Your account has been temporarily locked due to too many failed login attempts.",
+        "ru": "Было слишком много неудачных попыток входа в вашу учетную запись, поэтому вход временно ограничен.",
+        "en": "There were too many failed attempts to sign in to your account, so sign-in is temporarily limited.",
     },
     "email.lockout.action": {
-        "ru": "Пожалуйста, подождите или обратитесь в службу поддержки для разблокировки.",
-        "en": "Please wait or contact support to unlock your account.",
+        "ru": "Если это были вы, подождите и повторите попытку. Если нет, смените пароль.",
+        "en": "If this was you, wait and try again. If it was not, change your password.",
     },
     "email.lockout.plain": {
-        "ru": "Ваша учетная запись временно заблокирована из-за слишком большого количества неудачных попыток входа.",
-        "en": "Your account has been temporarily locked due to too many failed login attempts.",
+        "ru": "Было слишком много неудачных попыток входа в вашу учетную запись, поэтому вход временно ограничен. Если это были не вы, смените пароль.",
+        "en": "There were too many failed attempts to sign in to your account, so sign-in is temporarily limited. If this was not you, change your password.",
     },
     "errors.already_exists": {
         "ru": "Запись уже существует: {identifier}",
@@ -319,8 +319,8 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Could not validate credentials",
     },
     "errors.auth.account_locked": {
-        "ru": "Слишком много неудачных попыток входа. Аккаунт временно заблокирован.",
-        "en": "Too many failed attempts. Your account is temporarily locked.",
+        "ru": "Слишком много неудачных попыток входа. Вход временно ограничен.",
+        "en": "Too many failed attempts. Sign-in is temporarily limited.",
     },
     "errors.auth.account_locked_retry": {
         "ru": "Повторите попытку через {duration}.",

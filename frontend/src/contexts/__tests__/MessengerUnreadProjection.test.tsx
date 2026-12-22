@@ -94,4 +94,30 @@ describe("MessengerUnreadProjection", () => {
     view.unmount()
     expect(onUnreadCount).toHaveBeenLastCalledWith(0)
   })
+
+  it("withdraws the count through the callback the shell supplied last", () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const client = new QueryClient()
+    const view = render(
+      withClient(
+        client,
+        <MessengerUnreadProjection chats={chats({ a: 3 })} accountId="u1" onUnreadCount={first} />
+      )
+    )
+    expect(first).toHaveBeenLastCalledWith(3)
+
+    view.rerender(
+      withClient(
+        client,
+        <MessengerUnreadProjection chats={chats({ a: 3 })} accountId="u1" onUnreadCount={second} />
+      )
+    )
+    // The previous callback is released, and the new one takes over the count.
+    expect(first).toHaveBeenLastCalledWith(0)
+    expect(second).toHaveBeenLastCalledWith(3)
+
+    view.unmount()
+    expect(second).toHaveBeenLastCalledWith(0)
+  })
 })

@@ -1,6 +1,6 @@
 type _MockedModuleType1 = typeof import("focus-trap")
 import { useState } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import useFocusTrap from "@/hooks/useFocusTrap"
@@ -31,10 +31,12 @@ function Harness({
   loading = false,
   onCancel = () => {},
   onConfirm = () => {},
+  onOutsideAction = () => {},
 }: {
   loading?: boolean
   onCancel?: () => void
   onConfirm?: () => void
+  onOutsideAction?: () => void
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -53,7 +55,7 @@ function Harness({
         }}
         onConfirm={onConfirm}
       />
-      <button>Outside action</button>
+      <button onClick={onOutsideAction}>Outside action</button>
     </>
   )
 }
@@ -104,6 +106,35 @@ describe("ConfirmDialog focus lifecycle", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus()
     await user.keyboard("{Escape}")
     expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it("keeps focus contained when Escape arrives from outside the dialog", async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    await waitFor(() => expect(cancel).toHaveFocus())
+
+    act(() => cancel.blur())
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    act(() => screen.getByRole("button", { name: "Outside action" }).focus())
+
+    await waitFor(() =>
+      expect(screen.getByRole("alertdialog").contains(document.activeElement)).toBe(true)
+    )
+  })
+
+  it("blocks pointer activation of controls outside the open dialog", async () => {
+    const user = userEvent.setup()
+    const onOutsideAction = vi.fn()
+    render(<Harness onOutsideAction={onOutsideAction} />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    await user.click(screen.getByRole("button", { name: "Outside action" }))
+
+    expect(onOutsideAction).not.toHaveBeenCalled()
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
   })
 
   it("returns focus to an enclosing trap without dismissing it", async () => {

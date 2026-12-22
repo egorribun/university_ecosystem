@@ -5,16 +5,31 @@ npm:
     - package: glob
       pinned_version: "15.0.2"
       owner: frontend@university.example
-      expires: 2026-12-31
+      expires: 2027-03-15
       reason: |
         Build tooling spans workbox-build (^11.0.1) and Storybook docgen
         (^13.0.1). Pinning the shared override to glob 15.0.2 removes
-        GHSA-3g3m-2fjr-6pw4 while retaining one dependency graph on Node.js 24.
+        GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c while retaining one
+        dependency graph on Node.js 24. On 2026-12-22 the newest workbox-build
+        (7.4.1) still required glob ^11.0.1, so the override stays.
+        Renewed once to 2027-03-15 (ADR-047, owner decision 2026-12-22).
         The patched minimatch graph is separately pinned to mature releases.
   advisories: []
 
 pip:
-  advisories: []
+  advisories:
+    - id: CVE-2026-137940
+      package: pillow
+      owner: egorribun
+      expires: 2027-01-15
+      reason: |
+        GHSA-rr9w-vmjp-9cg9 (medium): PIL.ImageMath integer division or modulo
+        by -1 can crash Pillow 13.0.0. No fixed release exists; the upstream
+        fix (python-pillow/Pillow#10641) is merged and 13.1.0 is due
+        2027-01-02. Nothing in this repository or in the shipped dependencies
+        imports ImageMath, and
+        tests/test_pillow_imagemath_exception_contract.py fails once that or
+        the locked version changes. ADR-047. Owner approved 2026-12-22.
 
 # RustSec vulnerability gate (cargo-audit). An entry approves only its exact
 # advisory id, crate, crate version and repository-relative lockfile; see

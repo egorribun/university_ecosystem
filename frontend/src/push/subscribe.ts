@@ -797,7 +797,6 @@ export async function syncPushForConfirmedIdentity({
     })
     if (sessionOwner !== owner) return null
   }
-  if (isCurrentSession && !isCurrentSession()) return null
   // A change notice is not a user opt-in. In particular, do not recover a
   // missing consent flag merely because a browser subscription still exists.
   if (subscriptionChange && !hasPushConsent()) return null

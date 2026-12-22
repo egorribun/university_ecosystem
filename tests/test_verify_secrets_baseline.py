@@ -47,6 +47,8 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_KIND_PROBE_HOST_PINS") or {}),
         **(globals().get("_PWGLOB_PINS") or {}),
         **(globals().get("_E2EXVFB_PINS") or {}),
+        **(globals().get("_SHARD_RERUN_PINS") or {}),
+        **(globals().get("_SARIFRETIRE_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -60804,6 +60806,8 @@ _E2EXVFB_REVERSALS = {
 
 
 def _e2exvfb_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer shard rerun layer restores its exact predecessor first.
+    actual = _shard_rerun_source_if_current(path, actual)
     pins = _E2EXVFB_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -60823,6 +60827,8 @@ def _e2exvfb_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _e2exvfb_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer shard rerun layer restores its exact predecessor first.
+    actual = _shard_rerun_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _E2EXVFB_PINS
@@ -60833,7 +60839,8 @@ def _e2exvfb_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _e2exvfb_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer shard rerun layer restores its predecessor first.
+    return _shard_rerun_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_e2exvfb_rebind_restores_exact_predecessors() -> None:
@@ -61060,3 +61067,604 @@ def test_e2exvfb_rejects_unrecognized_source(path: str) -> None:
     # ... which refuse it.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _pwglob_source_predecessor(path, actual)
+
+
+# Frontend shard selection after partial reruns (2026-12-22): "Re-run failed jobs"
+# executes only the failed frontend test shards again, so the aggregate job now
+# selects the newest attempt of each shard instead of demanding the current one.
+# The workflow contract (a Semgrep row-13 companion) asserted the exact-attempt
+# download and the inline shell verification; those assertions now name the
+# selector, line for line, so no line is added or removed. Its companion digest in
+# the ledger and the SHA-1 identity of that hex (policy record 505) are rebound
+# one-to-one in place; reason, category, owner, dates and expiry are kept. This
+# newest layer restores the exact predecessor bytes of the contract, the ledger
+# and the policy before any older layer judges its own generation. It is newer
+# than the E2E virtual display layer and runs ahead of it. No identity is added:
+# 524/242/27/15.
+_SHARD_RERUN_CONTRACT = "tests/test_quality_workflow_contract.py"
+_SHARD_RERUN_LEDGER = "quality/semgrep-dispositions.json"
+_SHARD_RERUN_POLICY = "quality/security-false-positive-dispositions.json"
+_SHARD_RERUN_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_SHARD_RERUN_PINS = {
+    _SHARD_RERUN_CONTRACT: (
+        bytes.fromhex(
+            "97 55 06 23 2a 3c 4d c7 56 80 0c ab 38 cd c2 58"
+            " b7 29 88 86 6a d3 24 f3 3f 49 02 a7 3f 46 04 6d"
+        ),
+        bytes.fromhex(
+            "93 96 5c 29 55 f0 3e d0 ab 60 14 59 0c a4 87 7f"
+            " a1 ee fa 59 d8 49 9c ff 64 9d c7 31 3f 1b d1 74"
+        ),
+    ),
+    _SHARD_RERUN_LEDGER: (
+        bytes.fromhex(
+            "ae 71 d6 bf ca fc 83 72 13 90 a7 0a e3 db 5d b6"
+            " 14 c8 07 3d a7 22 d1 5a d8 17 68 ca 54 1e bd aa"
+        ),
+        bytes.fromhex(
+            "33 2f ff cb c4 27 ae 66 79 b3 41 23 12 eb fb d8"
+            " 1c 30 94 8d 14 a8 ed 00 08 e3 7f 03 36 dd 33 bf"
+        ),
+    ),
+    _SHARD_RERUN_POLICY: (
+        bytes.fromhex(
+            "82 d1 c3 31 53 5b d4 86 bb 0f 8b f4 ba e4 64 c0"
+            " d2 37 e3 c6 c1 3b 17 f5 7a 42 80 16 de 91 fb ba"
+        ),
+        bytes.fromhex(
+            "23 68 06 c1 b2 0c a8 7f a8 78 47 3d 64 02 a4 2d"
+            " 85 d4 46 22 45 f1 71 0c f0 2b b9 33 85 0b 0a c1"
+        ),
+    ),
+}
+# canonical SHA-256 of policy record 505 (before, after)
+_SHARD_RERUN_ROW = (
+    bytes.fromhex(
+        "d0 24 a2 fd 71 5b 60 ae 17 59 ab ea 95 28 b8 ec"
+        " de 91 4f b9 73 07 a6 32 5d 36 e1 1f e6 19 19 9c"
+    ),
+    bytes.fromhex(
+        "98 04 ec c9 9d b4 41 45 f6 79 a3 5e 65 07 de 3f"
+        " 86 f5 98 de 0b 52 36 af 68 a1 f5 40 f6 36 90 f0"
+    ),
+)
+# The edited assertions of the contract: (current block, predecessor block).
+_SHARD_RERUN_REVERSAL = (
+    (
+        b'    assert download["with"]["pattern"] == "frontend-coverage-shard-*"\n'
+        b'    verify = _provenance_step(merge_job, "Verify frontend shard provenance")\n'
+        b'    verify_run = str(verify["run"])\n'
+        b'    assert "scripts.quality.select_frontend_shard_artifacts" in verify_run\n'
+        b'    assert "--expected-shards 4" in verify_run\n'
+        b"    assert '--expected-sha \"$EXPECTED_SHA\"' in verify_run\n"
+        b"    assert '--expected-run-attempt \"$RUN_ATTEMPT\"' in verify_run\n"
+    ),
+    (
+        b'    assert download["with"]["pattern"].endswith("-attempt-${{ github.run_attempt }}")\n'
+        b'    verify = _provenance_step(merge_job, "Verify frontend shard provenance")\n'
+        b'    verify_run = str(verify["run"])\n'
+        b'    assert "for shard in 1 2 3 4" in verify_run\n'
+        b'    assert "coverage_provenance.py verify" in verify_run\n'
+        b'    assert "--expected-job unit-tests-shard" in verify_run\n'
+        b"    assert '--expected-artifact \"$artifact\"' in verify_run\n"
+    ),
+)
+
+
+def _shard_rerun_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the dependency batch 3 layer it runs ahead of.
+    records = restored["records"]
+    previous, current = _SHARD_RERUN_PINS[_SHARD_RERUN_CONTRACT]
+    if len(records) <= _SHARD_RERUN_RECORD or records[_SHARD_RERUN_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "shard rerun disposition count changed"
+    before, after = _SHARD_RERUN_ROW
+    row = records[_SHARD_RERUN_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "shard rerun disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    # Only the identity digest moved.
+    assert _mvp_rebind_row_digest(row) == before, (
+        "shard rerun predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _shard_rerun_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer legacy ledger layer restores its exact predecessor first.
+    actual = _sarifretire_source_if_current(path, actual)
+    pins = _SHARD_RERUN_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _SHARD_RERUN_POLICY:
+        restored = _email_change_mail_policy_text(
+            _shard_rerun_restore_rows(json.loads(actual))
+        )
+    else:
+        if path == _SHARD_RERUN_LEDGER:
+            old_source, new_source = _SHARD_RERUN_PINS[_SHARD_RERUN_CONTRACT]
+            current_fragment = new_source.hex().encode("ascii")
+            predecessor_fragment = old_source.hex().encode("ascii")
+        else:
+            current_fragment, predecessor_fragment = _SHARD_RERUN_REVERSAL
+        assert actual.count(current_fragment) == 1, message
+        assert actual.count(predecessor_fragment) == 0, message
+        restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _shard_rerun_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer legacy ledger layer restores its exact predecessor first.
+    actual = _sarifretire_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SHARD_RERUN_PINS
+        and hashlib.sha256(actual).digest() == _SHARD_RERUN_PINS[path][1]
+    ):
+        return _shard_rerun_source_predecessor(path, actual)
+    return actual
+
+
+def _shard_rerun_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _SHARD_RERUN_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    # The newer legacy ledger layer restores its predecessor first.
+    return _sarifretire_source_if_current(path, live)
+
+
+def _shard_rerun_live_policy() -> dict[str, Any]:
+    return json.loads(_shard_rerun_live_bytes(_SHARD_RERUN_POLICY))
+
+
+def test_shard_rerun_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SHARD_RERUN_PINS.items():
+        live = _shard_rerun_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _shard_rerun_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _shard_rerun_source_predecessor(path, restored) == restored
+        assert _shard_rerun_source_if_current(path, live) == restored
+        assert _shard_rerun_source_if_current(path, restored) == restored
+    assert _shard_rerun_source_predecessor("unrelated", b"same") == b"same"
+    assert _shard_rerun_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_shard_rerun_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _SHARD_RERUN_PINS.items():
+        live = _shard_rerun_live_bytes(path)
+        restored = _shard_rerun_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _e2exvfb_source_if_current,
+            _e2exvfb_source_predecessor,
+            _pwglob_source_if_current,
+            _kind_probe_host_source_if_current,
+            _servicelinks_source_if_current,
+            _deps3_source_if_current,
+            _deps3_source_predecessor,
+            _backup12_source_if_current,
+            _nightly96_source_if_current,
+            _nightly96_source_predecessor,
+            _alpine_mirror_source_if_current,
+            _caddy_mount_order_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+    # The disk readers of the layers below hand out the generation before the edit.
+    for path in (_SHARD_RERUN_CONTRACT, _SHARD_RERUN_LEDGER):
+        restored = _shard_rerun_source_predecessor(path, _shard_rerun_live_bytes(path))
+        assert _e2exvfb_live_bytes(path) == restored
+        assert _deps3_live_bytes(path) == restored
+
+
+def test_shard_rerun_bound_source_reader_maps_the_companion_files() -> None:
+    for path in (_SHARD_RERUN_CONTRACT, _SHARD_RERUN_LEDGER):
+        live = _shard_rerun_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_shard_rerun_companion_edit_changes_only_the_selector_assertions() -> None:
+    live = _shard_rerun_live_bytes(_SHARD_RERUN_CONTRACT)
+    restored = _shard_rerun_source_predecessor(_SHARD_RERUN_CONTRACT, live)
+    current_fragment, predecessor_fragment = _SHARD_RERUN_REVERSAL
+    # No line was added or removed, so every line reference stays valid.
+    assert len(live.split(b"\n")) == len(restored.split(b"\n"))
+    assert current_fragment.count(b"\n") == predecessor_fragment.count(b"\n")
+    assert restored.replace(predecessor_fragment, current_fragment, 1) == live
+
+
+def test_shard_rerun_ledger_edit_changes_only_the_companion_digest() -> None:
+    live = _shard_rerun_live_bytes(_SHARD_RERUN_LEDGER)
+    restored = _shard_rerun_source_predecessor(_SHARD_RERUN_LEDGER, live)
+    previous, current = _SHARD_RERUN_PINS[_SHARD_RERUN_CONTRACT]
+    assert (
+        restored.replace(
+            previous.hex().encode("ascii"), current.hex().encode("ascii"), 1
+        )
+        == live
+    )
+    ledger = json.loads(live)
+    assert [
+        item["sha256"]
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _SHARD_RERUN_CONTRACT
+    ] == [current.hex()]
+    # The digest the ledger binds is the digest of the live workflow contract.
+    source = _shard_rerun_live_bytes(_SHARD_RERUN_CONTRACT)
+    assert hashlib.sha256(source).digest() == current
+
+
+def test_shard_rerun_policy_rebind_changes_only_one_identity() -> None:
+    policy = _shard_rerun_live_policy()
+    restored = _shard_rerun_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_SHARD_RERUN_RECORD]
+    live_row = copy.deepcopy(policy["records"][_SHARD_RERUN_RECORD])
+    before = restored["records"][_SHARD_RERUN_RECORD]
+    previous, current = _SHARD_RERUN_PINS[_SHARD_RERUN_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(previous.hex())
+    assert live_row["identity"]["path"] == _SHARD_RERUN_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["expires_on"] == "2027-01-10"
+    # Path, type, category, reason, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    assert live_row == before
+    assert _shard_rerun_restore_rows(copy.deepcopy(restored)) == restored
+    assert _shard_rerun_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_shard_rerun_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = _shard_rerun_live_policy()
+    policy["records"][_SHARD_RERUN_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _shard_rerun_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_SHARD_RERUN_PINS))
+@pytest.mark.parametrize("mutation", ["append", "truncate"])
+def test_shard_rerun_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _shard_rerun_live_bytes(path)
+    changed = actual + b"\n" if mutation == "append" else actual[:-1]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _shard_rerun_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", [_SHARD_RERUN_CONTRACT, _SHARD_RERUN_LEDGER])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing"])
+def test_shard_rerun_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _shard_rerun_live_bytes(path)
+    if path == _SHARD_RERUN_LEDGER:
+        digest = _SHARD_RERUN_PINS[_SHARD_RERUN_CONTRACT][1]
+        current_fragment = digest.hex().encode("ascii")
+    else:
+        current_fragment = _SHARD_RERUN_REVERSAL[0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    else:
+        changed = actual.replace(current_fragment, b"", 1)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SHARD_RERUN_PINS,
+        path,
+        (_SHARD_RERUN_PINS[path][0], hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _shard_rerun_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_SHARD_RERUN_PINS))
+def test_shard_rerun_rejects_unrecognized_source(path: str) -> None:
+    actual = _shard_rerun_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _shard_rerun_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _deps3_source_predecessor(path, actual)
+
+
+def test_shard_rerun_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+# Legacy Semgrep suppression ledger retirement (owner approved 2026-12-05, ADR-047):
+# the dead SARIF ledger, its validator and their tests are deleted. Two bound sources
+# name the deleted files and lose only those lines. The audit workflow drops the
+# ledger and the validator from both of its protected-path lists, and the hardening
+# contract drops the validator from the integrity-gate inputs. This newest layer puts
+# exactly those lines back and must reproduce the previous digests before any older
+# layer judges its own generation. It is newer than the E2E virtual display layer and
+# runs ahead of it. The active Semgrep ledger is untouched. No identity is added:
+# 524/242/27/15.
+_SARIFRETIRE_WORKFLOW = ".github/workflows/reusable-security-audit.yml"
+_SARIFRETIRE_CONTRACT = "tests/test_security_hardening_workflow_contract.py"
+_SARIFRETIRE_LEDGER_NAME = "security/semgrep-suppression-policy.json"
+_SARIFRETIRE_VALIDATOR_NAME = "scripts/quality/validate_semgrep_sarif.py"
+# path -> (exact predecessor digest, exact current digest)
+_SARIFRETIRE_PINS = {
+    _SARIFRETIRE_WORKFLOW: (
+        bytes.fromhex(
+            "1f 5c 78 9f c4 bf 86 ed 89 f6 9d ec 6a 98 fa 7f"
+            " 9b 20 2e d7 e2 33 90 db c7 d7 c2 78 5e ea ab 50"
+        ),
+        bytes.fromhex(
+            "e0 54 8d 7a ac 88 e4 35 c8 0b ba 60 6e 91 5f 7c"
+            " ef bf e0 85 7b d1 53 49 d0 5c a6 9b 1b 11 ea c1"
+        ),
+    ),
+    _SARIFRETIRE_CONTRACT: (
+        bytes.fromhex(
+            "3d 36 ce 46 7e 80 02 09 40 8e 1a 48 4c d2 3a 5d"
+            " 8f dd c0 f6 f7 c9 a9 04 e1 62 eb 3c 6f 26 fc 2c"
+        ),
+        bytes.fromhex(
+            "c1 56 62 f3 c0 12 22 7f 71 33 0d 65 b9 27 e5 d4"
+            " e4 45 1f e0 cc 11 bd b8 b0 43 37 d5 1a 45 f0 ee"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, occurrences), ...). The workflow
+# holds each protected-path list twice, once per job that checks it.
+_SARIFRETIRE_REVERSALS = {
+    _SARIFRETIRE_WORKFLOW: (
+        (
+            (
+                b'            "security/audit-allowlist.yaml"\n'
+                b'            "security/trivy-university-config.yaml"\n'
+            ),
+            (
+                b'            "security/audit-allowlist.yaml"\n'
+                b'            "security/semgrep-suppression-policy.json"\n'
+                b'            "security/trivy-university-config.yaml"\n'
+            ),
+            2,
+        ),
+        (
+            (
+                b'            "scripts/quality/helm_semgrep_profile_registry.json"\n'
+                b'            "security/detect-secrets-requirements.txt"\n'
+            ),
+            (
+                b'            "scripts/quality/helm_semgrep_profile_registry.json"\n'
+                b'            "scripts/quality/validate_semgrep_sarif.py"\n'
+                b'            "security/detect-secrets-requirements.txt"\n'
+            ),
+            2,
+        ),
+    ),
+    _SARIFRETIRE_CONTRACT: (
+        (
+            (
+                b'        "scripts/verify_secrets_baseline.py",\n'
+                b'        "scripts/quality/select_semgrep_rules.py",\n'
+            ),
+            (
+                b'        "scripts/verify_secrets_baseline.py",\n'
+                b'        "scripts/quality/validate_semgrep_sarif.py",\n'
+                b'        "scripts/quality/select_semgrep_rules.py",\n'
+            ),
+            1,
+        ),
+    ),
+}
+
+
+def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SARIFRETIRE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _SARIFRETIRE_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SARIFRETIRE_PINS
+        and hashlib.sha256(actual).digest() == _SARIFRETIRE_PINS[path][1]
+    ):
+        return _sarifretire_source_predecessor(path, actual)
+    return actual
+
+
+def _sarifretire_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_sarifretire_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SARIFRETIRE_PINS.items():
+        live = _sarifretire_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _sarifretire_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _sarifretire_source_predecessor(path, restored) == restored
+        assert _sarifretire_source_if_current(path, live) == restored
+        assert _sarifretire_source_if_current(path, restored) == restored
+    assert _sarifretire_source_predecessor("unrelated", b"same") == b"same"
+    assert _sarifretire_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_sarifretire_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _SARIFRETIRE_PINS.items():
+        live = _sarifretire_live_bytes(path)
+        restored = _sarifretire_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _e2exvfb_source_if_current,
+            _e2exvfb_source_predecessor,
+            _pwglob_source_if_current,
+            _kind_probe_host_source_if_current,
+            _servicelinks_source_if_current,
+            _deps3_source_if_current,
+            _backup12_source_if_current,
+            _nightly96_source_if_current,
+            _alpine_mirror_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert _e2exvfb_live_bytes(path) == restored
+
+
+def test_sarifretire_bound_source_reader_maps_the_two_files() -> None:
+    for path in _SARIFRETIRE_PINS:
+        live = _sarifretire_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_sarifretire_edit_removes_only_the_retired_names() -> None:
+    names = (
+        _SARIFRETIRE_LEDGER_NAME.encode("ascii"),
+        _SARIFRETIRE_VALIDATOR_NAME.encode("ascii"),
+    )
+    removed = {_SARIFRETIRE_WORKFLOW: 4, _SARIFRETIRE_CONTRACT: 1}
+    for path, count in removed.items():
+        live = _sarifretire_live_bytes(path)
+        restored = _sarifretire_source_predecessor(path, live)
+        before = Counter(restored.split(b"\n"))
+        after = Counter(live.split(b"\n"))
+        # Lines only disappeared, and each of them names a retired file.
+        assert after - before == Counter()
+        gone = before - after
+        assert sum(gone.values()) == count
+        assert all(any(name in line for name in names) for line in gone)
+        assert not any(name in live for name in names)
+
+
+def test_sarifretire_leaves_no_retired_file_behind() -> None:
+    root = _CLEANUP1212_ROOT
+    for relative in (
+        _SARIFRETIRE_LEDGER_NAME,
+        _SARIFRETIRE_VALIDATOR_NAME,
+        "tests/test_semgrep_sarif_validator.py",
+    ):
+        assert not (root / relative).exists()
+    # The active ledger that the required Semgrep job reads stays in place.
+    assert (root / "quality/semgrep-dispositions.json").is_file()
+
+
+def test_sarifretire_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_SARIFRETIRE_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "reintroduced"])
+def test_sarifretire_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _sarifretire_live_bytes(path)
+    current_fragment, predecessor_fragment, _count = _SARIFRETIRE_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _sarifretire_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_SARIFRETIRE_REVERSALS)
+        for index in range(len(_SARIFRETIRE_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_sarifretire_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _sarifretire_live_bytes(path)
+    current_fragment, predecessor_fragment, count = _SARIFRETIRE_REVERSALS[path][index]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    previous, _ = _SARIFRETIRE_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SARIFRETIRE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _sarifretire_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_SARIFRETIRE_PINS))
+def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
+    actual = _sarifretire_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _sarifretire_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _deps3_source_predecessor(path, actual)

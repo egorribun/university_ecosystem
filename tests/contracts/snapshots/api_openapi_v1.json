@@ -13444,6 +13444,7 @@
     },
     "/api/v1/spotify/auth-url": {
       "get": {
+        "deprecated": true,
         "description": "Spotify Auth Url",
         "operationId": "spotify_auth_url_api_v1_spotify_auth_url_get",
         "responses": {
@@ -13474,6 +13475,7 @@
     },
     "/api/v1/spotify/callback": {
       "get": {
+        "deprecated": true,
         "description": "Spotify Callback",
         "operationId": "spotify_callback_api_v1_spotify_callback_get",
         "parameters": [
@@ -13535,6 +13537,7 @@
     },
     "/api/v1/spotify/disconnect": {
       "post": {
+        "deprecated": true,
         "description": "Disconnect",
         "operationId": "disconnect_api_v1_spotify_disconnect_post",
         "responses": {
@@ -13572,6 +13575,7 @@
     },
     "/api/v1/spotify/now-playing": {
       "get": {
+        "deprecated": true,
         "description": "Now Playing",
         "operationId": "now_playing_api_v1_spotify_now_playing_get",
         "responses": {
@@ -13608,6 +13612,7 @@
     },
     "/api/v1/spotify/playlists": {
       "get": {
+        "deprecated": true,
         "description": "List Playlists",
         "operationId": "list_playlists_api_v1_spotify_playlists_get",
         "responses": {

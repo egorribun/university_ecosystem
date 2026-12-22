@@ -132,4 +132,22 @@ describe("useScrollBehavior", () => {
       }
     }
   })
+
+  it("listens passively to window scroll and removes that listener on unmount", () => {
+    const addListener = vi.spyOn(window, "addEventListener")
+    const removeListener = vi.spyOn(window, "removeEventListener")
+
+    try {
+      const { unmount } = renderHook(() => useScrollBehavior())
+      const registered = addListener.mock.calls.find(([type]) => String(type) === "scroll")
+      expect(registered?.[2]).toEqual({ passive: true })
+
+      unmount()
+
+      expect(removeListener).toHaveBeenCalledWith("scroll", registered?.[1])
+    } finally {
+      addListener.mockRestore()
+      removeListener.mockRestore()
+    }
+  })
 })

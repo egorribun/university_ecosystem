@@ -1,5 +1,5 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react-vite"
-import { CARD_HOVER_PREVIEW_PANEL_CLASS } from "@/components/ui/CardHoverPreview"
+import { cardHoverPreviewPanelClassName } from "@/components/ui/CardHoverPreview"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { EventQuickView } from "./EventQuickView"
 
@@ -27,7 +27,7 @@ const themed = (dark: boolean): Decorator =>
       <CampusTimezoneProvider timeZone="Europe/Moscow">
         <div className={dark ? "dark" : undefined}>
           <div className="events-theme" style={{ background: "var(--bg-page)", padding: "2rem" }}>
-            <div className={CARD_HOVER_PREVIEW_PANEL_CLASS}>
+            <div className={cardHoverPreviewPanelClassName}>
               <Story />
             </div>
           </div>

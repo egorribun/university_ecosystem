@@ -57,7 +57,7 @@ corresponding plaintext variable.
 | `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this many seconds | `60` |
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
-| `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` | `5:30,8:300,10:3600` |
+| `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` for one email from one client address (an IPv6 `/64` counts as one address); see ADR-063. Empty disables them. | `5:30,8:300,10:3600` |
 | `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
 | `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes). `INTERNAL_HMAC_SECRET_FILE` is read by the gateway and backend; the production Compose stack uses the file form everywhere | Required outside development |
 | `AUDIT_LOG_SECRET` | HMAC key for audit log signatures (min 32 chars) | Development placeholder; must be overridden outside development |
@@ -269,7 +269,7 @@ and are not part of this inventory.
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |
 | `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects that no event references and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
 | `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` | Minimum age (hours) before an unreferenced event image upload is deleted. Defined in `app/core/config/app_gen.py`. | `24` |
-| `FAILED_LOGIN_RETENTION_DAYS` | Failed login retention (days). Defined in `app/core/config/app_gen.py`. | `30` |
+| `FAILED_LOGIN_RETENTION_DAYS` | Failed login retention (days) for registered accounts. Rows that belong to no account are deleted once older than `AUTH_LOCKOUT_HISTORY_MINUTES` (ADR-063). Defined in `app/core/config/app_gen.py`. | `30` |
 | `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` | Health storage probe min interval (seconds). Defined in `app/core/config/app_gen.py`. | `3600` |
 | `MAX_JSON_BODY_BYTES` | Largest request body (bytes) accepted for every content type except `multipart/form-data`, including the unauthenticated login, register and password-reset routes; larger bodies get 413 before the API parses them. Defined in `app/core/config/app_gen.py`. | `1048576` |
 | `MAX_UPLOAD_BODY_BYTES` | Largest `multipart/form-data` request body (bytes). Keep it equal to the ingress `proxy-body-size` (`50m`); each upload route applies its own smaller file limit. Defined in `app/core/config/app_gen.py`. | `52428800` |
@@ -399,6 +399,7 @@ and are not part of this inventory.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
+| `AUTH_LOCKOUT_ACCOUNT_THRESHOLDS` | Delay rules `failures:seconds` for one email across all client addresses, against distributed guessing (ADR-063). One address adds at most as many failures as lock it. Failures must be at least 2 and increase, delays must be 1-300 seconds and never decrease, or startup fails. Empty disables them. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `20:10,40:30,80:60` |
 | `AUTH_LOCKOUT_HISTORY_MINUTES` | Auth lockout history (minutes). Defined in `app/core/config/mixins/rate_limit_settings.py`. | `1440` |
 | `RATE_LIMIT_AUTH_LOGIN` | Rate limit auth login. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |
 | `RATE_LIMIT_AUTH_MFA` | Rate limit auth MFA. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5/minute` |

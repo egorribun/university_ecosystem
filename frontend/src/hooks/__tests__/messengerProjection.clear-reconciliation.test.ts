@@ -172,6 +172,24 @@ describe("clear reconciliation quiet-period ownership", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it.each(["query removal", "query replacement", "observed generation round trip"] as const)(
+    "releases its timer and cache listener the moment %s retires the quiet wait",
+    async (retirement) => {
+      const { client, subscriptions } = await startQuietClear()
+      if (retirement === "observed generation round trip") {
+        localStorage.setItem(generationKey, JSON.stringify({ nonce: "foreign-owner", hash: null }))
+        client.setQueryData(["foreign-chat-list"], { revision: 1 })
+        localStorage.setItem(generationKey, JSON.stringify({ nonce: "quiet-owner", hash: null }))
+      } else {
+        client.removeQueries({ queryKey: ["chats"], exact: true })
+        if (retirement === "query replacement") client.setQueryData(["chats"], page(77))
+      }
+
+      expect(subscriptions).toEqual([{ releases: 1 }])
+      expect(vi.getTimerCount()).toBe(0)
+    }
+  )
+
   it.each(["query replacement", "session epoch"] as const)(
     "ignores a quiet refresh response after %s retires its owner",
     async (retirement) => {

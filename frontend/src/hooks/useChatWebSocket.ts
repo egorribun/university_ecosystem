@@ -822,9 +822,7 @@ export function useChatWebSocket({
       // does NOT accept cookie-only upgrades.
       let ticket: string
       // AbortController for cleanup on unmount;: 5s timeout
-      let ticketDeadlineExpired = false
       const ticketTimeout = setTimeout(() => {
-        ticketDeadlineExpired = true
         ticketController.abort()
       }, 5000)
       try {
@@ -839,13 +837,9 @@ export function useChatWebSocket({
         )
         ticket = resp.data.ticket
       } catch (e: unknown) {
-        // A disconnect (including unmount) aborts the request it supersedes.
-        if (
-          !ownsSession() ||
-          ticketRequestRef.current !== ticketController ||
-          (ticketController.signal.aborted && !ticketDeadlineExpired)
-        )
-          return
+        // A disconnect (including unmount) aborts the request it supersedes and
+        // releases it first; only the ticket timeout aborts the request it owns.
+        if (!ownsSession() || ticketRequestRef.current !== ticketController) return
         const axiosErr = e as { response?: { status: number } }
         const status = axiosErr?.response?.status
         if (status === 401 || status === 403) {
@@ -893,7 +887,6 @@ export function useChatWebSocket({
         let heartbeatInterval: ReturnType<typeof setInterval> | undefined
         let heartbeatAckTimeout: ReturnType<typeof setTimeout> | undefined
         let heartbeatPaused = false
-        let heartbeatDisposed = false
         let replayJoinRetryTimeout: ReturnType<typeof setTimeout> | undefined
         let replayJoinRetryAttempted = false
         let replayJoinRetryIdentity: ReplayIdentity | undefined
@@ -907,7 +900,6 @@ export function useChatWebSocket({
         }
 
         const disposeHeartbeat = () => {
-          heartbeatDisposed = true
           document.removeEventListener("visibilitychange", handleVisibilityChange)
           clearHeartbeatTimers()
           clearTimeout(replayJoinRetryTimeout)
@@ -970,9 +962,9 @@ export function useChatWebSocket({
         }
 
         const sendHeartbeat = () => {
+          // Pausing and disposing clear the interval, and startHeartbeat checks
+          // the pause itself, so only the live state is checked here.
           if (
-            heartbeatDisposed ||
-            heartbeatPaused ||
             pendingHeartbeatNonce !== null ||
             !ownsTransport() ||
             ws.readyState !== WebSocket.OPEN
@@ -984,7 +976,7 @@ export function useChatWebSocket({
           const ping: WsClientHeartbeatPing = { type: "heartbeat_ping", nonce }
           pendingHeartbeatNonce = nonce
           heartbeatAckTimeout = setTimeout(() => {
-            if (heartbeatDisposed || !ownsTransport() || pendingHeartbeatNonce !== nonce) return
+            if (!ownsTransport() || pendingHeartbeatNonce !== nonce) return
             if (document.visibilityState === "hidden") {
               heartbeatPaused = true
               clearHeartbeatTimers()
@@ -1001,7 +993,7 @@ export function useChatWebSocket({
         }
 
         const startHeartbeat = (sendImmediately: boolean) => {
-          if (heartbeatDisposed || heartbeatPaused || !ownsTransport()) return
+          if (heartbeatPaused || !ownsTransport()) return
           if (heartbeatInterval === undefined) {
             heartbeatInterval = setInterval(sendHeartbeat, CLIENT_HEARTBEAT_INTERVAL_MS)
           }
@@ -1014,7 +1006,7 @@ export function useChatWebSocket({
             clearHeartbeatTimers()
             return
           }
-          if (!heartbeatPaused || heartbeatDisposed || !ownsTransport()) return
+          if (!heartbeatPaused || !ownsTransport()) return
           heartbeatPaused = false
           startHeartbeat(true)
         }

@@ -27,6 +27,8 @@ describe("activity parsers closure", () => {
     expect(isGradeScale("gpa")).toBe(true)
     expect(isGradeScale("percent")).toBe(false)
     expect(isGradeScale(null)).toBe(false)
+    expect(isGradeScale(5)).toBe(false)
+    expect(isGradeScale(100)).toBe(false)
   })
 
   it("filters and normalizes attendance records", () => {

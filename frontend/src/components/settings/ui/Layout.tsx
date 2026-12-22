@@ -10,7 +10,7 @@ import { reducedMotionTransition } from "@/utils/reducedMotion"
 // Section Components
 export function SectionCard({
   children,
-  className = "",
+  className,
   component = "div",
   ...props
 }: {
@@ -34,9 +34,9 @@ export function SectionCard({
 
 export function SectionTitle({
   children,
-  className = "",
+  className,
   component = "h2",
-  variant = "subtitle1",
+  variant,
   ...props
 }: {
   children: React.ReactNode
@@ -46,13 +46,7 @@ export function SectionTitle({
 } & React.HTMLAttributes<HTMLElement>) {
   const Component = component
   const sizeClasses =
-    variant === "subtitle1"
-      ? "text-base"
-      : variant === "subtitle2"
-        ? "text-sm"
-        : variant === "h6"
-          ? "text-lg"
-          : "text-base"
+    variant === "subtitle2" ? "text-sm" : variant === "h6" ? "text-lg" : "text-base"
   return (
     <Component
       className={cn("font-semibold tracking-tight text-text-primary", sizeClasses, className)}
@@ -65,16 +59,15 @@ export function SectionTitle({
 
 export function SectionSubtitle({
   children,
-  className = "",
-  variant = "body2",
+  className,
+  variant,
   ...props
 }: {
   children: React.ReactNode
   className?: string
   variant?: string
 } & React.HTMLAttributes<HTMLParagraphElement>) {
-  const sizeClasses =
-    variant === "body2" ? "text-sm" : variant === "caption" ? "text-xs" : "text-sm"
+  const sizeClasses = variant === "caption" ? "text-xs" : "text-sm"
   return (
     <p className={cn("text-text-secondary", sizeClasses, "leading-relaxed", className)} {...props}>
       {children}
@@ -84,7 +77,7 @@ export function SectionSubtitle({
 
 export function SessionItem({
   children,
-  className = "",
+  className,
   revoked = false,
   ...props
 }: {
@@ -116,7 +109,7 @@ export function AccordionSection({
   children,
   defaultExpanded = false,
   disableExpansion = false,
-  className = "",
+  className,
 }: {
   title: string
   subtitle?: string
@@ -201,7 +194,7 @@ export function AccordionSection({
 }
 
 export function Divider({
-  className = "",
+  className,
   flexItem,
 }: {
   className?: string
@@ -258,7 +251,7 @@ export function Tabs({
   value,
   onChange,
   children,
-  className = "",
+  className,
   panelId,
   ariaLabel,
 }: {

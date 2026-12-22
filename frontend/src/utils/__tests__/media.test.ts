@@ -214,6 +214,11 @@ describe("resolveMediaUrl security and proxy helpers", () => {
     expect(resolveMediaUrl("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA")
   })
 
+  it("passes blob object URLs through without parsing them as web URLs", async () => {
+    const { resolveMediaUrl } = await import("@/utils/media")
+    expect(resolveMediaUrl("blob://[unclosed/preview")).toBe("blob://[unclosed/preview")
+  })
+
   it("creates an image proxy URL with width and normalized origin", async () => {
     const { resolveProxyImageUrl } = await import("@/utils/media")
     expect(resolveProxyImageUrl("media/photo.png", 320, "https://api.example.com///")).toBe(
