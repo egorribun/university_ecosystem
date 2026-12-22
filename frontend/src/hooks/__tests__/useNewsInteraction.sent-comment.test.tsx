@@ -1,0 +1,321 @@
+// A comment posted while later pages are still unread: it stays below the loaded
+// comments until a page lists it.
+import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query"
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import { AxiosHeaders, type AxiosResponse } from "axios"
+import type { PropsWithChildren } from "react"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import api from "@/api/client"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { User } from "@/types/User"
+import { useNewsInteraction, type NewsComment } from "../useNewsInteraction"
+import { deferred } from "@/tests/helpers/testHarness"
+
+const reader = vi.hoisted(() => ({
+  user: { id: "reader", full_name: "Reader", email: "r@example.edu", is_active: true },
+}))
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: reader.user }) }))
+
+const NEWS_ID = "00000000-0000-4000-8000-000000000001"
+const KEY = ["news", NEWS_ID, "interactions"] as const
+const PAGE = 2
+
+const commentId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`
+const makeComment = (index: number, content = `Comment ${index}`): NewsComment => ({
+  id: commentId(index),
+  content,
+  user_id: "reader",
+  user_name: "Reader",
+  created_at: new Date(Date.UTC(2026, 7, 9, 12, 0, index)).toISOString(),
+})
+const respond = <T,>(data: T): AxiosResponse<T> => ({
+  status: 200,
+  statusText: "OK",
+  headers: {},
+  config: { headers: new AxiosHeaders() },
+  data,
+})
+
+/** The comments as the server keeps them: oldest first, read in pages of two. */
+function fakeServer(count: number, legacy = false) {
+  let made = 50
+  const server = {
+    comments: Array.from({ length: count }, (_, index) => makeComment(index + 1)),
+    down: false,
+    add(content: string) {
+      const comment = makeComment(++made, content)
+      server.comments.push(comment)
+      return comment
+    },
+    remove(content: string) {
+      server.comments = server.comments.filter((comment) => comment.content !== content)
+    },
+    read(params: { cursor?: string; offset?: number }) {
+      const from = params.offset ?? Number(params.cursor?.split(":")[0] ?? 0) % 1000
+      const end = from + PAGE
+      return {
+        likes_count: 0,
+        is_liked: false,
+        comments: server.comments.slice(from, end),
+        comments_count: server.comments.length,
+        ...(!legacy && {
+          next_cursor: end < server.comments.length ? `${1000 + end}:${commentId(end)}` : null,
+        }),
+      }
+    },
+  }
+  const get = vi.spyOn(api, "get").mockImplementation(async (_url, config) => {
+    if (server.down) throw new Error("Network Error")
+    const params = config?.params as { cursor?: string; offset?: number }
+    return respond(server.read(params.cursor === "start" ? {} : params))
+  })
+  vi.spyOn(api, "post").mockImplementation(async (_url, body) =>
+    respond(server.add((body as { content: string }).content))
+  )
+  vi.spyOn(api, "delete").mockResolvedValue(respond({ ok: true }))
+  vi.spyOn(api, "patch").mockResolvedValue(respond({ ok: true }))
+  return Object.assign(server, { get })
+}
+
+async function open(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  const hook = renderHook(() => useNewsInteraction(NEWS_ID), {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+  await waitFor(() => expect(hook.result.current.commentsStatus).toBe("ready"))
+  const view = {
+    ...hook,
+    client,
+    texts: () => hook.result.current.interactions!.comments.map((comment) => comment.content),
+    count: () => hook.result.current.interactions!.comments_count,
+    id: (content: string) =>
+      hook.result.current.interactions!.comments.find((c) => c.content === content)!.id,
+    async settle() {
+      await waitFor(() => expect(client.isMutating() + client.isFetching()).toBe(0))
+    },
+    async post(content: string) {
+      await act(() => hook.result.current.addComment(content))
+      await view.settle()
+    },
+    async more() {
+      act(() => hook.result.current.loadMoreComments())
+      await view.settle()
+    },
+    async reload() {
+      await act(() => client.refetchQueries({ queryKey: KEY }))
+      await view.settle()
+    },
+  }
+  return view
+}
+
+beforeAll(() => {
+  notifyManager.setNotifyFunction((callback) => act(callback))
+})
+afterAll(() => {
+  notifyManager.setNotifyFunction((callback) => callback())
+})
+beforeEach(() => {
+  localStorage.clear()
+  acceptBrowserSessionGeneration()
+  invalidateSessionEpoch()
+  useAuthStore.setState({ user: reader.user as User, loading: false })
+})
+afterEach(() => {
+  cleanup()
+  useAuthStore.setState({ user: null, loading: true })
+  localStorage.clear()
+  vi.restoreAllMocks()
+})
+
+describe("useNewsInteraction — the reader's comment beyond the loaded pages", () => {
+  it.each([false, true])(
+    "keeps several posts below the loaded ones, then lists each once (legacy paging: %s)",
+    async (legacy) => {
+      fakeServer(3, legacy)
+      const view = await open()
+
+      await view.post("first")
+      await view.post("second")
+      expect(view.texts()).toEqual(["Comment 1", "Comment 2", "first", "second"])
+      expect(view.count()).toBe(5)
+
+      await view.more()
+      expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 3", "first", "second"])
+      await view.more()
+      expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 3", "first", "second"])
+      expect(view.count()).toBe(5)
+      expect(view.result.current.hasMoreComments).toBe(false)
+    }
+  )
+
+  it("moves other people's comments in above the one still beyond the pages", async () => {
+    fakeServer(5)
+    const view = await open()
+    await view.post("mine")
+
+    await view.more()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 3", "Comment 4", "mine"])
+    await view.more()
+    expect(view.texts().slice(3)).toEqual(["Comment 4", "Comment 5", "mine"])
+  })
+
+  it("shows a confirmed post although a read without it landed while it was sent", async () => {
+    const server = fakeServer(1)
+    const view = await open()
+    const response = deferred<AxiosResponse<NewsComment>>()
+    vi.mocked(api.post).mockReturnValueOnce(response.promise)
+    let outcome!: Promise<unknown>
+    await act(async () => {
+      outcome = view.result.current.addComment("mine")
+    })
+    await act(() => view.client.refetchQueries({ queryKey: KEY }))
+
+    server.down = true
+    await act(async () => {
+      response.resolve(respond(server.add("mine")))
+      await outcome
+    })
+    await view.settle()
+
+    expect(view.texts()).toEqual(["Comment 1", "mine"])
+  })
+
+  it("lists one copy after a failed send is tried again", async () => {
+    fakeServer(3)
+    const view = await open()
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("Network Error"))
+
+    await act(async () => {
+      await expect(view.result.current.addComment("mine")).rejects.toThrow("Network Error")
+    })
+    await view.settle()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
+    expect(view.count()).toBe(3)
+
+    await view.post("mine")
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "mine"])
+    expect(view.count()).toBe(4)
+  })
+
+  it("edits and deletes it where it is, and takes a failed change back", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+    await view.post("other")
+    const id = view.id("mine")
+
+    server.down = true
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("Rejected"))
+    await act(async () => {
+      await expect(view.result.current.updateCommentAsync(id, "edited")).rejects.toThrow()
+    })
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "mine", "other"])
+
+    await act(() => view.result.current.updateCommentAsync(id, "edited"))
+    await view.settle()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "edited", "other"])
+
+    vi.mocked(api.delete).mockRejectedValueOnce(new Error("Rejected"))
+    await act(async () => {
+      await expect(view.result.current.deleteCommentAsync(id)).rejects.toThrow()
+    })
+    await view.settle()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "edited", "other"])
+    expect(view.count()).toBe(5)
+
+    await act(() => view.result.current.deleteCommentAsync(id))
+    await view.settle()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "other"])
+    expect(view.count()).toBe(4)
+  })
+
+  it("drops one a moderator removed once the pages reach the end", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+
+    server.remove("mine")
+    await view.reload()
+    // Its page is still unread, so nothing says it is gone.
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "mine"])
+
+    await view.more()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 3"])
+  })
+
+  it("drops one a moderator removed once the pages pass its place", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+    server.remove("mine")
+    server.add("later 1")
+    server.add("later 2")
+
+    await view.more()
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 3", "later 1"])
+  })
+
+  it.each(["before", "while"] as const)(
+    "does not take a page asked for %s the post was sent as proof that it is gone",
+    async (when) => {
+      const server = fakeServer(3)
+      const view = await open()
+      const posted = deferred<AxiosResponse<NewsComment>>()
+      let outcome!: Promise<unknown>
+      const send = () =>
+        act(async () => {
+          outcome = view.result.current.addComment("mine")
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+      // Something sent earlier, so that the pages carry their request numbers.
+      await view.post("earlier")
+      vi.mocked(api.post).mockReturnValueOnce(posted.promise)
+      if (when === "while") await send()
+      const late = deferred<AxiosResponse>()
+      const before = server.read({ offset: PAGE })
+      server.get.mockReturnValueOnce(late.promise)
+      const reads = server.get.mock.calls.length
+      act(() => view.result.current.loadMoreComments())
+      await waitFor(() => expect(server.get).toHaveBeenCalledTimes(reads + 1))
+      if (when === "before") await send()
+      server.down = true
+
+      await act(async () => {
+        posted.resolve(respond(makeComment(90, "mine")))
+        late.resolve(respond({ ...before, next_cursor: null }))
+        await outcome
+      })
+      await view.settle()
+
+      expect(view.texts()).toContain("mine")
+    }
+  )
+
+  it("is still below the loaded ones when the article is opened again", async () => {
+    fakeServer(3)
+    const first = await open()
+    await first.post("mine")
+    first.unmount()
+
+    const again = await open(first.client)
+    await again.reload()
+
+    expect(again.texts()).toEqual(["Comment 1", "Comment 2", "mine"])
+  })
+
+  it("leaves nothing of it for the account that signs in next", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+
+    act(() => invalidateSessionEpoch())
+    await view.reload()
+
+    expect(server.get.mock.calls.length).toBeGreaterThan(1)
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
+    expect(JSON.stringify(view.client.getQueryData(KEY))).not.toContain("mine")
+  })
+})

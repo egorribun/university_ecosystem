@@ -745,6 +745,35 @@ async function openArticle(paging: Paging, count: number) {
 }
 
 describe("NewsDetail comment pagination control", () => {
+  it.each(["cursor", "offset"] as const)(
+    "keeps the reader's new comment below the list until %s paging reaches it",
+    async (paging) => {
+      const article = await openArticle(paging, 45)
+      try {
+        await article.post()
+        await article.respond(0)
+        await article.idle()
+        expect(readerSees()).toEqual([...firstComments(20), NEW_TEXT])
+        expect(article.counter()).toBe("46")
+        const own = screen.getByText(NEW_TEXT, { selector: "p" })
+
+        await article.loadMore()
+        expect(readerSees()).toEqual([...firstComments(40), NEW_TEXT])
+        // The same element, so focus and the reader's place in it are kept.
+        expect(screen.getByText(NEW_TEXT, { selector: "p" })).toBe(own)
+        expect(screen.getByRole("button", { name: MORE_LABEL })).toHaveFocus()
+
+        await article.loadMore()
+        expect(readerSees()).toEqual([...firstComments(45), NEW_TEXT])
+        expect(screen.getByText(NEW_TEXT, { selector: "p" })).toBe(own)
+        expect(article.counter()).toBe("46")
+        expect(article.shown()).toBe(false)
+      } finally {
+        await article.close()
+      }
+    }
+  )
+
   it.each([
     // paging, comments before, pages loaded, post accepted, values the control takes
     ["cursor", 0, 1, true, [false]],

@@ -45,9 +45,17 @@ type InteractionPage = NewsInteractions & {
   isSummarySeed?: boolean
   /** Unconfirmed like toggles this page shows. A refetch drops them with the toggle. */
   pendingLikes?: string[]
+  /** Unsent comments this page's count includes. A refetch drops them with that count. */
+  pendingComments?: string[]
+  /** When this page was requested, on the `readCount` clock. */
+  askedAt?: number
 }
+/** A comment posted here. Until a page lists it, it is shown below the loaded ones. */
+type SentComment = { comment: NewsComment; confirmedAt?: number; ownsSession: () => boolean }
 type CommentPageParam = number | { cursor: string; requiresCursor: boolean }
-type InteractionPages = InfiniteData<InteractionPage, CommentPageParam>
+type InteractionPages = InfiniteData<InteractionPage, CommentPageParam> & {
+  sent?: SentComment[]
+}
 type MutationOwner = { ownsSession: () => boolean }
 /** What a write remembers for later: whose it is, on which article, and what was shown. */
 type Write = MutationOwner & { queryKey: QueryKey; previous?: InteractionPages }
@@ -55,6 +63,9 @@ type Write = MutationOwner & { queryKey: QueryKey; previous?: InteractionPages }
 function requireCurrentSession(ownsSession: () => boolean) {
   if (!ownsSession()) throw new Error("News interaction session changed")
 }
+
+// Numbers the page requests, to tell which were made after a post was confirmed.
+let readCount = 0
 
 // The server lists comments oldest first and breaks ties by id. One still being
 // sent stays last: its time is this device's.
@@ -67,16 +78,30 @@ function inShownOrder(a: NewsComment, b: NewsComment) {
   )
 }
 
-// Each page repeats the summary; only the comments differ between pages. The
-// reader's own comment can be listed twice, kept from the post and on a page
-// loaded since: the later copy is the fresher one.
+// A page asked for after the post was confirmed shows whether the comment still
+// exists, once it reaches that far: to the end, or past the comment's place.
+function isGone({ comment, confirmedAt }: SentComment, data: InteractionPages) {
+  const last = data.pages.at(-1)
+  // Unsent, or nothing read since the post was confirmed.
+  if (!(last!.askedAt! > confirmedAt!)) return false
+  return (
+    nextCommentsPage(last!, data.pages, data.pageParams.at(-1)!) === undefined ||
+    last!.comments.some((loaded) => inShownOrder(loaded, comment) > 0)
+  )
+}
+
+// Each page repeats the summary; only the comments differ between pages. A
+// comment sent from here follows the loaded ones until a page lists it.
 function flattenInteractions(data: InteractionPages): NewsInteractions {
   const first = data.pages[0]
   const byId = new Map(data.pages.flatMap((page) => page.comments).map((c) => [c.id, c]))
+  const below = (data.sent ?? [])
+    .filter((entry) => !byId.has(entry.comment.id) && !isGone(entry, data))
+    .map((entry) => entry.comment)
   return {
     likes_count: first?.likes_count ?? 0,
     is_liked: first?.is_liked ?? false,
-    comments: [...byId.values()].sort(inShownOrder),
+    comments: [...[...byId.values()].sort(inShownOrder), ...below.sort(inShownOrder)],
     comments_count: first?.comments_count,
   }
 }
@@ -112,17 +137,18 @@ function mapPages(
 }
 
 // A next page arrives together with the earlier pages as they were when it was
-// asked for. Keep the ones shown now: a write may have changed them since.
+// asked for. Keep the ones shown now: a write may have changed them since. No
+// fetch knows the comments sent from here, so the session's own stay too.
 // TanStack applies this to the selected result too, which has no pages.
 function keepShownPages(shown: unknown, fetched: unknown) {
   const current = shown as Partial<InteractionPages> | undefined
-  const next = fetched as InteractionPages
-  return replaceEqualDeep(
-    current,
-    current?.pages && next.pages.length > current.pages.length
-      ? { ...next, pages: [...current.pages, ...next.pages.slice(current.pages.length)] }
-      : next
-  )
+  let next = fetched as InteractionPages
+  if (current?.pages && next.pages.length > current.pages.length) {
+    next = { ...next, pages: [...current.pages, ...next.pages.slice(current.pages.length)] }
+  }
+  const sent = current?.sent?.filter((entry) => entry.ownsSession())
+  if (sent?.length && !next.sent) next = { ...next, sent }
+  return replaceEqualDeep(current, next)
 }
 
 function flipLike(page: InteractionPage): InteractionPage {
@@ -134,18 +160,52 @@ function flipLike(page: InteractionPage): InteractionPage {
 }
 
 function holdsComment(data: InteractionPages, commentId: string) {
-  return data.pages.some((page) => page.comments.some((comment) => comment.id === commentId))
+  return (
+    data.pages.some((page) => page.comments.some((comment) => comment.id === commentId)) ||
+    (data.sent?.some((entry) => entry.comment.id === commentId) ?? false)
+  )
+}
+
+function mapSent(
+  data: InteractionPages,
+  update: (sent: SentComment[]) => SentComment[]
+): InteractionPages {
+  return { ...data, sent: update(data.sent ?? []) }
+}
+
+// Rewrites one comment wherever it is listed.
+function mapComment(
+  data: InteractionPages,
+  commentId: string,
+  update: (comment: NewsComment) => NewsComment
+): InteractionPages {
+  const apply = (comment: NewsComment) => (comment.id === commentId ? update(comment) : comment)
+  const pages = mapPages(data, (page) => ({ ...page, comments: page.comments.map(apply) }))
+  return mapSent(pages, (sent) =>
+    sent.map((entry) => ({ ...entry, comment: apply(entry.comment) }))
+  )
 }
 
 // The count follows the comment: data that no longer holds it stays as it is.
 function withoutComment(data: InteractionPages, commentId: string): InteractionPages {
   if (!holdsComment(data, commentId)) return data
   const loaded = flattenInteractions(data).comments.length
-  return mapPages(data, (page) => ({
+  const pages = mapPages(data, (page) => ({
     ...page,
     comments: page.comments.filter((c) => c.id !== commentId),
     comments_count: Math.max(0, (page.comments_count ?? loaded) - 1),
   }))
+  return mapSent(pages, (sent) => sent.filter((entry) => entry.comment.id !== commentId))
+}
+
+// Takes back a comment that was never sent, and its place in the counts.
+function withoutUnsent(data: InteractionPages, commentId: string): InteractionPages {
+  const pages = mapPages(data, (page) =>
+    page.pendingComments?.includes(commentId)
+      ? { ...page, comments_count: page.comments_count! - 1 }
+      : page
+  )
+  return mapSent(pages, (sent) => sent.filter((entry) => entry.comment.id !== commentId))
 }
 
 // Puts a comment back on its page, unless a refetch has already returned it.
@@ -156,8 +216,9 @@ function withRestoredComment(
 ): InteractionPages {
   if (holdsComment(data, commentId) || !holdsComment(previous, commentId)) return data
   const loaded = flattenInteractions(data).comments.length
+  const restored = previous.sent?.filter((entry) => entry.comment.id === commentId) ?? []
   return {
-    ...data,
+    ...mapSent(data, (sent) => [...sent, ...restored]),
     pages: data.pages.map((page, index) => {
       const removed = previous.pages[index]?.comments.filter((c) => c.id === commentId) ?? []
       return {
@@ -197,7 +258,11 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     queryFn: async ({ pageParam, signal }) => {
       const pagination =
         typeof pageParam === "number" ? { offset: pageParam } : { cursor: pageParam.cursor }
-      const cachedPages = queryClient.getQueryData<InteractionPages>(queryKey)?.pages
+      const cached = queryClient.getQueryData<InteractionPages>(queryKey)
+      // Only a comment held beside the pages needs to know how old they are; an
+      // unstamped read of unchanged comments keeps the cache as it was.
+      const askedAt = cached?.sent?.length ? ++readCount : undefined
+      const cachedPages = cached?.pages
       const requiresCursor =
         (typeof pageParam !== "number" && pageParam.requiresCursor) ||
         cachedPages?.some((page) => Object.hasOwn(page, "next_cursor")) === true
@@ -232,6 +297,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       }
       return {
         ...interactions,
+        askedAt,
         serverCommentsLength: interactions.comments.length,
         serverCommentsCount: interactions.comments_count,
         isSummarySeed: false,
@@ -391,31 +457,33 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         }
         editCache(write.queryKey, (data) => {
           const loaded = flattenInteractions(data).comments.length
-          return mapPages(data, (page, isLastPage) => ({
+          const pages = mapPages(data, (page) => ({
             ...page,
-            comments: isLastPage ? [...page.comments, optimisticComment] : page.comments,
             comments_count: (page.comments_count ?? loaded) + 1,
+            pendingComments: page.pendingComments?.concat(optimisticId) ?? [optimisticId],
           }))
+          return mapSent(pages, (sent) => [...sent, { comment: optimisticComment, ownsSession }])
         })
       }
       return { ...write, optimisticId }
     },
-    // Swapped in at once: the refresh that would do it may fail or have to wait.
-    onSuccess: (comment, _variables, context) => {
-      if (context.ownsSession()) {
+    // Listed at once: the refresh that would do it may fail or have to wait.
+    onSuccess: (comment, { ownsSession }, context) => {
+      if (ownsSession()) {
         const { optimisticId } = context
+        const confirmedAt = readCount
         editCache(context.queryKey, (data) =>
-          mapPages(data, (page) => ({
-            ...page,
-            comments: page.comments.map((c) => (c.id === optimisticId ? comment : c)),
-          }))
+          mapSent(data, (sent) => [
+            ...sent.filter((entry) => entry.comment.id !== optimisticId),
+            { comment, confirmedAt, ownsSession },
+          ])
         )
       }
     },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
         const { optimisticId } = context
-        editCache(context.queryKey, (data) => withoutComment(data, optimisticId))
+        editCache(context.queryKey, (data) => withoutUnsent(data, optimisticId))
       }
     },
     onSettled: (_data, _error, _variables, context) => void refreshAfter(context),
@@ -436,12 +504,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
-        editCache(write.queryKey, (data) =>
-          mapPages(data, (page) => ({
-            ...page,
-            comments: page.comments.map((c) => (c.id === commentId ? { ...c, content } : c)),
-          }))
-        )
+        editCache(write.queryKey, (data) => mapComment(data, commentId, (c) => ({ ...c, content })))
       }
       return write
     },
@@ -450,12 +513,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         const original = flattenInteractions(context.previous).comments.find(
           (c) => c.id === commentId
         )
-        editCache(context.queryKey, (data) =>
-          mapPages(data, (page) => ({
-            ...page,
-            comments: page.comments.map((c) => (c.id === commentId ? (original ?? c) : c)),
-          }))
-        )
+        editCache(context.queryKey, (data) => mapComment(data, commentId, (c) => original ?? c))
       }
     },
     onSettled: (_data, _error, _variables, context) => void refreshAfter(context),

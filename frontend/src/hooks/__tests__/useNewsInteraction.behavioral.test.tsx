@@ -897,7 +897,8 @@ describe("useNewsInteraction — a failed write takes back only its own change",
       const fail = await startWrite("post", () => view.result.current.addComment("draft"))
       await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "draft"]))
       await view.refetch(serverData([makeComment(1), makeComment(2)]))
-      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "Comment 2"]))
+      // Still being sent, so it stays below the fresh pages, outside their count.
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "Comment 2", "draft"]))
 
       await fail()
       expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
@@ -1401,10 +1402,8 @@ describe("useNewsInteraction — a failed write takes back only its own change",
         await outcome
       })
 
-      expect(cached(view.client, NEWS_ID).comments.map((comment) => comment.content)).toEqual([
-        "Comment 1",
-        "draft",
-      ])
+      // The post is left as it was: the server copy was not taken in.
+      expect(view.texts()).toEqual(["Comment 1", "draft"])
     } finally {
       view.close()
     }
