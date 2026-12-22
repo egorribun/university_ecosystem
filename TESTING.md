@@ -67,7 +67,11 @@ database, run `make db-validate` (`make alembic-check` is an alias); the baselin
 requires PostgreSQL and is irreversible, so there is no SQLite round-trip.
 `alembic check` does not see a column length that only the models declare or any
 CHECK constraint; `tests/integration/test_schema_agreement_postgres.py` compares
-both catalogs of a model-built and a migrated database for exactly those.
+the catalogs of a model-built and a migrated database: column types, nullability
+and server defaults, CHECK, unique and foreign key constraints, indexes, enum
+labels and scalar ORM defaults. Primary keys, index options, extra enum labels
+and the nullability of generated columns are reported (`pytest -rP`) but do not
+fail the test yet.
 
 The canonical release result is the required `Coverage & Quality Policy Gate`.
 It combines all four backend shard coverage artifacts with the `DB Migration

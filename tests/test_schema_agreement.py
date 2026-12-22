@@ -1,12 +1,17 @@
-"""The model-versus-migration comparison reports every length and CHECK drift."""
+"""The model-versus-migration comparison reports every catalog difference."""
 
 from __future__ import annotations
 
+import pytest
+
 from tests.fixtures.schema_agreement import (
     ALLOWED_MIGRATION_ONLY_CHECKS,
+    REPORT_ONLY_KINDS,
     SchemaFacts,
+    blocking,
     disagreements,
     normalize_check,
+    split_index,
 )
 
 _ANY_BARE = (
@@ -24,7 +29,8 @@ def _facts(
     columns: dict[tuple[str, str], str] | None = None,
     checks: dict[tuple[str, str], tuple[str, bool]] | None = None,
 ) -> SchemaFacts:
-    return SchemaFacts(text_columns=columns or {}, checks=checks or {})
+    objects = {("column", *key): value for key, value in (columns or {}).items()}
+    return SchemaFacts(objects=objects, checks=checks or {})
 
 
 def test_both_deparsed_spellings_of_an_in_list_compare_equal() -> None:
@@ -121,3 +127,55 @@ def test_a_check_left_not_valid_is_reported() -> None:
     assert disagreements(model, migrated) == [
         "check events.ck_events_title_max_length: migrations leave it NOT VALID"
     ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [
+        (
+            "CREATE INDEX a ON ONLY public.t USING btree (x)",
+            ("CREATE INDEX a ON public.t USING btree (x)", "none"),
+        ),
+        (
+            "CREATE INDEX a ON public.t USING btree (x) WHERE (x IS NOT NULL)",
+            ("CREATE INDEX a ON public.t USING btree (x)", "WHERE (x IS NOT NULL)"),
+        ),
+        (
+            "CREATE INDEX a ON public.t USING hnsw (x) WITH (m='16') WHERE (x > 0)",
+            (
+                "CREATE INDEX a ON public.t USING hnsw (x)",
+                "WITH (m='16') WHERE (x > 0)",
+            ),
+        ),
+    ],
+)
+def test_an_index_definition_splits_into_structure_and_options(
+    definition: str, expected: tuple[str, str]
+) -> None:
+    assert split_index(definition) == expected
+
+
+def test_an_enum_label_is_blocking_only_when_the_migrations_lack_it() -> None:
+    declared = SchemaFacts(
+        objects={("enum label", "userrole", "student"): "declared"}, checks={}
+    )
+    missing = disagreements(declared, _facts())
+    extra = disagreements(_facts(), declared)
+
+    assert missing == [
+        "enum label userrole.student: models declared, migrations absent"
+    ]
+    assert extra == [
+        "extra enum label userrole.student: models absent, migrations declared"
+    ]
+    assert blocking(missing) == missing
+    assert blocking(extra) == []
+
+
+def test_only_the_report_only_kinds_are_dropped() -> None:
+    lines = [f"{kind} events: models a, migrations b" for kind in REPORT_ONLY_KINDS]
+    kept = [
+        "index events.ix: models a, migrations b",
+        "nullability events.title: models NOT NULL, migrations NULL",
+    ]
+    assert blocking(lines + kept) == kept

@@ -1,8 +1,9 @@
 """Models and migrations must produce one schema: compare two owned PostgreSQL databases.
 
-One database is built from the models, the other by ``alembic upgrade head``. Lengths
-and CHECK constraints are then read from both catalogs, because ``alembic check``
-ignores a length that only the models declare and does not compare CHECK constraints.
+One database is built from the models, the other by ``alembic upgrade head``. Both
+catalogs are then compared, because ``alembic check`` ignores a length that only the
+models declare and does not compare CHECK constraints, primary keys, index
+predicates or enum labels. ``pytest -rP`` shows the report-only differences too.
 """
 
 from __future__ import annotations
@@ -18,7 +19,13 @@ from alembic import command
 from app.core.db.retained_table_metadata import build_migration_metadata
 from scripts.quality.render_live_alembic_sql import _owned_scratch_database
 from tests.fixtures import owned_baseline_postgres as owned
-from tests.fixtures.schema_agreement import SchemaFacts, disagreements, read_facts
+from tests.fixtures.schema_agreement import (
+    SchemaFacts,
+    blocking,
+    disagreements,
+    python_default_disagreements,
+    read_facts,
+)
 from tests.integration import test_migration_roundtrip as roundtrip
 
 # Same opt-in as the other owned-PostgreSQL proofs: it needs the local Docker daemon.
@@ -96,18 +103,44 @@ def _facts(engine: sa.Engine) -> SchemaFacts:
         return read_facts(connection)
 
 
-def test_models_and_migrations_produce_the_same_lengths_and_checks(
+def test_models_and_migrations_produce_the_same_schema(
     databases: tuple[sa.Engine, sa.Engine],
 ) -> None:
     model_engine, migrated_engine = databases
     model, migrated = _facts(model_engine), _facts(migrated_engine)
 
     # The comparison must have something to compare.
-    assert ("events", "title") in model.text_columns
+    assert ("column", "events", "title") in model.objects
+    assert {kind for kind, _, _ in model.objects} == {
+        "column",
+        "default",
+        "enum label",
+        "foreign key",
+        "generated column nullability",
+        "index",
+        "index options",
+        "nullability",
+        "primary key",
+        "unique constraint",
+    }
     assert ("events", "ck_events_title_max_length") in model.checks
     assert ("attachments", "ck_attachment_url_scheme") in model.checks
     assert len(model.checks) > 40
-    assert disagreements(model, migrated) == []
+    found = disagreements(model, migrated)
+    print(*found, sep="\n")
+    assert blocking(found) == []
+
+
+def test_scalar_python_defaults_equal_the_migrated_server_defaults(
+    databases: tuple[sa.Engine, sa.Engine],
+) -> None:
+    _, migrated_engine = databases
+    metadata = build_migration_metadata(models.Base.metadata, dialect_name="postgresql")
+    with migrated_engine.connect() as connection:
+        compared, found = python_default_disagreements(metadata, connection)
+
+    assert compared > 30
+    assert found == []
 
 
 def test_bounded_columns_stay_unbounded_character_varying(
@@ -116,8 +149,8 @@ def test_bounded_columns_stay_unbounded_character_varying(
     _, migrated_engine = databases
     migrated = _facts(migrated_engine)
 
-    assert migrated.text_columns[("events", "title")] == "character varying"
-    assert migrated.text_columns[("attachments", "filename")] == "character varying"
+    assert migrated.objects["column", "events", "title"] == "character varying"
+    assert migrated.objects["column", "attachments", "filename"] == "character varying"
     assert migrated.checks[("events", "ck_events_title_max_length")] == (
         "CHECK ((length((title)::text) <= 512))",
         True,
@@ -129,32 +162,50 @@ def test_drift_in_the_migrated_schema_is_reported(
 ) -> None:
     model_engine, migrated_engine = databases
     model = _facts(model_engine)
+    existing = disagreements(model, _facts(migrated_engine))
 
     with migrated_engine.connect() as connection:
         transaction = connection.begin()
         try:
-            connection.exec_driver_sql(
-                "ALTER TABLE events DROP CONSTRAINT ck_events_title_max_length"
-            )
-            connection.exec_driver_sql(
-                "ALTER TABLE schedule ALTER COLUMN subject TYPE varchar(10)"
-            )
-            connection.exec_driver_sql(
+            for statement in (
+                "ALTER TABLE events DROP CONSTRAINT ck_events_title_max_length",
+                "ALTER TABLE schedule ALTER COLUMN subject TYPE varchar(10)",
                 "ALTER TABLE news DROP CONSTRAINT ck_news_title_max_length, "
                 "ADD CONSTRAINT ck_news_title_max_length "
-                "CHECK (length(title) <= 511) NOT VALID"
-            )
-            connection.exec_driver_sql(
+                "CHECK (length(title) <= 511) NOT VALID",
                 "ALTER TABLE news ADD CONSTRAINT ck_news_unreviewed "
-                "CHECK (length(content) > 0) NOT VALID"
-            )
+                "CHECK (length(content) > 0) NOT VALID",
+                "ALTER TABLE news ALTER COLUMN title DROP NOT NULL",
+                "ALTER TABLE chat_participants ALTER COLUMN joined_at DROP DEFAULT",
+                "ALTER TABLE schedule DROP CONSTRAINT fk_schedule_group_id",
+                "DROP INDEX ix_events_search_vector",
+                "ALTER TYPE userrole RENAME VALUE 'anonymous' TO 'guest'",
+                "ALTER TABLE users ALTER COLUMN is_active SET DEFAULT false",
+            ):
+                connection.exec_driver_sql(statement)
             drifted = read_facts(connection)
+            _, python_defaults = python_default_disagreements(
+                build_migration_metadata(
+                    models.Base.metadata, dialect_name="postgresql"
+                ),
+                connection,
+            )
         finally:
             transaction.rollback()
 
-    assert disagreements(model, drifted) == [
+    reported = disagreements(model, drifted)
+    assert [line for line in blocking(reported) if line not in existing] == [
         "column schedule.subject: models character varying, "
         "migrations character varying(10)",
+        "default chat_participants.joined_at: models now(), migrations none",
+        "default users.is_active: models true, migrations false",
+        "enum label userrole.anonymous: models declared, migrations absent",
+        "foreign key schedule FOREIGN KEY (group_id) REFERENCES groups(id) "
+        "ON DELETE CASCADE: models 1, migrations absent",
+        "index events.ix_events_search_vector: models CREATE INDEX "
+        "ix_events_search_vector ON public.events USING gin (search_vector), "
+        "migrations absent",
+        "nullability news.title: models NOT NULL, migrations NULL",
         "check events.ck_events_title_max_length: only the models declare it",
         "check news.ck_news_title_max_length: models "
         "CHECK ((length((title)::text) <= 512)), migrations "
@@ -162,5 +213,8 @@ def test_drift_in_the_migrated_schema_is_reported(
         "check news.ck_news_title_max_length: migrations leave it NOT VALID",
         "check news.ck_news_unreviewed: only the migrations create it",
     ]
+    assert python_defaults == [
+        "python default users.is_active: models true, migrations false"
+    ]
     # Nothing leaks out of the rolled-back transaction.
-    assert disagreements(model, _facts(migrated_engine)) == []
+    assert disagreements(model, _facts(migrated_engine)) == existing
