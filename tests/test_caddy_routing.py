@@ -138,7 +138,7 @@ def _caddy_uri_filter_blocks(content: str) -> list[list[tuple[str, str]]]:
         re.findall(r"^\s*regexp\s+(\S+)\s+(\S+)\s*$", block, re.MULTILINE)
         for block in blocks
     ]
-    assert all(len(operations) == 6 for operations in parsed)
+    assert all(len(operations) == 7 for operations in parsed)
     return parsed
 
 
@@ -201,7 +201,7 @@ def test_query_uri_filter_redacts_each_encoded_credential_key_character() -> Non
 
     marker = f"audit-redaction-{uuid4().hex}"
     cases: list[tuple[str, str]] = []
-    for name in ("token", "ticket", "code", "password", "state"):
+    for name in ("token", "ticket", "code", "password", "state", "q"):
         variants = [_one_encoded_character(name, index) for index in range(len(name))]
         variants.append("".join(f"%{ord(char):02x}" for char in name))
         for encoded_name in variants:
@@ -363,6 +363,7 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
         "${1}code=REDACTED",
         "${1}password=REDACTED",
         "${1}state=REDACTED",
+        "${1}q=REDACTED",
     )
     for relative_path in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
         content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
@@ -411,6 +412,27 @@ def test_oauth_callback_uri_redacts_code_and_state_in_access_logs() -> None:
             for uri, expected in cases:
                 assert _apply_caddy_uri_filter(operations, uri) == expected, (
                     f"OAuth callback parameters leaked for {uri!r} in {relative_path}"
+                )
+
+
+def test_search_text_is_redacted_from_access_log_uris() -> None:
+    """What a user types into search (names, chat titles) never reaches the logs."""
+    from uuid import uuid4
+
+    marker = f"search-text-{uuid4().hex}"
+    path = "/api/v1/search"
+    cases = (
+        (f"{path}?q={marker}", f"{path}?q=REDACTED"),
+        (f"{path}?type=all&q={marker}+{marker}", f"{path}?type=all&q=REDACTED"),
+        (f"{path}?Q={marker}&limit=5", f"{path}?q=REDACTED&limit=5"),
+        (f"{path}?seq=7&faq=open", f"{path}?seq=7&faq=open"),
+    )
+    for relative_path in EDGE_CADDYFILES:
+        content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        for operations in _caddy_uri_filter_blocks(content):
+            for uri, expected in cases:
+                assert _apply_caddy_uri_filter(operations, uri) == expected, (
+                    f"Search text leaked for {uri!r} in {relative_path}"
                 )
 
 

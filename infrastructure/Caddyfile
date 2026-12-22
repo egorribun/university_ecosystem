@@ -20,6 +20,7 @@
 				regexp (?i)([?&])(?:c|%63)(?:o|%6f)(?:d|%64)(?:e|%65)=[^&]* ${1}code=REDACTED
 				regexp (?i)([?&])(?:p|%70)(?:a|%61)(?:s|%73)(?:s|%73)(?:w|%77)(?:o|%6f)(?:r|%72)(?:d|%64)=[^&]* ${1}password=REDACTED
 				regexp (?i)([?&])(?:s|%73)(?:t|%74)(?:a|%61)(?:t|%74)(?:e|%65)=[^&]* ${1}state=REDACTED
+				regexp (?i)([?&])(?:q|%71)=[^&]* ${1}q=REDACTED
 			}
 			# The rewrite handler also logs its target URI as a top-level field.
 			uri multi_regexp {
@@ -29,6 +30,7 @@
 				regexp (?i)([?&])(?:c|%63)(?:o|%6f)(?:d|%64)(?:e|%65)=[^&]* ${1}code=REDACTED
 				regexp (?i)([?&])(?:p|%70)(?:a|%61)(?:s|%73)(?:s|%73)(?:w|%77)(?:o|%6f)(?:r|%72)(?:d|%64)=[^&]* ${1}password=REDACTED
 				regexp (?i)([?&])(?:s|%73)(?:t|%74)(?:a|%61)(?:t|%74)(?:e|%65)=[^&]* ${1}state=REDACTED
+				regexp (?i)([?&])(?:q|%71)=[^&]* ${1}q=REDACTED
 			}
 			request>headers>Referer delete
 			resp_headers>Location delete
@@ -251,6 +253,7 @@
 				regexp (?i)([?&])(?:c|%63)(?:o|%6f)(?:d|%64)(?:e|%65)=[^&]* ${1}code=REDACTED
 				regexp (?i)([?&])(?:p|%70)(?:a|%61)(?:s|%73)(?:s|%73)(?:w|%77)(?:o|%6f)(?:r|%72)(?:d|%64)=[^&]* ${1}password=REDACTED
 				regexp (?i)([?&])(?:s|%73)(?:t|%74)(?:a|%61)(?:t|%74)(?:e|%65)=[^&]* ${1}state=REDACTED
+				regexp (?i)([?&])(?:q|%71)=[^&]* ${1}q=REDACTED
 			}
 			request>headers>Referer delete
 			resp_headers>Location delete
