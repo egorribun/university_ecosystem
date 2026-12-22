@@ -286,12 +286,13 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
   }
   const joinFetch = (key: QueryKey) =>
     queryClient.refetchQueries({ queryKey: key }, { cancelRefetch: false })
-  const latestPress = useRef(0)
+  const latestPress = useRef<symbol>(undefined)
   // The article whose next page waits for a refresh: its button stays busy while
   // that refresh is running, not once it has failed or lost the connection.
   const [waitingOn, setWaitingOn] = useState<string>()
   const loadMoreComments = () => {
-    const press = ++latestPress.current
+    const press = Symbol()
+    latestPress.current = press
     const ownsSession = captureSessionEpoch()
     // A refresh is replacing the pages the next one is cut from: let it land.
     const refreshing = fetching(queryKey) === "refresh"
