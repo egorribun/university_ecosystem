@@ -4737,7 +4737,7 @@
       "events": [
         {
           "event": "pull_request",
-          "guard": "{\"branches\":[\"main\"],\"paths\":[\".github/workflows/focused-live-evidence.yml\"]}"
+          "guard": "{\"branches\":[\"main\"],\"paths\":[\".github/workflows/focused-live-evidence.yml\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/playwright.live.config.ts\",\"frontend/tests/e2e-live/**\"]}"
         },
         {
           "event": "workflow_dispatch",

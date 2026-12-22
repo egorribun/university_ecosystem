@@ -163,6 +163,15 @@ describe("service-worker entrypoint", () => {
     expect(mocks.log).toHaveBeenCalledWith("Bootstrap complete")
   })
 
+  it("stays quiet about the finished bootstrap outside development", async () => {
+    vi.stubEnv("MODE", "production")
+
+    await loadServiceWorker()
+    await vi.waitFor(() => expect(mocks.processOfflineQueues).toHaveBeenCalledOnce())
+
+    expect(mocks.log).not.toHaveBeenCalled()
+  })
+
   it("reports bootstrap failures without registering incomplete helpers", async () => {
     const failure = new Error("indexeddb unavailable")
     mocks.initOfflineQueue.mockRejectedValue(failure)
@@ -290,6 +299,35 @@ describe("service-worker entrypoint", () => {
     expect(mocks.suspendSessionCaches).toHaveBeenCalledExactlyOnceWith()
     expect(waitUntil).toHaveBeenCalledTimes(4)
     expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise))
+  })
+
+  it("accepts a session hash of exactly the longest allowed length", async () => {
+    await loadServiceWorker()
+    const hash = "h".repeat(128)
+
+    listeners.get("message")?.(
+      message({
+        data: { type: SERVICE_WORKER_MESSAGE_TYPES.SET_API_SESSION_CACHE_KEY, sessionHash: hash },
+      })
+    )
+
+    expect(mocks.setSessionHash).toHaveBeenCalledExactlyOnceWith(hash, undefined)
+  })
+
+  it("applies a session key whose scope is not text without a scope", async () => {
+    await loadServiceWorker()
+
+    listeners.get("message")?.(
+      message({
+        data: {
+          type: SERVICE_WORKER_MESSAGE_TYPES.SET_API_SESSION_CACHE_KEY,
+          sessionHash: "account-a",
+          sessionScope: 42,
+        },
+      })
+    )
+
+    expect(mocks.setSessionHash).toHaveBeenCalledExactlyOnceWith("account-a", undefined)
   })
 
   it("acknowledges a valid session key only after applying it", async () => {

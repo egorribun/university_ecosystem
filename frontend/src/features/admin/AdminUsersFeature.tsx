@@ -34,12 +34,12 @@ type UserFilters = AdminUserFilters
 type MutationScope = `group:${string}:group_id` | `delete:${string}`
 
 /** Native selects share the flat Input surface, border and focus treatment. */
-const SELECT_CLASS =
+const selectClassName =
   "min-h-11 rounded-lg border border-border-subtle bg-surface px-3 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none input-focus-glow"
-const FIELD_LABEL_CLASS = "text-sm font-medium text-text-secondary"
-const ROLE_BADGE_CLASS =
+const fieldLabelClassName = "text-sm font-medium text-text-secondary"
+const roleBadgeClassName =
   "inline-flex items-center rounded-full bg-brand-subtle px-2.5 py-0.5 text-xs font-medium text-brand"
-const DELETE_BUTTON_CLASS =
+const deleteButtonClassName =
   "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-error-text transition-colors hover:bg-error-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error-text focus-visible:ring-offset-2"
 
 function groupMutationScope(userId: string): MutationScope {
@@ -236,7 +236,7 @@ export function AdminUsersFeature() {
         accessorKey: "role",
         header: t("users.table.role"),
         cell: ({ row }) => (
-          <span className={ROLE_BADGE_CLASS}>{roleOptions[row.original.role]}</span>
+          <span className={roleBadgeClassName}>{roleOptions[row.original.role]}</span>
         ),
       },
       {
@@ -250,7 +250,7 @@ export function AdminUsersFeature() {
             <select
               value={user.group_id ? String(user.group_id) : ""}
               onChange={(event) => void handleGroupChange(user.id, event.target.value)}
-              className={SELECT_CLASS}
+              className={selectClassName}
               aria-label={t("users.table.groupFor", { name: user.full_name })}
             >
               <option value="">-</option>
@@ -273,7 +273,7 @@ export function AdminUsersFeature() {
               <button
                 type="button"
                 onClick={() => void handleDelete(row.original.id)}
-                className={DELETE_BUTTON_CLASS}
+                className={deleteButtonClassName}
                 aria-label={t("users.table.deleteUser")}
                 title={t("users.table.deleteUser")}
               >
@@ -299,7 +299,7 @@ export function AdminUsersFeature() {
             <SectionCard className="flex-row flex-wrap items-end gap-4">
               {/* Same label, height and surface as the two select filters. */}
               <div className="flex flex-col gap-1.5 min-w-(--min-w-sidebar) flex-1">
-                <label htmlFor="full-name-filter" className={FIELD_LABEL_CLASS}>
+                <label htmlFor="full-name-filter" className={fieldLabelClassName}>
                   {t("users.filters.fullName")}
                 </label>
                 <Input
@@ -313,14 +313,14 @@ export function AdminUsersFeature() {
                 />
               </div>
               <div className="flex flex-col gap-1.5 min-w-(--min-w-field) flex-1">
-                <label htmlFor="group-filter" className={FIELD_LABEL_CLASS}>
+                <label htmlFor="group-filter" className={fieldLabelClassName}>
                   {t("users.filters.group")}
                 </label>
                 <select
                   id="group-filter"
                   value={filters.group_id}
                   onChange={(e) => handleGroupFilterChange(e.target.value)}
-                  className={SELECT_CLASS}
+                  className={selectClassName}
                 >
                   <option value="">{t("users.filters.all")}</option>
                   {groups.map((group) => (
@@ -331,14 +331,14 @@ export function AdminUsersFeature() {
                 </select>
               </div>
               <div className="flex flex-col gap-1.5 min-w-(--min-w-field) flex-1">
-                <label htmlFor="role-filter" className={FIELD_LABEL_CLASS}>
+                <label htmlFor="role-filter" className={fieldLabelClassName}>
                   {t("users.filters.role")}
                 </label>
                 <select
                   id="role-filter"
                   value={filters.role}
                   onChange={(e) => handleRoleChange(e.target.value as UserRole | "")}
-                  className={SELECT_CLASS}
+                  className={selectClassName}
                 >
                   <option value="">{t("users.filters.all")}</option>
                   <option value="student">{roleOptions.student}</option>
@@ -391,14 +391,14 @@ export function AdminUsersFeature() {
                         {user.email}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <span className={ROLE_BADGE_CLASS}>{roleOptions[user.role]}</span>
+                        <span className={roleBadgeClassName}>{roleOptions[user.role]}</span>
                         {user.role !== "teacher" && user.role !== "admin" && (
                           <select
                             value={user.group_id ? String(user.group_id) : ""}
                             onChange={(event) =>
                               void handleGroupChange(user.id, event.target.value)
                             }
-                            className={cn(SELECT_CLASS, "max-w-full min-w-0")}
+                            className={cn(selectClassName, "max-w-full min-w-0")}
                             aria-label={t("users.table.groupFor", { name: user.full_name })}
                           >
                             <option value="">-</option>
@@ -415,7 +415,7 @@ export function AdminUsersFeature() {
                       <button
                         type="button"
                         onClick={() => void handleDelete(user.id)}
-                        className={cn(DELETE_BUTTON_CLASS, "absolute top-3 right-3")}
+                        className={cn(deleteButtonClassName, "absolute top-3 right-3")}
                         aria-label={t("users.table.deleteUser")}
                         title={t("users.table.deleteUser")}
                       >

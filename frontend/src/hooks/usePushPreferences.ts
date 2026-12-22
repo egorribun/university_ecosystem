@@ -205,7 +205,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
           : Notification.permission
       setNotificationPermission(requestedPermission)
       if (requestedPermission !== "granted") {
-        setOptimisticEnabled(null)
         notify({
           text:
             requestedPermission === "denied"
@@ -220,7 +219,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setPushConnectStatus("connecting")
       const registration = await resolveServiceWorkerRegistration()
       if (!registration) {
-        setOptimisticEnabled(null) // Revert optimistic update
         notify({ text: t("notifications:messages.workerNotReady"), severity: "info" })
         return
       }
@@ -237,7 +235,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const permission = Notification.permission
       setNotificationPermission(permission)
       if (!subscription) {
-        setOptimisticEnabled(null) // Revert optimistic update
         const text =
           permission === "denied"
             ? t("notifications:messages.enableInSettings")
@@ -249,7 +246,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         return
       }
       if (permission !== "granted") {
-        setOptimisticEnabled(null) // Revert optimistic update
         notify({
           text: t("notifications:messages.enableInSettings"),
           severity: "info",
@@ -275,7 +271,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       invalidatePushQueries()
       notify({ text: t("notifications:messages.enabled"), severity: "success" })
     } catch (error) {
-      setOptimisticEnabled(null) // Revert on error
       logError("Failed to enable notifications", error)
       notify({
         text:
@@ -285,7 +280,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         severity: "error",
       })
     } finally {
-      // If successful, setOptimisticEnabled(null) allows falling back to real subscription state
+      // Whatever the outcome, the optimistic value gives way to the real subscription state.
       setOptimisticEnabled(null)
       setPushConnectStatus("idle")
       setPushBusy(false)
@@ -307,8 +302,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     try {
       const registration = await resolveServiceWorkerRegistration()
       if (!registration) {
-        setOptimisticEnabled(null) // Revert on failure to find SW? Or just proceed?
-        // If SW is missing, we probably can't really unsubscribe properly, but local state should be cleared.
+        // Without a service worker there is nothing to unsubscribe; the optimistic value is reset below.
         notify({ text: t("notifications:messages.workerUnavailable"), severity: "warning" })
         return
       }

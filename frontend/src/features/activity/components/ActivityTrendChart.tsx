@@ -48,8 +48,8 @@ export function ActivityTrendChart({
   const [svgRef, chartWidth] = useChartWidth(BASE_WIDTH)
   const chartHeight = Math.round((height * chartWidth) / BASE_WIDTH)
 
-  const { points, yLabels, xLabels, areaPath } = useMemo(() => {
-    if (data.length < 2) return { points: "", yLabels: [], xLabels: [], areaPath: "" }
+  const geometry = useMemo(() => {
+    if (data.length < 2) return null
 
     const values = data.map((d) => d.value)
     const rawMin = Math.min(...values)
@@ -72,7 +72,7 @@ export function ActivityTrendChart({
 
     const pointsStr = pts.map((p) => `${p.x},${p.y}`).join(" ")
 
-    // Area fill path (line + close to bottom). Guarded by data.length >= 2 below.
+    // Area fill path (line + close to bottom); `data.length >= 2` is guaranteed here.
     const firstX = pts[0]!.x
     const lastX = pts[pts.length - 1]!.x
     const bottomY = PADDING.top + plotH
@@ -104,7 +104,7 @@ export function ActivityTrendChart({
     return { points: pointsStr, yLabels, xLabels, areaPath }
   }, [data, chartWidth, chartHeight, formatDate, valueDomain])
 
-  if (data.length < 2) {
+  if (geometry === null) {
     return (
       <Card
         padding="none"
@@ -115,6 +115,8 @@ export function ActivityTrendChart({
       </Card>
     )
   }
+
+  const { points, yLabels, xLabels, areaPath } = geometry
 
   return (
     <Card padding="none" className="overflow-clip p-4 md:p-6">
