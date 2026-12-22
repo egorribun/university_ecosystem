@@ -4238,3 +4238,34 @@ requires the previous digests. No gate, threshold, required check or hook
 changes, and the active ledger is untouched. The inventory remains 242 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record is not scanner, hosted-check or release evidence.
+
+### Pillow ImageMath advisory without a fixed release (owner approved 2026-12-22)
+
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+(CVE-2026-137940, medium), published on 2026-12-22, reports that the integer
+division and modulo operators of `PIL.ImageMath` trap on `INT32_MIN` divided by
+-1 and crash the process. It affects every Pillow release up to 13.0.0, the
+locked version. No fixed release exists: the upstream fix
+([python-pillow/Pillow#10641](https://github.com/python-pillow/Pillow/pull/10641))
+was merged on 2026-11-27 and 13.1.0 is due on 2027-01-02. Since publication the
+Python known-vulnerability gate fails on every pull request with
+`pillow:CVE-2026-137940`.
+
+The code is not reachable here. Nothing under `app/`, `scripts/`, `services/` or
+`alembic/` names `ImageMath` or its `_imagingmath` extension, and in the locked
+non-development dependencies the only mention is Pillow's own
+`PIL/ImageMath.py`, which no other Pillow module imports.
+
+`security/audit-allowlist.yaml` holds one entry under `pip.advisories` for this
+advisory and the package `pillow`, owner `egorribun`, expiring on 2027-01-15:
+the gate accepts it through that day and fails from 2027-01-16. The validator
+and the gate are unchanged, and no other package or advisory is admitted.
+`tests/test_pillow_imagemath_exception_contract.py` fails when a repository
+source or a shipped dependency mentions ImageMath or the locked Pillow is no
+longer 13.0.0. The upgrade to a fixed release removes the entry, that test and
+the pinned expectation in `tests/test_check_dependency_audit_report.py`; the gate
+also rejects an entry that no longer matches a finding.
+
+The owner approved this exception on 2026-12-22, for this advisory only and
+until 2027-01-15. This record is not scanner, hosted-check or release
+evidence.
