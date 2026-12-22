@@ -1,6 +1,6 @@
 "use strict"
 
-// First-party adapter for one operation in @rollup/plugin-node-resolve 16.0.3.
+// First-party adapter for one operation in @rollup/plugin-node-resolve 16.1.0.
 // This is not a general-purpose deepmerge implementation.
 const expectedDefaults = {
   dedupe: [],

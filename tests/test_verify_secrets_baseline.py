@@ -62915,8 +62915,8 @@ _DEPS4_PINS = {
             " 33 d4 23 d6 00 d1 ab cc 5e 72 e5 b4 5f ff 33 b0"
         ),
         bytes.fromhex(
-            "21 2b 24 94 bc b6 ab 2c cc 72 5f 19 8c 85 d9 bb"
-            " 63 ef 3a cc 6f d4 58 94 6f 39 b9 0f 93 cb 62 46"
+            "c1 5b d4 23 f9 72 5a 63 35 6a 83 ca 97 d1 5e 52"
+            " c5 69 9b 94 7c eb 82 53 c5 80 5e b7 06 f4 2e 22"
         ),
     ),
 }
@@ -62946,6 +62946,16 @@ _DEPS4_REVERSALS = {
         (
             b'"knip": "6.56.0",',
             b'"knip": "6.55.0",',
+            1,
+        ),
+        (
+            b'"@rollup/plugin-node-resolve": "16.1.0",',
+            b'"@rollup/plugin-node-resolve": "16.0.3",',
+            1,
+        ),
+        (
+            b'"@rollup/plugin-node-resolve@16.1.0": {',
+            b'"@rollup/plugin-node-resolve@16.0.3": {',
             1,
         ),
     ),

@@ -133,7 +133,7 @@
     "@opentelemetry/instrumentation": "^0.223.0",
     "@playwright/test": "1.66.0",
     "@rolldown/plugin-babel": "^0.3.2",
-    "@rollup/plugin-node-resolve": "16.0.3",
+    "@rollup/plugin-node-resolve": "16.1.0",
     "@storybook/addon-a11y": "^10.6.9",
     "@storybook/addon-docs": "^10.6.9",
     "@storybook/addon-onboarding": "^10.6.9",
@@ -273,7 +273,7 @@
     "minimatch@>=10": "11.0.10",
     "minimatch@3.1.5": "file:./scripts/minimatch-3-compat",
     "@isaacs/nonrecursive-glob-match": "1.1.0",
-    "@rollup/plugin-node-resolve@16.0.3": {
+    "@rollup/plugin-node-resolve@16.1.0": {
       "deepmerge": "file:./scripts/node-resolve-defaults-clone-compat"
     },
     "workbox-build@7.4.1": {
