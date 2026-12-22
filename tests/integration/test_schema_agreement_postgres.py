@@ -3,7 +3,7 @@
 One database is built from the models, the other by ``alembic upgrade head``. Both
 catalogs are then compared, because ``alembic check`` ignores a length that only the
 models declare and does not compare CHECK constraints, primary keys, index
-predicates or enum labels. ``pytest -rP`` shows the report-only differences too.
+predicates or enum labels.
 """
 
 from __future__ import annotations
@@ -20,11 +20,12 @@ from app.core.db.retained_table_metadata import build_migration_metadata
 from scripts.quality.render_live_alembic_sql import _owned_scratch_database
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.fixtures.schema_agreement import (
+    KNOWN_DIFFERENCES,
     SchemaFacts,
-    blocking,
     disagreements,
     python_default_disagreements,
     read_facts,
+    unexplained,
 )
 from tests.integration import test_migration_roundtrip as roundtrip
 
@@ -114,9 +115,8 @@ def test_models_and_migrations_produce_the_same_schema(
     assert {kind for kind, _, _ in model.objects} == {
         "column",
         "default",
-        "enum label",
+        "enum",
         "foreign key",
-        "generated column nullability",
         "index",
         "index options",
         "nullability",
@@ -126,9 +126,7 @@ def test_models_and_migrations_produce_the_same_schema(
     assert ("events", "ck_events_title_max_length") in model.checks
     assert ("attachments", "ck_attachment_url_scheme") in model.checks
     assert len(model.checks) > 40
-    found = disagreements(model, migrated)
-    print(*found, sep="\n")
-    assert blocking(found) == []
+    assert unexplained(disagreements(model, migrated)) == []
 
 
 def test_scalar_python_defaults_equal_the_migrated_server_defaults(
@@ -161,13 +159,17 @@ def test_drift_in_the_migrated_schema_is_reported(
     databases: tuple[sa.Engine, sa.Engine],
 ) -> None:
     model_engine, migrated_engine = databases
-    model = _facts(model_engine)
-    existing = disagreements(model, _facts(migrated_engine))
+    existing = disagreements(_facts(model_engine), _facts(migrated_engine))
 
-    with migrated_engine.connect() as connection:
-        transaction = connection.begin()
+    with model_engine.connect() as model, migrated_engine.connect() as migrated:
+        transactions = (model.begin(), migrated.begin())
         try:
+            # A new table whose migration forgets the key, and reordered labels.
+            model.exec_driver_sql("CREATE TABLE proof_log (id integer PRIMARY KEY)")
+            model.exec_driver_sql("CREATE TYPE proof_mood AS ENUM ('calm', 'busy')")
             for statement in (
+                "CREATE TABLE proof_log (id integer NOT NULL)",
+                "CREATE TYPE proof_mood AS ENUM ('busy', 'calm')",
                 "ALTER TABLE events DROP CONSTRAINT ck_events_title_max_length",
                 "ALTER TABLE schedule ALTER COLUMN subject TYPE varchar(10)",
                 "ALTER TABLE news DROP CONSTRAINT ck_news_title_max_length, "
@@ -181,40 +183,56 @@ def test_drift_in_the_migrated_schema_is_reported(
                 "DROP INDEX ix_events_search_vector",
                 "ALTER TYPE userrole RENAME VALUE 'anonymous' TO 'guest'",
                 "ALTER TABLE users ALTER COLUMN is_active SET DEFAULT false",
+                # A changed predicate, and a listed difference that disappears.
+                "DROP INDEX ix_schedule_creator_id",
+                "CREATE INDEX ix_schedule_creator_id ON schedule (creator_id) "
+                "WHERE group_id IS NOT NULL",
+                "ALTER TABLE events ALTER COLUMN search_vector SET NOT NULL",
             ):
-                connection.exec_driver_sql(statement)
-            drifted = read_facts(connection)
+                migrated.exec_driver_sql(statement)
+            reported = disagreements(read_facts(model), read_facts(migrated))
             _, python_defaults = python_default_disagreements(
                 build_migration_metadata(
                     models.Base.metadata, dialect_name="postgresql"
                 ),
-                connection,
+                migrated,
             )
         finally:
-            transaction.rollback()
+            for transaction in transactions:
+                transaction.rollback()
 
-    reported = disagreements(model, drifted)
-    assert [line for line in blocking(reported) if line not in existing] == [
+    changed = ("enum userrole:", "index options schedule.", "nullability events.")
+    gone = [line for line in KNOWN_DIFFERENCES if line.startswith(changed)]
+    assert len(gone) == 3
+    assert unexplained(reported) == [
         "column schedule.subject: models character varying, "
         "migrations character varying(10)",
         "default chat_participants.joined_at: models now(), migrations none",
         "default users.is_active: models true, migrations false",
-        "enum label userrole.anonymous: models declared, migrations absent",
+        "enum proof_mood: models calm, busy, migrations busy, calm",
+        "enum userrole: models student, teacher, admin, superuser, anonymous, "
+        "migrations STUDENT, TEACHER, ADMIN, SUPERUSER, "
+        "student, teacher, admin, superuser, guest",
         "foreign key schedule FOREIGN KEY (group_id) REFERENCES groups(id) "
         "ON DELETE CASCADE: models 1, migrations absent",
         "index events.ix_events_search_vector: models CREATE INDEX "
         "ix_events_search_vector ON public.events USING gin (search_vector), "
         "migrations absent",
+        "index options events.ix_events_search_vector: models none, migrations absent",
+        "index options schedule.ix_schedule_creator_id: "
+        "models none, migrations WHERE (group_id IS NOT NULL)",
         "nullability news.title: models NOT NULL, migrations NULL",
+        "primary key proof_log: models PRIMARY KEY (id), migrations absent",
         "check events.ck_events_title_max_length: only the models declare it",
         "check news.ck_news_title_max_length: models "
         "CHECK ((length((title)::text) <= 512)), migrations "
         "CHECK ((length((title)::text) <= 511)) NOT VALID",
         "check news.ck_news_title_max_length: migrations leave it NOT VALID",
         "check news.ck_news_unreviewed: only the migrations create it",
+        *(f"listed but not found: {line}" for line in gone),
     ]
     assert python_defaults == [
         "python default users.is_active: models true, migrations false"
     ]
-    # Nothing leaks out of the rolled-back transaction.
-    assert disagreements(model, _facts(migrated_engine)) == existing
+    # Nothing leaks out of the rolled-back transactions.
+    assert disagreements(_facts(model_engine), _facts(migrated_engine)) == existing

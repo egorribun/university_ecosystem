@@ -68,6 +68,7 @@ _ENUM_LABELS = sa.text(
     JOIN pg_catalog.pg_type AS t ON t.oid = e.enumtypid
     JOIN pg_catalog.pg_namespace AS n ON n.oid = t.typnamespace
     WHERE n.nspname = 'public'
+    ORDER BY t.typname, e.enumsortorder
     """
 )
 _CHECKS = sa.text(
@@ -89,16 +90,37 @@ _KEY_KINDS = {
 
 IGNORED_TABLES = frozenset({"alembic_version"})
 
-# Kinds in which the current schema still differs from the models. disagreements()
-# reports them; the PostgreSQL proof does not fail on them until the owner decides
-# how to reconcile each difference. Remove a kind here to make it blocking.
-REPORT_ONLY_KINDS = frozenset(
-    {
-        "primary key",
-        "index options",
-        "extra enum label",
-        "generated column nullability",
-    }
+# Every difference between the current models and migrations, with why it does no
+# harm. The PostgreSQL proof fails on any other line, and on a listed line that no
+# longer appears, so this list changes together with the model or migration.
+KNOWN_DIFFERENCES = (
+    # The baseline declares legacy upper-case labels that no application code writes.
+    "enum userrole: models student, teacher, admin, superuser, anonymous, "
+    "migrations STUDENT, TEACHER, ADMIN, SUPERUSER, "
+    "student, teacher, admin, superuser, anonymous",
+    # m=16 and ef_construction=64 are the pgvector defaults the migrations get.
+    "index options events.ix_events_embedding: "
+    "models WITH (m='16', ef_construction='64'), migrations none",
+    # The same pgvector defaults.
+    "index options news.ix_news_embedding: "
+    "models WITH (m='16', ef_construction='64'), migrations none",
+    # The migrations index every job: the same queries, only a larger index.
+    "index options notification_queue_jobs.ix_notification_queue_jobs_pending_claim: "
+    "models WHERE ((dead_lettered = false) AND (claimed_at IS NULL)), migrations none",
+    # A lookup by creator_id never asks for the NULL rows this predicate leaves out.
+    "index options schedule.ix_schedule_creator_id: "
+    "models none, migrations WHERE (creator_id IS NOT NULL)",
+    # Generated from COALESCEd columns only, so the value is never NULL.
+    "nullability events.search_vector: models NOT NULL, migrations NULL",
+    # A table partitioned by attempted_at needs it in the key; ids are UUIDv7.
+    "primary key failed_login_attempts: "
+    "models PRIMARY KEY (id), migrations PRIMARY KEY (id, attempted_at)",
+    # The same columns in another order, so the same rows are unique.
+    "primary key notification_deliveries: "
+    "models PRIMARY KEY (attempted_at, id), migrations PRIMARY KEY (id, attempted_at)",
+    # The same columns in another order, so the same rows are unique.
+    "primary key notifications: "
+    "models PRIMARY KEY (created_at, id), migrations PRIMARY KEY (id, created_at)",
 )
 
 # CHECK constraints that only the migrations create. The MFA and trusted-device
@@ -139,9 +161,8 @@ def read_facts(connection: sa.Connection) -> SchemaFacts:
     for row in connection.execute(_COLUMNS):
         table, column, column_type, not_null, generated, identity, default = row
         objects["column", table, column] = column_type
-        nullability = "generated column nullability" if generated else "nullability"
         required = not_null or (table, column) in check_backed
-        objects[nullability, table, column] = "NOT NULL" if required else "NULL"
+        objects["nullability", table, column] = "NOT NULL" if required else "NULL"
         parts = (
             "generated" if generated else "",
             f"identity {identity}" if identity else "",
@@ -161,7 +182,8 @@ def read_facts(connection: sa.Connection) -> SchemaFacts:
         objects["index", table, name] = structure if valid else f"{structure} INVALID"
         objects["index options", table, name] = options
     for type_name, label in connection.execute(_ENUM_LABELS):
-        objects["enum label", type_name, label] = "declared"
+        key = ("enum", type_name, "")
+        objects[key] = f"{objects[key]}, {label}" if key in objects else label
     return SchemaFacts(
         objects={
             key: value for key, value in objects.items() if key[1] not in IGNORED_TABLES
@@ -195,8 +217,6 @@ def disagreements(model: SchemaFacts, migrated: SchemaFacts) -> list[str]:
         actual = migrated.objects.get(key, "absent")
         if expected != actual:
             kind, table, name = key
-            if kind == "enum label" and key not in model.objects:
-                kind = "extra enum label"
             # A constraint is keyed by its definition, anything else by its name.
             separator = " " if kind in _KEY_KINDS.values() else "."
             subject = separator.join(filter(None, (table, name)))
@@ -222,10 +242,13 @@ def disagreements(model: SchemaFacts, migrated: SchemaFacts) -> list[str]:
     return found
 
 
-def blocking(found: Sequence[str]) -> list[str]:
-    """Drop the lines of the report-only kinds."""
-    report_only = tuple(f"{kind} " for kind in REPORT_ONLY_KINDS)
-    return [line for line in found if not line.startswith(report_only)]
+def unexplained(found: Sequence[str]) -> list[str]:
+    """Return the unlisted differences and the listed ones that are gone."""
+    return [line for line in found if line not in KNOWN_DIFFERENCES] + [
+        f"listed but not found: {line}"
+        for line in KNOWN_DIFFERENCES
+        if line not in found
+    ]
 
 
 def python_default_disagreements(

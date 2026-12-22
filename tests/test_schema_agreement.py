@@ -6,12 +6,12 @@ import pytest
 
 from tests.fixtures.schema_agreement import (
     ALLOWED_MIGRATION_ONLY_CHECKS,
-    REPORT_ONLY_KINDS,
+    KNOWN_DIFFERENCES,
     SchemaFacts,
-    blocking,
     disagreements,
     normalize_check,
     split_index,
+    unexplained,
 )
 
 _ANY_BARE = (
@@ -155,27 +155,19 @@ def test_an_index_definition_splits_into_structure_and_options(
     assert split_index(definition) == expected
 
 
-def test_an_enum_label_is_blocking_only_when_the_migrations_lack_it() -> None:
-    declared = SchemaFacts(
-        objects={("enum label", "userrole", "student"): "declared"}, checks={}
-    )
-    missing = disagreements(declared, _facts())
-    extra = disagreements(_facts(), declared)
+def test_enum_labels_are_compared_in_their_order() -> None:
+    model = SchemaFacts(objects={("enum", "role", ""): "student, admin"}, checks={})
+    migrated = SchemaFacts(objects={("enum", "role", ""): "admin, student"}, checks={})
 
-    assert missing == [
-        "enum label userrole.student: models declared, migrations absent"
+    assert disagreements(model, migrated) == [
+        "enum role: models student, admin, migrations admin, student"
     ]
-    assert extra == [
-        "extra enum label userrole.student: models absent, migrations declared"
-    ]
-    assert blocking(missing) == missing
-    assert blocking(extra) == []
 
 
-def test_only_the_report_only_kinds_are_dropped() -> None:
-    lines = [f"{kind} events: models a, migrations b" for kind in REPORT_ONLY_KINDS]
-    kept = [
-        "index events.ix: models a, migrations b",
-        "nullability events.title: models NOT NULL, migrations NULL",
-    ]
-    assert blocking(lines + kept) == kept
+def test_only_the_listed_differences_are_explained() -> None:
+    listed = list(KNOWN_DIFFERENCES)
+    new = "primary key proof_log: models PRIMARY KEY (id), migrations absent"
+
+    assert unexplained(listed) == []
+    assert unexplained([*listed, new]) == [new]
+    assert unexplained(listed[1:]) == [f"listed but not found: {listed[0]}"]

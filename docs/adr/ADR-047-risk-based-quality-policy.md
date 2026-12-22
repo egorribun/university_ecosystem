@@ -4353,5 +4353,6 @@ evidence.
 
 This amends Decision 2 and the Q3 stage row. The 90 % patch floor for changed
 non-Tier 0 lines is not introduced: changed lines keep the 100 % that CI enforces
-today. The no-decrease rule for component totals is unchanged, so Q3 is the
-ratchet only.
+today. The no-decrease rule for component totals is met by the 100 % floors in
+force on every measured metric. A separate ratchet is needed only if the owner
+ever lowers a floor.

@@ -571,8 +571,8 @@ models and one with `alembic upgrade head`, then compares character column types
 and CHECK constraints in both catalogs. The only differences it allows are the
 `IS NOT NULL` checks that exist solely in the migrations. The same comparison
 reports exactly the 54 lengths and five CHECKs on the previous head. (Since
-2026-12-22 the comparison also covers more of the catalog; `TESTING.md` lists what
-it blocks on and what it only reports.) The revision
+2026-12-22 the comparison also covers more of the catalog; `TESTING.md` says what
+it compares.) The revision
 was amended before any deployment to cover the ten columns above, so it is still
 one revision.
 `alembic check` stays lenient because the baseline proof runs it against the

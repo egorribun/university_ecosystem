@@ -68,10 +68,11 @@ requires PostgreSQL and is irreversible, so there is no SQLite round-trip.
 `alembic check` does not see a column length that only the models declare or any
 CHECK constraint; `tests/integration/test_schema_agreement_postgres.py` compares
 the catalogs of a model-built and a migrated database: column types, nullability
-and server defaults, CHECK, unique and foreign key constraints, indexes, enum
-labels and scalar ORM defaults. Primary keys, index options, extra enum labels
-and the nullability of generated columns are reported (`pytest -rP`) but do not
-fail the test yet.
+and server defaults, CHECK, primary key, unique and foreign key constraints,
+indexes with their options, ordered enum labels and scalar ORM defaults. The
+differences that exist today are listed one by one, each with its reason, in
+`tests/fixtures/schema_agreement.py`; any other difference, or a listed one that
+is gone, fails the test.
 
 The canonical release result is the required `Coverage & Quality Policy Gate`.
 It combines all four backend shard coverage artifacts with the `DB Migration
