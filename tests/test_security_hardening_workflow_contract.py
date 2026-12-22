@@ -448,7 +448,6 @@ def test_every_security_scanner_waits_for_the_shared_policy_integrity_gate() -> 
         "scripts/ci/helm_dependency_build.py",
         "scripts/quality/filter_checkov_sarif.py",
         "scripts/verify_secrets_baseline.py",
-        "scripts/quality/validate_semgrep_sarif.py",
         "scripts/quality/select_semgrep_rules.py",
         "scripts/quality/semgrep_dispositions_gate.py",
         "scripts/quality/run_semgrep_gate.py",

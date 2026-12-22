@@ -1059,6 +1059,57 @@ def test_live_repository_semgrepignore_matches_the_reviewed_pattern_set() -> Non
     assert (gate.validate_semgrep_ignore_policy(gate.REPOSITORY_ROOT)) is None
 
 
+# These sources had "no suppression exception" guarantees in the legacy SARIF
+# ledger, retired by the owner decision of 2026-12-05 (ADR-047).  They now bind
+# the active ledger.  The gate keys every finding and disposition by (check_id,
+# path, line digest), so a finding can match only a row with its own rule and
+# path; with no such row, no finding there can be accepted.  The checks read the
+# ledger without the gate's date logic, so they do not depend on the current date.
+_INLINE_SEMGREP_MARKER = "nosem" + "grep"
+
+
+def _live_disposition_identities() -> set[tuple[str, str]]:
+    loaded = json.loads(gate.DEFAULT_DISPOSITIONS.read_text(encoding="utf-8"))
+    return {
+        (row["check_id"], gate.normalize_path(row["path"]))
+        for row in loaded["dispositions"]
+    }
+
+
+def _live_source_without_inline_suppression(repository_path: str) -> str:
+    source = (gate.REPOSITORY_ROOT / repository_path).read_text(encoding="utf-8")
+    assert _INLINE_SEMGREP_MARKER not in source
+    return source
+
+
+def test_cdc_publication_has_no_semgrep_disposition() -> None:
+    source_path = "app/workers/cdc_outbox.py"
+    _live_source_without_inline_suppression(source_path)
+    assert source_path not in {path for _rule, path in _live_disposition_identities()}
+
+
+def test_database_creation_has_no_semgrep_raw_query_disposition() -> None:
+    source_path = "scripts/backup_db.py"
+    rule_id = (
+        "python.sqlalchemy.security.sqlalchemy-execute-raw-query."
+        "sqlalchemy-execute-raw-query"
+    )
+    source = _live_source_without_inline_suppression(source_path)
+    assert 'sql.SQL("CREATE DATABASE {}")' not in source
+    assert '"createdb"' in source
+    assert (rule_id, source_path) not in _live_disposition_identities()
+
+
+def test_websocket_origin_has_no_semgrep_disposition() -> None:
+    source_path = "services/ws-hub/pkg/hub/handlers.go"
+    rule_id = (
+        "go.gorilla.security.audit.websocket-missing-origin-check."
+        "websocket-missing-origin-check"
+    )
+    _live_source_without_inline_suppression(source_path)
+    assert (rule_id, source_path) not in _live_disposition_identities()
+
+
 @pytest.mark.parametrize(
     ("results", "errors", "message"),
     [

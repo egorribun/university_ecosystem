@@ -2918,7 +2918,6 @@ def test_no_tracked_source_carries_an_inline_semgrep_suppression() -> None:
     allowed = {
         ".agents/hooks/pre_tool_safety.py",
         "AGENTS.md",
-        "scripts/quality/validate_semgrep_sarif.py",
     }
     marker = "nosem" + "grep"
     tracked = subprocess.run(  # noqa: S603  # Fixed git command over this repository.
