@@ -269,7 +269,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_owned_nats_docker_context_pins.py",
     "tests/test_owned_nats_runtime_adapter.py",
     "tests/test_owned_nats_transport_port.py",
-    "tests/test_spotify_fallback.py",
     "tests/test_api_dlq.py",
     "tests/test_event_create_api_fix.py",
     "tests/test_event_time_constraints.py::test_internal_partial_time_update_uses_the_stored_time_pair",

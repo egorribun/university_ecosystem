@@ -153,5 +153,16 @@ ext4 and APFS cap a name at 255 characters, so a browser file input cannot send
 one, and no request or response schema changes. The same revision
 (`202612130001`) bounds the nine `spotify_integrations` text columns, whose values
 come from the Spotify API rather than from a client request; the writer fits them
-to their bounds and no request is affected. This exception is limited to the
-attachment file name and does not authorize other breaking v1 changes.
+to their bounds and no request is affected (revision `202612220001` later drops
+that table). This exception is limited to the attachment file name and does not
+authorize other breaking v1 changes.
+
+## One-time v1 removal exception: Spotify integration (2026-12-22)
+
+The owner decided to remove the Spotify integration completely in the existing v1
+API ([ADR-062](adr/ADR-062-remove-spotify-integration.md)). The `/api/v1/spotify/*`
+routes are gone and answer HTTP 404; a client of an earlier release that still
+calls them must treat that as the integration being unavailable. The user fields
+`spotify_connected`, `spotify_display_name` and `spotify_is_connected` remain in
+the response schema and are always `false` or `null`. This exception does not
+authorize other breaking v1 changes.

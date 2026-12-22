@@ -170,8 +170,6 @@ class Settings(
     def _validate_security_invariants(self) -> Settings:
         # Pydantic-settings Startup Validation Hook
         if self.environment == "production":
-            if not getattr(self, "spotify_token_secret", None):
-                raise ValueError("SPOTIFY_TOKEN_SECRET required in production")
             if not getattr(self, "nats_auth_token", None):
                 raise ValueError("NATS_AUTH_TOKEN required in production")
             # RS256 signing legitimately requires a private key.
@@ -488,7 +486,7 @@ class Settings(
 
     @cached_property
     def integrations(self) -> IntegrationSettings:
-        """Namespace: ``settings.integrations.spotify_client_id``."""
+        """Namespace: ``settings.integrations.spicedb_endpoint``."""
         return typing.cast(
             IntegrationSettings, _NamespaceView(self, IntegrationSettings)
         )

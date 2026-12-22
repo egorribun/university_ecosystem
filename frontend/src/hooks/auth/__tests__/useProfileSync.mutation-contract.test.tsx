@@ -92,7 +92,6 @@ const snapshot = (id = "cached-user"): CachedUserSnapshot =>
     avatar_url: null,
     cover_url: null,
     is_active: true,
-    spotify_connected: false,
   }) as CachedUserSnapshot
 
 const writeSignedEnvelope = (payload: CacheSignaturePayload, signature = signEnvelope(payload)) => {
@@ -642,7 +641,6 @@ describe("useProfileSync mutation contracts", () => {
       id: "ssr-stub",
       role: "teacher",
       full_name: "",
-      spotify_connected: false,
       totp_enrollments: [],
     })
   })
@@ -1028,7 +1026,6 @@ describe("useProfileSync mutation contracts", () => {
     expect(buildLhciMockUser()).toMatchObject({
       id: "lhci-mock-user",
       full_name: "LHCI Test User",
-      spotify_connected: false,
       totp_enrollments: [],
     })
   })
@@ -1171,7 +1168,6 @@ describe("useProfileSync mutation contracts", () => {
       group_id: persistedUser.group_id,
       avatar_url: persistedUser.avatar_url,
       cover_url: persistedUser.cover_url,
-      spotify_connected: persistedUser.spotify_connected,
       preferences: persistedUser.preferences,
       is_active: persistedUser.is_active,
       mfa_required: persistedUser.mfa_required,
@@ -3360,7 +3356,6 @@ describe("profile effect lifecycle ownership", () => {
         group_id: nextProfile.group_id ?? null,
         avatar_url: nextProfile.avatar_url ?? null,
         cover_url: nextProfile.cover_url ?? null,
-        spotify_connected: nextProfile.spotify_connected,
         preferences: nextProfile.preferences ?? null,
         is_active: false,
         mfa_required: Boolean(nextProfile.mfa_required),
@@ -3385,12 +3380,12 @@ describe("profile effect lifecycle ownership", () => {
     const urgentProfile = {
       ...testUser,
       id: "account-b",
-      spotify_connected: true,
+      group_id: "group-urgent",
     }
     const finalProfile = {
       id: "account-b",
       full_name: "Account A transition",
-      spotify_connected: true,
+      group_id: "group-urgent",
     }
     writeSignedEnvelope({
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -3477,13 +3472,13 @@ describe("profile effect lifecycle ownership", () => {
       view.result.current.setUser((previous) => ({
         ...(previous ?? committedInitialUser),
         id: urgentProfile.id,
-        spotify_connected: urgentProfile.spotify_connected,
+        group_id: urgentProfile.group_id,
       }))
     )
     expect(view.result.current.user).toMatchObject({
       id: urgentProfile.id,
       full_name: committedInitialUser.full_name,
-      spotify_connected: true,
+      group_id: "group-urgent",
     })
     await act(async () => {
       await transitionWrite.started

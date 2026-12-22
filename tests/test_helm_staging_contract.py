@@ -1474,7 +1474,6 @@ INLINE_SECRET_OVERRIDES = (
     "backend.config.internalHMACSecret=inline",
     "backend.config.wsHubInternalSecret=inline",
     "backend.config.csrfHMACSecret=inline",
-    "backend.config.spotifyTokenSecret=inline",
     "backend.config.elasticsearchPassword=inline",
     "backend.config.spicedbPresharedKey=inline",
     "backend.config.auditLogSecret=inline",

@@ -168,10 +168,6 @@
     --shadow-glow-success: 0 0 12px
       color-mix(in srgb, var(--success-text) calc(var(--opacity-dim) * 100%), transparent);
 
-    /* Brand Specifics */
-    --color-spotify: var(--color-emerald-500);
-    --color-spotify-hover: var(--color-emerald-400);
-
     /* Semantic Transparency */
     --text-muted-subtle: color-mix(in srgb, var(--text-secondary) 60%, transparent);
     --primary-subtle-bg: color-mix(in srgb, var(--primary-main) 10%, transparent);

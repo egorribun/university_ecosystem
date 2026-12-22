@@ -221,8 +221,6 @@ def test_be_api_001_user_profile_update_allows_valid_inputs_and_user_out_keeps_o
         profile=None,
         education_path=None,
         preferences=orm_prefs,
-        spotify=None,
-        spotify_is_connected=False,
         totp_enrollments=[],
         pending_email=None,
         recovery_codes=[],

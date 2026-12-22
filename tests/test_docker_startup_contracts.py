@@ -681,10 +681,6 @@ def test_docker_env_example_matches_full_stack_contract() -> None:
         "REVOCATION_REDIS_PASSWORD",
         "ENVIRONMENT",
         "VAPID_SUBJECT",
-        "SPOTIFY_CLIENT_ID",
-        "SPOTIFY_CLIENT_SECRET",
-        "SPOTIFY_REDIRECT_URI",
-        "SPOTIFY_SCOPES",
     }
 
     assert required <= values.keys(), (
@@ -1763,12 +1759,9 @@ def test_launcher_manages_independent_application_secrets() -> None:
         "CSRF_HMAC_SECRET",
         "INTERNAL_HMAC_SECRET",
         "IDEMPOTENCY_HMAC_SECRET",
-        "SPOTIFY_TOKEN_SECRET",
-        "SPOTIFY_OAUTH_STATE_SECRET",
     }
 
     assert "Ensure-ApplicationSecrets" in launcher
-    assert "New-FernetKey" in launcher
     assert managed <= example.keys()
     for key in managed:
         assert key in launcher
@@ -2276,7 +2269,6 @@ BACKEND_APPLICATION_SECRET_KEYS = {
     "internal-hmac-secret",
     "ws-hub-internal-secret",
     "csrf-hmac-secret",
-    "spotify-token-secret",
     "elasticsearch-password",
     "spicedb-preshared-key",
     "audit-log-secret",
@@ -2305,7 +2297,6 @@ MIGRATION_APPLICATION_SECRET_KEYS = {
     "ws-hub-internal-secret",
     "internal-hmac-secret",
     "spicedb-preshared-key",
-    "spotify-token-secret",
     "token-hmac-secret",
     "idempotency-hmac-secret",
     "mfa-totp-encryption-keys",
@@ -2323,7 +2314,6 @@ OUTBOX_APPLICATION_SECRET_KEYS = {
     "internal-hmac-secret",
     "ws-hub-internal-secret",
     "csrf-hmac-secret",
-    "spotify-token-secret",
     "elasticsearch-password",
     "spicedb-preshared-key",
     "audit-log-secret",
@@ -2439,8 +2429,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         "backend.config.wsHubInternalSecret=ci-placeholder",
         "--set",
         "backend.config.csrfHMACSecret=ci-placeholder",
-        "--set",
-        "backend.config.spotifyTokenSecret=ci-placeholder",
         "--set",
         "backend.config.elasticsearchPassword=ci-placeholder",
         "--set",
@@ -2565,7 +2553,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
             "INTERNAL_AUTH_TOKEN": "ws-hub-internal-secret",
             "INTERNAL_HMAC_SECRET": "internal-hmac-secret",
             "SPICEDB_PRESHARED_KEY": "spicedb-preshared-key",
-            "SPOTIFY_TOKEN_SECRET": "spotify-token-secret",
             "MFA_TOTP_ENCRYPTION_KEYS": "mfa-totp-encryption-keys",
             "TOKEN_HMAC_SECRET": "token-hmac-secret",
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
@@ -2644,7 +2631,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
             "INTERNAL_AUTH_TOKEN": "ws-hub-internal-secret",
             "CSRF_HMAC_SECRET": "csrf-hmac-secret",
-            "SPOTIFY_TOKEN_SECRET": "spotify-token-secret",
             "ELASTICSEARCH_PASSWORD": "elasticsearch-password",
             "SPICEDB_PRESHARED_KEY": "spicedb-preshared-key",
             "AUDIT_LOG_SECRET": "audit-log-secret",
@@ -2779,7 +2765,6 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
             "INTERNAL_HMAC_SECRET": "internal-hmac-secret",
             "WS_HUB_INTERNAL_SECRET": "ws-hub-internal-secret",
             "CSRF_HMAC_SECRET": "csrf-hmac-secret",
-            "SPOTIFY_TOKEN_SECRET": "spotify-token-secret",
             "ELASTICSEARCH_PASSWORD": "elasticsearch-password",
             "SPICEDB_PRESHARED_KEY": "spicedb-preshared-key",
             "AUDIT_LOG_SECRET": "audit-log-secret",

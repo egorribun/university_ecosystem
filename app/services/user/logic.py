@@ -198,7 +198,6 @@ async def anonymize_user_data(user: models.User) -> str:
         user.preferences.dnd_enabled = False
         user.preferences.timezone = None
 
-    user.spotify = None
     user.education_path = None
 
     return anonymized_email

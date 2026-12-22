@@ -114,12 +114,10 @@ SeaweedFS и Go-сервисам обычными переменными:
 Остальным файлам секретов пара не нужна: `AUDIT_LOG_SECRET_SOURCE_FILE`,
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
-`SPOTIFY_TOKEN_SECRET_SOURCE_FILE` (ключ Fernet, обязателен даже без Spotify),
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
 `MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
-`SMTP_PASSWORD_SOURCE_FILE` и три файла, которые могут быть пустыми, пока
-интеграция выключена: `VAPID_PRIVATE_KEY_SOURCE_FILE`,
-`SPOTIFY_CLIENT_SECRET_SOURCE_FILE`, `SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE`.
+`SMTP_PASSWORD_SOURCE_FILE` и `VAPID_PRIVATE_KEY_SOURCE_FILE`, который может быть
+пустым, пока Web Push выключен.
 
 Скрипт ниже создаёт все файлы со случайными значениями (запускайте из корня
 репозитория на Linux-хосте с `openssl`; замените имя хоста, почту, адреса
@@ -175,14 +173,13 @@ put storage_s3_secret_access_key "$MINIO_ROOT_PASSWORD"  # must equal MINIO_ROOT
 put audit_log_secret "$(rand 64)";         put token_hmac_secret "$(rand 64)"
 put idempotency_hmac_secret "$(rand 64)";  put csrf_hmac_secret "$(rand 64)"
 put mfa_totp_encryption_keys "totp1:$(fernet)"
-put spotify_token_secret "$(fernet)"                     # always required, even without Spotify
 put mfa_email_otp_hmac_keys "otp1:$(b64url)"
 put mfa_email_delivery_keks "kek1:$(b64url)"
 put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
 put elasticsearch_password "<password of your HTTPS Elasticsearch>"
 put smtp_password "<password of your SMTP account>"
-# Empty while those integrations are off.
-: > "$S/vapid_private_key"; : > "$S/spotify_client_secret"; : > "$S/spotify_oauth_state_secret"
+# Empty while Web Push is off.
+: > "$S/vapid_private_key"
 
 # RS256 signing key (backend) and public key (file processor), then the two
 # Temporal credentials the stack mounts from the host.
@@ -625,15 +622,17 @@ VITE_APP_RELEASE=$(git rev-parse --short HEAD) \
 передаётся через файл Secret. Явные роли `outbox-worker` и
 `notifications-worker` остаются без TOTP-ключей; вызов TOTP crypto в них
 завершается fail-closed. Активный ключ
-обязан отличаться от `SPOTIFY_TOKEN_SECRET`; неактивные записи кольца нужны
-только для расшифровки старых enrollment. Если существующие строки TOTP были
-зашифрованы ключом Spotify, временно сохраните тот же материал под неактивным
-TOTP key ID и опубликуйте новый независимый активный ключ. Не вставляйте ключи
-в команды, shell history, логи или документацию.
+обязан отличаться от ключа, который старые релизы выводили из `SECRET_KEY`;
+неактивные записи кольца нужны только для расшифровки старых enrollment. Если
+существующие строки TOTP были зашифрованы ключом удалённой интеграции Spotify
+(значением бывшей настройки `SPOTIFY_TOKEN_SECRET`), временно сохраните тот же
+материал под неактивным TOTP key ID, опубликуйте новый независимый активный
+ключ и не удаляйте старое значение, пока строки не перешифрованы. Не вставляйте
+ключи в команды, shell history, логи или документацию.
 
 До любого сканирования или ротации остановите все экземпляры backend API со
-старым кодом, который ещё может записывать TOTP ciphertext ключом Spotify или
-fallback от `SECRET_KEY`. Продолжайте только когда все активные процессы,
+старым кодом, который ещё может записывать TOTP ciphertext бывшим ключом Spotify
+или fallback от `SECRET_KEY`. Продолжайте только когда все активные процессы,
 записывающие enrollment, используют изолированный релиз, который всегда
 шифрует новые enrollment активным TOTP-ключом. Сохраняйте этот состав
 процессов и версию кода неизменными с первого сканирования до всех партий
@@ -667,26 +666,32 @@ python scripts/rotate_totp_encryption_keys.py --apply --batch-size 100
 Убедитесь, что команда завершилась успешно, `scanned` соответствует полному
 числу enrollment, а `would_rotate=0`; любая ошибка расшифровки или изменение
 числа строк блокирует удаление ключа. Только после этого удалите legacy-материал
-из TOTP-кольца всех API и процессов миграции. Ключ Spotify остаётся в отдельной
-конфигурации Spotify.
+из TOTP-кольца всех API и процессов миграции.
 
 Provisioning production-ключей, dry run и применение на полной таблице,
 постротационная проверка и удаление legacy-ключа требуют действий оператора и
 пока остаются незавершёнными. Изменение исходного кода не означает, что данные
 production уже были перешифрованы.
 
-### Spotify токены
+### Обновление с релиза, где была интеграция Spotify
 
-- Backend шифрует Spotify access/refresh токены с помощью Fernet. Перед включением интеграции задайте `SPOTIFY_TOKEN_SECRET` — это base64-строка из `Fernet.generate_key()`.
+Интеграция удалена ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
 
-```bash
-python - <<'PY'
-from cryptography.fernet import Fernet
-print(Fernet.generate_key().decode())
-PY
-```
-
-- Для существующих токенов `SPOTIFY_TOKEN_SECRET` принимает список Fernet-ключей через запятую: первый шифрует новые значения, при расшифровке проверяется каждый перечисленный ключ. Поддерживаемой команды массовой миграции Spotify-токенов нет. Не удаляйте ключ, необходимый для чтения ciphertext, до завершения проверенной миграции и последующей проверки; храните ключи в защищённом хранилище.
+1. До обновления остановите все экземпляры приложения прежнего релиза: при каждой
+   загрузке пользователя они читают таблицу `spotify_integrations`, а миграция её
+   удаляет.
+2. Миграция удаляет все сохранённые токены Spotify, имена профилей и последние
+   прослушанные треки. Downgrade создаёт таблицу заново пустой; аккаунты придётся
+   подключать снова.
+3. Уберите `backend.config.spotifyTokenSecret` из своих values для Helm: схема чарта
+   его отклоняет. Запись `spotify-token-secret` во внешнем Secret игнорируется, её
+   можно удалить.
+4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
+   `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` и их формы
+   `_FILE` / `_SOURCE_FILE` больше не читаются. Старый ключ токенов сохраняйте, пока
+   от него зависит хотя бы один TOTP enrollment (см. раздел о ротации ключа TOTP
+   выше), после этого удалите его и отзовите приложение в панели разработчика
+   Spotify.
 
 ### Подпись аудит-логов
 

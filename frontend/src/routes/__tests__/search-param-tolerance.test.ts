@@ -77,10 +77,9 @@ describe("route search validation tolerates JSON-parsed URL values", () => {
     expect(validatorOf(EventsRoute)(search)).toEqual(search)
   })
 
-  it("keeps the settings tab and tolerates a numeric Spotify marker", () => {
+  it("keeps the settings tab and drops the retired Spotify callback marker", () => {
     expect(validatorOf(SettingsRoute)({ tab: 2, spotify: 12 })).toEqual({
       tab: "security",
-      spotify: "12",
     })
   })
 

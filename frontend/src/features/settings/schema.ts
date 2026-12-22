@@ -14,7 +14,6 @@ export const SETTINGS_TAB = {
   SECURITY: "security",
   NOTIFICATIONS: "notifications",
   SESSIONS: "sessions",
-  INTEGRATIONS: "integrations",
 } as const
 
 export type SettingsTab = (typeof SETTINGS_TAB)[keyof typeof SETTINGS_TAB]
@@ -26,7 +25,6 @@ export const SETTINGS_TABS = [
   SETTINGS_TAB.SECURITY,
   SETTINGS_TAB.NOTIFICATIONS,
   SETTINGS_TAB.SESSIONS,
-  SETTINGS_TAB.INTEGRATIONS,
 ] as const satisfies readonly SettingsTab[]
 
 export const DEFAULT_SETTINGS_TAB: SettingsTab = SETTINGS_TABS[0]
@@ -38,7 +36,6 @@ const LEGACY_TAB_BY_INDEX: readonly SettingsTab[] = [
   SETTINGS_TAB.SECURITY,
   SETTINGS_TAB.NOTIFICATIONS,
   SETTINGS_TAB.SESSIONS,
-  SETTINGS_TAB.INTEGRATIONS,
 ]
 
 const isSettingsTab = (value: unknown): value is SettingsTab =>

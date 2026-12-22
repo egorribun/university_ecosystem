@@ -44,7 +44,6 @@ _PLAINTEXT_SECRET_ENVIRONMENT = (
     "AUDIT_LOG_SECRET",
     "ELASTICSEARCH_PASSWORD",
     "VAPID_PRIVATE_KEY",
-    "SPOTIFY_CLIENT_SECRET",
     "STORAGE_S3_ACCESS_KEY_ID",
     "STORAGE_S3_SECRET_ACCESS_KEY",
 )
@@ -177,7 +176,6 @@ _BASE_BACKEND_SETTINGS_NOT_CARRIED = frozenset(
         "REVOCATION_REDIS_URL",
         "RATE_LIMIT_STORAGE_URI",
         "VAPID_PRIVATE_KEY",
-        "SPOTIFY_CLIENT_SECRET",
         "SPICEDB_INSECURE",
         "INTERNAL_AUTH_TOKEN",
         "FRONTEND_ORIGIN",
@@ -477,7 +475,6 @@ def _database_url(role: str, password: str, address: str) -> str:
 def _synthetic_secret_files(directory: Path) -> dict[str, Path]:
     """Create syntactically valid secret files; every value is a throwaway literal."""
     fernet = Fernet.generate_key().decode("ascii")
-    other_fernet = Fernet.generate_key().decode("ascii")
     values = {
         "secret_key": _b64url(48, 1),
         "audit_log_secret": _b64url(48, 2),
@@ -500,9 +497,6 @@ def _synthetic_secret_files(directory: Path) -> dict[str, Path]:
         "rate_limit_storage_uri": "redis://:ratepw@valkey:6379/1",
         "revocation_redis_url": "redis://:revocationpw@revocation-valkey:6379/0",
         "mfa_totp_encryption_keys": f"totp1:{fernet}",
-        "spotify_token_secret": other_fernet,
-        "spotify_client_secret": "",
-        "spotify_oauth_state_secret": "",
         "vapid_private_key": "",
         "mfa_email_otp_hmac_keys": f"otp1:{_b64url(32, 12)}",
         "mfa_email_delivery_keks": f"kek1:{_b64url(32, 13)}",

@@ -46,11 +46,11 @@ test("Settings tab keyboard acceptance uses the live authenticated route without
   assert.match(spec, /toHaveAttribute\(["']tabindex["'],\s*["']-1["']\)/u)
   assert.match(spec, /toHaveAttribute\(["']aria-controls["']/u)
   assert.match(spec, /toHaveAttribute\(["']aria-controls["'],\s*panelId/u)
-  assert.match(spec, /new Set\(tabIds\)\.size\).*toBe\(6\)/u)
+  assert.match(spec, /new Set\(tabIds\)\.size\).*toBe\(5\)/u)
   assert.match(spec, /toHaveAttribute\(["']aria-labelledby["']/u)
   assert.match(spec, /toHaveURL\(url\)/u)
   assert.match(spec, /expectSelection\(1,\s*\/[^\n]*tab=general/u)
-  assert.match(spec, /expectSelection\(5,\s*\/[^\n]*tab=integrations/u)
+  assert.match(spec, /expectSelection\(4,\s*\/[^\n]*tab=sessions/u)
   assert.match(spec, /getByRole\(["']tabpanel["']\)/u)
   assert.doesNotMatch(spec, /page\.route\(|routeFromHAR|page\.request\.|useMockApi|vi\.mock/u)
 

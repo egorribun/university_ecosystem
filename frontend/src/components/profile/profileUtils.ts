@@ -4,8 +4,7 @@
  * Shared types and helper functions for the Settings → Account components.
  */
 
-export type SnackbarKey =
-  "spotifyConnected" | "spotifyError" | "copied" | "profileUpdated" | "error"
+export type SnackbarKey = "copied" | "profileUpdated" | "error"
 
 export type SnackbarState = {
   key?: SnackbarKey
@@ -199,17 +198,6 @@ export function buildVCardString(user: {
   ].filter(Boolean)
   lines.push("END:VCARD")
   return lines.join("\r\n")
-}
-
-/**
- * Format milliseconds to mm:ss string
- */
-export function formatDuration(ms: number | null | undefined): string {
-  if (ms == null) return "0:00"
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  const minutes = Math.floor(seconds / 60)
-  const rest = String(seconds % 60).padStart(2, "0")
-  return `${minutes}:${rest}`
 }
 
 /**

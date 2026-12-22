@@ -42,26 +42,6 @@ vi.mock("@/hooks/useNotifications", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useNowPlaying", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/hooks/useNowPlaying")>("@/hooks/useNowPlaying")
-  return {
-    ...actual,
-    useNowPlaying: () => ({
-      data: null,
-      status: "success",
-      fetchStatus: "idle",
-      isFetching: false,
-      isLoading: false,
-      isSuccess: true,
-      isPending: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    }),
-  }
-})
-
 // Dashboard's clock aligns its first timeout to the next wall-clock minute.
 // Keep this axe suite independent of the minute boundary so a tick cannot
 // schedule a React update outside the test's act scope.

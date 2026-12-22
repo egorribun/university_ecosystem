@@ -41,20 +41,21 @@ Implement a layered rotation strategy with three tiers based on rotation frequen
 ### Dual-Key Window
 For JWT RS256, the backend signs with the new key while the gateway accepts both old and new via JWKS (multiple keys in the `keys` array). This provides a zero-downtime rotation window.
 
-TOTP enrollment ciphertext uses a dedicated Fernet key ring, separate from
-Spotify token encryption. New writes use only the active TOTP key. During a
-bounded migration, non-active TOTP entries may retain legacy ciphertext keys,
-including a former Spotify key, solely for decryption. The active TOTP key must
-not reuse any Spotify key or Spotify's `SECRET_KEY`-derived fallback. A legacy
-entry may be removed only after the migration utility can read the complete
-enrollment table without it.
+TOTP enrollment ciphertext uses a dedicated Fernet key ring. New writes use only
+the active TOTP key. During a bounded migration, non-active TOTP entries may
+retain legacy ciphertext keys, including a key of the Spotify integration that
+was removed in v1.1 ([ADR-062](ADR-062-remove-spotify-integration.md)), solely
+for decryption. The active TOTP key must not reuse the key that the integration
+derived from `SECRET_KEY` when no token key was configured. A legacy entry may
+be removed only after the migration utility can read the complete enrollment
+table without it.
 
 
-If existing enrollment ciphertext used Spotify's former `SECRET_KEY` fallback,
+If existing enrollment ciphertext used the former Spotify `SECRET_KEY` fallback,
 operators must recover the exact historical `SECRET_KEY` from the secret manager;
 the currently configured key is not evidence of the historical value. The old
 fallback is `urlsafe_b64encode(SHA-256(UTF-8(SECRET_KEY.strip())))`, matching the
-former Spotify encryption helper. Generate a protected legacy ring entry with:
+removed Spotify encryption helper. Generate a protected legacy ring entry with:
 
 ```sh
 python scripts/derive_legacy_totp_key_entry.py \
@@ -80,7 +81,7 @@ operator-side key recovery before rotation.
 - JWT key rotation achieves zero downtime via dual-key JWKS
 - Credential rotation for DB/Redis still requires maintenance window until Vault dynamic secrets are adopted
 - All secrets are stored in Vault — no K8s Secret manifests contain plaintext (ESO manages the bridge)
-- TOTP and Spotify ciphertext use separate active key material; legacy TOTP key retirement requires an operator-verified data migration.
+- TOTP ciphertext uses its own active key material; legacy TOTP key retirement requires an operator-verified data migration.
 - The rotation procedure above is the canonical runbook for this decision;
   deployment prerequisites and environment-specific secret wiring are
   documented in [`docs/DEPLOY.md`](../DEPLOY.md) and its

@@ -184,7 +184,7 @@ contract.
 
 - `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`; <!-- pragma: allowlist secret -->
 - `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`; <!-- pragma: allowlist secret -->
-- `spotify-token-secret`, `elasticsearch-password`, `spicedb-preshared-key`; <!-- pragma: allowlist secret -->
+- `elasticsearch-password`, `spicedb-preshared-key`; <!-- pragma: allowlist secret -->
 - `audit-log-secret`, `idempotency-hmac-secret`; <!-- pragma: allowlist secret -->
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
