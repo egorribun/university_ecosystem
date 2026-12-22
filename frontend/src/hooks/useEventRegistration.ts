@@ -45,6 +45,10 @@ interface RegistrationScope {
   initialRegistered: boolean | undefined
 }
 
+interface PendingOperation {
+  readonly scope: RegistrationScope
+}
+
 export function useEventRegistration({
   eventId,
   user,
@@ -75,9 +79,9 @@ export function useEventRegistration({
   const restoringScopeRef = useRef<RegistrationScope | null>(null)
   const inFlightScopeRef = useRef<RegistrationScope | null>(null)
   const persistedQrKeyRef = useRef<string | null>(null)
-  const [pendingOperations, setPendingOperations] = useState<
-    ReadonlyMap<RegistrationScope, ReadonlySet<symbol>>
-  >(() => new Map())
+  const [pendingOperations, setPendingOperations] = useState<ReadonlySet<PendingOperation>>(
+    () => new Set()
+  )
   const [, startTransition] = useTransition()
 
   useIsomorphicLayoutEffect(() => {
@@ -101,25 +105,17 @@ export function useEventRegistration({
   )
 
   const beginPendingOperation = useCallback((operationScope: RegistrationScope) => {
-    const token = Symbol()
+    const operation: PendingOperation = { scope: operationScope }
     setPendingOperations((current) => {
-      const next = new Map(current)
-      const tokens = new Set(next.get(operationScope))
-      tokens.add(token)
-      next.set(operationScope, tokens)
+      const next = new Set(current)
+      next.add(operation)
       return next
     })
 
     return () => {
       setPendingOperations((current) => {
-        const next = new Map(current)
-        const tokens = new Set(next.get(operationScope))
-        tokens.delete(token)
-        if (tokens.size === 0) {
-          next.delete(operationScope)
-        } else {
-          next.set(operationScope, tokens)
-        }
+        const next = new Set(current)
+        next.delete(operation)
         return next
       })
     }
@@ -426,7 +422,7 @@ export function useEventRegistration({
     participantCount:
       optimisticCount.scope === stateScope ? optimisticCount.value : participantCount,
     qrToken: qrStorage === "memory" && userId == null ? undefined : qrToken,
-    isLoading: (pendingOperations.get(stateScope)?.size ?? 0) > 0,
+    isLoading: Array.from(pendingOperations).some((operation) => operation.scope === stateScope),
     register,
     unregister,
     sync,

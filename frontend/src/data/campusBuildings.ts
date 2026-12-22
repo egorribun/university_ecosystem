@@ -199,11 +199,10 @@ function resolveLocaleData(locale?: string): LocalizedMapData {
  * only names, descriptions, and amenities change per locale.
  */
 /** Module-level cache — getCampusBuildings is pure for a given locale. */
-const _buildingsCache = new Map<string, CampusBuilding[]>()
+const _buildingsCache = new Map<string | undefined, CampusBuilding[]>()
 
 export function getCampusBuildings(locale?: string): CampusBuilding[] {
-  const key = locale ?? "default"
-  const cached = _buildingsCache.get(key)
+  const cached = _buildingsCache.get(locale)
   if (cached) return cached
 
   const localeData = resolveLocaleData(locale)
@@ -237,7 +236,7 @@ export function getCampusBuildings(locale?: string): CampusBuilding[] {
     } satisfies CampusBuilding
   })
 
-  _buildingsCache.set(key, result)
+  _buildingsCache.set(locale, result)
   return result
 }
 
