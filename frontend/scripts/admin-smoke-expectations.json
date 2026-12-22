@@ -1,0 +1,35 @@
+{
+  "normalUserEmail": "test@university.dev",
+  "deniedToNormalUser": [
+    "/api/v1/admin/audit",
+    "/api/v1/admin/feature-flags",
+    "/api/v1/notifications/admin/dead-letter"
+  ],
+  "routes": {
+    "/admin/audit": {
+      "api": "/api/v1/admin/audit",
+      "markers": { "en": "session revoke_all", "ru": "session revoke_all" }
+    },
+    "/admin/feature-flags": {
+      "api": "/api/v1/admin/feature-flags"
+    },
+    "/admin/notifications": {
+      "api": "/api/v1/notifications/admin/dead-letter",
+      "markers": {
+        "en": "bfb7ef28-6e48-593f-aebd-a59b829d723d",
+        "ru": "bfb7ef28-6e48-593f-aebd-a59b829d723d"
+      }
+    },
+    "/admin/stories": {
+      "api": "/api/v1/stories",
+      "markers": {
+        "en": "🎓 Exam season: preparation tips",
+        "ru": "🎓 Сессия: советы по подготовке"
+      }
+    },
+    "/admin/users": {
+      "api": "/api/v1/users",
+      "markers": { "en": "anna.petrova@university.dev", "ru": "anna.petrova@university.dev" }
+    }
+  }
+}

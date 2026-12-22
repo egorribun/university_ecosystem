@@ -254,7 +254,7 @@ async def test_notification_fixture_runs_for_a_full_owned_stand(
     finally:
         output = capsys.readouterr()
 
-    assert prepared == (["delivery", "queue"] if should_prepare else [])
+    assert prepared == (["delivery", "queue"] if should_prepare else ["queue"])
     assert "Live-Seed-Test-Password9!" not in output.out
     assert "Live-Seed-Test-Password9!" not in output.err
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { EventEmitter } from "node:events"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -19,8 +20,17 @@ import {
   createAdminSmokeSidecar,
   describeAdminSmokeFatalError,
   isAdminCaptureSuccessful,
+  AdminSmokeCheckError,
+  loadAdminSmokeExpectations,
   parseAdminVisualCaptureMatrix,
+  verifyNormalUserGetsNoAdminData,
+  writeViolations,
 } from "./admin-visual-smoke.mjs"
+import {
+  createAdminNetworkGuard,
+  formatAdminSmokeViolation,
+  redactAdminSmokeText,
+} from "./admin-smoke-guard.mjs"
 
 function validAdminMatrixEnvironment(outputDir) {
   return {
@@ -273,7 +283,7 @@ test("monitoring success requires bootstrap status, ready page, and an actual sc
     bootstrapPath: "/dashboard",
     bootstrapHttpStatus: 200,
     adminRoleConfirmed: true,
-    pageReadiness: { ready: true },
+    pageReadiness: { ready: true, hasSeededData: true },
     screenshotPath: ".screenshots/admin-visual-smoke/run-123/audit_en_light.png",
     redirectedToLogin: false,
   }
@@ -284,11 +294,18 @@ test("monitoring success requires bootstrap status, ready page, and an actual sc
   assert.equal(isAdminCaptureSuccessful({ ...passed, adminRoleConfirmed: false }), false)
   assert.equal(isAdminCaptureSuccessful({ ...passed, bootstrapPath: "/login" }), false)
   assert.equal(
-    isAdminCaptureSuccessful({ ...passed, pageReadiness: { ready: true, viewportMatches: false } }),
+    isAdminCaptureSuccessful({
+      ...passed,
+      pageReadiness: { ready: true, hasSeededData: true, viewportMatches: false },
+    }),
     false
   )
+  assert.equal(isAdminCaptureSuccessful({ ...passed, pageReadiness: { ready: true } }), false)
   assert.equal(
-    isAdminCaptureSuccessful({ ...passed, pageReadiness: { ready: true, themeMatches: false } }),
+    isAdminCaptureSuccessful({
+      ...passed,
+      pageReadiness: { ready: true, hasSeededData: true, themeMatches: false },
+    }),
     false
   )
 })
@@ -567,9 +584,18 @@ test("admin smoke workflow masks a per-run password before exposing it only to s
     seedStep.includes("TEST_PASSWORD: " + stepOutput),
     "the admin seeder must receive the masked password as an environment value"
   )
+  const studentOutput = "$" + "{{ steps.student_password.outputs.password }}"
   assert.ok(
-    demoSeedStep && !demoSeedStep.includes("TEST_PASSWORD"),
-    "base demo seeding must not receive the admin password"
+    demoSeedStep.includes("TEST_PASSWORD: " + studentOutput) && !demoSeedStep.includes(stepOutput),
+    "base demo seeding must receive the student's password, never the admin password"
+  )
+  assert.ok(
+    smokeStep.includes("TEST_USER_PASSWORD: " + studentOutput),
+    "the access check must sign the student in with that password"
+  )
+  assert.ok(
+    blockForId("student_password").indexOf("::add-mask::") >= 0,
+    "the student password must be masked"
   )
   assert.ok(
     smokeStep.includes("TEST_PASSWORD: " + stepOutput),
@@ -583,9 +609,9 @@ test("admin smoke workflow masks a per-run password before exposing it only to s
     .split(/\r?\n/u)
     .filter((line) => /^\s*TEST_PASSWORD:/u.test(line))
   assert.ok(
-    passwordEnvLines.length === 2 &&
+    passwordEnvLines.length === 3 &&
       passwordEnvLines.every((line) =>
-        /^\s*TEST_PASSWORD:\s*\$\{\{\s*steps\.admin_smoke_password\.outputs\.password\s*\}\}/u.test(
+        /^\s*TEST_PASSWORD:\s*\$\{\{\s*steps\.(?:admin_smoke|student)_password\.outputs\.password\s*\}\}/u.test(
           line
         )
       ),
@@ -1009,4 +1035,171 @@ test("fatal diagnostics echo only fixed login preflight messages", () => {
   assert.equal(describeAdminSmokeFatalError(forged), "Error (message withheld)")
   assert.equal(describeAdminSmokeFatalError(null), "Error (message withheld)")
   assert.equal(describeAdminSmokeFatalError("Login request failed"), "Error (message withheld)")
+})
+
+const GUARD_ORIGIN = "http://localhost:8080"
+
+function fakeRequest(url, { method = "GET", resourceType = "fetch", errorText } = {}) {
+  return {
+    url: () => url,
+    method: () => method,
+    resourceType: () => resourceType,
+    failure: () => (errorText ? { errorText } : null),
+  }
+}
+
+function guardedContext() {
+  const context = new EventEmitter()
+  const guard = createAdminNetworkGuard({ origin: GUARD_ORIGIN })
+  guard.attach(context)
+  return { context, guard }
+}
+
+function answer(context, request, status) {
+  context.emit("request", request)
+  context.emit("response", { request: () => request, status: () => status })
+  context.emit("requestfinished", request)
+}
+
+test("the network guard records API errors with page, method and a redacted path", () => {
+  const { context, guard } = guardedContext()
+  guard.setPage("/admin/users [en/light]")
+  const userId = randomUUID()
+  answer(context, fakeRequest(`${GUARD_ORIGIN}/api/v1/users?email=a%40b.example`), 200)
+  answer(
+    context,
+    fakeRequest(`${GUARD_ORIGIN}/api/v1/users/${userId}?q=secret`, { method: "PATCH" }),
+    500
+  )
+  answer(context, fakeRequest(`${GUARD_ORIGIN}/assets/missing.js`), 404)
+
+  assert.deepEqual(guard.violations.map(formatAdminSmokeViolation), [
+    "http_error page=/admin/users [en/light] PATCH /api/v1/users/[id] HTTP 500",
+  ])
+  assert.equal(guard.answered("/api/v1/users"), true)
+  assert.equal(guard.answered("/api/v1/stories"), false)
+})
+
+test("the network guard records failed requests and uncaught page errors without secrets", () => {
+  const { context, guard } = guardedContext()
+  const token = `eyJ${"a".repeat(10)}.${"b".repeat(10)}.${"c".repeat(10)}`
+  context.emit(
+    "requestfailed",
+    fakeRequest("https://cdn.example.test/font.woff2?key=value", {
+      errorText: "net::ERR_NAME_NOT_RESOLVED",
+    })
+  )
+  context.emit("weberror", {
+    error: () => new TypeError(`${token} of admin@university.dev at /x?token=1`),
+  })
+
+  assert.deepEqual(guard.violations.map(formatAdminSmokeViolation), [
+    "request_failed page=bootstrap GET https://cdn.example.test/font.woff2 net::ERR_NAME_NOT_RESOLVED",
+    "page_error page=bootstrap TypeError: [token] of [email] at /x?token=1",
+  ])
+  assert.equal(
+    redactAdminSmokeText("see http://localhost/reset?token=abc"),
+    "see http://localhost/reset"
+  )
+})
+
+test("settle waits for the API calls in flight and reports one that never answers", async () => {
+  const { context, guard } = guardedContext()
+  const slow = fakeRequest(`${GUARD_ORIGIN}/api/v1/stories`)
+  context.emit("request", slow)
+  let settled = false
+  const waiting = guard.settle(60_000).then(() => {
+    settled = true
+  })
+  await Promise.resolve()
+  assert.equal(settled, false)
+  context.emit("requestfinished", slow)
+  await waiting
+  assert.deepEqual(guard.violations, [])
+
+  context.emit("request", fakeRequest(`${GUARD_ORIGIN}/api/v1/groups`))
+  await guard.settle(1)
+  assert.deepEqual(guard.violations.map(formatAdminSmokeViolation), [
+    "request_unanswered page=bootstrap GET /api/v1/groups",
+  ])
+})
+
+test("violations are written for the artifact and the summary", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "admin-violations-"))
+  try {
+    await writeViolations(directory, [])
+    await assert.rejects(readFile(path.join(directory, "violations.txt")), { code: "ENOENT" })
+    await writeViolations(directory, [
+      { kind: "http_error", page: "/admin/audit [en/light]", method: "GET", path: "/api/v1/x" },
+    ])
+    assert.equal(
+      await readFile(path.join(directory, "violations.txt"), "utf8"),
+      "http_error page=/admin/audit [en/light] GET /api/v1/x\n"
+    )
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+  assert.equal(
+    describeAdminSmokeFatalError(new AdminSmokeCheckError("1 violation(s)")),
+    "1 violation(s)"
+  )
+})
+
+test("every admin route has a seeded value to show and the API it comes from", async () => {
+  const { routes, deniedToNormalUser } = await loadAdminSmokeExpectations()
+  assert.deepEqual(Object.keys(routes).sort(), [
+    "/admin/audit",
+    "/admin/feature-flags",
+    "/admin/notifications",
+    "/admin/stories",
+    "/admin/users",
+  ])
+  for (const { api, markers } of Object.values(routes)) {
+    assert.match(api, /^\/api\/v1\//u)
+    for (const locale of ["en", "ru"]) assert.ok([markers[locale]].flat().every(Boolean))
+  }
+  assert.equal(deniedToNormalUser.length, 3)
+})
+
+function studentContext({ denied = 403, users = [{ id: "1" }], finalPath = "/dashboard" }) {
+  const context = new EventEmitter()
+  context.request = {
+    get: async (url) =>
+      url.endsWith("/api/v1/users")
+        ? { status: () => 200, json: async () => users }
+        : { status: () => denied },
+  }
+  context.newPage = async () => ({
+    goto: async () => {},
+    url: () => `${GUARD_ORIGIN}${finalPath}`,
+    locator: () => ({ waitFor: async () => {}, count: async () => 0 }),
+  })
+  return context
+}
+
+async function studentViolations(options) {
+  const guard = createAdminNetworkGuard({ origin: GUARD_ORIGIN })
+  await verifyNormalUserGetsNoAdminData({
+    context: studentContext(options),
+    guard,
+    origin: GUARD_ORIGIN,
+    expectations: await loadAdminSmokeExpectations(),
+    login: async () => {},
+  })
+  return guard.violations.map(({ kind }) => kind)
+}
+
+test("the access check fails when a student gets anything meant for admins", async () => {
+  assert.deepEqual(await studentViolations({}), [])
+  assert.deepEqual(await studentViolations({ denied: 200 }), [
+    "admin_data_not_denied",
+    "admin_data_not_denied",
+    "admin_data_not_denied",
+  ])
+  assert.deepEqual(await studentViolations({ users: [{ id: "1", email: "x" }] }), [
+    "admin_fields_exposed",
+  ])
+  assert.deepEqual(await studentViolations({ finalPath: "/admin/users" }), [
+    "admin_page_not_denied",
+  ])
 })

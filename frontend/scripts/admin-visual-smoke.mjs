@@ -13,16 +13,25 @@
  * /admin/stories, and /admin/users in English and Russian, each in light and
  * dark themes.
  *
+ * A heading alone is not enough: each page must show a seeded value (or, for the
+ * empty flag registry, its empty state) from an API call that answered 200
+ * (`admin-smoke-expectations.json`). Any 4xx/5xx API answer, failed request or
+ * uncaught page error fails the run (`admin-smoke-guard.mjs`), and a signed-in
+ * student must get no admin data.
+ *
  * Usage: node ./scripts/admin-visual-smoke.mjs
- * Prerequisites: a healthy local stack, RSA JWKS, and the seeded admin account.
+ * Prerequisites: a healthy local stack with SpiceDB, RSA JWKS, the seeded demo
+ * and admin accounts and the admin's SpiceDB grant. TEST_USER_PASSWORD is the
+ * seeded student's password (not needed in matrix capture mode).
  */
 import { Buffer } from "node:buffer"
-import { appendFile, mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import path from "node:path"
 import process from "node:process"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
 
+import { createAdminNetworkGuard, formatAdminSmokeViolation } from "./admin-smoke-guard.mjs"
 import { loginBrowserContext, withOwnedSessionCleanup } from "./visual-smoke-auth.mjs"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -197,6 +206,101 @@ export function buildAdminCaptureBasename(routePath, locale, theme, captureConfi
   return captureConfig ? `${base}_w${captureConfig.width}` : base
 }
 
+const PAGE_TIMEOUT_MS = 15_000
+
+/** A failed check whose message holds fixed text and redacted paths only. */
+export class AdminSmokeCheckError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = "AdminSmokeCheckError"
+  }
+}
+
+async function readJson(relativePath) {
+  return JSON.parse(await readFile(path.join(CHECKOUT_ROOT, relativePath), "utf8"))
+}
+
+/**
+ * Per route and locale: the API path that must answer 200 and the texts the
+ * page must then show. The flag registry is empty until a flag has a call site,
+ * so that page proves its data by the registry's names or by its empty state.
+ */
+export async function loadAdminSmokeExpectations() {
+  const expectations = await readJson("frontend/scripts/admin-smoke-expectations.json")
+  const flagNames = Object.keys((await readJson("k8s/flagd/flags.json")).flags)
+  const flags = expectations.routes["/admin/feature-flags"]
+  flags.markers = {}
+  for (const locale of LOCALES) {
+    const admin = await readJson(`frontend/src/i18n/locales/${locale}/admin.json`)
+    flags.markers[locale] = flagNames.length > 0 ? flagNames : admin.featureFlags.empty.title
+  }
+  return expectations
+}
+
+async function showsSeededData(main, markers) {
+  for (const marker of [markers].flat()) {
+    try {
+      await main
+        .getByText(marker)
+        .filter({ visible: true })
+        .first()
+        .waitFor({ state: "visible", timeout: PAGE_TIMEOUT_MS })
+    } catch {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * A signed-in student must be refused by every admin-only API, must not receive
+ * e-mail addresses from the shared user search and must be turned away from an
+ * admin page.
+ */
+export async function verifyNormalUserGetsNoAdminData({
+  context,
+  guard,
+  origin,
+  expectations,
+  login,
+}) {
+  guard.setPage("normal-user")
+  await login(context)
+
+  for (const apiPath of expectations.deniedToNormalUser) {
+    const response = await context.request.get(`${origin}${apiPath}`)
+    if (response.status() !== 403) {
+      guard.record("admin_data_not_denied", {
+        method: "GET",
+        path: apiPath,
+        detail: `HTTP ${response.status()}, expected 403`,
+      })
+    }
+  }
+
+  const usersPath = expectations.routes["/admin/users"].api
+  const usersResponse = await context.request.get(`${origin}${usersPath}`)
+  const users = usersResponse.status() === 200 ? await usersResponse.json() : null
+  if (!Array.isArray(users) || users.length === 0 || users.some((user) => "email" in user)) {
+    guard.record("admin_fields_exposed", {
+      method: "GET",
+      path: usersPath,
+      detail: `HTTP ${usersResponse.status()}, expected public profiles without e-mail`,
+    })
+  }
+
+  const page = await context.newPage()
+  await page.goto(`${origin}/admin/users`, { waitUntil: "domcontentloaded" })
+  await page.locator("main#main-content").waitFor({ state: "visible", timeout: PAGE_TIMEOUT_MS })
+  await guard.settle(PAGE_TIMEOUT_MS)
+  if (
+    new URL(page.url()).pathname.startsWith("/admin") ||
+    (await page.locator(".admin-theme").count()) > 0
+  ) {
+    guard.record("admin_page_not_denied", { path: "/admin/users" })
+  }
+}
+
 const ADMIN_ROUTE_HEADINGS = {
   "/admin/audit": { en: "Secure Audit Logs", ru: "Защищённый аудит" },
   "/admin/feature-flags": {
@@ -265,6 +369,7 @@ export function isAdminCaptureSuccessful(capture) {
     capture?.adminRoleConfirmed === true &&
     !capture.redirectedToLogin &&
     capture.pageReadiness?.ready === true &&
+    capture.pageReadiness?.hasSeededData === true &&
     capture.pageReadiness?.themeMatches !== false &&
     capture.pageReadiness?.viewportMatches !== false &&
     typeof capture.screenshotPath === "string" &&
@@ -339,6 +444,7 @@ export function createAdminSmokeSidecar({
       hasAdminTheme: readiness.hasAdminTheme === true,
       localeMatches: readiness.localeMatches === true,
       hasExpectedHeading: readiness.hasExpectedHeading === true,
+      hasSeededData: readiness.hasSeededData === true,
       themeMatches: readiness.themeMatches !== false,
       viewportMatches: readiness.viewportMatches !== false,
     },
@@ -609,6 +715,8 @@ async function smokeAdminRoute(
   theme,
   outDir,
   adminSession,
+  guard,
+  expectation,
   captureConfig = null,
   sourceSha = null
 ) {
@@ -635,6 +743,7 @@ async function smokeAdminRoute(
   page.on("request", requestHandler)
   page.on("response", responseHandler)
 
+  guard.setPage(`${routePath} [${locale}/${theme}]`)
   if (captureConfig) {
     await page.setViewportSize({ width: captureConfig.width, height: captureConfig.height })
   }
@@ -648,13 +757,19 @@ async function smokeAdminRoute(
   let headingText = ""
   let viewportMatches = false
   let themeMatches = false
+  let hasSeededData = false
 
   try {
     await navigateToAdminRoute(page, routePath)
     const main = page.locator("main#main-content")
     await main.waitFor({ state: "visible", timeout: 15_000 })
     await main.locator("h1").first().waitFor({ state: "visible", timeout: 15_000 })
-    await page.waitForTimeout(1500)
+    hasSeededData =
+      (await showsSeededData(main, expectation.markers[locale])) && guard.answered(expectation.api)
+    await guard.settle(PAGE_TIMEOUT_MS)
+    if (!hasSeededData) {
+      guard.record("seeded_data_missing", { method: "GET", path: expectation.api })
+    }
 
     const viewportState = await page.evaluate(() => {
       const documentTheme = globalThis.document.documentElement.dataset.colorScheme
@@ -691,7 +806,8 @@ async function smokeAdminRoute(
       ...baseReadiness,
       viewportMatches,
       themeMatches,
-      ready: baseReadiness.ready && viewportMatches && themeMatches,
+      hasSeededData,
+      ready: baseReadiness.ready && viewportMatches && themeMatches && hasSeededData,
     }
 
     const filename = `${buildAdminCaptureBasename(routePath, locale, theme, captureConfig)}.png`
@@ -728,8 +844,10 @@ async function smokeAdminRoute(
     ...pageReadiness,
     viewportMatches,
     themeMatches,
-    ready: pageReadiness.ready && viewportMatches && themeMatches,
+    hasSeededData,
+    ready: pageReadiness.ready && viewportMatches && themeMatches && hasSeededData,
   }
+  if (!verifiedPageReadiness.ready) guard.record("page_not_ready", { path: routePath })
   const finalPath = safeAdminPathname(finalUrl) ?? "unrecognized"
   const redirectedToLogin = finalPath === "/login"
 
@@ -818,6 +936,13 @@ function printSummary(summaries) {
   console.log("=".repeat(160))
 }
 
+export async function writeViolations(runDirectory, violations) {
+  if (violations.length === 0) return
+  const lines = violations.map(formatAdminSmokeViolation)
+  console.error(`X ${lines.length} violation(s):\n${lines.join("\n")}`)
+  await writeFile(path.join(runDirectory, "violations.txt"), `${lines.join("\n")}\n`, "utf8")
+}
+
 async function publishCurrentRunPath(runDirectory) {
   const outputFile = process.env.GITHUB_OUTPUT
   if (!outputFile) return
@@ -846,6 +971,13 @@ async function main() {
   const captureMatrix = parseAdminVisualCaptureMatrix()
   const credentials = getAdminSmokeCredentials()
   delete process.env.TEST_PASSWORD
+  const normalUserPassword = process.env.TEST_USER_PASSWORD ?? ""
+  delete process.env.TEST_USER_PASSWORD
+  if (!captureMatrix && normalUserPassword.trim() === "") {
+    throw new Error("TEST_USER_PASSWORD must be set to the seeded student's password")
+  }
+  const expectations = await loadAdminSmokeExpectations()
+  const guard = createAdminNetworkGuard({ origin: ORIGIN })
   const locales = captureMatrix?.locales ?? LOCALES
   const themes = captureMatrix?.themes ?? THEMES
   const widths = captureMatrix?.widths ?? [1280]
@@ -937,7 +1069,8 @@ async function main() {
     createContext: () => browser.newContext({ viewport: { width: 1280, height: 800 } }),
     origin: ORIGIN,
     onCleanupFailure: () => console.error("Owned session or browser cleanup failed."),
-    run: async ({ context, ownSession }) => {
+    run: async ({ context, ownSession, createOwnedContext }) => {
+      guard.attach(context)
       const page = await context.newPage()
       page.setDefaultTimeout(30_000)
       page.setDefaultNavigationTimeout(30_000)
@@ -965,42 +1098,71 @@ async function main() {
       )
 
       const summaries = []
-      for (const locale of locales) {
-        console.log(`-> locale ${locale}: set ue:language cookie + localStorage; reload /dashboard`)
-        const beforeNavigation = page.url() === "about:blank"
-        await setSmokeLocale(page, locale, { beforeNavigation })
-        let adminSession
-        try {
-          adminSession = await bootstrapAdminSession(page, locale)
-        } catch (error) {
-          console.error(`X ADMIN SESSION BOOTSTRAP FAILED for locale ${locale}: ${error.name}`)
-          throw setVisualExitCode(error, 1)
-        }
-        for (const route of ADMIN_ROUTES) {
-          for (const theme of themes) {
-            for (const width of widths) {
-              const captureConfig = captureMatrix
-                ? { mode: captureMatrix.mode, locale, theme, width, height: captureHeight }
-                : null
-              console.log(`-> ${route} [${locale}/${theme}/${width}x${captureHeight}]`)
-              const result = await smokeAdminRoute(
-                page,
-                route,
-                locale,
-                theme,
-                runDir,
-                adminSession,
-                captureConfig,
-                sourceSha
-              )
-              summaries.push(result)
-              const glyph = isAdminCaptureSuccessful(result) ? "OK" : "X"
-              console.log(
-                `   ${glyph} bootstrap_http=${result.bootstrapHttpStatus} final=${result.finalPath || "n/a"} page=${result.pageReadiness.ready ? "verified" : "invalid"} ss=${result.screenshotPath ? "yes" : "no"} console_err=${result.consoleErrorCount} hydr_err=${result.hydrationErrorCount}`
-              )
+      try {
+        for (const locale of locales) {
+          console.log(
+            `-> locale ${locale}: set ue:language cookie + localStorage; reload /dashboard`
+          )
+          const beforeNavigation = page.url() === "about:blank"
+          await setSmokeLocale(page, locale, { beforeNavigation })
+          let adminSession
+          guard.setPage(`/dashboard [${locale}]`)
+          try {
+            adminSession = await bootstrapAdminSession(page, locale)
+          } catch (error) {
+            console.error(`X ADMIN SESSION BOOTSTRAP FAILED for locale ${locale}: ${error.name}`)
+            guard.record("bootstrap_failed", { path: "/dashboard" })
+            throw setVisualExitCode(error, 1)
+          }
+          await guard.settle(PAGE_TIMEOUT_MS)
+          for (const route of ADMIN_ROUTES) {
+            for (const theme of themes) {
+              for (const width of widths) {
+                const captureConfig = captureMatrix
+                  ? { mode: captureMatrix.mode, locale, theme, width, height: captureHeight }
+                  : null
+                console.log(`-> ${route} [${locale}/${theme}/${width}x${captureHeight}]`)
+                const result = await smokeAdminRoute(
+                  page,
+                  route,
+                  locale,
+                  theme,
+                  runDir,
+                  adminSession,
+                  guard,
+                  expectations.routes[route],
+                  captureConfig,
+                  sourceSha
+                )
+                summaries.push(result)
+                const glyph = isAdminCaptureSuccessful(result) ? "OK" : "X"
+                console.log(
+                  `   ${glyph} bootstrap_http=${result.bootstrapHttpStatus} final=${result.finalPath || "n/a"} page=${result.pageReadiness.ready ? "verified" : "invalid"} ss=${result.screenshotPath ? "yes" : "no"} console_err=${result.consoleErrorCount} hydr_err=${result.hydrationErrorCount}`
+                )
+              }
             }
           }
         }
+
+        if (normalUserPassword !== "") {
+          console.log("-> signed-in student: admin data must be refused")
+          const student = await createOwnedContext()
+          guard.attach(student.context)
+          await verifyNormalUserGetsNoAdminData({
+            context: student.context,
+            guard,
+            origin: ORIGIN,
+            expectations,
+            login: (context) =>
+              performLogin(
+                context,
+                { email: expectations.normalUserEmail, password: normalUserPassword },
+                student.ownSession
+              ),
+          })
+        }
+      } finally {
+        await writeViolations(runDir, guard.violations)
       }
 
       printSummary(summaries)
@@ -1021,6 +1183,14 @@ async function main() {
         throw setVisualExitCode(
           new Error(`${hydrationIssues.length}/${summaries.length} captures had hydration errors`),
           2
+        )
+      }
+      if (guard.violations.length > 0) {
+        throw setVisualExitCode(
+          new AdminSmokeCheckError(
+            `${guard.violations.length} violation(s), first: ${formatAdminSmokeViolation(guard.violations[0])}`
+          ),
+          1
         )
       }
       console.log(
@@ -1046,6 +1216,7 @@ const SAFE_FATAL_MESSAGES = [
 
 export function describeAdminSmokeFatalError(error) {
   const message = typeof error?.message === "string" ? error.message : ""
+  if (error instanceof AdminSmokeCheckError) return message
   if (SAFE_FATAL_MESSAGES.some((pattern) => pattern.test(message))) return message
   const name =
     typeof error?.name === "string" && /^[A-Za-z]+$/u.test(error.name) ? error.name : "Error"
