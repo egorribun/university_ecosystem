@@ -28,7 +28,7 @@ def _sanitize_html_validator(value: Any) -> str:
     """Sanitize HTML, escaping all tags."""
     if not isinstance(value, str):
         return str(value) if value is not None else ""
-    return sanitize_html(value, allow_basic_tags=False)
+    return sanitize_html(value)
 
 
 def _sanitize_html_with_basic_tags(value: Any) -> str:
