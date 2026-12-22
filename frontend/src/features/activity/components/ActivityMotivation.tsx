@@ -19,14 +19,13 @@ export function ActivityMotivation({
   const { t } = useTranslation(["activity"])
 
   const message = useMemo(() => {
-    if (!hasInitiallyLoaded) return null
     const pct = attendance?.percent ?? 0
     if (pct >= 95) return t("activity:motivation.excellent")
     if (pct >= 80) return t("activity:motivation.good")
     if ((grades?.trend ?? 0) > 0) return t("activity:motivation.improving")
     if ((participation?.events ?? 0) >= 5) return t("activity:motivation.active")
     return t("activity:motivation.default")
-  }, [hasInitiallyLoaded, attendance?.percent, grades?.trend, participation?.events, t])
+  }, [attendance?.percent, grades?.trend, participation?.events, t])
 
   // The backend counts consecutive campus event days independently of the recent feed.
   const streak = attendance?.streakDays ?? 0

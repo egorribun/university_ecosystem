@@ -82,10 +82,25 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+/** A correct replay pass asks one window for credentials only a few times. */
+const MAX_CREDENTIAL_REQUESTS = 4
+
 function stubWindow(
   postMessage = (_message: unknown, ports: MessagePort[]) => ports[0]?.postMessage(PROOF)
 ) {
-  const client = { url: "http://localhost/", postMessage: vi.fn(postMessage) }
+  let requests = 0
+  const client = {
+    url: "http://localhost/",
+    postMessage: vi.fn((message: unknown, ports: MessagePort[]) => {
+      requests += 1
+      if (requests > MAX_CREDENTIAL_REQUESTS) {
+        // A pass that keeps asking is stuck in a loop: refuse so that it stops.
+        ports[0]?.postMessage(null)
+        return
+      }
+      return postMessage(message, ports)
+    }),
+  }
   vi.stubGlobal("clients", { matchAll: vi.fn().mockResolvedValue([client]) })
   return client
 }

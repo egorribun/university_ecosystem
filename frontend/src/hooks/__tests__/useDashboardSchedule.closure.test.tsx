@@ -128,6 +128,47 @@ describe("useDashboardSchedule closure", () => {
     await expect(options.queryFn?.(queryContext())).rejects.toBe(uncached)
   })
 
+  it("serves a fetched schedule from the cache for about a minute before asking again", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    try {
+      mockGet.mockResolvedValue({ status: 200, data: [lesson] })
+      const client = createClient()
+      const options = createScheduleQueryOptions(client, studentRole, "group-1")
+
+      await client.fetchQuery(options)
+      expect(mockGet).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(55_000)
+      await client.fetchQuery(options)
+      expect(mockGet).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      await client.fetchQuery(options)
+      expect(mockGet).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps an unused schedule in the cache for several minutes and then forgets it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    try {
+      mockGet.mockResolvedValue({ status: 200, data: [lesson] })
+      const client = createClient()
+      const options = createScheduleQueryOptions(client, studentRole, "group-1")
+
+      await client.fetchQuery(options)
+
+      await vi.advanceTimersByTimeAsync(9 * 60_000)
+      expect(client.getQueryData(options.queryKey)).toEqual([lesson])
+
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(client.getQueryData(options.queryKey)).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("prefetches through the same query options and supports the React hook", async () => {
     mockGet.mockResolvedValue({ status: 200, data: [lesson] })
     const client = createClient()

@@ -226,6 +226,41 @@ describe("service-worker media cache", () => {
     ).resolves.toBe(cached)
   })
 
+  it("leaves requests that are not images to other routes", async () => {
+    const { initMediaCaching } = await loadMediaModule()
+    initMediaCaching()
+    const imageMatcher = registerRouteMock.mock.calls[2]?.[0] as (input: {
+      url: URL
+      request: Request
+    }) => boolean
+
+    expect(
+      imageMatcher({
+        url: new URL("https://app.test/assets/logo.png"),
+        request: { destination: "script" } as Request,
+      })
+    ).toBe(false)
+  })
+
+  it("keeps static assets stale-while-revalidate for a week and images for thirty days", async () => {
+    const { initMediaCaching } = await loadMediaModule()
+    initMediaCaching()
+
+    type Strategy = { options: { cacheName: string; plugins: Array<{ options: unknown }> } }
+    const staticStrategy = registerRouteMock.mock.calls[0]?.[1] as Strategy
+    const imageStrategy = registerRouteMock.mock.calls[2]?.[1] as Strategy
+
+    expect(staticStrategy.options.cacheName).toBe("backend-static-cache")
+    expect(staticStrategy.options.plugins.map((plugin) => plugin.options)).toEqual([
+      { maxEntries: 100, maxAgeSeconds: 604_800 },
+    ])
+    expect(imageStrategy.options.cacheName).toBe("image-cache")
+    expect(imageStrategy.options.plugins.map((plugin) => plugin.options)).toEqual([
+      { statuses: [0, 200] },
+      { maxEntries: 200, maxAgeSeconds: 2_592_000 },
+    ])
+  })
+
   it("resolves private media images through the session-isolated route before image-cache", async () => {
     getSessionHashMock.mockReturnValue("session-123")
     cachesMock.has.mockResolvedValue(true)

@@ -97,7 +97,7 @@ self.addEventListener("message", (event) => {
   // Require both data and a traceable source — messages without a source
   // (e.g. from BroadcastChannel or non-Window clients) are rejected to
   // prevent future code paths from accidentally bypassing origin validation.
-  if (!event.data || typeof event.data !== "object") return
+  if (!event.data) return
   if (!event.source || !("url" in event.source)) return
 
   // Use event.origin (browser-enforced per HTML)
@@ -128,9 +128,10 @@ self.addEventListener("message", (event) => {
           typeof event.data.sessionScope === "string" ? event.data.sessionScope : undefined
         setSessionHash(hash, scope)
         try {
-          event.ports?.[0]?.postMessage(true)
+          event.ports[0]!.postMessage(true)
         } catch {
-          // Delivery of the optional receipt cannot undo the applied SET.
+          // The receipt is optional: a page that sent no port, or whose port is
+          // gone, cannot undo the applied SET.
         }
       }
       break

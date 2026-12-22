@@ -43,15 +43,22 @@ vi.mock("@/components/settings", () => ({
     open,
     message,
     severity,
+    anchorOrigin,
     children,
   }: {
     open: boolean
     message: string
     severity?: string
+    anchorOrigin?: { vertical: string; horizontal: string }
     children: ReactNode
   }) =>
     open ? (
-      <div data-testid="users-snackbar" data-message={message} data-severity={severity}>
+      <div
+        data-testid="users-snackbar"
+        data-message={message}
+        data-severity={severity}
+        data-anchor={`${anchorOrigin?.vertical} ${anchorOrigin?.horizontal}`}
+      >
         {children}
       </div>
     ) : null,
@@ -425,6 +432,7 @@ describe("AdminUsersFeature mutation failure feedback", () => {
     const snackbar = screen.getByTestId("users-snackbar")
     expect(snackbar).toHaveAttribute("data-severity", "error")
     expect(snackbar).toHaveAttribute("data-message", "common:errors.generic")
+    expect(snackbar).toHaveAttribute("data-anchor", "bottom center")
     expect(invalidateMock).not.toHaveBeenCalled()
     const dismissButton = screen.getByRole("button", { name: "common:buttons.close" })
     expect(dismissButton).toHaveClass("min-h-[44px]", "min-w-[44px]")
