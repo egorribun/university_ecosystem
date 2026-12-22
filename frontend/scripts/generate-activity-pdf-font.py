@@ -26,8 +26,8 @@ INPUTS = {
     "onest-cyrillic-400-normal.woff2": "51adb4c8c5dc00b8a1974b32754665e5cc7522de621fdd3cb233e6834d98b480",
     "onest-cyrillic-ext-400-normal.woff2": "8b11cd62dffe13e5220df8889fd50b0247150302617b1b0f73dee25f061eea8d",
 }
-LOCKED_ONEST_VERSION = "5.3.1"
-LOCKED_ONEST_INTEGRITY = "sha512-2uA9HUzQHBB8H7T2R6inmrnqPofB6+svATHM/huIG640duJr4rm+uanmAIheTTlbZvRC0ujMtf2T4U4RX51oEQ=="
+LOCKED_ONEST_VERSION = "5.3.2"
+LOCKED_ONEST_INTEGRITY = "sha512-71KtKtNMC+9uKX7A6y4pOnfO9SKfiIb7zpOpTFme1ZnTo3V2kxgMrsw990kAogutUBUqW0kntA59ruDl/0z2pw=="
 SUBSET_NAME_PARTS = ("latin", "vietnamese", "cyrillic")
 WEIGHT = 400
 
