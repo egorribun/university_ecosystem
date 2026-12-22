@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -55,7 +56,31 @@ function getList(): HTMLUListElement {
   return screen.getByRole("list") as HTMLUListElement
 }
 
+/**
+ * Lays the strip out before the list's own effects run: a parent's layout effect
+ * fires after the strip is attached and before any passive effect of the commit.
+ */
+function LaidOutStrip({
+  scrollLeft,
+  scrollWidth,
+  clientWidth,
+  children,
+}: {
+  scrollLeft: number
+  scrollWidth: number
+  clientWidth: number
+  children: ReactNode
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const strip = hostRef.current?.querySelector("ul")
+    if (strip) setLayout(strip, scrollLeft, scrollWidth, clientWidth)
+  }, [scrollLeft, scrollWidth, clientWidth])
+  return <div ref={hostRef}>{children}</div>
+}
+
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
@@ -141,6 +166,21 @@ describe("StoryList branches", () => {
     fireEvent.scroll(ul)
     expect(ul.style.maskImage).toContain("to right")
     expect(ul.style.maskImage).toContain("transparent 100%")
+  })
+
+  it("fades a different side of the strip at the start, in the middle and at the end", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    const ul = getList()
+    const maskAt = (scrollLeft: number) => {
+      setLayout(ul, scrollLeft, 1000, 300) // maxScroll 700
+      fireEvent.scroll(ul)
+      return ul.style.maskImage
+    }
+
+    const masks = [maskAt(0), maskAt(300), maskAt(700)]
+
+    expect(masks).not.toContain("")
+    expect(new Set(masks).size).toBe(3)
   })
 
   it("sets the middle-edge fade mask when scrolled into the middle (lines 66, 175-181)", () => {
@@ -373,5 +413,92 @@ describe("StoryList branches", () => {
     act(() => resizeCallback?.([], {} as ResizeObserver))
 
     expect(ul.style.maskImage).toContain("to right")
+  })
+
+  it("shows the edge fade on the first render, before any scroll or resize", () => {
+    render(
+      <LaidOutStrip scrollLeft={0} scrollWidth={1000} clientWidth={300}>
+        <StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />
+      </LaidOutStrip>
+    )
+    const ul = getList()
+    const firstMask = ul.style.maskImage
+
+    fireEvent.scroll(ul)
+
+    expect(firstMask).not.toBe("")
+    expect(ul.style.maskImage).toBe(firstMask)
+  })
+
+  it("shows no fade for content that fits, even with a stale scroll position", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    const ul = getList()
+
+    setLayout(ul, 200, 300, 300) // nothing to scroll
+    fireEvent.scroll(ul)
+    expect(ul.style.maskImage).toBe("")
+
+    setLayout(ul, 200, 301, 300) // one pixel of overflow is not scrollable either
+    fireEvent.scroll(ul)
+    expect(ul.style.maskImage).toBe("")
+  })
+
+  it("follows the scroll position of a list that appears after loading", () => {
+    const onOpenStory = vi.fn()
+    const { rerender } = render(<StoryList stories={[]} loading onOpenStory={onOpenStory} />)
+    rerender(<StoryList stories={storiesWithCover} loading={false} onOpenStory={onOpenStory} />)
+
+    const ul = getList()
+    setLayout(ul, 300, 1000, 300)
+    fireEvent.scroll(ul)
+
+    expect(ul.style.maskImage).not.toBe("")
+  })
+
+  it("stops following the scroll of a list that was replaced by the loading skeletons", () => {
+    const onOpenStory = vi.fn()
+    const { rerender } = render(<StoryList stories={storiesWithCover} onOpenStory={onOpenStory} />)
+    const replaced = getList()
+
+    rerender(<StoryList stories={storiesWithCover} loading onOpenStory={onOpenStory} />)
+    rerender(<StoryList stories={storiesWithCover} onOpenStory={onOpenStory} />)
+    const current = getList()
+    setLayout(current, 300, 1000, 300)
+    fireEvent.scroll(replaced)
+
+    expect(current.style.maskImage).toBe("")
+  })
+
+  it("reserves the same slot size for the loading placeholders and the story circles", () => {
+    const onOpenStory = vi.fn()
+    const { container, rerender } = render(
+      <StoryList stories={storiesWithCover} loading onOpenStory={onOpenStory} />
+    )
+    const placeholder = container.querySelector('[aria-busy="true"][aria-hidden="true"]')
+    const placeholderSlot = placeholder?.parentElement as HTMLElement
+
+    rerender(<StoryList stories={storiesWithCover} loading={false} onOpenStory={onOpenStory} />)
+    const storySlot = screen.getAllByRole("listitem")[0] as HTMLElement
+
+    for (const property of ["width", "minWidth", "minHeight", "flexBasis"] as const) {
+      expect(storySlot.style[property]).not.toBe("")
+      expect(placeholderSlot.style[property]).toBe(storySlot.style[property])
+    }
+  })
+
+  it("captures the pointer once, when the drag passes the threshold", () => {
+    render(<StoryList stories={storiesWithCover} onOpenStory={vi.fn()} />)
+    const ul = getList()
+    const setPointerCapture = vi.spyOn(ul, "setPointerCapture")
+
+    fireEvent.pointerDown(ul, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 4 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 103, pointerId: 4 })
+    expect(setPointerCapture).not.toHaveBeenCalled()
+
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 90, pointerId: 4 })
+    fireEvent.pointerMove(ul, { pointerType: "mouse", clientX: 80, pointerId: 4 })
+
+    expect(setPointerCapture).toHaveBeenCalledTimes(1)
+    expect(setPointerCapture).toHaveBeenCalledWith(4)
   })
 })

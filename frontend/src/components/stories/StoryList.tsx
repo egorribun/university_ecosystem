@@ -15,6 +15,13 @@ const DRAG_THRESHOLD = 5
 
 type ScrollEdge = "start" | "middle" | "end" | "none"
 
+/** Edge fades: the strip fades out on the side that has more stories to scroll to. */
+const FADE_MASKS: Partial<Record<ScrollEdge, string>> = {
+  start: "linear-gradient(to right, black 85%, transparent 100%)",
+  end: "linear-gradient(to left, black 85%, transparent 100%)",
+  middle: "linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%)",
+}
+
 interface StoryListProps {
   stories: DashboardStory[]
   loading?: boolean
@@ -164,26 +171,8 @@ export const StoryList = memo(function StoryList({
     [onOpenStory]
   )
 
-  /** CSS mask for edge fade indicators */
-  const fadeMaskStyle: CSSProperties | undefined =
-    scrollEdge === "start"
-      ? {
-          maskImage: "linear-gradient(to right, black 85%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to right, black 85%, transparent 100%)",
-        }
-      : scrollEdge === "end"
-        ? {
-            maskImage: "linear-gradient(to left, black 85%, transparent 100%)",
-            WebkitMaskImage: "linear-gradient(to left, black 85%, transparent 100%)",
-          }
-        : scrollEdge === "middle"
-          ? {
-              maskImage:
-                "linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%)",
-              WebkitMaskImage:
-                "linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%)",
-            }
-          : undefined
+  /** CSS mask for edge fade indicators; "none" has no mask */
+  const fadeMask = FADE_MASKS[scrollEdge]
 
   return (
     <div
@@ -231,7 +220,7 @@ export const StoryList = memo(function StoryList({
             fitWholeStories && "story-strip-whole",
             isDragging ? "cursor-grabbing" : "cursor-grab"
           )}
-          style={fadeMaskStyle}
+          style={{ maskImage: fadeMask, WebkitMaskImage: fadeMask }}
           aria-label={listLabel}
           onDragStart={(e) => e.preventDefault()}
           onPointerDown={handlePointerDown}

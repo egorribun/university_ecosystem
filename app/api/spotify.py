@@ -500,6 +500,7 @@ _SPOTIFY_REFRESH_FAILURES: ResponseDocs = {
 
 @router.get(
     "/auth-url",
+    deprecated=True,
     response_model=SpotifyAuthURL,
     responses=UNAUTHENTICATED,
     dependencies=[Depends(sensitive_route_limit())],
@@ -541,6 +542,7 @@ async def spotify_auth_url(
 
 @router.get(
     "/callback",
+    deprecated=True,
     responses={
         503: {"description": "Service Unavailable"},
         400: {"description": "Bad Request"},
@@ -675,6 +677,7 @@ async def spotify_callback(
 
 @router.get(
     "/now-playing",
+    deprecated=True,
     response_model=SpotifyNowPlayingOut,
     responses=combine(UNAUTHENTICATED, _SPOTIFY_REFRESH_FAILURES),
 )
@@ -819,7 +822,9 @@ async def now_playing(
     )
 
 
-@router.post("/disconnect", responses=combine(UNAUTHENTICATED, CSRF_REJECTED))
+@router.post(
+    "/disconnect", deprecated=True, responses=combine(UNAUTHENTICATED, CSRF_REJECTED)
+)
 @inject
 async def disconnect(
     db: FromDishka[AsyncDatabaseSession],
@@ -830,7 +835,11 @@ async def disconnect(
     return {"ok": True}
 
 
-@router.get("/playlists", responses=combine(UNAUTHENTICATED, _SPOTIFY_REFRESH_FAILURES))
+@router.get(
+    "/playlists",
+    deprecated=True,
+    responses=combine(UNAUTHENTICATED, _SPOTIFY_REFRESH_FAILURES),
+)
 @inject
 async def list_playlists(
     request: Request,

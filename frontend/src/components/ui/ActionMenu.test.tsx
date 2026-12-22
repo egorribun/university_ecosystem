@@ -645,6 +645,18 @@ describe("ActionMenu — interactions", () => {
     expect(screen.getByRole("menu")).toBeInTheDocument()
   })
 
+  it("returns focus to the trigger when the item leaves focus on the page body", () => {
+    render(<ActionMenu items={[{ label: "Edit", onClick: vi.fn() }]} />)
+    const trigger = screen.getByRole("button", { name: /open menu/i })
+
+    fireEvent.click(trigger)
+    expect(document.body).toHaveFocus()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }))
+
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
   it("does not throw when an item callback unmounts the menu", async () => {
     const user = userEvent.setup()
     let unmount: () => void = () => undefined
@@ -717,7 +729,7 @@ describe("ActionMenu — header and menu-button keys", () => {
     expect(menu).not.toContainElement(header)
 
     const surface = menu.parentElement
-    expect(surface).toHaveAttribute("data-action-menu-surface")
+    expect(surface).toHaveAttribute("data-action-menu-surface", "")
     expect(surface).toContainElement(header)
     expect(surface).toHaveClass("absolute", "left-0", "w-64", "bg-surface", "shadow-md")
     expect(surface).not.toHaveClass("w-40")

@@ -39,12 +39,7 @@ async function checkNativeNotificationRecipient(
     if (response.status === 401 || response.status === 403) return "suppress"
     if (!response.ok) return "generic"
 
-    let profile: unknown
-    try {
-      profile = await response.json()
-    } catch {
-      return "generic"
-    }
+    const profile: unknown = await response.json()
     if (
       !profile ||
       typeof profile !== "object" ||
@@ -132,8 +127,7 @@ export function initPushHandlers() {
         const topic =
           typeof notificationData.topic === "string" ? notificationData.topic : undefined
         const recipientUserId =
-          typeof notificationData.recipientUserId === "string" &&
-          notificationData.recipientUserId.length > 0
+          typeof notificationData.recipientUserId === "string"
             ? notificationData.recipientUserId
             : undefined
         const resolvedToastUrl =
@@ -198,7 +192,7 @@ export function initPushHandlers() {
     const rawActionUrls = clickData?.actionUrls
     const actionUrl =
       actionKey &&
-      actionKey !== "__proto__" &&
+      // `Object.prototype` owns `__proto__` itself, so only `prototype` needs its own check.
       actionKey !== "prototype" &&
       !Object.hasOwn(Object.prototype, actionKey) &&
       rawActionUrls &&

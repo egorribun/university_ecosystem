@@ -440,9 +440,23 @@ describe("account lifetime epochs", () => {
   it("handles runtimes without browser storage", () => {
     vi.stubGlobal("localStorage", undefined)
     rotateBrowserSession()
+    expect(hasFailedBrowserSessionRotation()).toBe(true)
     expect(getBrowserSessionGeneration()).toBeNull()
     expect(establishBrowserSession("key", null)).toBeNull()
   })
+
+  it.each([null, undefined])(
+    "reads a runtime whose localStorage is %s as unavailable, not as an absent marker",
+    (storage) => {
+      // A signed-out tab with no marker is current; without storage it cannot know that.
+      expect(isCurrentBrowserSession()).toBe(true)
+      vi.stubGlobal("localStorage", storage)
+
+      expect(isCurrentBrowserSession()).toBe(false)
+      expect(getBrowserSessionGeneration()).toBeNull()
+      expect(beginBrowserSessionTransition("login").status).toBe("denied")
+    }
+  )
 
   it("keeps online ownership only while an exact owned snapshot remains after a failed write", () => {
     localStorage.setItem(KEY, JSON.stringify({ nonce: "owned-generation", hash: "profile-owned" }))
@@ -1106,6 +1120,10 @@ describe("a confirmed sign-in after a failed rotation", () => {
           JSON.stringify({ nonce: markerNonce(), hash: "profile-sibling" })
         ),
     ],
+    [
+      "another tab's fresh marker",
+      () => localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null })),
+    ],
     ["a cleared marker", () => localStorage.clear()],
     ["a new epoch", () => invalidateSessionEpoch()],
     ["a later transition", () => void beginBrowserSessionTransition("logout")],
@@ -1213,6 +1231,13 @@ describe("a confirmed sign-in after a failed rotation", () => {
     [
       "no sign-in of this tab wrote",
       () => localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null })),
+    ],
+    [
+      "another tab's fresh marker replaced the sign-in's",
+      () => {
+        signedOutLogin()
+        localStorage.setItem(KEY, JSON.stringify({ nonce: "sibling", hash: null }))
+      },
     ],
     [
       "another transition followed the sign-in",

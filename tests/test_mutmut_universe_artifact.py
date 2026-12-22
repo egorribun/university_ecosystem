@@ -176,7 +176,7 @@ def test_mutmut_artifact_round_trip_binds_inventory_and_identity(
 ) -> None:
     payload = _create(tmp_path)
 
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["mode"] == "mutmut"
     assert payload["producer"] == {
         "commit_sha": COMMIT_SHA,
@@ -720,7 +720,7 @@ def test_mutmut_artifact_rejects_nonstandard_json_constants(tmp_path: Path) -> N
     _create_retry_candidate(tmp_path, run_attempt="1")
     path = tmp_path / "mutmut-universe-artifact.json"
     serialized = path.read_text(encoding="utf-8")
-    tampered = serialized.replace('"schema_version": 1', '"schema_version": NaN')
+    tampered = serialized.replace('"schema_version": 2', '"schema_version": NaN')
     assert tampered != serialized
     path.write_text(tampered, encoding="utf-8")
 

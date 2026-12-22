@@ -39,9 +39,9 @@ budget.json @egorribun
 quality/ @egorribun
 security/audit-allowlist.yaml @egorribun
 security/trivy-*.yaml @egorribun
-# Semgrep suppression entries are security policy, not a generic lint
-# configuration.  Keep ledger changes under the same owner review boundary.
-security/semgrep-suppression-policy.json @egorribun
+# Semgrep dispositions (quality/semgrep-dispositions.json, owned through
+# quality/ above) are security policy, not a generic lint configuration.  Keep
+# the gate that applies them under the same owner review boundary.
 scripts/quality/select_semgrep_rules.py @egorribun
 scripts/quality/semgrep_dispositions_gate.py @egorribun
 scripts/quality/run_semgrep_gate.py @egorribun
@@ -67,6 +67,7 @@ scripts/quality/zap_run_provenance.py @egorribun
 scripts/quality/zap_runner.py @egorribun
 scripts/quality/zap_sarif_producer.py @egorribun
 scripts/quality/select_coverage_producer_artifacts.py @egorribun
+scripts/quality/select_frontend_shard_artifacts.py @egorribun
 scripts/quality/select_same_run_artifact_cli.py @egorribun
 scripts/quality/verify_dependency_review_scope.py @egorribun
 scripts/quality/sqlmap_scan_gate.py @egorribun

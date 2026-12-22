@@ -313,13 +313,19 @@ func initRedis(ctx context.Context, cfg *config.Config, logger *slog.Logger) *re
 		logger.WarnContext(ctx, "Redis configuration is invalid, continuing without L2 cache", "err", err)
 		return nil
 	}
-	rdb := redis.NewClient(options)
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		logger.WarnContext(ctx, "Redis connection failed, continuing without L2 cache", "err", err)
-		if closeErr := closeRedisFunc(rdb); closeErr != nil {
-			logger.WarnContext(ctx, "Failed to close Redis client after failed ping", "err", closeErr)
+	rdb := newRedisClientFunc(options)
+	if err := connectRedis(ctx, logger, "redis", rdb, appRedisConnectPolicy); err != nil {
+		// Neither a Redis that is merely late nor one that rejects the credentials
+		// for now (a rotation in progress) is a reason to drop the client for the
+		// life of the process: the pool dials, and authenticates, again on the next
+		// command, readiness pings it, and the L2 cache and the admission reset
+		// recover once it answers. A rejection only skips the retry window.
+		if errors.Is(err, errRedisRejected) {
+			logger.ErrorContext(ctx, "Redis rejected the configured credentials; keeping the client, readiness stays unhealthy until they are accepted", "err", err)
+		} else {
+			logger.WarnContext(ctx, "Redis is not reachable yet; keeping the client, readiness stays unhealthy until it answers", "err", err)
 		}
-		return nil
+		return rdb
 	}
 	logger.InfoContext(ctx, "Redis connected (L2 Cache enabled)", "addr", options.Addr)
 	return rdb
@@ -337,7 +343,18 @@ func revocationRedisOptions(rawURL string) (*redis.Options, error) {
 	return options, nil
 }
 
+// initRevocationRedis logs every failure once, so the process never exits
+// without a line saying why. The error carries no credentials.
 func initRevocationRedis(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*redis.Client, error) {
+	client, err := connectRevocationRedis(ctx, cfg, logger)
+	if err != nil {
+		logger.ErrorContext(ctx, "Revocation Redis initialization failed", "err", err)
+		return nil, err
+	}
+	return client, nil
+}
+
+func connectRevocationRedis(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*redis.Client, error) {
 	if cfg.RevocationRedisURL == "" {
 		return nil, errors.New("REVOCATION_REDIS_URL is not set")
 	}
@@ -345,10 +362,8 @@ func initRevocationRedis(ctx context.Context, cfg *config.Config, logger *slog.L
 	if err != nil {
 		return nil, err
 	}
-	client := redis.NewClient(options)
-	pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
-	defer pingCancel()
-	if err := client.Ping(pingCtx).Err(); err != nil {
+	client := newRedisClientFunc(options)
+	if err := connectRedis(ctx, logger, "revocation_redis", client, revocationRedisConnectPolicy); err != nil {
 		if closeErr := closeRedisFunc(client); closeErr != nil {
 			return nil, fmt.Errorf("connect revocation Redis: %w; close client: %v", err, closeErr)
 		}
@@ -419,6 +434,11 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 
 const redisHealthPingTimeout = 2 * time.Second
 
+// readinessRedisCacheTTL bounds how stale a readiness Redis ping may be, so a
+// probe storm does not become a ping storm. A recovered Redis is reported ready
+// at most this long after it answers.
+var readinessRedisCacheTTL = 5 * time.Second
+
 type redisPingCache struct {
 	mu      sync.Mutex
 	err     error
@@ -447,6 +467,7 @@ func (c *redisPingCache) ping(ctx context.Context, rdb *redis.Client, ttl time.D
 	cancel()
 
 	c.mu.Lock()
+	recovered := c.err != nil && err == nil
 	c.err = err
 	c.updated = time.Now()
 	c.mu.Unlock()
@@ -457,13 +478,15 @@ func (c *redisPingCache) ping(ctx context.Context, rdb *redis.Client, ttl time.D
 		}
 		return "unhealthy"
 	}
+	if recovered && c.logger != nil {
+		c.logger.InfoContext(ctx, "Readiness Redis ping recovered", "dependency", c.name)
+	}
 	return ""
 }
 
 func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *redis.Client, revocationRDB *redis.Client) http.HandlerFunc {
 	appCache := redisPingCache{logger: logger, name: "redis"}
 	revCache := redisPingCache{logger: logger, name: "revocation_redis"}
-	const redisCacheTTL = 5 * time.Second
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -471,10 +494,10 @@ func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *re
 		if !healthNATSConnectedFunc(nc) {
 			checks["nats"] = "disconnected"
 		}
-		if status := appCache.ping(r.Context(), rdb, redisCacheTTL); status != "" {
+		if status := appCache.ping(r.Context(), rdb, readinessRedisCacheTTL); status != "" {
 			checks["redis"] = status
 		}
-		if status := revCache.ping(r.Context(), revocationRDB, redisCacheTTL); status != "" {
+		if status := revCache.ping(r.Context(), revocationRDB, readinessRedisCacheTTL); status != "" {
 			checks["revocation_redis"] = status
 		}
 		if !healthJWKSReadyFunc(h) {

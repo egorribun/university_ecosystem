@@ -308,3 +308,15 @@ inert-node table).
 - A new motion helper, a new kind or a new state property needs another
   amendment here; `isGovernedIgnoredMutant` still accepts exactly the four
   reasons of 2026-12-17.
+
+## Amendment 2026-12-20: equivalent mutants through a per-mutant registry
+
+The inventory gate accepts one more case besides `Killed`, `CompileError` with
+provenance and the four governed `Ignored` reasons: a `Survived` or `NoCoverage`
+mutant that an unexpired, exactly matching record of
+`quality/mutation-exclusions.json` names
+([ADR-061](ADR-061-per-mutant-equivalent-registry.md)). Such a mutant leaves the
+viable denominator and is counted as `equivalentMutants`; the score still has to be
+exactly 100. `Timeout` and `RuntimeError` can never be registered, a record that no
+mutant uses is stale and fails the gate, and the presentation ignorer itself is
+unchanged.

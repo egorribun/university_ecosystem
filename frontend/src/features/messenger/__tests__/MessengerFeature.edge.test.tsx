@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enMessenger from "@/i18n/locales/en/messenger.json"
-import { createLazyI18n } from "@/tests/helpers/lazyI18n"
+import { createLazyI18n, createStrictI18n } from "@/tests/helpers/lazyI18n"
 
 const { mockController, mockUseMessenger } = vi.hoisted(() => ({
   mockController: vi.fn(),
@@ -301,6 +301,57 @@ describe("MessengerFeature edge behaviors", () => {
       vi.advanceTimersByTime(2_500)
     })
     expect(status).toBeEmptyDOMElement()
+  })
+
+  it("does not flash the banner when the first disconnect follows a long healthy connection", () => {
+    vi.useFakeTimers()
+    mockUseMessenger.mockReturnValue({ isConnected: true })
+    const { i18n, rerender } = renderMessenger()
+    const status = screen.getByRole("status", { name: enMessenger.aria.connectionStatus })
+    act(() => {
+      vi.advanceTimersByTime(5_000)
+    })
+
+    const appeared: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => appeared.push(node.textContent ?? ""))
+      }
+    })
+    observer.observe(status, { childList: true, subtree: true })
+    mockUseMessenger.mockReturnValue({ isConnected: false })
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <MessengerFeature />
+      </I18nextProvider>
+    )
+    appeared.push(
+      ...observer
+        .takeRecords()
+        .flatMap((record) => [...record.addedNodes].map((node) => node.textContent ?? ""))
+    )
+    observer.disconnect()
+
+    expect(appeared).toEqual([])
+    expect(status).toBeEmptyDOMElement()
+  })
+
+  it("asks only for translation namespaces that exist", () => {
+    mockUseMessenger.mockReturnValue({ isConnected: false })
+    const { i18n, failedNamespaces } = createStrictI18n({
+      en: { messenger: enMessenger, common: enCommon },
+    })
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MessengerFeature />
+      </I18nextProvider>
+    )
+
+    expect(
+      screen.getByRole("status", { name: enMessenger.aria.connectionStatus })
+    ).toBeInTheDocument()
+    expect(failedNamespaces).toEqual([])
   })
 
   it("loads the messenger namespace lazily and announces sustained disconnects in the status region", () => {

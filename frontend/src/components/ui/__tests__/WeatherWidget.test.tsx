@@ -160,4 +160,63 @@ describe("WeatherWidget", () => {
     expect(status).toHaveAttribute("title", "Clear sky · +21°")
     expect(screen.getByRole("tooltip")).toHaveTextContent("Clear sky · +21°")
   })
+
+  it.each([
+    ["clear", "sun"],
+    ["mostlyClear", "sun"],
+    ["cloudy", "cloud"],
+    ["fog", "cloud-fog"],
+    ["drizzle", "cloud-rain"],
+    ["freezingDrizzle", "cloud-rain"],
+    ["rain", "cloud-rain"],
+    ["freezingRain", "cloud-rain"],
+    ["rainShowers", "cloud-rain"],
+    ["snow", "snowflake"],
+    ["snowGrains", "snowflake"],
+    ["snowShowers", "snowflake"],
+    ["thunderstorm", "cloud-lightning"],
+    ["thunderstormHail", "cloud-lightning"],
+    ["unlistedCondition", "thermometer"],
+  ])("draws the %s condition with the %s icon", (suffix, iconName) => {
+    weatherHookState.set({
+      data: createWeatherData({ translationKeySuffix: suffix }),
+      isLoading: false,
+      error: null,
+      refresh: async () => undefined,
+    })
+    const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
+
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <WeatherWidget />
+      </I18nextProvider>
+    )
+
+    const icons = container.querySelectorAll("svg.chip-weather__icon")
+    expect(icons).toHaveLength(1)
+    expect(icons[0]).toHaveClass(`lucide-${iconName}`)
+  })
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-Infinity", Number.NEGATIVE_INFINITY],
+    ["a missing reading", null],
+  ])("renders nothing when the temperature is %s", (_label, temperatureC) => {
+    weatherHookState.set({
+      data: createWeatherData({ temperatureC: temperatureC as number }),
+      isLoading: false,
+      error: null,
+      refresh: async () => undefined,
+    })
+    const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
+
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <WeatherWidget />
+      </I18nextProvider>
+    )
+
+    expect(container).toBeEmptyDOMElement()
+  })
 })

@@ -141,8 +141,6 @@ export const resolveBootstrapLanguage = (): string => {
     : fallbackLng
 }
 
-configureInstance(i18n, resolveBootstrapLanguage())
-
 export { fallbackLng, supportedLngs, namespaces }
 
-export default i18n
+export default configureInstance(i18n, resolveBootstrapLanguage())

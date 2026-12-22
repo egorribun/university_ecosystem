@@ -59,6 +59,46 @@ describe("SmartImage defensive and responsive branches", () => {
     expect(image).not.toHaveAttribute("srcset")
   })
 
+  it("leaves attributes it did not release untouched when detach cleanup is switched on", () => {
+    const view = render(<SmartImage srcRaw="/media/external.png" alt="external" />)
+    const image = screen.getByRole("img", { name: "external" })
+    image.setAttribute("src", "/set-by-another-script.png")
+
+    view.rerender(<SmartImage srcRaw="/media/external.png" alt="external" releaseOnDetach />)
+
+    expect(image).toHaveAttribute("src", "/set-by-another-script.png")
+  })
+
+  it("restores a released source only once", () => {
+    const view = render(<SmartImage srcRaw="/media/once.png" alt="once" releaseOnDetach />)
+    const image = screen.getByRole("img", { name: "once" })
+
+    view.rerender(<SmartImage srcRaw="/media/once.png" alt="once" />)
+    expect(image).toHaveAttribute("src")
+    image.setAttribute("src", "/set-by-another-script.png")
+    view.rerender(<SmartImage srcRaw="/media/once.png" alt="once" releaseOnDetach />)
+
+    expect(image).toHaveAttribute("src", "/set-by-another-script.png")
+  })
+
+  it("does not rewrite a source attribute that already holds the new value", () => {
+    const view = render(<SmartImage srcRaw="/media/first.png" alt="swap" releaseOnDetach />)
+    const image = screen.getByRole("img", { name: "swap" })
+    const writes: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) writes.push(record.attributeName ?? "")
+    })
+    observer.observe(image, { attributes: true, attributeFilter: ["src", "srcset"] })
+
+    view.rerender(<SmartImage srcRaw="/media/second.png" alt="swap" releaseOnDetach />)
+    writes.push(...observer.takeRecords().map((record) => record.attributeName ?? ""))
+    observer.disconnect()
+
+    expect(image.getAttribute("src")).toContain("second.png")
+    expect(writes.filter((name) => name === "src")).toHaveLength(2)
+    expect(writes.filter((name) => name === "srcset")).toHaveLength(2)
+  })
+
   it("preserves the fallback when an opted-in image fails", () => {
     render(
       <SmartImage

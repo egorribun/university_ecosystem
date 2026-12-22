@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef } from "react"
+import { createRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { acceptBrowserSessionGeneration, isCurrentBrowserSession } from "@/stores/sessionEpoch"
+import { isReleased } from "@/tests/helpers/garbageCollection"
 import { useCachedRelatedLists } from "../useCachedRelatedLists"
 
 interface CachedListItem {
@@ -21,6 +23,23 @@ function makePage(id: string, title: string) {
     pages: [{ items: [{ id, title }] }],
     pageParams: [null],
   }
+}
+
+// A bare root: Testing Library keeps its mounted roots until the test ends, which
+// would hold the client whether or not the hook let go of it.
+function mountAndUnmountWatchingClient(): WeakRef<object> {
+  const client = makeClient()
+  client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
+  const root = createRoot(document.createElement("div"))
+  act(() => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <CachedTitlesProbe root="news" />
+      </QueryClientProvider>
+    )
+  })
+  act(() => root.unmount())
+  return new WeakRef(client)
 }
 
 function CachedTitlesProbe({ root }: { root: "news" | "events" }) {
@@ -103,6 +122,65 @@ describe("useCachedRelatedLists behavioral guarantees", () => {
       view.unmount()
       client.clear()
     }
+  })
+
+  it("hides the cached lists while another tab owns the session and shows them again afterwards", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    const client = makeClient()
+    client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CachedTitlesProbe root="news" />
+      </QueryClientProvider>
+    )
+    try {
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
+
+      const ownMarker = localStorage.getItem(generationKey)
+      localStorage.setItem(generationKey, JSON.stringify({ nonce: "other-tab", hash: "other" }))
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key: generationKey }))
+      })
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("")
+
+      if (ownMarker === null) localStorage.removeItem(generationKey)
+      else localStorage.setItem(generationKey, ownMarker)
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key: generationKey }))
+      })
+      expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("follows the lists of its own root and releases the cache subscription on unmount", () => {
+    const client = makeClient()
+    const cache = client.getQueryCache()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CachedTitlesProbe root="news" />
+      </QueryClientProvider>
+    )
+    expect(cache.hasListeners()).toBe(true)
+
+    act(() => {
+      client.setQueryData(["events", "list", "e-1"], makePage("e-1", "Event"))
+    })
+    expect(screen.getByLabelText("Cached titles").textContent).toBe("")
+    act(() => {
+      client.setQueryData(["news", "list", "n-1"], makePage("n-1", "Listed"))
+    })
+    expect(screen.getByLabelText("Cached titles").textContent).toBe("Listed")
+
+    view.unmount()
+    expect(cache.hasListeners()).toBe(false)
+    client.clear()
+  })
+
+  it("lets go of the QueryClient once the component that read it has unmounted", async () => {
+    expect(await isReleased(mountAndUnmountWatchingClient())).toBe(true)
   })
 
   it("rebinds the store when root or QueryClient provider changes", () => {

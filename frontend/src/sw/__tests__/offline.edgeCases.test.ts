@@ -51,11 +51,21 @@ function createGate<T>() {
   return { promise, resolve }
 }
 
+/** A correct replay pass asks one window for credentials only a few times. */
+const MAX_CREDENTIAL_REQUESTS = 4
+
 function createWindowClient(onMessage?: (message: unknown, port: MessagePort | undefined) => void) {
+  let requests = 0
   return {
     url: `${ORIGIN}/`,
     postMessage: vi.fn((message: unknown, transfer?: MessagePort[]) => {
       const port = transfer?.[0]
+      requests += 1
+      if (requests > MAX_CREDENTIAL_REQUESTS) {
+        // A pass that keeps asking is stuck in a loop: refuse so that it stops.
+        port?.postMessage(null)
+        return
+      }
       if (onMessage) {
         onMessage(message, port)
         return

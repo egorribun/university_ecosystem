@@ -52,24 +52,20 @@ export default function AnimatedRing({
   // Compute fill percentage based on mode
   const fillPercent = useMemo(() => {
     if (mode === "percent") return Math.max(0, Math.min(100, value))
-    if (mode === "gauge") return max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
-    // count mode: fill is value/max (goal)
+    // gauge and count modes: fill is value/max (goal)
     return max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
   }, [mode, value, max])
 
   const animatedFillPercent = useAnimatedFloat(fillPercent, motionTokens.durationLazy)
   const dash = c - (Math.max(0, Math.min(100, animatedFillPercent)) / 100) * c
 
-  // Determine fraction digits for inner text
-  const displayFraction = fraction ?? (mode === "gauge" ? 1 : 0)
-
   // Inner label text — NaN guard (M6)
   const innerLabel = useMemo(() => {
     const safe = Number.isFinite(value) ? value : 0
     if (mode === "percent") return `${Math.round(safe)}%`
-    if (mode === "gauge") return `${safe.toFixed(displayFraction)}`
+    if (mode === "gauge") return `${safe.toFixed(fraction ?? 1)}`
     return `${Math.round(safe)}`
-  }, [mode, value, displayFraction])
+  }, [mode, value, fraction])
 
   // Sub-label (below number) for gauge mode
   const subLabel = useMemo(() => {

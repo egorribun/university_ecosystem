@@ -50,9 +50,6 @@ export function useSessionProfileRefresh() {
         setUser(fresh)
         return fresh
       } finally {
-        if (profileRefreshTails.get(queryClient) === refreshTail) {
-          profileRefreshTails.delete(queryClient)
-        }
         // The tail never contains the operation result, so a failed refresh
         // still releases queued callers without sharing its rejection.
         releaseRefresh()

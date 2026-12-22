@@ -14,6 +14,12 @@ import (
 // Admission stays closed for the whole retry period.
 const authCacheResetRetryInterval = time.Second
 
+// defaultAuthCacheStartupResetTimeout bounds the first, synchronous reset. An L2
+// Redis that the bootstrap kept although it was unreachable would otherwise hold
+// SubscribeToNATS, and with it the listener bind, for as long as go-redis keeps
+// dialing. The watcher's retries are not bounded: they run off the startup path.
+const defaultAuthCacheStartupResetTimeout = 5 * time.Second
+
 // Authorization-cache admission lifecycle.
 //
 // ws-hub keeps an authorization cache (L1 in process, L2 in shared Redis). Events
@@ -103,14 +109,18 @@ func (h *Hub) closeAndObserveNATSSession(live uint64) {
 // startAuthCacheAdmission starts the admission lifecycle. The first reset runs
 // synchronously, after the live invalidation consumer exists and before SubscribeToNATS
 // returns, so a healthy startup serves its first client with a reset cache. If that
-// first attempt fails, the watcher retries and admission stays closed.
+// first attempt fails or outlasts its timeout, the watcher retries and admission
+// stays closed.
 func (h *Hub) startAuthCacheAdmission(appCtx context.Context) {
 	h.closeAndObserveNATSSession(h.natsReconnects())
 	// Tracking turns on only after the barrier is closed, so no window opens where
 	// the session is tracked but admission still reads open.
 	h.authCacheTracked.Store(true)
 	firstResetDone := false
-	if err := h.completeAuthCacheReset(appCtx); err != nil {
+	startupCtx, cancelStartup := context.WithTimeout(appCtx, h.authCacheStartupResetTimeoutOrDefault())
+	err := h.completeAuthCacheReset(startupCtx)
+	cancelStartup()
+	if err != nil {
 		h.Logger.WarnContext(appCtx, "Authorization cache reset failed at startup; WebSocket admission closed until it succeeds",
 			"err", err)
 	} else {
@@ -120,6 +130,13 @@ func (h *Hub) startAuthCacheAdmission(appCtx context.Context) {
 	h.startAdmissionWatcher(appCtx, func(watchCtx context.Context) {
 		h.runAuthCacheAdmission(watchCtx, firstResetDone)
 	})
+}
+
+func (h *Hub) authCacheStartupResetTimeoutOrDefault() time.Duration {
+	if h.authCacheStartupResetTimeout <= 0 {
+		return defaultAuthCacheStartupResetTimeout
+	}
+	return h.authCacheStartupResetTimeout
 }
 
 // runAuthCacheAdmission drives reconnect detection, resubscription and reset until the

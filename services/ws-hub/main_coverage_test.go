@@ -107,11 +107,14 @@ func TestInitRedis_MalformedURLDoesNotLeakCredentials(t *testing.T) {
 	assert.NotContains(t, logs.String(), secret)
 }
 
-func TestInitRedis_PingFailureReturnsNil(t *testing.T) {
-	// Nothing listening on :1 → Ping fails → initRedis degrades to nil (no L2).
-	cfg := &config.Config{RedisURL: "127.0.0.1:1"}
+func TestInitRedis_PingFailureKeepsTheClient(t *testing.T) {
+	gatedBootstrap(t)
+	// Every dial is refused for the whole retry budget, yet the client stays: its
+	// pool dials again once Redis is up.
+	cfg := &config.Config{RedisURL: unusedRedisAddr}
 	rdb := initRedis(context.Background(), cfg, discardLogger())
-	assert.Nil(t, rdb)
+	require.NotNil(t, rdb)
+	require.NoError(t, rdb.Close())
 }
 
 func TestInitRevocationRedis_ValidatesConfigurationAndConnectivity(t *testing.T) {
@@ -155,9 +158,10 @@ func TestInitRevocationRedis_ValidatesConfigurationAndConnectivity(t *testing.T)
 	})
 
 	t.Run("ping failure", func(t *testing.T) {
+		gatedBootstrap(t)
 		client, err := initRevocationRedis(
 			context.Background(),
-			&config.Config{RevocationRedisURL: "redis://127.0.0.1:1/0"},
+			&config.Config{RevocationRedisURL: "redis://" + unusedRedisAddr + "/0"},
 			logger,
 		)
 		assert.Nil(t, client)
@@ -165,12 +169,13 @@ func TestInitRevocationRedis_ValidatesConfigurationAndConnectivity(t *testing.T)
 	})
 
 	t.Run("ping and close failure", func(t *testing.T) {
+		gatedBootstrap(t)
 		oldClose := closeRedisFunc
 		t.Cleanup(func() { closeRedisFunc = oldClose })
 		closeRedisFunc = func(*redis.Client) error { return errors.New("synthetic close failure") }
 		client, err := initRevocationRedis(
 			context.Background(),
-			&config.Config{RevocationRedisURL: "redis://127.0.0.1:1/0"},
+			&config.Config{RevocationRedisURL: "redis://" + unusedRedisAddr + "/0"},
 			logger,
 		)
 		assert.Nil(t, client)

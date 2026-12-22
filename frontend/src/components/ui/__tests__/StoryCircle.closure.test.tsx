@@ -52,4 +52,8 @@ describe("StoryCircle polymorphic and sizing branches", () => {
     )
     expect(screen.getByText("content").closest("div")).toHaveClass("custom-story")
   })
+
+  it("keeps its component display name for diagnostics", () => {
+    expect(StoryCircle.displayName).toBe("StoryCircle")
+  })
 })

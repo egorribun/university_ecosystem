@@ -11,12 +11,13 @@ import { Spinner } from "@/components/ui/Spinner"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { useSessionProfileRefresh } from "@/pages/settings/hooks/useSessionProfileRefresh"
 import type { User } from "@/types/User"
+import { cn } from "@/utils/cn"
 import { extractApiError } from "@/utils/error"
 
 const CONFIRM_URL = "/users/me/email/confirm"
 const linkClassName =
   "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-solid px-4 py-2 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:ring-2 focus-visible:ring-brand"
-const buttonClassName = `${linkClassName} cursor-pointer`
+const buttonClassName = cn(linkClassName, "cursor-pointer")
 
 type ConfirmState =
   | { status: "confirming" }
@@ -53,7 +54,7 @@ export default function EmailConfirm() {
       setState({ status: "success", email: data.email || null })
       // The profile everywhere else in the app now carries the new address. The
       // address is already confirmed, so a failed refresh changes nothing here.
-      await refreshUser(isCurrent).catch(() => null)
+      await refreshUser(isCurrent).catch(() => {})
     } catch (error) {
       if (!isCurrent()) return
       const apiError = extractApiError(error)

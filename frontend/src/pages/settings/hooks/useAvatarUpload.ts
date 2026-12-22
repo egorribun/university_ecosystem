@@ -78,9 +78,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
         try {
           refreshedUser = await refreshUser(isCurrent)
         } catch {
-          if (!isCurrent()) return
-          setSnackbar({ text: refreshFailedMessage, severity: "warning" })
-          return
+          // A failed refresh is reported below, like a profile that did not come back.
         }
         if (!isCurrent()) return
         if (!refreshedUser) {
@@ -130,9 +128,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
       try {
         refreshedUser = await refreshUser(isCurrent)
       } catch {
-        if (!isCurrent()) return
-        setSnackbar({ text: refreshFailedMessage, severity: "warning" })
-        return
+        // A failed refresh is reported below, like a profile that did not come back.
       }
       if (!isCurrent()) return
       if (!refreshedUser) {

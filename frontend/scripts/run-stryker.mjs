@@ -30,6 +30,7 @@ import {
   buildCanonicalCheckerToolchain,
   assertCanonicalTypeScriptCheckerConfig,
   canonicalTypeScriptCheckerConfig,
+  equivalentRegistryContext,
   generateInstrumenterPreflight,
   listPolicyFiles,
   mutantSignature,
@@ -685,6 +686,13 @@ const firstAttemptV11SourceCostWeights = new Map([
   ["src/db/schemas/messages.ts", 16], // 46 static mutants
   ["src/db/schemas/notes.ts", 16], // 22 static mutants
   ["src/db/schemas/schedule.ts", 16], // 41 static mutants
+  // Run 50587831615 (main 0f5aa45e5): each of these holds module-level mutants
+  // of a source whose related-test graph is wide, and was packed with ordinary
+  // work in a regular lane; see firstAttemptV11StaticMeasurements.
+  ["src/i18n/config.ts", 16], // 41 static mutants, whole suite
+  ["src/stores/sessionEpoch.ts", 16], // 32 static mutants, whole suite
+  ["src/app/queryClient.ts", 16], // 53 static mutants, 2,036 related tests
+  ["src/utils/accountLocalData.ts", 16], // 29 static mutants, 2,569 related tests
 ])
 // The previous first-attempt plan reserved only eight cost-aware shards.  The
 // immutable CI evidence for run 34003977528 shows that two of those shards
@@ -770,7 +778,100 @@ const firstAttemptV11StaticHotspotFiles = [
   "src/db/schemas/messages.ts",
   "src/db/schemas/notes.ts",
   "src/db/schemas/schedule.ts",
+  "src/i18n/config.ts",
+  "src/stores/sessionEpoch.ts",
+  "src/app/queryClient.ts",
+  "src/utils/accountLocalData.ts",
 ]
+
+// Static mutants sit in module-level code that runs while a test file is
+// imported, so Stryker cannot attribute one to a test.  For each of them it
+// reloads the test environment and runs the tests that vitest relates to the
+// mutated source until one fails, or all of them if the mutant survives.  The
+// time of a lane therefore follows its static mutants in sources with wide
+// related-test graphs, not its mutant count or its range count.
+//
+// Nightly run 50587831615 (main 0f5aa45e5, 96 lanes, sixteen in parallel)
+// measured it.  Replaying its plan offline with the static flag of every mutant
+// (a Stryker dry run of 192 sources, the reports of nightly run 49376869753 for
+// the rest) and regressing the 91 lanes that finished gives about ten minutes
+// per lane, 0.08 minute per ordinary mutant, 3.7 minutes per static mutant of a
+// source whose graph is the whole suite, 1.1 to 1.3 minutes per static mutant of
+// a source with 1,000 to 10,999 related tests, and next to nothing below that
+// (R^2 0.86; a plain count of static mutants gives 0.65).  Lane 48/96 held the 41
+// whole-suite static mutants of db/schemas/schedule.ts and the ranges of
+// db/index.ts beside hydration.ts, SEO.tsx and Snackbar.tsx, and hit the
+// 255-minute deadline at 190 of its 192 mutants; lane 87/96 held the 41 of
+// i18n/config.ts among 1,100 ordinary mutants, about 290 minutes by the fit.  A
+// reload cost 2.4 minutes in lane 44/96 (messages.ts, 163 minutes in all), about
+// 5.3 in lane 50/96 (notes.ts and purge.ts, 198 minutes) and more than 4.7 in
+// lane 48/96, so the budget assumes about five.
+//
+// The v1.1 tuning therefore counts "reloads": the static mutants of a source
+// times a weight for its related-test graph.  When the static lanes are fewer
+// than staticLaneRequirement (the lanes the static sources need to hold their
+// mutants under the static unit budget), the units are placed largest first
+// into the lane with the fewest reloads.  That balances the lanes the plan has; it
+// does not enforce a budget.  The inventory of main 0f5aa45e5 leaves eleven static
+// lanes: the largest holds 46 reloads (the enclosing mutant of
+// db/schemas/messages.ts, which took 163 minutes in all), db/schemas/schedule.ts
+// holds 41 and no other lane more than 33.  The reference of 40 reloads per lane
+// below is for the preflight log, not a limit: as the inventory grows the regular
+// reserve takes static lanes (ADR-039, amendment of 2026-12-20, has the sizes), and
+// describeStaticReloadBudget reports every lane above it.  The measurements are a
+// snapshot of main 0f5aa45e5 and only influence placement, never the mutant
+// denominator; a source that is not listed counts as no reload.
+const firstAttemptV11ReloadsPerLane = 40
+const firstAttemptV11WholeSuiteTests = 11_000
+const firstAttemptV11BroadGraphTests = 1_000
+const firstAttemptV11BroadGraphWeight = 0.3
+// One reload costs about as much as thirty mutants of a static lane (about 4.4
+// minutes against 0.15 minute for a UI mutant); the mutants keep lanes of equal
+// reloads from drifting apart in size.
+const firstAttemptV11MutantsPerReload = 30
+
+// [source, static mutants, tests that vitest relates to the source].  Sources
+// below three reloads are left out.  Every source that needs a lane of its own
+// is a static hotspot or a dedicated source above; the others are listed so that
+// estimateStaticReloads can check every lane of a plan.
+const firstAttemptV11StaticMeasurements = [
+  ["src/db/schemas/messages.ts", 46, 11_500],
+  ["src/i18n/config.ts", 41, 11_500],
+  ["src/db/schemas/schedule.ts", 41, 11_500],
+  ["src/stores/sessionEpoch.ts", 32, 11_500],
+  ["src/api/interceptors/etagCache.ts", 26, 11_500],
+  ["src/api/client.ts", 77, 3_152],
+  ["src/db/schemas/notes.ts", 22, 11_500],
+  ["src/app/queryClient.ts", 53, 2_036],
+  ["src/hooks/auth/useProfileSync.ts", 40, 1_530],
+  ["src/api/hooks/events.ts", 35, 1_156],
+  ["src/api/hooks/news.ts", 29, 1_296],
+  ["src/utils/accountLocalData.ts", 29, 2_569],
+  ["src/db/purge.ts", 8, 11_500],
+  ["src/utils/media.ts", 26, 1_695],
+  ["src/utils/campusTimezone.ts", 23, 1_601],
+  ["src/api/interceptors/rateLimit.ts", 22, 3_237],
+  ["src/stores/authIdentity.ts", 21, 3_667],
+  ["src/stores/logoutNoticeStore.ts", 21, 1_798],
+  ["src/db/index.ts", 6, 11_500],
+  ["src/api/backendOrigin.ts", 19, 4_079],
+  ["src/notifications/contract.ts", 15, 1_048],
+  ["src/stores/useAuthStore.ts", 14, 4_018],
+  ["src/components/ui/Button.tsx", 10, 1_966],
+  ["src/hooks/auth/useAuthApi.ts", 10, 1_084],
+]
+
+function staticReloadWeight(relatedTests) {
+  if (relatedTests >= firstAttemptV11WholeSuiteTests) return 1
+  return relatedTests >= firstAttemptV11BroadGraphTests ? firstAttemptV11BroadGraphWeight : 0
+}
+
+const firstAttemptV11StaticReloads = new Map(
+  firstAttemptV11StaticMeasurements.map(([source, staticMutants, relatedTests]) => [
+    source,
+    staticMutants * staticReloadWeight(relatedTests),
+  ])
+)
 
 function firstAttemptUnitBudget(file, budget, tuning) {
   return tuning.staticHotspotFiles.has(file) ? Math.max(1, Math.floor(budget / 2)) : budget
@@ -825,12 +926,14 @@ const firstAttemptRegularUnitsPerShard = 256
 const firstAttemptRegularMutantsPerShard = 1_280
 const firstAttemptBaseRegularMutantsPerShard = 1_024
 
-// The v1.1 tuning (1,280-mutant regular lanes and the five extra static
-// hotspots above) is sized for 96 logical shards: it leaves twelve cost-aware
-// and eleven static hotspot lanes beside 42 regular lanes.  At 64 shards the 31
-// dedicated ranges leave 33 shards, the regular reserve clamps to 32 and one
-// expensive lane remains, so the extra hotspots would be routed into that
-// already overloaded lane (shard 27/64 of run 49791420658 held 5,628 mutants).
+// The v1.1 tuning (1,280-mutant regular lanes, the nine extra static hotspot
+// sources and the static reload table above) is sized for 96 logical shards: it
+// leaves twelve cost-aware and eleven static hotspot lanes beside 42 regular
+// lanes on the inventory of run 49791420658 (41 on main 0f5aa45e5, where 32
+// dedicated ranges leave one lane fewer).  At 64 shards the 31 dedicated ranges
+// leave 33 shards, the regular reserve clamps to 32 and one expensive lane
+// remains, so the extra static hotspot sources would be routed into that already
+// overloaded lane (shard 27/64 of run 49791420658 held 5,628 mutants).
 // A plan for fewer than 96 shards, or without an explicit shard count, therefore
 // keeps the tuning it had before v1.1 exactly.
 const firstAttemptV11MinimumShardCount = 96
@@ -846,6 +949,7 @@ const firstAttemptV11Tuning = Object.freeze({
     ...firstAttemptV11StaticHotspotFiles,
   ]),
   regularMutantsPerShard: firstAttemptRegularMutantsPerShard,
+  staticReloads: firstAttemptV11StaticReloads,
 })
 
 function firstAttemptTuningFor(requestedShardCount) {
@@ -1058,6 +1162,56 @@ function assignStaticHotspotUnitsBySource(units, shards, unitBudget) {
   }
 }
 
+// The reloads of a unit: its share, by mutant count, of the measured reloads of its
+// source (a range cannot separate module-level code from the rest of the source).
+function unitStaticReloads(entry, group, tuning) {
+  return ((tuning.staticReloads.get(group.source) ?? 0) * entry.mutantCount) / group.mutantCount
+}
+
+// Fewer static lanes than staticLaneRequirement: fill the lanes by reloads,
+// largest unit first, each unit into the lane that holds the fewest (then the
+// fewest mutants, then the lowest id).  Only numbers and range names decide, so
+// the plan is deterministic.
+function assignStaticHotspotUnitsByReloads(units, shards, tuning) {
+  const groups = groupStaticHotspotUnits(units)
+  if (groups.length === 0) return
+  if (shards.length === 0) {
+    throw new Error(`Stryker static hotspot lane has no available shard (groups=${groups.length})`)
+  }
+  const costByShard = new Map(shards.map((shard) => [shard, 0]))
+  const costedUnits = groups
+    .flatMap((group) =>
+      group.units.map((entry) => ({
+        entry,
+        cost:
+          unitStaticReloads(entry, group, tuning) +
+          entry.mutantCount / firstAttemptV11MutantsPerReload,
+      }))
+    )
+    .sort(
+      (left, right) =>
+        right.cost - left.cost ||
+        right.entry.mutantCount - left.entry.mutantCount ||
+        left.entry.pattern.localeCompare(right.entry.pattern)
+    )
+  for (const { entry, cost } of costedUnits) {
+    const target = shards.reduce((lightest, shard) => {
+      const shardCost = costByShard.get(shard)
+      const lightestCost = costByShard.get(lightest)
+      return shardCost < lightestCost ||
+        (shardCost === lightestCost &&
+          (shard.mutantCount < lightest.mutantCount ||
+            (shard.mutantCount === lightest.mutantCount && shard.id < lightest.id)))
+        ? shard
+        : lightest
+    })
+    target.files.push(entry.pattern)
+    target.mutantCount += entry.mutantCount
+    target.estimatedCost += entry.estimatedCost
+    costByShard.set(target, costByShard.get(target) + cost)
+  }
+}
+
 function assignFirstAttemptMutationUnits(weightedUnits, shards, tuning) {
   const expensiveUnits = weightedUnits.filter((entry) => entry.costWeight > 1)
   if (expensiveUnits.length === 0) {
@@ -1219,7 +1373,13 @@ function assignFirstAttemptMutationUnits(weightedUnits, shards, tuning) {
     nonStaticShardCount + staticShardCount
   )
   const regularShards = remainingShards.slice(nonStaticShardCount + staticShardCount)
-  assignStaticHotspotUnitsBySource(staticHotspotUnits, staticShards, firstAttemptStaticUnitBudget)
+  if (tuning.staticReloads !== undefined && staticShards.length < staticLaneRequirement) {
+    // The by-source path would need staticLaneRequirement lanes to keep each
+    // source's ranges apart; with fewer, count reloads instead of mutants.
+    assignStaticHotspotUnitsByReloads(staticHotspotUnits, staticShards, tuning)
+  } else {
+    assignStaticHotspotUnitsBySource(staticHotspotUnits, staticShards, firstAttemptStaticUnitBudget)
+  }
   const nonStaticTargets =
     expensiveShards.length > 0
       ? expensiveShards
@@ -1260,6 +1420,59 @@ function assignLocalityAwareMutationUnits(weightedUnits, shards) {
       cursor += 1
     }
     remainingMutants -= target.mutantCount
+  }
+}
+
+// The reloads that the v1.1 tuning expects of the ranges of one lane: the measured
+// reloads of each source, shared among its ranges by mutant count.
+export function estimateStaticReloads(patterns, preflightByFile) {
+  return patterns.reduce((total, pattern) => {
+    const { sourcePath } = parseMutationPattern(pattern)
+    const mutants = preflightByFile.get(sourcePath)?.mutants ?? []
+    const reloads = firstAttemptV11StaticReloads.get(sourcePath) ?? 0
+    if (mutants.length === 0 || reloads === 0) return total
+    const covered = mutants.filter((mutant) =>
+      mutationPatternCoversMutant(pattern, mutant, sourcePath)
+    ).length
+    return total + (reloads * covered) / mutants.length
+  }, 0)
+}
+
+// The lines of the preflight log about the static reload budget of a plan: the
+// largest estimate and every lane above firstAttemptV11ReloadsPerLane.  A lane of one
+// range cannot be split by the planner; a lane of several is a sign that the static
+// lanes ran short.  It reports and never fails; plans below 96 shards, which do not
+// use the table, have nothing to report.
+export function describeStaticReloadBudget(shardPlan, preflightByFile) {
+  if (shardPlan.length < firstAttemptV11MinimumShardCount) return []
+  const lanes = shardPlan.map((shard) => ({
+    id: shard.id,
+    ranges: shard.files.length,
+    reloads: estimateStaticReloads(shard.files, preflightByFile),
+  }))
+  const largest = lanes.reduce((best, lane) => (lane.reloads > best.reloads ? lane : best))
+  const budget = firstAttemptV11ReloadsPerLane
+  return [
+    `Static reload estimate: at most ${largest.reloads.toFixed(1)} per lane (${largest.id}) of ${lanes.length} lanes, reference ${budget}`,
+    ...lanes
+      .filter((lane) => lane.reloads > budget)
+      .map(
+        (lane) =>
+          `WARNING: ${lane.id} plans ${lane.reloads.toFixed(1)} static reloads, above ${budget}: ` +
+          (lane.ranges === 1
+            ? "one enclosed range that cannot be split"
+            : `${lane.ranges} ranges, the static lanes have run short`)
+      ),
+  ]
+}
+
+// The source paths of the v1.1 static model, so that a test can prove that none of
+// them has gone stale after a rename or a removal.
+export function staticReloadModelSources() {
+  return {
+    measured: firstAttemptV11StaticMeasurements.map(([source]) => source),
+    hotspots: [...firstAttemptV11StaticHotspotFiles],
+    weighted: [...firstAttemptV11SourceCostWeights.keys()],
   }
 }
 
@@ -4782,6 +4995,12 @@ async function main() {
       process.stdout.write(
         `Prepared canonical frontend Stryker preflight (${artifact.payload.preflight.digest}) for ${artifact.payload.shardPlan.length} logical shards\n`
       )
+      for (const line of describeStaticReloadBudget(
+        artifact.payload.shardPlan,
+        canonicalPreflightByFile
+      )) {
+        process.stdout.write(`${line}\n`)
+      }
       return
     }
     if (artifactExecution.artifactRequired) {
@@ -5037,6 +5256,7 @@ async function main() {
       expectedPatterns,
       preflightByFile,
       toolchain,
+      ...(await equivalentRegistryContext({ partialDenominator: focusedMutationRun })),
     })
     const {
       stryker: strykerVersion,

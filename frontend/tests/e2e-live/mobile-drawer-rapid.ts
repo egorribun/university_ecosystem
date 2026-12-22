@@ -173,14 +173,19 @@ type DrawerProbe = {
 }
 type DrawerProbeWindow = Window & { __drawerRapidProbe?: DrawerProbe }
 
-/** Summarize real browser frame timestamps without inventing an FPS budget. */
-export function summarizeDrawerFrames(frames: DrawerFrame[]) {
-  if (frames.length < 2) throw new Error("drawer frame probe did not observe two frames")
-  const intervals: number[] = []
-  const drawerIntervals: number[] = []
-  const positions: number[] = []
-  const openings = new Set<number>()
-  for (const [index, frame] of frames.entries()) {
+/**
+ * Summarize real browser frame timestamps without inventing an FPS budget.
+ *
+ * Firefox can stamp two consecutive animation frames with the same timestamp;
+ * the CI trace shows it for the frame after the click that opens the drawer.
+ * Frames with one timestamp cannot be told apart in time, so they are one
+ * sample in which the later state stands, and no zero-length interval is
+ * measured. A frame stamped earlier than the one before it still fails.
+ */
+export function summarizeDrawerFrames(callbacks: DrawerFrame[]) {
+  if (callbacks.length < 2) throw new Error("drawer frame probe did not observe two frames")
+  const frames: DrawerFrame[] = []
+  for (const frame of callbacks) {
     if (!Number.isFinite(frame.timestamp)) throw new Error("invalid drawer frame timestamp")
     if (frame.left !== null) {
       if (
@@ -189,15 +194,30 @@ export function summarizeDrawerFrames(frames: DrawerFrame[]) {
         frame.opening! < 1
       )
         throw new Error("invalid drawer frame position or opening")
-      positions.push(frame.left)
-      openings.add(frame.opening!)
     } else if (frame.opening !== null) {
       throw new Error("invalid drawer frame position or opening")
+    }
+    const previous = frames[frames.length - 1]
+    if (previous !== undefined && frame.timestamp === previous.timestamp) {
+      frames[frames.length - 1] = frame
+      continue
+    }
+    if (previous !== undefined && frame.timestamp < previous.timestamp)
+      throw new Error("drawer frames are not ordered")
+    frames.push(frame)
+  }
+  const intervals: number[] = []
+  const drawerIntervals: number[] = []
+  const positions: number[] = []
+  const openings = new Set<number>()
+  for (const [index, frame] of frames.entries()) {
+    if (frame.left !== null) {
+      positions.push(frame.left)
+      openings.add(frame.opening!)
     }
     if (index > 0) {
       const previous = frames[index - 1]!
       const delta = frame.timestamp - previous.timestamp
-      if (!Number.isFinite(delta) || delta <= 0) throw new Error("drawer frames are not ordered")
       intervals.push(delta)
       if (frame.opening !== null && frame.opening === previous.opening) drawerIntervals.push(delta)
     }

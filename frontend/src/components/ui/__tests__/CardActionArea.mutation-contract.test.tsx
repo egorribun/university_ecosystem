@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 
 const motionState = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }))
@@ -23,8 +23,13 @@ vi.mock("framer-motion", () => ({
 import { CardActionArea } from "@/components/ui/CardActionArea"
 import { EASING } from "@/utils/motion"
 import { motion as motionTokens } from "@/theme/tokens"
+import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
 
 describe("CardActionArea mutation contract", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it("preserves the diagnostic display name", () => {
     expect(CardActionArea.displayName).toBe("CardActionArea")
   })
@@ -56,5 +61,16 @@ describe("CardActionArea mutation contract", () => {
       transition: { duration: motionTokens.durationFast, ease: EASING.premium },
     })
     expect(props?.whileTap).toEqual({ scale: 0.98 })
+  })
+
+  it("drops the hover and tap motion when the user prefers reduced motion", () => {
+    mockReducedMotionMatchMedia()
+    motionState.calls.length = 0
+
+    render(<CardActionArea data-testid="card-action">Card content</CardActionArea>)
+
+    const props = motionState.calls.at(-1)
+    expect(props?.whileHover).toBeUndefined()
+    expect(props?.whileTap).toBeUndefined()
   })
 })

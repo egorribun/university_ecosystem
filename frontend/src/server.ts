@@ -158,10 +158,7 @@ const augmentResponseForPrivateSsr = (response: Response): Response => {
   if (existingVary) {
     // Preserve any existing Vary entries (e.g. Accept-Encoding from
     // upstream gzip middleware); only append Cookie if not already listed.
-    const varyTokens = existingVary
-      .split(",")
-      .map((token) => token.trim().toLowerCase())
-      .filter(Boolean)
+    const varyTokens = existingVary.split(",").map((token) => token.trim().toLowerCase())
     // A wildcard already signals variation by any request header, so keep it
     // as supplied rather than redundantly appending Cookie.
     if (!varyTokens.includes("cookie") && !varyTokens.includes("*")) {

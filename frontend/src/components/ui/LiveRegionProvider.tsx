@@ -94,22 +94,21 @@ export function LiveRegionProvider({ children }: LiveRegionProviderProps) {
 
   const contextValue = useMemo<AnnouncerContextValue>(() => ({ announce }), [announce])
 
-  const liveRegions =
-    mounted && typeof document !== "undefined"
-      ? createPortal(
-          <>
-            {/* Polite live region - for non-urgent updates */}
-            <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-              {politeMessage}
-            </div>
-            {/* Assertive live region - for urgent/critical updates */}
-            <div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">
-              {assertiveMessage}
-            </div>
-          </>,
-          document.body
-        )
-      : null
+  const liveRegions = mounted
+    ? createPortal(
+        <>
+          {/* Polite live region - for non-urgent updates */}
+          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {politeMessage}
+          </div>
+          {/* Assertive live region - for urgent/critical updates */}
+          <div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">
+            {assertiveMessage}
+          </div>
+        </>,
+        document.body
+      )
+    : null
 
   return (
     <AnnouncerContext.Provider value={contextValue}>

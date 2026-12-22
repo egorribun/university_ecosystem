@@ -131,8 +131,9 @@ describe("MapControls mutation contracts", () => {
     expect(first.map.flyTo).not.toHaveBeenCalled()
     expect(first.requestFullscreen).not.toHaveBeenCalled()
 
-    expect(second.map.zoomIn).toHaveBeenCalledOnce()
-    expect(second.map.zoomOut).toHaveBeenCalledOnce()
+    // Motion is allowed here, so the map keeps its default zoom animation (no zero-duration override).
+    expect(second.map.zoomIn).toHaveBeenCalledExactlyOnceWith()
+    expect(second.map.zoomOut).toHaveBeenCalledExactlyOnceWith()
     expect(second.map.easeTo).toHaveBeenCalledWith({ bearing: 0, duration: 400 })
     expect(second.map.easeTo).toHaveBeenCalledWith({ pitch: 0, duration: 400 })
     expect(second.map.flyTo).toHaveBeenCalledWith(

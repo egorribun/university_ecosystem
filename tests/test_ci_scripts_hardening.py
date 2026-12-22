@@ -353,22 +353,44 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
     assert "Pinned rustwasm" not in lhci_text
 
 
+def _read_agent_document(relative_path: str) -> str:
+    """Read an agent document from the checkout that owns the skill catalog.
+
+    mutmut's isolated tree deliberately omits the skill catalog, which the full
+    suite validates, and sits inside the checkout that holds it. Walk up from the
+    test tree to the first directory with the catalog; in a regular checkout that
+    is ``ROOT`` itself.
+    """
+    owner = next(
+        (
+            directory
+            for directory in (ROOT, *ROOT.parents)
+            if (directory / ".agents" / "skills").is_dir()
+        ),
+        None,
+    )
+    assert owner is not None, f"no .agents/skills directory at or above {ROOT}"
+    return (owner / relative_path).read_text(encoding="utf-8")
+
+
 def test_agent_skills_align_with_repository_invariants() -> None:
-    api_sec = _read(".agents/skills/api-security-best-practices/SKILL.md")
+    api_sec = _read_agent_document(
+        ".agents/skills/api-security-best-practices/SKILL.md"
+    )
     assert "Valibot" in api_sec and "Argon2id" in api_sec
-    backend_sec = _read(".agents/skills/backend-security-coder/SKILL.md")
+    backend_sec = _read_agent_document(".agents/skills/backend-security-coder/SKILL.md")
     assert "never bcrypt" in backend_sec
-    docker_skill = _read(".agents/skills/docker-expert/SKILL.md")
+    docker_skill = _read_agent_document(".agents/skills/docker-expert/SKILL.md")
     assert "myapp:latest" not in docker_skill
-    fastapi_skill = _read(".agents/skills/fastapi-pro/SKILL.md")
+    fastapi_skill = _read_agent_document(".agents/skills/fastapi-pro/SKILL.md")
     assert "ADR-046" in fastapi_skill
-    ui_a11y = _read(".agents/skills/ui-a11y/SKILL.md")
+    ui_a11y = _read_agent_document(".agents/skills/ui-a11y/SKILL.md")
     assert "React 19" in ui_a11y
-    k8s_skill = _read(
+    k8s_skill = _read_agent_document(
         ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
     )
     assert "charts/redis-compat" in k8s_skill
-    go_skill = _read(
+    go_skill = _read_agent_document(
         ".agents/plugins/university-ecosystem/skills/go-and-docker-stack/SKILL.md"
     )
     assert "scripts/dc.sh" in go_skill and "scripts/dc.ps1" in go_skill

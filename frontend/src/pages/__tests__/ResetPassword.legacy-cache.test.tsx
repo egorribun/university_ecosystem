@@ -228,9 +228,10 @@ describe("ResetPassword legacy cache snapshots", () => {
       cleanupCallbacks.forEach((dispose) => dispose())
       vi.spyOn(Date, "now").mockReturnValue(realDateNow() + RESET_TOKEN_TTL_MS + 1)
       await act(async () => {
-        for (let index = 0; index < capturedTimers.length; index += 1) {
-          const timer = capturedTimers[index]
-          if (timer && !timer.cleared && !timer.fired) timer.callback()
+        // Only the timers armed so far are due; a timer that re-arms itself must
+        // leave a pending one behind for the assertion below instead of looping.
+        for (const timer of [...capturedTimers]) {
+          if (!timer.cleared && !timer.fired) timer.callback()
         }
         await Promise.resolve()
       })
@@ -266,6 +267,15 @@ describe("ResetPassword legacy cache snapshots", () => {
 
       expect(html).toContain('name="password"')
       expect(html).not.toContain(tAuth("reset.invalidLink"))
+      expect(html).not.toContain(tAuth("reset.pwnedWarning"))
+      // Before anything is typed the page explains the rules but carries no strength feedback.
+      const page = document.createElement("div")
+      page.innerHTML = html
+      expect(Array.from(page.querySelectorAll("p"), (paragraph) => paragraph.textContent)).toEqual([
+        tAuth("reset.subtitle"),
+        i18n.t("auth:register.policyHint"),
+        tAuth("reset.linkHelp"),
+      ])
     } finally {
       router.history.destroy()
       queryClient.clear()
@@ -314,6 +324,46 @@ describe("ResetPassword legacy cache snapshots", () => {
 
     mockedNow = rollbackNow
     expect(screen.getByText(tAuth("reset.invalidLink"))).toBeInTheDocument()
+  })
+
+  it("keeps one pruning timer when a second migrated token replaces the first", async () => {
+    const migrationPromises: Promise<unknown>[] = []
+    const { router } = await renderWithMemoryHistory(
+      "/reset?token=" + encodeURIComponent(makeTestToken("first-timer")),
+      observeNavigationPromises(migrationPromises)
+    )
+
+    await screen.findByRole("button", { name: tAuth("reset.saveButton") })
+    await waitForSettledMigration(() => router.state.location.search, migrationPromises)
+    // The captured token's own deadline plus the cache pruning deadline.
+    expect(capturedTimers.filter((timer) => !timer.cleared && !timer.fired)).toHaveLength(2)
+
+    await act(async () => {
+      router.history.push("/reset?token=" + encodeURIComponent(makeTestToken("second-timer")), {})
+    })
+    await waitForSettledMigration(() => router.state.location.search, migrationPromises)
+
+    expect(capturedTimers.filter((timer) => !timer.cleared && !timer.fired)).toHaveLength(2)
+  })
+
+  it("leaves no deadline timer pending once the migrated token has been used", async () => {
+    const migrationPromises: Promise<unknown>[] = []
+    const payloads: unknown[] = []
+    const token = makeTestToken("consumed-timer")
+    const { router } = await renderWithMemoryHistory(
+      "/reset?token=" + encodeURIComponent(token),
+      observeNavigationPromises(migrationPromises)
+    )
+
+    await screen.findByRole("button", { name: tAuth("reset.saveButton") })
+    await waitForSettledMigration(() => router.state.location.search, migrationPromises)
+    expect(capturedTimers.filter((timer) => !timer.cleared && !timer.fired)).toHaveLength(2)
+
+    interceptResetRequests(payloads)
+    await submitValidPassword()
+
+    expect(payloads).toEqual([{ password: typedValue, token }])
+    expect(capturedTimers.filter((timer) => !timer.cleared && !timer.fired)).toEqual([])
   })
 
   it.each([true, false])(

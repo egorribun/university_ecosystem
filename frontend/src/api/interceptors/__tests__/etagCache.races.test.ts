@@ -123,6 +123,40 @@ describe("ETag cache concurrent publication", () => {
     expect(responseCache.get(KEY)?.data).toEqual({ version: 2 })
   })
 
+  it("discards a 304 whose validator was replaced while its HMAC was verified", async () => {
+    await handleEtagResponse(response(1), KEY)
+    const pause = pauseNextSign()
+    const notModified = response(1, 304)
+    const pending = handleEtagResponse(notModified, KEY)
+    await pause.entered
+    try {
+      etagCache.set(KEY, '"v2"')
+    } finally {
+      pause.release()
+      await pending
+    }
+    expect(notModified).toMatchObject({ status: 304, data: null })
+    expect(etagCache.get(KEY)).toBe('"v2"')
+    expect(responseCache.get(KEY)?.data).toEqual({ version: 1 })
+  })
+
+  it("discards a 304 whose body was replaced while its HMAC was verified", async () => {
+    await handleEtagResponse(response(1), KEY)
+    const pause = pauseNextSign()
+    const notModified = response(1, 304)
+    const pending = handleEtagResponse(notModified, KEY)
+    await pause.entered
+    try {
+      responseCache.set(KEY, { data: { version: 3 }, hmac: "unused", ts: Date.now() })
+    } finally {
+      pause.release()
+      await pending
+    }
+    expect(notModified).toMatchObject({ status: 304, data: null })
+    expect(etagCache.get(KEY)).toBe('"v1"')
+    expect(responseCache.get(KEY)?.data).toEqual({ version: 3 })
+  })
+
   it("does not resurrect a pending write after an explicit cache reset", async () => {
     const pause = pauseNextSign()
     const pending = handleEtagResponse(response(1), KEY)

@@ -26,6 +26,22 @@ the pending write deadline. QUIC handles transport keep-alives.
 This fixes message boundaries without introducing a new wire prefix or
 delimiter. The first-party browser client currently uses WebSocket.
 
+## Redis start-up and recovery
+
+Redis may start after the hub. The first ping to the L2 cache Redis and to the
+revocation Redis is retried with exponential backoff (1 s to 8 s), jitter and a
+fixed budget (20 s and 60 s), except when the server rejects the credentials,
+which skips the waiting. An L2 Redis that is still down, or that rejects the
+credentials for now (a rotation in progress), does not cost the hub its client:
+`/health/ready` reports `"redis":"unhealthy"` until it answers or accepts the
+credentials and then turns ready without a restart. A revocation Redis that
+never answers, or rejects its credentials, fails the start and logs the reason
+once (`Revocation Redis initialization failed`), so the orchestrator restarts
+the process.
+After start, command clients and the revocation Pub/Sub subscription reconnect
+on their own; a notice published during the gap is covered by the durable
+checks described under Session lifetime.
+
 ## Session lifetime
 
 A room join refused because admission is temporarily unavailable closes the

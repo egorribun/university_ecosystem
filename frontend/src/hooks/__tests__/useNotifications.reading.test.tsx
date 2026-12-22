@@ -250,6 +250,32 @@ describe("useNotifications — the chat being read in this tab", () => {
     stop()
   })
 
+  it("does not mistake a link to a chat named null for the chat being read when none is open", async () => {
+    const requested = vi.fn()
+    const stop = onChatReadRequested(requested)
+    vi.mocked(fetchNotificationsList).mockResolvedValue(
+      listResult([entry("literal-null", { url: "/messenger/null" })])
+    )
+    const { result } = setup()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    expect(result.current.unreadCount).toBe(1)
+    expect(result.current.data[0]!.read).toBe(false)
+    expect(requested).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it("hands out the loaded list itself while no entry has to be hidden", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("a")]))
+    const { result, rerender } = setup()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    const loaded = result.current.data
+
+    rerender()
+
+    expect(result.current.data).toBe(loaded)
+  })
+
   it("lights the counter for an entry of a chat that is not being read", async () => {
     vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("a")]))
     const { result } = setup()

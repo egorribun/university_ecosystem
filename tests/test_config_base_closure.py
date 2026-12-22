@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import app.core.config.base as base
+from app.core.logging import _redact_free_text
 
 
 def _missing_error(*locations: tuple[object, ...]) -> ValidationError:
@@ -64,8 +65,10 @@ def test_resolve_env_file_warns_for_explicit_example_copy(
         else record.getMessage()
         for record in caplog.records
     ]
-    assert any(str(candidate) in message for message in messages)
-    assert any(str(example) in message for message in messages)
+    # Log records pass through the PII redactor, which can mask digit runs in the
+    # random pytest temp directory; compare with the paths as the logger renders them.
+    assert any(_redact_free_text(str(candidate)) in message for message in messages)
+    assert any(_redact_free_text(str(example)) in message for message in messages)
 
 
 def test_resolve_env_file_accepts_explicit_candidate_with_real_values(
@@ -148,8 +151,10 @@ def test_resolve_env_file_warns_for_default_env_copy(
         else record.getMessage()
         for record in caplog.records
     ]
-    assert any(str(candidate) in message for message in messages)
-    assert any(str(example) in message for message in messages)
+    # Log records pass through the PII redactor, which can mask digit runs in the
+    # random pytest temp directory; compare with the paths as the logger renders them.
+    assert any(_redact_free_text(str(candidate)) in message for message in messages)
+    assert any(_redact_free_text(str(example)) in message for message in messages)
 
 
 @pytest.mark.parametrize("explicit", [False, True], ids=["default", "explicit"])

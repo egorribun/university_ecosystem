@@ -45,9 +45,7 @@ export default function PageFadeIn({
 
   useEffect(() => {
     if (isTestEnvironment || mediaInitializedRef.current) return
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return
-    }
+    if (typeof window.matchMedia !== "function") return
     mediaInitializedRef.current = true
 
     const query = window.matchMedia("(prefers-reduced-motion: reduce)")

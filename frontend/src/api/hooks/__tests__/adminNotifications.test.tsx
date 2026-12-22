@@ -20,6 +20,7 @@ vi.mock("@/api/notifications", () => ({
 }))
 
 import {
+  ADMIN_DEAD_LETTER_PAGE_SIZE,
   adminDeadLetterQueueQueryKey,
   adminDeadLetterQueueQueryOptions,
   invalidateAdminDeadLetterQueue,
@@ -74,6 +75,22 @@ describe("adminDeadLetterQueueQueryOptions", () => {
 
   it("gcTime is 5 * 60_000 (5 minutes)", () => {
     expect(adminDeadLetterQueueQueryOptions().gcTime).toBe(5 * 60_000)
+  })
+
+  it("shares the unparameterised key with the first page of the default size", () => {
+    const firstPage = { offset: 0, limit: ADMIN_DEAD_LETTER_PAGE_SIZE }
+
+    expect(adminDeadLetterQueueQueryOptions(firstPage).queryKey).toBe(adminDeadLetterQueueQueryKey)
+  })
+
+  it.each([
+    ["a later page", { offset: ADMIN_DEAD_LETTER_PAGE_SIZE, limit: ADMIN_DEAD_LETTER_PAGE_SIZE }],
+    ["a first page of another size", { offset: 0, limit: ADMIN_DEAD_LETTER_PAGE_SIZE + 5 }],
+  ])("keeps %s under a key of its own", (_label, page) => {
+    expect(adminDeadLetterQueueQueryOptions(page).queryKey).toEqual([
+      ...adminDeadLetterQueueQueryKey,
+      page,
+    ])
   })
 
   it("queryFn is callable", () => {

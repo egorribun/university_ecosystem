@@ -132,7 +132,8 @@ export const NewsList = ({
   }
 
   /* ── Card grid ── */
-  const showRefetchBar = isFetching && !isInitialLoading && !isFetchingNextPage
+  // The initial load returned above, so a fetch here is a refresh or a next page.
+  const showRefetchBar = isFetching && !isFetchingNextPage
 
   return (
     <section aria-label={t("news:pageTitle")}>
