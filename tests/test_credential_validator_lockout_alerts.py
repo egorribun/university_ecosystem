@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import nats.errors
 import pytest
 from fastapi import BackgroundTasks, HTTPException, Request, status
 
@@ -150,16 +151,61 @@ async def test_a_lock_within_the_cooldown_sends_no_second_email() -> None:
     send_alert.assert_not_awaited()
 
 
+async def _answer_during(
+    failure: Exception, *, known: bool
+) -> tuple[CredentialValidator, AsyncMock, tuple[int, str, dict[str, str] | None]]:
+    """The public answer to the guess that starts a lock while publishing fails."""
+    validator = _validator(triggered=True)
+    with patch(
+        "app.tasks.email.send_lockout_alert.kick", new=AsyncMock(side_effect=failure)
+    ) as publish:
+        with pytest.raises(HTTPException) as caught:
+            await _fail(validator, known=known, background=BackgroundTasks())
+    error = caught.value
+    return validator, publish, (error.status_code, error.detail, error.headers)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ConnectionError("broker unavailable"),
+        TimeoutError(),
+        nats.errors.NoServersError(),
+        RuntimeError("NATS JetStream not available"),
+    ],
+    ids=["connection", "timeout", "nats", "jetstream"],
+)
 @pytest.mark.asyncio
-async def test_an_email_that_cannot_be_queued_releases_its_claim() -> None:
+async def test_a_broker_outage_does_not_show_which_accounts_exist(
+    failure: Exception,
+) -> None:
+    with patch("app.services.auth.credential_validator.logger") as log:
+        known_validator, publish, known = await _answer_during(failure, known=True)
+        _, unpublished, unknown = await _answer_during(failure, known=False)
+
+    assert known == unknown
+    assert known[0] == status.HTTP_423_LOCKED
+    publish.assert_awaited_once()
+    unpublished.assert_not_awaited()
+    # The claim is released, so the next lock sends the notice.
+    known_validator.lockout_service.release_owner_alert.assert_awaited_once_with(
+        "known@example.test"
+    )
+    log.warning.assert_called_once_with(
+        "lockout_alert_not_queued", error_type=type(failure).__name__
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_queueing_error_surfaces_and_releases_the_claim() -> None:
     validator = _validator(triggered=True)
 
     with patch.object(
         validator,
         "_trigger_lockout_alert",
-        new=AsyncMock(side_effect=ConnectionError("broker unavailable")),
+        new=AsyncMock(side_effect=TypeError("not serialisable")),
     ):
-        with pytest.raises(ConnectionError):
+        with pytest.raises(TypeError):
             await _fail(validator, known=True, background=BackgroundTasks())
 
     validator.lockout_service.release_owner_alert.assert_awaited_once_with(

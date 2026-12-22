@@ -11,12 +11,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from argon2 import PasswordHasher
 from fastapi import BackgroundTasks, HTTPException, Request, status
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
-from app.auth.security import get_password_hash
+from app.auth.security import argon2_hasher, get_password_hash
 from app.core import database
 from app.core.config import settings
 from app.core.localization import translate
@@ -573,16 +574,16 @@ async def test_parallel_guesses_from_many_addresses_reveal_one_answer_per_delay(
     failures_recorded = asyncio.Event()
     real_register = LockoutService.register_failed_attempt
 
-    async def gated_verify(password: str, _encoded: str) -> tuple[bool, None]:
+    async def gated_verify(password: str, _encoded: str) -> bool:
         nonlocal entered
         entered += 1
         if entered == 3:
             all_passed_lockout_read.set()
         await asyncio.wait_for(all_passed_lockout_read.wait(), _GATE_TIMEOUT_SECONDS)
         if password != correct:
-            return False, None
+            return False
         await asyncio.wait_for(failures_recorded.wait(), _GATE_TIMEOUT_SECONDS)
-        return True, None
+        return True
 
     async def counting_register(self, *args):
         nonlocal recorded
@@ -593,9 +594,7 @@ async def test_parallel_guesses_from_many_addresses_reveal_one_answer_per_delay(
             if recorded == 2:
                 failures_recorded.set()
 
-    monkeypatch.setattr(
-        credential_validator, "verify_and_update_password", gated_verify
-    )
+    monkeypatch.setattr(credential_validator, "verify_password", gated_verify)
     monkeypatch.setattr(LockoutService, "register_failed_attempt", counting_register)
 
     with patch("app.tasks.email.send_lockout_alert.kick", new=AsyncMock()):
@@ -655,17 +654,15 @@ async def _released_in_order(
     all_entered = asyncio.Event()
     turns = {password: asyncio.Event() for password in passwords}
 
-    async def gated_verify(password: str, _encoded: str) -> tuple[bool, None]:
+    async def gated_verify(password: str, _encoded: str) -> bool:
         nonlocal entered
         entered += 1
         if entered == len(plan):
             all_entered.set()
         await asyncio.wait_for(turns[password].wait(), _GATE_TIMEOUT_SECONDS)
-        return password == correct, None
+        return password == correct
 
-    monkeypatch.setattr(
-        credential_validator, "verify_and_update_password", gated_verify
-    )
+    monkeypatch.setattr(credential_validator, "verify_password", gated_verify)
     counted = MagicMock()
     monkeypatch.setattr(credential_validator.metrics, "record_login_failure", counted)
 
@@ -834,12 +831,93 @@ async def test_cleanup_drops_unregistered_emails_once_the_lockout_window_passed(
     assert await stored() == [False, True, True, False]
 
 
+def _outdated_hash(password: str) -> str:
+    """An Argon2id hash made with older parameters than the current ones."""
+    return PasswordHasher(time_cost=1, memory_cost=8_192, parallelism=1).hash(password)
+
+
+async def test_only_an_accepted_login_upgrades_an_outdated_hash(
+    db_session, user_factory, lockout_clock, monkeypatch
+):
+    monkeypatch.setattr(auth_models, "datetime", lockout_clock)
+    password = make_test_password()
+    old_hash = _outdated_hash(password)
+    user = await user_factory(hashed_password=old_hash)
+    real_verify = credential_validator.verify_password
+    hashed = AsyncMock(wraps=credential_validator.get_password_hash)
+    monkeypatch.setattr(credential_validator, "get_password_hash", hashed)
+
+    async def locked_while_verifying(attempted: str, encoded: str) -> bool:
+        # Failures of parallel guesses lock this source meanwhile.
+        async with database.async_session() as other:
+            await _seed(other, user.email, CLIENT_IP, lockout_clock.current, count=5)
+        return await real_verify(attempted, encoded)
+
+    async def stored_hash() -> str:
+        await db_session.refresh(user)
+        return user.hashed_password
+
+    monkeypatch.setattr(credential_validator, "verify_password", locked_while_verifying)
+    with pytest.raises(HTTPException) as rejected:
+        async with database.async_session() as session:
+            await _validate(session, CLIENT_IP, user.email, password)
+
+    assert rejected.value.status_code == status.HTTP_423_LOCKED
+    hashed.assert_not_awaited()
+    assert await stored_hash() == old_hash
+    assert await _stored_sources(db_session, user.email) == [CLIENT_IP] * 5
+
+    monkeypatch.setattr(credential_validator, "verify_password", real_verify)
+    lockout_clock.advance(30)
+    async with database.async_session() as session:
+        await _validate(session, CLIENT_IP, user.email, password)
+
+    upgraded = await stored_hash()
+    assert upgraded != old_hash
+    assert not argon2_hasher.check_needs_rehash(upgraded)
+    assert await real_verify(password, upgraded)
+    assert await _stored_sources(db_session, user.email) == []
+
+
+async def test_guesses_during_a_broker_outage_do_not_show_which_accounts_exist(
+    db_session, user_factory, lockout_clock, monkeypatch
+):
+    monkeypatch.setattr(auth_models, "datetime", lockout_clock)
+    password = make_test_password()
+    wrong = make_test_password(excluding=(password,))
+    user = await user_factory(
+        hashed_password=await get_password_hash(password),
+        email_verified_at=lockout_clock.current,
+    )
+
+    async def five_guesses(email: str) -> list[tuple[int, str, object]]:
+        answers = []
+        for _ in range(5):
+            async with database.async_session() as session:
+                with pytest.raises(HTTPException) as caught:
+                    await _validate(session, ATTACKER_IP, email, wrong)
+            error = caught.value
+            answers.append((error.status_code, error.detail, error.headers))
+        return answers
+
+    outage = AsyncMock(side_effect=TimeoutError())
+    with patch("app.tasks.email.send_lockout_alert.kick", new=outage):
+        known = await five_guesses(user.email)
+        unknown = await five_guesses(_email())
+
+    assert known == unknown
+    assert [answer[0] for answer in known] == [401, 401, 401, 401, 423]
+    outage.assert_awaited_once()
+    # No marker is left behind: the next lock sends the notice.
+    assert await _stored_sources(db_session, user.email) == [ATTACKER_IP] * 5
+
+
 async def test_unreadable_lockout_history_stops_login_before_the_password_check(
     db_session, user_factory, lockout_clock, monkeypatch
 ):
     user = await user_factory()
-    verify = AsyncMock(return_value=(True, None))
-    monkeypatch.setattr(credential_validator, "verify_and_update_password", verify)
+    verify = AsyncMock(return_value=True)
+    monkeypatch.setattr(credential_validator, "verify_password", verify)
     outage = OperationalError("select", {}, ConnectionError("database unavailable"))
     monkeypatch.setattr(
         "app.repositories.auth_repository.AuthRepository.get_failed_attempts",

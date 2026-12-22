@@ -295,6 +295,7 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
 ) -> None:
     import asyncio
 
+    from argon2 import PasswordHasher
     from fastapi import BackgroundTasks, HTTPException
 
     from app.auth.security import get_password_hash, verify_password
@@ -311,7 +312,10 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
 
     old_password = make_test_password(length=27)
     new_password = make_test_password(length=27, excluding=(old_password,))
-    test_user.hashed_password = await get_password_hash(old_password)
+    # Older Argon2id parameters, so that the accepted login upgrades the hash.
+    test_user.hashed_password = PasswordHasher(
+        time_cost=1, memory_cost=8_192, parallelism=1
+    ).hash(old_password)
     test_user.mfa_epoch = 0
     await db_session.commit()
     uow = uow_from_session(db_session)
@@ -359,16 +363,15 @@ async def test_late_password_rehash_cannot_restore_prechange_password(
     credentials_verified = asyncio.Event()
     resume_rehash = asyncio.Event()
 
-    async def verify_then_pause(password: str, encoded: str) -> tuple[bool, str]:
-        assert await verify_password(password, encoded)
-        upgraded = await get_password_hash(password)
+    async def hash_then_pause(password: str, *, validate_policy: bool) -> str:
+        upgraded = await get_password_hash(password, validate_policy=validate_policy)
         credentials_verified.set()
         await resume_rehash.wait()
-        return True, upgraded
+        return upgraded
 
     with patch(
-        "app.services.auth.credential_validator.verify_and_update_password",
-        verify_then_pause,
+        "app.services.auth.credential_validator.get_password_hash",
+        hash_then_pause,
     ):
         pending = asyncio.create_task(
             validator.validate_credentials(

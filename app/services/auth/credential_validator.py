@@ -4,9 +4,15 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
+import nats.errors
 from fastapi import BackgroundTasks, Request, status
 
-from app.auth.security import verify_and_update_password, verify_dummy_password
+from app.auth.security import (
+    argon2_hasher,
+    get_password_hash,
+    verify_dummy_password,
+    verify_password,
+)
 from app.core import metrics
 from app.core.logging import get_logger
 
@@ -77,9 +83,7 @@ class CredentialValidator:
             await verify_dummy_password(password)
             await self._handle_invalid_user(normalized_email, request, locale, bg_tasks)
 
-        verified, new_hash = await verify_and_update_password(
-            password, str(user.hashed_password)
-        )
+        verified = await verify_password(password, str(user.hashed_password))
 
         if not verified:
             from app.core.localization import resolve_locale
@@ -88,14 +92,6 @@ class CredentialValidator:
             await self._handle_invalid_password(
                 user, normalized_email, request, user_locale, bg_tasks
             )
-
-        upgraded = True
-        if new_hash:
-            upgraded = await self.user_repo.rehash_password_if_current(
-                user.id, expected_hash=str(user.hashed_password), new_hash=new_hash
-            )
-            if upgraded:
-                await self.uow.commit()
 
         # Failures recorded while this login waited for its hash slot may have
         # activated the lockout (ADR-063). Re-read it under the per-email lock in
@@ -109,15 +105,6 @@ class CredentialValidator:
             await self.uow.commit()
             self._raise_locked(user, request, locale, lock_until)
 
-        if not upgraded:
-            # A password change/reset won the account lock after credential
-            # verification. Never restore the old credential through rehash.
-            # Checked after the lockout, so that two parallel copies of one
-            # correct password are not told apart from wrong guesses.
-            from app.api.validation import raise_unauthorized
-
-            raise_unauthorized(locale, "errors.auth.credentials_invalid")
-
         cleared = await self.lockout_service.clear_failed_attempts(
             normalized_email, client_ip
         )
@@ -129,7 +116,33 @@ class CredentialValidator:
                 reason="successful_login",
             )
 
+        # Only an accepted login upgrades its hash. Under a lock the correct
+        # password must cost what a wrong one costs and change nothing.
+        await self._upgrade_password_hash(user, password, locale)
+
         return user
+
+    async def _upgrade_password_hash(
+        self, user: UserAuthDTO, password: str, locale: str
+    ) -> None:
+        """Rehash a verified password whose Argon2id parameters are outdated."""
+        current_hash = str(user.hashed_password)
+        if not (
+            current_hash.startswith("$argon2id$")
+            and argon2_hasher.check_needs_rehash(current_hash)
+        ):
+            return
+        new_hash = await get_password_hash(password, validate_policy=False)
+        upgraded = await self.user_repo.rehash_password_if_current(
+            user.id, expected_hash=current_hash, new_hash=new_hash
+        )
+        if not upgraded:
+            # A password change/reset won the account lock after credential
+            # verification. Never restore the old credential through rehash.
+            from app.api.validation import raise_unauthorized
+
+            raise_unauthorized(locale, "errors.auth.credentials_invalid")
+        await self.uow.commit()
 
     def _raise_locked(
         self,
@@ -316,6 +329,11 @@ class CredentialValidator:
                 email, user.full_name or "", lock_until, attempts, locale
             )
             queued = True
+        except (OSError, RuntimeError, nats.errors.Error) as exc:
+            # The broker is unavailable (RuntimeError: JetStream is not ready).
+            # The login keeps its ordinary answer: a different one would show
+            # which accounts are sent e-mail.
+            logger.warning("lockout_alert_not_queued", error_type=type(exc).__name__)
         finally:
             if not queued:
                 await self.lockout_service.release_owner_alert(email)

@@ -100,17 +100,17 @@ async def test_concurrent_failures_lock_out_a_verified_password(
     failures_recorded = asyncio.Event()
     real_register = LockoutService.register_failed_attempt
 
-    async def gated_verify(password: str, _encoded: str) -> tuple[bool, None]:
+    async def gated_verify(password: str, _encoded: str) -> bool:
         nonlocal entered
         entered += 1
         if entered == 3:
             all_passed_lockout_read.set()
         await asyncio.wait_for(all_passed_lockout_read.wait(), _GATE_TIMEOUT_SECONDS)
         if password != correct:
-            return False, None
+            return False
         # Release the verified login only after both failures are committed.
         await asyncio.wait_for(failures_recorded.wait(), _GATE_TIMEOUT_SECONDS)
-        return True, None
+        return True
 
     async def counting_register(self, attempt_email, user_id, client_ip):
         nonlocal recorded
@@ -121,9 +121,7 @@ async def test_concurrent_failures_lock_out_a_verified_password(
             if recorded == 2:
                 failures_recorded.set()
 
-    monkeypatch.setattr(
-        credential_validator, "verify_and_update_password", gated_verify
-    )
+    monkeypatch.setattr(credential_validator, "verify_password", gated_verify)
     monkeypatch.setattr(LockoutService, "register_failed_attempt", counting_register)
 
     with patch("app.tasks.email.send_lockout_alert.kick", new=AsyncMock()):
@@ -184,8 +182,8 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
 
     with patch.object(
         credential_validator,
-        "verify_and_update_password",
-        AsyncMock(return_value=(True, None)),
+        "verify_password",
+        AsyncMock(return_value=True),
     ):
         with pytest.raises(HTTPException) as rejected:
             await validator.validate_credentials(

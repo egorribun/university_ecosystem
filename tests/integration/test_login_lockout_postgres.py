@@ -247,17 +247,15 @@ async def test_queued_guesses_record_one_failure_and_answer_alike(
         all_entered = asyncio.Event()
         turns = {password: asyncio.Event() for password in passwords}
 
-        async def gated_verify(password: str, _encoded: str) -> tuple[bool, None]:
+        async def gated_verify(password: str, _encoded: str) -> bool:
             nonlocal entered
             entered += 1
             if entered == len(passwords):
                 all_entered.set()
             await asyncio.wait_for(turns[password].wait(), 60)
-            return password == correct, None
+            return password == correct
 
-        monkeypatch.setattr(
-            credential_validator, "verify_and_update_password", gated_verify
-        )
+        monkeypatch.setattr(credential_validator, "verify_password", gated_verify)
         with patch("app.tasks.email.send_lockout_alert.kick", new=AsyncMock()) as mail:
             async with asyncio.timeout(120), asyncio.TaskGroup() as group:
                 guesses = [

@@ -69,6 +69,9 @@ event and metric, no login history entry and no e-mail. Only guesses decided
 while no lock is active therefore say anything about the password, and sending
 them in parallel yields no more such answers than sending them one by one.
 
+An outdated password hash is upgraded only after a login is accepted, so a locked
+login neither computes a new hash nor writes the account.
+
 Nothing is added while a lock is active, so a burst neither extends the lock nor
 grows the history. With the defaults an attack leaves at most about 1,500 rows
 for one email in the 24-hour window, which bounds the query that sums them. That
@@ -89,7 +92,8 @@ instances. One message a day is enough to prompt a password change; without the
 limit a single address could cause 29 messages a day. The first lock of a period
 always sends. The limit is a marker row in the lockout history (`ip_address` set
 to `owner-alert`), written under the per-email lock and removed again if the
-message cannot be queued. No rule counts it and a successful login does not
+message cannot be queued. A broker outage is logged and does not change the
+login's answer; the next failure that starts a lock tries again. No rule counts it and a successful login does not
 delete it. A history window shorter than a day shortens the pause with it,
 because the marker is pruned with the history.
 
@@ -127,6 +131,13 @@ behaviour until replaced.
 
 ## Consequences and residual risk
 
+- **A second attack in a day sends no second e-mail.** An attack within 24 hours
+  of any notice is not announced, even when that notice came from the owner's own
+  typos, so the owner may take it for their own mistake and hear nothing more
+  that day. This is accepted: the e-mail only advises, the lockout limits guessing
+  whether or not one is sent, and every lock start is written to the audit log
+  (`auth.login.locked`). Without the limit, anyone could flood the owner's inbox,
+  which also buries the warning.
 - **The owner can still be slowed down by a distributed attacker.** Someone
   guessing from four or more sources can restart the delay each time it ends.
   The owner, from any address, then receives 423 and may repeatedly lose the race
@@ -144,10 +155,11 @@ behaviour until replaced.
 - **A wrong `TRUSTED_PROXIES` value fails towards locking.** All clients then
   appear as the proxy and share one source, as under ADR-056. Staging and
   production refuse an empty list.
-- **Response time still differs for one kind of account.** If the Argon2
-  parameters in code are raised, a correct password for a not yet upgraded hash
-  also computes the new hash, whether or not a lock is active, and so answers
-  later than a wrong one. This predates the decision.
+- **Response time can still tell some accounts apart.** An account whose hash
+  predates an Argon2 parameter change is verified at its old cost until its next
+  accepted login, unlike the check for an unknown email. While the message broker
+  is down, a guess that is due an e-mail waits for publishing to fail (about five
+  seconds) before the same answer. Both predate the decision.
 
 ## References
 
