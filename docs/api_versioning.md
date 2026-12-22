@@ -154,7 +154,7 @@ one, and no request or response schema changes. The same revision
 (`202612130001`) bounds the nine `spotify_integrations` text columns, whose values
 come from the Spotify API rather than from a client request; the writer fits them
 to their bounds and no request is affected (revision `202612220001` later erases
-its rows). This exception is limited to the attachment file name and does not
+its rows and `202612220002` drops it). This exception is limited to the attachment file name and does not
 authorize other breaking v1 changes.
 
 ## One-time v1 removal exception: Spotify integration (2026-12-22)

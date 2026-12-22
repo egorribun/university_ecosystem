@@ -29,16 +29,17 @@ VERSIONS = ROOT / "alembic" / "versions"
 
 
 # Retired runtime models remain physical baseline tables with reviewed defaults.
-RETIRED_RUNTIME_TABLES = frozenset(
-    {"spotify_integrations", "user_stats", "vector_chunks"}
-)
+RETIRED_RUNTIME_TABLES = frozenset({"user_stats", "vector_chunks"})
+# Baseline tables a later revision drops (202612220002): no metadata owns them.
+DROPPED_TABLES = frozenset({"spotify_integrations"})
 
 
 def _runtime_specs() -> tuple[ScalarDefault, ...]:
     return tuple(
         spec
         for spec in SCALAR_DEFAULTS
-        if spec.qualified.split(".", 1)[0] not in RETIRED_RUNTIME_TABLES
+        if spec.qualified.split(".", 1)[0]
+        not in RETIRED_RUNTIME_TABLES | DROPPED_TABLES
     )
 
 
@@ -88,6 +89,8 @@ def test_every_spec_targets_a_reviewed_type_family() -> None:
     }
     for spec in SCALAR_DEFAULTS:
         table, field = spec.qualified.split(".", 1)
+        if table in DROPPED_TABLES:
+            continue
         column = metadata.tables[table].c[field]
         assert isinstance(column.type, types[spec.family]), spec.qualified
         assert column.nullable is False, spec.qualified
@@ -97,12 +100,13 @@ def test_every_spec_targets_a_reviewed_type_family() -> None:
         )
         assert str(column.server_default.arg) == expected, spec.qualified
     assert RETIRED_RUNTIME_TABLES.isdisjoint(Base.metadata.tables)
+    assert DROPPED_TABLES.isdisjoint(metadata.tables)
     assert (
         sum(
             spec.qualified.split(".", 1)[0] in RETIRED_RUNTIME_TABLES
             for spec in SCALAR_DEFAULTS
         )
-        == 14
+        == 12
     )
 
 
@@ -132,6 +136,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612130001_bound_text_columns_and_add_checks.py",
         "202612140001_add_chat_participants_joined_at.py",
         "202612220001_erase_spotify_integration_data.py",
+        "202612220002_drop_spotify_integration.py",
     ]
 
 

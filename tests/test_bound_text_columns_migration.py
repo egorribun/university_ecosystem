@@ -13,7 +13,6 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 import app.models as models
-from app.core.db.retained_table_metadata import build_migration_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = ROOT / "alembic" / "versions"
@@ -28,8 +27,8 @@ VOCABULARY_COLUMNS = frozenset(
     }
 )
 
-# The mapped models plus the retained schemas of retired ones.
-METADATA = build_migration_metadata(models.Base.metadata, dialect_name="postgresql")
+# Tables a later revision drops (202612220002), so no model maps them any more.
+DROPPED_TABLES = frozenset({"spotify_integrations"})
 
 
 def _migration() -> ModuleType:
@@ -63,7 +62,7 @@ def _statements(operation: object) -> list[str]:
 def _model_checks() -> dict[tuple[str, str], str]:
     return {
         (table.name, constraint.name): constraint.sqltext.text
-        for table in METADATA.tables.values()
+        for table in models.Base.metadata.tables.values()
         for constraint in table.constraints
         if isinstance(constraint, sa.CheckConstraint) and constraint.name
     }
@@ -168,6 +167,8 @@ def test_every_constraint_matches_the_model_declaration() -> None:
     model_checks = _model_checks()
 
     for table, name, condition in migration._constraints():
+        if table in DROPPED_TABLES:
+            continue
         assert model_checks[(table, name)] == condition
         assert len(name) <= 63
 
@@ -187,11 +188,14 @@ def test_every_model_check_is_created_by_a_revision() -> None:
     assert missing == []
 
 
-@pytest.mark.parametrize(("table", "column", "limit"), _migration()._LENGTH_LIMITS)
+@pytest.mark.parametrize(
+    ("table", "column", "limit"),
+    [bound for bound in _migration()._LENGTH_LIMITS if bound[0] not in DROPPED_TABLES],
+)
 def test_bounded_column_is_an_unbounded_string_with_a_matching_check(
     table: str, column: str, limit: int
 ) -> None:
-    mapped = METADATA.tables[table].c[column]
+    mapped = models.Base.metadata.tables[table].c[column]
     assert type(mapped.type) is sa.String
     assert mapped.type.length is None
     assert _model_checks()[(table, f"ck_{table}_{column}_max_length")] == (
@@ -204,7 +208,7 @@ def test_no_text_column_is_left_without_a_bound() -> None:
     checks = _model_checks()
     unbounded = [
         f"{table.name}.{column.name}"
-        for table in METADATA.tables.values()
+        for table in models.Base.metadata.tables.values()
         for column in table.columns
         if type(column.type) is sa.String
         and column.type.length is None
@@ -218,7 +222,7 @@ def test_no_text_column_is_left_without_a_bound() -> None:
 def test_vocabulary_column_is_bounded_by_its_domain_check(
     table: str, column: str
 ) -> None:
-    mapped = METADATA.tables[table].c[column]
+    mapped = models.Base.metadata.tables[table].c[column]
     assert mapped.type.length is None
     vocabulary_checks = [
         text
@@ -243,7 +247,7 @@ def test_no_model_column_keeps_a_length_the_baseline_never_applied() -> None:
     }
     bounded = [
         (table.name, column.name, column.type.length)
-        for table in METADATA.tables.values()
+        for table in models.Base.metadata.tables.values()
         for column in table.columns
         if type(column.type) is sa.String and column.type.length is not None
     ]

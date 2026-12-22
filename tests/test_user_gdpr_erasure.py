@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Column, MetaData, Table, Uuid, select
+from sqlalchemy import select
 
 import app.models as models
 from app.core.exceptions.domain import PermissionDenied
@@ -380,28 +380,3 @@ async def test_compliance_create_user_delegates_without_double_audit(
     )
     audit.log.assert_called_once()
     assert audit.log.call_args.args[0] == SecurityEvent.ADMIN_USER_CREATE
-
-
-@pytest.mark.asyncio
-async def test_delete_sensitive_data_clears_the_retired_spotify_table(
-    db_session,
-) -> None:
-    """An earlier release can still write a row after the erase (ADR-062)."""
-    retired = Table(
-        "spotify_integrations",
-        MetaData(),
-        Column("user_id", Uuid(), primary_key=True),
-    )
-    leaver, keeper = uuid4(), uuid4()
-    connection = await db_session.connection()
-    await connection.run_sync(retired.create)
-    try:
-        await db_session.execute(
-            retired.insert(), [{"user_id": leaver}, {"user_id": keeper}]
-        )
-        await UserRepository(db_session).delete_sensitive_data(leaver)
-        remaining = await db_session.scalars(select(retired.c.user_id))
-        assert remaining.all() == [keeper]
-    finally:
-        await connection.run_sync(retired.drop)
-        await db_session.commit()
