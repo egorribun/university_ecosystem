@@ -14,6 +14,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import engine
 from app.core.logging import get_logger
+from app.services.runtime_grants import (
+    RuntimeGrantsError,
+    lock_runtime_grants,
+    narrow_runtime_grants,
+)
 
 logger = get_logger(__name__)
 
@@ -187,14 +192,17 @@ async def _isolate_audit_partitions(conn: Any) -> None:
         {"table_name": _AUDIT_PARTITION_TABLE},
     )
     rows = result.all()
+    if not rows:
+        return
+    # Two replicas revoking on one leaf fail with 'tuple concurrently updated'.
+    await lock_runtime_grants(conn)
     for row in rows:
         relation = (
             f"{preparer.quote_identifier(row.child_schema)}."
             f"{preparer.quote_identifier(row.partition_name)}"
         )
         await _revoke_runtime_access(conn, relation)
-    if rows:
-        await conn.commit()
+    await conn.commit()
 
 
 @dataclass(frozen=True, slots=True)
@@ -629,7 +637,9 @@ async def start_partition_management_scheduler(
 
 
 async def run_maintenance() -> int:
-    """Create, prune and isolate partitions; return the process exit status.
+    """Create, prune and isolate partitions and narrow the runtime grants.
+
+    Returns the process exit status.
 
     Run by the migrations service as ``python -m app.services.partition_manager``
     immediately after ``alembic upgrade head``, under the migrator login. Any
@@ -640,8 +650,16 @@ async def run_maintenance() -> int:
         if not await ensure_partitions_exist(strict=True):
             logger.error("Partition maintenance refused: run it as the migrator role")
             return 1
+        async with engine.connect() as conn:
+            if conn.dialect.name == "postgresql":
+                # The tables of a first migration still carry the default grants.
+                await narrow_runtime_grants(conn)
         logger.info("Partition maintenance completed")
         return 0
+    except RuntimeGrantsError as exc:
+        # Its message names only roles and relations, and says what to change.
+        logger.error("Partition maintenance failed: %s", exc)
+        return 1
     except Exception as exc:  # RZ-22-01-JUSTIFIED: domain exception conversion
         # Every maintenance failure maps to exit status 1. Only the class name is
         # logged: avoid error text, which may contain SQL or connection details.

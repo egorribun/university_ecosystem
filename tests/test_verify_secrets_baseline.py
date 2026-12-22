@@ -49,6 +49,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_E2EXVFB_PINS") or {}),
         **(globals().get("_SHARD_RERUN_PINS") or {}),
         **(globals().get("_SARIFRETIRE_PINS") or {}),
+        **(globals().get("_RENEWAL_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -997,8 +998,11 @@ def _nov4_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rebound = copy.deepcopy(records)
     else:
         rebound = _nov4_trivy_ignore_policy_digest_rebind(records)
-    # The live verifier pins only the current minimum-length copy identity too.
-    return _min_length_copy_current_view(_nov13_trivy_current_view(rebound))
+    # The live verifier pins only the current minimum-length copy identity and
+    # the renewal Trivy identity too.
+    return _renewal_current_view(
+        _min_length_copy_current_view(_nov13_trivy_current_view(rebound))
+    )
 
 
 # STEP5 owner-authored 1:1 rebind of the Trivy fixture ignore-policy digest after
@@ -1072,9 +1076,13 @@ def _nov13_verify_dispositions(
         # live paths and digest literals of the cleanup rebind.
         policy_or_document = {
             **policy_or_document,
-            "records": _nightly96_current_view(
-                _cleanup1212_current_view(
-                    _min_length_copy_current_view(_nov13_trivy_current_view(records))
+            "records": _renewal_current_view(
+                _nightly96_current_view(
+                    _cleanup1212_current_view(
+                        _min_length_copy_current_view(
+                            _nov13_trivy_current_view(records)
+                        )
+                    )
                 )
             ),
         }
@@ -1092,9 +1100,7 @@ def _nov13_trivy_predecessor_identities() -> frozenset[
     tuple[str, str, tuple[int, ...]]
 ]:
     """Return the verifier's Trivy identities with the live digest made predecessor."""
-    current = tuple(
-        _nov13_trivy_identity_bytes(_DEC11_TRIVY_CURRENT_IGNORE_POLICY_DIGEST)
-    )
+    current = tuple(_renewal_identity(_RENEWAL_IGNORE, 1))
     previous = tuple(
         _nov13_trivy_identity_bytes(_NOV13_TRIVY_PREVIOUS_IGNORE_POLICY_DIGEST)
     )
@@ -1281,15 +1287,18 @@ def test_live_dispositions_retire_only_exact_deleted_sources() -> None:
     )
     assert len(validated) == 509
     assert all(finding.path not in _RETIRED_DISPOSITION_PATHS for finding in validated)
-    live_today = verifier.date(2026, 11, 16)
+    # ADR-047: the shared expiry renewal reviewed the 524 records on 2026-12-15.
+    live_today = verifier.date(2026, 12, 15)
     frozen = _frozen_rc_manifest_sha() is not None
     if frozen:
-        # ADR-047: the frozen-RC record is reviewed at freeze time, after the
-        # 2026-11-16 reference date of the other 524 records.
-        live_today = verifier.date.fromisoformat(
-            json.loads((root / _FROZEN_RC_POLICY).read_bytes())["records"][
-                _FROZEN_RC_SLOT
-            ]["reviewed_on"]
+        # The frozen-RC record is reviewed at freeze time.
+        live_today = max(
+            live_today,
+            verifier.date.fromisoformat(
+                json.loads((root / _FROZEN_RC_POLICY).read_bytes())["records"][
+                    _FROZEN_RC_SLOT
+                ]["reviewed_on"]
+            ),
         )
     live_validated = _cleanup1212_load_candidate(repository_root=root, today=live_today)
     assert len(live_validated) == 524 + frozen
@@ -8997,6 +9006,25 @@ def _disposition_document(*records: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _with_shared_renewal(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copies of ``records`` that carry the shared renewal pair.
+
+    ``verifier.main`` checks approvals against the real clock, so the records
+    these tests commit carry the shared renewal dates of ADR-047 (owner
+    approved 2026-12-06) instead of their original approval, which lapses on
+    2027-01-10.
+    """
+
+    return [
+        {
+            **copy.deepcopy(record),
+            "reviewed_on": verifier._DISPOSITION_RENEWAL_REVIEW.isoformat(),
+            "expires_on": verifier._DISPOSITION_RENEWAL_EXPIRY.isoformat(),
+        }
+        for record in records
+    ]
+
+
 def _reviewed_exact_disposition(
     path: str,
     finding_type: str,
@@ -10466,7 +10494,9 @@ def test_main_uses_trusted_exact_dispositions(
     tmp_path: Path,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -10496,7 +10526,10 @@ def test_owner_authored_candidate_disposition_is_explicit_opt_in(
     policy_path = repository / "quality" / "security-false-positive-dispositions.json"
     policy_path.parent.mkdir(parents=True)
     policy_path.write_text(
-        json.dumps(_disposition_document(_reviewed_disposition())), encoding="utf-8"
+        json.dumps(
+            _disposition_document(*_with_shared_renewal([_reviewed_disposition()]))
+        ),
+        encoding="utf-8",
     )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
@@ -10551,7 +10584,9 @@ def test_push_can_use_accepted_head_policy_while_source_diff_uses_before_sha(
     tmp_path: Path,
 ) -> None:
     repository, before_sha = _new_git_fixture(tmp_path)
-    current_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    current_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -10580,7 +10615,9 @@ def test_trusted_disposition_does_not_allow_new_baseline_suppression(
     tmp_path: Path,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -10610,7 +10647,9 @@ def test_trusted_disposition_does_not_allow_added_inline_pragma(
     tmp_path: Path,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_reviewed_disposition()])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_reviewed_disposition()])
+    )
     marker_path = repository / "new_source.py"
     marker_path.write_text(
         f"value = 'synthetic'  # {_inline_pragma_marker()}\n", encoding="utf-8"
@@ -11541,8 +11580,7 @@ def test_fixture_digests_are_bound_to_embedded_powershell_literals() -> None:
 
 
 def test_trivy_checksum_digests_are_bound_to_validator_constants() -> None:
-    root = Path(__file__).resolve().parents[1]
-    source = ast.parse((root / _TRIVY_DISPOSITION_PATH).read_text(encoding="utf-8"))
+    source = ast.parse(_renewal_live_bytes(_TRIVY_DISPOSITION_PATH))
     values: dict[str, str] = {}
     for node in ast.walk(source):
         if not isinstance(node, ast.Assign):
@@ -32100,7 +32138,9 @@ def test_nov9_wasm_cli_trusted_scan_rejects_unmatched_findings(
     mutation: str,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, _NOV9_WASM_CLI_EXPECTED_RECORDS)
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal(_NOV9_WASM_CLI_EXPECTED_RECORDS)
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -32596,7 +32636,9 @@ def test_nov11_go_image_trusted_scan_refuses_unmatched_findings(
     mutation: str,
 ) -> None:
     repository, _ = _new_git_fixture(tmp_path)
-    trusted_sha = _commit_dispositions(repository, [_NOV11_GO_IMAGE_APPROVED_RECORD])
+    trusted_sha = _commit_dispositions(
+        repository, _with_shared_renewal([_NOV11_GO_IMAGE_APPROVED_RECORD])
+    )
     monkeypatch.setattr(
         verifier, "__file__", str(repository / "scripts" / "verify_secrets_baseline.py")
     )
@@ -54856,6 +54898,7 @@ _FROZEN_RC_EVIDENCE = (
     "Literal omitted."
 )
 _FROZEN_RC_FIRST_REVIEW = "2026-12-03"
+# v1.1 freeze after 2027-01-10: the owner must approve a new expiry here first.
 _FROZEN_RC_EXPIRY = "2027-01-10"
 
 
@@ -61492,6 +61535,11 @@ _SARIFRETIRE_REVERSALS = {
 
 
 def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer gateway route, proof-roles and expiry renewal layers restore
+    # their exact predecessors first.
+    actual = _kindroute_source_if_current(path, actual)
+    actual = _proofroles_source_if_current(path, actual)
+    actual = _renewal_source_if_current(path, actual)
     pins = _SARIFRETIRE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -61511,6 +61559,11 @@ def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer gateway route, proof-roles and expiry renewal layers restore
+    # their exact predecessors first.
+    actual = _kindroute_source_if_current(path, actual)
+    actual = _proofroles_source_if_current(path, actual)
+    actual = _renewal_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SARIFRETIRE_PINS
@@ -61668,3 +61721,1415 @@ def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
     # ... which refuse it.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _deps3_source_predecessor(path, actual)
+
+
+# Expiry renewal 2026-12 (owner approved 2026-12-06, ADR-047): every dated
+# exception that lapsed on 2027-01-09 or 2027-01-10 moves once to review day
+# 2026-12-15 and expiry 2027-03-15. All 524 policy records and the 15 Semgrep
+# rows carry the shared pair. The renewed Trivy ignore policy and Kyverno
+# assertion changed their source digests, so the identities of records 306 and
+# 505 and the row-13 companion are rebound one-to-one. This newest layer heads
+# the source chain and gives every older layer the exact pre-renewal bytes. No
+# identity is added: the inventory stays 524/242/27/15.
+_RENEWAL_POLICY = "quality/security-false-positive-dispositions.json"
+_RENEWAL_LEDGER = "quality/semgrep-dispositions.json"
+_RENEWAL_IGNORE = ".trivyignore.yaml"
+_RENEWAL_VALIDATOR = "scripts/quality/validate_trivy_kyverno_fixture.py"
+_RENEWAL_CONTRACT = "tests/test_quality_workflow_contract.py"
+_RENEWAL_DATES = ("2026-12-15", "2027-03-15")
+_RENEWAL_ROWS = 15
+# rebound record -> (source whose digest its identity holds, file holding it)
+_RENEWAL_IDENTITIES = {
+    306: (_RENEWAL_IGNORE, _RENEWAL_VALIDATOR),
+    505: (_RENEWAL_CONTRACT, _RENEWAL_LEDGER),
+}
+# path -> (exact predecessor digest, exact current digest)
+_RENEWAL_PINS = {
+    _RENEWAL_POLICY: (
+        bytes.fromhex(
+            "23 68 06 c1 b2 0c a8 7f a8 78 47 3d 64 02 a4 2d"
+            " 85 d4 46 22 45 f1 71 0c f0 2b b9 33 85 0b 0a c1"
+        ),
+        bytes.fromhex(
+            "51 bd 11 3f 88 cc 1d 8b 42 e5 88 e1 1c a6 63 4a"
+            " b2 e4 99 7b 4e 7c 47 92 05 67 bb a9 3e 54 06 81"
+        ),
+    ),
+    _RENEWAL_LEDGER: (
+        bytes.fromhex(
+            "33 2f ff cb c4 27 ae 66 79 b3 41 23 12 eb fb d8"
+            " 1c 30 94 8d 14 a8 ed 00 08 e3 7f 03 36 dd 33 bf"
+        ),
+        bytes.fromhex(
+            "4c ff c8 72 79 a1 2d dc 2d d0 d9 f0 9f 6d 92 44"
+            " 8b 92 1b 7d a1 a4 a6 ed 7a 66 1e 26 49 43 0a 30"
+        ),
+    ),
+    _RENEWAL_IGNORE: (
+        bytes.fromhex(
+            "74 47 8c 32 c9 3d 5e 07 e5 6f 8c c1 b3 cf df 6e"
+            " 9e 4b 61 90 93 c7 6c da d2 e0 30 33 d2 4b 1f 2b"
+        ),
+        bytes.fromhex(
+            "d1 6d 14 c7 d5 21 7a dc 59 09 e7 64 d0 4e 59 ef"
+            " 65 a5 7a be 1a 88 4d ff 31 af 51 97 07 6a dc 43"
+        ),
+    ),
+    _RENEWAL_VALIDATOR: (
+        bytes.fromhex(
+            "c3 b5 35 60 81 26 29 d9 3d af fc 90 69 df e8 71"
+            " 68 5c cf f1 63 d1 82 79 8f fd 0b 49 0c c3 33 c3"
+        ),
+        bytes.fromhex(
+            "0a 0d 10 b0 c4 27 16 fe ff a6 d9 91 c8 06 0e e9"
+            " e4 70 ee 50 50 8b 1e dc a5 71 10 e9 65 49 fb 63"
+        ),
+    ),
+    _RENEWAL_CONTRACT: (
+        bytes.fromhex(
+            "93 96 5c 29 55 f0 3e d0 ab 60 14 59 0c a4 87 7f"
+            " a1 ee fa 59 d8 49 9c ff 64 9d c7 31 3f 1b d1 74"
+        ),
+        bytes.fromhex(
+            "61 72 b7 5a df 32 6e b6 9f 49 89 4a db d4 34 df"
+            " dc 83 0d c7 9b d3 6c 75 11 6e 28 6c 97 36 9e f6"
+        ),
+    ),
+}
+# The predecessor (reviewed_on, expires_on) of every record, as ordered runs.
+_RENEWAL_ORIGINAL_DATES = (
+    (85, "2026-10-12", "2027-01-10"),
+    (32, "2026-10-13", "2027-01-10"),
+    (17, "2026-10-14", "2027-01-10"),
+    (78, "2026-10-15", "2027-01-10"),
+    (1, "2026-10-21", "2027-01-10"),
+    (37, "2026-10-15", "2027-01-10"),
+    (11, "2026-10-16", "2027-01-10"),
+    (2, "2026-10-18", "2027-01-10"),
+    (19, "2026-10-20", "2027-01-10"),
+    (11, "2026-10-21", "2027-01-10"),
+    (4, "2026-10-22", "2027-01-10"),
+    (8, "2026-10-23", "2027-01-10"),
+    (2, "2026-11-04", "2027-01-10"),
+    (9, "2026-10-23", "2027-01-10"),
+    (14, "2026-10-24", "2027-01-10"),
+    (7, "2026-10-25", "2027-01-10"),
+    (2, "2026-10-26", "2027-01-10"),
+    (2, "2026-10-30", "2027-01-10"),
+    (2, "2026-10-31", "2027-01-10"),
+    (3, "2026-11-01", "2027-01-10"),
+    (5, "2026-11-02", "2027-01-09"),
+    (10, "2026-11-02", "2027-01-10"),
+    (2, "2026-11-04", "2027-01-10"),
+    (106, "2026-11-05", "2027-01-10"),
+    (36, "2026-11-06", "2027-01-10"),
+    (1, "2026-11-07", "2027-01-10"),
+    (3, "2026-11-09", "2027-01-10"),
+    (2, "2026-11-11", "2027-01-10"),
+    (1, "2026-11-12", "2027-01-10"),
+    (12, "2026-11-16", "2027-01-10"),
+)
+
+
+def _renewal_hex(path: str, generation: int) -> bytes:
+    return _RENEWAL_PINS[path][generation].hex().encode("ascii")
+
+
+def _renewal_identity(path: str, generation: int) -> list[int]:
+    return _nov15_identity(_RENEWAL_PINS[path][generation].hex())
+
+
+# path -> ((current fragment, predecessor fragment, occurrences, predecessor
+# fragments that were never renewed), ...)
+_RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int, int], ...]] = {
+    _RENEWAL_LEDGER: (
+        (
+            _renewal_hex(_RENEWAL_CONTRACT, 1),
+            _renewal_hex(_RENEWAL_CONTRACT, 0),
+            1,
+            0,
+        ),
+        (b'"approved": "2026-12-15"', b'"approved": "2026-11-05"', _RENEWAL_ROWS, 0),
+        (b'"expires": "2027-03-15"', b'"expires": "2027-01-10"', _RENEWAL_ROWS, 0),
+    ),
+    _RENEWAL_IGNORE: (
+        (
+            b"(ADR-047 addendum).\n"
+            b"  # Renewed once to 2027-03-15 (owner decision 2026-12-06, ADR-047).\n"
+            b"  - id: KSV-0012\n",
+            b"(ADR-047 addendum).\n  - id: KSV-0012\n",
+            1,
+            0,
+        ),
+        # GHSA-6mp9-8xrw-74r4 keeps its date in the live file.
+        (b"expired_at: 2027-03-15", b"expired_at: 2027-01-10", 13, 1),
+        (b"expiry 2027-03-15", b"expiry 2027-01-10", 3, 1),
+        (
+            b"verify_dependency_review_scope.py (renewed\n"
+            b"# once to 2027-03-15, owner decision 2026-12-06, ADR-047). The finding"
+            b" has no\n"
+            b"# patched release; it is pulled in through services/caddy only.\n",
+            b"verify_dependency_review_scope.py. The\n"
+            b"# finding has no patched release; it is pulled in through"
+            b" services/caddy only.\n",
+            1,
+            0,
+        ),
+    ),
+    _RENEWAL_VALIDATOR: (
+        (_renewal_hex(_RENEWAL_IGNORE, 1), _renewal_hex(_RENEWAL_IGNORE, 0), 1, 0),
+        (
+            b"# Owner decision 2026-12-06 (ADR-047): renewed once, for one 90-day"
+            b" cycle, to\n"
+            b"# the shared expiry 2027-03-15.\n"
+            b"EXPECTED_IGNORE_EXPIRY = date(2027, 3, 15)\n",
+            b"EXPECTED_IGNORE_EXPIRY = date(2027, 1, 10)\n",
+            1,
+            0,
+        ),
+    ),
+    _RENEWAL_CONTRACT: (
+        (
+            b'scoped_fixture_entries] == [\n        "2027-03-15",\n'
+            b'        "2027-03-15",\n',
+            b'scoped_fixture_entries] == [\n        "2027-01-10",\n'
+            b'        "2027-01-10",\n',
+            1,
+            0,
+        ),
+    ),
+}
+
+
+def _renewal_policy_predecessor(policy: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy with the pre-renewal dates and identities restored."""
+
+    restored = copy.deepcopy(policy)
+    records = restored["records"]
+    original = [
+        (reviewed_on, expires_on)
+        for count, reviewed_on, expires_on in _RENEWAL_ORIGINAL_DATES
+        for _ in range(count)
+    ]
+    assert len(records) == len(original), "renewed disposition count changed"
+    for row, dates in zip(records, original, strict=True):
+        assert (row["reviewed_on"], row["expires_on"]) == _RENEWAL_DATES, (
+            "renewed disposition approval metadata changed"
+        )
+        row["reviewed_on"], row["expires_on"] = dates
+    for record, (source, holder) in _RENEWAL_IDENTITIES.items():
+        identity = records[record]["identity"]
+        assert identity["path"] == holder, "renewed disposition identity changed"
+        assert identity["hashed_secret_bytes"] == _renewal_identity(source, 1), (
+            "renewed disposition identity changed"
+        )
+        identity["hashed_secret_bytes"] = _renewal_identity(source, 0)
+    return restored
+
+
+def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the pre-renewal Trivy identity to the live one.
+
+    The verifier pins only the live digest identity; a slice without the
+    predecessor is returned unchanged. Dates are not moved: the verifier still
+    accepts each original approval until its own expiry.
+    """
+
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if row["identity"]["path"] == _RENEWAL_VALIDATOR
+        and row["identity"]["hashed_secret_bytes"]
+        == _renewal_identity(_RENEWAL_IGNORE, 0)
+    ]
+    assert len(holders) <= 1, (
+        "predecessor renewal ignore-policy digest must appear at most once"
+    )
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
+    return rebound
+
+
+def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _RENEWAL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _RENEWAL_POLICY:
+        policy = _renewal_policy_predecessor(json.loads(actual))
+        restored = (
+            json.dumps(policy, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        ).encode("utf-8")
+    else:
+        restored = actual
+        for current_fragment, predecessor_fragment, count, kept in _RENEWAL_REVERSALS[
+            path
+        ]:
+            assert restored.count(current_fragment) == count, message
+            assert restored.count(predecessor_fragment) == kept, message
+            restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _renewal_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _RENEWAL_PINS
+        and hashlib.sha256(actual).digest() == _RENEWAL_PINS[path][1]
+    ):
+        return _renewal_source_predecessor(path, actual)
+    return actual
+
+
+def _renewal_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def _renewal_live_policy() -> dict[str, Any]:
+    return json.loads(_renewal_live_bytes(_RENEWAL_POLICY))
+
+
+def test_renewal_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _RENEWAL_PINS.items():
+        live = _renewal_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _renewal_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _renewal_source_predecessor(path, restored) == restored
+        assert _renewal_source_if_current(path, live) == restored
+        assert _renewal_source_if_current(path, restored) == restored
+    assert _renewal_source_predecessor("unrelated", b"same") == b"same"
+    assert _renewal_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_renewal_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _RENEWAL_PINS:
+        live = _renewal_live_bytes(path)
+        restored = _renewal_source_predecessor(path, live)
+        for layer in (
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+        ):
+            assert layer(path, live) == restored
+        assert _e2exvfb_source_if_current(path, live) == (
+            _e2exvfb_source_if_current(path, restored)
+        )
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_renewal_changes_only_dates_and_the_rebound_digests() -> None:
+    policy = _renewal_live_policy()
+    unchanged = copy.deepcopy(policy)
+    before = _renewal_policy_predecessor(policy)
+    assert policy == unchanged
+    for index, (row, prior) in enumerate(
+        zip(policy["records"], before["records"], strict=True)
+    ):
+        changed = {key for key in row if row[key] != prior[key]}
+        expected = {"reviewed_on", "expires_on"}
+        if index in _RENEWAL_IDENTITIES:
+            expected.add("identity")
+            assert {
+                key
+                for key in row["identity"]
+                if row["identity"][key] != prior["identity"][key]
+            } == {"hashed_secret_bytes"}
+        assert changed == expected, index
+    ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
+    old_ledger = json.loads(
+        _renewal_source_predecessor(
+            _RENEWAL_LEDGER, _renewal_live_bytes(_RENEWAL_LEDGER)
+        )
+    )
+    rows = ledger["dispositions"]
+    assert len(rows) == len(old_ledger["dispositions"]) == _RENEWAL_ROWS
+    for index, (row, prior) in enumerate(
+        zip(rows, old_ledger["dispositions"], strict=True)
+    ):
+        expected = {"approved", "expires"} | ({"companions"} if index == 12 else set())
+        assert {key for key in row if row[key] != prior[key]} == expected, index
+        assert (row["approved"], row["expires"]) == _RENEWAL_DATES
+    assert [
+        (item["path"], item["sha256"])
+        for item, prior in zip(
+            rows[12]["companions"],
+            old_ledger["dispositions"][12]["companions"],
+            strict=True,
+        )
+        if item != prior
+    ] == [(_RENEWAL_CONTRACT, _RENEWAL_PINS[_RENEWAL_CONTRACT][1].hex())]
+
+
+def test_renewal_binds_the_live_trivy_ignore_policy() -> None:
+    ignore_policy = _renewal_live_bytes(_RENEWAL_IGNORE)
+    # Only GHSA-6mp9-8xrw-74r4, which the renewal does not cover, keeps the
+    # first expiry.
+    assert ignore_policy.count(b"expired_at: 2027-03-15") == 13
+    assert ignore_policy.count(b"expired_at: 2027-01-10") == 1
+    unrenewed = ignore_policy[ignore_policy.index(b"  - id: GHSA-6mp9-8xrw-74r4\n") :]
+    assert unrenewed.count(b"2027-01-10") == 2 and b"2027-03-15" not in unrenewed
+    validator = _renewal_live_bytes(_RENEWAL_VALIDATOR)
+    assert validator.count(_renewal_hex(_RENEWAL_IGNORE, 1)) == 1
+    assert _renewal_hex(_RENEWAL_IGNORE, 0) not in validator
+    live = (
+        _RENEWAL_VALIDATOR,
+        "Hex High Entropy String",
+        tuple(_renewal_identity(_RENEWAL_IGNORE, 1)),
+    )
+    retired = (live[0], live[1], tuple(_renewal_identity(_RENEWAL_IGNORE, 0)))
+    pins = verifier._TRIVY_KYVERNO_PUBLIC_CHECKSUM_IDENTITIES
+    assert live in pins and retired not in pins
+    assert len(pins) == 2
+    assert live in verifier._TRIVY_KYVERNO_EXACT_EVIDENCE_MARKERS
+    assert retired not in verifier._TRIVY_KYVERNO_EXACT_EVIDENCE_MARKERS
+    before = _renewal_policy_predecessor(_renewal_live_policy())["records"]
+    assert (
+        _renewal_current_view(before)[306]["identity"]
+        == _renewal_live_policy()["records"][306]["identity"]
+    )
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _renewal_current_view([*before, before[306]])
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_RENEWAL_REVERSALS)
+        for index in range(len(_RENEWAL_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_renewal_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _renewal_live_bytes(path)
+    current_fragment, predecessor_fragment, count, _ = _RENEWAL_REVERSALS[path][index]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    previous, _ = _RENEWAL_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _RENEWAL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _renewal_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_RENEWAL_PINS))
+def test_renewal_rejects_unrecognized_source(path: str) -> None:
+    actual = _renewal_live_bytes(path) + b"\n"
+    # The layer passes an unknown generation on to the older layers ...
+    assert _renewal_source_if_current(path, actual) == actual
+    # ... and refuses to restore it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _renewal_source_predecessor(path, actual)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["partial", "date", "identity", "missing", "extra"]
+)
+def test_renewal_rejects_policy_drift(mutation: str) -> None:
+    policy = _renewal_live_policy()
+    records = policy["records"]
+    if mutation == "partial":
+        records[7]["expires_on"] = "2027-01-10"
+    elif mutation == "date":
+        records[7]["reviewed_on"] = "2026-12-16"
+    elif mutation == "identity":
+        records[306]["identity"]["hashed_secret_bytes"][0] ^= 1
+    elif mutation == "missing":
+        records.pop()
+    else:
+        records.append(copy.deepcopy(records[-1]))
+    with pytest.raises(AssertionError, match="renewed disposition"):
+        _renewal_policy_predecessor(policy)
+
+
+@pytest.mark.parametrize(
+    "today",
+    [verifier.date(2026, 12, 14), verifier.date(2027, 3, 16)],
+)
+def test_renewal_is_valid_only_inside_its_window(today: Any) -> None:
+    policy = _renewal_live_policy()
+    with pytest.raises(verifier.BaselineArtifactError, match="date range is invalid"):
+        verifier.validate_false_positive_dispositions(policy, today=today)
+    for inside in (verifier.date(2026, 12, 15), verifier.date(2027, 3, 15)):
+        assert (
+            len(verifier.validate_false_positive_dispositions(policy, today=inside))
+            == 524
+        )
+
+
+@pytest.mark.parametrize(
+    ("number", "message"),
+    [
+        (507, "November-9 WASM CLI identity or approval changed"),
+        (498, "November-6 zlib APK identity or approval changed"),
+        (322, "public source metadata approval changed"),
+        (331, "Node React Compiler approval metadata changed"),
+        (301, "AUD-253 private env fixture exceeds approved expiry"),
+        (338, "public Git blob approval metadata changed"),
+        (298, "auth validation UI copy exceeds approved expiry"),
+        (344, "November-1 v4 binding approval metadata changed"),
+        (306, "Trivy Kyverno checksum renewal exceeds approval"),
+        (308, "page title route identifier exceeds approved expiry"),
+        (315, "AUD-495 cache-key fixture exceeds proposed expiry cap"),
+        (318, "October 24 public digest approval metadata changed"),
+        (340, "October-30 integrity identity or approval changed scope"),
+        (342, "AUD-447 CI allocation approval metadata changed"),
+        (347, "November-2 integrity identity or approval changed"),
+        (350, "November-2 chart reference identity or approval changed"),
+        (264, "public Compose sentinel exceeds approved expiry"),
+        (294, "synthetic achievement URL fixture exceeds approved expiry"),
+        (317, "immutable policy-prefix digest exceeds proposed expiry"),
+        (339, "AUD-247 Squawk checksum approval metadata changed"),
+        (349, "November-2 workflow binding identity or approval changed"),
+    ],
+)
+def test_renewal_rules_accept_only_original_or_renewal_dates(
+    number: int, message: str
+) -> None:
+    # Each verifier rule that pinned an original approval accepts the renewal
+    # pair and rejects any other later expiry or review day.
+    policy = _renewal_live_policy()
+    today = verifier.date(2026, 12, 20)
+    for reviewed_on, expires_on in (
+        ("2026-12-15", "2027-03-14"),
+        ("2026-12-16", "2027-03-15"),
+    ):
+        changed = copy.deepcopy(policy)
+        changed["records"][number - 1]["reviewed_on"] = reviewed_on
+        changed["records"][number - 1]["expires_on"] = expires_on
+        with pytest.raises(verifier.BaselineArtifactError, match=message):
+            verifier.validate_false_positive_dispositions(changed, today=today)
+
+
+def test_renewal_adds_no_identity() -> None:
+    assert len(_renewal_live_policy()["records"]) == 524
+    ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
+    assert len(ledger["dispositions"]) == _RENEWAL_ROWS
+    baseline = json.loads(_renewal_live_bytes(".secrets.baseline"))
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    fingerprints = [
+        line
+        for line in _renewal_live_bytes(".gitleaksignore").decode().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert len(fingerprints) == 27
+
+
+# Kind proof database roles (review of 2026-12-22): the internal mTLS proof used one
+# superuser named ue_app for everything, which the narrowing of the runtime grants now
+# refuses. The proof creates the logins of infrastructure/postgres-roles, migrates as
+# ue_migrator, and its contract follows. This newest layer puts both files back to
+# their previous bytes before any older layer judges its own generation. It runs ahead
+# of the legacy ledger retirement layer. The lines that ledger evidence cites keep
+# their numbers, so no record changes and no identity is added: 524/242/27/15.
+# The chain knows the renamed script by the name it had before the cleanup.
+_PROOFROLES_SCRIPT = "scripts/kind/aud373_internal_mtls_proof.sh"
+_PROOFROLES_CONTRACT = "tests/test_internal_mtls_kind_contract.py"
+# path -> (exact predecessor digest, exact current digest)
+_PROOFROLES_PINS = {
+    _PROOFROLES_SCRIPT: (
+        bytes.fromhex(
+            "99 e6 f9 e0 84 46 f5 c8 b3 0a 68 c4 99 fa 4b 25"
+            " 8f 89 85 71 d9 8e a8 fe 92 b2 16 59 26 4f 2f c5"
+        ),
+        bytes.fromhex(
+            "4f 93 e7 b6 e3 ed 0d 8d 16 c1 66 27 2f 50 38 41"
+            " 94 2e 0f a0 44 1c 6b 6f da 44 e4 eb c9 9a 6c f5"
+        ),
+    ),
+    _PROOFROLES_CONTRACT: (
+        bytes.fromhex(
+            "64 e5 5b 92 dc 7b b1 5e 6f 95 2c 53 50 f6 ad a4"
+            " ac 18 3f 44 b9 dc 2c fb 6b 2b 22 39 68 d7 0f 59"
+        ),
+        bytes.fromhex(
+            "87 17 bc a1 85 e9 f2 09 0a af 02 39 f8 d3 fb 5d"
+            " 90 cb 15 a0 37 69 de 7b 9c bc 66 8b 8a 8a 2a c6"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, occurrences), ...)
+_PROOFROLES_REVERSALS = {
+    _PROOFROLES_SCRIPT: (
+        (
+            (
+                b"write_values_file() {\n"
+                b"  local postgres_password migrator_password app_password redis_password revocation_redis_password nats_token backend_fields\n"
+                b'  postgres_password="$(random_hex)" migrator_password="$(random_hex)" app_password="$(random_hex)"\n'
+                b'  redis_password="$(random_hex)"\n'
+            ),
+            (
+                b"write_values_file() {\n"
+                b"  local postgres_password redis_password revocation_redis_password nats_token\n"
+                b"  local backend_fields\n"
+                b'  postgres_password="$(random_hex)"\n'
+                b'  redis_password="$(random_hex)"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'  write_secret_file "redis-password" "$redis_password"\n'
+                b'  write_secret_file "migrator-password" "$migrator_password"; write_secret_file "app-password" "$app_password"\n'
+                b'  write_secret_file "database-url" "postgresql+asyncpg://ue_app:${app_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "migration-database-url" "postgresql+asyncpg://ue_migrator:${migrator_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "redis-backend-url" "redis://:${redis_password}@${RELEASE}-redis-master:6379/0"\n'
+            ),
+            (
+                b'  write_secret_file "redis-password" "$redis_password"\n'
+                b'  write_secret_file "database-url" "postgresql+asyncpg://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "migration-database-url" "postgresql+asyncpg://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "redis-backend-url" "redis://:${redis_password}@${RELEASE}-redis-master:6379/0"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'  write_secret_file "nats-auth-token" "$nats_token"\n'
+                b'  write_secret_file "keda-postgresql-url" "postgresql://ue_app:${app_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "backup-database-url" "postgresql://ue_app:${app_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "gateway-jwt" "$(random_hex)"\n'
+            ),
+            (
+                b'  write_secret_file "nats-auth-token" "$nats_token"\n'
+                b'  write_secret_file "keda-postgresql-url" "postgresql://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "backup-database-url" "postgresql://ue_app:${postgres_password}@ue-postgres:5432/university"\n'
+                b'  write_secret_file "gateway-jwt" "$(random_hex)"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'  create_spire_entry "$agent_id" "$FILE_PROCESSOR_SPIFFE_ID" "${RELEASE}-file-processor"\n'
+                b"}\n"
+                b"\n"
+                b"# The logins of infrastructure/postgres-roles, as Compose and deploy/kind create them:\n"
+                b"# ue_migrator owns the schema and ue_app serves requests. Passwords travel on stdin\n"
+                b"# only, and the image trusts the local socket inside the pod.\n"
+                b"provision_database_roles() {\n"
+                b'  local script="${WORK_DIR}/secret-files/database-roles.psql" migrator_password app_password\n'
+                b'  migrator_password="$(<"${WORK_DIR}/secret-files/migrator-password")" || return 1\n'
+                b'  app_password="$(<"${WORK_DIR}/secret-files/app-password")" || return 1\n'
+                b"  {\n"
+                b"    printf '\\\\set db university\\n'\n"
+                b'    printf "\\\\\\\\set migrator_password \'%s\'\\n" "$migrator_password"\n'
+                b'    printf "\\\\\\\\set app_password \'%s\'\\n" "$app_password"\n'
+                b'    printf "\\\\\\\\set worker_password \'%s\'\\n" "$(random_hex)"\n'
+                b"    printf '\\\\i /bootstrap/bootstrap-app-roles.sql\\n'\n"
+                b'  } > "$script"\n'
+                b'  kubectl -n "$NAMESPACE" exec -i deployment/ue-postgres -- \\\n'
+                b'    psql -X -q -v ON_ERROR_STOP=1 -U postgres -d university -f - < "$script"\n'
+                b"}\n"
+                b"\n"
+                b"deploy_stack() {\n"
+                b"  local postgres_image\n"
+                b'  postgres_image="$(read_tracked_pin "${ROOT_DIR}/charts/university-ecosystem/values.yaml" \'s|^[[:space:]]*postgresImage:[[:space:]]*"(pgvector/pgvector:pg17@sha256:[0-9a-f]{64})"[[:space:]]*$|\\1|p\')"\n'
+            ),
+            (
+                b'  create_spire_entry "$agent_id" "$FILE_PROCESSOR_SPIFFE_ID" "${RELEASE}-file-processor"\n'
+                b"}\n"
+                b"\n"
+                b"deploy_stack() {\n"
+                b"  local postgres_image\n"
+                b'  postgres_image="$(read_tracked_pin "${ROOT_DIR}/charts/university-ecosystem/values.yaml" \'s|^[[:space:]]*postgresImage:[[:space:]]*"(pgvector/pgvector:pg17@sha256:[0-9a-f]{64})"[[:space:]]*$|\\1|p\')"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b'    --from-file="keda-postgresql-url=${WORK_DIR}/secret-files/keda-postgresql-url" \\\n'
+                b'    --from-file="backup-database-url=${WORK_DIR}/secret-files/backup-database-url" \\\n'
+                b"    --dry-run=client --output=yaml | kubectl apply -f -\n"
+                b'  kubectl -n "$NAMESPACE" create configmap postgres-roles-bootstrap \\\n'
+                b'    --from-file="${ROOT_DIR}/infrastructure/postgres-roles" \\\n'
+                b"    --dry-run=client --output=yaml | kubectl apply -f -\n"
+                b"  install_grpc_mtls_secrets || return 1\n"
+            ),
+            (
+                b'    --from-file="keda-postgresql-url=${WORK_DIR}/secret-files/keda-postgresql-url" \\\n'
+                b'    --from-file="backup-database-url=${WORK_DIR}/secret-files/backup-database-url" \\\n'
+                b"    --dry-run=client --output=yaml | kubectl apply -f -\n"
+                b"  install_grpc_mtls_secrets || return 1\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"            - name: POSTGRES_USER\n"
+                b"              value: postgres\n"
+                b"            - name: POSTGRES_DB\n"
+            ),
+            (
+                b"            - name: POSTGRES_USER\n"
+                b"              value: ue_app\n"
+                b"            - name: POSTGRES_DB\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"              mountPath: /var/lib/postgresql/data\n"
+                b"            - name: bootstrap\n"
+                b"              mountPath: /bootstrap\n"
+                b"              readOnly: true\n"
+                b"      volumes:\n"
+            ),
+            (b"              mountPath: /var/lib/postgresql/data\n      volumes:\n"),
+            1,
+        ),
+        (
+            (
+                b"          emptyDir: {}\n"
+                b"        - name: bootstrap\n"
+                b"          configMap:\n"
+                b"            name: postgres-roles-bootstrap\n"
+                b"---\n"
+            ),
+            (b"          emptyDir: {}\n---\n"),
+            1,
+        ),
+        (
+            (
+                b'  kubectl -n "$NAMESPACE" rollout status deployment/ue-postgres --timeout=300s\n'
+                b"  provision_database_roles || return 1\n"
+                b"  # This disposable database starts empty. Run the tracked migration before\n"
+            ),
+            (
+                b'  kubectl -n "$NAMESPACE" rollout status deployment/ue-postgres --timeout=300s\n'
+                b"  # This disposable database starts empty. Run the tracked migration before\n"
+            ),
+            1,
+        ),
+    ),
+    _PROOFROLES_CONTRACT: (
+        (
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"provision_database_roles() {{ :; }}\n"
+                b"wait_for_file_process_stream() {{ :; }}\n"
+            ),
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"wait_for_file_process_stream() {{ :; }}\n"
+            ),
+            2,
+        ),
+        (
+            (
+                b"        return all(labels.get(key) == value for key, value in peer.items())\n"
+                b"\n"
+                b"    # The server's own superuser is neither runtime login, and it sees the tracked\n"
+                b"    # role bootstrap.\n"
+                b'    pod = deployment["spec"]["template"]["spec"]\n'
+                b'    container = pod["containers"][0]\n'
+                b'    env = {item["name"]: item.get("value") for item in container["env"]}\n'
+                b'    assert env["POSTGRES_USER"] == "postgres"\n'
+                b"    assert {\n"
+                b'        "name": "bootstrap",\n'
+                b'        "mountPath": "/bootstrap",\n'
+                b'        "readOnly": True,\n'
+                b'    } in container["volumeMounts"]\n'
+                b"    assert {\n"
+                b'        "name": "bootstrap",\n'
+                b'        "configMap": {"name": "postgres-roles-bootstrap"},\n'
+                b'    } in pod["volumes"]\n'
+                b'    assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"\n'
+                b'    assert not matches({"app": "ue-postgres"})\n'
+            ),
+            (
+                b"        return all(labels.get(key) == value for key, value in peer.items())\n"
+                b"\n"
+                b'    assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"\n'
+                b'    assert not matches({"app": "ue-postgres"})\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b"FILE_PROCESSOR_SPIFFE_ID=file-processor\n"
+                b"seen_admin= seen_migrator= seen_app=\n"
+                b"migration_seen=0 runtime_seen=0\n"
+                b"write_secret_file() {{\n"
+                b'  case "$1" in\n'
+                b'    postgres-password) seen_admin="$2" ;;\n'
+                b'    migrator-password) seen_migrator="$2" ;;\n'
+                b'    app-password) seen_app="$2" ;;\n'
+                b"    database-url)\n"
+                b'      [[ -n "$seen_app" ]]\n'
+                b'      [[ "$2" == "postgresql+asyncpg://ue_app:${{seen_app}}@ue-postgres:5432/university" ]]\n'
+                b"      runtime_seen=1 ;;\n"
+                b"    migration-database-url)\n"
+                b'      [[ -n "$seen_migrator" ]]\n'
+                b'      [[ "$2" == "postgresql+asyncpg://ue_migrator:${{seen_migrator}}@ue-postgres:5432/university" ]]\n'
+                b"      migration_seen=1 ;;\n"
+            ),
+            (
+                b"FILE_PROCESSOR_SPIFFE_ID=file-processor\n"
+                b"postgres_password=\n"
+                b"migration_seen=0\n"
+                b"write_secret_file() {{\n"
+                b'  case "$1" in\n'
+                b'    postgres-password) postgres_password="$2" ;;\n'
+                b"    migration-database-url)\n"
+                b'      [[ -n "$postgres_password" ]]\n'
+                b'      [[ "$2" == "postgresql+asyncpg://ue_app:${{postgres_password}}@ue-postgres:5432/university" ]]\n'
+                b"      migration_seen=1 ;;\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"write_values_file\n"
+                b'test "$migration_seen$runtime_seen" = 11\n'
+                b'test "$seen_admin" != "$seen_migrator"\n'
+                b'test "$seen_admin" != "$seen_app"\n'
+                b'test "$seen_migrator" != "$seen_app"\n'
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b'    assert result.returncode == 0, "migration target must match the owned database"\n'
+                b"\n"
+                b"\n"
+                b'@pytest.mark.parametrize("psql_exit", [0, 3])\n'
+                b"def test_proof_logins_come_from_the_tracked_role_bootstrap(\n"
+                b"    tmp_path: Path, psql_exit: int\n"
+                b") -> None:\n"
+                b'    command = f"""set -euo pipefail\n'
+                b'{_shell_function("random_hex")}\n'
+                b'{_shell_function("random_fernet")}\n'
+                b'{_shell_function("write_secret_file")}\n'
+                b'{_shell_function("write_values_file")}\n'
+                b'{_shell_function("provision_database_roles")}\n'
+                b"WORK_DIR={shlex.quote(_bash_path(tmp_path))}\n"
+                b"LOCAL_REGISTRY_ADDRESS=127.0.0.1:32768\n"
+                b"IMAGE_TAG=proof\n"
+                b"NAMESPACE=university-ecosystem\n"
+                b"RELEASE=ue\n"
+                b"BACKEND_SVC=backend\n"
+                b"GATEWAY_SVC=gateway\n"
+                b"FILE_PROCESSOR_SVC=processor\n"
+                b"TRUST_DOMAIN=university.ecosystem\n"
+                b"BACKEND_SPIFFE_ID=backend\n"
+                b"GATEWAY_SPIFFE_ID=gateway\n"
+                b"WS_HUB_SPIFFE_ID=ws-hub\n"
+                b"FILE_PROCESSOR_SPIFFE_ID=file-processor\n"
+                b"openssl() {{\n"
+                b'  if [[ "$1" == genrsa ]]; then :; else command openssl "$@"; fi\n'
+                b"}}\n"
+                b"kubectl() {{\n"
+                b'  printf \'%s\\\\n\' "$*" > "$WORK_DIR/kubectl-arguments"\n'
+                b'  cat > "$WORK_DIR/kubectl-stdin"\n'
+                b"  return {psql_exit}\n"
+                b"}}\n"
+                b"write_values_file\n"
+                b"provision_database_roles\n"
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b'    assert result.returncode == psql_exit, "a refused bootstrap must stop the proof"\n'
+                b"\n"
+                b"    def read(name: str) -> str:\n"
+                b'        return (tmp_path / name).read_text(encoding="utf-8")\n'
+                b"\n"
+                b'    arguments = read("kubectl-arguments")\n'
+                b"    assert arguments.strip() == (\n"
+                b'        "-n university-ecosystem exec -i deployment/ue-postgres -- "\n'
+                b'        "psql -X -q -v ON_ERROR_STOP=1 -U postgres -d university -f -"\n'
+                b"    )\n"
+                b'    script = read("kubectl-stdin").splitlines()\n'
+                b"    values = dict(\n"
+                b'        line.removeprefix("\\\\set ").split(" ", 1)\n'
+                b"        for line in script\n"
+                b'        if line.startswith("\\\\set ")\n'
+                b"    )\n"
+                b"    assert set(values) == {\n"
+                b'        "db",\n'
+                b'        "migrator_password",\n'
+                b'        "app_password",\n'
+                b'        "worker_password",\n'
+                b"    }\n"
+                b'    assert values["db"] == "university"\n'
+                b"    for name, url, login in (\n"
+                b'        ("migrator_password", "migration-database-url", "ue_migrator"),\n'
+                b'        ("app_password", "database-url", "ue_app"),\n'
+                b"    ):\n"
+                b'        password = values[name].strip("\'")\n'
+                b'        assert re.fullmatch(r"[0-9a-f]{64}", password)\n'
+                b"        assert password not in arguments\n"
+                b'        assert read(f"secret-files/{url}") == (\n'
+                b'            f"postgresql+asyncpg://{login}:{password}@ue-postgres:5432/university"\n'
+                b"        )\n"
+                b'    assert script[-1] == "\\\\i /bootstrap/bootstrap-app-roles.sql"\n'
+                b'    assert (ROOT / "infrastructure/postgres-roles/bootstrap-app-roles.sql").is_file()\n'
+                b"\n"
+                b"\n"
+            ),
+            (
+                b"write_values_file\n"
+                b'test "$migration_seen" = 1\n'
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b'    assert result.returncode == 0, "migration target must match the owned database"\n'
+                b"\n"
+                b"\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"provision_database_roles() {{ printf 'ROLES\\\\n' >> \"$TRACE\"; }}\n"
+                b"wait_for_file_process_stream() {{ printf 'STREAM_READY\\\\n' >> \"$TRACE\"; }}\n"
+            ),
+            (
+                b"install_temporal_dev_server() {{ :; }}\n"
+                b"wait_for_file_process_stream() {{ printf 'STREAM_READY\\\\n' >> \"$TRACE\"; }}\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"    trace = trace_source.splitlines()\n"
+                b'    assert trace[:4] == ["===TRACE===", "POSTGRES_READY", "ROLES", "MIGRATION_APPLIED"]\n'
+                b'    if failure == "apply":\n'
+                b"        assert trace[4:] == []\n"
+                b'    elif failure == "wait":\n'
+                b'        assert trace[4:] == ["MIGRATION_WAIT"]\n'
+                b"    else:\n"
+                b"        assert trace[4:] == [\n"
+                b'            "MIGRATION_WAIT",\n'
+            ),
+            (
+                b"    trace = trace_source.splitlines()\n"
+                b'    assert trace[:3] == ["===TRACE===", "POSTGRES_READY", "MIGRATION_APPLIED"]\n'
+                b'    if failure == "apply":\n'
+                b"        assert trace[3:] == []\n"
+                b'    elif failure == "wait":\n'
+                b'        assert trace[3:] == ["MIGRATION_WAIT"]\n'
+                b"    else:\n"
+                b"        assert trace[3:] == [\n"
+                b'            "MIGRATION_WAIT",\n'
+            ),
+            1,
+        ),
+    ),
+}
+
+
+def _proofroles_source_predecessor(path: str, actual: bytes) -> bytes:
+    key = _cleanup1212_previous_path(path)
+    pins = _PROOFROLES_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _PROOFROLES_REVERSALS[key]:
+        assert restored.count(current_fragment) == count, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _proofroles_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _PROOFROLES_PINS.get(_cleanup1212_previous_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _proofroles_source_predecessor(path, actual)
+    return actual
+
+
+def _proofroles_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+    # The newer gateway route layer restores its exact predecessor first.
+    return _kindroute_source_if_current(path, live)
+
+
+def test_proofroles_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _PROOFROLES_PINS.items():
+        live = _proofroles_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _proofroles_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _proofroles_source_predecessor(path, restored) == restored
+        assert _proofroles_source_if_current(path, live) == restored
+        assert _proofroles_source_if_current(path, restored) == restored
+        renamed = _cleanup1212_live_path(path)
+        assert _proofroles_source_if_current(renamed, live) == restored
+    assert _proofroles_source_predecessor("unrelated", b"same") == b"same"
+    assert _proofroles_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_proofroles_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _PROOFROLES_PINS.items():
+        live = _proofroles_live_bytes(path)
+        restored = _proofroles_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+            _shard_rerun_source_if_current,
+            _e2exvfb_source_if_current,
+            _deps3_source_if_current,
+            _backup12_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_proofroles_keeps_the_lines_that_ledger_evidence_cites() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+    script = _cleanup1212_live_path(_PROOFROLES_SCRIPT)
+    lines = (_CLEANUP1212_ROOT / script).read_text("utf-8").splitlines()
+    live_policy = json.loads((_CLEANUP1212_ROOT / _CLEANUP1212_POLICY).read_bytes())
+    cited = [
+        int(match[1])
+        for record in live_policy["records"]
+        if (match := re.search(re.escape(script) + r":(\d+)", record["evidence"]))
+    ]
+    assert cited == [246, 248]
+    assert all("existingSecret" in lines[number - 1] for number in cited)
+
+
+@pytest.mark.parametrize("path", sorted(_PROOFROLES_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "reintroduced"])
+def test_proofroles_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _proofroles_live_bytes(path)
+    current_fragment, predecessor_fragment, _count = _PROOFROLES_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _proofroles_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_PROOFROLES_REVERSALS)
+        for index in range(len(_PROOFROLES_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_proofroles_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _proofroles_live_bytes(path)
+    current_fragment, predecessor_fragment, count = _PROOFROLES_REVERSALS[path][index]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual + predecessor_fragment
+    previous, _ = _PROOFROLES_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PROOFROLES_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _proofroles_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_PROOFROLES_PINS))
+def test_proofroles_rejects_unrecognized_source(path: str) -> None:
+    actual = _proofroles_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _proofroles_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _cleanup1212_source_predecessor(path, actual)
+
+
+# Kind proof gateway route (2026-12-22): rollout status returns before kube-proxy
+# programs the gateway Service, so the first probe could be refused. The proof now
+# waits until the Service routes from the node. This newest layer puts both files
+# back to their previous bytes before any older layer judges its own generation.
+# The lines that ledger evidence cites keep their numbers, so no record changes
+# and no identity is added: 524/242/27/15.
+# path -> (exact predecessor digest, exact current digest)
+_KINDROUTE_PINS = {
+    _PROOFROLES_SCRIPT: (
+        bytes.fromhex(
+            "4f 93 e7 b6 e3 ed 0d 8d 16 c1 66 27 2f 50 38 41"
+            " 94 2e 0f a0 44 1c 6b 6f da 44 e4 eb c9 9a 6c f5"
+        ),
+        bytes.fromhex(
+            "d2 34 3d 9f 29 5e 85 db 14 f2 ad 37 fe f3 d4 14"
+            " 23 ca 9f b5 f2 9c 7e 88 a9 11 0b 8a a3 f8 6b 9f"
+        ),
+    ),
+    _PROOFROLES_CONTRACT: (
+        bytes.fromhex(
+            "87 17 bc a1 85 e9 f2 09 0a af 02 39 f8 d3 fb 5d"
+            " 90 cb 15 a0 37 69 de 7b 9c bc 66 8b 8a 8a 2a c6"
+        ),
+        bytes.fromhex(
+            "55 02 37 4f 01 17 18 d0 87 9a 6b ec e8 97 fe b9"
+            " 85 c3 a2 7c 45 9b 39 10 2f d9 74 c9 1e 01 c7 1f"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, occurrences), ...)
+_KINDROUTE_REVERSALS = {
+    _PROOFROLES_SCRIPT: (
+        (
+            (
+                b'  log "backend did not confirm NATS files.process stream provisioning"\n'
+                b"  return 1\n"
+                b"}\n"
+                b"\n"
+                b"# Rollout status returns as soon as the Pods are Ready. kube-proxy programs their\n"
+                b"# Service a moment later and refuses connections until then. Wait until it routes\n"
+                b"# from the node; /health/live never reaches the backend, so the hop under test\n"
+                b"# stays untouched.\n"
+                b"wait_for_gateway_route() {\n"
+                b'  local node="${CLUSTER_NAME}-control-plane" address attempt\n'
+                b'  address="$(kubectl -n "$NAMESPACE" get service "$GATEWAY_SVC" \\\n'
+                b"    -o jsonpath='{.spec.clusterIP}')\" || return 1\n"
+                b'  [[ "$address" =~ ^([0-9]{1,3}\\.){3}[0-9]{1,3}$ ]] || return 1\n'
+                b"  for ((attempt = 1; attempt <= 60; attempt++)); do\n"
+                b'    if timeout 15 docker exec "$node" curl --fail --silent --output /dev/null \\\n'
+                b"      --max-time 2 --noproxy '*' \"http://${address}:${GATEWAY_PORT}/health/live\"; then\n"
+                b"      return 0\n"
+                b"    fi\n"
+                b"    sleep 1\n"
+                b"  done\n"
+                b'  log "the gateway Service did not route from the node"\n'
+                b"  return 1\n"
+                b"}\n"
+                b"\n"
+                b"# Read the existing reviewed pins rather than maintaining independent copies. Refuse\n"
+                b"# missing, malformed, or ambiguous sources instead of silently selecting a match.\n"
+                b"read_tracked_pin() {\n"
+                b'  local file="$1" expression="$2"\n'
+            ),
+            (
+                b'  log "backend did not confirm NATS files.process stream provisioning"\n'
+                b"  return 1\n"
+                b"}\n"
+                b"\n"
+                b"# Read the existing reviewed pins rather than maintaining independent copies. Refuse\n"
+                b"# missing, malformed, or ambiguous sources instead of silently selecting a match.\n"
+                b"read_tracked_pin() {\n"
+                b'  local file="$1" expression="$2"\n'
+            ),
+            1,
+        ),
+        (
+            (
+                b"  # gRPC health check over the file-backed CA and URI-SAN mTLS profile; do not substitute a synthetic responder.\n"
+                b'  kubectl -n "$NAMESPACE" rollout status "deployment/${GATEWAY_SVC}" --timeout=600s || return 1\n'
+                b"  wait_for_gateway_route\n"
+                b"}\n"
+            ),
+            (
+                b"  # gRPC health check over the file-backed CA and URI-SAN mTLS profile; do not substitute a synthetic responder.\n"
+                b'  kubectl -n "$NAMESPACE" rollout status "deployment/${GATEWAY_SVC}" --timeout=600s\n'
+                b"}\n"
+            ),
+            1,
+        ),
+    ),
+    _PROOFROLES_CONTRACT: (
+        (
+            (
+                b"wait_for_file_process_stream() {{ :; }}\n"
+                b"wait_for_gateway_route() {{ :; }}\n"
+                b"openssl() {{ :; }}\n"
+            ),
+            (b"wait_for_file_process_stream() {{ :; }}\nopenssl() {{ :; }}\n"),
+            2,
+        ),
+        (
+            (
+                b'    assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"\n'
+                b'    assert not matches({"app": "ue-postgres"})\n'
+                b'    assert not matches({"app.kubernetes.io/name": "aud340-other"})\n'
+                b"\n"
+                b"\n"
+                b"@pytest.mark.parametrize(\n"
+                b'    ("address", "routes_on", "status", "expected_calls"),\n'
+                b"    [\n"
+                b'        ("10.96.83.208", 1, 0, 1),\n'
+                b"        # kube-proxy refuses the connection until it has programmed the endpoints.\n"
+                b'        ("10.96.83.208", 3, 0, 3),\n'
+                b'        ("10.96.83.208", 0, 1, 60),\n'
+                b'        ("None", 1, 1, 0),\n'
+                b'        ("", 1, 1, 0),\n'
+                b"    ],\n"
+                b")\n"
+                b"def test_probes_wait_until_the_gateway_service_routes(\n"
+                b"    tmp_path: Path, address: str, routes_on: int, status: int, expected_calls: int\n"
+                b") -> None:\n"
+                b'    calls = tmp_path / "calls"\n'
+                b'    command = f"""set -euo pipefail\n'
+                b'{_shell_function("wait_for_gateway_route")}\n'
+                b"NAMESPACE=proof CLUSTER_NAME=owned GATEWAY_SVC=gateway GATEWAY_PORT=8080\n"
+                b"attempts=0\n"
+                b"kubectl() {{\n"
+                b'  [[ "$*" == "-n proof get service gateway -o jsonpath={{.spec.clusterIP}}" ]] || return 90\n'
+                b"  printf '%s' {shlex.quote(address)}\n"
+                b"}}\n"
+                b'timeout() {{ shift; "$@"; }}\n'
+                b"sleep() {{ :; }}\n"
+                b"log() {{ :; }}\n"
+                b"docker() {{\n"
+                b"  printf '%s\\\\n' \"$*\" >> {shlex.quote(_bash_path(calls))}\n"
+                b"  attempts=$((attempts + 1))\n"
+                b'  [[ {routes_on} -ne 0 && "$attempts" -ge {routes_on} ]]\n'
+                b"}}\n"
+                b"if wait_for_gateway_route; then printf 'STATUS=0\\\\n'; else printf 'STATUS=1\\\\n'; fi\n"
+                b'"""\n'
+                b"    result = _bash_command(command)\n"
+                b"    assert result.returncode == 0, result.stderr\n"
+                b'    assert result.stdout.decode() == f"STATUS={status}\\n"\n'
+                b"    made = calls.read_text().splitlines() if calls.exists() else []\n"
+                b"    assert len(made) == expected_calls\n"
+                b"    assert set(made) <= {\n"
+                b'        "exec owned-control-plane curl --fail --silent --output /dev/null "\n'
+                b'        "--max-time 2 --noproxy * http://10.96.83.208:8080/health/live"\n'
+                b"    }\n"
+                b"\n"
+                b"\n"
+                b"def test_migration_connection_targets_the_owned_database() -> None:\n"
+            ),
+            (
+                b'    assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"\n'
+                b'    assert not matches({"app": "ue-postgres"})\n'
+                b'    assert not matches({"app.kubernetes.io/name": "aud340-other"})\n'
+                b"\n"
+                b"\n"
+                b"def test_migration_connection_targets_the_owned_database() -> None:\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b"wait_for_file_process_stream() {{ printf 'STREAM_READY\\\\n' >> \"$TRACE\"; }}\n"
+                b"wait_for_gateway_route() {{ printf 'ROUTE_WAIT\\\\n' >> \"$TRACE\"; }}\n"
+                b"openssl() {{ :; }}\n"
+            ),
+            (
+                b"wait_for_file_process_stream() {{ printf 'STREAM_READY\\\\n' >> \"$TRACE\"; }}\n"
+                b"openssl() {{ :; }}\n"
+            ),
+            1,
+        ),
+        (
+            (b'            "HELM",\n            "ROUTE_WAIT",\n        ]\n'),
+            (b'            "HELM",\n        ]\n'),
+            1,
+        ),
+        (
+            (
+                b"        '\"deployment/${GATEWAY_SVC}\" --timeout=600s',\n"
+                b'        "wait_for_gateway_route",\n'
+                b"    ]\n"
+            ),
+            (b"        '\"deployment/${GATEWAY_SVC}\" --timeout=600s',\n    ]\n"),
+            1,
+        ),
+        (
+            (
+                b'  case "$*" in *deployment/backend*) return {rollout_status} ;; esac\n'
+                b"}}\n"
+                b"wait_for_gateway_route() {{ printf 'ROUTE_WAIT\\\\n'; }}\n"
+                b"finish_deploy() {{\n"
+                b"{rollout_tail}\n"
+            ),
+            (
+                b'  case "$*" in *deployment/backend*) return {rollout_status} ;; esac\n'
+                b"}}\n"
+                b"finish_deploy() {{\n"
+                b"{rollout_tail}\n"
+            ),
+            1,
+        ),
+        (
+            (
+                b'        assert "deployment/gateway" in output\n'
+                b'        assert output.index("deployment/gateway") < output.index("ROUTE_WAIT")\n'
+                b"    else:\n"
+            ),
+            (b'        assert "deployment/gateway" in output\n    else:\n'),
+            1,
+        ),
+        (
+            (
+                b'        assert "deployment/gateway" not in output\n'
+                b'        assert "ROUTE_WAIT" not in output\n'
+                b"\n"
+            ),
+            (b'        assert "deployment/gateway" not in output\n\n'),
+            1,
+        ),
+    ),
+}
+
+
+def _kindroute_source_predecessor(path: str, actual: bytes) -> bytes:
+    key = _cleanup1212_previous_path(path)
+    pins = _KINDROUTE_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _KINDROUTE_REVERSALS[key]:
+        assert restored.count(current_fragment) == count, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _kindroute_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _KINDROUTE_PINS.get(_cleanup1212_previous_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _kindroute_source_predecessor(path, actual)
+    return actual
+
+
+def _kindroute_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+
+
+def test_kindroute_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _KINDROUTE_PINS.items():
+        live = _kindroute_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _kindroute_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _kindroute_source_predecessor(path, restored) == restored
+        assert _kindroute_source_if_current(path, live) == restored
+        assert _kindroute_source_if_current(path, restored) == restored
+        renamed = _cleanup1212_live_path(path)
+        assert _kindroute_source_if_current(renamed, live) == restored
+    assert _kindroute_source_predecessor("unrelated", b"same") == b"same"
+    assert _kindroute_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_kindroute_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _KINDROUTE_PINS.items():
+        live = _kindroute_live_bytes(path)
+        restored = _kindroute_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+            _shard_rerun_source_if_current,
+            _e2exvfb_source_if_current,
+            _deps3_source_if_current,
+            _backup12_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_KINDROUTE_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "reintroduced"])
+def test_kindroute_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _kindroute_live_bytes(path)
+    current_fragment, predecessor_fragment, _count = _KINDROUTE_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _kindroute_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_KINDROUTE_REVERSALS)
+        for index in range(len(_KINDROUTE_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_kindroute_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _kindroute_live_bytes(path)
+    current_fragment, predecessor_fragment, count = _KINDROUTE_REVERSALS[path][index]
+    assert actual.count(current_fragment) == count
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual + predecessor_fragment
+    previous, _ = _KINDROUTE_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _KINDROUTE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _kindroute_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_KINDROUTE_PINS))
+def test_kindroute_rejects_unrecognized_source(path: str) -> None:
+    actual = _kindroute_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _kindroute_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _cleanup1212_source_predecessor(path, actual)

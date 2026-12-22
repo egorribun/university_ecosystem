@@ -252,6 +252,28 @@ describe("ResetPassword legacy migration ownership", () => {
     expect(ownListeners[0]?.released).toBe(true)
   })
 
+  it("stops listening to history on unmount after StrictMode replayed its effects", async () => {
+    const token = `strict-unmount-${randomUUID()}`
+    stubBreachLookup()
+    // The replayed migration effect returns early, so only the page's own unmount
+    // cleanup is left to release the listener of the pending replacement.
+    const { ownListeners } = await renderReset({
+      initialEntries: [`/reset?token=${encodeURIComponent(token)}`],
+      handlers: [() => new Promise<void>(() => {})],
+      strict: true,
+    })
+
+    await screen.findByRole("button", { name: tAuth("reset.saveButton") })
+    expect(ownListeners).toHaveLength(1)
+    expect(ownListeners[0]?.released).toBe(false)
+
+    cleanup()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(ownListeners[0]?.released).toBe(true)
+  })
+
   it.each(["resolves", "rejects"] as const)(
     "keeps a newer migration in charge when an older replacement %s while it is in flight",
     async (outcome) => {

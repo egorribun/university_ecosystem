@@ -1592,7 +1592,9 @@ write_grpc_mtls_material() {{ :; }}
 install_grpc_mtls_secrets() {{ :; }}
 install_revocation_store() {{ :; }}
 install_temporal_dev_server() {{ :; }}
+provision_database_roles() {{ :; }}
 wait_for_file_process_stream() {{ :; }}
+wait_for_gateway_route() {{ :; }}
 openssl() {{ :; }}
 register_workloads() {{ :; }}
 helm() {{ :; }}
@@ -1627,9 +1629,68 @@ cat "$WORK_DIR/postgres.yaml"
     def matches(labels: dict[str, str]) -> bool:
         return all(labels.get(key) == value for key, value in peer.items())
 
+    # The server's own superuser is neither runtime login, and it sees the tracked
+    # role bootstrap.
+    pod = deployment["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    env = {item["name"]: item.get("value") for item in container["env"]}
+    assert env["POSTGRES_USER"] == "postgres"
+    assert {
+        "name": "bootstrap",
+        "mountPath": "/bootstrap",
+        "readOnly": True,
+    } in container["volumeMounts"]
+    assert {
+        "name": "bootstrap",
+        "configMap": {"name": "postgres-roles-bootstrap"},
+    } in pod["volumes"]
     assert matches(pod_labels), "fixture must be an allowed PostgreSQL peer"
     assert not matches({"app": "ue-postgres"})
     assert not matches({"app.kubernetes.io/name": "aud340-other"})
+
+
+@pytest.mark.parametrize(
+    ("address", "routes_on", "status", "expected_calls"),
+    [
+        ("10.96.83.208", 1, 0, 1),
+        # kube-proxy refuses the connection until it has programmed the endpoints.
+        ("10.96.83.208", 3, 0, 3),
+        ("10.96.83.208", 0, 1, 60),
+        ("None", 1, 1, 0),
+        ("", 1, 1, 0),
+    ],
+)
+def test_probes_wait_until_the_gateway_service_routes(
+    tmp_path: Path, address: str, routes_on: int, status: int, expected_calls: int
+) -> None:
+    calls = tmp_path / "calls"
+    command = f"""set -euo pipefail
+{_shell_function("wait_for_gateway_route")}
+NAMESPACE=proof CLUSTER_NAME=owned GATEWAY_SVC=gateway GATEWAY_PORT=8080
+attempts=0
+kubectl() {{
+  [[ "$*" == "-n proof get service gateway -o jsonpath={{.spec.clusterIP}}" ]] || return 90
+  printf '%s' {shlex.quote(address)}
+}}
+timeout() {{ shift; "$@"; }}
+sleep() {{ :; }}
+log() {{ :; }}
+docker() {{
+  printf '%s\\n' "$*" >> {shlex.quote(_bash_path(calls))}
+  attempts=$((attempts + 1))
+  [[ {routes_on} -ne 0 && "$attempts" -ge {routes_on} ]]
+}}
+if wait_for_gateway_route; then printf 'STATUS=0\\n'; else printf 'STATUS=1\\n'; fi
+"""
+    result = _bash_command(command)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.decode() == f"STATUS={status}\n"
+    made = calls.read_text().splitlines() if calls.exists() else []
+    assert len(made) == expected_calls
+    assert set(made) <= {
+        "exec owned-control-plane curl --fail --silent --output /dev/null "
+        "--max-time 2 --noproxy * http://10.96.83.208:8080/health/live"
+    }
 
 
 def test_migration_connection_targets_the_owned_database() -> None:
@@ -1651,14 +1712,20 @@ BACKEND_SPIFFE_ID=backend
 GATEWAY_SPIFFE_ID=gateway
 WS_HUB_SPIFFE_ID=ws-hub
 FILE_PROCESSOR_SPIFFE_ID=file-processor
-postgres_password=
-migration_seen=0
+seen_admin= seen_migrator= seen_app=
+migration_seen=0 runtime_seen=0
 write_secret_file() {{
   case "$1" in
-    postgres-password) postgres_password="$2" ;;
+    postgres-password) seen_admin="$2" ;;
+    migrator-password) seen_migrator="$2" ;;
+    app-password) seen_app="$2" ;;
+    database-url)
+      [[ -n "$seen_app" ]]
+      [[ "$2" == "postgresql+asyncpg://ue_app:${{seen_app}}@ue-postgres:5432/university" ]]
+      runtime_seen=1 ;;
     migration-database-url)
-      [[ -n "$postgres_password" ]]
-      [[ "$2" == "postgresql+asyncpg://ue_app:${{postgres_password}}@ue-postgres:5432/university" ]]
+      [[ -n "$seen_migrator" ]]
+      [[ "$2" == "postgresql+asyncpg://ue_migrator:${{seen_migrator}}@ue-postgres:5432/university" ]]
       migration_seen=1 ;;
   esac
 }}
@@ -1666,10 +1733,85 @@ openssl() {{
   if [[ "$1" == genrsa ]]; then :; else command openssl "$@"; fi
 }}
 write_values_file
-test "$migration_seen" = 1
+test "$migration_seen$runtime_seen" = 11
+test "$seen_admin" != "$seen_migrator"
+test "$seen_admin" != "$seen_app"
+test "$seen_migrator" != "$seen_app"
 """
     result = _bash_command(command)
     assert result.returncode == 0, "migration target must match the owned database"
+
+
+@pytest.mark.parametrize("psql_exit", [0, 3])
+def test_proof_logins_come_from_the_tracked_role_bootstrap(
+    tmp_path: Path, psql_exit: int
+) -> None:
+    command = f"""set -euo pipefail
+{_shell_function("random_hex")}
+{_shell_function("random_fernet")}
+{_shell_function("write_secret_file")}
+{_shell_function("write_values_file")}
+{_shell_function("provision_database_roles")}
+WORK_DIR={shlex.quote(_bash_path(tmp_path))}
+LOCAL_REGISTRY_ADDRESS=127.0.0.1:32768
+IMAGE_TAG=proof
+NAMESPACE=university-ecosystem
+RELEASE=ue
+BACKEND_SVC=backend
+GATEWAY_SVC=gateway
+FILE_PROCESSOR_SVC=processor
+TRUST_DOMAIN=university.ecosystem
+BACKEND_SPIFFE_ID=backend
+GATEWAY_SPIFFE_ID=gateway
+WS_HUB_SPIFFE_ID=ws-hub
+FILE_PROCESSOR_SPIFFE_ID=file-processor
+openssl() {{
+  if [[ "$1" == genrsa ]]; then :; else command openssl "$@"; fi
+}}
+kubectl() {{
+  printf '%s\\n' "$*" > "$WORK_DIR/kubectl-arguments"
+  cat > "$WORK_DIR/kubectl-stdin"
+  return {psql_exit}
+}}
+write_values_file
+provision_database_roles
+"""
+    result = _bash_command(command)
+    assert result.returncode == psql_exit, "a refused bootstrap must stop the proof"
+
+    def read(name: str) -> str:
+        return (tmp_path / name).read_text(encoding="utf-8")
+
+    arguments = read("kubectl-arguments")
+    assert arguments.strip() == (
+        "-n university-ecosystem exec -i deployment/ue-postgres -- "
+        "psql -X -q -v ON_ERROR_STOP=1 -U postgres -d university -f -"
+    )
+    script = read("kubectl-stdin").splitlines()
+    values = dict(
+        line.removeprefix("\\set ").split(" ", 1)
+        for line in script
+        if line.startswith("\\set ")
+    )
+    assert set(values) == {
+        "db",
+        "migrator_password",
+        "app_password",
+        "worker_password",
+    }
+    assert values["db"] == "university"
+    for name, url, login in (
+        ("migrator_password", "migration-database-url", "ue_migrator"),
+        ("app_password", "database-url", "ue_app"),
+    ):
+        password = values[name].strip("'")
+        assert re.fullmatch(r"[0-9a-f]{64}", password)
+        assert password not in arguments
+        assert read(f"secret-files/{url}") == (
+            f"postgresql+asyncpg://{login}:{password}@ue-postgres:5432/university"
+        )
+    assert script[-1] == "\\i /bootstrap/bootstrap-app-roles.sql"
+    assert (ROOT / "infrastructure/postgres-roles/bootstrap-app-roles.sql").is_file()
 
 
 @pytest.mark.parametrize("failure", ["none", "apply", "wait"])
@@ -1697,7 +1839,9 @@ write_grpc_mtls_material() {{ :; }}
 install_grpc_mtls_secrets() {{ :; }}
 install_revocation_store() {{ :; }}
 install_temporal_dev_server() {{ :; }}
+provision_database_roles() {{ printf 'ROLES\\n' >> "$TRACE"; }}
 wait_for_file_process_stream() {{ printf 'STREAM_READY\\n' >> "$TRACE"; }}
+wait_for_gateway_route() {{ printf 'ROUTE_WAIT\\n' >> "$TRACE"; }}
 openssl() {{ :; }}
 register_workloads() {{ printf 'REGISTRATION\\n' >> "$TRACE"; }}
 helm() {{ printf 'HELM\\n' >> "$TRACE"; }}
@@ -1731,18 +1875,19 @@ cat "$WORK_DIR/fixture-migration.yaml"
     assert result.returncode == 0, "schema fixture did not fail closed"
     trace_source, job_source = result.stdout.decode().split("===JOB===\n", 1)
     trace = trace_source.splitlines()
-    assert trace[:3] == ["===TRACE===", "POSTGRES_READY", "MIGRATION_APPLIED"]
+    assert trace[:4] == ["===TRACE===", "POSTGRES_READY", "ROLES", "MIGRATION_APPLIED"]
     if failure == "apply":
-        assert trace[3:] == []
+        assert trace[4:] == []
     elif failure == "wait":
-        assert trace[3:] == ["MIGRATION_WAIT"]
+        assert trace[4:] == ["MIGRATION_WAIT"]
     else:
-        assert trace[3:] == [
+        assert trace[4:] == [
             "MIGRATION_WAIT",
             "REGISTRATION",
             "HELM",
             "STREAM_READY",
             "HELM",
+            "ROUTE_WAIT",
         ]
     policy, job = list(yaml.safe_load_all(job_source))
     assert policy["kind"] == "NetworkPolicy"
@@ -1834,7 +1979,9 @@ write_grpc_mtls_material() {{ :; }}
 install_grpc_mtls_secrets() {{ :; }}
 install_revocation_store() {{ :; }}
 install_temporal_dev_server() {{ :; }}
+provision_database_roles() {{ :; }}
 wait_for_file_process_stream() {{ :; }}
+wait_for_gateway_route() {{ :; }}
 openssl() {{ :; }}
 register_workloads() {{ :; }}
 helm() {{ :; }}
@@ -2321,6 +2468,7 @@ def test_file_processor_startup_and_gateway_health_keep_real_dependencies_ordere
         "--set fileProcessor.enabled=true",
         '"deployment/${FILE_PROCESSOR_SVC}" --timeout=600s',
         '"deployment/${GATEWAY_SVC}" --timeout=600s',
+        "wait_for_gateway_route",
     ]
     positions = [deploy.index(call) for call in ordered_calls]
     assert positions == sorted(positions)
@@ -2665,6 +2813,7 @@ kubectl() {{
   printf '%s\\n' "$*"
   case "$*" in *deployment/backend*) return {rollout_status} ;; esac
 }}
+wait_for_gateway_route() {{ printf 'ROUTE_WAIT\\n'; }}
 finish_deploy() {{
 {rollout_tail}
 if finish_deploy; then printf 'PROBES_ALLOWED\\n'; else printf 'PROBES_BLOCKED\\n'; fi
@@ -2677,11 +2826,13 @@ if finish_deploy; then printf 'PROBES_ALLOWED\\n'; else printf 'PROBES_BLOCKED\\
         assert "PROBES_ALLOWED" in output
         assert "deployment/file-processor" in output
         assert "deployment/gateway" in output
+        assert output.index("deployment/gateway") < output.index("ROUTE_WAIT")
     else:
         assert "PROBES_BLOCKED" in output
         assert "PROBES_ALLOWED" not in output
         assert "deployment/file-processor" not in output
         assert "deployment/gateway" not in output
+        assert "ROUTE_WAIT" not in output
 
 
 @pytest.mark.parametrize("prepared", [True, False])

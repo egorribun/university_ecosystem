@@ -188,12 +188,14 @@ PURL_REMOVALS = Counter({"pkg:golang/github.com/klauspost/compress@1.20.1": 1})
 # Dependency Review action can only allow an advisory globally (allow-ghsas),
 # so each allowed GHSA is recorded here with its owner, expiry and exact scope.
 # The verifier fails any occurrence outside that manifest, package and version,
-# and fails on or after `expires` (valid through 2027-01-09).
+# and fails on or after `expires`. The three original advisories were renewed
+# once to 2027-03-15 (owner decision 2026-12-06, ADR-047). GHSA-6mp9-8xrw-74r4,
+# added later, is not covered by that decision and keeps 2027-01-10.
 GHSA_EXCEPTIONS: tuple[dict[str, Any], ...] = (
     {
         "ghsa": "GHSA-mgcc-cww5-fp2q",
         "owner": "egorribun",
-        "expires": date(2027, 1, 10),
+        "expires": date(2027, 3, 15),
         "manifest": "services/caddy/go.mod",
         "ecosystem": "gomod",
         "name": "github.com/go-jose/go-jose/v3",
@@ -214,7 +216,7 @@ GHSA_EXCEPTIONS: tuple[dict[str, Any], ...] = (
     {
         "ghsa": "GHSA-4w3g-jfj2-cw2q",
         "owner": "egorribun",
-        "expires": date(2027, 1, 10),
+        "expires": date(2027, 3, 15),
         "manifest": "services/caddy/go.mod",
         "ecosystem": "gomod",
         "name": "github.com/go-jose/go-jose/v3",
@@ -230,7 +232,7 @@ GHSA_EXCEPTIONS: tuple[dict[str, Any], ...] = (
     {
         "ghsa": "GHSA-vvm8-gf78-28g4",
         "owner": "egorribun",
-        "expires": date(2027, 1, 10),
+        "expires": date(2027, 3, 15),
         "manifest": "services/caddy/go.mod",
         "ecosystem": "gomod",
         "name": "github.com/go-jose/go-jose/v3",
@@ -289,7 +291,8 @@ _GHSA_EXCEPTION_TEXT_FIELDS = (
 )
 
 # Owner decision 2026-11-05 (egorribun): CI-only license exception for the GitHub
-# Action trufflesecurity/trufflehog. Its immutable LICENSE is AGPL-3.0, while the
+# Action trufflesecurity/trufflehog, renewed once for the same pin to 2027-03-15
+# (owner decision 2026-12-06, ADR-047). Its immutable LICENSE is AGPL-3.0, while the
 # action's unmodified comparison output has license=null. The PURL allowance
 # matches every version, so both preflight and the row guard bind it to the
 # separately approved pin, never to an arbitrary future workflow pin.
@@ -306,7 +309,7 @@ TRUFFLEHOG_LICENSE_SOURCE = "https://github.com/trufflesecurity/trufflehog/blob/
 TRUFFLEHOG_EXCEPTION: dict[str, Any] = {
     "owner": "egorribun",
     "decided": date(2026, 11, 5),
-    "expires": date(2027, 1, 10),
+    "expires": date(2027, 3, 15),
     "purl": TRUFFLEHOG_PURL,
     "manifest": TRUFFLEHOG_MANIFEST,
     "ecosystem": TRUFFLEHOG_ECOSYSTEM,

@@ -886,6 +886,40 @@ describe("news feed after another tab replaces the session marker", () => {
 
     expect(window.localStorage.getItem(accountAKey)).toBeNull()
   })
+
+  it("rejects a 304 fallback to account A's persisted snapshot if account B takes over before reading it", async () => {
+    window.localStorage.setItem(accountAKey, JSON.stringify([accountAItem]))
+    apiRequests.news.mockResolvedValueOnce({ status: 304, data: undefined })
+    const client = makeClient()
+    const accountKey = newsListQueryKey(filters)
+    const { result } = renderHook(() => useNewsListQuery(filters, { enabled: false }), {
+      wrapper: wrapperFor(client),
+    })
+    const getQueryDataSpy = vi.spyOn(client, "getQueryData").mockImplementationOnce(() => {
+      useAuthStore.setState({ user: { id: "account-b" } as UserState, loading: false })
+      return undefined
+    })
+
+    try {
+      let refetchResult: Awaited<ReturnType<typeof result.current.refetch>> | undefined
+      await act(async () => {
+        refetchResult = await result.current.refetch()
+      })
+
+      expect(apiRequests.news).toHaveBeenCalledOnce()
+      expect(getQueryDataSpy).toHaveBeenCalledWith(accountKey)
+      expect(refetchResult?.isError).toBe(true)
+      expect(refetchResult?.error).toBeInstanceOf(Error)
+      expect(refetchResult?.error?.message).toBe(
+        "News response was not modified without an available cached page"
+      )
+      expect(client.getQueryState(accountKey)?.status).toBe("error")
+      expect(client.getQueryData(accountKey)).toBeUndefined()
+      expect(result.current.news).toEqual([])
+    } finally {
+      getQueryDataSpy.mockRestore()
+    }
+  })
 })
 
 describe("anonymous news detail session isolation", () => {

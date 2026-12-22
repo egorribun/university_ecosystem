@@ -681,8 +681,12 @@ describe("useScheduleReminders", () => {
 
 describe("useScheduleReminders on the campus clock", () => {
   it.each([
-    // The browser clock reads 10:40, two hours past the campus reminder moment.
-    { campusZone: "UTC", browserZone: "Europe/Helsinki", now: "2026-12-01T08:40:00.000Z" },
+    // The browser clock reads 14:10, long past the campus reminder moment.
+    {
+      campusZone: "America/St_Johns",
+      browserZone: "Europe/Helsinki",
+      now: "2026-12-01T12:10:00.000Z",
+    },
     // The browser clock reads 05:40, three hours before the campus reminder moment.
     { campusZone: "Europe/Moscow", browserZone: "UTC", now: "2026-12-01T05:40:00.000Z" },
   ])(

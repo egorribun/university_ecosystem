@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { APP_HYDRATED_EVENT } from "../app/hydration"
 import {
   dispatchServiceWorkerBootstrap,
   SERVICE_WORKER_BOOTSTRAP_EVENT,
@@ -795,5 +796,16 @@ describe("provider-commit bootstrap timing", () => {
     expect(mocks.initWebVitals).not.toHaveBeenCalled()
     expect(mocks.reportBootstrapTTI).not.toHaveBeenCalled()
     expect(hydrationListeners).toHaveLength(0)
+  })
+
+  it("registers the hydration commit observer as a one-shot window listener", async () => {
+    vi.stubEnv("PROD", false)
+    holdObservabilityIdle()
+
+    await importMain()
+
+    expect(window.addEventListener).toHaveBeenCalledWith(APP_HYDRATED_EVENT, expect.any(Function), {
+      once: true,
+    })
   })
 })

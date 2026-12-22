@@ -102,7 +102,6 @@ export function AdminUsersFeature() {
   const clearMutationError = useCallback(() => setMutationErrors(new Map()), [])
   const clearMutationErrorFor = useCallback((scope: MutationScope) => {
     setMutationErrors((currentErrors) => {
-      if (!currentErrors.has(scope)) return currentErrors
       const nextErrors = new Map(currentErrors)
       nextErrors.delete(scope)
       return nextErrors
