@@ -57,7 +57,8 @@ for argument do
 done
 case "${STUB_PG_DUMP_MODE:-ok}" in
   empty) : > "$target" ;;
-  *) printf 'PGDMP stub archive %s rows=%s' "$count" "${STUB_ROWS:-100}" > "$target" ;;
+  *) printf 'PGDMP stub archive %s rows=%s churn=%s' "$count" "${STUB_ROWS:-100}" \
+      "${STUB_CHURN:-0}" > "$target" ;;
 esac
 """
 
@@ -73,6 +74,14 @@ case " $* " in
     echo 'COPY public.stub (id) FROM stdin;'
     row=0
     while [ "$row" -lt "${rows:-0}" ]; do
+      echo "$row"
+      row=$((row + 1))
+    done
+    printf '%s\n' '\.'
+    churn=$(sed -n 's/.* churn=\([0-9]*\).*/\1/p' "$archive")
+    echo 'COPY public.relation_tuple_transaction (xid) FROM stdin;'
+    row=0
+    while [ "$row" -lt "${churn:-0}" ]; do
       echo "$row"
       row=$((row + 1))
     done
@@ -1109,6 +1118,17 @@ def test_temporal_rows_may_shrink_unless_the_database_was_recreated(
     )
 
     assert (result.returncode == 1) is refused
+
+
+def test_the_garbage_collected_transaction_log_is_not_counted(
+    sandbox: Sandbox,
+) -> None:
+    assert sandbox.run("once", STUB_ROWS="12", STUB_CHURN="80").returncode == 0
+
+    result = sandbox.run("once", STUB_ROWS="12")
+
+    assert result.returncode == 0, result.stderr
+    assert _reference(sandbox)[0] == "12"
 
 
 def test_without_a_recorded_reference_the_newest_dump_is_counted(

@@ -308,8 +308,10 @@ holds. It is **refused** when it has no rows although there were some, or fewer 
 half of at least 10: a database that was emptied or recreated must not rotate the
 good dumps out. Temporal deletes finished workflow history all the time, so for
 `temporal` and `temporal_visibility` the half rule applies only when the database was
-recreated (another cluster or database identity). See
-[A refused backup](#a-refused-backup).
+recreated (another cluster or database identity). SpiceDB's transaction log
+(`relation_tuple_transaction`) is not counted, because SpiceDB garbage collects it.
+A large clean-up job can still trip the check: the old dumps stay, and you confirm it.
+See [A refused backup](#a-refused-backup).
 
 If `SPICEDB_ENDPOINT` points at a separately managed SpiceDB, its data is not in
 these backups: the sidecar dumps the `spicedb` database of the bundled `postgres`

@@ -268,14 +268,20 @@ prune_old_dumps() {
 }
 
 # The rows an archive holds: the data lines of its COPY blocks. COPY text escapes
-# backslashes, so no data line can look like the failure marker.
+# backslashes, so no data line can look like the failure marker. SpiceDB's
+# transaction log is left out: it grows with every write and is garbage collected
+# a day later, which would look like a collapse of healthy data.
 dump_rows() {
     counted=$(
         { pg_restore --data-only --file=- "$1" || printf '%s\n' '\!failed'; } | awk '
             $0 == "\\!failed" { failed = 1; next }
-            !copy && /^COPY .* FROM stdin;$/ { copy = 1; next }
+            !copy && /^COPY .* FROM stdin;$/ {
+                copy = 1
+                churn = /^COPY public\.relation_tuple_transaction /
+                next
+            }
             copy && $0 == "\\." { copy = 0; next }
-            copy { rows++ }
+            copy && !churn { rows++ }
             END { if (failed) exit 1; print rows + 0 }
         '
     ) || return 1
