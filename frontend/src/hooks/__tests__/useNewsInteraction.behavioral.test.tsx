@@ -1190,4 +1190,66 @@ describe("useNewsInteraction — a failed write takes back only its own change",
       view.close()
     }
   })
+
+  it("waits for this article's next page without reading other articles again", async () => {
+    const view = await openArticles()
+    try {
+      await view.openOther()
+      view.rerender({ newsId: NEWS_ID })
+      await waitFor(() => expect(view.result.current.interactions).toEqual(view.first))
+      const otherReads = () =>
+        view.reads.mock.calls.filter(([url]) => url.includes(OTHER_NEWS_ID)).length
+      const before = otherReads()
+
+      const nextPage = deferred<AxiosResponse<NewsInteractions>>()
+      view.reads.mockReturnValueOnce(nextPage.promise)
+      act(() => view.result.current.loadMoreComments())
+      vi.spyOn(api, "patch").mockResolvedValueOnce(okResponse({}))
+      await act(async () => {
+        await view.result.current.updateCommentAsync(makeComment(1).id, "edited")
+      })
+      await act(async () => {
+        nextPage.resolve(okResponse(serverData([makeComment(3)], 3)))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      await waitFor(() => expect(view.client.isFetching()).toBe(0))
+
+      expect(otherReads()).toBe(before)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("leaves the next reader's list alone when the session ends as a deletion starts", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    const cancelGate = deferred<void>()
+    try {
+      const cancel = vi.spyOn(view.client, "cancelQueries").mockReturnValueOnce(cancelGate.promise)
+      const remove = vi.spyOn(api, "delete")
+      let outcome!: Promise<unknown>
+      act(() => {
+        outcome = view.result.current
+          .deleteCommentAsync(makeComment(1).id)
+          .catch((error: unknown) => error)
+      })
+      await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+      act(() => {
+        invalidateSessionEpoch()
+        view.client.setQueryData(key, {
+          pages: [serverData([makeComment(1, "Next reader's")])],
+          pageParams: [0],
+        })
+      })
+      await act(async () => {
+        cancelGate.resolve()
+        await outcome
+      })
+
+      expect(remove).not.toHaveBeenCalled()
+      expect(cached(view.client, NEWS_ID).comments).toEqual([makeComment(1, "Next reader's")])
+    } finally {
+      cancelGate.resolve()
+      view.close()
+    }
+  })
 })
