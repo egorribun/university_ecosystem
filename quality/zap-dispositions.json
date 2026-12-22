@@ -5,32 +5,32 @@
       "rule_id": "10015",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "API responses use per-endpoint Cache-Control headers rather than a blanket header."
     },
     {
       "rule_id": "10017",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "External font and icon CDN assets are loaded via SRI-validated links."
     },
     {
       "rule_id": "10027",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "Production builds disable source maps and strip development comments (MOD-P0-05)."
     },
     {
       "rule_id": "10054",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "HttpOnly session cookies enforce SameSite=Lax; ZAP emits false positives on loopback dev."
     },
     {
@@ -45,8 +45,8 @@
       "rule_id": "10063",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "Permissions-Policy is enforced; deprecated Feature-Policy header is intentionally omitted."
     },
     {
@@ -77,16 +77,16 @@
       "rule_id": "40012",
       "action": "WARN",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "Reflected XSS alerts are reviewed against enforced Trusted Types policy (MOD-W4)."
     },
     {
       "rule_id": "40014",
       "action": "WARN",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "Persistent XSS alerts are reviewed against enforced Trusted Types policy (MOD-W4)."
     },
     {
@@ -101,8 +101,8 @@
       "rule_id": "90022",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-03-13",
-      "expires": "2027-01-10",
+      "approved": "2026-12-22",
+      "expires": "2027-03-15",
       "reason": "Health endpoints intentionally report bounded service readiness state."
     }
   ]

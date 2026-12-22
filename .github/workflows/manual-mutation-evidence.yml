@@ -98,12 +98,25 @@ jobs:
             --num-shards 8 \
             --max-children 2
 
+      - name: Write manual mutmut stats shard provenance
+        if: steps.mutation_scope.outputs.has_python == 'true'
+        shell: bash
+        env:
+          ARTIFACT_NAME: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
+        run: |
+          set -euo pipefail
+          uv run python -m scripts.quality.select_mutation_shard_artifacts write \
+            --family manual-stats \
+            --artifact "$ARTIFACT_NAME"
+
       - name: Upload manual mutmut stats shard
         if: steps.mutation_scope.outputs.has_python == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}
-          path: mutants/mutmut-stats.json
+          path: |
+            mutants/mutmut-stats.json
+            mutants/mutmut-stats-provenance.json
           if-no-files-found: error
 
   manual-mutation-tests:
@@ -186,26 +199,22 @@ jobs:
         if: steps.mutation_scope.outputs.has_python == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*
-          path: mutmut-stats
+          pattern: manual-mutmut-stats-${{ github.run_id }}-*
+          path: mutmut-stats-candidates
+          merge-multiple: false
+          digest-mismatch: error
 
+      # A rerun of failed jobs keeps the artifacts of the jobs that passed under
+      # their own attempt, so every shard uses its newest verified attempt.
       - name: Require all manual mutmut stats shards
         if: steps.mutation_scope.outputs.has_python == 'true'
         shell: bash
-        env:
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          expected=8
-          actual="$(find mutmut-stats -type f -name 'mutmut-stats.json' | wc -l)"
-          if [[ "$actual" -ne "$expected" ]]; then
-            echo "::error::Expected exactly $expected manual mutmut stats shards for run ${RUN_ID} attempt ${RUN_ATTEMPT}; found $actual."
-            exit 1
-          fi
-          for shard in $(seq 0 7); do
-            test -s "mutmut-stats/manual-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"
-          done
+          python3 -m scripts.quality.select_mutation_shard_artifacts stats \
+            --family manual-stats \
+            --artifact-namespace manual \
+            --candidates mutmut-stats-candidates
 
       - name: Merge manual mutmut stats shards
         if: steps.mutation_scope.outputs.has_python == 'true'

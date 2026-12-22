@@ -157,8 +157,9 @@ misconfigurations:
 # gate (ignore-unfixed is disabled for that scan). Only the owner-approved
 # go-jose/v3 exception is accepted here, scoped to its single manifest and to
 # the same expiry as scripts/quality/verify_dependency_review_scope.py (renewed
-# once to 2027-03-15, owner decision 2026-12-06, ADR-047). The finding has no
-# patched release; it is pulled in through services/caddy only.
+# once to 2027-03-15, owner decision 2026-12-06, ADR-047; GHSA-6mp9-8xrw-74r4
+# by owner decision 2026-12-22). The finding has no patched release; it is
+# pulled in through services/caddy only.
 vulnerabilities:
   - id: CVE-2026-116587
     paths:
@@ -188,8 +189,8 @@ vulnerabilities:
   - id: GHSA-6mp9-8xrw-74r4
     paths:
       - services/caddy/go.mod
-    expired_at: 2027-01-10
+    expired_at: 2027-03-15
     statement: >-
       GO-2026-6813 (no CVE alias) in github.com/go-jose/go-jose/v3 v3.0.5 (same
-      owner-approved go-jose/v3 exception, added 2026-12-11, expiry 2027-01-10,
+      owner-approved go-jose/v3 exception, added 2026-12-11, expiry 2027-03-15,
       Caddy build graph only); no patched v3 release exists.

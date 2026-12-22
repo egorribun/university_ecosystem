@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test"
 import { expect, test, type Page } from "./test"
 import { useMockApi } from "./utils/mockApi"
 import { gotoWithTransientRetry } from "./utils/navigation"
@@ -25,6 +26,69 @@ import { gotoWithTransientRetry } from "./utils/navigation"
  */
 
 const LANGUAGE_STORAGE_KEY = "ue:language"
+
+// Match standalone i18n keys, including namespaced and camelCase keys.
+async function expectNoRawTranslationKeys(page: Page, route: string) {
+  const rawKeys = page.getByText(/^[a-z][a-z0-9]*[.:][a-zA-Z0-9_.:-]+$/).filter({ visible: true })
+  await expect(rawKeys, `${route} should not show raw translation keys`).toHaveCount(0)
+}
+
+// The pages built from the most data-driven labels, each with what proves that
+// its own content, not just the shell, is on screen.
+const CONTENT_PAGES: {
+  route: string
+  ready: (page: Page, locale: "ru" | "en") => Locator
+}[] = [
+  {
+    route: "/dashboard",
+    ready: (page, locale) =>
+      page.getByText(locale === "en" ? "Today's schedule" : "Расписание на сегодня").first(),
+  },
+  {
+    route: "/news",
+    ready: (page, locale) =>
+      page.getByRole("link", {
+        name: locale === "en" ? "News of the day" : "Новость дня",
+        exact: true,
+      }),
+  },
+  {
+    route: "/events",
+    ready: (page, locale) =>
+      page.getByText(locale === "en" ? "Event uuid-10" : "Событие uuid-10", { exact: true }),
+  },
+  {
+    route: "/schedule",
+    ready: (page, locale) =>
+      page.getByRole("heading", { name: locale === "en" ? "My schedule" : "Моё расписание" }),
+  },
+  {
+    route: "/activity",
+    ready: (page, locale) =>
+      page.getByRole("heading", { level: 1, name: locale === "en" ? "Activity" : "Активность" }),
+  },
+  {
+    route: "/map",
+    ready: (page, locale) =>
+      page.getByRole("heading", { name: locale === "en" ? "Campus map" : "Карта кампуса" }),
+  },
+  {
+    route: "/settings?tab=notifications",
+    ready: (page, locale) =>
+      page.getByRole("tabpanel").getByRole("heading", {
+        name: locale === "en" ? "Notifications" : "Уведомления",
+        exact: true,
+      }),
+  },
+  {
+    route: "/settings?tab=security",
+    ready: (page, locale) =>
+      page.getByRole("tabpanel").getByRole("heading", {
+        name: locale === "en" ? "Password" : "Пароль",
+        exact: true,
+      }),
+  },
+]
 
 // Helper: set a language in localStorage before page load.
 async function setLanguage(page: Page, locale: string) {
@@ -88,11 +152,27 @@ test.describe("i18n language switching", () => {
             ).toBeVisible()
           }
 
-          // Match standalone i18n keys, including namespaced and camelCase keys.
-          const rawKeys = page
-            .getByText(/^[a-z][a-z0-9]*[.:][a-zA-Z0-9_.:-]+$/)
-            .filter({ visible: true })
-          await expect(rawKeys, `${route} should not show raw translation keys`).toHaveCount(0)
+          await expectNoRawTranslationKeys(page, route)
+        })
+      }
+    })
+
+    test(`${locale}: content pages do not render raw translation keys`, async ({ page }) => {
+      const mock = await useMockApi(page, { language: locale })
+      // The map's own texts render without the external tile service.
+      await page.route(/^https:\/\/tiles\.openfreemap\.org\//u, (route) => route.abort())
+      await mock.login(page)
+
+      for (const { route, ready } of CONTENT_PAGES) {
+        await test.step(`${route} in ${locale}`, async () => {
+          await gotoWithTransientRetry(page, route, { waitUntil: "domcontentloaded" })
+          await expect(page).toHaveURL((url) => url.pathname + url.search === route)
+          await expect(page.locator("html")).toHaveAttribute("lang", locale)
+          await page.waitForFunction(() => window.__APP_HYDRATED === true)
+          await expect(ready(page, locale)).toBeVisible()
+          // Cards that morph from a skeleton show their labels once loaded.
+          await expect(page.locator('main [data-loaded="false"]')).toHaveCount(0)
+          await expectNoRawTranslationKeys(page, route)
         })
       }
     })

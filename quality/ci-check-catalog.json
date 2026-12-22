@@ -2590,7 +2590,7 @@
           "artifacts": [
             {
               "name_pattern": "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}",
-              "path_pattern": "mutants/mutmut-stats.json",
+              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-stats-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -2877,6 +2877,12 @@
           "guard": "${{ github.repository == 'egorribun/university_ecosystem' && github.ref == 'refs/heads/main' && vars.MUTATION_SCORE_RECORD_ENABLED == 'true' }}",
           "needs": [],
           "artifacts": [
+            {
+              "name_pattern": "mutation-score-refusal-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}",
+              "path_pattern": "mutation-record/refusal.json",
+              "required": false,
+              "provenance": "run_id_attempt"
+            },
             {
               "name_pattern": "mutation-score-record-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}",
               "path_pattern": "mutation-record/mutation-score-record.json",
@@ -5336,7 +5342,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}",
-              "path_pattern": "mutants/mutmut-stats.json",
+              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-stats-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -5365,7 +5371,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-${{ github.run_attempt }}",
-              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-universe.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-full-plan/\n",
+              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-universe.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-full-plan/\nmutants/mutmut-plan-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -5391,7 +5397,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}",
-              "path_pattern": "mutants/mutmut-cicd-stats.json\nmutants/mutmut-primary-cicd-stats.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-exact-evidence/\n",
+              "path_pattern": "mutants/mutmut-cicd-stats.json\nmutants/mutmut-primary-cicd-stats.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-exact-evidence/\nmutants/mutmut-plan-provenance.json\nmutants/mutmut-shard-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -5420,7 +5426,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-${{ github.run_id }}-${{ github.run_attempt }}",
-              "path_pattern": "mutants/mutmut-cicd-stats.json",
+              "path_pattern": "mutants/mutmut-cicd-stats.json\nmutants/mutmut-summary/\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
