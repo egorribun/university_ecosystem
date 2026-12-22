@@ -6,6 +6,7 @@ import { SERVICE_WORKER_MESSAGE_TYPES as MESSAGES } from "@/constants/serviceWor
 import { useSessionCrypto } from "@/hooks/auth/useSessionCrypto"
 import { acceptBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
+import { settledValue } from "@/tests/helpers/settledValue"
 
 /** What the hook releases, and what it refuses to hand to the service worker. */
 
@@ -141,7 +142,7 @@ describe("useSessionCrypto release", () => {
     await act(async () => {
       answer({ data: { signing_key: "fetched-key" } })
       // The unmounted owner installs nothing, for either caller.
-      expect(await Promise.all([first, second])).toEqual([null, null])
+      expect(await settledValue(Promise.all([first, second]))).toEqual([null, null])
     })
   })
 
@@ -169,7 +170,7 @@ describe("useSessionCrypto release", () => {
 
     await act(async () => {
       answer({ data: { signing_key: "fetched-key" } })
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     // The reply is chained ahead of `pending`, so it is out by now: a wrong one

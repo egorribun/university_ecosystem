@@ -7,6 +7,7 @@ import {
   fetchAnonymousNewsPage,
   fetchAnonymousScheduleGroups,
 } from "@/api/client"
+import { settledValue } from "@/tests/helpers/settledValue"
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -25,12 +26,13 @@ describe("fetchAnonymousNewsPage", () => {
     const signal = new AbortController().signal
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }))
 
-    await fetchAnonymousNewsPage({
+    const page = fetchAnonymousNewsPage({
       language: "tr-TR",
       limit: 7,
       cursor: "cursor/with spaces",
       signal,
     })
+    await expect(settledValue(page)).resolves.toMatchObject({ ok: true })
 
     const call = fetchMock.mock.calls[0]
     expect(call).toBeDefined()
@@ -237,7 +239,7 @@ describe("anonymous News transport lifetime", () => {
     })
     const requestSignal = fetchMock.mock.calls[0]?.[1]?.signal
 
-    await expect(request).resolves.toEqual({ ok: true, status: 200, data: {} })
+    await expect(settledValue(request)).resolves.toEqual({ ok: true, status: 200, data: {} })
     expect(vi.getTimerCount()).toBe(0)
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function))
     await vi.advanceTimersByTimeAsync(8_000)
@@ -344,13 +346,12 @@ describe("anonymous News transport lifetime", () => {
     const caller = new AbortController()
     const removeListener = vi.spyOn(caller.signal, "removeEventListener")
 
-    await expect(
-      fetchAnonymousNewsPage({
-        language: "en",
-        limit: 12,
-        signal: caller.signal,
-      })
-    ).rejects.toThrow("invalid JSON")
+    const page = fetchAnonymousNewsPage({
+      language: "en",
+      limit: 12,
+      signal: caller.signal,
+    })
+    await expect(settledValue(page)).rejects.toThrow("invalid JSON")
     expect(vi.getTimerCount()).toBe(0)
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function))
   })

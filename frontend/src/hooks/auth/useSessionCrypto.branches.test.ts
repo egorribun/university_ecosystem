@@ -14,6 +14,7 @@ import {
 } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
 import { expectConsoleWarning } from "@/tests/strictConsole"
+import { settledValue } from "@/tests/helpers/settledValue"
 
 // ---------------------------------------------------------------------------
 // useSessionCrypto.branches — drives the stateful hook (the existing
@@ -138,7 +139,7 @@ describe("ensureSessionSigningKey", () => {
 
       mocks.apiGet.mockResolvedValueOnce({ data: { signing_key: "current-generation-key" } })
       await act(async () => {
-        await expect(result.current.ensureSessionSigningKey()).resolves.toBe(
+        expect(await settledValue(result.current.ensureSessionSigningKey())).toBe(
           "current-generation-key"
         )
       })
@@ -205,7 +206,7 @@ describe("ensureSessionSigningKey", () => {
     const { result } = renderHook(() => useSessionCrypto())
     let key: string | null = null
     await act(async () => {
-      key = await result.current.ensureSessionSigningKey()
+      key = await settledValue(result.current.ensureSessionSigningKey())
     })
     expect(key).toBe("sk-1")
     expect(mocks.apiGet).toHaveBeenCalledWith(
@@ -223,7 +224,7 @@ describe("ensureSessionSigningKey", () => {
     })
     let key: string | null = null
     await act(async () => {
-      key = await result.current.ensureSessionSigningKey()
+      key = await settledValue(result.current.ensureSessionSigningKey())
     })
     expect(key).toBe("cached-key")
     expect(mocks.apiGet).not.toHaveBeenCalled()
@@ -248,10 +249,8 @@ describe("ensureSessionSigningKey", () => {
     expect(mocks.apiGet).toHaveBeenCalledTimes(1)
     await act(async () => {
       resolveFetch({ data: { signing_key: "sk-dedup" } })
-      await Promise.all([a, b])
+      expect(await settledValue(Promise.all([a, b]))).toEqual(["sk-dedup", "sk-dedup"])
     })
-    await expect(a).resolves.toBe("sk-dedup")
-    await expect(b).resolves.toBe("sk-dedup")
   })
 })
 
@@ -266,7 +265,7 @@ describe("ensureSessionSigningKey failure path", () => {
     const { result } = renderHook(() => useSessionCrypto())
     let key: string | null = "x"
     await act(async () => {
-      key = await result.current.ensureSessionSigningKey()
+      key = await settledValue(result.current.ensureSessionSigningKey())
     })
     expect(key).toBeNull()
     expect(result.current.signingKeyRetryCountRef.current).toBe(1)
@@ -1074,7 +1073,11 @@ describe("signing key handoff ownership", () => {
         })
         expect(result.current.sessionSigningKey).toBe("sk-1")
         if (transition === "key replacement") {
-          await act(() => result.current.updateSessionSigningKey("replacement-key"))
+          await act(async () => {
+            expect(
+              await settledValue(result.current.updateSessionSigningKey("replacement-key"))
+            ).not.toBe("pending")
+          })
         } else {
           rotateBrowserSession()
         }
@@ -1213,12 +1216,15 @@ describe("signing key handoff ownership", () => {
     const { result } = renderHook(() => useSessionCrypto())
     const pending = result.current.ensureSessionSigningKey()
     await waitFor(() => expect(release).toBeDefined())
-    await act(() => result.current.updateSessionSigningKey(replacementKey))
+    await act(async () => {
+      expect(await settledValue(result.current.updateSessionSigningKey(replacementKey))).not.toBe(
+        "pending"
+      )
+    })
     await act(async () => {
       release("old-hash")
-      await pending
+      expect(await settledValue(pending)).toBeNull()
     })
-    await expect(pending).resolves.toBeNull()
     expect(result.current.sessionSigningKeyRef.current).toBe(replacementKey)
   })
 
@@ -1259,7 +1265,11 @@ describe("signing key handoff ownership", () => {
     const { result } = renderHook(() => useSessionCrypto())
 
     try {
-      await act(() => result.current.updateSessionSigningKey("replacement-key"))
+      await act(async () => {
+        expect(
+          await settledValue(result.current.updateSessionSigningKey("replacement-key"))
+        ).not.toBe("pending")
+      })
 
       const messages = controller.postMessage.mock.calls.map(([message]) => message)
       expect(

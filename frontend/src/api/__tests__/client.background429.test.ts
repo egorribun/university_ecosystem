@@ -283,8 +283,9 @@ describe("API client — a 429 on a background request", () => {
       expect(adapter.sent("/background")).toBe(expectedMs === 0 ? 2 : 1)
 
       await vi.advanceTimersByTimeAsync(1)
-      await expect(pending).resolves.toMatchObject({ status: 200 })
+      // Asserted before awaiting: a longer delay never lets the request settle.
       expect(adapter.times("/background")).toEqual([0, expectedMs])
+      await expect(pending).resolves.toMatchObject({ status: 200 })
     })
 
     it("uses the default delay when the 429 carries no headers at all", async () => {
