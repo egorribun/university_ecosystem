@@ -6,7 +6,8 @@ page address) for events, ``query`` for the semantic search and ``full_name``
 for people. Access logs are filtered at the edge; this covers the two other
 places a request URL is exported from this process: the OpenTelemetry server
 span and the Sentry event, including the ``Referer`` header of a request made
-from a page whose address carries the text.
+from a page whose address carries the text, also when that address is encoded
+into another one, as a sign-in redirect carries the page it returns to.
 """
 
 from __future__ import annotations
@@ -33,6 +34,11 @@ _NAMES = "|".join(SEARCH_TEXT_PARAMETERS)
 _HIDDEN = r"\1REDACTED"
 # An address as a browser sends it: the value ends at the next separator.
 _ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#\"\s]*", re.IGNORECASE)
+# The same inside a percent-encoded return address: the value ends at that
+# address's own separator, which is encoded too.
+_ENCODED_PARAMETER = re.compile(
+    rf"((?:%3F|%26)(?:{_NAMES})%3D)(?:(?!%26|%23)[^&#\"\s])*", re.IGNORECASE
+)
 # A breadcrumb holds the text already decoded, so where it ends is unknown.
 _DECODED_PARAMETER = re.compile(
     rf"((?:^|[?&])(?:{_NAMES})=).*", re.DOTALL | re.IGNORECASE
@@ -48,7 +54,12 @@ def redact_query(query: str) -> str:
         name, separator, _ = pair.partition("=")
         if separator and unquote_plus(name).lower() in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
-    return "&".join(pairs)
+    return _ENCODED_PARAMETER.sub(_HIDDEN, "&".join(pairs))
+
+
+def _hide_addresses(text: str) -> str:
+    """Hide the text in plain addresses and in ones encoded into another."""
+    return _ENCODED_PARAMETER.sub(_HIDDEN, _ADDRESS_PARAMETER.sub(_HIDDEN, text))
 
 
 def _carries_text(scope: Scope) -> tuple[str | None, bool]:
@@ -58,7 +69,7 @@ def _carries_text(scope: Scope) -> tuple[str | None, bool]:
     referer = Headers(scope=scope).get("referer", "")
     return (
         query if query != sent else None,
-        _ADDRESS_PARAMETER.search(referer) is not None,
+        _hide_addresses(referer) != referer,
     )
 
 
@@ -105,7 +116,7 @@ def _redact_addresses(value: Any, copies: dict[int, Any]) -> Any:
     been copied: an object may contain itself.
     """
     if isinstance(value, str):
-        return _ADDRESS_PARAMETER.sub(_HIDDEN, value)
+        return _hide_addresses(value)
     if isinstance(value, AnnotatedValue):
         return AnnotatedValue(_redact_addresses(value.value, copies), value.metadata)
     if not isinstance(value, dict | list | tuple):

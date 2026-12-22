@@ -436,16 +436,17 @@ func TestSearchTextParametersCannotBeChangedByACaller(t *testing.T) {
 
 func TestRedactQueryHidesSearchTextAndSecrets(t *testing.T) {
 	for raw, want := range map[string]string{
-		"q=anna+petrova&limit=8":    "q=[REDACTED]&limit=8",
-		"type=all&q=anna%26petrov":  "type=all&q=[REDACTED]",
-		"%71=anna&ticket=abc":       "%71=[REDACTED]&ticket=[REDACTED]",
-		"search=anna&page=2":        "search=[REDACTED]&page=2",
-		"query=anna":                "query=[REDACTED]",
-		"full_name=anna+p&role=any": "full_name=[REDACTED]&role=any",
-		"location=hall+a&loc=b":     "location=[REDACTED]&loc=[REDACTED]",
-		"Q=a&Full_Name=b&LOC=c":     "Q=[REDACTED]&Full_Name=[REDACTED]&LOC=[REDACTED]",
-		"faq=a&research=b&name=c&q": "faq=a&research=b&name=c&q",
-		"":                          "",
+		"q=anna+petrova&limit=8":                 "q=[REDACTED]&limit=8",
+		"type=all&q=anna%26petrov":               "type=all&q=[REDACTED]",
+		"%71=anna&ticket=abc":                    "%71=[REDACTED]&ticket=[REDACTED]",
+		"search=anna&page=2":                     "search=[REDACTED]&page=2",
+		"query=anna":                             "query=[REDACTED]",
+		"full_name=anna+p&role=any":              "full_name=[REDACTED]&role=any",
+		"location=hall+a&loc=b":                  "location=[REDACTED]&loc=[REDACTED]",
+		"Q=a&Full_Name=b&LOC=c":                  "Q=[REDACTED]&Full_Name=[REDACTED]&LOC=[REDACTED]",
+		"faq=a&research=b&name=c&q":              "faq=a&research=b&name=c&q",
+		"redirect=%2Fnews%3Fq%3Danna%26page%3D2": "redirect=%2Fnews%3Fq%3D[REDACTED]%26page%3D2",
+		"":                                       "",
 	} {
 		if got := RedactQuery(raw); got != want {
 			t.Errorf("RedactQuery(%q) = %q, want %q", raw, got, want)
@@ -465,4 +466,17 @@ func TestJSONLoggerHidesTheWholeSearchValueOfAnAddressInText(t *testing.T) {
 		assertNotContains(t, output.String(), "Brien", "c*d", "g.h", "k+l")
 		assertContains(t, output.String(), "Get 'https://host.test/api/v1/search?q=%5BREDACTED%5D' failed")
 	}
+}
+
+// A sign-in redirect carries the address it returns to, percent-encoded.
+func TestJSONLoggerHidesSearchTextInsideAReturnAddress(t *testing.T) {
+	var output bytes.Buffer
+	NewJSONLogger(&output, nil).Info("request",
+		"url", "https://host.test/login?redirect=%2Fnews%3Fq%3Dzzfirst%26page%3D2",
+		"target", "return to %2fnews%3fq%3dzzsecond")
+
+	assertNotContains(t, output.String(), "zzfirst", "zzsecond")
+	assertContains(t, output.String(),
+		"redirect=%2Fnews%3Fq%3D[REDACTED]%26page%3D2",
+		"return to %2fnews%3fq%3d[REDACTED]")
 }

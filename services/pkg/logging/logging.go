@@ -195,7 +195,24 @@ func normalizeKey(key string) string {
 	return normalized
 }
 
+// encodedSearchParameter finds a search parameter of an address encoded into
+// another one, as a sign-in redirect carries the page it returns to. The value
+// ends at that address's own separator, "%26" or "%23".
+var encodedSearchParameter = regexp.MustCompile(
+	`(?i)((?:%3F|%26)(?:` + strings.Join(searchTextParameters, "|") + `)%3D)(?:[^&#%\s"]|%[^2&#\s"]|%2[^36&#\s"])*`,
+)
+
+// HideEncodedSearchText hides the typed words of an address encoded into another.
+func HideEncodedSearchText(value string) string {
+	return encodedSearchParameter.ReplaceAllString(value, "${1}"+redactedValue)
+}
+
 func redactString(value string) string {
+	// Last, because re-serialising an address above encodes its return address.
+	return HideEncodedSearchText(redactText(value))
+}
+
+func redactText(value string) string {
 	matches := embeddedURLPattern.FindAllStringIndex(value, -1)
 	if len(matches) == 0 {
 		return redactPlainText(value)
@@ -317,7 +334,7 @@ func redactRawQuery(raw string) string {
 		}
 		index = end + 1
 	}
-	return redacted.String()
+	return HideEncodedSearchText(redacted.String())
 }
 
 func isSensitiveQueryKey(key string) bool {

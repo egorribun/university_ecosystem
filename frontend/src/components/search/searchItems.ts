@@ -7,7 +7,7 @@ export interface SearchItem {
   url: string
 }
 
-export type SearchGroupId = "sections" | "schedule" | "campus" | "chats" | "content"
+type SearchGroupId = "sections" | "schedule" | "campus" | "chats" | "content"
 
 export interface SearchGroup {
   id: SearchGroupId

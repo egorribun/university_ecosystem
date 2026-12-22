@@ -54,6 +54,15 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
         ("query=anna", "query=REDACTED"),
         ("role=teacher&full_name=anna+p", "role=teacher&full_name=REDACTED"),
         ("location=hall+a&loc=b", "location=REDACTED&loc=REDACTED"),
+        # A sign-in redirect carries the address it returns to, percent-encoded.
+        (
+            "redirect=%2Fnews%3Fq%3Danna%26page%3D2",
+            "redirect=%2Fnews%3Fq%3DREDACTED%26page%3D2",
+        ),
+        (
+            "redirect=%2fnews%3fpage%3d2%26full_name%3danna+p%23a&x=1",
+            "redirect=%2fnews%3fpage%3d2%26full_name%3dREDACTED%23a&x=1",
+        ),
         (
             "Q=anna&Full_Name=p&SEARCH=z",
             "Q=REDACTED&Full_Name=REDACTED&SEARCH=REDACTED",
@@ -362,6 +371,23 @@ async def test_punctuation_never_ends_the_hidden_value(
     assert error["request"]["headers"]["referer"] == (
         "http://testserver/news?q=REDACTED&page=2"
     )
+
+
+async def test_a_return_address_in_the_referer_is_hidden(
+    reported: _Capture,
+) -> None:
+    address = "http://testserver/login?redirect=%2Fnews%3Fq%3D"
+
+    await _get(
+        _failing_application(),
+        "/api/v1/users/me",
+        # As the router writes it: the value is encoded twice, its name once.
+        referer=f"{address}O%2527Brien%2B%2528b%2529%2526c%26page%3D2",
+    )
+
+    assert b"Brien" not in reported.sent()
+    (error,) = reported.payloads("event")
+    assert error["request"]["headers"]["referer"] == f"{address}REDACTED%26page%3D2"
 
 
 async def test_a_page_address_in_the_referer_is_hidden_on_other_requests(

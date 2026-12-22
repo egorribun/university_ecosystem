@@ -206,3 +206,23 @@ func TestSearchTextIsHiddenWhateverTheClientLeftUnencoded(t *testing.T) {
 		}
 	}
 }
+
+// A sign-in redirect carries the address it returns to, percent-encoded.
+func TestSearchTextInsideAReturnAddressIsHidden(t *testing.T) {
+	for address, want := range map[string]string{
+		"/login?redirect=%2Fnews%3Fq%3DO%2527Brien%2526b%26page%3D2":    "/login?redirect=%2Fnews%3Fq%3D[REDACTED]%26page%3D2",
+		"/login?redirect=%2fnews%3fpage%3d2%26full_name%3dAnna+P%23top": "/login?redirect=%2fnews%3fpage%3d2%26full_name%3d[REDACTED]%23top",
+	} {
+		event := &sentry.Event{Request: &sentry.Request{Headers: map[string]string{"Referer": "https://host.test" + address}}}
+		if got := ScrubSentryEvent(event, nil).Request.Headers["Referer"]; got != "https://host.test"+want {
+			t.Errorf("referer = %q, want %q", got, "https://host.test"+want)
+		}
+		var output bytes.Buffer
+		if _, err := SearchTextFreeWriter(&output).Write([]byte("GET " + address + " HTTP/1.1")); err != nil {
+			t.Fatal(err)
+		}
+		if got := output.String(); got != "GET "+want+" HTTP/1.1" {
+			t.Errorf("written %q, want %q", got, "GET "+want+" HTTP/1.1")
+		}
+	}
+}

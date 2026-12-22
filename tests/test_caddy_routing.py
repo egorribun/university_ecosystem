@@ -138,7 +138,7 @@ def _caddy_uri_filter_blocks(content: str) -> list[list[tuple[str, str]]]:
         re.findall(r"^\s*regexp\s+(\S+)\s+(\S+)\s*$", block, re.MULTILINE)
         for block in blocks
     ]
-    assert all(len(operations) == 12 for operations in parsed)
+    assert all(len(operations) == 13 for operations in parsed)
     return parsed
 
 
@@ -371,6 +371,12 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
         "${1}location=REDACTED",
         "${1}loc=REDACTED",
     )
+    # One rule for every search parameter inside an encoded return address.
+    encoded_rule = (
+        "(?i)((?:%3f|%26)(?:q|search|query|full_name|location|loc)%3d)"
+        "(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "${1}REDACTED",
+    )
     for relative_path in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
         content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
         for operations in _caddy_uri_filter_blocks(content):
@@ -378,7 +384,8 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
             assert path_pattern.startswith("(?i)^")
             assert path_replacement == "[REDACTED]"
 
-            query_operations = operations[1:]
+            assert operations[-1] == encoded_rule
+            query_operations = operations[1:-1]
             assert (
                 tuple(replacement for _, replacement in query_operations)
                 == expected_replacements
@@ -440,6 +447,14 @@ def test_search_text_is_redacted_from_access_log_uris() -> None:
         (
             f"/api/v1/events?Location={marker}&loc={marker}",
             "/api/v1/events?location=REDACTED&loc=REDACTED",
+        ),
+        (
+            f"/login?redirect=%2Fnews%3Fq%3DO%2527{marker}%2526b%26page%3D2",
+            "/login?redirect=%2Fnews%3Fq%3DREDACTED%26page%3D2",
+        ),
+        (
+            f"/login?redirect=%2fnews%3fpage%3d2%26full_name%3d{marker}+p%23a",
+            "/login?redirect=%2fnews%3fpage%3d2%26full_name%3dREDACTED%23a",
         ),
         (f"{path}?seq=7&faq=open", f"{path}?seq=7&faq=open"),
         (

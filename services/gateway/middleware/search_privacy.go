@@ -19,7 +19,13 @@ var addressSearchParameter = regexp.MustCompile(
 	`(?i)([?&](?:` + strings.Join(logging.SearchTextParameters(), "|") + `)=)[^&#\s"]*`,
 )
 
-var hiddenSearchParameter = []byte("${1}[REDACTED]")
+const hiddenSearchParameter = "${1}[REDACTED]"
+
+// hideAddressText hides the words in plain addresses and in ones encoded into
+// another address.
+func hideAddressText(value string) string {
+	return logging.HideEncodedSearchText(addressSearchParameter.ReplaceAllString(value, hiddenSearchParameter))
+}
 
 // SearchTextSpan hides the search text in the query otelgin puts on the server
 // span. Register it after otelgin: the later value of an attribute wins.
@@ -39,7 +45,7 @@ func ScrubSentryEvent(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		request.QueryString = logging.RedactQuery(request.QueryString)
 		for name, value := range request.Headers {
 			if strings.EqualFold(name, "Referer") {
-				request.Headers[name] = addressSearchParameter.ReplaceAllString(value, string(hiddenSearchParameter))
+				request.Headers[name] = hideAddressText(value)
 			}
 		}
 	}
@@ -55,7 +61,7 @@ func SearchTextFreeWriter(target io.Writer) io.Writer {
 }
 
 func (w searchTextFreeWriter) Write(data []byte) (int, error) {
-	if _, err := w.target.Write(addressSearchParameter.ReplaceAll(data, hiddenSearchParameter)); err != nil {
+	if _, err := w.target.Write([]byte(hideAddressText(string(data)))); err != nil {
 		return 0, err
 	}
 	return len(data), nil
