@@ -10,7 +10,8 @@ that verdict honest:
   repeated once, alone, after the other workers finished: it is a kill only if
   the unmutated control passes alone and the mutant raises the same errors again;
 * with a confirmation box, a mutant is started only if its estimated test set
-  still fits the rest of the box. The others end without a verdict.
+  still fits the rest of the box. The others end without a verdict. A worker
+  that hangs is ended by mutmut's wall limit, as a timeout, soon after the box.
 """
 
 from __future__ import annotations
@@ -40,6 +41,9 @@ _PYTEST_PASSED_EXIT_CODES = frozenset({0, 5})
 _PYTEST_USAGE_ERROR_EXIT_CODE = 4
 # No trampoline matches a name without a dot, so such a worker runs original code.
 CONTROL_NAME_PREFIX = "unmutated-control-"
+# A worker of a boxed run ends at most this long after the box: the job step
+# kills the whole run 600 seconds after it.
+_LATE_WORKER_SECONDS = 300.0
 _VOLATILE_PATTERN = re.compile(r"0x[0-9a-fA-F]+|\d+")
 
 FixtureError = tuple[str, str, str]
@@ -195,6 +199,7 @@ class ControlledRunner:
         *,
         fixture_errors: FixtureErrors,
         allowance_seconds: float,
+        wall_multiplier: float,
         deadline: float | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -202,6 +207,7 @@ class ControlledRunner:
         self._max_workers: int = inner.max_workers
         self.fixture_errors = fixture_errors
         self._allowance = allowance_seconds
+        self._wall_multiplier = wall_multiplier
         self._deadline = deadline
         self._clock = clock
         self._passed: set[tuple[str, ...]] = set()
@@ -273,8 +279,21 @@ class ControlledRunner:
         self.not_started.append(job.mutant_name)
         self._ready.append(Verdict(job.mutant_name, None, 0.0))
 
+    def _bounded_estimate(self, estimated_time: float) -> float:
+        """Return the estimate that keeps a late worker's wall limit bounded.
+
+        mutmut ends a worker after ``(estimate + allowance) * multiplier``
+        seconds and records a timeout. Without this a mutant that hangs late in
+        the box would outlive the job step, which loses the run's evidence.
+        """
+        if self._deadline is None:
+            return estimated_time
+        wall = self._deadline + _LATE_WORKER_SECONDS - self._clock()
+        return min(estimated_time, wall / self._wall_multiplier - self._allowance)
+
     def _start(self, name: str, job: _Job) -> None:
-        self.inner.submit(name, job.tests, job.cpu_time_limit, job.estimated_time)
+        estimate = self._bounded_estimate(job.estimated_time)
+        self.inner.submit(name, job.tests, job.cpu_time_limit, estimate)
 
     def _launch(self) -> None:
         waiting: deque[_Job] = deque()

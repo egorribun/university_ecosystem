@@ -905,7 +905,9 @@ def _pool_cli(
     cli = SimpleNamespace(
         PytestRunner=Runner,
         get_mutant_runner=get_mutant_runner,
-        config=lambda: SimpleNamespace(process_isolation="fork", timeout_constant=6.0),
+        config=lambda: SimpleNamespace(
+            process_isolation="fork", timeout_constant=6.0, timeout_multiplier=15.0
+        ),
         collect_source_file_mutation_data=lambda *, mutant_names: (
             [(meta, name, meta.exit_code_by_key[name]) for name in mutant_names],
             {},

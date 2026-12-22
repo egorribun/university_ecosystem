@@ -3516,7 +3516,9 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
     assert (
         "scripts/run_mutmut_with_stats.py --reuse-generated-universe --max-children 8"
     ) in run_script
-    assert "scripts/run_mutmut_with_stats.py --max-children 2" in run_script
+    # One boxed run confirms all survivors of the shard against the full map.
+    assert '--confirm-survivors "$MUTMUT_EVIDENCE_DIR/confirmation.json"' in run_script
+    assert '--max-children 4 "${FULL_MAP_SURVIVORS[@]}"' in run_script
     assert "uv run mutmut run" not in run_script
     assert "scripts/mutmut_stats_shard.py" not in run_script
     aggregate_job = jobs["mutation-tests-full-aggregate"]
@@ -3553,6 +3555,32 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
     assert '"$ARTIFACT_NAMESPACE"' in require_shards["run"]
     assert "${{" not in require_shards["run"]
     assert "exit 1" in aggregate_job["steps"][0]["run"]
+    # Incomplete shards still report what they measured, before the score gate.
+    aggregate_names = [step.get("name") for step in aggregate_job["steps"]]
+    summarize = next(
+        step
+        for step in aggregate_job["steps"]
+        if step.get("name") == "Summarize full mutation shard evidence"
+    )
+    assert summarize["if"] == "always()"
+    assert "scripts/summarize_mutmut_shards.py" in summarize["run"]
+    assert "--expected-shards 128" in summarize["run"]
+    assert (
+        aggregate_names.index(require_shards["name"])
+        < aggregate_names.index(summarize["name"])
+        < aggregate_names.index("Merge and gate full mutation evidence")
+    )
+    # A failed shard fails the job first; the report still gets its input.
+    for step_name in (
+        "Checkout",
+        "Set up Python",
+        "Download full mutation shard evidence",
+    ):
+        step = next(
+            step for step in aggregate_job["steps"] if step.get("name") == step_name
+        )
+        assert step["if"] == "${{ !cancelled() }}", step_name
+    assert "--input-root mutmut-shard-candidates" in summarize["run"]
     aggregate_upload = next(
         step
         for step in aggregate_job["steps"]

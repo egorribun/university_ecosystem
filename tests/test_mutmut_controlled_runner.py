@@ -71,6 +71,7 @@ def _pool(inner: _Inner, tmp_path, **kwargs) -> ControlledRunner:
         inner,
         fixture_errors=FixtureErrors(tmp_path),
         allowance_seconds=6.0,
+        wall_multiplier=15.0,
         **kwargs,
     )
 
@@ -283,6 +284,33 @@ def test_a_queued_mutant_is_dropped_when_the_box_closes_first(tmp_path) -> None:
 
     assert verdicts == {"app.a__mutmut_1": None}
     assert _names(inner) == [f"{CONTROL_NAME_PREFIX}1"]
+
+
+def test_a_late_worker_gets_a_wall_limit_that_ends_soon_after_the_box(
+    tmp_path,
+) -> None:
+    inner = _Inner(1)
+    pool = _pool(inner, tmp_path, deadline=200.0, clock=lambda: 0.0)
+    jobs = [
+        ("app.a__mutmut_1", SLOW, 90.0),
+        ("app.b__mutmut_1", FAST, 2.0),
+    ]
+
+    _drive(pool, jobs)
+
+    # mutmut's wall limit is (estimate + 6) * 15 seconds: the slow subset's
+    # control and mutant end 300 seconds after the box, the fast one keeps its
+    # own limit.
+    limits = [round((started[3] + 6.0) * 15.0, 6) for started in inner.started]
+    assert limits == [500.0, 500.0, 120.0, 120.0]
+
+
+def test_a_run_without_a_box_keeps_mutmuts_wall_limit(tmp_path) -> None:
+    inner = _Inner(1)
+
+    _drive(_pool(inner, tmp_path), [("app.a__mutmut_1", SLOW, 1000.0)])
+
+    assert [started[3] for started in inner.started] == [1000.0, 1000.0]
 
 
 def test_the_parent_clean_run_is_left_to_the_controls_only_in_a_box(tmp_path) -> None:

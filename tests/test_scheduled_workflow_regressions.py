@@ -165,11 +165,20 @@ def test_nightly_full_mutation_uses_audited_monotonic_test_reduction() -> None:
     full_map_start = run_script.index('if [ "$survivor_count" -gt 0 ]; then')
     full_map_run = run_script[full_map_start:]
     assert "cp mutants/mutmut-stats-full.json mutants/mutmut-stats.json" in full_map_run
-    assert 'for survivor in "${FULL_MAP_SURVIVORS[@]}"' in full_map_run
+    # One boxed run confirms every survivor; there is no per-survivor loop.
+    assert "for survivor in" not in full_map_run
     assert (
-        'uv run python scripts/run_mutmut_with_stats.py --max-children 2 "$survivor"'
-        in full_map_run
+        '--confirm-survivors "$MUTMUT_EVIDENCE_DIR/confirmation.json"' in full_map_run
     )
+    assert '--box-seconds "$FULL_MAP_BOX_SECONDS"' in full_map_run
+    # The primary pass leaves the confirmation's box and start-up free.
+    assert "FULL_MAP_BOX_SECONDS=1500" in run_script[:full_map_start]
+    assert (
+        "- MUTMUT_CONFIRMATION_RESERVE_SECONDS - "
+        in run_script[: run_script.index(primary_run)]
+    )
+    assert 'timeout --kill-after=30s "${FULL_MAP_TIMEOUT_SECONDS}s"' in full_map_run
+    assert '--max-children 4 "${FULL_MAP_SURVIVORS[@]}"' in full_map_run
     assert "--reuse-generated-universe" not in full_map_run
     generation_selection = next(
         step["run"]
@@ -191,9 +200,16 @@ def test_nightly_full_mutation_uses_audited_monotonic_test_reduction() -> None:
         assert binding in generation_selection
     assert "full-map-survivors.txt" in run_script
     assert '.status == "survived"' in run_script
-    assert "--stats mutants/mutmut-stats-full.json" in run_script
     assert "--metadata-startup-reserve-seconds 120" in run_script
-    assert "scripts/run_mutmut_with_stats.py --max-children 2" in run_script
+    upload = next(
+        step
+        for step in steps
+        if step.get("name") == "Upload full mutation shard evidence"
+    )
+    # 128 copies of the full map would fill the aggregate runner; the plan
+    # artifact keeps it.
+    assert "mutmut-stats-full.json" not in upload["with"]["path"]
+    assert "mutants/mutmut-exact-evidence/" in upload["with"]["path"]
 
 
 def test_quality_dashboard_links_tracked_history_relative_to_its_output(

@@ -13,18 +13,10 @@ shard planner.  It also reserves parent-side watchdog polling, fork/reap,
 registration, and metadata-persistence time for every selected child; those
 costs are not part of a child's watchdog cap.
 
-A caller may lower the watchdog multiplier below mutmut's own via
-``execution_multiplier``, and ``resolve_execution_multiplier`` picks the
-largest value that still fits a cap.  That is required, not merely
-convenient: a hub function mapped to the whole suite derives a 15x budget of
-97_567 seconds, and even a 1_335-second union derives 21_611 seconds against
-GitHub's hard 21_600-second job maximum, so the full watchdog bound cannot fit
-in *any* hosted job (measured in run 35488190240). Lowering the outer cap does
-not change the upstream watchdog or certify that classification will finish.
 Pytest's ``--timeout=120 --timeout-method=signal`` (pyproject.toml) also detects
-test hangs, and mutmut's ``-x`` aborts at the first failing test.
-When the shorter shell cap does preempt a run, the caller sees exit 124 and
-must fail closed; it can never turn an unconfirmed mutant into a passing one.
+test hangs, and mutmut's ``-x`` aborts at the first failing test. When the shell
+cap preempts a run, the caller sees exit 124 and must fail closed; it can never
+turn an unconfirmed mutant into a passing one.
 """
 
 from __future__ import annotations
@@ -39,14 +31,6 @@ from fractions import Fraction
 from pathlib import Path
 
 MUTMUT_WALL_TIMEOUT_MULTIPLIER = 15
-# Smallest watchdog multiplier a caller may degrade to.  Two full passes of a
-# mutant's complete mapped union is the floor at which a confirmation still
-# carries evidence; below that a slow-but-healthy mutant would be preempted
-# routinely.  Sweeping the 1_814-function universe of run 35488190240 shows
-# 1_799 functions still fit at the full 15x, seven (the app/core/logging.py PII
-# helpers) resolve to 14, and the eight whole-suite hubs resolve to exactly 2 —
-# so this floor is the smallest value that keeps every function derivable.
-MUTMUT_MINIMUM_EXECUTION_MULTIPLIER = 2
 # Keep this synchronized with [tool.mutmut].timeout_constant in pyproject.toml.
 # Six seconds is additive upstream grace, not a guarantee that the derived
 # wall cap exceeds pytest's 120-second per-test timeout for every mapped union.
@@ -83,7 +67,6 @@ class ShardBudget:
     control_run_reserve_seconds: int
     metadata_and_startup_reserve_seconds: int
     pre_mutation_reserve_seconds: int
-    execution_multiplier: int
     watchdog_execution_cap_seconds: int
     control_cycle_count: int
     control_cycle_reserve_per_child_seconds: int
@@ -95,10 +78,9 @@ class ShardBudget:
 
     def as_json(self, *, max_timeout_seconds: int) -> dict[str, int]:
         return {
-            # 3: execution_cap_seconds is no longer reconstructible from the
-            # mutmut watchdog multiplier alone; read execution_multiplier.
             # 4: the outer timeout also holds one control run per test subset.
-            "schema_version": 4,
+            # 5: the reduced watchdog multiplier is gone.
+            "schema_version": 5,
             "selected_count": self.selected_count,
             "max_children": self.max_children,
             "selected_test_union_seconds": self.selected_test_union_seconds,
@@ -108,7 +90,6 @@ class ShardBudget:
                 self.metadata_and_startup_reserve_seconds
             ),
             "pre_mutation_reserve_seconds": self.pre_mutation_reserve_seconds,
-            "execution_multiplier": self.execution_multiplier,
             "mutmut_watchdog_multiplier": MUTMUT_WALL_TIMEOUT_MULTIPLIER,
             "watchdog_execution_cap_seconds": self.watchdog_execution_cap_seconds,
             "control_cycle_count": self.control_cycle_count,
@@ -394,14 +375,8 @@ def _schedule_execution_caps(
     estimates: Iterable[tuple[str, _DurationTotal]],
     *,
     max_children: int,
-    execution_multiplier: int,
 ) -> int:
-    """Model mutmut's ascending-estimate fork schedule with wall watchdog caps.
-
-    ``execution_multiplier`` is deliberately required rather than defaulted so
-    a new call site cannot silently inherit mutmut's 15x watchdog; the default
-    lives only on the public boundary in ``calculate_shard_budget``.
-    """
+    """Model mutmut's ascending-estimate fork schedule with wall watchdog caps."""
     if max_children < 1:
         raise ValueError("max_children must be positive")
     worker_loads = [0] * max_children
@@ -410,13 +385,13 @@ def _schedule_execution_caps(
         estimates,
         key=lambda item: (item[1].exact_seconds, item[0]),
     ):
-        watchdog_exact_seconds = execution_multiplier * (
+        watchdog_exact_seconds = MUTMUT_WALL_TIMEOUT_MULTIPLIER * (
             estimate.exact_seconds + MUTMUT_WALL_TIMEOUT_GRACE_SECONDS
         )
         watchdog_fsum_seconds = (
             None
             if estimate.fsum_seconds is None
-            else execution_multiplier
+            else MUTMUT_WALL_TIMEOUT_MULTIPLIER
             * (estimate.fsum_seconds + MUTMUT_WALL_TIMEOUT_GRACE_SECONDS)
         )
         worker_cap = _conservative_ceil(
@@ -452,26 +427,6 @@ def _control_cycle_reserve(
     )
 
 
-def _validate_execution_multiplier(execution_multiplier: int) -> None:
-    """Reject a multiplier that would make the derived bound meaningless.
-
-    The upper bound is the load-bearing half.  Above mutmut's own watchdog the
-    shell ``timeout`` would be more permissive than the cap mutmut already
-    enforces, so the derived integer stops being an upper bound on real wall
-    cost.  Callers who need more startup headroom must raise
-    ``metadata_and_startup_reserve_seconds``, which is what it is for.
-    """
-    if (
-        isinstance(execution_multiplier, bool)
-        or not isinstance(execution_multiplier, int)
-        or not 1 <= execution_multiplier <= MUTMUT_WALL_TIMEOUT_MULTIPLIER
-    ):
-        raise ValueError(
-            "execution_multiplier must be an integer between 1 and "
-            f"{MUTMUT_WALL_TIMEOUT_MULTIPLIER}"
-        )
-
-
 def calculate_shard_budget(
     selected_mutants: Sequence[str],
     tests_by_function: Mapping[str, Sequence[str]],
@@ -480,7 +435,6 @@ def calculate_shard_budget(
     max_children: int,
     control_cycle_reserve_seconds: int = CONTROL_CYCLE_RESERVE_SECONDS,
     metadata_and_startup_reserve_seconds: int = METADATA_AND_STARTUP_RESERVE_SECONDS,
-    execution_multiplier: int = MUTMUT_WALL_TIMEOUT_MULTIPLIER,
     control_runs_per_subset: bool = False,
 ) -> ShardBudget:
     """Derive a conservative, stats-backed whole-process timeout.
@@ -493,7 +447,6 @@ def calculate_shard_budget(
         raise ValueError("max_children must be positive")
     if control_cycle_reserve_seconds < 1:
         raise ValueError("control_cycle_reserve_seconds must be positive")
-    _validate_execution_multiplier(execution_multiplier)
     if (
         isinstance(metadata_and_startup_reserve_seconds, bool)
         or not isinstance(metadata_and_startup_reserve_seconds, int)
@@ -528,7 +481,6 @@ def calculate_shard_budget(
     watchdog_execution_cap = _schedule_execution_caps(
         estimates,
         max_children=max_children,
-        execution_multiplier=execution_multiplier,
     )
     control_cycle_count, control_cycle_reserve = _control_cycle_reserve(
         len(estimates),
@@ -545,7 +497,6 @@ def calculate_shard_budget(
         control_run_reserve_seconds=control_run_reserve,
         metadata_and_startup_reserve_seconds=metadata_and_startup_reserve_seconds,
         pre_mutation_reserve_seconds=pre_mutation_reserve,
-        execution_multiplier=execution_multiplier,
         watchdog_execution_cap_seconds=watchdog_execution_cap,
         control_cycle_count=control_cycle_count,
         control_cycle_reserve_per_child_seconds=control_cycle_reserve_seconds,
@@ -555,60 +506,6 @@ def calculate_shard_budget(
         outer_timeout_seconds=outer_timeout,
         total_wall_cap_seconds=total_wall_cap,
     )
-
-
-def resolve_execution_multiplier(
-    selected_mutants: Sequence[str],
-    tests_by_function: Mapping[str, Sequence[str]],
-    durations: Mapping[str, float],
-    *,
-    max_children: int,
-    max_timeout_seconds: int,
-    control_cycle_reserve_seconds: int = CONTROL_CYCLE_RESERVE_SECONDS,
-    metadata_and_startup_reserve_seconds: int = METADATA_AND_STARTUP_RESERVE_SECONDS,
-    minimum_execution_multiplier: int = MUTMUT_MINIMUM_EXECUTION_MULTIPLIER,
-    control_runs_per_subset: bool = False,
-) -> ShardBudget:
-    """Return the budget for the largest multiplier that still fits the cap.
-
-    Degrading only as far as the cap demands keeps mutmut's full 15x watchdog
-    contract for every shard that can afford it, and spends the reduction only
-    where the platform makes the full bound underivable.  Failing closed when
-    even ``minimum_execution_multiplier`` overruns is deliberate: that is a
-    shard no hosted runner can confirm, and silently truncating it would trade
-    a loud scheduling failure for quiet evidence loss.
-    """
-    _validate_execution_multiplier(minimum_execution_multiplier)
-
-    def _budget(multiplier: int) -> ShardBudget:
-        return calculate_shard_budget(
-            selected_mutants,
-            tests_by_function,
-            durations,
-            max_children=max_children,
-            control_cycle_reserve_seconds=control_cycle_reserve_seconds,
-            metadata_and_startup_reserve_seconds=(metadata_and_startup_reserve_seconds),
-            execution_multiplier=multiplier,
-            control_runs_per_subset=control_runs_per_subset,
-        )
-
-    # Reject the underivable shard before searching: if the floor overruns, no
-    # larger multiplier can fit either, and the floor is the number to report.
-    floor_budget = _budget(minimum_execution_multiplier)
-    if floor_budget.outer_timeout_seconds > max_timeout_seconds:
-        raise ValueError(
-            "derived mutmut shard timeout exceeds the configured maximum: "
-            f"required {floor_budget.outer_timeout_seconds}s, "
-            f"maximum {max_timeout_seconds}s "
-            f"at the minimum execution multiplier {minimum_execution_multiplier}"
-        )
-    for multiplier in range(
-        MUTMUT_WALL_TIMEOUT_MULTIPLIER, minimum_execution_multiplier, -1
-    ):
-        budget = _budget(multiplier)
-        if budget.outer_timeout_seconds <= max_timeout_seconds:
-            return budget
-    return floor_budget
 
 
 def _parse_args() -> argparse.Namespace:
@@ -642,21 +539,6 @@ def _parse_args() -> argparse.Namespace:
         default=DEFAULT_MAX_TIMEOUT_SECONDS,
         help="fail rather than exceed this CI-supported outer timeout",
     )
-    parser.add_argument(
-        "--execution-multiplier",
-        default=str(MUTMUT_WALL_TIMEOUT_MULTIPLIER),
-        help=(
-            "watchdog multiplier charged per child, or 'auto' to take the "
-            "largest one that still fits --max-timeout-seconds; only "
-            "full-map survivor confirmation may degrade below mutmut's own"
-        ),
-    )
-    parser.add_argument(
-        "--min-execution-multiplier",
-        type=int,
-        default=MUTMUT_MINIMUM_EXECUTION_MULTIPLIER,
-        help="floor for --execution-multiplier auto; fail closed below it",
-    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.max_children < 1:
@@ -667,21 +549,6 @@ def _parse_args() -> argparse.Namespace:
         parser.error("--metadata-startup-reserve-seconds must be non-negative")
     if args.max_timeout_seconds < 1:
         parser.error("--max-timeout-seconds must be positive")
-    if args.execution_multiplier != "auto":
-        try:
-            args.execution_multiplier = int(args.execution_multiplier)
-        except ValueError:
-            parser.error("--execution-multiplier must be an integer or 'auto'")
-        if not 1 <= args.execution_multiplier <= MUTMUT_WALL_TIMEOUT_MULTIPLIER:
-            parser.error(
-                "--execution-multiplier must be between 1 and "
-                f"{MUTMUT_WALL_TIMEOUT_MULTIPLIER}"
-            )
-    if not 1 <= args.min_execution_multiplier <= MUTMUT_WALL_TIMEOUT_MULTIPLIER:
-        parser.error(
-            "--min-execution-multiplier must be between 1 and "
-            f"{MUTMUT_WALL_TIMEOUT_MULTIPLIER}"
-        )
     return args
 
 
@@ -691,46 +558,22 @@ def main() -> None:
     try:
         selected = load_selected_mutants(args.selected_file)
         tests_by_function, durations = _load_stats(args.stats)
-        if args.execution_multiplier == "auto":
-            budget = resolve_execution_multiplier(
-                selected,
-                tests_by_function,
-                durations,
-                max_children=args.max_children,
-                max_timeout_seconds=args.max_timeout_seconds,
-                control_cycle_reserve_seconds=args.control_cycle_reserve_seconds,
-                metadata_and_startup_reserve_seconds=(
-                    args.metadata_startup_reserve_seconds
-                ),
-                minimum_execution_multiplier=args.min_execution_multiplier,
-                control_runs_per_subset=True,
-            )
-        else:
-            budget = calculate_shard_budget(
-                selected,
-                tests_by_function,
-                durations,
-                max_children=args.max_children,
-                control_cycle_reserve_seconds=args.control_cycle_reserve_seconds,
-                metadata_and_startup_reserve_seconds=(
-                    args.metadata_startup_reserve_seconds
-                ),
-                execution_multiplier=args.execution_multiplier,
-                control_runs_per_subset=True,
-            )
-            if budget.outer_timeout_seconds > args.max_timeout_seconds:
-                raise ValueError(
-                    "derived mutmut shard timeout exceeds the configured maximum: "
-                    f"required {budget.outer_timeout_seconds}s, "
-                    f"maximum {args.max_timeout_seconds}s"
-                )
-        payload: dict[str, int | str] = dict(
-            budget.as_json(max_timeout_seconds=args.max_timeout_seconds)
+        budget = calculate_shard_budget(
+            selected,
+            tests_by_function,
+            durations,
+            max_children=args.max_children,
+            control_cycle_reserve_seconds=args.control_cycle_reserve_seconds,
+            metadata_and_startup_reserve_seconds=args.metadata_startup_reserve_seconds,
+            control_runs_per_subset=True,
         )
-        # Record what the caller asked for, so the uploaded artifact shows both
-        # the requested policy and the multiplier it actually resolved to.
-        payload["execution_multiplier_requested"] = str(args.execution_multiplier)
-        payload["minimum_execution_multiplier"] = args.min_execution_multiplier
+        if budget.outer_timeout_seconds > args.max_timeout_seconds:
+            raise ValueError(
+                "derived mutmut shard timeout exceeds the configured maximum: "
+                f"required {budget.outer_timeout_seconds}s, "
+                f"maximum {args.max_timeout_seconds}s"
+            )
+        payload = budget.as_json(max_timeout_seconds=args.max_timeout_seconds)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
             json.dumps(payload, indent=2) + "\n",

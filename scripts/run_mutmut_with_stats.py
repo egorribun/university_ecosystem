@@ -573,6 +573,7 @@ def run_mutmut_from_stats(
             get_runner(max_workers),
             fixture_errors=FixtureErrors(Path(directory.name)),
             allowance_seconds=get_mutmut_config(cli).timeout_constant,
+            wall_multiplier=get_mutmut_config(cli).timeout_multiplier,
             deadline=deadline,
         )
         pools.append(pool)

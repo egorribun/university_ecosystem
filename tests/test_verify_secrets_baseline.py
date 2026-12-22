@@ -51,6 +51,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SARIFRETIRE_PINS") or {}),
         **(globals().get("_RENEWAL_PINS") or {}),
         **(globals().get("_MUTRERUN_PINS") or {}),
+        **(globals().get("_MUTBATCH_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -62275,14 +62276,15 @@ _MUTRERUN_PINS = {
             " 65 15 eb ff 98 f0 bc 75 73 2f b2 7e d2 4c 93 89"
         ),
     ),
+    # Predecessor and current include the January renewal of expiry-owner-2.
     _MUTRERUN_POLICY: (
         bytes.fromhex(
-            "51 bd 11 3f 88 cc 1d 8b 42 e5 88 e1 1c a6 63 4a"
-            " b2 e4 99 7b 4e 7c 47 92 05 67 bb a9 3e 54 06 81"
+            "5f 15 77 fb 5d 5a ff 4e 8c 74 66 2c be 4e fa 54"
+            " 94 d0 c1 b3 4c b2 76 92 7e 0e c3 91 57 d4 ea c9"
         ),
         bytes.fromhex(
-            "ad 14 ca 3a 24 02 6c c6 11 dd 88 56 fd 23 45 68"
-            " 45 f0 d9 a5 6b 47 3b 41 e8 ec dd 75 ad 48 c7 c5"
+            "45 65 8c 70 d9 f8 24 ab 9b 79 be 33 d1 5e 79 99"
+            " 6e 8e 85 4e b5 fb 01 eb 19 2e 8f 39 ec 18 d6 71"
         ),
     ),
 }
@@ -62694,6 +62696,8 @@ def _mutrerun_restore_text(path: str, actual: bytes, message: str) -> bytes:
 
 
 def _mutrerun_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer batch confirmation layer restores its exact predecessor first.
+    actual = _mutbatch_source_if_current(path, actual)
     pins = _MUTRERUN_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -62721,6 +62725,8 @@ def _mutrerun_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrerun_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer batch confirmation layer restores its exact predecessor first.
+    actual = _mutbatch_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTRERUN_PINS
@@ -62735,7 +62741,8 @@ def _mutrerun_live_bytes(path: str) -> bytes:
     if path == _MUTRERUN_POLICY:
         # The newer frozen-RC layer strips its one appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    return live
+    # The newer batch confirmation layer restores its predecessor first.
+    return _mutbatch_source_if_current(path, live)
 
 
 def test_mutrerun_rebind_restores_exact_predecessors() -> None:
@@ -62915,6 +62922,392 @@ def test_mutrerun_rejects_unrecognized_source(path: str) -> None:
 
 
 def test_mutrerun_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+# Boxed full-map confirmation (v1.1): the nightly backend mutation job confirms
+# all survivors of a shard in one time box, keeps the confirmation's time free in
+# its primary pass and reports incomplete shards. Two bound contract tests follow
+# that workflow: the reviewed contract of the full backend run gains reverse
+# hunks and reads the batch command, and the quality contract checks that command
+# and the report step. That contract is a Semgrep row-13 companion, so its digest
+# in the ledger and the SHA-1 identity of that hex (policy record 505) are
+# rebound one-to-one in place; reason, category, owner, dates and expiry are
+# kept. This newest layer runs ahead of the mutation rerun layer: it restores the
+# exact predecessor bytes of both contracts, the ledger and the policy before any
+# older layer judges its own generation. No identity is added: 524/242/27/15.
+_MUTBATCH_CONTRACT = "tests/test_quality_workflow_contract.py"
+_MUTBATCH_FULL_CONTRACT = "tests/test_full_backend_reusable_contract.py"
+_MUTBATCH_LEDGER = "quality/semgrep-dispositions.json"
+_MUTBATCH_POLICY = "quality/security-false-positive-dispositions.json"
+_MUTBATCH_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_MUTBATCH_PINS = {
+    _MUTBATCH_CONTRACT: (
+        bytes.fromhex(
+            "14 5d e3 fa cb 94 dc 55 eb 72 47 c0 77 21 35 58"
+            " c4 37 7b 04 5c 3d 4f f6 a7 03 b0 1b 28 a3 73 3b"
+        ),
+        bytes.fromhex(
+            "11 fc 3a 38 f9 88 21 b4 c6 27 ea 00 b4 d6 38 18"
+            " 7f bb 52 fa e9 5e bd b1 13 b9 e9 f4 67 6c 2d 08"
+        ),
+    ),
+    _MUTBATCH_FULL_CONTRACT: (
+        bytes.fromhex(
+            "08 e9 e9 24 bf f7 25 c8 f4 6b 72 4a 4b a9 0d 95"
+            " fa 70 ea ca f3 b4 db af d8 79 6e 5f e1 65 0c 7d"
+        ),
+        bytes.fromhex(
+            "aa 6e e5 ee d2 86 b2 f8 ec b9 79 80 10 30 b9 08"
+            " 2d d4 14 15 cf 00 34 ee 8c b2 17 24 7f 78 93 4f"
+        ),
+    ),
+    _MUTBATCH_LEDGER: (
+        bytes.fromhex(
+            "92 f4 a0 96 5e 1f 3c 0e d8 fa 74 f6 c5 4c d1 1d"
+            " 65 15 eb ff 98 f0 bc 75 73 2f b2 7e d2 4c 93 89"
+        ),
+        bytes.fromhex(
+            "22 5e 90 7f 89 54 10 cd f9 db 26 55 29 b6 c2 f4"
+            " 24 6c f5 43 59 8c d4 87 92 eb 05 79 a2 e6 4d 44"
+        ),
+    ),
+    _MUTBATCH_POLICY: (
+        bytes.fromhex(
+            "45 65 8c 70 d9 f8 24 ab 9b 79 be 33 d1 5e 79 99"
+            " 6e 8e 85 4e b5 fb 01 eb 19 2e 8f 39 ec 18 d6 71"
+        ),
+        bytes.fromhex(
+            "de 27 1c 34 88 18 d1 8d aa 5f 05 00 0c a9 cd 82"
+            " 3a 10 73 03 39 92 cd b6 19 92 3b 19 c1 06 45 95"
+        ),
+    ),
+}
+# canonical SHA-256 of policy record 505 (before, after)
+_MUTBATCH_ROW = (
+    bytes.fromhex(
+        "60 a3 d4 17 73 d5 35 71 a3 73 8e af b4 d7 7f 4d"
+        " 1f 67 0e ac 3f 18 5e 51 81 0e 11 66 0f d1 4b 18"
+    ),
+    bytes.fromhex(
+        "07 be 26 0a d7 6c f4 22 79 59 ee 94 20 fa 12 b2"
+        " 46 1f ed 81 45 ef f6 7d 88 f4 b7 86 42 03 4e 8d"
+    ),
+)
+# Blocks added whole: path -> ((first line, line that follows the block), ...).
+_MUTBATCH_INSERTED = {
+    _MUTBATCH_CONTRACT: (
+        (
+            (
+                b"    # Incomplete shards still report what they measured, "
+                b"before the score gate.\n"
+            ),
+            (b"    aggregate_upload = next(\n"),
+        ),
+    ),
+    _MUTBATCH_FULL_CONTRACT: (
+        (
+            (b"        # The primary pass keeps the confirmation's time free.\n"),
+            (b"    ),\n}\n\n\n# The retry-safe shard selection"),
+        ),
+    ),
+}
+# Edited blocks: path -> ((current fragment, predecessor fragment), ...).
+_MUTBATCH_REVERSALS = {
+    _MUTBATCH_CONTRACT: (
+        (
+            (
+                b"    # One boxed run confirms all survivors of the shard against "
+                b"the full map.\n"
+                b"    assert '--confirm-survivors "
+                b'"$MUTMUT_EVIDENCE_DIR/confirmation.json"\' in run_script\n'
+                b"    assert '--max-children 4 "
+                b'"${FULL_MAP_SURVIVORS[@]}"\' in run_script\n'
+            ),
+            (
+                b'    assert "scripts/run_mutmut_with_stats.py --max-children 2" '
+                b"in run_script\n"
+            ),
+        ),
+    ),
+    _MUTBATCH_FULL_CONTRACT: (
+        (
+            (b'if "--confirm-survivors" in command\n'),
+            (b'if "--max-children 2" in command\n'),
+        ),
+        (
+            (
+                b"        # Change one word of the hunk; the older hunks name the "
+                b"shard variable.\n"
+                b"        word = (\n"
+                b'            b"SHARD_ID" if b"SHARD_ID" in current_bytes '
+                b"else current_bytes.split()[-1]\n"
+                b"        )\n"
+                b"        changed = source.replace(\n"
+                b'            current_bytes, current_bytes.replace(word, b"OTHER_ID", '
+                b"1), 1\n"
+                b"        )\n"
+                b"    assert changed != source\n"
+            ),
+            (
+                b"        changed = source.replace(\n"
+                b"            current_bytes, "
+                b'current_bytes.replace(b"SHARD_ID", b"OTHER_ID", 1), 1\n'
+                b"        )\n"
+            ),
+        ),
+    ),
+}
+
+
+def _mutbatch_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the mutation rerun layer below it.
+    records = restored["records"]
+    previous, current = _MUTBATCH_PINS[_MUTBATCH_CONTRACT]
+    if len(records) <= _MUTBATCH_RECORD or records[_MUTBATCH_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "batch confirmation disposition count changed"
+    before, after = _MUTBATCH_ROW
+    row = records[_MUTBATCH_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "batch confirmation disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    # Only the identity digest moved.
+    assert _mvp_rebind_row_digest(row) == before, (
+        "batch confirmation predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _mutbatch_restore_text(path: str, actual: bytes, message: str) -> bytes:
+    restored = actual
+    for start, end in _MUTBATCH_INSERTED.get(path, ()):
+        assert restored.count(start) == 1 and restored.count(end) == 1, message
+        first, last = restored.index(start), restored.index(end)
+        assert first < last, message
+        restored = restored[:first] + restored[last:]
+    for current_fragment, predecessor_fragment in _MUTBATCH_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    return restored
+
+
+def _mutbatch_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _MUTBATCH_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _MUTBATCH_POLICY:
+        restored = _email_change_mail_policy_text(
+            _mutbatch_restore_rows(json.loads(actual))
+        )
+    elif path == _MUTBATCH_LEDGER:
+        old_source, new_source = _MUTBATCH_PINS[_MUTBATCH_CONTRACT]
+        current_fragment = new_source.hex().encode("ascii")
+        predecessor_fragment = old_source.hex().encode("ascii")
+        assert actual.count(current_fragment) == 1, message
+        assert actual.count(predecessor_fragment) == 0, message
+        restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    else:
+        restored = _mutbatch_restore_text(path, actual, message)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _mutbatch_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _MUTBATCH_PINS
+        and hashlib.sha256(actual).digest() == _MUTBATCH_PINS[path][1]
+    ):
+        return _mutbatch_source_predecessor(path, actual)
+    return actual
+
+
+def _mutbatch_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _MUTBATCH_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def test_mutbatch_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _MUTBATCH_PINS.items():
+        live = _mutbatch_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _mutbatch_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _mutbatch_source_predecessor(path, restored) == restored
+        assert _mutbatch_source_if_current(path, live) == restored
+        assert _mutbatch_source_if_current(path, restored) == restored
+    assert _mutbatch_source_predecessor("unrelated", b"same") == b"same"
+    assert _mutbatch_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_mutbatch_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _MUTBATCH_PINS.items():
+        live = _mutbatch_live_bytes(path)
+        restored = _mutbatch_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _mutrerun_source_if_current,
+            _mutrerun_source_predecessor,
+            _renewal_source_if_current,
+            _renewal_source_predecessor,
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+            _shard_rerun_source_if_current,
+            _e2exvfb_source_if_current,
+            _deps3_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_mutbatch_bound_source_reader_maps_the_companion_files() -> None:
+    for path in (_MUTBATCH_CONTRACT, _MUTBATCH_FULL_CONTRACT, _MUTBATCH_LEDGER):
+        live = _mutbatch_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_mutbatch_ledger_edit_changes_only_the_companion_digest() -> None:
+    live = _mutbatch_live_bytes(_MUTBATCH_LEDGER)
+    restored = _mutbatch_source_predecessor(_MUTBATCH_LEDGER, live)
+    previous, current = _MUTBATCH_PINS[_MUTBATCH_CONTRACT]
+    assert (
+        restored.replace(
+            previous.hex().encode("ascii"), current.hex().encode("ascii"), 1
+        )
+        == live
+    )
+    ledger = json.loads(live)
+    assert [
+        item["sha256"]
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _MUTBATCH_CONTRACT
+    ] == [current.hex()]
+    # The digest the ledger binds is the digest of the live workflow contract.
+    source = _mutbatch_live_bytes(_MUTBATCH_CONTRACT)
+    assert hashlib.sha256(source).digest() == current
+
+
+def test_mutbatch_policy_rebind_changes_only_one_identity() -> None:
+    policy = json.loads(_mutbatch_live_bytes(_MUTBATCH_POLICY))
+    restored = _mutbatch_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_MUTBATCH_RECORD]
+    live_row = copy.deepcopy(policy["records"][_MUTBATCH_RECORD])
+    before = restored["records"][_MUTBATCH_RECORD]
+    previous, current = _MUTBATCH_PINS[_MUTBATCH_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(previous.hex())
+    assert live_row["identity"]["path"] == _MUTBATCH_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, reason, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    assert live_row == before
+    assert _mutbatch_restore_rows(copy.deepcopy(restored)) == restored
+    assert _mutbatch_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_mutbatch_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_mutbatch_live_bytes(_MUTBATCH_POLICY))
+    policy["records"][_MUTBATCH_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _mutbatch_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_MUTBATCH_PINS))
+@pytest.mark.parametrize("mutation", ["append", "truncate"])
+def test_mutbatch_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _mutbatch_live_bytes(path)
+    changed = actual + b"\n" if mutation == "append" else actual[:-1]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mutbatch_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "fragment"),
+    [
+        *(
+            (path, current_fragment)
+            for path in sorted(_MUTBATCH_REVERSALS)
+            for current_fragment, _predecessor in _MUTBATCH_REVERSALS[path]
+        ),
+        *(
+            (path, marker)
+            for path in sorted(_MUTBATCH_INSERTED)
+            for block in _MUTBATCH_INSERTED[path]
+            for marker in block
+        ),
+        (_MUTBATCH_LEDGER, _MUTBATCH_PINS[_MUTBATCH_CONTRACT][1].hex().encode()),
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing"])
+def test_mutbatch_structural_checks_decide_for_a_pinned_edit(
+    path: str, fragment: bytes, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _mutbatch_live_bytes(path)
+    assert actual.count(fragment) == 1
+    replacement = fragment * 2 if mutation == "duplicate" else b""
+    changed = actual.replace(fragment, replacement, 1)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _MUTBATCH_PINS,
+        path,
+        (_MUTBATCH_PINS[path][0], hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mutbatch_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_MUTBATCH_PINS))
+def test_mutbatch_rejects_unrecognized_source(path: str) -> None:
+    actual = _mutbatch_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _mutbatch_source_if_current(path, actual) == actual
+    # ... and the mutation rerun layer, which bound the same files, refuses it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _mutrerun_source_predecessor(path, actual)
+
+
+def test_mutbatch_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524

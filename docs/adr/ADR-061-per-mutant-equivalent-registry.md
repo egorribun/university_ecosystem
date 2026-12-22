@@ -182,6 +182,32 @@ to quarantine them. All three stay forbidden.
    policy path of the security audit's policy-integrity check. Raising the cap or the
    90-day limit needs an amendment to this ADR.
 
+## Backend verdicts (note of 2026-12-22)
+
+mutmut records a worker's exit code as the verdict on its mutant, so the backend
+score is only as honest as that code. The runner before this note rebound a forked
+worker to its own SQLite file in the application settings but not in the
+environment; the test harness refused to reset that database, every database test
+failed during setup and mutmut counted the mutant as killed. The rules now are, in
+`scripts/run_mutmut_with_stats.py` and `scripts/mutmut_controlled_runner.py`:
+
+- Before the first mutant of a distinct test subset starts, a worker runs the same
+  subset on unmutated code with the same fork, database setup, command line and
+  parallel load. If it does not pass, the shard ends without a score.
+- A kill needs a failed test call. Setup, teardown, collection and usage errors are
+  `suspicious`, which the score gate rejects.
+- A setup or teardown error under a passing control is repeated once, because such an
+  error can be the mutant's own effect. The mutant runs again alone, after the other
+  workers; it counts as killed only if the control passes alone and the mutant raises
+  the same errors again (compared without addresses and numbers). Otherwise it stays
+  `suspicious`. This is an automatic rule on observed evidence, not the manual
+  reclassification that decision 4 of ADR-047 forbids.
+- A survivor of the first pass, which uses the reduced test map, counts only after a
+  second run against the full map. One run per shard does that inside a 25-minute
+  box, cheapest test sets first. A survivor that does not fit stays without a
+  verdict, so the shard is incomplete and the run has no score; `confirmation.json`
+  lists the estimated test time of every survivor.
+
 ## Consequences
 
 - The registry starts empty. Nothing is accepted that was not accepted yesterday;
