@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import runpy
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -177,6 +177,18 @@ def test_merge_stats_rejects_incomplete_result_evidence(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 TODAY = date(2026, 12, 20)
+APPROVED_ON = (TODAY - timedelta(days=1)).isoformat()
+EXPIRES_ON = (TODAY + timedelta(days=71)).isoformat()
+
+
+class _FixedClock(datetime):
+    """The clock of the entry points that read the day themselves: ``TODAY``."""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> datetime:
+        return datetime(TODAY.year, TODAY.month, TODAY.day, 12, 0, tzinfo=tz or UTC)
+
+
 MUTMUT = "3.8.0"
 FUNCTION_SOURCE = "def compute(value: int) -> int:\n    return value + 1\n"
 NAMES = [f"app.services.example.x_compute__mutmut_{number}" for number in (1, 2, 3, 4)]
@@ -207,8 +219,8 @@ def _record(root: Path, mutant: str, status: str, **overrides: Any) -> dict[str,
         "reason": "The returned value is overwritten by every caller.",
         "evidence": "tests/test_example.py::test_value_is_overwritten",
         "approved_by": "claude-orchestrator",
-        "approved_on": "2026-12-19",
-        "expires_on": "2027-03-01",
+        "approved_on": APPROVED_ON,
+        "expires_on": EXPIRES_ON,
     }
     record.update(overrides)
     return record
@@ -370,8 +382,8 @@ def test_frontend_records_do_not_affect_the_backend_merge(tmp_path: Path) -> Non
         "reason": "unobservable",
         "evidence": "docs",
         "approved_by": "claude-orchestrator",
-        "approved_on": "2026-12-19",
-        "expires_on": "2027-03-01",
+        "approved_on": APPROVED_ON,
+        "expires_on": EXPIRES_ON,
     }
 
     merged = _merge(shard, _registry(frontend), root)
@@ -608,6 +620,7 @@ def test_the_command_line_always_reads_the_registry(
     monkeypatch.setattr(
         merge_mutmut_cicd_stats.importlib.metadata, "version", lambda _: MUTMUT
     )
+    monkeypatch.setattr(merge_mutmut_cicd_stats, "datetime", _FixedClock)
     arguments = [
         "merge_mutmut_cicd_stats.py",
         "--input-root",
@@ -639,12 +652,6 @@ def test_the_command_line_always_reads_the_registry(
 # ---------------------------------------------------------------------------
 
 GATE = Path(__file__).resolve().parents[1] / "scripts" / "mutmut_ci_gate.py"
-
-
-class _FixedClock(datetime):
-    @classmethod
-    def now(cls, tz: Any = None) -> datetime:
-        return datetime(2026, 12, 20, 12, 0, tzinfo=tz or UTC)
 
 
 @pytest.fixture
@@ -922,6 +929,9 @@ def test_the_manual_gate_script_reads_the_repository_registry(
     _shard_in_cwd(tmp_path, monkeypatch, ["killed", "survived", "killed", "killed"])
     monkeypatch.setattr(equivalents, "DEFAULT_REGISTRY", registry)
     monkeypatch.setattr(equivalents, "REPOSITORY_ROOT", root)
+    # The script imports its sibling under the bare name; hand it the module
+    # whose clock the fixture fixed.
+    monkeypatch.setitem(sys.modules, "check_mutation_score", check_mutation_score)
 
     with pytest.raises(SystemExit) as failing:
         runpy.run_path(str(GATE), run_name="__main__")

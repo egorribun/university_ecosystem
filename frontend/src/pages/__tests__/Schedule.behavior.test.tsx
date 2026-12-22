@@ -644,8 +644,10 @@ describe("Schedule page behavior", () => {
     mediaState.mobile = true
     uiState.showPastLessons = false
     scheduleState.hasToday = true
-    scheduleState.nowTick = new Date("2024-03-25T10:00:00.000Z")
-    scheduleState.schedule = [{ ...baseLesson, end_time: "09:30" }]
+    // Without a campus zone the page reads the browser's wall clock, so build the
+    // instant from local parts to keep the lesson in the past in any host zone.
+    scheduleState.nowTick = new Date(2024, 2, 25, 10, 15)
+    scheduleState.schedule = [{ ...baseLesson, end_time: "10:05" }]
     scheduleState.rawSchedule = [...scheduleState.schedule]
 
     await renderSchedule()

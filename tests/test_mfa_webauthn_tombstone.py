@@ -692,7 +692,13 @@ def _approved_historical_orchestrator_pin_record() -> dict[str, object]:
     ]
     assert len(fixture_records) == 10
     assert len(matches) == 1
-    return copy.deepcopy(matches[0])
+    # The live record is the fixture approval renewed once, for one 90-day cycle,
+    # to the shared review day and expiry (owner decision 2026-12-06, ADR-047).
+    return {
+        **copy.deepcopy(matches[0]),
+        "reviewed_on": "2026-12-15",
+        "expires_on": "2027-03-15",
+    }
 
 
 def _historical_orchestrator_pin_digest() -> tuple[int, ...]:
@@ -735,8 +741,8 @@ def test_public_git_blob_orchestrator_rebind_appends_one_exact_identity() -> Non
     assert record["identity"]["type"] == "Hex High Entropy String"
     assert record["category"] == "public_integrity_digest"
     assert record["owner"] == "egorribun"
-    assert record["reviewed_on"] == "2026-10-26"
-    assert record["expires_on"] == "2027-01-10"
+    assert record["reviewed_on"] == "2026-12-15"
+    assert record["expires_on"] == "2027-03-15"
     assert record["approval_status"] == "approved"
     assert "Public Git SHA-1 integrity digest of " in record["evidence"]
     assert "HISTORICAL_ORCHESTRATOR_BLOB" in record["evidence"]
@@ -750,7 +756,7 @@ def test_public_git_blob_orchestrator_rebind_appends_one_exact_identity() -> Non
     )
     assert verifier.validate_false_positive_dispositions(
         {"schema_version": 1, "records": [record]},
-        today=verifier.date(2026, 10, 26),
+        today=verifier.date(2026, 12, 15),
     ) == {
         verifier.FindingIdentity(
             record["identity"]["path"],
@@ -769,7 +775,7 @@ def test_new_orchestrator_public_git_blob_record_rejects_future_review_date() ->
     with pytest.raises(verifier.BaselineArtifactError, match="date range is invalid"):
         verifier.validate_false_positive_dispositions(
             {"schema_version": 1, "records": [copy.deepcopy(record)]},
-            today=verifier.date(2026, 10, 25),
+            today=verifier.date(2026, 12, 14),
         )
 
 

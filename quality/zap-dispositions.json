@@ -37,8 +37,8 @@
       "rule_id": "10055-6",
       "action": "HOOK",
       "owner": "egorribun",
-      "approved": "2026-11-21",
-      "expires": "2027-01-10",
+      "approved": "2026-12-15",
+      "expires": "2027-03-15",
       "reason": "ADR-047 accepted risk for style-src unsafe-inline; zap_origin_evidence.py lowers only 10055-6 while the exact style-src directive holds."
     },
     {
@@ -53,24 +53,24 @@
       "rule_id": "10106",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-11-19",
-      "expires": "2027-01-10",
+      "approved": "2026-12-15",
+      "expires": "2027-03-15",
       "reason": "ADR-047 CI DAST stand runs on loopback HTTP; production terminates TLS in Caddy with HSTS."
     },
     {
       "rule_id": "10202",
       "action": "HOOK",
       "owner": "egorribun",
-      "approved": "2026-11-21",
-      "expires": "2027-01-10",
+      "approved": "2026-12-15",
+      "expires": "2027-03-15",
       "reason": "ADR-047 script-submitted forms carry data-csrf=header and send double-submit CSRF headers; zap_runner.py configures ignore attribute."
     },
     {
       "rule_id": "20012",
       "action": "HOOK",
       "owner": "egorribun",
-      "approved": "2026-11-21",
-      "expires": "2027-01-10",
+      "approved": "2026-12-15",
+      "expires": "2027-03-15",
       "reason": "ADR-047 script-submitted forms carry data-csrf=header and send double-submit CSRF headers; zap_runner.py configures ignore attribute."
     },
     {
@@ -93,8 +93,8 @@
       "rule_id": "40026",
       "action": "IGNORE",
       "owner": "egorribun",
-      "approved": "2026-11-16",
-      "expires": "2027-01-10",
+      "approved": "2026-12-15",
+      "expires": "2027-03-15",
       "reason": "ADR-047 headless DOM XSS scanner does not terminate in CI; Trusted Types blocks browser DOM sinks."
     },
     {

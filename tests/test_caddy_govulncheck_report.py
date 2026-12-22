@@ -116,11 +116,12 @@ class CaddyReportTests(unittest.TestCase):
                 )
 
     def test_exception_expiry_is_exclusive(self):
+        # Renewed once to the shared expiry 2027-03-15 (ADR-047).
         records = messages() + finding()
-        self.assertEqual(self.check(records, today=date(2027, 1, 9))["accepted"], 1)
+        self.assertEqual(self.check(records, today=date(2027, 3, 14))["accepted"], 1)
         gate = self.validator()
         with self.assertRaises(gate.ReportError):
-            self.check(records, today=date(2027, 1, 10))
+            self.check(records, today=date(2027, 3, 15))
 
     def test_other_advisory_package_or_version_blocks(self):
         for kwargs in (

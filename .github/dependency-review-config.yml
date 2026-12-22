@@ -40,7 +40,9 @@ allow-licenses:
 # action can only allow an advisory globally, so the scope is enforced by
 # scripts/quality/verify_dependency_review_scope.py (GHSA_EXCEPTIONS): this
 # advisories are accepted only for go-jose/v3 v3.0.5 in services/caddy/go.mod. The
-# verifier fails on any other occurrence and on or after 2027-01-10.
+# verifier fails on any other occurrence and on or after 2027-03-15 (renewed
+# once on owner decision 2026-12-06, ADR-047), and for GHSA-6mp9-8xrw-74r4,
+# which that decision does not cover, on or after 2027-01-10.
 allow-ghsas:
   - "GHSA-mgcc-cww5-fp2q"
   - "GHSA-4w3g-jfj2-cw2q"
@@ -164,7 +166,8 @@ allow-dependencies-licenses:
   # pact-python and minicov entries above; the package arrives transitively
   # through the anyio >=4.14.2 pin for CVE-2026-63374/64847.
   - "pkg:pypi/typing-extensions"
-  # Owner decision 2026-11-05 (egorribun), expires 2027-01-10: CI-only Action
+  # Owner decision 2026-11-05 (egorribun), renewed once for the same pin on
+  # 2026-12-06 (ADR-047), expires 2027-03-15: CI-only Action
   # license exception. trufflesecurity/trufflehog (AGPL-3.0) runs only inside CI
   # via .github/workflows/trufflehog.yml and is not distributed with the product.
   # This PURL matches every version, so scope is enforced by
