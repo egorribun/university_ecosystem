@@ -548,11 +548,10 @@ reconciliation proof, and an explicit rollout applies the new values.
 
 - The backend and gateway remove the typed text (`q`, `search`, `query`,
   `full_name`, `location`, `loc`) from the addresses in traces and Sentry
-  reports, and so do the browser's Sentry reports. The gateway and Caddy logs
-  hide the same parameters.
-  The text can still appear in the browser's OpenTelemetry traces, and in server
-  error messages (a database error, for example) inside traces and Sentry
-  reports.
+  reports, and the browser does the same in its OpenTelemetry traces and Sentry
+  reports. The gateway and Caddy logs hide the same parameters. The text can
+  still appear in server error messages (a database error, for example) inside
+  traces and Sentry reports.
 - By default the ingress-nginx access log contains the query string (the
   `$request` and `$http_referer` fields): to keep it out, set your own
   `log-format-upstream` in the controller ConfigMap with `$request_method $uri`

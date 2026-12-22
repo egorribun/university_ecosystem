@@ -8,6 +8,8 @@ import { UserInteractionInstrumentation } from "@opentelemetry/instrumentation-u
 import { resourceFromAttributes } from "@opentelemetry/resources"
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions"
 
+import { hidingSearchText } from "@/utils/searchPrivacySpans"
+
 let provider: WebTracerProvider | null = null
 
 function escapeRegExp(value: string): string {
@@ -41,7 +43,7 @@ export function initTelemetry(env: ImportMetaEnv = import.meta.env) {
       [ATTR_SERVICE_NAME]: serviceName,
       [ATTR_SERVICE_VERSION]: serviceVersion,
     }),
-    spanProcessors: [processor],
+    spanProcessors: [hidingSearchText(processor)],
   })
 
   // StackContextManager deliberately avoids Zone.js monkey-patching. Zone's

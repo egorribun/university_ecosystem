@@ -1,7 +1,7 @@
 /**
  * The words a person searched for sit in the address of the page and of the
- * request. They must not leave the browser inside an error report. The names
- * match app/core/middleware/search_privacy.py.
+ * request. They must not leave the browser in an error report or a trace. The
+ * names match app/core/middleware/search_privacy.py.
  */
 const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s'"]*/gi
 // A sign-in redirect carries the address it returns to, percent-encoded.

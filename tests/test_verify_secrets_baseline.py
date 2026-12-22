@@ -61492,6 +61492,8 @@ _SARIFRETIRE_REVERSALS = {
 
 
 def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer browser span layer restores its exact predecessor first.
+    actual = _spanprivacy_source_if_current(path, actual)
     pins = _SARIFRETIRE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -61511,6 +61513,8 @@ def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer browser span layer restores its exact predecessor first.
+    actual = _spanprivacy_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SARIFRETIRE_PINS
@@ -61668,3 +61672,194 @@ def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
     # ... which refuse it.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _deps3_source_predecessor(path, actual)
+
+
+# Browser span redaction (2026-12-22): the browser's OpenTelemetry spans no longer
+# carry the typed search words. The two lines added to the telemetry module move its
+# reviewed trace-header matcher from lines 62-66 to 64-68, so ledger record 0 is
+# rebound one-to-one: the same construct and digests, and reason, owner, approval
+# date and expiry are kept. The owner approved such rebinds for all of v1.1 on
+# 2026-12-22. This newest layer restores the exact predecessor bytes of the ledger
+# before any older layer judges its own generation. It is newer than the SARIF
+# retirement layer and runs ahead of it. No identity is added: 524/242/27/15.
+_SPANPRIVACY_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_SPANPRIVACY_PINS = {
+    _SPANPRIVACY_LEDGER: (
+        bytes.fromhex(
+            "33 2f ff cb c4 27 ae 66 79 b3 41 23 12 eb fb d8"
+            " 1c 30 94 8d 14 a8 ed 00 08 e3 7f 03 36 dd 33 bf"
+        ),
+        bytes.fromhex(
+            "ba df b9 e8 02 6d a8 38 37 aa 8a 6c e7 f9 fb ee"
+            " 7f 3f 19 fb 74 ae 39 63 52 c1 19 52 22 9f 36 8e"
+        ),
+    ),
+}
+# The context digest of record 0 names its block; the reviewed lines are unchanged.
+_SPANPRIVACY_CONTEXT = bytes.fromhex(
+    "13 70 cc 57 05 6d 62 39 99 ac 8a 9c dd a6 d7 7e"
+    " 20 cd c1 e6 38 3e f5 ce f2 e5 52 e3 d7 f2 6a d9"
+)
+
+
+def _spanprivacy_block(first: int, last: int) -> bytes:
+    return (
+        f'        "end_line": {last},\n'
+        f'        "sha256": "{_SPANPRIVACY_CONTEXT.hex()}",\n'
+        f'        "start_line": {first}\n'
+    ).encode("ascii")
+
+
+# (current block, predecessor block)
+_SPANPRIVACY_REVERSAL = (_spanprivacy_block(64, 68), _spanprivacy_block(62, 66))
+
+
+def _spanprivacy_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SPANPRIVACY_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_block, predecessor_block = _SPANPRIVACY_REVERSAL
+    assert actual.count(current_block) == 1, message
+    assert actual.count(predecessor_block) == 0, message
+    restored = actual.replace(current_block, predecessor_block, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _spanprivacy_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SPANPRIVACY_PINS
+        and hashlib.sha256(actual).digest() == _SPANPRIVACY_PINS[path][1]
+    ):
+        return _spanprivacy_source_predecessor(path, actual)
+    return actual
+
+
+def _spanprivacy_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _SPANPRIVACY_LEDGER).read_bytes()
+
+
+def test_spanprivacy_rebind_restores_exact_predecessors() -> None:
+    path = _SPANPRIVACY_LEDGER
+    previous, current = _SPANPRIVACY_PINS[path]
+    live = _spanprivacy_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _spanprivacy_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _spanprivacy_source_predecessor(path, restored) == restored
+    assert _spanprivacy_source_if_current(path, live) == restored
+    assert _spanprivacy_source_if_current(path, restored) == restored
+    assert _spanprivacy_source_predecessor("unrelated", b"same") == b"same"
+    assert _spanprivacy_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_spanprivacy_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    path = _SPANPRIVACY_LEDGER
+    live = _spanprivacy_live_bytes()
+    restored = _spanprivacy_source_predecessor(path, live)
+    for layer in (
+        _sarifretire_source_if_current,
+        _sarifretire_source_predecessor,
+        _shard_rerun_source_if_current,
+        _shard_rerun_source_predecessor,
+        _e2exvfb_source_if_current,
+        _deps3_source_if_current,
+        _backup12_source_if_current,
+        _nightly96_source_if_current,
+        _alpine_mirror_source_if_current,
+        _caddy_mount_order_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+    # The bound-source reader hands the older layers the oldest generation.
+    assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+        _cleanup1212_source_if_current(path, live)
+    )
+
+
+def test_spanprivacy_ledger_edit_moves_only_the_trace_header_lines() -> None:
+    live = _spanprivacy_live_bytes()
+    restored = _spanprivacy_source_predecessor(_SPANPRIVACY_LEDGER, live)
+    before = json.loads(restored)["dispositions"]
+    after = json.loads(live)["dispositions"]
+    ((old, new),) = [
+        (old, new) for old, new in zip(before, after, strict=True) if old != new
+    ]
+    assert new["path"] == "frontend/src/app/telemetry.ts"
+    assert (old["context"]["start_line"], old["context"]["end_line"]) == (62, 66)
+    assert new == {
+        **old,
+        "context": {**old["context"], "start_line": 64, "end_line": 68},
+    }
+
+
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "reintroduced"])
+def test_spanprivacy_projection_rejects_spoofed_source(mutation: str) -> None:
+    actual = _spanprivacy_live_bytes()
+    current_block, predecessor_block = _SPANPRIVACY_REVERSAL
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_block, current_block * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_block, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_block
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spanprivacy_source_predecessor(_SPANPRIVACY_LEDGER, changed)
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_spanprivacy_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _spanprivacy_live_bytes()
+    current_block, predecessor_block = _SPANPRIVACY_REVERSAL
+    assert actual.count(current_block) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_block, current_block * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_block, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_block
+    # Pin the edited bytes as current so only the block checks decide.
+    monkeypatch.setitem(
+        _SPANPRIVACY_PINS,
+        _SPANPRIVACY_LEDGER,
+        (
+            _SPANPRIVACY_PINS[_SPANPRIVACY_LEDGER][0],
+            hashlib.sha256(changed).digest(),
+        ),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spanprivacy_source_predecessor(_SPANPRIVACY_LEDGER, changed)
+
+
+def test_spanprivacy_rejects_unrecognized_source() -> None:
+    actual = _spanprivacy_live_bytes() + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _spanprivacy_source_if_current(_SPANPRIVACY_LEDGER, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _shard_rerun_source_predecessor(_SPANPRIVACY_LEDGER, actual)
+
+
+def test_spanprivacy_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / _SPANPRIVACY_LEDGER).read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
