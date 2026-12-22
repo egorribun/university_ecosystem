@@ -402,6 +402,34 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(refresh).toHaveBeenCalledOnce()
   })
 
+  it("shows the conflict text as soon as a save is refused", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    vi.spyOn(api, "patch").mockRejectedValueOnce(
+      new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+        data: {},
+        status: 409,
+        statusText: "Conflict",
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+      })
+    )
+
+    render(
+      <I18nextProvider i18n={createLazyI18n(I18N_RESOURCES)}>
+        <SchedulePageProvider>
+          <OpenEditOnMount lesson={FIRST_LESSON}>
+            <EditLessonDialog {...makeDialogProps()} />
+          </OpenEditOnMount>
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await act(async () => {})
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("Schedule conflict")
+  })
+
   it("maps lesson_type through toBackendLessonType, surfaces 409 conflict feedback, and closes on Escape", async () => {
     const user = userEvent.setup()
     const i18n = createLazyI18n(I18N_RESOURCES)

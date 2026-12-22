@@ -47,6 +47,10 @@ describe("campus timezone calendar behavior", () => {
     expect(shiftCampusDateKey("2026-03-08", 1)).toBe("2026-03-09")
   })
 
+  it("has no campus date range when no range is selected", () => {
+    expect(getCampusDateRangeKeys("", new Date("2026-03-08T12:00:00.000Z"), "UTC")).toBeNull()
+  })
+
   it("starts a Sunday campus week on the preceding Monday", () => {
     expect(
       getCampusDateRangeKeys("week", new Date("2026-10-11T12:00:00.000Z"), "Europe/Istanbul")
@@ -77,6 +81,13 @@ describe("campus clock parts", () => {
       hour: 0,
       minute: 30,
       second: 45,
+    })
+  })
+
+  it("zero-pads a single-digit month and day in the date key", () => {
+    expect(getCampusClockParts(new Date("2026-03-05T10:00:00Z"), "UTC")).toMatchObject({
+      dateKey: "2026-03-05",
+      weekday: 4,
     })
   })
 

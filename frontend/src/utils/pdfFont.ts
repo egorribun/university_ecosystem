@@ -4,34 +4,25 @@ import i18n from "@/i18n/config"
 const PDF_FONT_LOAD_TIMEOUT_MS = 10_000
 const PDF_FONT_FILE = "onest-latin-cyrillic-400.ttf"
 const PDF_FONT_FAMILY = "OnestLatinCyrillic"
-const BASE64_CHUNK_SIZE = 0x4000
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer)
-  let binary = ""
-
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_SIZE))
-  }
-
-  return btoa(binary)
+  return btoa(Array.from(new Uint8Array(buffer), (byte) => String.fromCharCode(byte)).join(""))
 }
 
 async function loadPdfFont(fontUrl: string, label: string): Promise<ArrayBuffer> {
   const controller = new AbortController()
+  const timeoutError = () => new Error(i18n.t("common:errors.pdfFontTimeout", { label }))
   let rejectTimeout!: (reason: Error) => void
   const timeout = new Promise<never>((_resolve, reject) => {
     rejectTimeout = reject
   })
   const timeoutId = setTimeout(() => {
-    rejectTimeout(new Error(i18n.t("common:errors.pdfFontTimeout", { label })))
+    rejectTimeout(timeoutError())
     controller.abort()
   }, PDF_FONT_LOAD_TIMEOUT_MS)
   const request = async () => {
     const response = await fetch(fontUrl, { signal: controller.signal })
-    if (controller.signal.aborted) {
-      throw new Error(i18n.t("common:errors.pdfFontTimeout", { label }))
-    }
+    if (controller.signal.aborted) throw timeoutError()
     if (!response.ok) throw new Error(i18n.t("common:errors.pdfFontLoad", { label }))
     return response.arrayBuffer()
   }

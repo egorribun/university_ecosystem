@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -347,6 +347,25 @@ describe("EditLessonDialog — branches", () => {
     const rollbackUpdater = props.applyScheduleUpdate.mock.calls[1]![0]!
     expect(rollbackUpdater(optimisticUpdater(props.schedule))).toEqual(props.schedule)
     expect(props.refresh).not.toHaveBeenCalled()
+  })
+
+  it("refetches as soon as a failed save finds its receipt out of date", async () => {
+    const user = userEvent.setup()
+    apiMocks.patch.mockImplementationOnce(() => Promise.reject(new Error("offline")))
+    const invalidate = vi.fn().mockResolvedValue(undefined)
+
+    renderDialog({
+      ...makeBaseProps(),
+      applyScheduleUpdate: vi.fn((updater: (previous: Lesson[]) => Lesson[]) => ({
+        schedule: updater([SAMPLE]),
+        isCurrent: () => false,
+        invalidate,
+      })),
+    })
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await act(async () => {})
+
+    expect(invalidate).toHaveBeenCalledOnce()
   })
 
   it("invalidates a fetched receipt instead of rolling back its confirmed value", async () => {

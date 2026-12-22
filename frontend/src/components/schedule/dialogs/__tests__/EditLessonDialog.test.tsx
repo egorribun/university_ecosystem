@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, it, expect, vi } from "vitest"
 import { AxiosError, AxiosHeaders } from "axios"
@@ -94,6 +94,46 @@ describe("EditLessonDialog", () => {
     expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeInTheDocument()
   })
 
+  it("renders no empty paragraph while there is no save error", () => {
+    renderDialog()
+
+    const dialog = screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })
+    const paragraphs = dialog.querySelectorAll("p")
+    expect(paragraphs.length).toBeGreaterThan(0)
+    for (const paragraph of paragraphs) expect(paragraph).not.toBeEmptyDOMElement()
+  })
+
+  it("starts from an empty form when reopened without a lesson after an earlier session", async () => {
+    const user = userEvent.setup()
+    function Controls() {
+      const { openDialog } = useSchedulePage()
+      return (
+        <>
+          <button type="button" onClick={() => openDialog("edit", SAMPLE)}>
+            open with lesson
+          </button>
+          <button type="button" onClick={() => openDialog("edit")}>
+            open without lesson
+          </button>
+        </>
+      )
+    }
+    render(
+      <SchedulePageProvider>
+        <Controls />
+        <EditLessonDialog {...baseProps} />
+      </SchedulePageProvider>
+    )
+
+    await user.click(screen.getByRole("button", { name: "open with lesson" }))
+    expect(screen.getByDisplayValue("Линейная алгебра")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    await user.click(screen.getByRole("button", { name: "open without lesson" }))
+
+    expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Линейная алгебра")).not.toBeInTheDocument()
+  })
+
   it("closes the dialog when cancel is clicked", async () => {
     const user = userEvent.setup()
     renderDialog()
@@ -148,6 +188,26 @@ describe("EditLessonDialog", () => {
     expect(applyScheduleUpdate).toHaveBeenCalledTimes(1)
     expect(applyScheduleUpdate).toHaveBeenCalledWith(expect.any(Function))
     expect(logErrorSpy).toHaveBeenCalledWith("Failed to update lesson", saveError)
+  })
+
+  it("names a conflict on the form as soon as the save is refused", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    vi.spyOn(api, "patch").mockRejectedValueOnce(
+      new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+        data: {},
+        status: 409,
+        statusText: "Conflict",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      })
+    )
+
+    renderDialog()
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await act(async () => {})
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("schedule:lesson.conflict")
   })
 
   it("reports a conflict and rolls back the optimistic lesson", async () => {
@@ -277,9 +337,208 @@ describe("EditLessonDialog", () => {
     vi.spyOn(logger, "logError").mockImplementation(() => undefined)
 
     renderDialog()
-    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
+    await user.click(saveButton)
 
     expect(await screen.findByText("schedule:snackbar.updateError")).toBeInTheDocument()
     expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
+    expect(saveButton).not.toHaveAttribute("aria-busy", "true")
+    expect(saveButton).toBeEnabled()
+  })
+})
+
+const OTHER: Lesson = { ...SAMPLE, id: "l2", subject: "Дискретная математика", room: "ГУК-101" }
+
+describe("EditLessonDialog and a save that settles after its form was left", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function Openers() {
+    const { openDialog } = useSchedulePage()
+    return (
+      <>
+        <button type="button" onClick={() => openDialog("edit", SAMPLE)}>
+          edit first
+        </button>
+        <button type="button" onClick={() => openDialog("edit", OTHER)}>
+          edit second
+        </button>
+        <button type="button" onClick={() => openDialog("details", SAMPLE)}>
+          show first
+        </button>
+        <button type="button" onClick={() => openDialog("details", OTHER)}>
+          show second
+        </button>
+      </>
+    )
+  }
+
+  function renderBoth() {
+    render(
+      <SchedulePageProvider>
+        <Openers />
+        <SnackbarProbe />
+        <LessonDetailsDialog
+          userRole="admin"
+          userId="1"
+          getLessonTypeColor={() => "#000"}
+          getLessonTypeLabel={() => "lecture"}
+        />
+        <EditLessonDialog {...baseProps} />
+      </SchedulePageProvider>
+    )
+  }
+
+  /** Saves the first lesson, leaves its form and keeps the request unsettled. */
+  async function saveFirstAndCancel() {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    let succeed!: () => void
+    let fail!: () => void
+    const patch = vi.spyOn(api, "patch").mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          succeed = () => resolve({ data: {} })
+          fail = () => reject(new Error("offline"))
+        })
+    )
+    renderBoth()
+    await user.click(screen.getByRole("button", { name: "edit first" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    return {
+      user,
+      patch,
+      succeed: () => act(async () => succeed()),
+      fail: () => act(async () => fail()),
+    }
+  }
+
+  const editForm = () => screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })
+  const saveButton = () => screen.getByRole("button", { name: "common:buttons.save" })
+
+  it("keeps a late failure off the form reached through another lesson's details", async () => {
+    const { user, fail } = await saveFirstAndCancel()
+    await user.click(screen.getByRole("button", { name: "show second" }))
+
+    await fail()
+    await user.click(screen.getByRole("button", { name: "common:buttons.edit" }))
+
+    expect(editForm()).not.toHaveTextContent("schedule:snackbar.updateError")
+    expect(screen.getByDisplayValue("Дискретная математика")).toBeInTheDocument()
+  })
+
+  it("reports a late failure in a toast, not on another lesson's open form", async () => {
+    const { user, fail } = await saveFirstAndCancel()
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+
+    await fail()
+
+    expect(editForm()).not.toHaveTextContent("schedule:snackbar.updateError")
+    expect(screen.getByRole("alert", { hidden: true })).toHaveTextContent(
+      "schedule:snackbar.updateError"
+    )
+  })
+
+  it("leaves a form opened since in place when a late save succeeds", async () => {
+    const { user, succeed } = await saveFirstAndCancel()
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+
+    await succeed()
+
+    expect(editForm()).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Дискретная математика")).toBeInTheDocument()
+    expect(screen.getByRole("status", { hidden: true })).toHaveTextContent(
+      "schedule:snackbar.updated"
+    )
+  })
+
+  it("saves another lesson while the first save is pending and stays busy with it", async () => {
+    const { user, patch, succeed } = await saveFirstAndCancel()
+    patch.mockImplementationOnce(() => new Promise(() => undefined))
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    expect(saveButton()).not.toHaveAttribute("aria-busy")
+
+    await user.click(saveButton())
+    expect(patch).toHaveBeenLastCalledWith(`/schedule/${OTHER.id}`, expect.anything())
+    await succeed()
+
+    expect(saveButton()).toHaveAttribute("aria-busy", "true")
+  })
+
+  it("keeps a lesson busy on reopening until its save settles, however others fare", async () => {
+    const { user, patch, fail } = await saveFirstAndCancel()
+    patch.mockImplementation(() => Promise.resolve({ data: {} }))
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    await user.click(saveButton())
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    expect(saveButton()).not.toHaveAttribute("aria-busy")
+    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+
+    await user.click(screen.getByRole("button", { name: "edit first" }))
+    expect(saveButton()).toHaveAttribute("aria-busy", "true")
+    await fail()
+
+    expect(saveButton()).not.toHaveAttribute("aria-busy", "true")
+    await user.click(saveButton())
+    expect(patch).toHaveBeenCalledTimes(3)
+    expect(patch).toHaveBeenLastCalledWith(`/schedule/${SAMPLE.id}`, expect.anything())
+  })
+
+  it("sends a lesson once at a time, so failed saves leave the list as it was", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    const failures: Array<() => void> = []
+    const patch = vi
+      .spyOn(api, "patch")
+      .mockImplementation(
+        () => new Promise((_, reject) => failures.push(() => reject(new Error("offline"))))
+      )
+    let listed: Lesson[] = [SAMPLE]
+    function EditListed() {
+      const { openDialog } = useSchedulePage()
+      return (
+        <button type="button" onClick={() => openDialog("edit", listed[0])}>
+          edit listed
+        </button>
+      )
+    }
+    render(
+      <SchedulePageProvider>
+        <EditListed />
+        <EditLessonDialog
+          {...baseProps}
+          applyScheduleUpdate={(update) => (listed = update(listed))}
+        />
+      </SchedulePageProvider>
+    )
+    const saveRoom = async (room: string) => {
+      await user.click(screen.getByRole("button", { name: "edit listed" }))
+      await user.clear(screen.getByLabelText("schedule:form.room"))
+      await user.type(screen.getByLabelText("schedule:form.room"), room)
+      await user.click(saveButton())
+      await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    }
+
+    await saveRoom("101")
+    await saveRoom("202")
+    await act(async () => failures.forEach((failNow) => failNow()))
+
+    expect(patch).toHaveBeenCalledTimes(1)
+    expect(listed[0]?.room).toBe(SAMPLE.room)
+  })
+
+  it("takes the saved lesson again each time the form is opened from its details", async () => {
+    const user = userEvent.setup()
+    renderBoth()
+    await user.click(screen.getByRole("button", { name: "edit second" }))
+    await user.type(screen.getByLabelText("schedule:form.room"), " draft")
+
+    // The page context keeps the same lesson object between its two dialogs.
+    fireEvent.click(screen.getByText("show second"))
+    await user.click(screen.getByRole("button", { name: "common:buttons.edit" }))
+
+    expect(screen.getByLabelText("schedule:form.room")).toHaveValue(OTHER.room)
   })
 })

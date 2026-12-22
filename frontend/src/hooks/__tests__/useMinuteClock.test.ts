@@ -20,15 +20,22 @@ describe("useMinuteClock", () => {
     const { result } = renderHook(() => useMinuteClock())
     expect(result.current).toBe(Date.parse(START))
 
+    // The first timer must fire exactly on the next minute boundary, not before it.
+    act(() => {
+      vi.advanceTimersToNextTimer()
+    })
+    expect(Date.now()).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
+    expect(result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
+
     act(() => {
       vi.advanceTimersByTime(59_999)
     })
-    expect(result.current).toBe(Date.parse(START))
+    expect(result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
 
     act(() => {
       vi.advanceTimersByTime(1)
     })
-    expect(result.current).toBe(Date.parse("2026-08-09T12:01:00.000Z"))
+    expect(result.current).toBe(Date.parse("2026-08-09T12:02:00.000Z"))
   })
 
   it("ticks at wall-clock minute boundaries rather than 60 s after subscribing", () => {

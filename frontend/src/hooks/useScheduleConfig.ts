@@ -35,10 +35,10 @@ export function useScheduleConfig() {
     const items = asRecord(t("schedule:weekdays.items", { returnObjects: true }))
     const rawOrder = t("schedule:weekdays.order", { returnObjects: true })
     const fallbackById = new Map(minimalWeekdayFallback.map((item) => [item.id, item]))
-    const baseOrder =
-      Array.isArray(rawOrder) && rawOrder.length > 0
-        ? rawOrder.filter((id): id is string => typeof id === "string" && id.length > 0)
-        : (Object.keys(items) as string[])
+    // Items missing from the configured order are appended below, in their own key order.
+    const baseOrder = Array.isArray(rawOrder)
+      ? rawOrder.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : []
 
     const configs: WeekdayConfig[] = []
     const seen = new Set<string>()
@@ -121,7 +121,7 @@ export function useScheduleConfig() {
     (lessons: Lesson[]) => {
       let changed = false
       const normalized = lessons.map((lesson) => {
-        if (!lesson || typeof lesson.weekday !== "string") return lesson
+        if (!lesson) return lesson
         const canonical = weekdayCanonicalMap.get(lesson.weekday)
         if (!canonical || canonical === lesson.weekday) return lesson
         changed = true
@@ -139,10 +139,10 @@ export function useScheduleConfig() {
   const lessonTypeConfigs = useMemo(() => {
     const items = asRecord(t("schedule:lessonTypes.items", { returnObjects: true }))
     const rawOrder = t("schedule:lessonTypes.order", { returnObjects: true })
-    const baseOrder =
-      Array.isArray(rawOrder) && rawOrder.length > 0
-        ? rawOrder.filter((id): id is string => typeof id === "string" && id.length > 0)
-        : (Object.keys(items) as string[])
+    // Items missing from the configured order are appended below, in their own key order.
+    const baseOrder = Array.isArray(rawOrder)
+      ? rawOrder.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : []
     const configs: LessonTypeConfig[] = []
     const seen = new Set<string>()
     const toConfig = (id: string, value?: unknown): LessonTypeConfig => {

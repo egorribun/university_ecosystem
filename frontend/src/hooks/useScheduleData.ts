@@ -24,7 +24,12 @@ import {
 } from "@/api/hooks/schedule"
 import { useAuth } from "@/contexts/AuthContext"
 import { useAnonymousReadMode } from "@/api/hooks/news"
-import { type Lesson, scheduleQueryKey, getTimeStr } from "@/components/schedule/scheduleUtils"
+import {
+  type Lesson,
+  scheduleQueryKey,
+  getTimeStr,
+  monthDayNumbers,
+} from "@/components/schedule/scheduleUtils"
 import { detectConflicts } from "@/utils/scheduleConflicts"
 import { nowParity } from "@/utils/scheduleUtils"
 import { getDatabaseLazily, type ScheduleDoc } from "@/db/lazy"
@@ -106,8 +111,7 @@ export function useScheduleData() {
       (confirmedOwner !== null && getQueryCacheIdentity() !== confirmedOwner))
   const isPrivateIdentityUnavailable =
     isHydrated && user !== null && (anonymous || confirmedOwner === null)
-  const visibleUser =
-    isHydrated && (anonymous || confirmedOwner === null || isIdentityUnconfirmed) ? null : user
+  const visibleUser = isHydrated && (anonymous || isIdentityUnconfirmed) ? null : user
   const localEpoch = getSessionEpoch()
   const runScopedQuery = async <T>(fetchData: () => Promise<T>): Promise<T> => {
     if (!isHydrated) return fetchData()
@@ -331,7 +335,7 @@ export function useScheduleData() {
   // ── Today + time calculations (no-day sentinel -1 when campus zone is unavailable) ─
   const clock = getCampusClockParts(nowTick, timeZone)
   const todayIdx = clock === null ? -1 : clock.weekday - 1
-  const hasToday = clock !== null && todayIdx >= 0 && todayIdx < weekdayBackend.length
+  const hasToday = todayIdx >= 0 && todayIdx < weekdayBackend.length
 
   const todayLessons = useMemo(() => {
     if (!hasToday) return []
@@ -364,23 +368,19 @@ export function useScheduleData() {
     (month: Date) => {
       const year = month.getFullYear()
       const monthIdx = month.getMonth()
-      const days = new Set<number>()
-      const firstDay = new Date(year, monthIdx, 1).getDay()
-      const weekdayToOffset = new Map<string, number>()
-      for (let i = 0; i < weekdayBackend.length; i++) {
-        weekdayToOffset.set(weekdayBackend[i]!, i)
-      }
-      const daysInMonth = new Date(year, monthIdx + 1, 0).getDate()
-      for (const lesson of filteredSchedule) {
-        const offset = weekdayToOffset.get(lesson.weekday)
-        if (offset === undefined) continue
-        const jsDay = (offset + 1) % 7
-        const firstOccurrence = 1 + ((jsDay - firstDay + 7) % 7)
-        for (let d = firstOccurrence; d <= daysInMonth; d += 7) {
-          days.add(d)
-        }
-      }
-      return days
+      // Backend weekdays start on Monday, `Date#getDay` counts from Sunday.
+      const jsDayOfWeekday = new Map(
+        weekdayBackend.map((weekday, i): [string, number] => [weekday, (i + 1) % 7])
+      )
+      const lessonJsDays = new Set(
+        filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
+      )
+      // Every day of this month that falls on the weekday of some lesson.
+      return new Set(
+        monthDayNumbers(year, monthIdx).filter((day) =>
+          lessonJsDays.has(new Date(year, monthIdx, day).getDay())
+        )
+      )
     },
     [filteredSchedule, weekdayBackend]
   )
@@ -388,7 +388,7 @@ export function useScheduleData() {
   // ── Optimistic updates ─────────────────────────────
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
-      if (!scheduleKey || activeGroupId == null) return undefined
+      if (!scheduleKey) return undefined
       const scope = scheduleQueryScope
       const revision = scope?.revision()
       if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
@@ -407,7 +407,6 @@ export function useScheduleData() {
     },
     [
       scheduleKey,
-      activeGroupId,
       queryClient,
       normalizeLessons,
       scheduleQueryScope,

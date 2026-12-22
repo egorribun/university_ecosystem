@@ -303,6 +303,31 @@ describe("useScheduleTime", () => {
     expect(result.current.nextLesson).toBeNull()
   })
 
+  it("does not offer a one-minute lesson that has just ended as the next lesson", () => {
+    vi.setSystemTime(new Date(2026, 3, 26, 9, 1))
+    const brief: Lesson = {
+      ...mockLessons[0]!,
+      id: "brief",
+      start_time: "09:00",
+      end_time: "09:01",
+    }
+
+    const { result } = renderScheduleTime(() => useScheduleTime([brief], true))
+
+    expect(result.current.currentLesson).toBeNull()
+    expect(result.current.nextLesson).toBeNull()
+    expect(result.current.timeLeftText).toBe("")
+  })
+
+  it("offers a lesson that starts in the coming minute as the next lesson", () => {
+    vi.setSystemTime(new Date(2026, 3, 26, 8, 59))
+
+    const { result } = renderScheduleTime(() => useScheduleTime(mockLessons, true))
+
+    expect(result.current.nextLesson?.subject).toBe("Math")
+    expect(result.current.timeLeftShort).toBe("1m")
+  })
+
   it("treats the exact end minute of a lesson as already ended", () => {
     vi.setSystemTime(new Date(2026, 3, 26, 10, 30))
 
