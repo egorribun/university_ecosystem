@@ -468,7 +468,9 @@ name.
    ```
 
    On a new server, fetch the off-host copy (the overlay must be in `FILES`, and
-   the folder must be writable by UID 10001):
+   the folder must be writable by UID 10001). The fetched files are a full copy of
+   the data that every local account can read, so work inside a directory that only
+   you can open:
 
    ```bash
    mkdir -p restore && sudo chown 10001:999 restore
@@ -483,6 +485,7 @@ name.
    ```bash
    compose stop
    compose up -d postgres postgres-roles-init minio-init
+   compose wait postgres-roles-init   # the roles must exist before a restore
    ```
 
 3. **Uploaded files.** `restore-files` verifies every blob first and refuses a
@@ -502,20 +505,22 @@ name.
    names that dump.
 
 4. **Databases: application, SpiceDB, then Temporal.** `university` is the default
-   of `POSTGRES_USER` and `POSTGRES_DB`; use your values. The owner role makes the
-   restored objects belong to the service that uses them: for the application that
-   is `--role=ue_migrator`, which owns the live schema.
+   of `POSTGRES_USER` and `POSTGRES_DB`; use your values. Each new database gets
+   the owner of the live one, and `--role` makes the restored objects belong to the
+   service that uses them: for the application that is `--role=ue_migrator`, which
+   owns the live schema.
 
    ```bash
-   restore() {  # database, owner role, dump file
+   restore() {  # database, its owner, owner of the restored objects, dump file
      compose exec -T postgres createdb -U university -O "$2" "${1}_restored" &&
      compose exec -T postgres pg_restore -U university --no-owner --no-privileges \
-       --exit-on-error --role="$2" --dbname "${1}_restored" < "$3"
+       --exit-on-error --role="$3" --dbname "${1}_restored" < "$4"
    }
-   restore university ue_migrator restore/university-<stamp>.dump
-   restore spicedb ue_spicedb restore/spicedb-<stamp>.dump
-   restore temporal ue_temporal restore/temporal-<stamp>.dump
-   restore temporal_visibility ue_temporal restore/temporal_visibility-<stamp>.dump
+   D=restore             # on a new server: D=restore/databases
+   restore university university ue_migrator $D/university-<stamp>.dump
+   restore spicedb ue_spicedb ue_spicedb $D/spicedb-<stamp>.dump
+   restore temporal ue_temporal ue_temporal $D/temporal-<stamp>.dump
+   restore temporal_visibility ue_temporal ue_temporal $D/temporal_visibility-<stamp>.dump
    ```
 
    On the same server compare `SELECT count(*)` of a few large tables and
@@ -548,11 +553,23 @@ name.
 
 8. **Verify** before opening the site: sign in, check that a person still has the
    access they should have (for example, an event organiser can edit their event),
-   and open an uploaded file. After that drop the `*_before_restore` databases by
-   hand. The next backup round covers the restored data.
+   and open an uploaded file. If something is wrong, stop `db-backup` and
+   `backup-agent` first: their new backups push the oldest good ones out after 14
+   rounds. When everything is right, drop the `*_before_restore` databases by hand
+   and delete `./restore` (with `sudo` after a fetch); the next backup round covers
+   the restored data.
 
-TODO-REHEARSAL The whole sequence has not been rehearsed on the production
-stack: rehearse it on a copy before relying on it.
+The new-server path (steps 1 to 7) was rehearsed on 2026-12-22 on Docker Desktop:
+the off-host copy of one disposable Compose project was restored into a second,
+empty one. The row counts of all four databases matched, SpiceDB answered the
+permission checks and accepted a new relationship, and two uploaded files came back
+with the same checksums and headers. The repair of step 6 ran but had nothing to
+move, because the new server was already past the old transaction ids. A second run
+of steps 2, 4, 5 and 7 on the application database showed that the restore drops
+every grant and the `up` of step 7 brings them back. The data were a small sample,
+and neither the application nor the Temporal server was started. The whole sequence
+has not been rehearsed on the production stack: rehearse it on a copy before relying
+on it.
 
 ### What can be inconsistent
 
