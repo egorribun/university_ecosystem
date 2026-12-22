@@ -37,6 +37,11 @@ RTO_TARGET_SECONDS = 30 * 60
 DRILL_TABLE = "restore_drill_writes"
 REPORT_SCHEMA = "restore-drill-report/1"
 
+SCOPE = (
+    "synthetic dataset on disposable local Docker targets created by "
+    "this run; not evidence about production data or infrastructure"
+)
+
 # What a drill on local disposable containers cannot show. Printed with every
 # result so a green run is not read as more than it is.
 NOT_MEASURED: tuple[str, ...] = (
@@ -674,14 +679,18 @@ def verdict(report: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-def exit_code(report: Mapping[str, Any]) -> int:
-    """0 ok, 1 failed, 3 targets missed, 4 cleanup left resources behind."""
+def exit_code(report: Mapping[str, Any], *, rpo_required: bool = True) -> int:
+    """0 ok, 1 failed, 3 targets missed, 4 cleanup left resources behind.
+
+    A run that cannot measure RPO (one dump, no writer) passes ``rpo_required=False``.
+    """
     if report.get("cleanup", {}).get("leftovers"):
         return 4
     outcome = report["verdict"]
     if outcome["integrity"] != "pass":
         return 1
-    if outcome["rpo_target"] != "met" or outcome["rto_target"] != "met":
+    rpo_missed = rpo_required and outcome["rpo_target"] != "met"
+    if rpo_missed or outcome["rto_target"] != "met":
         return 3
     return 0
 
@@ -748,16 +757,15 @@ def build_report(
     cleanup: Mapping[str, Any],
     host: Mapping[str, Any],
     diagnostics: Mapping[str, str],
+    scope: str = SCOPE,
+    not_measured: Sequence[str] = NOT_MEASURED,
 ) -> dict[str, Any]:
     report: dict[str, Any] = {
         "schema": REPORT_SCHEMA,
         "drill_id": drill_id,
         "generated_at": _iso(generated_at),
         "source_revision": source_revision,
-        "scope": (
-            "synthetic dataset on disposable local Docker targets created by "
-            "this run; not evidence about production data or infrastructure"
-        ),
+        "scope": scope,
         "profile": dict(profile),
         "images": dict(images),
         "rpo": None if rpo is None else rpo_to_dict(rpo),
@@ -779,7 +787,7 @@ def build_report(
             for check in checks
         ],
         "failure": failure,
-        "not_measured": list(NOT_MEASURED),
+        "not_measured": list(not_measured),
         "cleanup": dict(cleanup),
         "host": dict(host),
         "diagnostics": dict(diagnostics),

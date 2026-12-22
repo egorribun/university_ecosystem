@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+import errno
 import json
 import os
 import runpy
@@ -849,6 +850,38 @@ async def test_s3_client_sanitizes_setup_errors_and_preserves_contract_errors(
     ):
         async with backup_db.s3_client(settings):
             pytest.fail("failed context unexpectedly yielded")
+
+
+@pytest.mark.asyncio
+async def test_s3_client_does_not_relabel_an_error_of_the_work_inside(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[object] = []
+
+    class Context:
+        async def __aenter__(self) -> object:
+            return object()
+
+        async def __aexit__(self, *args: Any) -> None:
+            closed.append(args[0])
+
+    class Session:
+        def client(self, *_args: Any, **_kwargs: Any) -> Context:
+            return Context()
+
+    monkeypatch.setattr(backup_db.aioboto3, "Session", Session)
+    settings = backup_db.S3Settings(
+        endpoint_url="https://s3.example.test",
+        bucket="synthetic",
+        prefix="synthetic",
+        region="test",
+    )
+
+    # A full disk while a blob is written is not a client that failed to start.
+    with pytest.raises(OSError, match="No space left"):
+        async with backup_db.s3_client(settings):
+            raise OSError(errno.ENOSPC, "No space left on device")
+    assert closed == [OSError]
 
 
 @pytest.mark.asyncio

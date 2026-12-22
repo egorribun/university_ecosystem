@@ -162,6 +162,7 @@ put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
 put ue_app_db_password "$UE_APP_DB_PASSWORD"
 put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
 put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put ue_backup_db_password "$(rand 32)"  # логин бэкапа только на чтение
 put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
 put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
 put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
@@ -351,6 +352,41 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 например в журнале аудита `data_access_logs`. `-T` нужен, потому что у cron нет
 терминала.
 
+### Резервные копии базы данных
+
+Production-файл сам делает резервные копии каждые 12 часов, в 02:00 и 14:00 по московскому
+времени, с той же частотой, что и Helm CronJob (решения владельца 2026-12-20 и
+2026-12-22). Sidecar `db-backup` из того же закреплённого образа, что и `postgres`, делает
+дампы базы приложения, SpiceDB и обеих баз Temporal; `backup-agent` копирует загруженные
+файлы из `minio`. На сервере хранятся 14 последних копий (7 суток); cron на хосте и новые
+пакеты не нужны. Значения по умолчанию меняются через `DB_BACKUP_TIMES` (`02:00 14:00`),
+`DB_BACKUP_TIMEZONE` (`Europe/Moscow`) и `DB_BACKUP_KEEP` (`14`).
+
+Sidecar входит под `ue_backup` — ролью только на чтение, которую `postgres-roles-init`
+создаёт по файлу секрета `ue_backup_db_password` (`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`,
+обязателен). **На уже работающем сервере создайте этот файл и переменную до следующего
+`up`:** без них стек не рендерится. Используйте буквы и цифры, например
+`openssl rand -hex 24`.
+
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
+показывает состояние. `unhealthy` значит, что какая-то часть не сохранялась 13 часов;
+причина — строка `ERROR:` в `logs db-backup backup-agent`. Возраст и результат каждой части
+отдаются метриками Prometheus с алертами `BackupStale`, `BackupFailed` и
+`BackupMetricsMissing`; их проверяет только `docker-compose.observability.yml`.
+Письмо о несделанной копии отправляется, только если добавить
+`docker-compose.backup-alerts.yml` и задать `BACKUP_ALERT_EMAIL`
+([письма об ошибках](runbooks/database-backup-restore.md#e-mail-alerts)). Если база или
+бакет резко опустели (нет строк или объектов, либо осталось меньше половины), новая копия
+не принимается, старые не удаляются; после намеренного удаления его подтверждают вручную —
+[отклонённая копия](runbooks/database-backup-restore.md#a-refused-backup).
+
+Копии лежат на том же хосте, что и данные: потеря хоста или `down -v` уничтожает и то и
+другое. Чтобы копировать их наружу, добавьте `docker-compose.backup-offhost.yml` со своим
+S3-совместимым хранилищем (по умолчанию выключено) или копируйте вручную. Порядок
+восстановления, возможные расхождения между частями, хранение, внешняя копия и проверка
+restore drill:
+[runbook резервного копирования](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
+
 ## Локальный Docker: режимы ресурсов
 
 Обычный `.\start-docker.ps1` (и `-Build`/`-Rebuild`) остаётся полным production-like
@@ -526,9 +562,9 @@ Workflow проверяет эти права до мутаций и прину�
   (`backup.s3ClientImage`) загружает файл в настроенный bucket. Нужны `backup-database-url` в connection
   Secret и `minio-access-key`/`minio-secret-key` в application Secret.
   Расписание по умолчанию — `backup.schedule: "0 2,14 * * *"`, то есть каждые 12 часов
-  (решение владельца 2026-12-17). В Compose планировщика резервного копирования нет: оператор
-  выполняет парный snapshot не реже раза в 12 часов
-  ([каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence)).
+  (решение владельца 2026-12-17). В Compose та же частота обеспечивается sidecar `db-backup`
+  (решение владельца 2026-12-20, [Резервные копии базы данных](#резервные-копии-базы-данных));
+  см. [каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence).
 
 ### Пул соединений базы данных
 

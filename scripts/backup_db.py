@@ -1458,24 +1458,25 @@ def storage_s3_settings_from_environment() -> S3Settings:
 
 @asynccontextmanager
 async def s3_client(settings: S3Settings) -> AsyncIterator[Any]:
-    try:
-        client_options: dict[str, Any] = {"region_name": settings.region}
-        if settings.endpoint_url:
-            client_options["endpoint_url"] = settings.endpoint_url
-        if settings.access_key_id and settings.secret_access_key:
-            client_options["aws_access_key_id"] = settings.access_key_id
-            client_options["aws_secret_access_key"] = settings.secret_access_key
-        async with aioboto3.Session().client(
-            "s3",
-            **client_options,
-        ) as client:
-            yield client
-    except BackupArtifactError:
-        raise
-    except Exception:
-        raise BackupArtifactError(
-            "Unable to initialize the configured S3 client"
-        ) from None
+    async with AsyncExitStack() as stack:
+        try:
+            client_options: dict[str, Any] = {"region_name": settings.region}
+            if settings.endpoint_url:
+                client_options["endpoint_url"] = settings.endpoint_url
+            if settings.access_key_id and settings.secret_access_key:
+                client_options["aws_access_key_id"] = settings.access_key_id
+                client_options["aws_secret_access_key"] = settings.secret_access_key
+            client = await stack.enter_async_context(
+                aioboto3.Session().client("s3", **client_options)
+            )
+        except BackupArtifactError:
+            raise
+        except Exception:
+            raise BackupArtifactError(
+                "Unable to initialize the configured S3 client"
+            ) from None
+        # Errors of the work done with the client keep their own cause.
+        yield client
 
 
 def _response_version_id(response: dict[str, Any]) -> str | None:

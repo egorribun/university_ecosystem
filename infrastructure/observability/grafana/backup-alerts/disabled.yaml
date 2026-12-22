@@ -1,0 +1,11 @@
+# Installed by start.sh while BACKUP_ALERT_EMAIL is empty: removes what an earlier
+# start with an address provisioned.
+apiVersion: 1
+
+deleteRules:
+  - orgId: 1
+    uid: ue-backup-problem
+
+deleteContactPoints:
+  - orgId: 1
+    uid: ue-backup-alert-mail
