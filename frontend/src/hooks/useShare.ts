@@ -50,7 +50,7 @@ export function useShare({
   const [copyingLink, setCopyingLink] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const copyTimeoutRef = useRef<number | null>(null)
-  const mountedRef = useRef(false)
+  const mountedRef = useRef<boolean | null>(null)
   // State drives the UI; refs acquire the lock before React commits a render.
   const sharingRef = useRef(false)
   const copyingLinkRef = useRef(false)
