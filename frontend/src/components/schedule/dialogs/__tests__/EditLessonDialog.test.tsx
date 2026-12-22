@@ -190,6 +190,26 @@ describe("EditLessonDialog", () => {
     expect(logErrorSpy).toHaveBeenCalledWith("Failed to update lesson", saveError)
   })
 
+  it("names a conflict on the form as soon as the save is refused", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    vi.spyOn(api, "patch").mockRejectedValueOnce(
+      new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+        data: {},
+        status: 409,
+        statusText: "Conflict",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      })
+    )
+
+    renderDialog()
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await act(async () => {})
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("schedule:lesson.conflict")
+  })
+
   it("reports a conflict and rolls back the optimistic lesson", async () => {
     const user = userEvent.setup()
     const original = { ...SAMPLE }
