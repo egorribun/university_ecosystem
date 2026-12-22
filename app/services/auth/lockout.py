@@ -47,11 +47,8 @@ def lockout_source(client_ip: str | None) -> str:
 
 def _parse_rules(raw: str | Sequence[object]) -> list[tuple[int, int]]:
     """Parse "failures:seconds" rules, skipping malformed ones."""
-    tokens: list[str]
-    if isinstance(raw, str):
-        tokens = [token.strip() for token in raw.split(",")]
-    else:
-        tokens = [str(token).strip() for token in raw]
+    values: Sequence[object] = raw.split(",") if isinstance(raw, str) else raw
+    tokens = [str(value).strip() for value in values]
 
     rules: list[tuple[int, int]] = []
     for token in tokens:
