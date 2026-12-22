@@ -340,7 +340,7 @@ func isSensitiveQueryKey(key string) bool {
 }
 
 // The one list of query parameters that carry words typed into a search box.
-var searchTextParameters = []string{"q", "search", "query", "full_name"}
+var searchTextParameters = []string{"q", "search", "query", "full_name", "location", "loc"}
 
 // SearchTextParameters names the query parameters that carry typed words.
 func SearchTextParameters() []string {

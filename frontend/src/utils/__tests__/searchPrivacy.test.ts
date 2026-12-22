@@ -13,6 +13,11 @@ describe("hideSearchText", () => {
     [`/api/v1/news/search?query=${TYPED}`, "/api/v1/news/search?query=REDACTED"],
     [`/api/v1/users?full_name=${TYPED}%20p`, "/api/v1/users?full_name=REDACTED"],
     [`q=${TYPED}&limit=8`, "q=REDACTED&limit=8"],
+    [
+      `/api/v1/events?location=${TYPED}&loc=${TYPED}`,
+      "/api/v1/events?location=REDACTED&loc=REDACTED",
+    ],
+    [`/events?Q=${TYPED}&Full_Name=${TYPED}`, "/events?Q=REDACTED&Full_Name=REDACTED"],
     [`GET '/news?q=${TYPED}' failed`, "GET '/news?q=REDACTED' failed"],
     [`/news?q=${TYPED} /events?q=${TYPED}`, "/news?q=REDACTED /events?q=REDACTED"],
     [

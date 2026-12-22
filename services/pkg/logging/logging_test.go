@@ -429,7 +429,7 @@ func assertNotContains(t *testing.T, value string, needles ...string) {
 func TestSearchTextParametersCannotBeChangedByACaller(t *testing.T) {
 	names := SearchTextParameters()
 	names[0] = "changed"
-	if got := SearchTextParameters(); !slices.Equal(got, []string{"q", "search", "query", "full_name"}) {
+	if got := SearchTextParameters(); !slices.Equal(got, []string{"q", "search", "query", "full_name", "location", "loc"}) {
 		t.Errorf("SearchTextParameters() = %v", got)
 	}
 }
@@ -442,6 +442,8 @@ func TestRedactQueryHidesSearchTextAndSecrets(t *testing.T) {
 		"search=anna&page=2":        "search=[REDACTED]&page=2",
 		"query=anna":                "query=[REDACTED]",
 		"full_name=anna+p&role=any": "full_name=[REDACTED]&role=any",
+		"location=hall+a&loc=b":     "location=[REDACTED]&loc=[REDACTED]",
+		"Q=a&Full_Name=b&LOC=c":     "Q=[REDACTED]&Full_Name=[REDACTED]&LOC=[REDACTED]",
 		"faq=a&research=b&name=c&q": "faq=a&research=b&name=c&q",
 		"":                          "",
 	} {

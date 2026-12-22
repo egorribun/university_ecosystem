@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -21,6 +22,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.envelope import Envelope
 from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.starlette import StarletteIntegration
 from sentry_sdk.transport import Transport
 from sqlalchemy.exc import OperationalError
@@ -51,6 +53,11 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
         ("search=anna&page=2", "search=REDACTED&page=2"),
         ("query=anna", "query=REDACTED"),
         ("role=teacher&full_name=anna+p", "role=teacher&full_name=REDACTED"),
+        ("location=hall+a&loc=b", "location=REDACTED&loc=REDACTED"),
+        (
+            "Q=anna&Full_Name=p&SEARCH=z",
+            "Q=REDACTED&Full_Name=REDACTED&SEARCH=REDACTED",
+        ),
         ("faq=anna&research=2&q&name=b", "faq=anna&research=2&q&name=b"),
         ("", ""),
     ],
@@ -270,6 +277,66 @@ async def test_every_search_parameter_stays_out_of_span_and_report(
     # An address quoted in an error message is hidden from the report. The span's
     # own "exception" event is written outside this middleware and not checked.
     assert TYPED.encode() not in reported.sent()
+
+
+async def test_the_parameter_name_is_matched_in_any_letter_case(
+    reported: _Capture,
+) -> None:
+    await _get(
+        _failing_application(),
+        "/api/v1/users/me",
+        referer=f"http://testserver/news?Q={TYPED}&Location={TYPED}",
+    )
+
+    assert TYPED.encode() not in reported.sent()
+    (error,) = reported.payloads("event")
+    assert error["request"]["headers"]["referer"] == (
+        "http://testserver/news?Q=REDACTED&Location=REDACTED"
+    )
+
+
+async def test_the_objects_the_application_logged_are_not_changed() -> None:
+    """``extra`` and breadcrumb data reach the event as the caller's own objects."""
+    capture = _Capture()
+    address = f"/news?q={TYPED}"
+    held: dict[str, Any] = {"address": address, "list": [address], "pair": (address,)}
+    held["self"] = held
+    crumb_data: dict[str, Any] = {"url": address, "nested": {"url": address}}
+    app = FastAPI()
+
+    @app.get("/api/v1/search")
+    async def search(q: str) -> None:
+        sentry_sdk.add_breadcrumb(message="looked up", data=crumb_data)
+        logging.getLogger("tests.search").error("search failed", extra={"seen": held})
+
+    app.add_middleware(SearchTextPrivacyMiddleware)
+    sentry_sdk.init(
+        dsn="https://public@localhost/1",
+        transport=capture,
+        default_integrations=False,
+        auto_enabling_integrations=False,
+        integrations=[
+            StarletteIntegration(),
+            FastApiIntegration(),
+            LoggingIntegration(),
+        ],
+    )
+    try:
+        await _get(app, f"/api/v1/search?q={TYPED}")
+        (error,) = capture.payloads("event")
+        sent = capture.sent()
+    finally:
+        sentry_sdk.get_client().close(timeout=0)
+        sentry_sdk.get_global_scope().set_client(None)
+
+    assert TYPED.encode() not in sent
+    assert error["extra"]["seen"]["address"] == "/news?q=REDACTED"
+    assert error["extra"]["seen"]["pair"] == ["/news?q=REDACTED"]
+    assert held["address"] == address
+    assert held["list"] == [address]
+    assert held["pair"] == (address,)
+    assert held["self"] is held
+    assert crumb_data == {"url": address, "nested": {"url": address}}
 
 
 async def test_a_page_address_in_the_referer_is_hidden_on_other_requests(

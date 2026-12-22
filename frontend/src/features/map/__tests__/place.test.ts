@@ -7,49 +7,57 @@ import { scheduleSearchSchema } from "@/features/schedule/schema"
 import { findMapPlace, placeViewport } from "@/features/map/place"
 import { mapSearchSchema } from "@/features/map/schema"
 
-const buildings = getCampusBuildings("en")
-const [main, second] = buildings
+/** Read inside a test: the campus data is built on the first request. */
+function campus() {
+  const buildings = getCampusBuildings("en")
+  return { buildings, main: buildings[0]!, second: buildings[1]! }
+}
 
 describe("findMapPlace", () => {
   it("opens a building on its first floor", () => {
-    expect(findMapPlace(buildings, second!.letter)).toEqual({
+    const { buildings, second } = campus()
+    expect(findMapPlace(buildings, second.letter)).toEqual({
       kind: "building",
-      building: second!.letter,
+      building: second.letter,
       floor: 1,
       room: null,
-      coords: second!.geoCoords,
+      coords: second.geoCoords,
     })
   })
 
   it("opens a room on its own floor", () => {
-    const floor = main!.floors.at(-1)!
+    const { buildings, main } = campus()
+    const floor = main.floors.at(-1)!
     const room = floor.rooms.at(-1)!
     expect(floor.floor).toBeGreaterThan(1)
 
     expect(findMapPlace(buildings, room.id)).toEqual({
       kind: "building",
-      building: main!.letter,
+      building: main.letter,
       floor: floor.floor,
       room: room.id,
-      coords: main!.geoCoords,
+      coords: main.geoCoords,
     })
   })
 
   it("finds a place outside the buildings", () => {
+    const { buildings } = campus()
     const poi = CAMPUS_POIS.at(-1)!
 
     expect(findMapPlace(buildings, poi.id)).toEqual({ kind: "poi", id: poi.id, coords: poi.coords })
   })
 
   it("knows nothing about other ids", () => {
+    const { buildings, main } = campus()
     expect(findMapPlace(buildings, "nowhere")).toBeNull()
-    expect(findMapPlace([], main!.letter)).toBeNull()
+    expect(findMapPlace([], main.letter)).toBeNull()
   })
 
   it("starts the camera on the place at campus scale", () => {
-    expect(placeViewport(findMapPlace(buildings, main!.letter)!)).toEqual({
-      latitude: main!.geoCoords[0],
-      longitude: main!.geoCoords[1],
+    const { buildings, main } = campus()
+    expect(placeViewport(findMapPlace(buildings, main.letter)!)).toEqual({
+      latitude: main.geoCoords[0],
+      longitude: main.geoCoords[1],
       zoom: CAMPUS_DETAIL_ZOOM,
       pitch: 45,
       bearing: 0,

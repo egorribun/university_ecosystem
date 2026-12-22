@@ -69,9 +69,11 @@ import { getCampusBuildings } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
 import { MapFeature } from "@/features/map/MapFeature"
 
-const [main] = getCampusBuildings("en")
-const upperFloor = main!.floors.at(-1)!
-const upperRoom = upperFloor.rooms.at(-1)!
+/** Read inside a test: the campus data is built on the first request. */
+function campus() {
+  const main = getCampusBuildings("en")[0]!
+  return { main, upperRoom: main.floors.at(-1)!.rooms.at(-1)! }
+}
 const poi = CAMPUS_POIS[0]!
 
 const tree = () => (
@@ -92,7 +94,7 @@ async function renderMap(params: Record<string, unknown>) {
   return { ...view, navigate }
 }
 
-const panel = () => screen.queryByRole("heading", { level: 2, name: main!.name })
+const panel = () => screen.queryByRole("heading", { level: 2, name: campus().main.name })
 
 beforeEach(() => {
   mapProps.current = null
@@ -102,16 +104,17 @@ beforeEach(() => {
 
 describe("MapFeature ?place=", () => {
   it("opens a room: its building, floor and details, with the camera on it", async () => {
+    const { main, upperRoom } = campus()
     await renderMap({ place: upperRoom.id })
 
     expect(panel()).toBeInTheDocument()
     expect(mapProps.current).toMatchObject({
-      selectedBuilding: main!.letter,
+      selectedBuilding: main.letter,
       requestedPlace: { kind: "building", room: upperRoom.id },
       activeCategory: "all",
       urlInitialViewport: {
-        latitude: main!.geoCoords[0],
-        longitude: main!.geoCoords[1],
+        latitude: main.geoCoords[0],
+        longitude: main.geoCoords[1],
         zoom: CAMPUS_DETAIL_ZOOM,
         pitch: 45,
         bearing: 0,
@@ -123,17 +126,19 @@ describe("MapFeature ?place=", () => {
   })
 
   it("opens a building", async () => {
-    await renderMap({ place: main!.letter })
+    const { main } = campus()
+    await renderMap({ place: main.letter })
 
     expect(panel()).toBeInTheDocument()
     expect(mapProps.current).toMatchObject({
-      selectedBuilding: main!.letter,
-      requestedPlace: { kind: "building", building: main!.letter },
+      selectedBuilding: main.letter,
+      requestedPlace: { kind: "building", building: main.letter },
     })
   })
 
   it("asks the map for a place outside the buildings and closes an open building", async () => {
-    const { navigate } = await renderMap({ place: main!.letter })
+    const { main } = campus()
+    const { navigate } = await renderMap({ place: main.letter })
 
     navigate({ place: poi.id })
 
@@ -145,12 +150,13 @@ describe("MapFeature ?place=", () => {
   })
 
   it("opens the same place again when it is asked for again", async () => {
-    const { navigate } = await renderMap({ place: main!.letter })
+    const { main } = campus()
+    const { navigate } = await renderMap({ place: main.letter })
     fireEvent.click(screen.getByRole("button", { name: "sidebar.close" }))
     navigate({})
     expect(panel()).not.toBeInTheDocument()
 
-    navigate({ place: main!.letter })
+    navigate({ place: main.letter })
 
     expect(panel()).toBeInTheDocument()
     // Strict: the parameter is named, with no value, so that the URL drops it.
@@ -161,12 +167,13 @@ describe("MapFeature ?place=", () => {
   })
 
   it("asks the map again for the building that is already open", async () => {
-    const { navigate } = await renderMap({ place: main!.letter })
+    const { main } = campus()
+    const { navigate } = await renderMap({ place: main.letter })
     const first = mapProps.current!.requestedPlace
     navigate({})
     expect(mapProps.current!.requestedPlace).toBe(first)
 
-    navigate({ place: main!.letter })
+    navigate({ place: main.letter })
 
     expect(panel()).toBeInTheDocument()
     expect(mapProps.current!.requestedPlace).not.toBe(first)
@@ -174,27 +181,30 @@ describe("MapFeature ?place=", () => {
   })
 
   it("keeps what the reader closed while the URL still names the place", async () => {
-    const { navigate } = await renderMap({ place: main!.letter })
+    const { main } = campus()
+    const { navigate } = await renderMap({ place: main.letter })
     fireEvent.click(screen.getByRole("button", { name: "sidebar.close" }))
 
-    navigate({ place: main!.letter })
+    navigate({ place: main.letter })
 
     expect(panel()).not.toBeInTheDocument()
   })
 
   it("drops a category filter that could hide the requested place", async () => {
+    const { main } = campus()
     const { navigate } = await renderMap({})
     fireEvent.click(screen.getAllByRole("radio")[1]!)
     expect(mapProps.current!.activeCategory).not.toBe("all")
 
-    navigate({ place: main!.letter })
+    navigate({ place: main.letter })
 
     expect(mapProps.current!.activeCategory).toBe("all")
   })
 
   it("lets a viewport in the URL win over the place", async () => {
+    const { main } = campus()
     const viewport = { z: 18, lat: 55.713, lng: 37.814, p: 10, b: 20 }
-    await renderMap({ ...viewport, place: main!.letter })
+    await renderMap({ ...viewport, place: main.letter })
 
     expect(mapProps.current!.urlInitialViewport).toEqual({
       latitude: 55.713,

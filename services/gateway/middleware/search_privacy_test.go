@@ -172,7 +172,7 @@ func TestSearchTextFreeWriterReportsTheTargetFailure(t *testing.T) {
 }
 
 func TestSearchTextFreeWriterHidesEverySearchParameter(t *testing.T) {
-	for _, name := range []string{"q", "search", "query", "full_name"} {
+	for _, name := range []string{"q", "search", "query", "full_name", "location", "loc", "Q", "Full_Name"} {
 		var output bytes.Buffer
 		line := "GET /api/v1/items?" + name + "=" + typedText + "&limit=8 HTTP/1.1"
 		if _, err := SearchTextFreeWriter(&output).Write([]byte(line)); err != nil {

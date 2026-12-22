@@ -10,6 +10,9 @@ import {
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+// The campus data is a chunk of its own. It is loaded with this file, so that no
+// assertion races the first import of it on a busy machine.
+import "@/components/search/campusEntries"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import i18n from "@/i18n/config"
 import { checkA11y } from "@/tests/axeTest"
@@ -421,7 +424,8 @@ describe("search dialog: cached answers offline", () => {
 
     expect(rows(await group("Chats"))).toEqual(["Zzzz club"])
     expect(screen.queryByText(offlineNote)).not.toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveTextContent("Results found: 1")
+    // The count is announced once every source has answered.
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results found: 1"))
   })
 
   it("says that a cached empty answer matched nothing", async () => {

@@ -17,11 +17,7 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import type { UserState } from "@/types/Auth"
 
-const campusLoaded = vi.hoisted(() => vi.fn())
-vi.mock("@/components/search/campusEntries", async (importOriginal) => {
-  campusLoaded()
-  return await importOriginal()
-})
+const campusLoaded = vi.fn()
 
 const apiGet = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({
@@ -69,6 +65,13 @@ const rowsOf = ({ groups }: ReturnType<typeof useLocalSearch>) =>
   Object.fromEntries(groups.map((group) => [group.id, group.items.map((item) => item.title)]))
 
 beforeEach(() => {
+  // Each test meets the campus chunk as a browser that has not fetched it yet,
+  // in whatever order the tests run.
+  vi.resetModules()
+  vi.doMock("@/components/search/campusEntries", async (importOriginal) => {
+    campusLoaded()
+    return await importOriginal()
+  })
   apiGet.mockReset()
   apiGet.mockResolvedValue({ data: [LESSON] })
   useAuthStore.setState({
@@ -78,7 +81,6 @@ beforeEach(() => {
 })
 
 describe("useLocalSearch", () => {
-  // First in this file: the campus chunk is imported once per test module.
   it("asks for the campus data only for an open search of two characters", async () => {
     const view = renderSearch(false, "гук")
     view.rerender({ open: true, query: "г" })
@@ -90,6 +92,8 @@ describe("useLocalSearch", () => {
 
     view.rerender({ open: true, query: "гук" })
 
+    // The first import of a test is the slow one: wait for it, not for a time.
+    await act(() => vi.dynamicImportSettled())
     await waitFor(() => expect(rowsOf(view.result.current).campus).toContain("Main Building (GUK)"))
     expect(campusLoaded).toHaveBeenCalledOnce()
   })
@@ -105,6 +109,7 @@ describe("useLocalSearch", () => {
     await waitFor(() => expect(rowsOf(view.result.current).sections).toContain("News"))
 
     view.rerender({ open: true, query: "vykhino" })
+    await act(() => vi.dynamicImportSettled())
     await waitFor(() => expect(rowsOf(view.result.current).campus?.[0]).toMatch(/^Vykhino/u))
   })
 

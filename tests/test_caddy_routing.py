@@ -138,7 +138,7 @@ def _caddy_uri_filter_blocks(content: str) -> list[list[tuple[str, str]]]:
         re.findall(r"^\s*regexp\s+(\S+)\s+(\S+)\s*$", block, re.MULTILINE)
         for block in blocks
     ]
-    assert all(len(operations) == 10 for operations in parsed)
+    assert all(len(operations) == 12 for operations in parsed)
     return parsed
 
 
@@ -202,7 +202,7 @@ def test_query_uri_filter_redacts_each_encoded_credential_key_character() -> Non
     marker = f"audit-redaction-{uuid4().hex}"
     cases: list[tuple[str, str]] = []
     names = ("token", "ticket", "code", "password", "state")
-    for name in (*names, "q", "search", "query", "full_name"):
+    for name in (*names, "q", "search", "query", "full_name", "location", "loc"):
         variants = [_one_encoded_character(name, index) for index in range(len(name))]
         variants.append("".join(f"%{ord(char):02x}" for char in name))
         for encoded_name in variants:
@@ -368,6 +368,8 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
         "${1}search=REDACTED",
         "${1}query=REDACTED",
         "${1}full_name=REDACTED",
+        "${1}location=REDACTED",
+        "${1}loc=REDACTED",
     )
     for relative_path in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
         content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
@@ -434,6 +436,10 @@ def test_search_text_is_redacted_from_access_log_uris() -> None:
         (
             f"/api/v1/users?role=any&full_name={marker}%20{marker}",
             "/api/v1/users?role=any&full_name=REDACTED",
+        ),
+        (
+            f"/api/v1/events?Location={marker}&loc={marker}",
+            "/api/v1/events?location=REDACTED&loc=REDACTED",
         ),
         (f"{path}?seq=7&faq=open", f"{path}?seq=7&faq=open"),
         (

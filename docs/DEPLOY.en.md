@@ -547,8 +547,9 @@ reconciliation proof, and an explicit rollout applies the new values.
 ### Search indices
 
 - The backend and gateway remove the typed text (`q`, `search`, `query`,
-  `full_name`) from the addresses in traces and Sentry reports, and so do the
-  browser's Sentry reports. The gateway and Caddy logs hide the same parameters.
+  `full_name`, `location`, `loc`) from the addresses in traces and Sentry
+  reports, and so do the browser's Sentry reports. The gateway and Caddy logs
+  hide the same parameters.
   The text can still appear in the browser's OpenTelemetry traces, and in server
   error messages (a database error, for example) inside traces and Sentry
   reports.

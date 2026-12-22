@@ -51,16 +51,23 @@ export function useLocalSearch(open: boolean, query: string): LocalSearch {
   const { normalizeLessons, getDayLabel, weekdayBackend, lessonTypeLabels } = useScheduleConfig()
 
   const [campus, setCampus] = useState<typeof import("./campusEntries") | null>(null)
-  const [campusFailed, setCampusFailed] = useState(false)
+  // The query the campus data last failed to load for. Another query is a new
+  // search and asks again; the same one waits for `retry`, so nothing loops.
+  const [failedQuery, setFailedQuery] = useState<string | null>(null)
+  const campusFailed = !campus && failedQuery === query
   // The campus data is a chunk of its own, fetched for the first query that can
-  // use it. A repeated import answers from the module cache.
+  // use it.
   useEffect(() => {
-    if (!active || campusFailed) return
+    if (!active || campus || campusFailed) return
+    let current = true
     import("./campusEntries").then(setCampus).catch((error: unknown) => {
       logError(error)
-      setCampusFailed(true)
+      if (current) setFailedQuery(query)
     })
-  }, [active, campusFailed])
+    return () => {
+      current = false
+    }
+  }, [active, campus, campusFailed, query])
 
   const sectionEntries = useMemo(
     () => (active ? getSectionEntries(t, role) : []),
@@ -96,7 +103,7 @@ export function useLocalSearch(open: boolean, query: string): LocalSearch {
     isPaused: ownSchedule && schedule.isPaused && !lessons,
     isError: (ownSchedule && schedule.isLoadingError) || (active && campusFailed),
     retry: () => {
-      setCampusFailed(false)
+      setFailedQuery(null)
       if (schedule.isLoadingError) void schedule.refetch()
     },
   }

@@ -1,12 +1,12 @@
 """Keep the search text out of traces and error reports.
 
 A search box puts its text in the query string: ``q`` for the unified search and
-the pages with a box of their own, ``search`` for events, ``query`` for the
-semantic search and ``full_name`` for people. Access logs are filtered at the
-edge; this covers the two other places a request URL is exported from this
-process: the OpenTelemetry server span and the Sentry event, including the
-``Referer`` header of a request made from a page whose address carries the
-text.
+the pages with a box of their own, ``search`` and ``location`` (``loc`` in the
+page address) for events, ``query`` for the semantic search and ``full_name``
+for people. Access logs are filtered at the edge; this covers the two other
+places a request URL is exported from this process: the OpenTelemetry server
+span and the Sentry event, including the ``Referer`` header of a request made
+from a page whose address carries the text.
 """
 
 from __future__ import annotations
@@ -27,14 +27,16 @@ if TYPE_CHECKING:
     from sentry_sdk._types import Event, Hint
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-# The one list of query parameters that carry typed words.
-SEARCH_TEXT_PARAMETERS = ("q", "search", "query", "full_name")
+# The one list of query parameters that carry typed words, in any letter case.
+SEARCH_TEXT_PARAMETERS = ("q", "search", "query", "full_name", "location", "loc")
 _NAMES = "|".join(SEARCH_TEXT_PARAMETERS)
 _HIDDEN = r"\1REDACTED"
 # An address as a browser sends it: the value ends at the next separator.
-_ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#'\"\s]*")
+_ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#'\"\s]*", re.IGNORECASE)
 # A breadcrumb holds the text already decoded, so where it ends is unknown.
-_DECODED_PARAMETER = re.compile(rf"((?:^|[?&])(?:{_NAMES})=).*", re.DOTALL)
+_DECODED_PARAMETER = re.compile(
+    rf"((?:^|[?&])(?:{_NAMES})=).*", re.DOTALL | re.IGNORECASE
+)
 _URL_ATTRIBUTES = ("http.url", "http.target", "url.full")
 _QUERY_ATTRIBUTE = "url.query"
 
@@ -44,7 +46,7 @@ def redact_query(query: str) -> str:
     pairs = query.split("&")
     for index, pair in enumerate(pairs):
         name, separator, _ = pair.partition("=")
-        if separator and unquote_plus(name) in SEARCH_TEXT_PARAMETERS:
+        if separator and unquote_plus(name).lower() in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
     return "&".join(pairs)
 
@@ -95,32 +97,46 @@ def _redact_breadcrumbs(event: Event) -> None:
                     holder[name] = _DECODED_PARAMETER.sub(_HIDDEN, value)
 
 
-def _redact_addresses(value: Any) -> Any:
-    """Hide the text in every address an event quotes, headers and locals alike."""
+def _redact_addresses(value: Any, copies: dict[int, Any]) -> Any:
+    """A copy with the text hidden in every address, headers and locals alike.
+
+    An event holds the application's own objects (a logger's ``extra``, the data
+    of a breadcrumb), so nothing is changed in place. ``copies`` keeps what has
+    been copied: an object may contain itself.
+    """
     if isinstance(value, str):
         return _ADDRESS_PARAMETER.sub(_HIDDEN, value)
+    if isinstance(value, AnnotatedValue):
+        return AnnotatedValue(_redact_addresses(value.value, copies), value.metadata)
+    if not isinstance(value, dict | list | tuple):
+        return value
+    if id(value) in copies:
+        return copies[id(value)]
     if isinstance(value, dict):
+        mapping: dict[Any, Any] = {}
+        copies[id(value)] = mapping
         for name, item in value.items():
-            value[name] = _redact_addresses(item)
-    elif isinstance(value, list):
-        value[:] = [_redact_addresses(item) for item in value]
-    elif isinstance(value, AnnotatedValue):
-        value.value = _redact_addresses(value.value)
-    return value
+            mapping[name] = _redact_addresses(item, copies)
+        return mapping
+    items: list[Any] = []
+    copies[id(value)] = items
+    items.extend(_redact_addresses(item, copies) for item in value)
+    return items
 
 
 def _event_processor(query: str | None) -> Callable[[Event, Hint], Event]:
     """``query`` is the request's own, already redacted, when it had the text."""
 
     def process(event: Event, hint: Hint) -> Event:
+        # Everything below changes the copy only.
+        copied: Event = _redact_addresses(event, {})
         if query is not None:
-            request: Any = event.get("request") or {}
+            request: Any = copied.get("request") or {}
             if "query_string" in request:
                 request["query_string"] = query
-            _drop_frame_variables(event)
-            _redact_breadcrumbs(event)
-        _redact_addresses(event)
-        return event
+            _drop_frame_variables(copied)
+            _redact_breadcrumbs(copied)
+        return copied
 
     return process
 

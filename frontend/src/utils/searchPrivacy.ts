@@ -3,9 +3,10 @@
  * request. They must not leave the browser inside an error report. The names
  * match app/core/middleware/search_privacy.py.
  */
-const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name)=)[^&#\s'"]*/g
+const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s'"]*/gi
 // A sign-in redirect carries the address it returns to, percent-encoded.
-const ENCODED_PARAMETER = /((?:%3F|%26)(?:q|search|query|full_name)%3D)(?:(?!%26|%23)[^&#\s'"])*/gi
+const ENCODED_PARAMETER =
+  /((?:%3F|%26)(?:q|search|query|full_name|location|loc)%3D)(?:(?!%26|%23)[^&#\s'"])*/gi
 
 export function hideSearchText(value: string): string {
   return value.replace(PARAMETER, "$1REDACTED").replace(ENCODED_PARAMETER, "$1REDACTED")
