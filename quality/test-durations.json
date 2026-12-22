@@ -970,7 +970,6 @@
     "tests/test_select_same_run_artifact_cli.py": 125.9,
     "tests/test_select_stryker_history_artifact_cli.py": 86.268,
     "tests/test_self_healing_dlq.py": 7.721,
-    "tests/test_semgrep_sarif_validator.py": 30.081,
     "tests/test_service_fixture_annotations.py": 2.182,
     "tests/test_service_notifications_extra.py": 13.651,
     "tests/test_service_user_extra.py": 4.044,
