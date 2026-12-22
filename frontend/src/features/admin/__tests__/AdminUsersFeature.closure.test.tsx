@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AxiosError } from "axios"
 import type { ChangeEventHandler, ReactNode } from "react"
+import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AdminUsersFeature } from "../AdminUsersFeature"
@@ -305,6 +306,40 @@ describe("AdminUsersFeature closure", () => {
     expect(named).toHaveLength(4)
     expect(screen.getByLabelText("users.filters.fullName")).toHaveClass("w-full", "min-h-11")
     expect(screen.getByText("users.filters.fullName")).toHaveClass("text-text-secondary")
+  })
+
+  it("marks the unassigned group option as selected in server-rendered desktop and mobile selects", () => {
+    const unassignedStudent = users.find((user) => user.id === "u-student-empty")
+    if (!unassignedStudent) throw new Error("Missing unassigned student fixture")
+    usersQueryMock.mockReturnValue({ data: [unassignedStudent] } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    try {
+      const html = renderToString(
+        <QueryClientProvider client={client}>
+          <AdminUsersFeature />
+        </QueryClientProvider>
+      )
+      const doc = new DOMParser().parseFromString(html, "text/html")
+      const desktopSelect = doc.querySelector(
+        '[data-testid="admin-users-row-u-student-empty"] select'
+      )
+      const studentSelects = Array.from(
+        doc.querySelectorAll('select[aria-label="users.table.groupFor"]')
+      )
+
+      expect(desktopSelect).not.toBeNull()
+      expect(studentSelects).toHaveLength(2)
+      expect(studentSelects[0]).toBe(desktopSelect)
+
+      for (const select of studentSelects) {
+        const selectedOption = select.querySelector("option[selected]")
+        expect(selectedOption).not.toBeNull()
+        expect(selectedOption?.getAttribute("value")).toBe("")
+        expect(selectedOption?.textContent).toBe("-")
+      }
+    } finally {
+      client.clear()
+    }
   })
 
   it("shows loading, failed and empty user lists as such", () => {
