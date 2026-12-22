@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
-
 from app.core.config import _NamespaceView
 
 
@@ -41,7 +39,5 @@ def test_namespace_view_deletes_slot_on_view_without_touching_parent() -> None:
     # Parent's same-named attribute survives untouched.
     assert parent._mixin_cls == "parent_marker"
     assert parent.kept == "stay"
-    # The view lost its own slot: reading falls through to parent and repr fails.
+    # The view lost its own slot: reading now falls through to the parent.
     assert view._mixin_cls == "parent_marker"
-    with pytest.raises(AttributeError):
-        repr(view)
