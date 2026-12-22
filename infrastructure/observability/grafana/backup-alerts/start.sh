@@ -36,6 +36,14 @@ done
 IFS=$saved_ifs
 set +f
 
+# Grafana refuses a bad repeat interval without naming the variable.
+interval=${BACKUP_ALERT_REPEAT_INTERVAL:-}
+duration='([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?'
+if ! printf '%s' "$interval" | tr '\n' '!' | grep -Eqx "$duration" ||
+    ! printf '%s' "$interval" | grep -q '[1-9]'; then
+    fail "BACKUP_ALERT_REPEAT_INTERVAL must be a duration like 30m, 12h or 1d"
+fi
+
 [ -n "${SMTP_HOST:-}" ] || fail "SMTP_HOST is empty"
 port=${SMTP_PORT:-587}
 case $(printf '%s' "${SMTP_SECURITY:-starttls}" | tr '[:upper:]' '[:lower:]') in

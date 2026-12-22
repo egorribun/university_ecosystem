@@ -56,7 +56,14 @@ def test_overlay_only_adds_the_mail_to_grafana_and_is_off_by_default() -> None:
     assert set(services) == {"grafana"}
     grafana = services["grafana"]
     # No new network: the Grafana of the observability stack already has egress.
-    assert set(grafana) == {"entrypoint", "environment", "volumes", "secrets"}
+    assert set(grafana) == {
+        "entrypoint",
+        "environment",
+        "volumes",
+        "secrets",
+        "security_opt",
+        "cap_drop",
+    }
     assert grafana["entrypoint"] == ["/bin/sh", "/backup-alerts/start.sh"]
     assert grafana["environment"]["BACKUP_ALERT_EMAIL"] == "${BACKUP_ALERT_EMAIL:-}"
     assert grafana["environment"]["BACKUP_ALERT_REPEAT_INTERVAL"] == (
@@ -65,6 +72,14 @@ def test_overlay_only_adds_the_mail_to_grafana_and_is_off_by_default() -> None:
     assert grafana["volumes"] == [
         "./infrastructure/observability/grafana/backup-alerts:/backup-alerts:ro"
     ]
+
+
+def test_grafana_holding_the_password_is_hardened_like_the_backend() -> None:
+    production = _compose(ROOT / "docker-compose.prod.yml")["services"]
+    grafana = _compose(OVERLAY)["services"]["grafana"]
+    for name in ("security_opt", "cap_drop"):
+        assert grafana[name] == production["backend"][name], name
+        assert grafana[name] == production["outbox-worker"][name], name
 
 
 def test_overlay_reuses_the_mail_settings_and_secret_of_the_application() -> None:
@@ -218,6 +233,7 @@ SETTINGS = {
     "SMTP_SECURITY": "starttls",
     "SMTP_USER": "mailer",
     "MAIL_FROM": "University <no-reply@example.org>",
+    "BACKUP_ALERT_REPEAT_INTERVAL": "12h",
 }
 
 
@@ -252,6 +268,16 @@ def test_an_address_provisions_the_mail_without_exposing_the_password(
     assert sentinel not in record.read_text(encoding="utf-8")
     assert sentinel not in stdout + stderr
     assert "GF_SMTP_SKIP_VERIFY" not in environment
+
+
+@pytest.mark.parametrize("interval", ["30s", "90m", "1h30m", "1d", "1w"])
+def test_a_repeat_interval_grafana_accepts_starts(
+    tmp_path: Path, interval: str
+) -> None:
+    changes = {"BACKUP_ALERT_REPEAT_INTERVAL": interval}
+    (code, _, stderr), _, provisioned = _start(tmp_path, {**SETTINGS, **changes})
+    assert code == 0, stderr
+    assert provisioned.read_bytes() == (ALERT_DIR / "rules.yaml").read_bytes()
 
 
 def test_a_sender_without_a_display_name_is_kept(tmp_path: Path) -> None:
@@ -290,6 +316,14 @@ def test_the_application_tls_mode_is_kept(
         ({"BACKUP_ALERT_EMAIL": "Ops <ops@example.org>"}, "x", "BACKUP_ALERT_EMAIL"),
         ({"BACKUP_ALERT_EMAIL": "ops@exa\tmple.org"}, "x", "BACKUP_ALERT_EMAIL"),
         ({"BACKUP_ALERT_EMAIL": "ops@example.org\n"}, "x", "BACKUP_ALERT_EMAIL"),
+        *[
+            (
+                {"BACKUP_ALERT_REPEAT_INTERVAL": value},
+                "x",
+                "BACKUP_ALERT_REPEAT_INTERVAL",
+            )
+            for value in ("", "12", "0h", "1.5h", "30m1h", "12h\n1h", "daily")
+        ],
         ({"SMTP_HOST": ""}, "x", "SMTP_HOST"),
         ({"MAIL_FROM": ""}, "x", "MAIL_FROM"),
         ({"SMTP_SECURITY": "tls"}, "x", "SMTP_SECURITY"),

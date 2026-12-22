@@ -449,7 +449,7 @@ after the observability file and set:
 | Variable | Meaning |
 | --- | --- |
 | `BACKUP_ALERT_EMAIL` | Recipient; several are separated by `;` or `,`, without spaces. Empty, the default, sends nothing. |
-| `BACKUP_ALERT_REPEAT_INTERVAL` | How often a problem that lasts is mailed again. Default `12h`. |
+| `BACKUP_ALERT_REPEAT_INTERVAL` | How often a problem that lasts is mailed again: a duration such as `30m`, `12h` or `1d`. Default `12h`; Grafana does not start with any other form. |
 
 The mail leaves through the mail server of the application: `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `MAIL_FROM` and the secret file

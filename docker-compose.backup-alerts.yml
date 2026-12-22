@@ -13,6 +13,11 @@ services:
   grafana:
     # Provisions (or removes) the alert mail, then starts the image's /run.sh.
     entrypoint: ["/bin/sh", "/backup-alerts/start.sh"]
+    # Grafana holds the mail password: the hardening of backend and outbox.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       # Addresses separated by ";" or ","; empty sends nothing.
       BACKUP_ALERT_EMAIL: ${BACKUP_ALERT_EMAIL:-}
