@@ -567,7 +567,7 @@ def test_the_matrix_follows_the_shard_contracts_of_the_nightly_workflow() -> Non
         in backend
     )
     assert 'artifact_namespace = "nightly"' in backend
-    assert "expected=128" in backend
+    assert "--expected-shards 128" in backend
     assert entries["mutmut"]["expected_shards"] == "128"
     assert (
         entries["mutmut"]["shard_pattern"] == "nightly-mutmut-shard-{run}-{attempt}-*"

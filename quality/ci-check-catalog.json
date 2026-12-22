@@ -2590,7 +2590,7 @@
           "artifacts": [
             {
               "name_pattern": "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}",
-              "path_pattern": "mutants/mutmut-stats.json",
+              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-stats-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -5334,7 +5334,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.stats_shard }}",
-              "path_pattern": "mutants/mutmut-stats.json",
+              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-stats-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -5363,7 +5363,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-${{ github.run_attempt }}",
-              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-universe.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-full-plan/\n",
+              "path_pattern": "mutants/mutmut-stats.json\nmutants/mutmut-universe.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-full-plan/\nmutants/mutmut-plan-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -5389,7 +5389,7 @@
           "artifacts": [
             {
               "name_pattern": "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}",
-              "path_pattern": "mutants/mutmut-cicd-stats.json\nmutants/mutmut-primary-cicd-stats.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-exact-evidence/\n",
+              "path_pattern": "mutants/mutmut-cicd-stats.json\nmutants/mutmut-primary-cicd-stats.json\nmutants/mutmut-stats-full.json\nmutants/mutmut-stats-reduction.json\nmutants/mutmut-exact-evidence/\nmutants/mutmut-plan-provenance.json\nmutants/mutmut-shard-provenance.json\n",
               "required": false,
               "provenance": "run_id_attempt"
             }

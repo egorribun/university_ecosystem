@@ -49,6 +49,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_E2EXVFB_PINS") or {}),
         **(globals().get("_SHARD_RERUN_PINS") or {}),
         **(globals().get("_SARIFRETIRE_PINS") or {}),
+        **(globals().get("_MUTRERUN_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -61492,6 +61493,8 @@ _SARIFRETIRE_REVERSALS = {
 
 
 def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer mutation rerun layer restores its exact predecessor first.
+    actual = _mutrerun_source_if_current(path, actual)
     pins = _SARIFRETIRE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -61511,6 +61514,8 @@ def _sarifretire_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer mutation rerun layer restores its exact predecessor first.
+    actual = _mutrerun_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SARIFRETIRE_PINS
@@ -61521,7 +61526,9 @@ def _sarifretire_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _sarifretire_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer mutation rerun layer restores its predecessor first.
+    return _mutrerun_source_if_current(path, live)
 
 
 def test_sarifretire_rebind_restores_exact_predecessors() -> None:
@@ -61668,3 +61675,699 @@ def test_sarifretire_rejects_unrecognized_source(path: str) -> None:
     # ... which refuse it.
     with pytest.raises(AssertionError, match="conditional disposition source"):
         _deps3_source_predecessor(path, actual)
+
+
+# Partial reruns of the mutation workflows (2026-12-22): "Re-run failed jobs" keeps the
+# artifacts of the jobs that passed under their own attempt, so the plan, execution
+# and aggregate consumers now select the newest verified attempt of each shard. The
+# two workflow contracts that asserted the exact-attempt downloads now name the
+# selector; the reusable-workflow contract also gains the reviewed reverse hunks
+# that keep its frozen v4 baseline immutable. The quality contract is a Semgrep
+# companion, so its digest in the ledger and the SHA-1 identity of that hex (policy
+# record 505) are rebound one-to-one in place; reason, category, owner, dates and
+# expiry are kept. This newest layer restores the exact predecessor bytes of both
+# contracts, the ledger and the policy before any older layer judges its own
+# generation. It is newer than the retired-ledger layer and runs ahead of it. No
+# identity is added: 524/242/27/15.
+_MUTRERUN_CONTRACT = "tests/test_quality_workflow_contract.py"
+_MUTRERUN_FULL_CONTRACT = "tests/test_full_backend_reusable_contract.py"
+_MUTRERUN_LEDGER = "quality/semgrep-dispositions.json"
+_MUTRERUN_POLICY = "quality/security-false-positive-dispositions.json"
+_MUTRERUN_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_MUTRERUN_PINS = {
+    _MUTRERUN_CONTRACT: (
+        bytes.fromhex(
+            "93 96 5c 29 55 f0 3e d0 ab 60 14 59 0c a4 87 7f"
+            " a1 ee fa 59 d8 49 9c ff 64 9d c7 31 3f 1b d1 74"
+        ),
+        bytes.fromhex(
+            "94 c9 37 8d 08 91 79 e7 74 ec 8a 4c 6c ce 28 08"
+            " 93 9c 25 c8 54 0a 2f 3a 0f da 85 44 6c 28 02 ed"
+        ),
+    ),
+    _MUTRERUN_FULL_CONTRACT: (
+        bytes.fromhex(
+            "05 1e 2e 70 37 c3 e4 92 8d e3 eb 10 af e4 ac 01"
+            " 11 a5 7a a1 f2 7e f2 3a 98 e3 46 0b a4 39 fc 31"
+        ),
+        bytes.fromhex(
+            "08 e9 e9 24 bf f7 25 c8 f4 6b 72 4a 4b a9 0d 95"
+            " fa 70 ea ca f3 b4 db af d8 79 6e 5f e1 65 0c 7d"
+        ),
+    ),
+    _MUTRERUN_LEDGER: (
+        bytes.fromhex(
+            "33 2f ff cb c4 27 ae 66 79 b3 41 23 12 eb fb d8"
+            " 1c 30 94 8d 14 a8 ed 00 08 e3 7f 03 36 dd 33 bf"
+        ),
+        bytes.fromhex(
+            "27 74 26 75 de d2 75 be 75 9a 87 fb 10 89 0f 41"
+            " 5b 79 c6 9b d6 29 33 78 e8 19 18 78 e7 c6 c9 4f"
+        ),
+    ),
+    _MUTRERUN_POLICY: (
+        bytes.fromhex(
+            "23 68 06 c1 b2 0c a8 7f a8 78 47 3d 64 02 a4 2d"
+            " 85 d4 46 22 45 f1 71 0c f0 2b b9 33 85 0b 0a c1"
+        ),
+        bytes.fromhex(
+            "f3 00 99 2c e1 7d 80 ce 45 e5 99 02 18 ef 41 5e"
+            " 8d 37 33 91 b4 ea e6 ba da bb 37 38 ec 42 4d 32"
+        ),
+    ),
+}
+# canonical SHA-256 of policy record 505 (before, after)
+_MUTRERUN_ROW = (
+    bytes.fromhex(
+        "98 04 ec c9 9d b4 41 45 f6 79 a3 5e 65 07 de 3f"
+        " 86 f5 98 de 0b 52 36 af 68 a1 f5 40 f6 36 90 f0"
+    ),
+    bytes.fromhex(
+        "11 3e 6d d9 a0 3a 24 a7 71 92 92 16 51 4e a4 29"
+        " 88 00 66 b2 85 39 ab 15 9c d4 c2 d7 c5 59 77 ad"
+    ),
+)
+# Blocks added whole: path -> ((first line, line that follows the block), ...).
+_MUTRERUN_INSERTED = {
+    _MUTRERUN_FULL_CONTRACT: (
+        (
+            (
+                b"# The retry-safe shard selection (partial reruns) replaced the attempt-exact\n"
+            ),
+            (b'_GITHUB_REPOSITORY = "${{ github.repository }}"\n'),
+        ),
+        (
+            (
+                b"@pytest.mark.parametrize(\n"
+                b'    ("name", "index"),\n'
+                b"    [\n"
+                b"        (name, index)\n"
+                b"        for name, hunks in _REVIEWED_RERUN_ARTIFACT_HUNKS.items()\n"
+            ),
+            (
+                b"def test_reviewed_full_shard_step_digest_rejects_other_run_changes() -> None:\n"
+            ),
+        ),
+    ),
+}
+# Edited blocks: path -> ((current fragment, predecessor fragment), ...).
+_MUTRERUN_REVERSALS = {
+    _MUTRERUN_CONTRACT: (
+        (
+            (b'        "manual-mutmut-stats-${{ github.run_id }}-*"\n'),
+            (
+                b'        "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*"\n'
+            ),
+        ),
+        (
+            (
+                b'    assert "select_mutation_shard_artifacts stats" in require_stats["run"]\n'
+                b'    assert "--family manual-stats" in require_stats["run"]\n'
+                b'    assert "--candidates mutmut-stats-candidates" in require_stats["run"]\n'
+            ),
+            (
+                b'    assert "expected=8" in require_stats["run"]\n'
+                b'    assert "find mutmut-stats -type f -name \'mutmut-stats.json\'" in require_stats["run"]\n'
+                b'    assert "seq 0 7" in require_stats["run"]\n'
+            ),
+        ),
+        (
+            (
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-*"\n'
+            ),
+            (
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*"\n'
+            ),
+        ),
+        (
+            (
+                b'    assert "select_mutation_shard_artifacts stats" in require_stats["run"]\n'
+                b'    assert "--family full-stats" in require_stats["run"]\n'
+                b'    assert "--candidates mutmut-stats-candidates" in require_stats["run"]\n'
+                b'    assert \'"$ARTIFACT_NAMESPACE"\' in require_stats["run"]\n'
+            ),
+            (
+                b'    assert "expected=8" in require_stats["run"]\n'
+                b'    assert "find mutmut-stats -type f -name \'mutmut-stats.json\'" in require_stats["run"]\n'
+                b'    assert "seq 0 7" in require_stats["run"]\n'
+                b'    assert "${ARTIFACT_NAMESPACE}" in require_stats["run"]\n'
+            ),
+        ),
+        (
+            (
+                b'    assert plan_download["with"]["pattern"] == (\n'
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-*"\n'
+            ),
+            (
+                b'    assert plan_download["with"]["name"] == (\n'
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-${{ github.run_attempt }}"\n'
+            ),
+        ),
+        (
+            (
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-{plan,shard}-${{ github.run_id }}-*"\n'
+            ),
+            (
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-shard-${{ github.run_id }}-${{ github.run_attempt }}-*"\n'
+            ),
+        ),
+        (
+            (
+                b'    assert "--candidates mutmut-shard-candidates" in require_shards["run"]\n'
+                b"    assert (\n"
+                b'        "python3 -m scripts.quality.select_mutation_shard_artifacts aggregate"\n'
+                b'        in require_shards["run"]\n'
+                b"    )\n"
+                b'    assert "needs.mutation-tests-full.result" in aggregate_job["steps"][0]["if"]\n'
+                b'    assert require_shards["env"]["ARTIFACT_NAMESPACE"] == (\n'
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}"\n'
+                b"    )\n"
+                b'    assert \'"$ARTIFACT_NAMESPACE"\' in require_shards["run"]\n'
+                b'    assert "${{" not in require_shards["run"]\n'
+                b'    assert "exit 1" in aggregate_job["steps"][0]["run"]\n'
+            ),
+            (
+                b'    assert "expected=128" in require_shards["run"]\n'
+                b"    assert (\n"
+                b"        \"find mutmut-shards -type f -name 'mutmut-cicd-stats.json'\"\n"
+                b'        in require_shards["run"]\n'
+                b"    )\n"
+                b'    assert "seq 1 128" in require_shards["run"]\n'
+                b'    assert require_shards["env"]["ARTIFACT_NAMESPACE"] == (\n'
+                b'        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}"\n'
+                b"    )\n"
+                b'    assert "${ARTIFACT_NAMESPACE}" in require_shards["run"]\n'
+                b'    assert "${{" not in require_shards["run"]\n'
+                b'    assert "${RUN_ID}-${RUN_ATTEMPT}-${shard}" in require_shards["run"]\n'
+            ),
+        ),
+    ),
+    _MUTRERUN_FULL_CONTRACT: (
+        (
+            (
+                b'            "reviewed mutation shard hunk changed"\n'
+                b"        )\n"
+                b"        source = source.replace(current_bytes, frozen_bytes, 1)\n"
+                b"    for current, frozen in _REVIEWED_RERUN_ARTIFACT_HUNKS.get(name, ()):\n"
+                b"        current_bytes, frozen_bytes = current.encode(), frozen.encode()\n"
+                b"        assert source.count(current_bytes) == 1 and frozen_bytes not in source, (\n"
+                b'            "reviewed rerun artifact hunk changed"\n'
+                b"        )\n"
+                b"        source = source.replace(current_bytes, frozen_bytes, 1)\n"
+                b'    if name == "nightly-full-gate.yml":\n'
+            ),
+            (
+                b'            "reviewed mutation shard hunk changed"\n'
+                b"        )\n"
+                b"        source = source.replace(current_bytes, frozen_bytes, 1)\n"
+                b'    if name == "nightly-full-gate.yml":\n'
+            ),
+        ),
+        (
+            (
+                b"    current = _jobs(_load_current(FULL_BACKEND))\n"
+                b"    for job_id, step_name in (\n"
+                b'        ("mutation-tests-full-stats", "Upload full mutmut stats shard"),\n'
+                b'        ("mutation-tests-full", "Upload full mutation shard evidence"),\n'
+                b"    ):\n"
+                b'        name = _step(current[job_id], step_name)["with"]["name"]\n'
+                b"        assert _GITHUB_ARTIFACT_NAMESPACE in name\n"
+                b'        assert f"{_GITHUB_RUN_ID}-{_GITHUB_RUN_ATTEMPT}" in name\n'
+                b"    for job_id, step_name, command in (\n"
+                b'        ("mutation-tests-full-plan", "Require all full mutmut stats shards", "stats"),\n'
+                b'        ("mutation-tests-full", "Verify preflighted full mutation plan", "plan"),\n'
+                b"        (\n"
+                b'            "mutation-tests-full-aggregate",\n'
+                b'            "Require all full mutmut execution shards",\n'
+                b'            "aggregate",\n'
+                b"        ),\n"
+                b"    ):\n"
+                b'        run = _step(current[job_id], step_name)["run"]\n'
+                b'        assert f"-m scripts.quality.select_mutation_shard_artifacts {command} " in run\n'
+            ),
+            (
+                b'    stats_upload = _step(stats, "Upload full mutmut stats shard")["with"]["name"]\n'
+                b'    stats_download = _step(plan, "Download full mutmut stats shards")["with"]["pattern"]\n'
+                b'    execute_upload = _step(execute, "Upload full mutation shard evidence")["with"][\n'
+                b'        "name"\n'
+                b"    ]\n"
+                b'    aggregate_download = _step(aggregate, "Download full mutation shard evidence")[\n'
+                b'        "with"\n'
+                b'    ]["pattern"]\n'
+                b"    for name in (stats_upload, stats_download, execute_upload, aggregate_download):\n"
+                b"        assert (\n"
+                b'            "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}"\n'
+                b"            in name\n"
+                b"        )\n"
+                b'        assert "${{ github.run_id }}-${{ github.run_attempt }}" in name\n'
+                b'    assert "expected=8" in _step(plan, "Require all full mutmut stats shards")["run"]\n'
+                b'    assert "seq 0 7" in _step(plan, "Require all full mutmut stats shards")["run"]\n'
+                b"    assert (\n"
+                b'        "expected=128"\n'
+                b'        in _step(aggregate, "Require all full mutmut execution shards")["run"]\n'
+                b"    )\n"
+                b"    assert (\n"
+                b'        "seq 1 128"\n'
+                b'        in _step(aggregate, "Require all full mutmut execution shards")["run"]\n'
+                b"    )\n"
+            ),
+        ),
+        (
+            (
+                b"def test_mutation_shard_artifacts_are_run_bound_and_selected_per_attempt() -> None:\n"
+                b"    jobs = _jobs(_load_current(FULL_BACKEND))\n"
+            ),
+            (
+                b"def test_mutation_shard_artifacts_stay_attempt_exact_and_fail_closed() -> None:\n"
+                b"    jobs = _jobs(_load(FULL_BACKEND))\n"
+            ),
+        ),
+        (
+            (
+                b"    for job, step_name in (\n"
+                b'        (stats, "Upload full mutmut stats shard"),\n'
+                b'        (plan, "Upload preflighted full mutation plan"),\n'
+                b'        (execute, "Upload full mutation shard evidence"),\n'
+                b"    ):\n"
+                b'        name = _step(job, step_name)["with"]["name"]\n'
+                b"        assert _GITHUB_RUN_ID in name\n"
+                b"        assert _GITHUB_RUN_ATTEMPT in name\n"
+                b"    for job, step_name in (\n"
+                b'        (plan, "Download full mutmut stats shards"),\n'
+                b'        (execute, "Download preflighted full mutation plan"),\n'
+                b'        (aggregate, "Download full mutation shard evidence"),\n'
+                b"    ):\n"
+                b'        settings = _step(job, step_name)["with"]\n'
+                b"        # All attempts of this run; the selector refuses anything else.\n"
+                b'        assert _GITHUB_RUN_ID in settings["pattern"]\n'
+                b'        assert _GITHUB_RUN_ATTEMPT not in settings["pattern"]\n'
+                b'        assert settings["merge-multiple"] is False\n'
+                b'        assert settings["digest-mismatch"] == "error"\n'
+                b'        assert not {"run-id", "repository", "github-token"} & set(settings)\n'
+                b"\n"
+                b"    guard = _steps(aggregate)[0]\n"
+                b'    assert guard["if"] == "${{ needs.mutation-tests-full.result != \'success\' }}"\n'
+                b'    assert "exit 1" in guard["run"]\n'
+                b"\n"
+                b"\n"
+                b"def test_manual_incremental_mutation_artifacts_remain_run_attempt_bound() -> None:\n"
+                b"    jobs = _jobs(_load_current(MANUAL))\n"
+            ),
+            (
+                b'    stats_upload = _step(stats, "Upload full mutmut stats shard")["with"]["name"]\n'
+                b'    stats_download = _step(plan, "Download full mutmut stats shards")["with"]["pattern"]\n'
+                b"    plan_upload = next(\n"
+                b'        step["with"]["name"]\n'
+                b"        for step in _steps(plan)\n"
+                b'        if step.get("uses", "").startswith("actions/upload-artifact@")\n'
+                b"    )\n"
+                b"    plan_download = next(\n"
+                b'        step["with"]["name"]\n'
+                b"        for step in _steps(execute)\n"
+                b'        if step.get("uses", "").startswith("actions/download-artifact@")\n'
+                b'        and "mutmut-plan" in step.get("with", {}).get("name", "")\n'
+                b"    )\n"
+                b'    shard_upload = _step(execute, "Upload full mutation shard evidence")["with"]["name"]\n'
+                b'    shard_download = _step(aggregate, "Download full mutation shard evidence")["with"][\n'
+                b'        "pattern"\n'
+                b"    ]\n"
+                b"\n"
+                b"    for artifact_name in (\n"
+                b"        stats_upload,\n"
+                b"        stats_download,\n"
+                b"        plan_upload,\n"
+                b"        plan_download,\n"
+                b"        shard_upload,\n"
+                b"        shard_download,\n"
+                b"    ):\n"
+                b'        assert "${{ github.run_id }}" in artifact_name\n'
+                b'        assert "${{ github.run_attempt }}" in artifact_name\n'
+                b'    assert "current-or-earlier" not in stats_download\n'
+                b'    assert "current-or-earlier" not in plan_download\n'
+                b'    assert "current-or-earlier" not in shard_download\n'
+                b"\n"
+                b'    stats_gate = _step(plan, "Require all full mutmut stats shards")["run"]\n'
+                b'    execution_gate = _step(aggregate, "Require all full mutmut execution shards")["run"]\n'
+                b'    assert "expected=8" in stats_gate\n'
+                b'    assert "seq 0 7" in stats_gate\n'
+                b'    assert "expected=128" in execution_gate\n'
+                b'    assert "seq 1 128" in execution_gate\n'
+                b"\n"
+                b"\n"
+                b"def test_manual_incremental_mutation_artifacts_remain_run_attempt_bound() -> None:\n"
+                b"    jobs = _jobs(_load(MANUAL))\n"
+            ),
+        ),
+        (
+            (
+                b"    assert stats_download == {\n"
+                b'        "pattern": "manual-mutmut-stats-${{ github.run_id }}-*",\n'
+                b'        "path": "mutmut-stats-candidates",\n'
+                b'        "merge-multiple": False,\n'
+                b'        "digest-mismatch": "error",\n'
+                b"    }\n"
+            ),
+            (
+                b'    assert stats_download["pattern"] == (\n'
+                b'        "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*"\n'
+                b"    )\n"
+            ),
+        ),
+        (
+            (
+                b"    assert stats_gate == (\n"
+                b'        "set -euo pipefail\\n"\n'
+                b'        "python3 -m scripts.quality.select_mutation_shard_artifacts stats \\\\\\n"\n'
+                b'        "  --family manual-stats \\\\\\n"\n'
+                b'        "  --artifact-namespace manual \\\\\\n"\n'
+                b'        "  --candidates mutmut-stats-candidates\\n"\n'
+            ),
+            (
+                b'    assert "set -euo pipefail" in stats_gate\n'
+                b'    assert "expected=8" in stats_gate\n'
+                b"    assert (\n"
+                b'        "actual=\\"$(find mutmut-stats -type f -name \'mutmut-stats.json\' | wc -l)\\""\n'
+                b"        in stats_gate\n"
+                b"    )\n"
+                b'    assert \'"$actual" -ne "$expected"\' in stats_gate\n'
+                b'    assert "exit 1" in stats_gate\n'
+                b'    assert "for shard in $(seq 0 7)" in stats_gate\n'
+                b"    assert (\n"
+                b'        "manual-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"\n'
+                b"        in stats_gate\n"
+            ),
+        ),
+        (
+            (
+                b'    expected_namespace_env = {"ARTIFACT_NAMESPACE": _GITHUB_ARTIFACT_NAMESPACE}\n'
+            ),
+            (
+                b"    expected_namespace_env = {\n"
+                b'        "RUN_ID": _GITHUB_RUN_ID,\n'
+                b'        "RUN_ATTEMPT": _GITHUB_RUN_ATTEMPT,\n'
+                b'        "ARTIFACT_NAMESPACE": _GITHUB_ARTIFACT_NAMESPACE,\n'
+                b"    }\n"
+            ),
+        ),
+        (
+            (
+                b'    assert stats["run"] == (\n'
+                b'        "set -euo pipefail\\n"\n'
+                b'        "python3 -m scripts.quality.select_mutation_shard_artifacts stats \\\\\\n"\n'
+                b'        "  --family full-stats \\\\\\n"\n'
+                b"        '  --artifact-namespace \"$ARTIFACT_NAMESPACE\" \\\\\\n'\n"
+                b'        "  --candidates mutmut-stats-candidates\\n"\n'
+            ),
+            (
+                b'    assert "expected=8\\n" in stats["run"]\n'
+                b'    assert "for shard in $(seq 0 7); do" in stats["run"]\n'
+                b"    assert (\n"
+                b'        "mutmut-stats/${ARTIFACT_NAMESPACE}-mutmut-stats-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-stats.json"\n'
+                b'        in stats["run"]\n'
+            ),
+        ),
+        (
+            (
+                b'    assert execution["run"] == (\n'
+                b'        "set -euo pipefail\\n"\n'
+                b'        "python3 -m scripts.quality.select_mutation_shard_artifacts aggregate \\\\\\n"\n'
+                b"        '  --artifact-namespace \"$ARTIFACT_NAMESPACE\" \\\\\\n'\n"
+                b'        "  --candidates mutmut-shard-candidates\\n"\n'
+            ),
+            (
+                b'    assert "expected=128\\n" in execution["run"]\n'
+                b'    assert "for shard in $(seq 1 128); do" in execution["run"]\n'
+                b"    assert (\n"
+                b'        "mutmut-shards/${ARTIFACT_NAMESPACE}-mutmut-shard-${RUN_ID}-${RUN_ATTEMPT}-${shard}/mutmut-cicd-stats.json"\n'
+                b'        in execution["run"]\n'
+            ),
+        ),
+    ),
+}
+
+
+def _mutrerun_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
+    # In place, like the shard rerun layer below it.
+    records = restored["records"]
+    previous, current = _MUTRERUN_PINS[_MUTRERUN_CONTRACT]
+    if len(records) <= _MUTRERUN_RECORD or records[_MUTRERUN_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return restored
+    assert len(records) == 524, "mutation rerun disposition count changed"
+    before, after = _MUTRERUN_ROW
+    row = records[_MUTRERUN_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "mutation rerun disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    # Only the identity digest moved.
+    assert _mvp_rebind_row_digest(row) == before, (
+        "mutation rerun predecessor approval metadata changed"
+    )
+    return restored
+
+
+def _mutrerun_restore_text(path: str, actual: bytes, message: str) -> bytes:
+    restored = actual
+    for start, end in _MUTRERUN_INSERTED.get(path, ()):
+        assert restored.count(start) == 1 and restored.count(end) == 1, message
+        first, last = restored.index(start), restored.index(end)
+        assert first < last, message
+        restored = restored[:first] + restored[last:]
+    for current_fragment, predecessor_fragment in _MUTRERUN_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    return restored
+
+
+def _mutrerun_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _MUTRERUN_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _MUTRERUN_POLICY:
+        restored = _email_change_mail_policy_text(
+            _mutrerun_restore_rows(json.loads(actual))
+        )
+    elif path == _MUTRERUN_LEDGER:
+        old_source, new_source = _MUTRERUN_PINS[_MUTRERUN_CONTRACT]
+        current_fragment = new_source.hex().encode("ascii")
+        predecessor_fragment = old_source.hex().encode("ascii")
+        assert actual.count(current_fragment) == 1, message
+        assert actual.count(predecessor_fragment) == 0, message
+        restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    else:
+        restored = _mutrerun_restore_text(path, actual, message)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _mutrerun_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _MUTRERUN_PINS
+        and hashlib.sha256(actual).digest() == _MUTRERUN_PINS[path][1]
+    ):
+        return _mutrerun_source_predecessor(path, actual)
+    return actual
+
+
+def _mutrerun_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    if path == _MUTRERUN_POLICY:
+        # The newer frozen-RC layer strips its one appended record first.
+        live = _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def test_mutrerun_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _MUTRERUN_PINS.items():
+        live = _mutrerun_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _mutrerun_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _mutrerun_source_predecessor(path, restored) == restored
+        assert _mutrerun_source_if_current(path, live) == restored
+        assert _mutrerun_source_if_current(path, restored) == restored
+    assert _mutrerun_source_predecessor("unrelated", b"same") == b"same"
+    assert _mutrerun_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_mutrerun_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _MUTRERUN_PINS.items():
+        live = _mutrerun_live_bytes(path)
+        restored = _mutrerun_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _sarifretire_source_if_current,
+            _sarifretire_source_predecessor,
+            _shard_rerun_source_if_current,
+            _e2exvfb_source_if_current,
+            _pwglob_source_if_current,
+            _kind_probe_host_source_if_current,
+            _servicelinks_source_if_current,
+            _deps3_source_if_current,
+            _backup12_source_if_current,
+            _nightly96_source_if_current,
+            _alpine_mirror_source_if_current,
+            _caddy_mount_order_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_mutrerun_bound_source_reader_maps_the_companion_files() -> None:
+    for path in (_MUTRERUN_CONTRACT, _MUTRERUN_FULL_CONTRACT, _MUTRERUN_LEDGER):
+        live = _mutrerun_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_mutrerun_quality_contract_edit_keeps_every_line_reference() -> None:
+    live = _mutrerun_live_bytes(_MUTRERUN_CONTRACT)
+    restored = _mutrerun_source_predecessor(_MUTRERUN_CONTRACT, live)
+    # No line was added or removed, so every line reference stays valid.
+    assert len(live.split(b"\n")) == len(restored.split(b"\n"))
+    for current_fragment, predecessor_fragment in _MUTRERUN_REVERSALS[
+        _MUTRERUN_CONTRACT
+    ]:
+        assert current_fragment.count(b"\n") == predecessor_fragment.count(b"\n")
+
+
+def test_mutrerun_ledger_edit_changes_only_the_companion_digest() -> None:
+    live = _mutrerun_live_bytes(_MUTRERUN_LEDGER)
+    restored = _mutrerun_source_predecessor(_MUTRERUN_LEDGER, live)
+    previous, current = _MUTRERUN_PINS[_MUTRERUN_CONTRACT]
+    assert (
+        restored.replace(
+            previous.hex().encode("ascii"), current.hex().encode("ascii"), 1
+        )
+        == live
+    )
+    ledger = json.loads(live)
+    assert [
+        item["sha256"]
+        for disposition in ledger["dispositions"]
+        for item in disposition.get("companions", [])
+        if item["path"] == _MUTRERUN_CONTRACT
+    ] == [current.hex()]
+    # The digest the ledger binds is the digest of the live workflow contract.
+    source = _mutrerun_live_bytes(_MUTRERUN_CONTRACT)
+    assert hashlib.sha256(source).digest() == current
+
+
+def test_mutrerun_policy_rebind_changes_only_one_identity() -> None:
+    policy = json.loads(_mutrerun_live_bytes(_MUTRERUN_POLICY))
+    restored = _mutrerun_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_MUTRERUN_RECORD]
+    live_row = copy.deepcopy(policy["records"][_MUTRERUN_RECORD])
+    before = restored["records"][_MUTRERUN_RECORD]
+    previous, current = _MUTRERUN_PINS[_MUTRERUN_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert before["identity"]["hashed_secret_bytes"] == _nov15_identity(previous.hex())
+    assert live_row["identity"]["path"] == _MUTRERUN_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["expires_on"] == "2027-01-10"
+    # Path, type, category, reason, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    assert live_row == before
+    assert _mutrerun_restore_rows(copy.deepcopy(restored)) == restored
+    assert _mutrerun_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_mutrerun_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_mutrerun_live_bytes(_MUTRERUN_POLICY))
+    policy["records"][_MUTRERUN_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _mutrerun_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", sorted(_MUTRERUN_PINS))
+@pytest.mark.parametrize("mutation", ["append", "truncate"])
+def test_mutrerun_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _mutrerun_live_bytes(path)
+    changed = actual + b"\n" if mutation == "append" else actual[:-1]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mutrerun_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "fragment"),
+    [
+        *(
+            (path, current_fragment)
+            for path in sorted(_MUTRERUN_REVERSALS)
+            for current_fragment, _predecessor in _MUTRERUN_REVERSALS[path]
+        ),
+        *(
+            (path, marker)
+            for path in sorted(_MUTRERUN_INSERTED)
+            for block in _MUTRERUN_INSERTED[path]
+            for marker in block
+        ),
+        (_MUTRERUN_LEDGER, _MUTRERUN_PINS[_MUTRERUN_CONTRACT][1].hex().encode()),
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing"])
+def test_mutrerun_structural_checks_decide_for_a_pinned_edit(
+    path: str, fragment: bytes, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _mutrerun_live_bytes(path)
+    assert actual.count(fragment) == 1
+    replacement = fragment * 2 if mutation == "duplicate" else b""
+    changed = actual.replace(fragment, replacement, 1)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _MUTRERUN_PINS,
+        path,
+        (_MUTRERUN_PINS[path][0], hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mutrerun_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_MUTRERUN_PINS))
+def test_mutrerun_rejects_unrecognized_source(path: str) -> None:
+    actual = _mutrerun_live_bytes(path) + b"\n"
+    # The layer itself passes an unknown generation on to the older layers ...
+    assert _mutrerun_source_if_current(path, actual) == actual
+    # ... which refuse it.
+    with pytest.raises(AssertionError, match="conditional disposition source"):
+        _cleanup1212_source_predecessor(
+            path, _sarifretire_source_if_current(path, actual)
+        )
+
+
+def test_mutrerun_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242

@@ -2721,7 +2721,7 @@ def test_manual_mutation_evidence_is_isolated_from_required_ci_contexts() -> Non
         if step.get("name") == "Download manual mutmut stats shards"
     )
     assert stats_download["with"]["pattern"] == (
-        "manual-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*"
+        "manual-mutmut-stats-${{ github.run_id }}-*"
     )
     assert "if-no-artifact-found" not in stats_download["with"]
     require_stats = next(
@@ -2729,9 +2729,9 @@ def test_manual_mutation_evidence_is_isolated_from_required_ci_contexts() -> Non
         for step in manual_mutation_job["steps"]
         if step.get("name") == "Require all manual mutmut stats shards"
     )
-    assert "expected=8" in require_stats["run"]
-    assert "find mutmut-stats -type f -name 'mutmut-stats.json'" in require_stats["run"]
-    assert "seq 0 7" in require_stats["run"]
+    assert "select_mutation_shard_artifacts stats" in require_stats["run"]
+    assert "--family manual-stats" in require_stats["run"]
+    assert "--candidates mutmut-stats-candidates" in require_stats["run"]
 
 
 def test_mutation_execution_deadlines_and_evidence_are_owned_by_scheduled_lanes() -> (
@@ -3463,7 +3463,7 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
         "${{ matrix.stats_shard }}"
     )
     assert download_step["with"]["pattern"] == (
-        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-${{ github.run_attempt }}-*"
+        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-stats-${{ github.run_id }}-*"
     )
     assert "if-no-artifact-found" not in download_step["with"]
     require_stats = next(
@@ -3474,10 +3474,10 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
     assert require_stats["env"]["ARTIFACT_NAMESPACE"] == (
         "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}"
     )
-    assert "expected=8" in require_stats["run"]
-    assert "find mutmut-stats -type f -name 'mutmut-stats.json'" in require_stats["run"]
-    assert "seq 0 7" in require_stats["run"]
-    assert "${ARTIFACT_NAMESPACE}" in require_stats["run"]
+    assert "select_mutation_shard_artifacts stats" in require_stats["run"]
+    assert "--family full-stats" in require_stats["run"]
+    assert "--candidates mutmut-stats-candidates" in require_stats["run"]
+    assert '"$ARTIFACT_NAMESPACE"' in require_stats["run"]
     assert "${{" not in require_stats["run"]
     plan_upload = next(
         step
@@ -3492,8 +3492,8 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
         for step in mutation_steps
         if step.get("name") == "Download preflighted full mutation plan"
     )
-    assert plan_download["with"]["name"] == (
-        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-${{ github.run_attempt }}"
+    assert plan_download["with"]["pattern"] == (
+        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-plan-${{ github.run_id }}-*"
     )
     assert "if-no-artifact-found" not in plan_download["with"]
     shard_upload = next(
@@ -3533,7 +3533,7 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
         if step.get("name") == "Download full mutation shard evidence"
     )
     assert aggregate_download["with"]["pattern"] == (
-        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-shard-${{ github.run_id }}-${{ github.run_attempt }}-*"
+        "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}-mutmut-{plan,shard}-${{ github.run_id }}-*"
     )
     assert "if-no-artifact-found" not in aggregate_download["with"]
     require_shards = next(
@@ -3541,18 +3541,18 @@ def test_full_mutation_gate_isolates_stats_and_clean_pytest_invocations() -> Non
         for step in aggregate_job["steps"]
         if step.get("name") == "Require all full mutmut execution shards"
     )
-    assert "expected=128" in require_shards["run"]
+    assert "--candidates mutmut-shard-candidates" in require_shards["run"]
     assert (
-        "find mutmut-shards -type f -name 'mutmut-cicd-stats.json'"
+        "python3 -m scripts.quality.select_mutation_shard_artifacts aggregate"
         in require_shards["run"]
     )
-    assert "seq 1 128" in require_shards["run"]
+    assert "needs.mutation-tests-full.result" in aggregate_job["steps"][0]["if"]
     assert require_shards["env"]["ARTIFACT_NAMESPACE"] == (
         "${{ needs.verify-full-mutation-provenance.outputs.artifact_namespace }}"
     )
-    assert "${ARTIFACT_NAMESPACE}" in require_shards["run"]
+    assert '"$ARTIFACT_NAMESPACE"' in require_shards["run"]
     assert "${{" not in require_shards["run"]
-    assert "${RUN_ID}-${RUN_ATTEMPT}-${shard}" in require_shards["run"]
+    assert "exit 1" in aggregate_job["steps"][0]["run"]
     aggregate_upload = next(
         step
         for step in aggregate_job["steps"]
