@@ -4239,7 +4239,7 @@ changes, and the active ledger is untouched. The inventory remains 242 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record is not scanner, hosted-check or release evidence.
 
-### Pillow ImageMath advisory without a fixed release (owner approval: PENDING)
+### Pillow ImageMath advisory without a fixed release (owner approved 2026-12-22)
 
 [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
 (CVE-2026-137940, medium), published on 2026-12-22, reports that the integer
@@ -4266,5 +4266,6 @@ longer 13.0.0. The upgrade to a fixed release removes the entry, that test and
 the pinned expectation in `tests/test_check_dependency_audit_report.py`; the gate
 also rejects an entry that no longer matches a finding.
 
-Owner approval: PENDING. This record is not scanner, hosted-check or release
+The owner approved this exception on 2026-12-22, for this advisory only and
+until 2027-01-15. This record is not scanner, hosted-check or release
 evidence.
