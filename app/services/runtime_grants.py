@@ -33,6 +33,15 @@ class RuntimeGrantsError(RuntimeError):
     """A runtime login would keep a privilege that the narrowing takes away."""
 
 
+async def lock_runtime_grants(conn: Any) -> None:
+    """Hold the lock of the role bootstrap until the transaction ends.
+
+    The role bootstrap, the narrowing and the audit leaf isolation take it, so
+    that their REVOKE and GRANT never update one catalog row at the same time.
+    """
+    await conn.execute(text("SELECT pg_advisory_xact_lock(1868911986, 1)"))
+
+
 async def narrow_runtime_grants(conn: Any) -> bool:
     """Apply the narrowing in one transaction and commit it.
 
@@ -50,8 +59,7 @@ async def narrow_runtime_grants(conn: Any) -> bool:
         logger.warning("Runtime grants not narrowed: no ue_app or ue_worker role")
         await conn.rollback()
         return False
-    # The lock of the role bootstrap, so that its REVOKE and GRANT cannot interleave.
-    await conn.execute(text("SELECT pg_advisory_xact_lock(1868911986, 1)"))
+    await lock_runtime_grants(conn)
     try:
         await conn.exec_driver_sql(SQL_FILE.read_text(encoding="utf-8"))
     except DBAPIError as error:

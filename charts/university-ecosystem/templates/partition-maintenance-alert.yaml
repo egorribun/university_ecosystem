@@ -21,5 +21,5 @@ spec:
             severity: critical
           annotations:
             summary: "Daily partition retention job failed"
-            description: "The partition-maintenance CronJob in {{ .Release.Namespace }} has a failed Job. Audit and notification partitions may not be created or pruned until it succeeds."
+            description: "The partition-maintenance CronJob in {{ .Release.Namespace }} has a failed Job; read its log. 'runtime grants cannot be narrowed' means the partitions were maintained, but a wide grant remains on a runtime login: remove what the message names, run the Job again and delete the failed one. After any other error, partitions may not be created or pruned until a run succeeds."
 {{- end }}
