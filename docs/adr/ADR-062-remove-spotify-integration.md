@@ -63,8 +63,9 @@ active TOTP key.
   depends on the old token key ([deployment guide](../DEPLOY.en.md)).
 - Users who want the integration back have no migration path: it would be a new
   feature.
-- Spotify was the only client that used HTTP/2. The `http2` extra of `httpx` and
-  the `h2` security floor stay: the dependency hygiene contract pins that floor.
+- Spotify was the only client that used HTTP/2, so the `http2` extra of `httpx`
+  is gone and `h2`, `hpack` and `hyperframe` are no longer installed. The `h2`
+  security floor stays in the constraints for the day the package returns.
 
 ## Known leftovers
 
@@ -80,5 +81,7 @@ approval of the rebinding.
   setting of that name exists and unknown variables are ignored, so the read
   yields nothing: an active TOTP key equal to a former `SPOTIFY_TOKEN_SECRET`
   value is no longer refused, while the key derived from `SECRET_KEY` still is.
+  The refusal still says "The active MFA_TOTP encryption key must be independent
+  of SPOTIFY_TOKEN_SECRET", although no such setting exists any more.
   `tests/test_encryption.py` tests the former refusal through a probe class that
   still declares the field, so those tests pass although the setting is gone.
