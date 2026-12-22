@@ -569,9 +569,15 @@ def test_the_matrix_follows_the_shard_contracts_of_the_nightly_workflow() -> Non
     assert 'artifact_namespace = "nightly"' in backend
     assert "--expected-shards 128" in backend
     assert entries["mutmut"]["expected_shards"] == "128"
-    assert (
-        entries["mutmut"]["shard_pattern"] == "nightly-mutmut-shard-{run}-{attempt}-*"
-    )
+    # Every attempt of the run, with the plan the shards are checked against.
+    assert entries["mutmut"]["shard_pattern"] == "nightly-mutmut-{plan,shard}-{run}-*"
+    assert {
+        tool: (entry["record_scope"], entry["evidence_path"], entry["input_root"])
+        for tool, entry in entries.items()
+    } == {
+        "stryker": ("attempt", "mutation-evidence", "mutation-evidence"),
+        "mutmut": ("run", "mutmut-shard-candidates", "mutmut-shards"),
+    }
 
 
 async def _run_script_output(
@@ -606,7 +612,7 @@ def test_the_shard_pattern_step_substitutes_the_run_and_attempt(tmp_path: Path) 
             "nightly-frontend-mutation-shard-{run}-*",
             "nightly-frontend-mutation-shard-4242-*",
         ),
-        ("nightly-mutmut-shard-{run}-{attempt}-*", "nightly-mutmut-shard-4242-3-*"),
+        ("nightly-mutmut-{plan,shard}-{run}-*", "nightly-mutmut-{plan,shard}-4242-*"),
     ):
         with_dir = tmp_path / template.split("-")[1]
         with_dir.mkdir(parents=True)
@@ -620,14 +626,14 @@ def test_the_shard_pattern_step_substitutes_the_run_and_attempt(tmp_path: Path) 
                     **os.environ,
                     "SHARD_PATTERN": template,
                     "NIGHTLY_RUN_ID": "4242",
-                    "NIGHTLY_RUN_ATTEMPT": "3",
+                    "EVIDENCE_PATH": "downloaded-evidence",
                     "GITHUB_OUTPUT": str(output),
                 },
             )
         )
         assert returncode == 0, stderr
         assert output.read_text(encoding="utf-8") == f"pattern={expected}\n"
-        assert (with_dir / "mutation-evidence").is_dir()
+        assert (with_dir / "downloaded-evidence").is_dir()
 
 
 def _flags(script: Path) -> set[str]:
@@ -686,3 +692,101 @@ def test_the_nightly_workflow_does_not_know_the_recorder() -> None:
 
     assert "mutation-score-record" not in nightly
     assert "mutation_regression" not in nightly
+
+
+SELECT_EVIDENCE = "Select the newest verified mutmut shard evidence"
+MARK_REFUSED = "Mark the nightly attempt as refused"
+FAIL_REFUSED = "Record nothing for unusable evidence"
+REFUSED = "steps.evidence.outputs.usable == 'false'"
+
+
+def test_the_backend_evidence_is_selected_before_anything_is_recorded() -> None:
+    select = _step(SELECT_EVIDENCE)
+    assert select["id"] == "evidence"
+    assert select["if"] == (
+        "${{ steps.pick.outputs.has_run == 'true' && matrix.tool == 'mutmut' }}"
+    )
+    assert select["env"] == {
+        "NIGHTLY_RUN_ID": "${{ steps.pick.outputs.nightly_run_id }}",
+        "NIGHTLY_RUN_ATTEMPT": "${{ steps.pick.outputs.nightly_run_attempt }}",
+        "NIGHTLY_HEAD_SHA": "${{ steps.pick.outputs.nightly_head_sha }}",
+        "NIGHTLY_EVENT": "${{ steps.pick.outputs.nightly_event }}",
+    }
+    run = select["run"]
+    assert "-m scripts.quality.select_mutation_shard_artifacts record" in run
+    assert f'--workflow-path "{NIGHTLY_PATH}"' in run
+    assert '--candidates "$EVIDENCE_PATH"' in run
+    assert "--artifact-namespace nightly" in run and "--branch main" in run
+
+    order = [
+        _index("Download the shard evidence of that nightly run"),
+        _index(SELECT_EVIDENCE),
+        _index(MARK_REFUSED),
+        _index(FAIL_REFUSED),
+        _index("Build the mutation score record"),
+        _index("Upload the mutation score record"),
+    ]
+    assert order == sorted(order)
+    build = _step("Build the mutation score record")["run"]
+    assert '--input-root "$INPUT_ROOT"' in build
+
+
+def test_a_refused_attempt_leaves_a_note_and_no_record() -> None:
+    mark = _step(MARK_REFUSED)
+    fail = _step(FAIL_REFUSED)
+    for step in (mark, fail):
+        assert step["if"] == (
+            f"${{{{ steps.pick.outputs.has_run == 'true' && {REFUSED} }}}}"
+        )
+    assert mark["uses"] == _step("Upload the mutation score record")["uses"]
+    assert mark["with"] == {
+        "name": "mutation-score-refusal-${{ matrix.tool }}-"
+        "${{ steps.pick.outputs.nightly_run_id }}-"
+        "${{ steps.pick.outputs.nightly_run_attempt }}",
+        "path": "mutation-record/refusal.json",
+        "if-no-files-found": "error",
+        "overwrite": False,
+        "retention-days": 7,
+    }
+    assert "exit 1" in fail["run"]
+    # The only step that runs after a failure must not judge a refused night.
+    assert _step("Publish the mutation score trend")["if"] == (
+        "${{ !cancelled() && steps.pick.outputs.has_run == 'true' "
+        "&& steps.evidence.outputs.usable != 'false' }}"
+    )
+    choose = _step("Choose the finished nightly run without a record")["run"]
+    assert '--refusal-prefix "mutation-score-refusal-${TOOL}-"' in choose
+    assert '--record-scope "$RECORD_SCOPE"' in choose
+
+
+@pytest.mark.parametrize(
+    ("status", "returncode", "written"),
+    [(0, 0, "usable=true\n"), (3, 0, "usable=false\n"), (1, 1, ""), (2, 2, "")],
+)
+def test_only_the_refusal_status_becomes_a_refusal(
+    tmp_path: Path, status: int, returncode: int, written: str
+) -> None:
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "python3").write_text(
+        '#!/usr/bin/env bash\nexit "$FAKE_STATUS"\n', encoding="utf-8", newline="\n"
+    )
+    (stubs / "python3").chmod(0o755)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+
+    code, stderr = asyncio.run(
+        _run_script(
+            'PATH="$(cd bin && pwd):$PATH"\n' + _step(SELECT_EVIDENCE)["run"],
+            tmp_path,
+            {
+                **os.environ,
+                "FAKE_STATUS": str(status),
+                "EVIDENCE_PATH": "mutmut-shard-candidates",
+                "GITHUB_OUTPUT": str(output),
+            },
+        )
+    )
+
+    assert code == returncode, stderr
+    assert output.read_text(encoding="utf-8") == written

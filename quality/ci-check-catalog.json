@@ -2878,6 +2878,12 @@
           "needs": [],
           "artifacts": [
             {
+              "name_pattern": "mutation-score-refusal-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}",
+              "path_pattern": "mutation-record/refusal.json",
+              "required": false,
+              "provenance": "run_id_attempt"
+            },
+            {
               "name_pattern": "mutation-score-record-${{ matrix.tool }}-${{ steps.pick.outputs.nightly_run_id }}-${{ steps.pick.outputs.nightly_run_attempt }}",
               "path_pattern": "mutation-record/mutation-score-record.json",
               "required": false,

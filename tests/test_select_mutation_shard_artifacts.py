@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import runpy
 import shutil
 import sys
@@ -19,6 +20,7 @@ import yaml
 import scripts.quality.coverage_provenance as coverage_provenance
 import scripts.quality.select_mutation_shard_artifacts as selector
 from scripts import merge_mutmut_cicd_stats
+from scripts.quality import mutation_regression
 from scripts.quality.select_frontend_shard_artifacts import ShardSelectionError
 
 SHA = "a" * 40
@@ -1091,3 +1093,221 @@ def test_aggregate_step_accepts_a_partial_rerun_of_the_full_matrix(
     assert result.ret == 0, result.stderr.lines
     assert len(list((root / "mutmut-shards").rglob("mutmut-cicd-stats.json"))) == 128
     assert (root / "mutmut-shards" / _shard_name(5, 2)).is_dir()
+
+
+NIGHTLY_WORKFLOW = ".github/workflows/nightly-full-gate.yml"
+
+
+@pytest.fixture
+def nightly(monkeypatch: pytest.MonkeyPatch, three_shards: None) -> None:
+    """Produce the evidence of a scheduled nightly run, then record that run."""
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "NAMESPACE", "nightly")
+    monkeypatch.setattr(module, "EVENT", "schedule")
+    monkeypatch.setattr(module, "WORKFLOW_SHA", SHA)
+    monkeypatch.setattr(
+        module, "WORKFLOW_REF", f"{REPOSITORY}/{NIGHTLY_WORKFLOW}@refs/heads/main"
+    )
+    for name, value in {
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "NIGHTLY_RUN_ID": RUN_ID,
+        "NIGHTLY_RUN_ATTEMPT": "2",
+        "NIGHTLY_HEAD_SHA": SHA,
+        "NIGHTLY_EVENT": "schedule",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+def _record(root: Path, monkeypatch: pytest.MonkeyPatch) -> int:
+    def not_checked_out(_root: Path) -> str:
+        raise AssertionError("the recorder never checks out the nightly commit")
+
+    monkeypatch.setattr(coverage_provenance, "_git_head", not_checked_out)
+    return selector.main(
+        [
+            "--repository-root",
+            str(root),
+            "record",
+            "--artifact-namespace",
+            "nightly",
+            "--candidates",
+            "shard-candidates",
+            "--workflow-path",
+            NIGHTLY_WORKFLOW,
+            "--branch",
+            "main",
+            "--refusal-output",
+            "mutation-record/refusal.json",
+        ]
+    )
+
+
+def _nightly_evidence(root: Path) -> Path:
+    plan = _upload_plan(root, 1)
+    for shard in (1, 2, 3):
+        _upload_shard(root, shard, 1, plan)
+    return plan
+
+
+@pytest.mark.usefixtures("nightly")
+def test_the_recorder_takes_each_newest_attempt_without_the_nightly_commit(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    plan = _nightly_evidence(workspace)
+    _upload_shard(workspace, 2, 2, plan)
+
+    assert _record(workspace, monkeypatch) == 0
+
+    summary = json.loads(capsys.readouterr().out)
+    assert [(item["shard"], item["attempt"]) for item in summary["selections"]] == [
+        (None, 1),
+        (1, 1),
+        (2, 2),
+        (3, 1),
+    ]
+    record = mutation_regression.build_mutmut_record(
+        workspace / "mutmut-shards",
+        expected_shards=3,
+        workflow_run_id=RUN_ID,
+        run_attempt=2,
+        source_sha=SHA,
+        classifier=mutation_regression.load_classifier(ROOT),
+        generated_at="2026-12-22T00:00:00Z",
+    )
+    assert record["complete"], record["incomplete_reasons"]
+    assert not (workspace / "mutation-record").exists()
+
+
+def _other_commit(root: Path) -> None:
+    _rewrite_sidecar(
+        root / "shard-candidates" / _shard_name(2, 1),
+        selector.SHARD_SIDECAR,
+        "commit_sha",
+        "c" * 40,
+    )
+
+
+def _other_run(root: Path) -> None:
+    candidates = root / "shard-candidates"
+    (candidates / _shard_name(2, 1)).rename(candidates / "nightly-mutmut-shard-7-1-2")
+
+
+def _other_workflow(root: Path) -> None:
+    _rewrite_sidecar(
+        root / "shard-candidates" / _shard_name(2, 1),
+        selector.SHARD_SIDECAR,
+        "workflow_ref",
+        f"{REPOSITORY}/.github/workflows/other.yml@refs/heads/main",
+    )
+
+
+def _no_evidence_at_all(root: Path) -> None:
+    shutil.rmtree(root / "shard-candidates")
+    (root / "shard-candidates").mkdir()
+
+
+def _incomplete_universe(root: Path) -> None:
+    # Verified files and the right assignment, but the shards do not add up.
+    candidates = root / "shard-candidates"
+    shutil.rmtree(candidates / _shard_name(2, 1))
+    files = _evidence(2, _mutants(2))
+    member = "mutmut-exact-evidence/execution-proof.json"
+    proof = json.loads(files[member])
+    files[member] = json.dumps({**proof, "universe_count": 4}).encode()
+    files[selector.PLAN_SIDECAR] = (
+        candidates / _plan_name(1) / selector.PLAN_SIDECAR
+    ).read_bytes()
+    _upload(
+        root,
+        "shard-candidates",
+        selector.FULL_EXECUTION,
+        _shard_name(2, 1),
+        1,
+        files,
+    )
+
+
+@pytest.mark.parametrize(
+    ("defect", "reason"),
+    [
+        (_missing_execution_shard, "missing full-execution artifact for shard 3"),
+        (_failed_newest_shard, "member must be a regular file"),
+        (_no_evidence_at_all, "missing full-plan artifact"),
+        (_other_commit, "commit_sha mismatch"),
+        (_other_run, "unexpected entry"),
+        (_other_workflow, "workflow_ref mismatch"),
+        (_shards_of_an_older_plan, "ran against a different plan"),
+        (_later_shard, "newer than the current run attempt 2"),
+        (_incomplete_universe, "universe"),
+    ],
+)
+@pytest.mark.usefixtures("nightly")
+def test_the_recorder_records_nothing_from_unusable_evidence(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    defect: Any,
+    reason: str,
+) -> None:
+    _nightly_evidence(workspace)
+    defect(workspace)
+
+    assert _record(workspace, monkeypatch) == selector.REFUSED == 3
+
+    refusal = json.loads((workspace / "mutation-record/refusal.json").read_bytes())
+    assert (refusal["run_id"], refusal["run_attempt"]) == (RUN_ID, 2)
+    assert re.search(reason, refusal["reason"])
+    assert capsys.readouterr().out == (
+        f"::error::Nothing is recorded for nightly run {RUN_ID} attempt 2: "
+        f"{refusal['reason']}\n"
+    )
+    assert not (workspace / "mutmut-shards").exists()
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("NIGHTLY_RUN_ID", "7*"),
+        ("NIGHTLY_RUN_ATTEMPT", "0"),
+        ("NIGHTLY_HEAD_SHA", "main"),
+        ("NIGHTLY_EVENT", ""),
+        ("GITHUB_REPOSITORY", ""),
+    ],
+)
+@pytest.mark.usefixtures("nightly")
+def test_a_broken_recorder_configuration_is_not_a_refusal(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    variable: str,
+    value: str,
+) -> None:
+    _nightly_evidence(workspace)
+    monkeypatch.setenv(variable, value)
+
+    assert _record(workspace, monkeypatch) == 1
+
+    assert variable in capsys.readouterr().err
+    assert not (workspace / "mutation-record").exists()
+
+
+@pytest.mark.usefixtures("nightly")
+def test_an_unreadable_disk_is_not_a_refusal(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _nightly_evidence(workspace)
+
+    def broken(*_arguments: object, **_options: object) -> None:
+        raise OSError("disk is gone")
+
+    monkeypatch.setattr(selector.shutil, "copyfile", broken)
+
+    assert _record(workspace, monkeypatch) == 1
+
+    assert "disk is gone" in capsys.readouterr().err
+    assert not (workspace / "mutation-record").exists()

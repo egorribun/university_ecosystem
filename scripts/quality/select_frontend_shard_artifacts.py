@@ -99,6 +99,8 @@ class ConsumerIdentity:
     workflow_ref: str
     workflow_sha: str
     event: str
+    # False only for a consumer that records a finished run from another commit.
+    checked_out_commit: bool = True
 
 
 def _is_link_or_junction(path: Path) -> bool:
@@ -287,6 +289,7 @@ def verify_sidecar(
             expected_workflow_ref=identity.workflow_ref,
             expected_workflow_sha=identity.workflow_sha,
             expected_event=identity.event,
+            checked_out_commit=identity.checked_out_commit,
         )
     except ProvenanceError as error:
         raise ShardSelectionError(f"{label}: {error}") from error

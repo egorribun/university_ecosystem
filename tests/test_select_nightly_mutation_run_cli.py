@@ -23,6 +23,7 @@ REPO = "example/university-ecosystem"
 NIGHTLY = ".github/workflows/nightly-full-gate.yml"
 RECORDER = ".github/workflows/mutation-score-record.yml"
 PREFIX = "mutation-score-record-stryker-"
+REFUSAL = "mutation-score-refusal-stryker-"
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
 SHA = "c" * 40
 
@@ -90,8 +91,9 @@ class Network:
         expired: bool = False,
         recorder_detail: dict[str, Any] | None = None,
         entry: Any = None,
+        prefix: str = PREFIX,
     ) -> None:
-        name = f"{PREFIX}{nightly}-{attempt}"
+        name = f"{prefix}{nightly}-{attempt}"
         self.details[recorder] = {
             "id": recorder,
             "path": RECORDER,
@@ -455,6 +457,7 @@ def test_cli_reports_the_run_to_record_and_the_runs_left_for_later(
         "nightly_run_attempt=1",
         f"nightly_head_sha={SHA}",
         "nightly_conclusion=timed_out",
+        "nightly_event=schedule",
     ]
     printed = capsys.readouterr()
     assert "left for later: nightly run 300 is not completed" in printed.out
@@ -515,3 +518,83 @@ def test_module_runs_as_a_script(
 
     assert exit_info.value.code == 0
     assert "usage:" in capsys.readouterr().out
+
+
+def test_a_refused_attempt_is_not_chosen_again_but_a_new_attempt_is() -> None:
+    network = Network()
+    network.nightly(300, attempt=2)
+    network.nightly(290)
+    network.nightly(280)
+    network.recorded(300, 1, prefix=REFUSAL)
+    network.recorded(290, prefix=REFUSAL)
+
+    choice = _choose(network, refusal_prefix=REFUSAL)
+
+    # 290 was refused, 300 has a new attempt: the oldest run still due is 280.
+    assert (choice.run_id, choice.run_attempt, choice.event) == (280, 1, "schedule")
+    network.recorded(280)
+    choice = _choose(network, refusal_prefix=REFUSAL)
+    assert (choice.run_id, choice.run_attempt) == (300, 2)
+    # Without the refusal prefix a refusal note means nothing.
+    assert _choose(network).run_id == 290
+
+
+def test_only_the_recorder_can_refuse_an_attempt() -> None:
+    network = Network()
+    network.nightly(300)
+    network.recorded(
+        300, prefix=REFUSAL, recorder_detail={"path": ".github/workflows/x.yml"}
+    )
+
+    choice = _choose(network, refusal_prefix=REFUSAL)
+
+    assert choice.run_id == 300
+    assert choice.notes == [f"{REFUSAL}300-1: ignored an artifact of run 9000"]
+
+
+def test_one_record_per_run_closes_every_later_attempt() -> None:
+    network = Network()
+    network.nightly(300, attempt=3)
+    network.recorded(300, 1)
+
+    assert _choose(network, record_scope="run").run_id is None
+    assert _choose(network, record_scope="attempt").run_id == 300
+
+
+def test_one_record_per_run_still_retries_after_a_refused_attempt() -> None:
+    network = Network()
+    network.nightly(300, attempt=2)
+    network.recorded(300, 1, prefix=REFUSAL)
+
+    choice = _choose(network, record_scope="run", refusal_prefix=REFUSAL)
+
+    assert (choice.run_id, choice.run_attempt) == (300, 2)
+
+
+@pytest.mark.parametrize(
+    "overrides", [{"record_scope": "night"}, {"refusal_prefix": "no spaces"}]
+)
+def test_the_record_scope_and_refusal_prefix_are_validated(
+    overrides: dict[str, Any],
+) -> None:
+    network = Network()
+    with pytest.raises(InvalidHistory, match="arguments are invalid"):
+        _choose(network, **overrides)
+    assert network.calls == []
+
+
+def test_cli_passes_the_scope_and_refusal_prefix_to_the_search(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    network = Network()
+    network.nightly(300, attempt=2)
+    network.recorded(300, 1)
+
+    code = chooser.main(
+        [*CLI_ARGUMENTS, "--record-scope", "run", "--refusal-prefix", REFUSAL],
+        token="t",
+        request=_fresh(network),
+    )
+
+    assert code == 0
+    assert "no completed nightly run is waiting" in capsys.readouterr().out

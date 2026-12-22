@@ -25,6 +25,8 @@ The aggregate job additionally requires the latest result of the shard matrix to
 be ``success``, which rules out a newer failed run of a shard.
 
 The identity of the consuming run comes from the default ``GITHUB_*`` variables.
+The mutation score recorder (``record``) reads a finished nightly run instead:
+it names that run in ``NIGHTLY_*`` variables and does not check out its commit.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from pathlib import Path, PurePosixPath
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.merge_mutmut_cicd_stats import merge_stats
 from scripts.quality.coverage_provenance import ProvenanceError, write_metadata
 from scripts.quality.select_frontend_shard_artifacts import (
     ConsumerIdentity,
@@ -92,7 +95,10 @@ _EXECUTION_MEMBERS = (
     "mutmut-exact-evidence/selected-results.json",
     PLAN_SIDECAR,
 )
+# Exit status of ``record`` for evidence that must not become a score record.
+REFUSED = 3
 _RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 _NAMESPACE = re.compile(r"[a-z]+(?:-[a-z]+)*")
 _SINGLE_SUFFIX = re.compile(r"(?P<attempt>[1-9][0-9]{0,8})")
 _SHARD_SUFFIX = re.compile(r"(?P<attempt>[1-9][0-9]{0,8})-(?P<shard>0|[1-9][0-9]{0,2})")
@@ -192,6 +198,37 @@ def _identity(environment: Mapping[str, str]) -> tuple[ConsumerIdentity, int]:
     )
     attempt = positive_int(
         _variable(environment, "GITHUB_RUN_ATTEMPT"), "GITHUB_RUN_ATTEMPT"
+    )
+    return identity, attempt
+
+
+def _nightly_identity(
+    environment: Mapping[str, str], *, workflow_path: str, branch: str
+) -> tuple[ConsumerIdentity, int]:
+    """Return the identity of the finished run that is being recorded.
+
+    A nightly run of ``branch`` runs the workflow of the commit it tested, and
+    the recorder never checks that commit out.
+    """
+
+    run_id = _variable(environment, "NIGHTLY_RUN_ID")
+    if _RUN_ID.fullmatch(run_id) is None:
+        raise ShardSelectionError("NIGHTLY_RUN_ID must be a positive decimal number")
+    sha = _variable(environment, "NIGHTLY_HEAD_SHA")
+    if _COMMIT.fullmatch(sha) is None:
+        raise ShardSelectionError("NIGHTLY_HEAD_SHA must be a full lowercase SHA")
+    repository = _variable(environment, "GITHUB_REPOSITORY")
+    identity = ConsumerIdentity(
+        sha=sha,
+        repository=repository,
+        run_id=run_id,
+        workflow_ref=f"{repository}/{workflow_path}@refs/heads/{branch}",
+        workflow_sha=sha,
+        event=_variable(environment, "NIGHTLY_EVENT"),
+        checked_out_commit=False,
+    )
+    attempt = positive_int(
+        _variable(environment, "NIGHTLY_RUN_ATTEMPT"), "NIGHTLY_RUN_ATTEMPT"
     )
     return identity, attempt
 
@@ -476,6 +513,25 @@ def select_aggregate(
     """Select the newest plan and the newest evidence of every execution shard."""
 
     identity, run_attempt = _identity(environment)
+    return _select_run(
+        repository_root=repository_root,
+        candidates=candidates,
+        namespace=namespace,
+        identity=identity,
+        run_attempt=run_attempt,
+        require_universe=False,
+    )
+
+
+def _select_run(
+    *,
+    repository_root: Path,
+    candidates: Path,
+    namespace: str,
+    identity: ConsumerIdentity,
+    run_attempt: int,
+    require_universe: bool,
+) -> tuple[Selection, list[Selection]]:
     root = resolve_repository_root(repository_root)
     source = candidate_root(root, candidates, "shard candidates")
     destination = _new_destination(root, FULL_EXECUTION)
@@ -504,11 +560,75 @@ def select_aggregate(
                 root, FULL_EXECUTION, selection, identity, written
             )
             _require_planned_assignment(root, shard_root, selection, plan)
+        if require_universe:
+            # The record builder merges the same statistics; the aggregate job
+            # does so in its own step, the recorder must refuse before building.
+            merge_stats(
+                sorted(destination.rglob("mutmut-cicd-stats.json")),
+                expected_shards=len(shards),
+            )
         completed = True
     finally:
         if not completed:
             _discard(written, destination)
     return plan, shards
+
+
+def record_run(
+    *,
+    repository_root: Path,
+    candidates: Path,
+    namespace: str,
+    workflow_path: str,
+    branch: str,
+    refusal_output: Path,
+    environment: Mapping[str, str],
+) -> int:
+    """Select a finished run's evidence, or say why nothing may be recorded.
+
+    Returns 0 for complete verified evidence and ``REFUSED`` for evidence that
+    is incomplete, foreign or of another commit or plan; the reason is then
+    written to ``refusal_output``. A broken configuration or an unreadable disk
+    is an error, not a refusal.
+    """
+
+    identity, run_attempt = _nightly_identity(
+        environment, workflow_path=workflow_path, branch=branch
+    )
+    root = resolve_repository_root(repository_root)
+    target, _ = repository_path(root, refusal_output, "refusal output")
+    try:
+        plan, shards = _select_run(
+            repository_root=root,
+            candidates=candidates,
+            namespace=namespace,
+            identity=identity,
+            run_attempt=run_attempt,
+            require_universe=True,
+        )
+    except ValueError as error:
+        # Every refusal of the evidence, including selection and provenance.
+        reason = " ".join(str(error).split())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(
+                {
+                    "reason": reason,
+                    "run_attempt": run_attempt,
+                    "run_id": identity.run_id,
+                },
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(
+            f"::error::Nothing is recorded for nightly run {identity.run_id} "
+            f"attempt {run_attempt}: {reason}"
+        )
+        return REFUSED
+    print(_summary([plan, *shards]))
+    return 0
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -524,7 +644,11 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     plan = commands.add_parser("plan", help="unpack the newest plan")
     aggregate = commands.add_parser("aggregate", help="select plan and shards")
-    for command in (stats, plan, aggregate):
+    record = commands.add_parser("record", help="select a finished run to record")
+    record.add_argument("--workflow-path", required=True)
+    record.add_argument("--branch", required=True)
+    record.add_argument("--refusal-output", type=Path, required=True)
+    for command in (stats, plan, aggregate, record):
         command.add_argument("--artifact-namespace", required=True)
         command.add_argument("--candidates", type=Path, required=True)
     return parser.parse_args(argv)
@@ -565,6 +689,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             "namespace": arguments.artifact_namespace,
             "environment": os.environ,
         }
+        if arguments.command == "record":
+            return record_run(
+                workflow_path=arguments.workflow_path,
+                branch=arguments.branch,
+                refusal_output=arguments.refusal_output,
+                **common,
+            )
         if arguments.command == "stats":
             selections = select_stats(family=FAMILIES[arguments.family], **common)
         elif arguments.command == "plan":
