@@ -380,7 +380,9 @@ letters and digits, for example `openssl rand -hex 24`.
 shows the state. `unhealthy` means that no backup of some part succeeded for 13
 hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
 result of every part are Prometheus metrics with the alert `BackupStale`, which only
-`docker-compose.observability.yml` evaluates; nothing sends a notification.
+`docker-compose.observability.yml` evaluates. A person gets an e-mail only with
+`docker-compose.backup-alerts.yml` and `BACKUP_ALERT_EMAIL`
+([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)).
 
 The backups live on the same host as the data: losing the host or running `down -v`
 removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible

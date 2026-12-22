@@ -1,0 +1,32 @@
+# E-mail for failed or overdue backups, sent by the Grafana of the observability
+# stack through the application's mail server. It stays off until
+# BACKUP_ALERT_EMAIL names a recipient. Add after the production and
+# observability files:
+#
+#   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml \
+#     -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
+#     -f docker-compose.observability.yml -f docker-compose.backup-alerts.yml up -d
+#
+# See docs/runbooks/database-backup-restore.md.
+
+services:
+  grafana:
+    # Provisions (or removes) the alert mail, then starts the image's /run.sh.
+    entrypoint: ["/bin/sh", "/backup-alerts/start.sh"]
+    environment:
+      # Addresses separated by ";" or ","; empty sends nothing.
+      BACKUP_ALERT_EMAIL: ${BACKUP_ALERT_EMAIL:-}
+      BACKUP_ALERT_REPEAT_INTERVAL: ${BACKUP_ALERT_REPEAT_INTERVAL:-12h}
+      # The application's mail settings and password file, unchanged.
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST for production}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER for production}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM for production}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    volumes:
+      - ./infrastructure/observability/grafana/backup-alerts:/backup-alerts:ro
+    # Declared by docker-compose.prod.yml. Grafana (UID 472) must be able to read
+    # the source file.
+    secrets:
+      - smtp_password

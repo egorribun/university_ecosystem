@@ -437,10 +437,48 @@ Prometheus data. A stack that never ran them is not alerted.
 
 **The production command above does not start Prometheus.** Add
 `-f docker-compose.observability.yml` to it (the overlay needs
-`METRICS_BASIC_AUTH_PASSWORD`), or nothing evaluates the rules. There is no
-Alertmanager: a firing alert is visible in Prometheus
-(`http://127.0.0.1:9090/alerts`) and Grafana and notifies nobody, so someone has to
-look, or connect a notification channel.
+`METRICS_BASIC_AUTH_PASSWORD`), or nothing evaluates the rules. A firing alert is
+visible in Prometheus (`http://127.0.0.1:9090/alerts`) and Grafana; it reaches a
+person by e-mail only with the overlay below.
+
+### E-mail alerts
+
+Add [`docker-compose.backup-alerts.yml`](../../docker-compose.backup-alerts.yml)
+after the observability file and set:
+
+| Variable | Meaning |
+| --- | --- |
+| `BACKUP_ALERT_EMAIL` | Recipient; several are separated by `;` or `,`, without spaces. Empty, the default, sends nothing. |
+| `BACKUP_ALERT_REPEAT_INTERVAL` | How often a problem that lasts is mailed again. Default `12h`. |
+
+The mail leaves through the mail server of the application: `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `MAIL_FROM` and the secret file
+`smtp_password`. Grafana reads that file itself, so the password is in no
+environment variable, rendered configuration or log. Grafana runs as UID 472 and
+must be able to read the source file, for example
+`setfacl -m u:472:r "$SMTP_PASSWORD_SOURCE_FILE"`. `starttls` requires STARTTLS;
+`ssl` works only on port 465. When a setting cannot work, Grafana does not start
+and logs a `backup alerts:` line. After a change run the same `up -d` command.
+
+**Send a test mail** after installation: in Grafana (`http://127.0.0.1:3000`) open
+Alerting, Notification configuration, Contact points; on `backup-alert-mail` choose
+View, then Test, Send test notification. The dialog says whether the mail server
+accepted it.
+
+One mail covers one incident, whichever parts it touches. It is sent when
+Prometheus has a firing backup alert (stale, failed, metrics gone), has had no
+`backup-agent` metrics for 30 minutes (never started, or gone) or cannot be
+queried. It is repeated after `BACKUP_ALERT_REPEAT_INTERVAL`, and one `RESOLVED`
+mail follows about 45 minutes after the last alert ends. A part that fails while
+the incident is open sends no mail of its own: Grafana and Prometheus show which
+parts are affected, the logs of `db-backup` and `backup-agent` why. While the mail
+server is down or refuses the address, the alert stays firing in Grafana
+(Alerting), Grafana logs `Notify for alerts failed` and tries again every five
+minutes.
+
+To switch the mail off, empty `BACKUP_ALERT_EMAIL` and run `up -d` with the
+overlay still listed: that removes the rule and the contact point, which would
+otherwise stay in the Grafana volume.
 
 ### Off-host copy
 

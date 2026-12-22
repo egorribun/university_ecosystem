@@ -1,6 +1,7 @@
 # Alert rules for the Compose backups (services db-backup and backup-agent).
 # Mounted into Prometheus via rule_files in prometheus.yml. There is no
-# Alertmanager: firing alerts show in Prometheus and Grafana.
+# Alertmanager: firing alerts show in Prometheus and Grafana, and
+# docker-compose.backup-alerts.yml has Grafana mail them.
 
 groups:
   - name: backup.rules
