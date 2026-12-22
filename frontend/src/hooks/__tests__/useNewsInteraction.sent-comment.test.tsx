@@ -2,7 +2,7 @@
 // comments until a page lists it.
 import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
-import { AxiosHeaders, type AxiosResponse } from "axios"
+import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios"
 import type { PropsWithChildren } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import api from "@/api/client"
@@ -293,6 +293,221 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
       expect(view.texts()).toContain("mine")
     }
   )
+
+  // The service worker answers a plain read from its cache when the network is
+  // slow or gone, and that copy may be older than the reader's own change.
+  it.each(["post", "delete"] as const)(
+    "reads past the offline copy after the %s",
+    async (change) => {
+      const server = fakeServer(1)
+      const view = await open()
+      await view.reload()
+      const noStore = { headers: { "Cache-Control": "no-store" } }
+      for (const [, config] of server.get.mock.calls) expect(config).not.toMatchObject(noStore)
+      const before = server.get.mock.calls.length
+
+      if (change === "post") await view.post("mine")
+      else await act(() => view.result.current.deleteCommentAsync(view.id("Comment 1")))
+      await view.settle()
+
+      expect(server.get.mock.calls.length).toBeGreaterThan(before)
+      expect(server.get.mock.calls.at(-1)![1]).toMatchObject(noStore)
+
+      act(() => invalidateSessionEpoch())
+      await view.reload()
+      expect(server.get.mock.calls.at(-1)![1]).not.toMatchObject(noStore)
+    }
+  )
+
+  it("does not bring back a comment that was already deleted", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+    server.down = true
+    vi.mocked(api.delete).mockRejectedValueOnce(
+      new AxiosError("Not found", undefined, undefined, undefined, {
+        ...respond(null),
+        status: 404,
+      })
+    )
+
+    await act(() => view.result.current.deleteCommentAsync(view.id("mine")))
+    await view.settle()
+
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
+    expect(view.count()).toBe(3)
+  })
+
+  it.each([500, undefined])("keeps a comment whose deletion failed with %s", async (status) => {
+    const server = fakeServer(3)
+    const view = await open()
+    await view.post("mine")
+    server.down = true
+    vi.mocked(api.delete).mockRejectedValueOnce(
+      new AxiosError(
+        "Failed",
+        undefined,
+        undefined,
+        undefined,
+        status ? { ...respond(null), status } : undefined
+      )
+    )
+
+    await act(async () => {
+      await expect(view.result.current.deleteCommentAsync(view.id("mine"))).rejects.toThrow()
+    })
+
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "mine"])
+  })
+
+  // A read lands while the post is on its way, and the one after it fails.
+  async function postAcrossARead(
+    stored: "before the read" | "after the read",
+    { loaded = 3, removed = "" } = {}
+  ) {
+    const server = fakeServer(loaded)
+    const view = await open()
+    const response = deferred<AxiosResponse<NewsComment>>()
+    vi.mocked(api.post).mockReturnValueOnce(response.promise)
+    let outcome!: Promise<unknown>
+    await act(async () => {
+      outcome = view.result.current.addComment("mine")
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce())
+    const early = stored === "before the read" ? server.add("mine") : undefined
+    server.remove(removed)
+    await act(() => view.client.refetchQueries({ queryKey: KEY }))
+    server.down = true
+    await act(async () => {
+      response.resolve(respond(early ?? server.add("mine")))
+      await outcome
+    })
+    await view.settle()
+    return view
+  }
+
+  it("counts a confirmed comment that the last read missed", async () => {
+    const view = await postAcrossARead("after the read")
+
+    expect(view.texts()).toEqual(["Comment 1", "Comment 2", "mine"])
+    expect(view.count()).toBe(4)
+  })
+
+  it("does not count twice a comment the last read already counted", async () => {
+    const view = await postAcrossARead("before the read")
+
+    expect(view.count()).toBe(4)
+  })
+
+  it("keeps the count when a read lists the comment and someone else's is gone", async () => {
+    const view = await postAcrossARead("before the read", {
+      loaded: 1,
+      removed: "Comment 1",
+    })
+
+    expect(view.count()).toBe(1)
+  })
+
+  it("counts a confirmed comment once when nothing was read while it was sent", async () => {
+    const server = fakeServer(3)
+    const view = await open()
+    vi.mocked(api.post).mockImplementationOnce(async () => {
+      server.down = true
+      return respond(server.add("mine"))
+    })
+
+    await view.post("mine")
+
+    expect(view.count()).toBe(4)
+  })
+
+  it("lists a comment posted before the comments arrived", async () => {
+    const server = fakeServer(3)
+    server.get.mockReturnValueOnce(new Promise<never>(() => {}))
+    const client = new QueryClient()
+    const hook = renderHook(() => useNewsInteraction(NEWS_ID), {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    })
+    const posted = deferred<AxiosResponse<NewsComment>>()
+    vi.mocked(api.post).mockReturnValueOnce(posted.promise)
+    let outcome!: Promise<unknown>
+    await act(async () => {
+      outcome = hook.result.current.addComment("mine")
+    })
+    await act(() => client.refetchQueries({ queryKey: KEY }))
+    server.down = true
+    await act(async () => {
+      posted.resolve(respond(server.add("mine")))
+      await outcome
+    })
+
+    await waitFor(() =>
+      expect(hook.result.current.interactions?.comments.map((c) => c.content)).toEqual([
+        "Comment 1",
+        "Comment 2",
+        "mine",
+      ])
+    )
+  })
+
+  it("shows one copy when a read lists the comment before the reply comes", async () => {
+    const server = fakeServer(0)
+    const view = await open()
+    await view.post("mine")
+    const responses = [
+      deferred<AxiosResponse<NewsComment>>(),
+      deferred<AxiosResponse<NewsComment>>(),
+    ]
+    const outcomes: Promise<unknown>[] = []
+    for (const response of responses) {
+      vi.mocked(api.post).mockReturnValueOnce(response.promise)
+      await act(async () => {
+        outcomes.push(view.result.current.addComment("mine "))
+      })
+      await waitFor(() => expect(api.post).toHaveBeenCalledTimes(outcomes.length + 1))
+    }
+    const second = server.add("mine")
+
+    await act(() => view.client.refetchQueries({ queryKey: KEY }))
+
+    // The first one, listed before, and the two being sent: one now has its copy.
+    await waitFor(() => expect(view.texts()).toEqual(["mine", "mine", "mine "]))
+    server.down = true
+    await act(async () => {
+      responses[0]!.resolve(respond(second))
+      await outcomes[0]
+    })
+    // Confirmed now, so its copy no longer stands for the one still being sent.
+    await waitFor(() => expect(view.texts()).toEqual(["mine", "mine", "mine "]))
+    server.down = false
+    await act(async () => {
+      responses[1]!.resolve(respond(server.add("mine")))
+      await Promise.all(outcomes)
+    })
+    await view.settle()
+    await view.more()
+    expect(view.texts()).toEqual(["mine", "mine", "mine"])
+  })
+
+  it("shows the comment once while another reader's identical one is not taken for it", async () => {
+    const server = fakeServer(0)
+    const view = await open()
+    const response = deferred<AxiosResponse<NewsComment>>()
+    vi.mocked(api.post).mockReturnValueOnce(response.promise)
+    await act(async () => {
+      void view.result.current.addComment("mine")
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce())
+    server.comments.push({ ...server.add("mine"), id: commentId(80), user_id: "someone else" })
+    server.comments.shift()
+
+    await act(() => view.client.refetchQueries({ queryKey: KEY }))
+
+    await waitFor(() => expect(view.texts()).toEqual(["mine", "mine"]))
+    await act(async () => response.resolve(respond(makeComment(90, "mine"))))
+  })
 
   it("is still below the loaded ones when the article is opened again", async () => {
     fakeServer(3)

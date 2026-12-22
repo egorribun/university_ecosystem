@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react"
+import { isAxiosError } from "axios"
 import api, { fetchAnonymousNewsInteractions, isValidAnonymousNewsCursor } from "@/api/client"
 import {
   useInfiniteQuery,
@@ -51,7 +52,13 @@ type InteractionPage = NewsInteractions & {
   askedAt?: number
 }
 /** A comment posted here. Until a page lists it, it is shown below the loaded ones. */
-type SentComment = { comment: NewsComment; confirmedAt?: number; ownsSession: () => boolean }
+type SentComment = {
+  comment: NewsComment
+  confirmedAt?: number
+  ownsSession: () => boolean
+  /** While unsent: what was listed and counted when the post started. */
+  before?: { ids: Set<string>; count?: number }
+}
 type CommentPageParam = number | { cursor: string; requiresCursor: boolean }
 type InteractionPages = InfiniteData<InteractionPage, CommentPageParam> & {
   sent?: SentComment[]
@@ -63,6 +70,10 @@ type Write = MutationOwner & { queryKey: QueryKey; previous?: InteractionPages }
 function requireCurrentSession(ownsSession: () => boolean) {
   if (!ownsSession()) throw new Error("News interaction session changed")
 }
+
+// Articles whose comments this session changed: a copy the service worker stored
+// earlier would undo the change, so their reads go to the server.
+const ownWrites = new Map<string, () => boolean>()
 
 // Numbers the page requests, to tell which were made after a post was confirmed.
 let readCount = 0
@@ -95,8 +106,24 @@ function isGone({ comment, confirmedAt }: SentComment, data: InteractionPages) {
 function flattenInteractions(data: InteractionPages): NewsInteractions {
   const first = data.pages[0]
   const byId = new Map(data.pages.flatMap((page) => page.comments).map((c) => [c.id, c]))
-  const below = (data.sent ?? [])
-    .filter((entry) => !byId.has(entry.comment.id) && !isGone(entry, data))
+  const sent = data.sent ?? []
+  // A read may list a comment before its post is answered: each such copy stands
+  // for one comment being sent.
+  const taken = new Set(sent.filter((entry) => !entry.before).map((entry) => entry.comment.id))
+  const isListed = ({ comment, before }: SentComment) => {
+    if (!before) return byId.has(comment.id)
+    const copy = [...byId.values()].find(
+      (c) =>
+        !before.ids.has(c.id) &&
+        !taken.has(c.id) &&
+        c.user_id === comment.user_id &&
+        c.content.trim() === comment.content.trim()
+    )
+    if (copy) taken.add(copy.id)
+    return copy !== undefined
+  }
+  const below = sent
+    .filter((entry) => !isListed(entry) && !isGone(entry, data))
     .map((entry) => entry.comment)
   return {
     likes_count: first?.likes_count ?? 0,
@@ -281,6 +308,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         interactions = (await response.json()) as NewsInteractions
       } else {
         const response = await api.get<NewsInteractions>(`/news/${newsId}/interactions`, {
+          ...(ownWrites.get(newsId)?.() && { headers: { "Cache-Control": "no-store" } }),
           params: { limit: NEWS_COMMENTS_PAGE_SIZE, ...pagination },
           signal,
         })
@@ -456,13 +484,21 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           created_at: new Date().toISOString(),
         }
         editCache(write.queryKey, (data) => {
-          const loaded = flattenInteractions(data).comments.length
+          const listed = flattenInteractions(data).comments
+          const loaded = listed.length
+          const before = {
+            ids: new Set(listed.map((c) => c.id)),
+            count: data.pages[0]!.serverCommentsCount,
+          }
           const pages = mapPages(data, (page) => ({
             ...page,
             comments_count: (page.comments_count ?? loaded) + 1,
             pendingComments: page.pendingComments?.concat(optimisticId) ?? [optimisticId],
           }))
-          return mapSent(pages, (sent) => [...sent, { comment: optimisticComment, ownsSession }])
+          return mapSent(pages, (sent) => [
+            ...sent,
+            { comment: optimisticComment, ownsSession, before },
+          ])
         })
       }
       return { ...write, optimisticId }
@@ -472,12 +508,25 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       if (ownsSession()) {
         const { optimisticId } = context
         const confirmedAt = readCount
-        editCache(context.queryKey, (data) =>
-          mapSent(data, (sent) => [
+        ownWrites.set(newsId, ownsSession)
+        editCache(context.queryKey, (data) => {
+          const counted = data.sent?.find((entry) => entry.comment.id === optimisticId)
+          const countBefore = counted?.before!.count ?? Number.NaN
+          const listed = data.pages.some((page) => page.comments.some((c) => c.id === comment.id))
+          // A read made while sending may have replaced the count that included
+          // this comment with one from before the server stored it.
+          const pages = mapPages(data, (page) =>
+            !listed &&
+            !page.pendingComments?.includes(optimisticId) &&
+            page.serverCommentsCount! <= countBefore
+              ? { ...page, comments_count: page.comments_count! + 1 }
+              : page
+          )
+          return mapSent(pages, (sent) => [
             ...sent.filter((entry) => entry.comment.id !== optimisticId),
             { comment, confirmedAt, ownsSession },
           ])
-        )
+        })
       }
     },
     onError: (_err, _variables, context) => {
@@ -524,7 +573,15 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     meta: { persist: false },
     mutationFn: async ({ commentId, ownsSession }: MutationOwner & { commentId: string }) => {
       requireCurrentSession(ownsSession)
-      await api.delete(`/news/comments/${commentId}`)
+      try {
+        await api.delete(`/news/comments/${commentId}`)
+      } catch (error) {
+        // Already deleted: what the reader asked for is done.
+        if (!isAxiosError(error) || error.response?.status !== 404) throw error
+      }
+    },
+    onSuccess: (_data, { ownsSession }) => {
+      ownWrites.set(newsId, ownsSession)
     },
     onMutate: async ({ commentId, ownsSession }) => {
       const write = await beginWrite(ownsSession)
